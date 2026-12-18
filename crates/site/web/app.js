@@ -369,7 +369,9 @@ function showMap(focus) {
   // Drag to pan. A drag that moved more than a few pixels doesn't also follow a pin's link.
   let drag = null, moved = 0;
   wrap.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
+    // Left, middle or right button: drag to pan.
+    if (e.button > 2) return;
+    if (e.button === 1) e.preventDefault();
     drag = [e.clientX, e.clientY]; moved = 0; wrap.classList.add("grabbing");
   });
   wrap.addEventListener("pointermove", (e) => {
@@ -386,6 +388,8 @@ function showMap(focus) {
   wrap.addEventListener("pointercancel", stop);
   wrap.addEventListener("click", (e) => { if (moved > 4) { e.preventDefault(); e.stopPropagation(); } }, true);
   wrap.addEventListener("dragstart", (e) => e.preventDefault());
+  // Right-drag pans, so the browser's menu stays out of the map.
+  wrap.addEventListener("contextmenu", (e) => e.preventDefault());
   wrap.addEventListener("dblclick", (e) => { e.preventDefault(); rezoom(zoom * 2, ...local(e)); });
   // Keys: + and − zoom, 0 fits, arrows pan.
   wrap.tabIndex = 0;

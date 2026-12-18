@@ -46,6 +46,8 @@ pub struct MapView {
     drag: Option<Point<Pixels>>,
     /// How far the current drag has moved, so a drag doesn't also click a pin.
     dragged: f32,
+    /// The view size the map was last laid out for, to keep the middle in place when it changes.
+    laid_out: Size<Pixels>,
     _subs: Vec<Subscription>,
 }
 
@@ -72,6 +74,7 @@ impl MapView {
             view: Rc::new(Cell::new(Bounds::default())),
             drag: None,
             dragged: 0.,
+            laid_out: Size::default(),
             _subs: subs,
         };
         v.load(cx);
@@ -273,6 +276,17 @@ impl Panel for MapView {
 
 impl Render for MapView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // When the view changes size, keep the same part of the map in the middle.
+        let size = self.view.get().size;
+        if size != self.laid_out {
+            if self.laid_out.width > px(0.) && self.laid_out.height > px(0.) {
+                self.pan += point(
+                    (size.width - self.laid_out.width) / 2.,
+                    (size.height - self.laid_out.height) / 2.,
+                );
+            }
+            self.laid_out = size;
+        }
         self.clamp_pan();
         let theme = cx.theme().clone();
         let current = self.lore.read(cx).current;
@@ -490,9 +504,19 @@ impl Render for MapView {
                         }
                     })
                     .child(
-                        canvas(move |bounds, _, _| view.set(bounds), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
+                        canvas(
+                            move |bounds, window, _| {
+                                // The view was resized (a panel opened or was dragged): draw again
+                                // so the map refits to the new size.
+                                if view.get() != bounds {
+                                    view.set(bounds);
+                                    window.refresh();
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full(),
                     )
                     .child(layer)
                     // Mouse wheel zooms about the cursor; a touchpad's two-finger scroll pans, and
@@ -525,9 +549,31 @@ impl Render for MapView {
                             cx.notify();
                         }),
                     )
+                    // Right or middle drag pans too, from anywhere (even over a pin).
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus_handle, cx);
+                            this.drag = Some(e.position);
+                            this.dragged = 0.;
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus_handle, cx);
+                            this.drag = Some(e.position);
+                            this.dragged = 0.;
+                            cx.notify();
+                        }),
+                    )
                     .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                         let Some(last) = this.drag else { return };
-                        if e.pressed_button != Some(MouseButton::Left) {
+                        if !matches!(
+                            e.pressed_button,
+                            Some(MouseButton::Left | MouseButton::Right | MouseButton::Middle)
+                        ) {
                             this.drag = None;
                             cx.notify();
                             return;
@@ -546,6 +592,34 @@ impl Render for MapView {
                     )
                     .on_mouse_up_out(
                         MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.drag = None;
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            this.drag = None;
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            this.drag = None;
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Middle,
+                        cx.listener(|this, _, _, cx| {
+                            this.drag = None;
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Middle,
                         cx.listener(|this, _, _, cx| {
                             this.drag = None;
                             cx.notify();
