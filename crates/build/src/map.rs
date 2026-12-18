@@ -4,11 +4,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub type Pt = [f64; 2];
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Feature {
     Point { at: Pt },
@@ -25,6 +25,94 @@ pub fn load(path: &Path) -> Result<BTreeMap<String, Feature>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let f: File = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(f.features)
+}
+
+/// Write `features` into the map file at `path`, keeping its other keys and the order of the places
+/// already in it (new ones go at the end). Places missing from `features` are removed. The layout
+/// matches what the map editor and Python's `json.dump(indent=2)` write, so diffs stay small.
+pub fn save(path: &Path, features: &BTreeMap<String, Feature>) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut top: indexmap::IndexMap<String, serde_json::Value> =
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    #[derive(Deserialize)]
+    struct Keys {
+        #[serde(default)]
+        features: indexmap::IndexMap<String, serde::de::IgnoredAny>,
+    }
+    let old: Keys = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let old = old.features;
+    let mut out: indexmap::IndexMap<String, &Feature> = indexmap::IndexMap::new();
+    for name in old.keys() {
+        if let Some(f) = features.get(name) {
+            out.insert(name.clone(), f);
+        }
+    }
+    for (name, f) in features {
+        if !out.contains_key(name) {
+            out.insert(name.clone(), f);
+        }
+    }
+    // Keep the key order of every feature (kind first), which a plain Value would sort.
+    let mut body = String::from("{\n");
+    if !top.contains_key("features") {
+        top.insert("features".into(), serde_json::Value::Null);
+    }
+    let n = top.len();
+    for (i, (k, v)) in top.iter().enumerate() {
+        let value = if k == "features" {
+            ordered(&out, 1)?
+        } else {
+            indent(&serde_json::to_string_pretty(v).map_err(|e| e.to_string())?, 1)
+        };
+        body.push_str(&format!(
+            "  {}: {}{}\n",
+            serde_json::to_string(k).unwrap(),
+            value,
+            if i + 1 < n { "," } else { "" }
+        ));
+    }
+    body.push_str("}\n");
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, body).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Indent every line after the first by `level` steps of two spaces.
+fn indent(s: &str, level: usize) -> String {
+    let pad = "  ".repeat(level);
+    s.lines()
+        .enumerate()
+        .map(|(i, l)| {
+            if i == 0 {
+                l.to_string()
+            } else {
+                format!("{pad}{l}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn ordered(feats: &indexmap::IndexMap<String, &Feature>, level: usize) -> Result<String, String> {
+    if feats.is_empty() {
+        return Ok("{}".into());
+    }
+    let pad = "  ".repeat(level + 1);
+    let mut s = String::from("{\n");
+    let n = feats.len();
+    for (i, (k, f)) in feats.iter().enumerate() {
+        // A struct serialises its fields in order: kind first, then at / parts.
+        let v = serde_json::to_string_pretty(f).map_err(|e| e.to_string())?;
+        s.push_str(&format!(
+            "{pad}{}: {}{}\n",
+            serde_json::to_string(k).unwrap(),
+            indent(&v, level + 1),
+            if i + 1 < n { "," } else { "" }
+        ));
+    }
+    s.push_str(&"  ".repeat(level));
+    s.push('}');
+    Ok(s)
 }
 
 impl Feature {
@@ -100,5 +188,57 @@ impl Feature {
             }
             hit
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Written as Python's `json.dump(indent=2)` and the map editor write it.
+    const MAP: &str = r#"{
+  "image": "../images/maps/world.jpg",
+  "note": "Fractions of the map image.",
+  "features": {
+    "Zeta": {
+      "kind": "point",
+      "at": [
+        0.712,
+        0.739
+      ]
+    },
+    "Alpha River": {
+      "kind": "line",
+      "parts": [
+        [
+          [
+            0.1,
+            0.2
+          ],
+          [
+            0.15,
+            0.25
+          ]
+        ]
+      ]
+    }
+  }
+}
+"#;
+
+    #[test]
+    fn save_keeps_the_layout() {
+        let tmp = std::env::temp_dir().join(format!("lw-map-{}.json", std::process::id()));
+        std::fs::write(&tmp, MAP).unwrap();
+        let mut feats = super::load(&tmp).unwrap();
+        super::save(&tmp, &feats).unwrap();
+        assert_eq!(std::fs::read_to_string(&tmp).unwrap(), MAP);
+        // A moved place changes only its numbers; a new one goes at the end.
+        feats.insert("Zeta".into(), super::Feature::Point { at: [0.5, 0.25] });
+        feats.insert("Beta".into(), super::Feature::Point { at: [0.3, 0.4] });
+        super::save(&tmp, &feats).unwrap();
+        let text = std::fs::read_to_string(&tmp).unwrap();
+        assert!(text.find("\"Zeta\"").unwrap() < text.find("\"Alpha River\"").unwrap());
+        assert!(text.find("\"Alpha River\"").unwrap() < text.find("\"Beta\"").unwrap());
+        assert!(text.contains("0.5,\n        0.25"));
+        let _ = std::fs::remove_file(&tmp);
     }
 }
