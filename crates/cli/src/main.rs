@@ -1,10 +1,10 @@
-//! `lorewright check`: the same report as `scripts/check_vault.py`, driven by `.types/`.
+//! The `lorewright` command line: checks, and the journal of every change (history, undo).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use lorewright_core::{Schema, Vault, check};
+use lorewright_core::{Journal, Schema, Vault, check};
 
 #[derive(Parser)]
 #[command(name = "lorewright", about = "Typed Markdown vault tools")]
@@ -27,11 +27,57 @@ enum Cmd {
         #[arg(long, default_value = "")]
         only: String,
     },
+    /// List recent changes made through Lorewright (newest first).
+    History {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Undo the newest change. Refuses if a file it touched has changed since.
+    Undo,
+}
+
+fn open_vault(root: &std::path::Path) -> Result<(Vault, Journal), ExitCode> {
+    let vault = Vault::open(root).map_err(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })?;
+    let journal = Journal::for_vault(root).map_err(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(2)
+    })?;
+    Ok((vault, journal))
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.cmd {
+        Cmd::History { limit } => {
+            let (_, journal) = match open_vault(&cli.root) {
+                Ok(x) => x,
+                Err(c) => return c,
+            };
+            for e in journal.entries().iter().rev().take(limit) {
+                let files: Vec<&str> = e.edits.iter().map(|x| x.rel.as_str()).collect();
+                println!("{}  {}  ({})", e.id, e.label, files.join(", "));
+            }
+            ExitCode::SUCCESS
+        }
+        Cmd::Undo => {
+            let (vault, journal) = match open_vault(&cli.root) {
+                Ok(x) => x,
+                Err(c) => return c,
+            };
+            match journal.undo(&vault) {
+                Ok(e) => {
+                    println!("undid {}: {} ({} file(s))", e.id, e.label, e.edits.len());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("nothing undone: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
         Cmd::Check { summary, only } => {
             let schema = match Schema::load(&cli.root.join(".types")) {
                 Ok(s) => s,

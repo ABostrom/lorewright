@@ -10,6 +10,7 @@ use crate::note::Note;
 /// Folders that never hold notes. `.obsidian` is Obsidian's and is never read.
 pub const SKIP_DIRS: &[&str] = &[".obsidian", ".smart-connections", ".trash"];
 
+#[derive(Clone)]
 pub struct Vault {
     pub root: PathBuf,
     pub docs: PathBuf,
@@ -131,6 +132,26 @@ impl Vault {
         let t = target.replace('\\', "/");
         let base = t.rsplit('/').next().unwrap_or(&t).to_lowercase();
         self.attachments.get(&base).map(PathBuf::as_path)
+    }
+
+    /// Replace, add (`Some`) or remove (`None`) the note at `rel` in memory only. Used to see what the
+    /// vault would look like after a transaction, before anything is written.
+    pub fn put(&mut self, rel: &str, text: Option<&str>) {
+        let existing = self.index_of(rel);
+        match (existing, text) {
+            (Some(i), Some(t)) => self.notes[i] = Note::parse(rel.to_string(), &t.replace("\r\n", "\n")),
+            (None, Some(t)) => self
+                .notes
+                .push(Note::parse(rel.to_string(), &t.replace("\r\n", "\n"))),
+            (Some(i), None) => {
+                self.notes.remove(i);
+            }
+            (None, None) => {}
+        }
+        self.by_stem.clear();
+        for (i, n) in self.notes.iter().enumerate() {
+            self.by_stem.entry(n.stem.to_lowercase()).or_default().push(i);
+        }
     }
 
     /// Re-read one note from disk after it was saved.

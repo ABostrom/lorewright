@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{Context, EventEmitter};
+use lorewright_core::tx::TxError;
 use lorewright_core::vault::Target;
-use lorewright_core::{Schema, Vault};
+use lorewright_core::{Gate, Journal, Schema, Tx, Vault};
 
 pub enum LoreEvent {
     /// A vault was opened (or reopened): everything should rebuild.
@@ -14,6 +15,8 @@ pub enum LoreEvent {
     NoteOpened,
     /// The current note was saved and re-read.
     NoteSaved,
+    /// Files changed underneath (undo): reload what is shown.
+    Reloaded,
 }
 
 pub struct Lore {
@@ -28,6 +31,8 @@ pub struct Lore {
     pub problems: BTreeMap<String, Vec<(&'static str, String)>>,
     pub problem_count: usize,
     pub error: Option<String>,
+    /// Every write is journalled here so it can be undone, even after a restart.
+    pub journal: Option<Journal>,
 }
 
 impl EventEmitter<LoreEvent> for Lore {}
@@ -43,6 +48,7 @@ impl Lore {
             problems: BTreeMap::new(),
             problem_count: 0,
             error: None,
+            journal: None,
         }
     }
 
@@ -52,6 +58,7 @@ impl Lore {
                 let schema = Schema::load(&root.join(".types")).ok();
                 self.vault = Some(vault);
                 self.schema = schema;
+                self.journal = Journal::for_vault(root).ok();
                 self.current = None;
                 self.history.clear();
                 self.history_pos = 0;
@@ -147,26 +154,50 @@ impl Lore {
         self.vault.as_ref().map(|v| v.docs.join(&v.notes[i].rel))
     }
 
-    /// Write `text` (with `\n` line ends) to note `i`, keeping the file's own line ends.
-    pub fn save(&mut self, i: usize, text: &str, cx: &mut Context<Self>) -> std::io::Result<()> {
-        let Some(path) = self.path_of(i) else {
-            return Ok(());
+    /// Save note `i` through a transaction: atomic write, refused if the file changed on disk, journalled
+    /// for undo. Returns a warning if the save raised the checker's error count.
+    pub fn save(&mut self, i: usize, text: &str, cx: &mut Context<Self>) -> Result<Option<String>, TxError> {
+        let Some(vault) = self.vault.as_ref() else {
+            return Ok(None);
         };
-        let crlf = std::fs::read(&path)
-            .map(|b| b.windows(2).any(|w| w == b"\r\n"))
-            .unwrap_or(false);
-        let out = if crlf {
-            text.replace("\r\n", "\n").replace('\n', "\r\n")
-        } else {
-            text.to_string()
-        };
-        std::fs::write(&path, out)?;
+        let rel = vault.notes[i].rel.clone();
+        let mut tx = Tx::new(vault, format!("edit {}", vault.notes[i].stem));
+        tx.write(&rel, text);
+        let plan = tx.plan(self.schema.as_ref());
+        if plan.is_empty() {
+            return Ok(None);
+        }
+        let done = plan.commit(Gate::Warn, self.journal.as_ref())?;
         if let Some(v) = self.vault.as_mut() {
             v.reload(i)?;
         }
         self.recheck();
         cx.emit(LoreEvent::NoteSaved);
         cx.notify();
-        Ok(())
+        Ok((done.errors_after > done.errors_before)
+            .then(|| format!("{} new problem(s)", done.errors_after - done.errors_before)))
+    }
+
+    /// Undo the newest journalled change. Returns what was undone.
+    pub fn undo(&mut self, cx: &mut Context<Self>) -> Result<String, TxError> {
+        let (Some(vault), Some(journal)) = (self.vault.as_ref(), self.journal.as_ref()) else {
+            return Err(TxError::Nothing);
+        };
+        let entry = journal.undo(vault)?;
+        if let Some(v) = self.vault.as_mut() {
+            for e in &entry.edits {
+                match v.index_of(&e.rel) {
+                    Some(i) if e.before.is_some() => v.reload(i)?,
+                    _ => {
+                        let text = e.before.clone();
+                        v.put(&e.rel, text.as_deref());
+                    }
+                }
+            }
+        }
+        self.recheck();
+        cx.emit(LoreEvent::Reloaded);
+        cx.notify();
+        Ok(entry.label)
     }
 }

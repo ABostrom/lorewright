@@ -28,7 +28,16 @@ use crate::state::{Lore, LoreEvent};
 
 actions!(
     lorewright,
-    [OpenSwitcher, OpenVault, Save, CycleMode, Back, Forward, Quit]
+    [
+        OpenSwitcher,
+        OpenVault,
+        Save,
+        CycleMode,
+        Back,
+        Forward,
+        UndoChange,
+        Quit
+    ]
 );
 
 pub struct Workspace {
@@ -108,6 +117,17 @@ impl Workspace {
         .detach();
     }
 
+    /// Undo the last saved change to the vault (from the journal, so it survives restarts).
+    fn undo_change(&mut self, cx: &mut Context<Self>) {
+        self.editor.update(cx, |e, cx| e.save_now(cx));
+        let result = self.lore.update(cx, |l, cx| l.undo(cx));
+        let msg = match result {
+            Ok(label) => format!("Undid: {label}"),
+            Err(e) => format!("Nothing undone: {e}"),
+        };
+        self.editor.update(cx, |e, cx| e.set_status(msg, cx));
+    }
+
     fn toggle_dock_button(
         id: &'static str,
         icon: IconName,
@@ -169,6 +189,15 @@ impl Render for Workspace {
                     .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
             )
             .child(div().flex_1())
+            .child(
+                Button::new("undo-change")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Undo2)
+                    .label("Undo last change")
+                    .tooltip("Undo the last saved change (Ctrl Alt Z)")
+                    .on_click(cx.listener(|this, _, _, cx| this.undo_change(cx))),
+            )
             .child(
                 Button::new("goto")
                     .outline()
@@ -250,6 +279,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CycleMode, window, cx| {
                 this.editor.update(cx, |e, cx| e.cycle_mode(window, cx))
             }))
+            .on_action(cx.listener(|this, _: &UndoChange, _, cx| this.undo_change(cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.lore.update(cx, |l, cx| l.back(cx))))
             .on_action(cx.listener(|this, _: &Forward, _, cx| this.lore.update(cx, |l, cx| l.forward(cx))))
             .child(top)
@@ -273,6 +303,7 @@ fn main() {
                 KeyBinding::new("ctrl-s", Save, None),
                 KeyBinding::new("cmd-s", Save, None),
                 KeyBinding::new("ctrl-e", CycleMode, None),
+                KeyBinding::new("ctrl-alt-z", UndoChange, None),
                 KeyBinding::new("alt-left", Back, None),
                 KeyBinding::new("alt-right", Forward, None),
                 KeyBinding::new("ctrl-q", Quit, None),

@@ -46,6 +46,7 @@ impl NoteEditor {
                 window,
                 |this: &mut Self, _, ev: &LoreEvent, window, cx| match ev {
                     LoreEvent::NoteOpened | LoreEvent::VaultOpened => this.load_current(window, cx),
+                    LoreEvent::Reloaded => this.reload_current(window, cx),
                     LoreEvent::NoteSaved => {}
                 },
             ),
@@ -116,6 +117,20 @@ impl NoteEditor {
         cx.notify();
     }
 
+    /// The file changed underneath (undo): show the new text without saving the old one over it.
+    fn reload_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._autosave = None;
+        self.saved_text = self.text(cx);
+        self.note = None;
+        self.load_current(window, cx);
+        self.status = "Reloaded after undo".into();
+    }
+
+    pub fn set_status(&mut self, s: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.status = s.into();
+        cx.notify();
+    }
+
     fn schedule_save(&mut self, cx: &mut Context<Self>) {
         self.status = "Editing…".into();
         self._autosave = Some(cx.spawn(async move |this, cx| {
@@ -133,9 +148,12 @@ impl NoteEditor {
         let text = self.text(cx);
         let result = self.lore.update(cx, |l, cx| l.save(i, &text, cx));
         match result {
-            Ok(()) => {
+            Ok(warning) => {
                 self.saved_text = text;
-                self.status = "Saved".into();
+                self.status = match warning {
+                    Some(w) => format!("Saved, {w}").into(),
+                    None => "Saved".into(),
+                };
             }
             Err(e) => self.status = format!("Not saved: {e}").into(),
         }

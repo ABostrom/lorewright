@@ -1,0 +1,472 @@
+//! Transactions: every write to a vault goes through here.
+//!
+//! A [`Tx`] stages whole-file edits in memory. [`Tx::plan`] turns them into a [`Plan`]: the exact
+//! edits, a diff, and what the checker says before and after. [`Plan::commit`] writes the files
+//! atomically (temp file, then rename), refuses if a file changed on disk since it was read, and
+//! records the edits in a [`Journal`] so they can be undone later, even from another session.
+
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::check::{WARNINGS, check};
+use crate::types::Schema;
+use crate::vault::Vault;
+
+/// One file's change. `None` before means a new file; `None` after means a delete.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Edit {
+    pub rel: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+/// How strictly a commit treats new checker errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    /// Refuse if the vault would have more errors than before (commands and scripts).
+    Block,
+    /// Write anyway and report it (typing in the editor, where half-typed links are normal).
+    Warn,
+}
+
+#[derive(Debug)]
+pub enum TxError {
+    /// A file changed on disk after it was read.
+    Conflict(String),
+    /// The checker found more errors after the change than before.
+    Worse {
+        before: usize,
+        after: usize,
+    },
+    Io(std::io::Error),
+    Nothing,
+}
+
+impl std::fmt::Display for TxError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TxError::Conflict(rel) => write!(f, "{rel} changed on disk since it was read; nothing written"),
+            TxError::Worse { before, after } => {
+                write!(
+                    f,
+                    "would raise checker errors from {before} to {after}; nothing written"
+                )
+            }
+            TxError::Io(e) => write!(f, "{e}"),
+            TxError::Nothing => write!(f, "nothing to change"),
+        }
+    }
+}
+
+impl std::error::Error for TxError {}
+
+impl From<std::io::Error> for TxError {
+    fn from(e: std::io::Error) -> Self {
+        TxError::Io(e)
+    }
+}
+
+/// Staged edits against a vault. Reads see the staged text.
+pub struct Tx<'a> {
+    vault: &'a Vault,
+    label: String,
+    staged: BTreeMap<String, Option<String>>,
+}
+
+fn read_disk(docs: &Path, rel: &str) -> Option<String> {
+    std::fs::read(docs.join(rel))
+        .ok()
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// Text as the vault keeps it on disk: if the file already uses CRLF, keep CRLF.
+fn match_line_ends(before: Option<&str>, after: &str) -> String {
+    if before.is_some_and(|b| b.contains("\r\n")) {
+        after.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        after.to_string()
+    }
+}
+
+impl<'a> Tx<'a> {
+    pub fn new(vault: &'a Vault, label: impl Into<String>) -> Self {
+        Tx {
+            vault,
+            label: label.into(),
+            staged: BTreeMap::new(),
+        }
+    }
+
+    /// Current text of a note: staged if changed, else from disk.
+    pub fn read(&self, rel: &str) -> Option<String> {
+        match self.staged.get(rel) {
+            Some(t) => t.clone(),
+            None => read_disk(&self.vault.docs, rel),
+        }
+    }
+
+    pub fn write(&mut self, rel: &str, text: impl Into<String>) {
+        self.staged.insert(rel.to_string(), Some(text.into()));
+    }
+
+    pub fn delete(&mut self, rel: &str) {
+        self.staged.insert(rel.to_string(), None);
+    }
+
+    /// Work out the edits and run the checker over the result, without writing anything.
+    pub fn plan(self, schema: Option<&Schema>) -> Plan {
+        let mut edits = Vec::new();
+        for (rel, after) in self.staged {
+            let before = read_disk(&self.vault.docs, &rel);
+            let after = after.map(|a| match_line_ends(before.as_deref(), &a));
+            if before != after {
+                edits.push(Edit { rel, before, after });
+            }
+        }
+        let (errors_before, errors_after) = match schema {
+            Some(schema) if !edits.is_empty() => {
+                let mut next = self.vault.clone();
+                for e in &edits {
+                    next.put(&e.rel, e.after.as_deref());
+                }
+                (count_errors(self.vault, schema), count_errors(&next, schema))
+            }
+            _ => (0, 0),
+        };
+        Plan {
+            label: self.label,
+            docs: self.vault.docs.clone(),
+            edits,
+            errors_before,
+            errors_after,
+        }
+    }
+}
+
+fn count_errors(vault: &Vault, schema: &Schema) -> usize {
+    check(vault, schema)
+        .iter()
+        .filter(|(k, _)| !WARNINGS.contains(k))
+        .map(|(_, v)| v.len())
+        .sum()
+}
+
+/// A worked-out transaction: look at it, then commit it or drop it.
+#[derive(Debug)]
+pub struct Plan {
+    pub label: String,
+    docs: PathBuf,
+    pub edits: Vec<Edit>,
+    pub errors_before: usize,
+    pub errors_after: usize,
+}
+
+/// Write `text` to `path` so a crash never leaves half a file.
+fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("md.lorewright-tmp");
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)
+}
+
+impl Plan {
+    pub fn is_empty(&self) -> bool {
+        self.edits.is_empty()
+    }
+
+    /// A short unified diff of every edit, for `--dry-run` and review.
+    pub fn diff(&self) -> String {
+        let mut out = String::new();
+        for e in &self.edits {
+            let a = e.before.as_deref().unwrap_or("");
+            let b = e.after.as_deref().unwrap_or("");
+            let d = similar::TextDiff::from_lines(a, b);
+            out.push_str(
+                &d.unified_diff()
+                    .context_radius(1)
+                    .header(&format!("a/{}", e.rel), &format!("b/{}", e.rel))
+                    .to_string(),
+            );
+        }
+        out
+    }
+
+    /// Write the edits. Refuses, writing nothing, if any file changed on disk since it was read or
+    /// (with [`Gate::Block`]) if the checker would report more errors.
+    pub fn commit(self, gate: Gate, journal: Option<&Journal>) -> Result<Committed, TxError> {
+        if self.edits.is_empty() {
+            return Err(TxError::Nothing);
+        }
+        if gate == Gate::Block && self.errors_after > self.errors_before {
+            return Err(TxError::Worse {
+                before: self.errors_before,
+                after: self.errors_after,
+            });
+        }
+        for e in &self.edits {
+            if read_disk(&self.docs, &e.rel) != e.before {
+                return Err(TxError::Conflict(e.rel.clone()));
+            }
+        }
+        let mut done: Vec<&Edit> = Vec::new();
+        for e in &self.edits {
+            let path = self.docs.join(&e.rel);
+            let result = match &e.after {
+                Some(t) => write_atomic(&path, t),
+                None => std::fs::remove_file(&path),
+            };
+            if let Err(err) = result {
+                // Put back what was already written, then report.
+                for d in done.iter().rev() {
+                    let p = self.docs.join(&d.rel);
+                    let _ = match &d.before {
+                        Some(t) => write_atomic(&p, t),
+                        None => std::fs::remove_file(&p),
+                    };
+                }
+                return Err(TxError::Io(err));
+            }
+            done.push(e);
+        }
+        if let Some(j) = journal {
+            j.record(&self.label, &self.edits)?;
+        }
+        Ok(Committed {
+            label: self.label,
+            files: self.edits.iter().map(|e| e.rel.clone()).collect(),
+            errors_before: self.errors_before,
+            errors_after: self.errors_after,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Committed {
+    pub label: String,
+    pub files: Vec<String>,
+    pub errors_before: usize,
+    pub errors_after: usize,
+}
+
+/// A journal entry: one committed transaction.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: u64,
+    /// Seconds since 1970.
+    pub at: u64,
+    pub label: String,
+    pub edits: Vec<Edit>,
+}
+
+/// Committed transactions, newest last, one JSON file each. Lives outside the vault (the app's own
+/// data folder), so the repo stays clean.
+pub struct Journal {
+    dir: PathBuf,
+}
+
+/// Saves to the same file within this many seconds fold into one entry, so undo after a typing
+/// burst undoes the burst rather than the last 0.8 seconds of it.
+const COALESCE_SECS: u64 = 120;
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl Journal {
+    pub fn open(dir: impl Into<PathBuf>) -> std::io::Result<Self> {
+        let dir = dir.into();
+        std::fs::create_dir_all(&dir)?;
+        Ok(Journal { dir })
+    }
+
+    /// The journal for a vault in the user's data folder: `<data>/Lorewright/journal/<vault key>`.
+    pub fn for_vault(root: &Path) -> std::io::Result<Self> {
+        let base = std::env::var_os("LOREWRIGHT_DATA")
+            .map(PathBuf::from)
+            .or_else(dirs::data_dir)
+            .unwrap_or_else(std::env::temp_dir);
+        let canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let name = canon
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in canon.to_string_lossy().as_bytes() {
+            h = (h ^ *b as u64).wrapping_mul(0x100000001b3);
+        }
+        Journal::open(
+            base.join("Lorewright")
+                .join("journal")
+                .join(format!("{name}-{h:016x}")),
+        )
+    }
+
+    fn path(&self, id: u64) -> PathBuf {
+        self.dir.join(format!("{id:012}.json"))
+    }
+
+    /// Entries, oldest first.
+    pub fn entries(&self) -> Vec<Entry> {
+        let mut ids: Vec<u64> = std::fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json")?.parse().ok())
+            .collect();
+        ids.sort();
+        ids.into_iter()
+            .filter_map(|id| serde_json::from_slice(&std::fs::read(self.path(id)).ok()?).ok())
+            .collect()
+    }
+
+    pub fn last(&self) -> Option<Entry> {
+        self.entries().pop()
+    }
+
+    fn record(&self, label: &str, edits: &[Edit]) -> std::io::Result<()> {
+        let t = now();
+        if let Some(mut last) = self.last()
+            && last.label == label
+            && t.saturating_sub(last.at) <= COALESCE_SECS
+            && last.edits.len() == 1
+            && edits.len() == 1
+            && last.edits[0].rel == edits[0].rel
+            && last.edits[0].after == edits[0].before
+        {
+            last.edits[0].after = edits[0].after.clone();
+            last.at = t;
+            return self.save(&last);
+        }
+        let id = self.entries().last().map_or(1, |e| e.id + 1);
+        self.save(&Entry {
+            id,
+            at: t,
+            label: label.to_string(),
+            edits: edits.to_vec(),
+        })
+    }
+
+    fn save(&self, e: &Entry) -> std::io::Result<()> {
+        let json = serde_json::to_string_pretty(e).map_err(std::io::Error::other)?;
+        let path = self.path(e.id);
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, json)?;
+        std::fs::rename(tmp, path)
+    }
+
+    /// Undo the newest entry: write each file back as it was. Refuses if a file has changed since.
+    pub fn undo(&self, vault: &Vault) -> Result<Entry, TxError> {
+        let Some(entry) = self.last() else {
+            return Err(TxError::Nothing);
+        };
+        let reverse = Plan {
+            label: format!("undo: {}", entry.label),
+            docs: vault.docs.clone(),
+            edits: entry
+                .edits
+                .iter()
+                .rev()
+                .map(|e| Edit {
+                    rel: e.rel.clone(),
+                    before: e.after.clone(),
+                    after: e.before.clone(),
+                })
+                .collect(),
+            errors_before: 0,
+            errors_after: 0,
+        };
+        reverse.commit(Gate::Warn, None)?;
+        std::fs::remove_file(self.path(entry.id))?;
+        Ok(entry)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_vault(name: &str) -> (PathBuf, Vault) {
+        let root = std::env::temp_dir().join(format!("lw-tx-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(
+            root.join("docs/A.md"),
+            "---\ncomponents: [x]\n---\nSee [[B]].\r\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("docs/B.md"), "# B\n").unwrap();
+        let v = Vault::open(&root).unwrap();
+        (root, v)
+    }
+
+    #[test]
+    fn plan_commit_undo() {
+        let (root, vault) = temp_vault("basic");
+        let journal = Journal::open(root.join("journal")).unwrap();
+        let mut tx = Tx::new(&vault, "edit");
+        tx.write("B.md", "# B\nMore.\n");
+        tx.write("C.md", "# C\n");
+        let plan = tx.plan(None);
+        assert_eq!(plan.edits.len(), 2);
+        assert!(plan.diff().contains("+More."));
+        plan.commit(Gate::Block, Some(&journal)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("docs/B.md")).unwrap(),
+            "# B\nMore.\n"
+        );
+        assert!(root.join("docs/C.md").exists());
+
+        let vault = Vault::open(&root).unwrap();
+        journal.undo(&vault).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("docs/B.md")).unwrap(), "# B\n");
+        assert!(!root.join("docs/C.md").exists());
+        assert!(journal.entries().is_empty());
+    }
+
+    #[test]
+    fn keeps_crlf_and_refuses_conflicts() {
+        let (root, vault) = temp_vault("crlf");
+        let mut tx = Tx::new(&vault, "edit");
+        tx.write("A.md", "---\ncomponents: [x]\n---\nSee [[B]] and more.\n");
+        let plan = tx.plan(None);
+        assert!(plan.edits[0].after.as_deref().unwrap().contains("\r\n"));
+        // Someone else edits the file before we commit.
+        std::fs::write(root.join("docs/A.md"), "changed elsewhere").unwrap();
+        assert!(matches!(
+            plan.commit(Gate::Block, None),
+            Err(TxError::Conflict(_))
+        ));
+        assert_eq!(
+            std::fs::read_to_string(root.join("docs/A.md")).unwrap(),
+            "changed elsewhere"
+        );
+    }
+
+    #[test]
+    fn typing_bursts_coalesce() {
+        let (root, vault) = temp_vault("burst");
+        let journal = Journal::open(root.join("journal")).unwrap();
+        for text in ["# B\n1\n", "# B\n12\n", "# B\n123\n"] {
+            let vault = Vault::open(&root).unwrap();
+            let mut tx = Tx::new(&vault, "edit B");
+            tx.write("B.md", text);
+            tx.plan(None).commit(Gate::Warn, Some(&journal)).unwrap();
+        }
+        assert_eq!(journal.entries().len(), 1);
+        journal.undo(&vault).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("docs/B.md")).unwrap(), "# B\n");
+    }
+}
