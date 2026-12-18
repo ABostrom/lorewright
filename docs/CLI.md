@@ -28,6 +28,22 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 `contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers, enums
 in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`.
 
+### Saved views
+
+The content browser saves views to `.lorewright/queries.toml` in the vault; the CLI reads the same file.
+
+```
+lorewright views list                        # name and query of each saved view
+lorewright views run "Old Imperials"         # the notes, in the order the browser shows them
+lorewright views run "Old Imperials" --select role,age --json
+lorewright views save "Towns" 'settlement && size >= town'
+lorewright views rm "Towns"
+lorewright query --view "Old Imperials" --count
+```
+
+The browser's columns, chips, default order and sentence wording per trait can be set in
+`.lorewright/browse.toml` (see `crates/core/src/browse.rs` for the keys).
+
 ## Changing
 
 | Command | Notes |

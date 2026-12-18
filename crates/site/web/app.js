@@ -21,7 +21,7 @@ function items(v) {
   v = v.trim();
   if (!v || v === "''" || v === '""' || v === "[]") return [];
   if (v.startsWith("[") && v.endsWith("]") && !v.startsWith("[[")) return v.slice(1, -1).split(",").map(unq).filter(Boolean);
-  if (v.includes("\n")) return v.split("\n").map((l) => l.trim().replace(/^-\s*/, "")).map(unq).filter(Boolean);
+  if (v.includes("\n") || v.startsWith("- ")) return v.split("\n").map((l) => l.trim().replace(/^-\s*/, "")).map(unq).filter(Boolean);
   return [unq(v)];
 }
 function unq(s) {
@@ -70,7 +70,7 @@ function tree(filter) {
 function savedViews() {
   const views = JSON.parse(localStorage.getItem("lw.views") || "[]");
   $("#views").innerHTML = views.length
-    ? `<div class="side"><h4>SAVED VIEWS</h4>${views.map((v, k) => `<div class="row"><a href="#/browse?q=${encodeURIComponent(v.q)}">${esc(v.name)}</a><span class="muted" data-del="${k}" style="cursor:pointer;margin-left:auto">×</span></div>`).join("")}</div>`
+    ? `<div class="side"><h4>SAVED VIEWS</h4>${views.map((v, k) => `<div class="row"><a href="${v.state ? "#/browse?v=" + encodeURIComponent(JSON.stringify(v.state)) : "#/browse?q=" + encodeURIComponent(v.query || v.q || "")}">${esc(v.name)}</a><span class="muted" data-del="${k}" style="cursor:pointer;margin-left:auto">×</span></div>`).join("")}</div>`
     : "";
   $("#views").querySelectorAll("[data-del]").forEach((x) => (x.onclick = () => {
     views.splice(+x.dataset.del, 1);
@@ -139,47 +139,188 @@ function showNote(i) {
 }
 
 // ---------- content browser ----------
+// The same engine as the app (lorewright_core::browse, as WebAssembly): a filter state that clicks
+// build; the sentence, the chips and the table's filter row all edit it.
+let bstate = null, bopen = null, bsel = null;
+const label = (f) => { const s = f.replace(/[_-]/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+const mono = (s) => s.split(/\s+/).map((w) => w[0]).filter((c) => /\w/.test(c || "")).slice(0, 2).join("");
+function bvalues(field) { return bstate.filters.filter((f) => f.field === field).flatMap((f) => f.values); }
+function bset(field, text) {
+  bstate.filters = bstate.filters.filter((f) => f.field !== field);
+  if (text.trim()) bstate.filters.push({ field, values: [text.trim()] });
+}
+function badd(field, v) {
+  const f = bstate.filters.find((f) => f.field === field);
+  if (!f) bstate.filters.push({ field, values: [v] });
+  else if (!f.values.some((x) => x.toLowerCase() === v.toLowerCase())) f.values.push(v);
+}
+function bremove(field, v) {
+  bstate.filters.forEach((f) => { if (f.field === field) f.values = v == null ? [] : f.values.filter((x) => x.toLowerCase() !== v.toLowerCase()); });
+  bstate.filters = bstate.filters.filter((f) => f.values.length);
+}
+function webViews() { return JSON.parse(localStorage.getItem("lw.views") || "[]"); }
 function browse(params) {
+  if (!wasm) return browseBasic(params);
+  bstate = { traits: [], filters: [], search: "", query: "", mode: localStorage.getItem("lw.tiles") === "0" ? "table" : "grid" };
+  try { if (params.get("v")) bstate = { ...bstate, ...JSON.parse(params.get("v")) }; } catch (e) { /* a bad link: start fresh */ }
+  if (params.get("t")) bstate.traits = params.get("t").split(",").filter(Boolean);
+  if (params.get("q")) bstate.query = params.get("q");
+  if (params.get("s")) bstate.search = params.get("s");
+  bopen = null; bsel = null;
+  const traits = [...new Set(notes.flatMap((n) => n.t))].sort();
   $("#right").innerHTML = "";
-  const q = params.get("q") || "", picked = new Set((params.get("t") || "").split(",").filter(Boolean)), name = params.get("s") || "";
-  const tiles = localStorage.getItem("lw.tiles") === "1";
-  let matched = null, err = "";
-  if (q && wasm) { try { matched = new Set(wasm.query(q)); } catch (e) { err = String(e); } }
-  else if (q) err = "Queries need the WebAssembly part of the app, which this build doesn't have.";
-  const list = notes.map((n, i) => i).filter((i) =>
-    (!matched || matched.has(i)) && [...picked].every((t) => notes[i].t.includes(t)) && (!name || notes[i].n.toLowerCase().includes(name.toLowerCase())));
-  const counts = {};
-  list.forEach((i) => notes[i].t.forEach((t) => (counts[t] = (counts[t] || 0) + 1)));
-  picked.forEach((t) => (counts[t] ??= 0));
-  const url = (q2, t2, s2) => "#/browse?" + new URLSearchParams(Object.entries({ q: q2, t: [...t2].join(","), s: s2 }).filter(([, v]) => v)).toString();
-  const toggle = (t) => { const s = new Set(picked); s.has(t) ? s.delete(t) : s.add(t); return url(q, s, name); };
-  const mono = (s) => s.split(/\s+/).map((w) => w[0]).filter((c) => /\w/.test(c || "")).slice(0, 2).join("");
   $("#main").innerHTML = `<div class="browse">
-    <div class="facets"><h4 class="muted" style="margin:0 0 6px;font-size:12px">TRAITS</h4>
-      ${Object.keys(counts).sort().map((t) => `<a class="f ${picked.has(t) ? "on" : ""}" href="${toggle(t)}"><span style="color:${colour(t)}">${esc(t)}</span><span class="muted">${counts[t]}</span></a>`).join("")}</div>
+    <div class="facets"><h4 class="muted hd">WAYS IN</h4>
+      <a class="f" data-way="">All notes</a>${traits.map((t) => `<a class="f" data-way="${esc(t)}">${esc(label(t))}</a>`).join("")}
+      <h4 class="muted hd">SAVED VIEWS</h4><div id="bviews"></div></div>
     <div style="flex:1;min-width:0">
-      <div class="tools"><input id="bname" placeholder="Search names…" value="${esc(name)}">
-        <input id="bq" placeholder="Query: character && house == [[House Orien]]" value="${esc(q)}">
-        <button class="ghost" id="btiles">${tiles ? "List" : "Tiles"}</button><button class="ghost" id="bsave">Save view</button>
-        <span class="muted">${list.length} notes</span></div>
-      ${err ? `<p style="color:var(--missing)">${esc(err)}</p>` : ""}
-      ${tiles
-        ? `<div class="tiles">${list.slice(0, 600).map((i) => `<a class="tile" href="${href(notes[i].n)}"><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div><div class="tt">${esc(notes[i].t.join(", "))}</div></a>`).join("")}</div>`
-        : list.slice(0, 1000).map((i) => `<a class="row" href="${href(notes[i].n)}"><span style="width:260px;flex-shrink:0">${esc(notes[i].n)}</span><span class="t">${esc(notes[i].t.join(", "))}</span><span class="muted">${esc(notes[i].p.split("/").slice(0, -1).join("/"))}</span></a>`).join("")}
+      <div class="tools"><input id="bname" placeholder="Search names…" value="${esc(bstate.search)}">
+        <button class="ghost" id="bmode"></button><button class="ghost" id="bshowq">Show as query</button>
+        <button class="ghost" id="bsave">Save view</button><span class="muted" id="bcount"></span></div>
+      <div id="bq" hidden><code id="bqtext" class="muted"></code>
+        <input id="bqin" placeholder="Add a query: character && age > 16" value="${esc(bstate.query)}" style="width:100%;margin-top:6px"><p id="bqerr" class="err"></p></div>
+      <p id="bsent" class="sentence"></p><div id="bopts" class="chips"></div><div id="bchips" class="chips"></div>
+      <div id="bres" class="bres"></div>
     </div></div>`;
-  $("#bq").onkeydown = (e) => { if (e.key === "Enter") location.hash = url(e.target.value, picked, name); };
-  $("#bname").onkeydown = (e) => { if (e.key === "Enter") location.hash = url(q, picked, e.target.value); };
-  $("#btiles").onclick = () => { localStorage.setItem("lw.tiles", tiles ? "0" : "1"); browse(params); };
+  document.querySelectorAll("[data-way]").forEach((a) => (a.onclick = () => {
+    bstate.traits = a.dataset.way ? [a.dataset.way] : []; bstate.filters = []; delete bstate.sort; bopen = null; brender();
+  }));
+  $("#bname").oninput = (e) => { bstate.search = e.target.value; brender(); };
+  $("#bqin").oninput = (e) => { bstate.query = e.target.value; brender(); };
+  $("#bmode").onclick = () => { bstate.mode = bstate.mode === "grid" ? "table" : "grid"; localStorage.setItem("lw.tiles", bstate.mode === "grid" ? "1" : "0"); brender(); };
+  $("#bshowq").onclick = () => { $("#bq").hidden = !$("#bq").hidden; $("#bshowq").textContent = $("#bq").hidden ? "Show as query" : "Hide query"; };
+  if (bstate.query) $("#bq").hidden = false;
   $("#bsave").onclick = () => {
-    const full = [q, ...[...picked]].filter(Boolean).join(" && ");
-    if (!full) return toast("Pick traits or type a query first.");
-    const label = prompt("Name this view", full);
-    if (!label) return;
-    const views = JSON.parse(localStorage.getItem("lw.views") || "[]");
-    views.push({ name: label, q: full });
+    const text = [...$("#bsent").childNodes].map((n) => n.textContent).join("").replace(/^Showing /, "").replace(/\.$/, "");
+    const name = prompt("Name this view", text.charAt(0).toUpperCase() + text.slice(1));
+    if (!name) return;
+    const views = webViews();
+    views.push({ name, query: brun().query, state: JSON.parse(JSON.stringify(bstate)) });
     localStorage.setItem("lw.views", JSON.stringify(views));
-    savedViews();
+    savedViews(); brender();
   };
+  brender();
+}
+function brun() { return JSON.parse(wasm.browse(JSON.stringify(bstate))); }
+function brender() {
+  history.replaceState(null, "", "#/browse?v=" + encodeURIComponent(JSON.stringify(bstate)));
+  const out = brun();
+  document.querySelectorAll("[data-way]").forEach((a) => a.classList.toggle("on", (a.dataset.way === "" && !bstate.traits.length) || (bstate.traits.length === 1 && bstate.traits[0] === a.dataset.way)));
+  $("#bmode").textContent = bstate.mode === "grid" ? "Table" : "Grid";
+  $("#bcount").textContent = `${out.results.length} notes`;
+  $("#bqtext").textContent = out.query || "(every note)";
+  $("#bqerr").textContent = out.errors.query || "";
+  // The sentence: each phrase opens its field's options.
+  $("#bsent").innerHTML = out.sentence.map((p) => p.field && !["search", "query"].includes(p.field)
+    ? `<a class="ph" data-open="${esc(p.field)}">${esc(p.text)}</a>` : esc(p.text)).join("") + ` <a class="ph muted" data-open="+fields">+ narrow by…</a>`;
+  $("#bsent").querySelectorAll("[data-open]").forEach((a) => (a.onclick = () => { bopen = bopen === a.dataset.open ? null : a.dataset.open; brender(); }));
+  // The open field: chips to pick from, or a range / contains box.
+  let opts = "";
+  if (bopen === "+fields") opts = `<span class="muted">Narrow by</span>` + out.columns.map((c) => `<a class="chip" data-field="${esc(c.field)}">${esc(c.label)}</a>`).join("");
+  else if (bopen === "traits") opts = `<span class="muted">Showing</span>` + [...new Set(notes.flatMap((n) => n.t))].sort().map((t) => `<a class="chip ${bstate.traits.includes(t) ? "on" : ""}" data-trait="${esc(t)}">${esc(label(t))}</a>`).join("") + `<a class="chip" data-done>Done</a>`;
+  else if (bopen) {
+    const kind = JSON.parse(wasm.kind(JSON.stringify(bstate), bopen));
+    if (kind === "number" || kind === "text") {
+      opts = `<span class="muted">${esc(label(bopen))}</span><input id="bbox" class="${out.errors[bopen] ? "bad" : ""}" value="${esc(bvalues(bopen).join(", "))}" placeholder="${kind === "number" ? ">25, 20-30, <20, >60" : "contains…"}">
+        <span class="muted">${kind === "number" ? ">25 · <25 · 20-30 · >20 <30 · commas mean any of" : "commas mean any of"}</span><a class="chip" data-done>Done</a><a class="chip" data-clear>Clear</a>`;
+    } else {
+      const have = bvalues(bopen).map((v) => v.toLowerCase());
+      const list = JSON.parse(wasm.options(JSON.stringify(bstate), bopen));
+      opts = `<span class="muted">${esc(label(bopen))}</span>` + list.slice(0, 60).map((v) => `<a class="chip ${have.includes(v.toLowerCase()) ? "on" : ""}" data-val="${esc(v)}">${esc(v)}</a>`).join("") + `<a class="chip" data-done>Done</a><a class="chip" data-clear>Clear</a>`;
+    }
+  }
+  $("#bopts").innerHTML = opts;
+  $("#bopts").querySelectorAll("[data-field]").forEach((a) => (a.onclick = () => { bopen = a.dataset.field; brender(); }));
+  $("#bopts").querySelectorAll("[data-trait]").forEach((a) => (a.onclick = () => {
+    const t = a.dataset.trait; bstate.traits = bstate.traits.includes(t) ? bstate.traits.filter((x) => x !== t) : [...bstate.traits, t]; brender();
+  }));
+  $("#bopts").querySelectorAll("[data-val]").forEach((a) => (a.onclick = () => { a.classList.contains("on") ? bremove(bopen, a.dataset.val) : badd(bopen, a.dataset.val); brender(); }));
+  $("#bopts").querySelectorAll("[data-done]").forEach((a) => (a.onclick = () => { bopen = null; brender(); }));
+  $("#bopts").querySelectorAll("[data-clear]").forEach((a) => (a.onclick = () => { bremove(bopen, null); brender(); }));
+  const box = $("#bbox");
+  if (box) { box.onchange = () => { bset(bopen, box.value); brender(); }; }
+  // Chips: what's on (× removes), then values worth narrowing by.
+  const on = bstate.filters.flatMap((f) => f.values.map((v) => [f.field, v]));
+  $("#bchips").innerHTML = on.map(([f, v], k) => `<a class="chip on" data-off="${k}">${esc(label(f))}: ${esc(v)} ×</a>`).join("") +
+    out.chips.map(([f, vals]) => `<span class="muted">${esc(label(f))}</span>` + vals.map((v) => `<a class="chip" data-add="${esc(f)}" data-v="${esc(v)}">${esc(v)}</a>`).join("")).join("");
+  $("#bchips").querySelectorAll("[data-off]").forEach((a) => (a.onclick = () => { const [f, v] = on[+a.dataset.off]; bremove(f, v); brender(); }));
+  $("#bchips").querySelectorAll("[data-add]").forEach((a) => (a.onclick = () => { badd(a.dataset.add, a.dataset.v); brender(); }));
+  // Results.
+  const shown = out.results.slice(0, bstate.mode === "grid" ? 600 : 2000);
+  if (bstate.mode === "grid") {
+    $("#bres").innerHTML = `<div class="tiles">${shown.map((i) => `<a class="tile ${bsel === i ? "sel" : ""}" data-i="${i}"><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div></a>`).join("")}</div>`;
+  } else {
+    const arrow = (f) => (out.sort.field === f ? (out.sort.desc ? " ▾" : " ▴") : "");
+    $("#bres").innerHTML = `<table class="btable"><thead><tr><th data-sort="name">Name${arrow("name")}</th>${out.columns.map((c) => `<th data-sort="${esc(c.field)}">${esc(c.label)}${arrow(c.field)}</th>`).join("")}</tr>
+      <tr class="filt"><td></td>${out.columns.map((c) => c.kind === "number" || c.kind === "text"
+        ? `<td><input data-box="${esc(c.field)}" class="${out.errors[c.field] ? "bad" : ""}" value="${esc(bvalues(c.field).join(", "))}" placeholder="${c.kind === "number" ? ">25, 20-30" : "contains…"}"></td>`
+        : `<td><a class="chip" data-open="${esc(c.field)}">${bvalues(c.field).length === 0 ? "Any" : bvalues(c.field).length === 1 ? esc(bvalues(c.field)[0]) : bvalues(c.field).length + " chosen"} ▾</a></td>`).join("")}</tr></thead>
+      <tbody>${shown.map((i, k) => `<tr data-i="${i}" class="${bsel === i ? "sel" : ""}"><td>${esc(notes[i].n)}</td>${out.cells[k].map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    $("#bres").querySelectorAll("[data-sort]").forEach((th) => (th.onclick = () => {
+      const f = th.dataset.sort; bstate.sort = { field: f, desc: out.sort.field === f ? !out.sort.desc : false }; brender();
+    }));
+    $("#bres").querySelectorAll("[data-box]").forEach((inp) => (inp.onchange = () => { bset(inp.dataset.box, inp.value); brender(); }));
+    $("#bres").querySelectorAll("[data-open]").forEach((a) => (a.onclick = () => { bopen = bopen === a.dataset.open ? null : a.dataset.open; brender(); }));
+  }
+  $("#bres").querySelectorAll("[data-i]").forEach((el) => {
+    el.onclick = () => { bsel = +el.dataset.i; brender(); };
+    el.ondblclick = () => { location.hash = href(notes[+el.dataset.i].n); };
+  });
+  bdetails(out);
+  bviews();
+}
+function bdetails(out) {
+  if (bsel == null) { $("#right").innerHTML = ""; return; }
+  const n = notes[bsel];
+  const fm = Object.fromEntries(parseFm(n.fm));
+  const first = (/<p>([\s\S]*?)<\/p>/.exec(n.h) || [, ""])[1];
+  const like = JSON.parse(wasm.more_like(bsel));
+  $("#right").innerHTML = `<div class="side">
+    ${n.img ? `<div class="pic" style="height:140px;border-radius:6px;background:url('${n.img}') center/cover"></div>` : ""}
+    <h3 style="margin:8px 0 2px">${esc(n.n)}</h3><div class="muted">${esc(n.t.map(label).join(", "))}</div>
+    <div class="fields">${out.columns.filter((c) => fm[c.field] && items(fm[c.field]).length).map((c) => `<span class="k">${esc(c.label)}</span><span>${items(fm[c.field]).map((v) => {
+      const shown = v.replace(/^\[\[|\]\]$/g, "").split("|").pop();
+      return c.kind === "link" || c.kind === "enum" ? `<a class="ph" data-nf="${esc(c.field)}" data-nv="${esc(shown)}">${esc(shown)}</a>` : esc(shown);
+    }).join(", ")}</span>`).join("")}</div>
+    ${first ? `<p>${first}</p>` : ""}<p><a class="chip" href="${href(n.n)}">Open note</a></p>
+    ${like.length ? `<h4>MORE LIKE THIS</h4>${like.map(([j, shared]) => `<a class="like" data-like="${j}">${esc(notes[j].n)}<br><span class="muted">${esc(shared.map((s) => "same " + label(s).toLowerCase()).join(", "))}</span></a>`).join("")}` : ""}</div>`;
+  $("#right").querySelectorAll("[data-nf]").forEach((a) => (a.onclick = () => { badd(a.dataset.nf, a.dataset.nv); brender(); }));
+  $("#right").querySelectorAll("[data-like]").forEach((a) => (a.onclick = () => { bsel = +a.dataset.like; brender(); }));
+}
+// Saved views: the vault's own (read only here) and the ones saved in this browser.
+function bviews() {
+  const el = $("#bviews");
+  if (!el) return;
+  const mine = webViews(), vault = site.views || [];
+  el.innerHTML = (vault.length || mine.length) ? [
+    ...vault.map((v, k) => `<a class="f" data-vv="${k}" title="${esc(v.query)}">${esc(v.name)}</a>`),
+    ...mine.map((v, k) => `<div class="f"><a data-mv="${k}" title="${esc(v.query || v.q || "")}">${esc(v.name)}</a>
+      <span class="acts"><a data-upd="${k}" title="Write the current view over this one">Update</a> <a data-ren="${k}">Rename</a> <a data-cln="${k}">Clone</a> <a data-del="${k}">×</a></span></div>`),
+  ].join("") : `<span class="muted">None yet. Narrow, then Save view.</span>`;
+  const load = (v) => { bstate = { traits: [], filters: [], search: "", query: "", mode: bstate.mode, ...(v.state || { query: v.query || v.q || "" }) }; $("#bname").value = bstate.search; $("#bqin").value = bstate.query; bopen = null; brender(); };
+  el.querySelectorAll("[data-vv]").forEach((a) => (a.onclick = () => load(vault[+a.dataset.vv])));
+  el.querySelectorAll("[data-mv]").forEach((a) => (a.onclick = () => load(mine[+a.dataset.mv])));
+  const save = () => { localStorage.setItem("lw.views", JSON.stringify(mine)); savedViews(); bviews(); };
+  el.querySelectorAll("[data-upd]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.upd]; v.state = JSON.parse(JSON.stringify(bstate)); v.query = brun().query; save(); toast(`Updated “${v.name}”.`); }));
+  el.querySelectorAll("[data-ren]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.ren]; const n = prompt("Rename view", v.name); if (n) { v.name = n; save(); } }));
+  el.querySelectorAll("[data-cln]").forEach((a) => (a.onclick = () => { const k = +a.dataset.cln; mine.splice(k + 1, 0, { ...JSON.parse(JSON.stringify(mine[k])), name: mine[k].name + " copy" }); save(); }));
+  el.querySelectorAll("[data-del]").forEach((a) => (a.onclick = () => {
+    const k = +a.dataset.del, gone = mine.splice(k, 1)[0]; save();
+    toast(`Deleted “${gone.name}”.`, () => { mine.splice(k, 0, gone); save(); });
+  }));
+}
+// Without WebAssembly: traits and a name search only.
+function browseBasic(params) {
+  $("#right").innerHTML = "";
+  const picked = new Set((params.get("t") || "").split(",").filter(Boolean)), name = params.get("s") || "";
+  const list = notes.map((n, i) => i).filter((i) => [...picked].every((t) => notes[i].t.includes(t)) && (!name || notes[i].n.toLowerCase().includes(name.toLowerCase())));
+  const traits = [...new Set(notes.flatMap((n) => n.t))].sort();
+  const url = (t2, s2) => "#/browse?" + new URLSearchParams(Object.entries({ t: [...t2].join(","), s: s2 }).filter(([, v]) => v)).toString();
+  const toggle = (t) => { const s = new Set(picked); s.has(t) ? s.delete(t) : s.add(t); return url(s, name); };
+  $("#main").innerHTML = `<div class="browse"><div class="facets">${traits.map((t) => `<a class="f ${picked.has(t) ? "on" : ""}" href="${toggle(t)}">${esc(label(t))}</a>`).join("")}</div>
+    <div style="flex:1;min-width:0"><div class="tools"><input id="bname" placeholder="Search names…" value="${esc(name)}"><span class="muted">${list.length} notes</span></div>
+    ${list.slice(0, 1000).map((i) => `<a class="row" href="${href(notes[i].n)}"><span style="width:260px;flex-shrink:0">${esc(notes[i].n)}</span><span class="t">${esc(notes[i].t.join(", "))}</span></a>`).join("")}</div></div>`;
+  $("#bname").onkeydown = (e) => { if (e.key === "Enter") location.hash = url(picked, e.target.value); };
 }
 
 // ---------- map ----------
@@ -384,9 +525,13 @@ async function edit(i) {
   };
 }
 
-function toast(msg) {
+function toast(msg, undo) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 4000);
+  if (undo) {
+    const a = document.createElement("a"); a.textContent = " Undo"; a.style.cursor = "pointer";
+    a.onclick = () => { t.hidden = true; undo(); }; t.append(a);
+  }
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), undo ? 8000 : 4000);
 }
 
 // ---------- routing ----------
@@ -422,6 +567,7 @@ async function main() {
     const mod = await import("./lorewright_web.js");
     await mod.default();
     mod.load(JSON.stringify(notes.map((n) => [n.p, n.fm])), JSON.stringify(Object.fromEntries([...byName].map(([k, i]) => [k, notes[i].n]))));
+    if (mod.setup) mod.setup(JSON.stringify(site.browse || {}), JSON.stringify(site.types || []));
     wasm = mod;
   } catch (e) { console.info("Lorewright: running without WebAssembly", e); }
   tree("");

@@ -11,6 +11,8 @@ use wasm_bindgen::prelude::*;
 #[derive(Default)]
 struct State {
     notes: Vec<Note>,
+    schema: Option<lorewright_core::Schema>,
+    browse: lorewright_core::browse::Config,
     /// Lowercase name or alias -> the note's name.
     names: HashMap<String, String>,
 }
@@ -28,8 +30,103 @@ pub fn load(notes: &str, names: &str) -> Result<(), JsError> {
         .into_iter()
         .map(|(rel, fm)| Note::parse(rel, &format!("---\n{fm}\n---\n")))
         .collect();
-    STATE.with(|s| *s.borrow_mut() = State { notes, names });
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.notes = notes;
+        s.names = names;
+    });
     Ok(())
+}
+
+/// The content browser's settings (`browse`, JSON) and the trait schemas (`types`, JSON list of
+/// TOML texts) from vault.json.
+#[wasm_bindgen]
+pub fn setup(browse: &str, types: &str) -> Result<(), JsError> {
+    let config: lorewright_core::browse::Config = serde_json::from_str(browse).unwrap_or_default();
+    let texts: Vec<String> = serde_json::from_str(types).unwrap_or_default();
+    let schema = if texts.is_empty() {
+        None
+    } else {
+        lorewright_core::Schema::from_texts(texts.iter().map(|t| t.as_str())).ok()
+    };
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.browse = config;
+        s.schema = schema;
+    });
+    Ok(())
+}
+
+fn with_ctx<T>(f: impl FnOnce(&lorewright_core::browse::Ctx) -> T) -> T {
+    STATE.with(|s| {
+        let s = s.borrow();
+        let ctx = lorewright_core::browse::Ctx::new(&s.notes, s.schema.as_ref(), &s.browse);
+        f(&ctx)
+    })
+}
+
+/// Run the content browser for a state (JSON). Returns JSON: results, columns, chips, sentence,
+/// errors, sort and the state as a query.
+#[wasm_bindgen]
+pub fn browse(state: &str) -> Result<String, JsError> {
+    use lorewright_core::browse;
+    let state: browse::State = serde_json::from_str(state)?;
+    Ok(with_ctx(|ctx| {
+        let out = browse::run(ctx, &state);
+        let cells: Vec<Vec<String>> = out
+            .results
+            .iter()
+            .take(2000)
+            .map(|&i| {
+                out.columns
+                    .iter()
+                    .map(|c| browse::cell(&ctx.notes[i], &c.field))
+                    .collect()
+            })
+            .collect();
+        serde_json::json!({
+            "results": out.results,
+            "cells": cells,
+            "columns": out.columns,
+            "chips": out.chips,
+            "sentence": out.sentence,
+            "errors": out.errors,
+            "sort": out.sort,
+            "query": browse::to_query(ctx, &state),
+        })
+        .to_string()
+    }))
+}
+
+/// A field's options for a state (JSON list): values that keep at least one result.
+#[wasm_bindgen]
+pub fn options(state: &str, field: &str) -> Result<String, JsError> {
+    use lorewright_core::browse;
+    let state: browse::State = serde_json::from_str(state)?;
+    Ok(with_ctx(|ctx| {
+        serde_json::to_string(&browse::options(ctx, &state, field)).unwrap_or_default()
+    }))
+}
+
+/// A field's kind for a state: link, enum, number or text.
+#[wasm_bindgen]
+pub fn kind(state: &str, field: &str) -> Result<String, JsError> {
+    use lorewright_core::browse;
+    let state: browse::State = serde_json::from_str(state)?;
+    Ok(with_ctx(|ctx| {
+        serde_json::to_string(&ctx.kind(&state, field)).unwrap_or_default()
+    }))
+}
+
+/// Notes like note `i`: JSON `[[index, [shared fields]], ...]`.
+#[wasm_bindgen]
+pub fn more_like(i: u32) -> String {
+    with_ctx(|ctx| {
+        if (i as usize) >= ctx.notes.len() {
+            return "[]".into();
+        }
+        serde_json::to_string(&lorewright_core::browse::more_like(ctx, i as usize, 8)).unwrap_or_default()
+    })
 }
 
 /// Indices of the notes a query matches.

@@ -70,7 +70,12 @@ enum Cmd {
     Context { note: String },
     /// Find notes. `Character && house == [[House Vey]] && age > 16`.
     Query {
+        /// The query. Leave it out with --view.
+        #[arg(default_value = "")]
         expr: String,
+        /// Run a saved view instead (by name).
+        #[arg(long)]
+        view: Option<String>,
         /// Comma-separated fields to print for each match.
         #[arg(long, value_delimiter = ',')]
         select: Vec<String>,
@@ -193,6 +198,11 @@ enum Cmd {
         #[arg(long, default_value = "master")]
         branch: String,
     },
+    /// Saved views: named queries kept with the vault in .lorewright/queries.toml.
+    Views {
+        #[command(subcommand)]
+        action: ViewCmd,
+    },
     /// List recent changes made through Lorewright (newest first).
     History {
         #[arg(long, default_value_t = 20)]
@@ -200,6 +210,25 @@ enum Cmd {
     },
     /// Undo the newest change. Refuses if a file it touched has changed since.
     Undo,
+}
+
+#[derive(Subcommand)]
+enum ViewCmd {
+    /// Every saved view and its query.
+    List,
+    /// The notes a saved view finds, in the view's order.
+    Run {
+        name: String,
+        /// Comma-separated fields to print for each match.
+        #[arg(long, value_delimiter = ',')]
+        select: Vec<String>,
+        #[arg(long, default_value_t = 0)]
+        limit: usize,
+    },
+    /// Save a query as a view (replaces a view of the same name).
+    Save { name: String, query: String },
+    /// Delete a saved view.
+    Rm { name: String },
 }
 
 type Res<T> = Result<T, String>;
@@ -254,10 +283,19 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Context { note } => cmd_context(&cx, &note),
         Cmd::Query {
             expr,
+            view,
             select,
             count,
             limit,
-        } => cmd_query(&cx, &expr, &select, count, limit),
+        } => {
+            let expr = match view {
+                Some(name) => view_query(&cx, &name)?,
+                None if expr.trim().is_empty() => return Err("give a query, or --view <name>".into()),
+                None => expr,
+            };
+            cmd_query(&cx, &expr, &select, count, limit)
+        }
+        Cmd::Views { action } => cmd_views(&cx, action),
         Cmd::Set { args, where_ } => {
             let (note, field, rest) = split_args(&args, where_.is_some(), "field")?;
             change(&cx, &format!("set {field}"), |ops| {
@@ -1118,6 +1156,113 @@ fn cmd_site(
                 " (without WebAssembly: queries and the edit preview are off)"
             }
         );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn view_query(cx: &Ctx, name: &str) -> Res<String> {
+    lorewright_core::views::load(&cx.root)
+        .into_iter()
+        .find(|v| v.name.eq_ignore_ascii_case(name))
+        .map(|v| v.query)
+        .ok_or_else(|| format!("no saved view called {name:?} (see `lorewright views list`)"))
+}
+
+fn cmd_views(cx: &Ctx, action: ViewCmd) -> Res<ExitCode> {
+    use lorewright_core::browse;
+    use lorewright_core::views::{self, View};
+    let mut all = views::load(&cx.root);
+    match action {
+        ViewCmd::List => {
+            if cx.json {
+                let v: Vec<Json> = all
+                    .iter()
+                    .map(|v| json!({"name": v.name, "query": v.query}))
+                    .collect();
+                println!("{}", Json::Array(v));
+            } else if all.is_empty() {
+                println!("no saved views");
+            } else {
+                for v in &all {
+                    println!("{}\t{}", v.name, v.query);
+                }
+            }
+        }
+        ViewCmd::Run { name, select, limit } => {
+            let v = all
+                .iter()
+                .find(|v| v.name.eq_ignore_ascii_case(&name))
+                .ok_or_else(|| format!("no saved view called {name:?}"))?;
+            let Some(state) = &v.state else {
+                return cmd_query(cx, &v.query, &select, false, limit);
+            };
+            // A view made in the browser: run it the way the browser does, so the order matches.
+            let config = browse::Config::load(&cx.root);
+            let bcx = browse::Ctx::new(&cx.vault.notes, cx.schema.as_ref(), &config);
+            let out = browse::run(&bcx, state);
+            if let Some(e) = out.errors.values().next() {
+                return Err(e.clone());
+            }
+            let mut hits = out.results;
+            if limit > 0 {
+                hits.truncate(limit);
+            }
+            if cx.json {
+                let v: Vec<Json> = hits
+                    .iter()
+                    .map(|&i| {
+                        let n = &cx.vault.notes[i];
+                        let mut o = json!({"name": n.stem, "path": n.rel});
+                        for k in &select {
+                            o[k] = field_json(n.field(k).unwrap_or(""));
+                        }
+                        o
+                    })
+                    .collect();
+                println!("{}", Json::Array(v));
+            } else {
+                for &i in &hits {
+                    let n = &cx.vault.notes[i];
+                    let extra: Vec<String> = select.iter().map(|k| browse::cell(n, k)).collect();
+                    if extra.is_empty() {
+                        println!("{}", n.stem);
+                    } else {
+                        println!("{}\t{}", n.stem, extra.join("\t"));
+                    }
+                }
+            }
+        }
+        ViewCmd::Save { name, query } => {
+            lorewright_core::query::parse(&query)?;
+            let view = View {
+                name: name.clone(),
+                query,
+                state: None,
+            };
+            match all.iter_mut().find(|v| v.name.eq_ignore_ascii_case(&name)) {
+                Some(v) => *v = view,
+                None => all.push(view),
+            }
+            if !cx.dry_run {
+                views::save(&cx.root, &all)?;
+            }
+            if !cx.quiet {
+                println!("saved view {name:?}");
+            }
+        }
+        ViewCmd::Rm { name } => {
+            let before = all.len();
+            all.retain(|v| !v.name.eq_ignore_ascii_case(&name));
+            if all.len() == before {
+                return Err(format!("no saved view called {name:?}"));
+            }
+            if !cx.dry_run {
+                views::save(&cx.root, &all)?;
+            }
+            if !cx.quiet {
+                println!("deleted view {name:?}");
+            }
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

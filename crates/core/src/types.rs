@@ -69,6 +69,16 @@ impl Schema {
         Ok(Schema { traits })
     }
 
+    /// Schemas from the text of each `.types/*.toml` file (for the browser, which has no folder).
+    pub fn from_texts<'a>(texts: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
+        let mut traits = BTreeMap::new();
+        for text in texts {
+            let t: Trait = toml::from_str(text).map_err(|e| e.to_string())?;
+            traits.insert(t.name.clone(), t);
+        }
+        Ok(Schema { traits })
+    }
+
     pub fn known(&self) -> BTreeSet<String> {
         let mut k: BTreeSet<String> = self.traits.keys().cloned().collect();
         k.insert("index".into()); // a dashboard convention, not a trait

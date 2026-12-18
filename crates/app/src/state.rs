@@ -19,7 +19,7 @@ pub enum LoreEvent {
     /// Files changed underneath (a command, undo, another program): reload what is shown.
     Reloaded,
     /// The content browser's query was set from elsewhere (a saved query in the Outliner).
-    QueryChosen(String),
+    QueryChosen(usize),
     /// The saved queries changed.
     QueriesChanged,
 }
@@ -40,8 +40,10 @@ pub struct Lore {
     pub journal: Option<Journal>,
     /// Text typed in the editor but not saved yet, so a command can save it first.
     pub pending: Option<(usize, String)>,
-    /// Saved queries (name, query), kept in the vault's `.lorewright/queries.toml`.
-    pub queries: Vec<(String, String)>,
+    /// Saved views, kept in the vault's `.lorewright/queries.toml`.
+    pub queries: Vec<lorewright_core::views::View>,
+    /// The vault's content browser settings (`.lorewright/browse.toml`).
+    pub browse: lorewright_core::browse::Config,
     /// Watches the vault for edits made by other programs (the CLI, git, an AI).
     watcher: Option<crate::watch::Watch>,
     /// When we last wrote, so our own writes don't count as outside changes.
@@ -64,6 +66,7 @@ impl Lore {
             journal: None,
             pending: None,
             queries: Vec::new(),
+            browse: Default::default(),
             watcher: None,
             last_write: std::time::Instant::now(),
         }
@@ -76,7 +79,8 @@ impl Lore {
                 self.vault = Some(vault);
                 self.schema = schema;
                 self.journal = Journal::for_vault(root).ok();
-                self.queries = crate::queries::load(root);
+                self.queries = lorewright_core::views::load(root);
+                self.browse = lorewright_core::browse::Config::load(root);
                 self.watcher = crate::watch::Watch::start(root);
                 self.current = None;
                 self.history.clear();
@@ -289,14 +293,16 @@ impl Lore {
     }
 
     pub fn save_queries(&mut self, cx: &mut Context<Self>) {
-        if let Some(root) = self.root() {
-            crate::queries::save(&root, &self.queries);
+        if let Some(root) = self.root()
+            && let Err(e) = lorewright_core::views::save(&root, &self.queries)
+        {
+            log::warn!("couldn't save views: {e}");
         }
         cx.emit(LoreEvent::QueriesChanged);
         cx.notify();
     }
 
-    pub fn choose_query(&mut self, q: String, cx: &mut Context<Self>) {
-        cx.emit(LoreEvent::QueryChosen(q));
+    pub fn choose_query(&mut self, k: usize, cx: &mut Context<Self>) {
+        cx.emit(LoreEvent::QueryChosen(k));
     }
 }

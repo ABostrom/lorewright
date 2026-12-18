@@ -11,7 +11,6 @@ mod editor;
 mod graph_view;
 mod map_view;
 mod outliner;
-mod queries;
 mod state;
 mod switcher;
 mod timeline_view;

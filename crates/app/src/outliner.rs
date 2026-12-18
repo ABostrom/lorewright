@@ -147,10 +147,11 @@ impl Render for Outliner {
                     .pt_1()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child("QUERIES"),
+                    .child("SAVED VIEWS"),
             );
         }
-        for (k, (name, q)) in queries.into_iter().enumerate() {
+        for (k, view) in queries.into_iter().enumerate() {
+            let name = view.name;
             let (lore_a, lore_b) = (self.lore.clone(), self.lore.clone());
             saved = saved.child(
                 h_flex()
@@ -186,8 +187,7 @@ impl Render for Outliner {
                             }),
                     )
                     .on_click(move |_, _, cx| {
-                        let q = q.clone();
-                        lore_a.update(cx, |l, cx| l.choose_query(q, cx));
+                        lore_a.update(cx, |l, cx| l.choose_query(k, cx));
                     }),
             );
         }
