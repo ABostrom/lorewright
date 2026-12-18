@@ -336,17 +336,30 @@ function showMap(focus) {
     const at = f.kind === "point" ? f.at : [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
     const i = resolve(name);
     const t = i == null ? [] : notes[i].t;
-    return { name, at, i, point: f.kind === "point", c: placeColour[t.find((x) => placeColour[x])] || "#666", rank: f.kind === "point" ? 2 : f.kind === "line" ? 1 : 0 };
+    const kind = i == null ? "unwritten" : t.find((x) => placeColour[x]) || "other";
+    return { name, at, i, kind, point: f.kind === "point", c: placeColour[kind] || "#5a5a5a", rank: f.kind === "point" ? 2 : f.kind === "line" ? 1 : 0 };
   }).sort((a, b) => a.rank - b.rank);
+  // The key: each kind's pin and count; click one to show or hide it.
+  const KINDS = [["settlement", "Settlements"], ["landmark", "Landmarks"], ["region", "Regions"], ["continent", "Continents"], ["feature", "Forests, deserts…"], ["range", "Mountains"], ["waterway", "Rivers and seas"], ["other", "Other"], ["unwritten", "No note yet"]];
+  const hidden = new Set(JSON.parse(localStorage.getItem("lw.mapHidden") || "[]"));
+  const counts = {}; for (const p of pins) counts[p.kind] = (counts[p.kind] || 0) + 1;
+  const keyHtml = () => `<div class="maphead">Key</div>` + KINDS.filter(([k]) => counts[k]).map(([k, label]) =>
+    `<button class="keyrow ${hidden.has(k) ? "off" : ""}" data-kind="${k}" aria-pressed="${!hidden.has(k)}"><i style="background:${placeColour[k] || "#5a5a5a"};${["settlement", "landmark", "other", "unwritten"].includes(k) ? "" : "border-radius:2px"}"></i><span>${label}</span><b>${counts[k]}</b></button>`).join("");
   const draw = () => {
     const w = W * zoom, h = H * zoom;
     const label = (p) => p.i === focus || (p.point ? zoom >= 0.35 : zoom >= 0.6);
     $("#mapin").style.width = w + "px";
-    $("#mapin").innerHTML = `<img src="${m.image}" width="${w}" height="${h}" alt="">` + pins.map((p) =>
+    $("#mapin").innerHTML = `<img src="${m.image}" width="${w}" height="${h}" alt="">` + pins.filter((p) => !hidden.has(p.kind) || (p.i === focus && p.i != null)).map((p) =>
       `<a class="pin ${p.i === focus && p.i != null ? "on" : ""}" style="left:${p.at[0] * w}px;top:${p.at[1] * h}px" ${p.i != null ? `href="${href(notes[p.i].n)}"` : ""} title="${esc(p.name)}"><i style="background:${p.c};${p.point ? "" : "border-radius:2px"}"></i>${label(p) ? `<span>${esc(p.name)}</span>` : ""}</a>`).join("");
     $("#zoomv").textContent = Math.round(zoom * 100) + "%";
   };
-  $("#main").innerHTML = `<div class="tools"><button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span></div><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div>`;
+  $("#main").innerHTML = `<div class="tools"><button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span></div><div class="mapbox"><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div><div class="mapkey" id="mapkey">${keyHtml()}</div></div>`;
+  $("#mapkey").onclick = (e) => {
+    const b = e.target.closest("[data-kind]"); if (!b) return;
+    const k = b.dataset.kind; hidden.has(k) ? hidden.delete(k) : hidden.add(k);
+    localStorage.setItem("lw.mapHidden", JSON.stringify([...hidden]));
+    $("#mapkey").innerHTML = keyHtml(); draw();
+  };
   const wrap = $("#mapwrap");
   // Zoom to z, keeping the map point under (ax, ay) — a position in the view — where it is.
   const rezoom = (z, ax = wrap.clientWidth / 2, ay = wrap.clientHeight / 2) => {

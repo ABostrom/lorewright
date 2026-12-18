@@ -73,6 +73,15 @@ h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: 0.02em; }
 .pin.on i { width: 13px; height: 13px; border-color: var(--accent); }
 .mapwrap { overflow: auto; height: calc(100vh - 150px); border: 1px solid var(--line); border-radius: 6px; cursor: grab; user-select: none; outline: none; }
 .mapwrap.grabbing { cursor: grabbing; }
+.mapbox { position: relative; }
+.mapkey { position: absolute; left: 10px; bottom: 10px; min-width: 190px; padding: 8px; border-radius: 6px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); font-size: 12px; }
+.mapkey .maphead { font-family: var(--heading); color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; padding: 0 4px 4px; }
+.keyrow { display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; color: var(--fg); padding: 2px 4px; border-radius: 4px; text-align: left; }
+.keyrow:hover { background: var(--hover); }
+.keyrow.off { opacity: 0.45; }
+.keyrow i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid #000a; flex-shrink: 0; }
+.keyrow span { flex: 1; }
+.keyrow b { font-weight: 400; color: var(--muted); }
 .editor { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; height: calc(100vh - 170px); }
 .editor textarea { width: 100%; height: 100%; font: 13px/1.5 ui-monospace, Consolas, monospace; resize: none; }
 .editor .note { overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 8px 16px; }
