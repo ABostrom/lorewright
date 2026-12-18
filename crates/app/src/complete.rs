@@ -50,7 +50,7 @@ impl CompletionProvider for LinkCompletions {
             return empty();
         }
         let start = line_start + rel_start;
-        let close = rope.slice(offset..(offset + 2).min(rope.len())).to_string() == "]]";
+        let close = rope.slice(offset..(offset + 2).min(rope.len())) == "]]";
         let range = Range {
             start: rope.offset_to_position(start),
             end: rope.offset_to_position(offset),
