@@ -1,0 +1,669 @@
+//! The commands. Each one stages its edits in a [`Tx`], keeps two-way links in step, and bumps
+//! `updated:` on every note it changes. Nothing is written until the caller commits the plan.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::fm::{self, Value, as_link, list_items, same_item};
+use crate::note::{Note, links, scalar, split_frontmatter};
+use crate::tx::{Plan, Tx};
+use crate::types::Schema;
+use crate::vault::{Target, Vault};
+
+/// Today as `YYYY-MM-DD` (UTC).
+pub fn today() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+pub struct Ops<'a> {
+    vault: &'a Vault,
+    schema: Option<&'a Schema>,
+    tx: Tx<'a>,
+    today: String,
+    /// One line per thing done, for the summary.
+    pub log: Vec<String>,
+    /// Notes created in this transaction: name -> path.
+    created: Vec<(String, String)>,
+    /// Notes renamed or moved in this transaction: old path -> new path.
+    moved: Vec<(String, String)>,
+}
+
+static LINK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^]*)([#^][^\[\]|]*)?(\|[^\[\]]*)?\]\]").unwrap());
+
+impl<'a> Ops<'a> {
+    pub fn new(vault: &'a Vault, schema: Option<&'a Schema>, label: impl Into<String>) -> Self {
+        Ops {
+            vault,
+            schema,
+            tx: Tx::new(vault, label),
+            today: today(),
+            log: Vec::new(),
+            created: Vec::new(),
+            moved: Vec::new(),
+        }
+    }
+
+    /// Finish: the edits, their diff and the checker's verdict. Commit it or drop it.
+    pub fn plan(self) -> Plan {
+        self.tx.plan(self.schema)
+    }
+
+    /// A note by name, alias-free link target, or vault path. Follows renames made in this transaction.
+    pub fn resolve(&self, name: &str) -> Result<String, String> {
+        let name = scalar(name.trim());
+        let target = links(name).first().cloned().unwrap_or_else(|| name.to_string());
+        let mut rel =
+            if let Some((_, rel)) = self.created.iter().find(|(n, _)| n.eq_ignore_ascii_case(&target)) {
+                rel.clone()
+            } else if target.ends_with(".md") && self.vault.index_of(&target).is_some() {
+                target.clone()
+            } else {
+                match self.vault.resolve(&target) {
+                    Some(Target::Note(i)) => self.vault.notes[i].rel.clone(),
+                    _ => return Err(format!("no note called '{target}'")),
+                }
+            };
+        while let Some((_, to)) = self.moved.iter().find(|(from, _)| *from == rel) {
+            rel = to.clone();
+        }
+        Ok(rel)
+    }
+
+    pub fn text(&self, rel: &str) -> Result<String, String> {
+        self.tx.read(rel).ok_or_else(|| format!("{rel} doesn't exist"))
+    }
+
+    pub fn note(&self, rel: &str) -> Result<Note, String> {
+        Ok(Note::parse(
+            rel.to_string(),
+            &self.text(rel)?.replace("\r\n", "\n"),
+        ))
+    }
+
+    fn stem(rel: &str) -> String {
+        rel.rsplit('/')
+            .next()
+            .unwrap_or(rel)
+            .trim_end_matches(".md")
+            .to_string()
+    }
+
+    /// Stage new text for a note, bumping `updated:` if it changed.
+    fn put(&mut self, rel: &str, text: String) -> Result<(), String> {
+        let old = self.text(rel).ok();
+        if old.as_deref() == Some(text.as_str()) {
+            return Ok(());
+        }
+        let text = if fm::get(&text, "updated").is_some() {
+            fm::set(&text, "updated", &Value::Scalar(self.today.clone()))
+        } else {
+            text
+        };
+        self.tx.write(rel, text);
+        Ok(())
+    }
+
+    fn field_kind(&self, note: &Note, field: &str) -> String {
+        self.schema
+            .and_then(|s| s.field(&note.components, field))
+            .map(|f| f.kind.clone())
+            .unwrap_or_default()
+    }
+
+    /// Set a field. Lists take several values; link fields get `[[...]]` added. Keeps two-way
+    /// links in step: the old parent loses this note from its list, the new one gains it.
+    pub fn set(&mut self, name: &str, field: &str, values: &[String]) -> Result<(), String> {
+        self.set_inner(name, field, values, true)
+    }
+
+    fn set_inner(&mut self, name: &str, field: &str, values: &[String], cascade: bool) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        let kind = self.field_kind(&note, field);
+        let is_link = kind.contains("link");
+        let is_list = kind.starts_with("list")
+            || (kind.is_empty()
+                && note.field(field).is_some_and(|v| {
+                    list_items(v).len() > 1
+                        || v.trim_start().starts_with('[') && !v.trim_start().starts_with("[[")
+                }))
+            || values.len() > 1;
+        let items: Vec<String> = values
+            .iter()
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+            .map(|v| {
+                if is_link {
+                    as_link(v)
+                } else {
+                    scalar(v).to_string()
+                }
+            })
+            .collect();
+        if let Some(allowed) = self
+            .schema
+            .and_then(|s| s.field(&note.components, field))
+            .map(|f| &f.values)
+            && !allowed.is_empty()
+            && let Some(bad) = items
+                .iter()
+                .find(|v| !allowed.iter().any(|a| a.eq_ignore_ascii_case(v)))
+        {
+            return Err(format!(
+                "{field} can't be '{bad}'; it is one of: {}",
+                allowed.join(", ")
+            ));
+        }
+        if is_link && cascade {
+            for v in &items {
+                self.resolve(v).map_err(|e| format!("{field}: {e}"))?;
+            }
+        }
+        let old: Vec<String> = note.field(field).map(list_items).unwrap_or_default();
+        let value = if is_list {
+            Value::List(items.clone())
+        } else {
+            Value::Scalar(items.first().cloned().unwrap_or_default())
+        };
+        let text = fm::set(&self.text(&rel)?, field, &value);
+        self.put(&rel, text)?;
+        self.log.push(format!("set {}.{field}", note.stem));
+        if cascade && is_link {
+            let removed: Vec<&String> = old
+                .iter()
+                .filter(|o| !items.iter().any(|n| same_item(o, n)))
+                .collect();
+            let added: Vec<&String> = items
+                .iter()
+                .filter(|n| !old.iter().any(|o| same_item(o, n)))
+                .collect();
+            for r in removed {
+                self.unlink_inverse(&note, field, r)?;
+            }
+            for a in added {
+                self.link_inverse(&note, field, a)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The other side of `note.field -> target`, for each two-way rule that covers it.
+    fn inverses(&self, note: &Note, field: &str, target: &Note) -> Vec<String> {
+        let Some(schema) = self.schema else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for r in schema.two_way() {
+            if note.components.contains(&r.child)
+                && r.child_field == field
+                && target.components.contains(&r.parent)
+            {
+                out.push(r.parent_field.clone());
+            } else if note.components.contains(&r.parent)
+                && r.parent_field == field
+                && target.components.contains(&r.child)
+            {
+                out.push(r.child_field.clone());
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn link_inverse(&mut self, note: &Note, field: &str, target: &str) -> Result<(), String> {
+        let Ok(trel) = self.resolve(target) else {
+            return Ok(());
+        };
+        let tnote = self.note(&trel)?;
+        let me = format!("[[{}]]", note.stem);
+        for inv in self.inverses(note, field, &tnote) {
+            let kind = self.field_kind(&tnote, &inv);
+            if kind.starts_with("list") {
+                if let Some(t) = fm::add_item(&self.text(&trel)?, &inv, &me) {
+                    self.put(&trel, t)?;
+                    self.log
+                        .push(format!("  + {}.{inv} += {}", tnote.stem, note.stem));
+                }
+            } else {
+                // A single link: point it here, and take the target out of its old parent's list.
+                let current = tnote.field(&inv).map(list_items).unwrap_or_default();
+                if current.iter().any(|c| same_item(c, &me)) {
+                    continue;
+                }
+                self.set_inner(&trel, &inv, std::slice::from_ref(&me), false)?;
+                for old in current {
+                    if let Ok(orel) = self.resolve(&old) {
+                        let onote = self.note(&orel)?;
+                        if let Some(t) =
+                            fm::remove_item(&self.text(&orel)?, field, &format!("[[{}]]", tnote.stem))
+                        {
+                            self.put(&orel, t)?;
+                            self.log
+                                .push(format!("  - {}.{field} -= {}", onote.stem, tnote.stem));
+                        }
+                    }
+                }
+                self.log.push(format!("  ~ {}.{inv} = {}", tnote.stem, note.stem));
+            }
+        }
+        Ok(())
+    }
+
+    fn unlink_inverse(&mut self, note: &Note, field: &str, target: &str) -> Result<(), String> {
+        let Ok(trel) = self.resolve(target) else {
+            return Ok(());
+        };
+        let tnote = self.note(&trel)?;
+        let me = format!("[[{}]]", note.stem);
+        for inv in self.inverses(note, field, &tnote) {
+            let kind = self.field_kind(&tnote, &inv);
+            if kind.starts_with("list") {
+                if let Some(t) = fm::remove_item(&self.text(&trel)?, &inv, &me) {
+                    self.put(&trel, t)?;
+                    self.log
+                        .push(format!("  - {}.{inv} -= {}", tnote.stem, note.stem));
+                }
+            } else if tnote
+                .field(&inv)
+                .map(list_items)
+                .unwrap_or_default()
+                .iter()
+                .any(|c| same_item(c, &me))
+            {
+                self.set_inner(&trel, &inv, &[], false)?;
+                self.log.push(format!("  ~ {}.{inv} cleared", tnote.stem));
+            }
+        }
+        Ok(())
+    }
+
+    /// Add items to a list field (two-way kept).
+    pub fn add(&mut self, name: &str, field: &str, items: &[String]) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        let mut cur = note.field(field).map(list_items).unwrap_or_default();
+        let is_link = self.field_kind(&note, field).contains("link");
+        for i in items {
+            let i = if is_link { as_link(i) } else { i.clone() };
+            if !cur.iter().any(|c| same_item(c, &i)) {
+                cur.push(i);
+            }
+        }
+        if !self.field_kind(&note, field).starts_with("list") && cur.len() == 1 {
+            // Still a list on disk, even with one item.
+            let text = fm::set(&self.text(&rel)?, field, &Value::List(Vec::new()));
+            self.put(&rel, text)?;
+        }
+        self.set_list(name, field, cur)
+    }
+
+    /// Remove items from a list field (two-way kept).
+    pub fn remove(&mut self, name: &str, field: &str, items: &[String]) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        let cur: Vec<String> = note
+            .field(field)
+            .map(list_items)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| !items.iter().any(|i| same_item(c, i)))
+            .collect();
+        self.set_list(name, field, cur)
+    }
+
+    fn set_list(&mut self, name: &str, field: &str, items: Vec<String>) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        let old: Vec<String> = note.field(field).map(list_items).unwrap_or_default();
+        let text = fm::set(&self.text(&rel)?, field, &Value::List(items.clone()));
+        self.put(&rel, text)?;
+        self.log.push(format!("set {}.{field}", note.stem));
+        if self.field_kind(&note, field).contains("link")
+            || items.iter().chain(&old).any(|i| i.contains("[["))
+        {
+            for r in old.iter().filter(|o| !items.iter().any(|n| same_item(o, n))) {
+                self.unlink_inverse(&note, field, r)?;
+            }
+            for a in items.iter().filter(|n| !old.iter().any(|o| same_item(o, n))) {
+                self.link_inverse(&note, field, a)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every note path, with this transaction's creations and moves applied.
+    fn all_rels(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .vault
+            .notes
+            .iter()
+            .map(|n| {
+                let mut r = n.rel.clone();
+                while let Some((_, to)) = self.moved.iter().find(|(f, _)| *f == r) {
+                    r = to.clone();
+                }
+                r
+            })
+            .collect();
+        out.extend(self.created.iter().map(|(_, r)| r.clone()));
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Rename a note and rewrite every link to it (display text is kept). The old name can stay as an alias.
+    pub fn rename(&mut self, name: &str, new_name: &str, keep_alias: bool) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let old_stem = Self::stem(&rel);
+        let new_name = new_name.trim().trim_end_matches(".md");
+        if new_name.contains(['/', '\\', '[', ']', '|', '#', '^']) {
+            return Err(format!("'{new_name}' can't be a note name"));
+        }
+        if self
+            .vault
+            .resolve(new_name)
+            .is_some_and(|t| t != Target::Note(self.vault.index_of(&rel).unwrap_or(usize::MAX)))
+        {
+            return Err(format!("a note called '{new_name}' already exists"));
+        }
+        let new_rel = match rel.rsplit_once('/') {
+            Some((dir, _)) => format!("{dir}/{new_name}.md"),
+            None => format!("{new_name}.md"),
+        };
+        // Rewrite links everywhere, this note included.
+        let mut touched = 0;
+        for r in self.all_rels() {
+            let Ok(text) = self.text(&r) else { continue };
+            let out = LINK_RE.replace_all(&text, |c: &regex::Captures| {
+                let target = c[2].trim();
+                let base = target
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(target)
+                    .trim_end_matches(".md");
+                if base.eq_ignore_ascii_case(&old_stem) {
+                    let display = c.get(4).map_or("", |m| m.as_str());
+                    let anchor = c.get(3).map_or("", |m| m.as_str());
+                    format!("{}[[{new_name}{anchor}{display}]]", &c[1])
+                } else {
+                    c[0].to_string()
+                }
+            });
+            if out != text {
+                touched += 1;
+                self.put(&r, out.into_owned())?;
+            }
+        }
+        let mut text = self.text(&rel)?;
+        if keep_alias {
+            text = fm::add_item(&text, "aliases", &old_stem).unwrap_or(text);
+        }
+        if let Some(h) = text.lines().find(|l| l.trim() == format!("# {old_stem}")) {
+            text = text.replacen(h, &format!("# {new_name}"), 1);
+        }
+        self.tx.delete(&rel);
+        self.tx.write(&new_rel, text);
+        self.moved.push((rel, new_rel.clone()));
+        self.log.push(format!(
+            "renamed {old_stem} -> {new_name} ({touched} notes relinked)"
+        ));
+        Ok(())
+    }
+
+    /// Move a note to another folder (under docs/). Links are by name, so none change.
+    pub fn move_to(&mut self, name: &str, folder: &str) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let folder = folder.trim().trim_matches('/').replace('\\', "/");
+        let folder = folder.strip_prefix("docs/").unwrap_or(&folder).to_string();
+        let new_rel = if folder.is_empty() {
+            format!("{}.md", Self::stem(&rel))
+        } else {
+            format!("{folder}/{}.md", Self::stem(&rel))
+        };
+        if new_rel == rel {
+            return Ok(());
+        }
+        let text = self.text(&rel)?;
+        self.tx.delete(&rel);
+        self.tx.write(&new_rel, text);
+        self.moved.push((rel.clone(), new_rel.clone()));
+        self.log.push(format!("moved {rel} -> {new_rel}"));
+        Ok(())
+    }
+
+    /// The empty frontmatter and body for a trait, from its template (keys in template order).
+    fn skeleton(&self, traits: &[String], title: &str) -> Result<String, String> {
+        let schema = self.schema.ok_or("no .types/ schema loaded")?;
+        let mut keys: Vec<(String, bool)> = Vec::new();
+        let mut body: Vec<String> = Vec::new();
+        for t in traits {
+            let tr = schema
+                .traits
+                .get(t)
+                .ok_or_else(|| format!("unknown trait '{t}'"))?;
+            let tpl = tr
+                .template
+                .as_ref()
+                .and_then(|p| std::fs::read_to_string(self.vault.root.join(p)).ok())
+                .unwrap_or_default();
+            let (fm_text, _) = split_frontmatter(&tpl);
+            for line in fm_text.unwrap_or("").lines() {
+                if let Some((k, v)) = line.split_once(':')
+                    && !line.starts_with([' ', '-', '#'])
+                {
+                    let k = k.trim().to_string();
+                    let v = v.split(" #").next().unwrap_or("").trim();
+                    if !keys.iter().any(|(x, _)| *x == k) {
+                        keys.push((k, v.starts_with('[')));
+                    }
+                }
+            }
+            for (k, f) in &tr.fields {
+                if !keys.iter().any(|(x, _)| x == k) {
+                    keys.push((k.clone(), f.kind.starts_with("list")));
+                }
+            }
+            for h in &tr.body {
+                if !body.contains(h) {
+                    body.push(h.clone());
+                }
+            }
+        }
+        let mut fm_lines = Vec::new();
+        for (k, is_list) in keys {
+            let v = match k.as_str() {
+                "components" => format!("[{}]", traits.join(", ")),
+                "status" => "stub".to_string(),
+                "created" | "updated" => format!("'{}'", self.today),
+                _ if is_list => "[]".to_string(),
+                _ => "''".to_string(),
+            };
+            fm_lines.push(format!("{k}: {v}"));
+        }
+        if !fm_lines.iter().any(|l| l.starts_with("components:")) {
+            fm_lines.insert(0, format!("components: [{}]", traits.join(", ")));
+        }
+        let mut out = format!("---\n{}\n---\n# {title}\n", fm_lines.join("\n"));
+        for h in body {
+            out.push_str(&format!("\n## {h}\n"));
+        }
+        Ok(out)
+    }
+
+    /// Create a note from its traits' templates in `folder`, then set fields (two-way kept).
+    pub fn create(
+        &mut self,
+        traits: &[String],
+        name: &str,
+        folder: &str,
+        fields: &[(String, Vec<String>)],
+    ) -> Result<String, String> {
+        let name = name.trim();
+        if self.vault.resolve(name).is_some()
+            || self.created.iter().any(|(n, _)| n.eq_ignore_ascii_case(name))
+        {
+            return Err(format!("a note called '{name}' already exists"));
+        }
+        let folder = folder.trim().trim_matches('/').replace('\\', "/");
+        let folder = folder.strip_prefix("docs/").unwrap_or(&folder).to_string();
+        let rel = if folder.is_empty() {
+            format!("{name}.md")
+        } else {
+            format!("{folder}/{name}.md")
+        };
+        let text = self.skeleton(traits, name)?;
+        self.tx.write(&rel, text);
+        self.created.push((name.to_string(), rel.clone()));
+        self.log.push(format!("created {rel}"));
+        for (k, v) in fields {
+            self.set(name, k, v)?;
+        }
+        Ok(rel)
+    }
+
+    /// Add or drop a trait. Adding brings the trait's empty fields; dropping keeps the values.
+    pub fn retype(&mut self, name: &str, add: &[String], drop: &[String]) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        let mut comps = note.components.clone();
+        for a in add {
+            if !comps.contains(a) {
+                comps.push(a.clone());
+            }
+        }
+        comps.retain(|c| !drop.contains(c));
+        let mut text = fm::set(&self.text(&rel)?, "components", &Value::Scalar(String::new()));
+        text = text.replacen(
+            "components: ''",
+            &format!("components: [{}]", comps.join(", ")),
+            1,
+        );
+        if !add.is_empty() {
+            let skel = self.skeleton(add, &note.stem)?;
+            for line in split_frontmatter(&skel).0.unwrap_or("").lines() {
+                if let Some((k, v)) = line.split_once(": ")
+                    && fm::get(&text, k).is_none()
+                {
+                    let value = if v == "[]" {
+                        Value::List(vec![])
+                    } else {
+                        Value::Scalar(String::new())
+                    };
+                    text = fm::set(&text, k, &value);
+                }
+            }
+        }
+        self.put(&rel, text)?;
+        self.log
+            .push(format!("{}: traits now [{}]", note.stem, comps.join(", ")));
+        Ok(())
+    }
+
+    /// Notes (by path) that a query matches, in the staged state.
+    pub fn query(&self, q: &str) -> Result<Vec<Note>, String> {
+        let e = crate::query::parse(q)?;
+        let mut out = Vec::new();
+        for r in self.all_rels() {
+            if let Ok(n) = self.note(&r)
+                && crate::query::matches(&e, &n, self.schema)
+            {
+                out.push(n);
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tx::Gate;
+
+    fn fixture(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("lw-ops-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let copy = |from: &std::path::Path, to: &std::path::Path| {
+            for e in walkdir::WalkDir::new(from) {
+                let e = e.unwrap();
+                let dest = to.join(e.path().strip_prefix(from).unwrap());
+                if e.file_type().is_dir() {
+                    std::fs::create_dir_all(&dest).unwrap();
+                } else {
+                    std::fs::copy(e.path(), &dest).unwrap();
+                }
+            }
+        };
+        copy(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests-fixture"),
+            &root,
+        );
+        root
+    }
+
+    fn read(root: &std::path::Path, rel: &str) -> String {
+        std::fs::read_to_string(root.join("docs").join(rel)).unwrap()
+    }
+
+    #[test]
+    fn set_keeps_two_way_links_in_step() {
+        let root = fixture("set");
+        let vault = Vault::open(&root).unwrap();
+        let schema = Schema::load(&root.join(".types")).unwrap();
+        let errors_before = crate::check(&vault, &schema);
+        let mut ops = Ops::new(&vault, Some(&schema), "test");
+        ops.create(
+            &["region".into()],
+            "Southmarch",
+            "",
+            &[("continent".into(), vec!["Northreach".into()])],
+        )
+        .unwrap();
+        ops.set("Millford", "province", &["Southmarch".into()]).unwrap();
+        let plan = ops.plan();
+        assert!(plan.errors_after <= plan.errors_before, "{}", plan.diff());
+        plan.commit(Gate::Block, None).unwrap();
+        let m = read(&root, "Millford.md");
+        assert!(m.contains("province: \"[[Southmarch]]\""), "{m}");
+        let s = read(&root, "Southmarch.md");
+        assert!(s.contains("settlements:\n  - \"[[Millford]]\""), "{s}");
+        let g = read(&root, "Greyvale.md");
+        assert!(!g.contains("[[Millford]]"), "{g}");
+        let vault = Vault::open(&root).unwrap();
+        let after = crate::check(&vault, &schema);
+        assert_eq!(after.get("one-way link"), errors_before.get("one-way link"));
+    }
+
+    #[test]
+    fn rename_relinks_everything() {
+        let root = fixture("rename");
+        let vault = Vault::open(&root).unwrap();
+        let schema = Schema::load(&root.join(".types")).unwrap();
+        let mut ops = Ops::new(&vault, Some(&schema), "rename");
+        ops.rename("Greyvale", "Grey Vale", true).unwrap();
+        ops.plan().commit(Gate::Block, None).unwrap();
+        assert!(!root.join("docs/Greyvale.md").exists());
+        let g = read(&root, "Grey Vale.md");
+        assert!(
+            g.contains("aliases:\n  - Greyvale") || g.contains("Greyvale"),
+            "{g}"
+        );
+        let m = read(&root, "Millford.md");
+        assert!(m.contains("[[Grey Vale]]") && !m.contains("[[Greyvale"), "{m}");
+    }
+}

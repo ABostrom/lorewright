@@ -1,0 +1,60 @@
+# The `lorewright` command line
+
+The same core as the app. Every change is planned in memory, checked, then written in one go or not
+at all, and lands in the journal (`lorewright undo` takes it back; so does Ctrl Alt Z in the app).
+Run it from the vault's repo root, or pass `--root <path>`.
+
+Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write nothing),
+`--force` (write even if the checker would report more errors), `-q` (essentials only).
+
+## Reading (narrow, to save tokens)
+
+| Command | What you get |
+|---|---|
+| `get <note> [--fields a,b] [--section "History"] [--body]` | fields, a few fields, or one section |
+| `outline <note>` | headings with line counts |
+| `context <note>` | fields, headings, links out, unwritten links, linked from: one call |
+| `query '<expr>' [--select a,b] [--count] [--limit n]` | matching notes, with chosen fields |
+| `missing [--limit n]` | link targets with no note yet, most linked first |
+| `orphans [--only <path>]` | notes nothing links to |
+| `stats` | counts by trait, status, folder; checker errors |
+| `check [--summary] [--only <path>]` | the checker (same output as check_vault.py) |
+| `history`, `undo` | the journal |
+
+### Queries
+
+`Character && house == [[House Orien]] && age > 16`. A bare word is a trait test (`character`,
+`Settlement`) or a filled field (`province`). `Trait.field` tests both. Operators: `== != < <= > >=`,
+`contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers, enums
+in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`.
+
+## Changing
+
+| Command | Notes |
+|---|---|
+| `set <note> <field> <values...>` | lists take several values; link fields get `[[ ]]`; enums are checked |
+| `add` / `remove <note> <field> <items...>` | list fields |
+| `rename <note> <new name> [--alias]` | relinks every `[[link]]`, keeps display text and anchors |
+| `move <note> <folder>` | folder under docs/ |
+| `new <traits> <name> [--in <folder>] [--set field=value ...]` | from the traits' templates; `;` splits list values |
+| `retype <note> [--add t] [--drop t]` | adding a trait brings its empty fields |
+| `apply <plan.jsonl or ->` | many steps as one change (below) |
+
+`set`, `add`, `remove`, `move` and `retype` take `--where '<query>'` instead of a note to act on every
+match: `lorewright add tags reviewed --where 'waterway && continent == [[Pyrosia]]'`.
+
+Two-way links stay in step: setting a settlement's `province` adds it to the new region's
+`settlements` and takes it out of the old one's. `updated:` is bumped on every note changed.
+
+### apply
+
+One JSON object a line; the whole file is one change (one undo):
+
+```
+{"op":"new","traits":["settlement"],"name":"Ashwick","in":"Places","set":{"continent":"Pyrosia"}}
+{"op":"set","note":"Ashwick","field":"size","values":["village"]}
+{"op":"add","where":"house == [[House Orien]]","field":"tags","items":["orien"]}
+{"op":"rename","note":"Ashwick","to":"Ashwick Ford","alias":true}
+{"op":"move","note":"Ashwick Ford","folder":"Places/Pyrosia"}
+{"op":"retype","note":"Ashwick Ford","add":["landmark"]}
+```

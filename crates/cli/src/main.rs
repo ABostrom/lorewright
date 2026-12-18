@@ -1,17 +1,41 @@
-//! The `lorewright` command line: checks, and the journal of every change (history, undo).
+//! The `lorewright` command line. Every command reads or changes the vault through the same core
+//! the app uses. Changes are planned in memory, checked, and written in one go (or not at all);
+//! each one lands in the journal, so `lorewright undo` takes it back.
+//!
+//! Built for scripts and AI agents as much as people: narrow reads (`get --fields`, `--section`,
+//! `outline`, `query --select`), bulk edits (`--where`), batches (`apply`), `--json` and `--dry-run`.
 
+use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use lorewright_core::{Journal, Schema, Vault, check};
+use lorewright_core::fm::list_items;
+use lorewright_core::note::{Note, links};
+use lorewright_core::ops::Ops;
+use lorewright_core::vault::Target;
+use lorewright_core::{Gate, Journal, Schema, Vault, check};
+use serde_json::{Value as Json, json};
 
 #[derive(Parser)]
-#[command(name = "lorewright", about = "Typed Markdown vault tools")]
+#[command(name = "lorewright", version, about = "Typed Markdown vault tools")]
 struct Cli {
     /// The vault's repo root (holds docs/ and .types/).
-    #[arg(long, default_value = ".")]
+    #[arg(long, global = true, default_value = ".")]
     root: PathBuf,
+    /// Machine-readable output.
+    #[arg(long, global = true)]
+    json: bool,
+    /// Show what a change would do (a diff) and write nothing.
+    #[arg(long, global = true)]
+    dry_run: bool,
+    /// Write even if the checker would report more errors afterwards.
+    #[arg(long, global = true)]
+    force: bool,
+    /// Only the essentials.
+    #[arg(long, short, global = true)]
+    quiet: bool,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -27,6 +51,114 @@ enum Cmd {
         #[arg(long, default_value = "")]
         only: String,
     },
+    /// Read a note: its fields, or just some of them, or one section of its body.
+    Get {
+        note: String,
+        /// Comma-separated fields to show (default: all).
+        #[arg(long, value_delimiter = ',')]
+        fields: Vec<String>,
+        /// Show only this section of the body (heading text).
+        #[arg(long)]
+        section: Option<String>,
+        /// Include the whole body.
+        #[arg(long)]
+        body: bool,
+    },
+    /// A note's headings with line counts: a map of a long note before reading part of it.
+    Outline { note: String },
+    /// Everything around a note in one go: fields, outline, links out, links in.
+    Context { note: String },
+    /// Find notes. `Character && house == [[House Vey]] && age > 16`.
+    Query {
+        expr: String,
+        /// Comma-separated fields to print for each match.
+        #[arg(long, value_delimiter = ',')]
+        select: Vec<String>,
+        /// Print only how many match.
+        #[arg(long)]
+        count: bool,
+        #[arg(long, default_value_t = 0)]
+        limit: usize,
+    },
+    /// Set a field (lists take several values). Two-way links are kept in step.
+    /// `set <note> <field> <values...>`, or `set <field> <values...> --where <query>`.
+    Set {
+        #[arg(required = true)]
+        args: Vec<String>,
+        /// Every note this query matches (then leave out the note).
+        #[arg(long = "where")]
+        where_: Option<String>,
+    },
+    /// Add items to a list field. `add <note> <field> <items...>` or with --where.
+    Add {
+        #[arg(required = true)]
+        args: Vec<String>,
+        /// Every note this query matches (then leave out the note).
+        #[arg(long = "where")]
+        where_: Option<String>,
+    },
+    /// Remove items from a list field (or clear a scalar). Like `add`.
+    Remove {
+        #[arg(required = true)]
+        args: Vec<String>,
+        /// Every note this query matches (then leave out the note).
+        #[arg(long = "where")]
+        where_: Option<String>,
+    },
+    /// Rename a note and fix every link to it.
+    Rename {
+        note: String,
+        new_name: String,
+        /// Keep the old name as an alias.
+        #[arg(long)]
+        alias: bool,
+    },
+    /// Move a note to another folder (under docs/). Links are by name, so none change.
+    Move {
+        /// `<note> <folder>`, or just `<folder>` with --where.
+        #[arg(required = true)]
+        args: Vec<String>,
+        #[arg(long = "where")]
+        where_: Option<String>,
+    },
+    /// Make a note from its traits' templates. `new settlement "Ashford" --in Places --set province=Greyvale`
+    New {
+        /// Comma-separated traits; the first decides the template's body.
+        traits: String,
+        name: String,
+        /// Folder under docs/.
+        #[arg(long = "in", default_value = "")]
+        folder: String,
+        /// field=value (repeat; lists split on ';').
+        #[arg(long = "set")]
+        sets: Vec<String>,
+    },
+    /// Add or drop traits.
+    Retype {
+        #[arg(required_unless_present = "where_")]
+        note: Option<String>,
+        #[arg(long, value_delimiter = ',')]
+        add: Vec<String>,
+        #[arg(long, value_delimiter = ',')]
+        drop: Vec<String>,
+        #[arg(long = "where")]
+        where_: Option<String>,
+    },
+    /// Run many commands as one change: a JSON-lines file (or - for stdin), one object a line,
+    /// e.g. {"op":"set","note":"Millford","field":"province","values":["Greyvale"]}.
+    Apply { file: String },
+    /// Link targets with no note yet, most-linked first: the to-do list.
+    Missing {
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+    },
+    /// Notes nothing links to.
+    Orphans {
+        #[arg(long, default_value = "")]
+        only: String,
+    },
+    /// Counts by trait, status and folder.
+    Stats,
     /// List recent changes made through Lorewright (newest first).
     History {
         #[arg(long, default_value_t = 20)]
@@ -36,94 +168,821 @@ enum Cmd {
     Undo,
 }
 
-fn open_vault(root: &std::path::Path) -> Result<(Vault, Journal), ExitCode> {
-    let vault = Vault::open(root).map_err(|e| {
-        eprintln!("error: {e}");
-        ExitCode::from(2)
-    })?;
-    let journal = Journal::for_vault(root).map_err(|e| {
-        eprintln!("error: {e}");
-        ExitCode::from(2)
-    })?;
-    Ok((vault, journal))
+type Res<T> = Result<T, String>;
+
+struct Ctx {
+    root: PathBuf,
+    vault: Vault,
+    schema: Option<Schema>,
+    json: bool,
+    dry_run: bool,
+    force: bool,
+    quiet: bool,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    match run(cli) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(cli: Cli) -> Res<ExitCode> {
+    let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
+    let types = cli.root.join(".types");
+    let schema = if types.is_dir() {
+        Some(Schema::load(&types)?)
+    } else {
+        None
+    };
+    let cx = Ctx {
+        root: cli.root.clone(),
+        vault,
+        schema,
+        json: cli.json,
+        dry_run: cli.dry_run,
+        force: cli.force,
+        quiet: cli.quiet,
+    };
     match cli.cmd {
-        Cmd::History { limit } => {
-            let (_, journal) = match open_vault(&cli.root) {
-                Ok(x) => x,
-                Err(c) => return c,
-            };
-            for e in journal.entries().iter().rev().take(limit) {
-                let files: Vec<&str> = e.edits.iter().map(|x| x.rel.as_str()).collect();
-                println!("{}  {}  ({})", e.id, e.label, files.join(", "));
+        Cmd::Check { summary, only } => cmd_check(&cx, summary, &only),
+        Cmd::Get {
+            note,
+            fields,
+            section,
+            body,
+        } => cmd_get(&cx, &note, &fields, section.as_deref(), body),
+        Cmd::Outline { note } => cmd_outline(&cx, &note),
+        Cmd::Context { note } => cmd_context(&cx, &note),
+        Cmd::Query {
+            expr,
+            select,
+            count,
+            limit,
+        } => cmd_query(&cx, &expr, &select, count, limit),
+        Cmd::Set { args, where_ } => {
+            let (note, field, rest) = split_args(&args, where_.is_some(), "field")?;
+            change(&cx, &format!("set {field}"), |ops| {
+                for n in targets(ops, note.as_deref(), where_.as_deref())? {
+                    ops.set(&n, &field, &rest)?;
+                }
+                Ok(())
+            })
+        }
+        Cmd::Add { args, where_ } => {
+            let (note, field, rest) = split_args(&args, where_.is_some(), "field")?;
+            change(&cx, &format!("add to {field}"), |ops| {
+                for n in targets(ops, note.as_deref(), where_.as_deref())? {
+                    ops.add(&n, &field, &rest)?;
+                }
+                Ok(())
+            })
+        }
+        Cmd::Remove { args, where_ } => {
+            let (note, field, rest) = split_args(&args, where_.is_some(), "field")?;
+            change(&cx, &format!("remove from {field}"), |ops| {
+                for n in targets(ops, note.as_deref(), where_.as_deref())? {
+                    ops.remove(&n, &field, &rest)?;
+                }
+                Ok(())
+            })
+        }
+        Cmd::Rename {
+            note,
+            new_name,
+            alias,
+        } => change(&cx, &format!("rename {note} to {new_name}"), |ops| {
+            ops.rename(&note, &new_name, alias)
+        }),
+        Cmd::Move { args, where_ } => {
+            let (note, folder, _) = split_args(&args, where_.is_some(), "folder")?;
+            change(&cx, &format!("move to {folder}"), |ops| {
+                for n in targets(ops, note.as_deref(), where_.as_deref())? {
+                    ops.move_to(&n, &folder)?;
+                }
+                Ok(())
+            })
+        }
+        Cmd::New {
+            traits,
+            name,
+            folder,
+            sets,
+        } => change(&cx, &format!("new {name}"), |ops| {
+            let fields = parse_sets(&sets)?;
+            let traits: Vec<String> = traits
+                .split(',')
+                .map(|t| t.trim().to_lowercase())
+                .filter(|t| !t.is_empty())
+                .collect();
+            ops.create(&traits, &name, &folder, &fields).map(|_| ())
+        }),
+        Cmd::Retype {
+            note,
+            add,
+            drop,
+            where_,
+        } => change(&cx, "retype", |ops| {
+            for n in targets(ops, note.as_deref(), where_.as_deref())? {
+                ops.retype(&n, &add, &drop)?;
             }
-            ExitCode::SUCCESS
+            Ok(())
+        }),
+        Cmd::Apply { file } => cmd_apply(&cx, &file),
+        Cmd::Missing { limit } => cmd_missing(&cx, limit),
+        Cmd::Orphans { only } => cmd_orphans(&cx, &only),
+        Cmd::Stats => cmd_stats(&cx),
+        Cmd::History { limit } => {
+            let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
+            let entries: Vec<_> = journal.entries().into_iter().rev().take(limit).collect();
+            if cx.json {
+                let out: Vec<Json> = entries
+                    .iter()
+                    .map(|e| json!({"id": e.id, "at": e.at, "label": e.label, "files": e.edits.iter().map(|x| &x.rel).collect::<Vec<_>>()}))
+                    .collect();
+                println!("{}", Json::Array(out));
+            } else {
+                for e in entries {
+                    let files: Vec<&str> = e.edits.iter().map(|x| x.rel.as_str()).collect();
+                    println!("{}  {}  ({})", e.id, e.label, files.join(", "));
+                }
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Cmd::Undo => {
-            let (vault, journal) = match open_vault(&cli.root) {
-                Ok(x) => x,
-                Err(c) => return c,
-            };
-            match journal.undo(&vault) {
+            let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
+            match journal.undo(&cx.vault) {
                 Ok(e) => {
                     println!("undid {}: {} ({} file(s))", e.id, e.label, e.edits.len());
-                    ExitCode::SUCCESS
+                    Ok(ExitCode::SUCCESS)
                 }
                 Err(e) => {
                     eprintln!("nothing undone: {e}");
-                    ExitCode::from(1)
+                    Ok(ExitCode::from(1))
                 }
-            }
-        }
-        Cmd::Check { summary, only } => {
-            let schema = match Schema::load(&cli.root.join(".types")) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::from(2);
-                }
-            };
-            let vault = match Vault::open(&cli.root) {
-                Ok(v) => v,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::from(2);
-                }
-            };
-            let findings = check(&vault, &schema);
-            let mut total = 0;
-            for kind in lorewright_core::check::ORDER {
-                let items: Vec<_> = findings
-                    .get(kind)
-                    .into_iter()
-                    .flatten()
-                    .filter(|f| f.rel.contains(&only))
-                    .collect();
-                total += items.len();
-                if items.is_empty() {
-                    continue;
-                }
-                println!("\n## {kind} ({})", items.len());
-                if summary {
-                    continue;
-                }
-                for f in items {
-                    println!("- {}: {}", f.rel, f.message);
-                }
-            }
-            let typed = vault.notes.iter().filter(|n| !n.components.is_empty()).count();
-            println!(
-                "\n{} notes, {typed} with components, {total} findings",
-                vault.notes.len()
-            );
-            if total > 0 {
-                ExitCode::from(1)
-            } else {
-                ExitCode::SUCCESS
             }
         }
     }
+}
+
+// ---------- changes ----------
+
+/// `[note] <first> <rest...>`: the note is left out when --where picks the notes.
+fn split_args(args: &[String], has_where: bool, what: &str) -> Res<(Option<String>, String, Vec<String>)> {
+    let mut it = args.iter().cloned();
+    let note = if has_where { None } else { it.next() };
+    let first = it.next().ok_or_else(|| format!("missing {what}"))?;
+    Ok((note, first, it.collect()))
+}
+
+/// The notes a command acts on: one by name, or every match of `--where`.
+fn targets(ops: &Ops, note: Option<&str>, where_: Option<&str>) -> Res<Vec<String>> {
+    match (note, where_) {
+        (_, Some(q)) => Ok(ops.query(q)?.into_iter().map(|n| n.rel).collect()),
+        (Some(n), None) => Ok(vec![n.to_string()]),
+        (None, None) => Err("name a note or give --where".into()),
+    }
+}
+
+fn parse_sets(sets: &[String]) -> Res<Vec<(String, Vec<String>)>> {
+    sets.iter()
+        .map(|s| {
+            let (k, v) = s
+                .split_once('=')
+                .ok_or_else(|| format!("--set wants field=value, got '{s}'"))?;
+            let vals = if v.trim().is_empty() {
+                vec![]
+            } else {
+                v.split(';').map(|x| x.trim().to_string()).collect()
+            };
+            Ok((k.trim().to_string(), vals))
+        })
+        .collect()
+}
+
+/// Plan a change, show it, and (unless --dry-run) commit it through the journal.
+fn change(cx: &Ctx, label: &str, f: impl FnOnce(&mut Ops) -> Res<()>) -> Res<ExitCode> {
+    let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), label);
+    f(&mut ops)?;
+    let log = std::mem::take(&mut ops.log);
+    let plan = ops.plan();
+    let files: Vec<String> = plan.edits.iter().map(|e| e.rel.clone()).collect();
+    let (before, after) = (plan.errors_before, plan.errors_after);
+    if plan.is_empty() {
+        report(cx, "unchanged", &log, &files, before, after, None);
+        return Ok(ExitCode::SUCCESS);
+    }
+    if cx.dry_run {
+        let diff = plan.diff();
+        report(cx, "dry-run", &log, &files, before, after, Some(&diff));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
+    let gate = if cx.force { Gate::Warn } else { Gate::Block };
+    match plan.commit(gate, Some(&journal)) {
+        Ok(_) => {
+            report(cx, "written", &log, &files, before, after, None);
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(e) => {
+            report(cx, "refused", &log, &files, before, after, None);
+            eprintln!("{e}");
+            Ok(ExitCode::from(1))
+        }
+    }
+}
+
+fn report(
+    cx: &Ctx,
+    status: &str,
+    log: &[String],
+    files: &[String],
+    before: usize,
+    after: usize,
+    diff: Option<&str>,
+) {
+    if cx.json {
+        let mut o = json!({"status": status, "files": files, "did": log, "errors_before": before, "errors_after": after});
+        if let Some(d) = diff {
+            o["diff"] = json!(d);
+        }
+        println!("{o}");
+        return;
+    }
+    if let Some(d) = diff {
+        print!("{d}");
+    }
+    if !cx.quiet {
+        for l in log {
+            println!("{l}");
+        }
+    }
+    let delta = if after != before {
+        format!(", errors {before} -> {after}")
+    } else {
+        String::new()
+    };
+    println!("{status}: {} file(s){delta}", files.len());
+}
+
+#[derive(Default)]
+struct Step {
+    op: String,
+    fields: BTreeMap<String, Json>,
+}
+
+impl Step {
+    fn s(&self, k: &str) -> Res<String> {
+        match self.fields.get(k) {
+            Some(Json::String(s)) => Ok(s.clone()),
+            Some(v) => Ok(v.to_string()),
+            None => Err(format!("{}: missing \"{k}\"", self.op)),
+        }
+    }
+    fn opt(&self, k: &str) -> Option<String> {
+        self.s(k).ok()
+    }
+    fn list(&self, k: &str) -> Vec<String> {
+        match self.fields.get(k) {
+            Some(Json::Array(a)) => a
+                .iter()
+                .map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
+                .collect(),
+            Some(Json::String(s)) => vec![s.clone()],
+            Some(Json::Null) | None => vec![],
+            Some(v) => vec![v.to_string()],
+        }
+    }
+}
+
+fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
+    let mut text = String::new();
+    if file == "-" {
+        std::io::stdin()
+            .read_to_string(&mut text)
+            .map_err(|e| e.to_string())?;
+    } else {
+        text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    }
+    let mut steps = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with("//") {
+            continue;
+        }
+        let v: Json = serde_json::from_str(line).map_err(|e| format!("line {}: {e}", i + 1))?;
+        let Json::Object(map) = v else {
+            return Err(format!("line {}: want an object", i + 1));
+        };
+        let mut step = Step::default();
+        for (k, v) in map {
+            if k == "op" {
+                step.op = v.as_str().unwrap_or_default().to_string();
+            } else {
+                step.fields.insert(k, v);
+            }
+        }
+        steps.push((i + 1, step));
+    }
+    change(cx, &format!("apply {} step(s)", steps.len()), |ops| {
+        for (line, st) in &steps {
+            let at = |e: String| format!("line {line} ({}): {e}", st.op);
+            let names = targets(ops, st.opt("note").as_deref(), st.opt("where").as_deref());
+            match st.op.as_str() {
+                "set" => {
+                    let f = st.s("field").map_err(at)?;
+                    for n in names.map_err(at)? {
+                        ops.set(&n, &f, &st.list("values")).map_err(at)?;
+                    }
+                }
+                "add" | "remove" => {
+                    let f = st.s("field").map_err(at)?;
+                    for n in names.map_err(at)? {
+                        if st.op == "add" {
+                            ops.add(&n, &f, &st.list("items")).map_err(at)?;
+                        } else {
+                            ops.remove(&n, &f, &st.list("items")).map_err(at)?;
+                        }
+                    }
+                }
+                "rename" => {
+                    let alias = matches!(st.fields.get("alias"), Some(Json::Bool(true)));
+                    ops.rename(&st.s("note").map_err(at)?, &st.s("to").map_err(at)?, alias)
+                        .map_err(at)?;
+                }
+                "move" => {
+                    let folder = st.s("folder").map_err(at)?;
+                    for n in names.map_err(at)? {
+                        ops.move_to(&n, &folder).map_err(at)?;
+                    }
+                }
+                "new" => {
+                    let mut fields = Vec::new();
+                    if let Some(Json::Object(m)) = st.fields.get("set") {
+                        for (k, v) in m {
+                            let vals = match v {
+                                Json::Array(a) => a
+                                    .iter()
+                                    .map(|x| x.as_str().unwrap_or_default().to_string())
+                                    .collect(),
+                                Json::String(s) if s.is_empty() => vec![],
+                                Json::String(s) => vec![s.clone()],
+                                other => vec![other.to_string()],
+                            };
+                            fields.push((k.clone(), vals));
+                        }
+                    }
+                    ops.create(
+                        &st.list("traits"),
+                        &st.s("name").map_err(at)?,
+                        &st.opt("in").unwrap_or_default(),
+                        &fields,
+                    )
+                    .map_err(at)?;
+                }
+                "retype" => {
+                    for n in names.map_err(at)? {
+                        ops.retype(&n, &st.list("add"), &st.list("drop")).map_err(at)?;
+                    }
+                }
+                other => {
+                    return Err(at(format!(
+                        "unknown op '{other}' (set, add, remove, rename, move, new, retype)"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+// ---------- reads ----------
+
+fn find<'c>(cx: &'c Ctx, name: &str) -> Res<&'c Note> {
+    let t = links(name)
+        .first()
+        .cloned()
+        .unwrap_or_else(|| name.trim().to_string());
+    if let Some(i) = cx.vault.index_of(&t) {
+        return Ok(&cx.vault.notes[i]);
+    }
+    match cx.vault.resolve(&t) {
+        Some(Target::Note(i)) => Ok(&cx.vault.notes[i]),
+        _ => {
+            let lower = t.to_lowercase();
+            cx.vault
+                .notes
+                .iter()
+                .find(|n| {
+                    n.field("aliases")
+                        .map(|a| list_items(a).iter().any(|x| x.to_lowercase() == lower))
+                        .unwrap_or(false)
+                })
+                .ok_or_else(|| format!("no note called '{t}'"))
+        }
+    }
+}
+
+fn field_json(raw: &str) -> Json {
+    let raw = raw.trim();
+    if raw.starts_with('[') || raw.starts_with('-') || raw.contains('\n') {
+        json!(list_items(raw))
+    } else {
+        json!(lorewright_core::note::scalar(raw))
+    }
+}
+
+fn field_text(raw: &str) -> String {
+    match field_json(raw) {
+        Json::Array(a) => a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("; "),
+        Json::String(s) => s,
+        v => v.to_string(),
+    }
+}
+
+fn note_fields(n: &Note, only: &[String]) -> Vec<(String, String)> {
+    if only.is_empty() {
+        n.meta.clone()
+    } else {
+        only.iter()
+            .map(|k| (k.clone(), n.field(k).unwrap_or("").to_string()))
+            .collect()
+    }
+}
+
+/// Headings in a body: (level, text, start line, line count).
+fn outline(body: &str) -> Vec<(usize, String, usize, usize)> {
+    let lines: Vec<&str> = body.lines().collect();
+    let mut out: Vec<(usize, String, usize, usize)> = Vec::new();
+    let mut fence = false;
+    for (i, l) in lines.iter().enumerate() {
+        if l.trim_start().starts_with("```") {
+            fence = !fence;
+        }
+        if fence {
+            continue;
+        }
+        let level = l.chars().take_while(|&c| c == '#').count();
+        if (1..=6).contains(&level) && l[level..].starts_with(' ') {
+            out.push((level, l[level..].trim().to_string(), i, 0));
+        }
+    }
+    for k in 0..out.len() {
+        let end = out[k + 1..]
+            .iter()
+            .find(|h| h.0 <= out[k].0)
+            .map(|h| h.2)
+            .unwrap_or(lines.len());
+        out[k].3 = end - out[k].2;
+    }
+    out
+}
+
+fn section<'b>(body: &'b str, name: &str) -> Option<String> {
+    let lines: Vec<&'b str> = body.lines().collect();
+    let want = name.trim().trim_start_matches('#').trim().to_lowercase();
+    outline(body)
+        .into_iter()
+        .find(|h| h.1.to_lowercase() == want)
+        .map(|h| lines[h.2..h.2 + h.3].join("\n"))
+}
+
+fn cmd_get(cx: &Ctx, name: &str, fields: &[String], sec: Option<&str>, body: bool) -> Res<ExitCode> {
+    let n = find(cx, name)?;
+    let text = match sec {
+        Some(s) => Some(section(&n.body, s).ok_or_else(|| format!("{}: no section '{s}'", n.stem))?),
+        None if body => Some(n.body.trim().to_string()),
+        None => None,
+    };
+    let fs = if sec.is_some() && fields.is_empty() {
+        vec![]
+    } else {
+        note_fields(n, fields)
+    };
+    if cx.json {
+        let mut o = json!({"name": n.stem, "path": n.rel, "traits": n.components});
+        let mut m = serde_json::Map::new();
+        for (k, v) in &fs {
+            m.insert(k.clone(), field_json(v));
+        }
+        o["fields"] = Json::Object(m);
+        if let Some(t) = text {
+            o["text"] = json!(t);
+        }
+        println!("{o}");
+    } else {
+        if sec.is_none() || !fields.is_empty() {
+            println!("{} ({})", n.stem, n.rel);
+            for (k, v) in &fs {
+                println!("{k}: {}", field_text(v));
+            }
+        }
+        if let Some(t) = text {
+            println!("{t}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_outline(cx: &Ctx, name: &str) -> Res<ExitCode> {
+    let n = find(cx, name)?;
+    let o = outline(&n.body);
+    if cx.json {
+        let v: Vec<Json> = o
+            .iter()
+            .map(|h| json!({"level": h.0, "heading": h.1, "line": h.2 + 1, "lines": h.3}))
+            .collect();
+        println!(
+            "{}",
+            json!({"name": n.stem, "path": n.rel, "lines": n.body.lines().count(), "headings": v})
+        );
+    } else {
+        println!("{} ({} lines)", n.rel, n.body.lines().count());
+        for h in o {
+            println!("{}{} ({})", "  ".repeat(h.0.saturating_sub(1)), h.1, h.3);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
+    let n = find(cx, name)?;
+    let i = cx.vault.index_of(&n.rel).ok_or("note vanished")?;
+    let mut out_links: Vec<String> = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    for t in links(&n.body) {
+        let resolved = cx.vault.resolve(&t).is_some();
+        let list = if resolved { &mut out_links } else { &mut missing };
+        if !list.iter().any(|x| x.eq_ignore_ascii_case(&t)) {
+            list.push(t);
+        }
+    }
+    let back: Vec<String> = cx
+        .vault
+        .backlinks(i)
+        .iter()
+        .map(|&j| cx.vault.notes[j].stem.clone())
+        .collect();
+    let heads: Vec<String> = outline(&n.body)
+        .into_iter()
+        .map(|h| format!("{}{}", "#".repeat(h.0), h.1))
+        .collect();
+    let fields: Vec<(String, String)> = n
+        .meta
+        .iter()
+        .filter(|(_, v)| !field_text(v).is_empty())
+        .cloned()
+        .collect();
+    if cx.json {
+        let mut m = serde_json::Map::new();
+        for (k, v) in &fields {
+            m.insert(k.clone(), field_json(v));
+        }
+        println!(
+            "{}",
+            json!({"name": n.stem, "path": n.rel, "traits": n.components, "fields": m, "headings": heads,
+                   "links_out": out_links, "unwritten": missing, "linked_from": back})
+        );
+    } else {
+        println!("{} ({}) [{}]", n.stem, n.rel, n.components.join(", "));
+        for (k, v) in &fields {
+            println!("{k}: {}", field_text(v));
+        }
+        println!("headings: {}", heads.join(" | "));
+        println!("links out: {}", out_links.join(", "));
+        if !missing.is_empty() {
+            println!("unwritten: {}", missing.join(", "));
+        }
+        println!("linked from ({}): {}", back.len(), back.join(", "));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_query(cx: &Ctx, expr: &str, select: &[String], count: bool, limit: usize) -> Res<ExitCode> {
+    let ops = Ops::new(&cx.vault, cx.schema.as_ref(), "query");
+    let mut hits = ops.query(expr)?;
+    hits.sort_by_key(|n| n.stem.to_lowercase());
+    let total = hits.len();
+    if limit > 0 {
+        hits.truncate(limit);
+    }
+    if count {
+        println!(
+            "{}",
+            if cx.json {
+                json!({"count": total}).to_string()
+            } else {
+                total.to_string()
+            }
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    if cx.json {
+        let v: Vec<Json> = hits
+            .iter()
+            .map(|n| {
+                let mut o = json!({"name": n.stem, "path": n.rel});
+                for k in select {
+                    o[k] = field_json(n.field(k).unwrap_or(""));
+                }
+                o
+            })
+            .collect();
+        println!("{}", Json::Array(v));
+    } else {
+        for n in &hits {
+            if select.is_empty() {
+                println!("{}", n.stem);
+            } else {
+                let cols: Vec<String> = select
+                    .iter()
+                    .map(|k| field_text(n.field(k).unwrap_or("")))
+                    .collect();
+                println!("{}\t{}", n.stem, cols.join("\t"));
+            }
+        }
+        if !cx.quiet && limit > 0 && total > hits.len() {
+            println!("... {} more", total - hits.len());
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_missing(cx: &Ctx, limit: usize) -> Res<ExitCode> {
+    let mut counts: BTreeMap<String, (String, usize, Vec<String>)> = BTreeMap::new();
+    for n in &cx.vault.notes {
+        let fm: String = n
+            .meta
+            .iter()
+            .map(|(_, v)| v.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut seen = Vec::new();
+        for t in links(&n.body).into_iter().chain(links(&fm)) {
+            if cx.vault.resolve(&t).is_some() || seen.contains(&t.to_lowercase()) {
+                continue;
+            }
+            seen.push(t.to_lowercase());
+            let e = counts
+                .entry(t.to_lowercase())
+                .or_insert_with(|| (t.clone(), 0, vec![]));
+            e.1 += 1;
+            if e.2.len() < 5 {
+                e.2.push(n.stem.clone());
+            }
+        }
+    }
+    let mut v: Vec<_> = counts.into_values().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let total = v.len();
+    v.truncate(limit);
+    if cx.json {
+        let o: Vec<Json> = v
+            .iter()
+            .map(|(t, c, from)| json!({"name": t, "links": c, "from": from}))
+            .collect();
+        println!("{}", json!({"total": total, "missing": o}));
+    } else {
+        for (t, c, from) in &v {
+            println!("{c:>3}  {t}  <- {}", from.join(", "));
+        }
+        if !cx.quiet {
+            println!("{total} unwritten link targets");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_orphans(cx: &Ctx, only: &str) -> Res<ExitCode> {
+    let v: Vec<&Note> = (0..cx.vault.notes.len())
+        .filter(|&i| cx.vault.notes[i].rel.contains(only) && cx.vault.backlinks(i).is_empty())
+        .map(|i| &cx.vault.notes[i])
+        .collect();
+    if cx.json {
+        let o: Vec<Json> = v.iter().map(|n| json!({"name": n.stem, "path": n.rel})).collect();
+        println!("{}", Json::Array(o));
+    } else {
+        for n in &v {
+            println!("{}", n.rel);
+        }
+        if !cx.quiet {
+            println!("{} orphans", v.len());
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
+    let mut traits: BTreeMap<String, usize> = BTreeMap::new();
+    let mut status: BTreeMap<String, usize> = BTreeMap::new();
+    let mut folders: BTreeMap<String, usize> = BTreeMap::new();
+    for n in &cx.vault.notes {
+        for c in &n.components {
+            *traits.entry(c.clone()).or_default() += 1;
+        }
+        if n.components.is_empty() {
+            *traits.entry("(none)".into()).or_default() += 1;
+        }
+        let s = n.field("status").map(field_text).unwrap_or_default();
+        *status
+            .entry(if s.is_empty() { "(none)".into() } else { s })
+            .or_default() += 1;
+        let top = n.rel.split('/').take(2).collect::<Vec<_>>();
+        let folder = if top.len() > 1 {
+            top[0].to_string()
+        } else {
+            "(root)".into()
+        };
+        *folders.entry(folder).or_default() += 1;
+    }
+    let errors = cx.schema.as_ref().map(|s| {
+        check(&cx.vault, s)
+            .iter()
+            .filter(|(k, _)| !lorewright_core::check::WARNINGS.contains(k))
+            .map(|(_, v)| v.len())
+            .sum::<usize>()
+    });
+    if cx.json {
+        println!(
+            "{}",
+            json!({"notes": cx.vault.notes.len(), "traits": traits, "status": status, "folders": folders, "errors": errors})
+        );
+    } else {
+        println!(
+            "{} notes, {} checker errors",
+            cx.vault.notes.len(),
+            errors.map(|e| e.to_string()).unwrap_or("?".into())
+        );
+        let line = |m: &BTreeMap<String, usize>| {
+            let mut v: Vec<_> = m.iter().collect();
+            v.sort_by(|a, b| b.1.cmp(a.1));
+            v.iter()
+                .map(|(k, c)| format!("{k} {c}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        println!("traits: {}", line(&traits));
+        println!("status: {}", line(&status));
+        println!("folders: {}", line(&folders));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
+    let schema = cx
+        .schema
+        .as_ref()
+        .ok_or("no .types/ folder: nothing to check against")?;
+    let findings = check(&cx.vault, schema);
+    let mut total = 0;
+    let mut out = serde_json::Map::new();
+    for kind in lorewright_core::check::ORDER {
+        let items: Vec<_> = findings
+            .get(kind)
+            .into_iter()
+            .flatten()
+            .filter(|f| f.rel.contains(only))
+            .collect();
+        total += items.len();
+        if items.is_empty() {
+            continue;
+        }
+        if cx.json {
+            out.insert(
+                kind.to_string(),
+                json!(
+                    items
+                        .iter()
+                        .map(|f| json!({"path": f.rel, "message": f.message}))
+                        .collect::<Vec<_>>()
+                ),
+            );
+            continue;
+        }
+        println!("\n## {kind} ({})", items.len());
+        if summary {
+            continue;
+        }
+        for f in items {
+            println!("- {}: {}", f.rel, f.message);
+        }
+    }
+    if cx.json {
+        println!("{}", json!({"total": total, "findings": out}));
+    } else {
+        let typed = cx.vault.notes.iter().filter(|n| !n.components.is_empty()).count();
+        println!(
+            "\n{} notes, {typed} with components, {total} findings",
+            cx.vault.notes.len()
+        );
+    }
+    Ok(if total > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }

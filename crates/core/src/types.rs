@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 pub struct Field {
+    // `type`: text, link, list<link>, list, enum, number, date...
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(default)]
@@ -24,6 +25,9 @@ pub struct Relation {
 #[derive(Debug, Deserialize)]
 pub struct Trait {
     pub name: String,
+    /// The Obsidian template the trait came from, relative to the repo root.
+    #[serde(default)]
+    pub template: Option<String>,
     #[serde(default)]
     pub body: Vec<String>,
     #[serde(default)]
@@ -82,6 +86,11 @@ impl Schema {
             }
         }
         out
+    }
+
+    /// The definition of `field` on any of these traits.
+    pub fn field(&self, traits: &[String], field: &str) -> Option<&Field> {
+        traits.iter().find_map(|t| self.traits.get(t)?.fields.get(field))
     }
 
     pub fn two_way(&self) -> Vec<TwoWay> {

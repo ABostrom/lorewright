@@ -28,8 +28,10 @@ Settings live in the app's own folder (`%APPDATA%\Lorewright`); `.obsidian` is n
 ## Status
 
 - `lorewright-core`: loads a vault, reads `.types/`, runs structural checks.
-- `lorewright` CLI: `lorewright --root <vault repo> check [--summary] [--only <path text>]`. On the
-  Renascitur vault its report is byte-for-byte identical to `scripts/check_vault.py`.
+- `lorewright` CLI: read, query and change the vault from scripts and AI agents (`get`, `context`,
+  `query`, `set`/`add`/`remove` with `--where`, `rename`, `move`, `new`, `retype`, `apply`, `missing`,
+  `--json`, `--dry-run`). See [docs/CLI.md](docs/CLI.md). Its `check` report is byte-for-byte
+  identical to Renascitur's `scripts/check_vault.py`.
 - Transactions (`lorewright_core::tx`): every write is planned in memory, checked, written atomically
   (temp file + rename), refused if the file changed on disk meanwhile, and journalled for undo.
 - `lorewright-app`: the desktop app (GPUI + gpui-component), MVP for a first usability review.
