@@ -125,6 +125,22 @@ It uses your own `git` and its sign-in. The app's **Publish** button (title bar)
 pixels like those at the two ends (a river's channel, a road), and prints the corners as JSON for
 `maps/renascita.json`. The map editor's **Follow the map** does the same between clicks.
 
+## Timeline
+
+Dates are read the way notes write them (see [Timeline.md](Timeline.md)): `11500`, `2A 450`,
+`2A late`, `2A 400s`, `c. 450`, `[[The Second Age]]`, `before [[Event]]`, `after [[Event]]`.
+
+| Command | What |
+|---|---|
+| `timeline [--where q] [--from date] [--to date]` | dated notes in order, grouped by age; undated ones last |
+| `when <note>` | its date in world form, the absolute year, which age, how sure, other tellers' dates |
+| `between <a> <b> [--where q]` | what happened between two dates or notes |
+| `alive <date> [--where q]` | people whose lives cover a date (or a note's span) |
+| `date set <note> <date> [--end]` | change a date; writes back to the field it came from (an `aat-*` year stays a bare number) |
+| `dates migrate` | copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in world form; old keys stay |
+
+All take `--json`; `date set` and `dates migrate` take `--dry-run`.
+
 ## Generators
 
 | Command | What |

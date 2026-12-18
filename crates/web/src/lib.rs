@@ -161,3 +161,19 @@ impl lorewright_site::Resolver for Names<'_> {
 pub fn render(body: &str) -> String {
     STATE.with(|s| lorewright_site::to_html(body, &Names(&s.borrow().names)))
 }
+
+/// The whole timeline (ages, axis, marks, undated notes) as JSON, laid out the same way the app
+/// does. `calendar` is the vault's calendar file (TOML text), or empty.
+#[wasm_bindgen]
+pub fn timeline(calendar: &str) -> Result<String, JsError> {
+    use lorewright_core::timeline::{Calendar, Timeline};
+    let cal = if calendar.trim().is_empty() {
+        Calendar::default()
+    } else {
+        Calendar::from_text(calendar).map_err(|e| JsError::new(&e))?
+    };
+    STATE.with(|s| {
+        let tl = Timeline::build(&s.borrow().notes, &cal);
+        serde_json::to_string(&tl).map_err(|e| JsError::new(&e.to_string()))
+    })
+}

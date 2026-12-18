@@ -428,7 +428,7 @@ function year(n, keys) {
   for (const k of keys) { const v = field(n, k); if (v != null && /^-?\d+$/.test(unq(v))) return +unq(v); }
   return null;
 }
-function showTimeline(params) {
+function showTimelineList(params) {
   $("#right").innerHTML = "";
   const only = new Set((params.get("tag") || "").split(",").filter(Boolean));
   const START = ["start", "date", "year", "aat-event-start-date"], END = ["end", "aat-event-end-date"];
@@ -463,6 +463,172 @@ function showTimeline(params) {
   const rest = loose.filter(keep).sort(key);
   if (rest.length) html += `<div class="era muted">In no age yet</div>` + rest.map(row).join("");
   $("#main").innerHTML = html;
+}
+
+// The strip: ages as bands, dated notes in lanes, laid out by the core (WebAssembly). Wheel zooms,
+// drag pans, click a mark to read the note. Read-only: dates are changed in the app or the CLI.
+let tlView = null;
+function showTimeline(params) {
+  if (!wasm || !wasm.timeline) return showTimelineList(params);
+  let tl;
+  try { tl = JSON.parse(wasm.timeline(site.calendar || "")); } catch (e) { console.warn(e); return showTimelineList(params); }
+  $("#right").innerHTML = "";
+  const mode = params.get("lanes") || "tag";
+  const OTHER = "Other";
+  const keysOf = (m) => {
+    if (mode === "kind") return [m.kind === "event" ? "Events" : m.kind === "life" ? "People" : (m.trait || OTHER)];
+    if (mode === "place") return [m.place || OTHER];
+    if (mode === "group") return [m.group || OTHER];
+    if (mode === "one") return ["Everything"];
+    return m.tags.length ? m.tags : [OTHER];
+  };
+  const lanes = new Map();
+  for (const m of tl.marks) for (const k of keysOf(m)) { if (!lanes.has(k)) lanes.set(k, []); lanes.get(k).push(m); }
+  const names = [...lanes.keys()].sort((a, b) => (a === OTHER) - (b === OTHER) || lanes.get(b).length - lanes.get(a).length || a.localeCompare(b));
+  const modes = [["tag", "Tag"], ["kind", "Kind"], ["place", "Place"], ["group", "Group"], ["one", "One lane"]];
+  const loose = tl.loose.map((l) => `<a class="chip" href="${href(l.name)}" title="${esc(l.reason)}">${esc(l.name)}</a>`).join("");
+  $("#main").innerHTML = `<div class="tools">Lanes ${modes.map(([k, l]) => `<a class="chip ${k === mode ? "on" : ""}" href="#/timeline?lanes=${k}">${l}</a>`).join("")}
+    <a class="chip" href="#/timeline?lanes=${mode}&list=1">As a list</a> <span class="muted">${tl.marks.length} on the strip · wheel zooms, drag pans</span></div>
+    <div id="tl" class="tl"><svg id="tl-svg"></svg><div id="tl-tip" class="tl-tip" hidden></div></div>
+    ${loose ? `<div class="tools"><span class="muted">Not placed yet:</span> ${loose}</div>` : ""}`;
+  if (params.get("list")) return showTimelineList(params);
+  const wrap = $("#tl"), svg = $("#tl-svg"), tip = $("#tl-tip");
+  const LEFT = 140, BAND = 28, SCALE = 20, ROW = 20, PAD = 6;
+  const span = Math.max(tl.u1 - tl.u0, 1);
+  if (!tlView || tlView.key !== span) tlView = { key: span, ppu: null, left: null };
+  const fit = () => { const w = wrap.clientWidth - LEFT; tlView.ppu = (w * 0.94) / span; tlView.left = tl.u0 - span * 0.03; };
+  if (tlView.ppu == null) fit();
+  const world = (y) => {
+    const a = tl.ages.find((a) => !a.vague && a.start != null && a.end != null && Math.floor(y) >= a.start && Math.floor(y) <= a.end);
+    if (!a) return String(Math.round(y));
+    const n = a.numbering === "age" ? Math.floor(y) - a.start + 1 : Math.floor(y);
+    return a.tag ? `${a.tag} ${n}` : String(n);
+  };
+  const hue = [30, 210, 120, 280, 0, 160];
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+  function draw() {
+    const W = wrap.clientWidth, w = W - LEFT, ppu = tlView.ppu, left = tlView.left;
+    const x = (u) => LEFT + (u - left) * ppu;
+    svg.innerHTML = "";
+    const defs = el("defs", {});
+    defs.innerHTML = `<pattern id="tl-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="transparent"/><line x1="0" y1="0" x2="0" y2="8" stroke="currentColor" stroke-opacity="0.25" stroke-width="2"/></pattern>
+      <linearGradient id="tl-soft"><stop offset="0" stop-color="#fff" stop-opacity="0.05"/><stop offset="0.5" stop-color="#fff" stop-opacity="0.6"/><stop offset="1" stop-color="#fff" stop-opacity="0.05"/></linearGradient>
+      <mask id="tl-softmask" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#tl-soft)"/></mask>`;
+    svg.appendChild(defs);
+    // Lanes first, to know the height.
+    let y = BAND + SCALE;
+    tip.hidden = true;
+    const body = el("g", {}), heads = el("g", {});
+    const on = new Set(tl.marks.map((m) => m.note));
+    for (const k of names) {
+      const list = lanes.get(k);
+      const rows = [];
+      const items = [];
+      for (const m of [...list].sort((a, b) => a.u0 - b.u0)) {
+        const par = m.parent != null && list.find((p) => p.note === m.parent);
+        if (par && (par.u1 - par.u0) * ppu < 140) continue;
+        const x0 = x(m.u0), x1 = Math.max(x(m.u1), x0);
+        const point = x1 - x0 < 6, lw = m.name.length * 6.4 + 10;
+        const end = point ? x0 + 8 + lw : Math.max(x1, x0 + lw);
+        if (end < LEFT - 20 || x0 > W + 20) continue;
+        const start = point ? x0 - 6 : x0;
+        let r = rows.findIndex((last) => last + 6 < start);
+        if (r < 0) { rows.push(0); r = rows.length - 1; }
+        rows[r] = end;
+        items.push({ m, x0, x1, point, r });
+      }
+      const h = Math.max(rows.length, 1) * ROW + PAD * 2;
+      heads.appendChild(el("rect", { x: 0, y, width: LEFT, height: h, class: "tl-lane-head" }));
+      heads.appendChild(el("text", { x: 8, y: y + 15, class: "tl-lane-name" }, `${k}  ${list.length}`));
+      body.appendChild(el("line", { x1: 0, x2: W, y1: y + h, y2: y + h, class: "tl-rule" }));
+      for (const it of items) {
+        const { m } = it, top = y + PAD + it.r * ROW, c = colour(m.trait);
+        const a = el("a", { href: href(m.name), class: "tl-mark" });
+        const soft = m.start.how === "around" || m.start.how === "age" || (m.end && (m.end.how === "around" || m.end.how === "age"));
+        if (it.point) {
+          a.appendChild(el("circle", { cx: it.x0, cy: top + 8, r: 5, fill: m.start.how === "order" ? "none" : c, stroke: c, "stroke-width": 2 }));
+          a.appendChild(el("text", { x: it.x0 + 9, y: top + 12, class: "tl-label" }, m.name));
+        } else {
+          const bh = m.kind === "life" ? 3 : m.kind === "span" ? 4 : 6;
+          a.appendChild(el("rect", { x: it.x0, y: top + 12, width: it.x1 - it.x0, height: bh, rx: bh / 2, fill: c, "fill-opacity": m.kind === "span" ? 0.4 : 1, mask: soft ? "url(#tl-softmask)" : "" }));
+          a.appendChild(el("text", { x: Math.max(it.x0, LEFT + 2), y: top + 9, class: "tl-label" }, m.name));
+        }
+        for (const g of m.accounts || []) {
+          const gx = x(g.start.u0), gw = Math.max(x(g.end ? g.end.u1 : g.start.u1) - gx, 10);
+          a.appendChild(el("rect", { x: gx - (gw <= 10 ? 5 : 0), y: top + 3, width: gw, height: 10, rx: 5, class: "tl-ghost", stroke: c }));
+        }
+        const lines = [m.end ? `${m.start.text} – ${m.end.text}` : m.start.text];
+        ({ around: "roughly", age: "somewhere in the age", order: "order only: this age keeps no years", relative: "placed from another note" })[m.start.how] && lines.push(({ around: "roughly", age: "somewhere in the age", order: "order only: this age keeps no years", relative: "placed from another note" })[m.start.how]);
+        if (m.start.age != null) lines.push(tl.ages[m.start.age].name);
+        for (const g of m.accounts || []) lines.push(`${g.teller} tells it: ${g.start.text}`);
+        if (m.tags.length) lines.push(m.tags.join(", "));
+        a.addEventListener("mousemove", (e) => { tip.hidden = false; tip.innerHTML = `<b>${esc(m.name)}</b>` + lines.map((l) => `<div class="muted">${esc(l)}</div>`).join(""); const r = wrap.getBoundingClientRect(); tip.style.left = e.clientX - r.left + 14 + "px"; tip.style.top = e.clientY - r.top + 14 + "px"; });
+        a.addEventListener("mouseleave", () => (tip.hidden = true));
+        body.appendChild(a);
+      }
+      y += h;
+    }
+    const H = Math.max(y + 10, 200);
+    svg.setAttribute("width", W);
+    svg.setAttribute("height", H);
+    // Ages and the scale.
+    const top = el("g", {});
+    tl.ages.forEach((a, k) => {
+      const x0 = x(a.u0), x1 = x(a.u1);
+      if (x1 < LEFT || x0 > W) return;
+      const fill = `hsl(${hue[k % hue.length]} 35% 32%)`;
+      top.appendChild(el("rect", { x: x0, y: 0, width: Math.max(x1 - x0, 2), height: BAND - 2, fill }));
+      if (a.vague) {
+        top.appendChild(el("rect", { x: x0, y: 0, width: Math.max(x1 - x0, 2), height: BAND - 2, fill: "url(#tl-hatch)", style: "color:#fff" }));
+        body.insertBefore(el("rect", { x: x0, y: BAND + SCALE, width: Math.max(x1 - x0, 2), height: H, fill: "url(#tl-hatch)", class: "tl-vague" }), body.firstChild);
+      }
+      const t = el("a", { href: a.note != null ? href(notes[a.note].n) : "#/timeline" });
+      const label = a.vague ? `${a.name} · order only` : a.name;
+      const room = Math.floor((Math.min(x1, W) - Math.max(x0, LEFT) - 14) / 7.5);
+      if (room >= 3) {
+        t.appendChild(el("text", { x: Math.max(x0, LEFT) + 8, y: 19, class: "tl-age" }, label.length > room ? label.slice(0, room - 1) + "…" : label));
+        top.appendChild(t);
+      }
+    });
+    const raw = 90 / ppu, mag = 10 ** Math.floor(Math.log10(raw)), n = raw / mag;
+    const step = (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * mag;
+    const loU = left, hiU = left + w / ppu;
+    for (const s of tl.axis) {
+      const y0 = s.y0 + (Math.max(loU, s.u0) - s.u0), y1 = s.y0 + (Math.min(hiU, s.u1) - s.u0);
+      for (let yy = Math.ceil(y0 / step) * step, c = 0; yy <= y1 && c < 400; yy += step, c++) {
+        const tx = x(s.u0 + (yy - s.y0));
+        top.appendChild(el("line", { x1: tx, x2: tx, y1: BAND, y2: H, class: "tl-tick" }));
+        top.appendChild(el("text", { x: tx + 3, y: BAND + 14, class: "tl-scale" }, world(yy)));
+      }
+    }
+    for (const p of tl.present || []) {
+      const px = x(p.pos.u0);
+      top.appendChild(el("line", { x1: px, x2: px, y1: BAND, y2: H, class: "tl-now" }));
+      top.appendChild(el("text", { x: px + 3, y: BAND + 14, class: "tl-now-label" }, `${p.label} · ${p.pos.text}`));
+    }
+    svg.appendChild(top);
+    svg.appendChild(body);
+    svg.appendChild(heads);
+    svg.appendChild(el("rect", { x: 0, y: 0, width: LEFT, height: BAND + SCALE, class: "tl-corner" }));
+  }
+  draw();
+  wrap.onwheel = (e) => {
+    e.preventDefault();
+    const r = wrap.getBoundingClientRect();
+    const mx = e.clientX - r.left - LEFT;
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { tlView.left += (e.deltaX || e.deltaY) / tlView.ppu; draw(); return; }
+    const u = tlView.left + mx / tlView.ppu;
+    tlView.ppu = Math.min(Math.max(tlView.ppu * Math.pow(1.0015, -e.deltaY), (w0() * 0.2) / span), 400);
+    tlView.left = u - mx / tlView.ppu;
+    draw();
+  };
+  const w0 = () => wrap.clientWidth - LEFT;
+  let drag = null;
+  wrap.onmousedown = (e) => { drag = { x: e.clientX, moved: 0 }; };
+  window.onmousemove = (e) => { if (!drag) return; const dx = e.clientX - drag.x; drag.moved += Math.abs(dx); drag.x = e.clientX; tlView.left -= dx / tlView.ppu; draw(); };
+  window.onmouseup = () => { const d = drag; drag = null; if (d && d.moved > 4) { const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); wrap.removeEventListener("click", stop, true); }; wrap.addEventListener("click", stop, true); } };
+  window.onresize = () => $("#tl") && draw();
 }
 
 // ---------- graph ----------

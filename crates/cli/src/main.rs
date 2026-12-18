@@ -10,6 +10,8 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod timeline;
+
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
 use lorewright_core::note::{Note, links};
@@ -272,6 +274,43 @@ enum Cmd {
         #[arg(short, long, default_value = "Edits in Lorewright")]
         message: String,
         files: Vec<String>,
+    },
+    /// Dated notes in order (ages, events, lives), in the world's own dates.
+    Timeline {
+        /// Only notes this query matches.
+        #[arg(long = "where")]
+        where_: Option<String>,
+        /// From this date or note.
+        #[arg(long)]
+        from: Option<String>,
+        /// Up to this date or note.
+        #[arg(long)]
+        to: Option<String>,
+    },
+    /// When a note happened: its date in world form, the absolute year, and how sure it is.
+    When { note: String },
+    /// What happened between two dates or notes.
+    Between {
+        a: String,
+        b: String,
+        #[arg(long = "where")]
+        where_: Option<String>,
+    },
+    /// Who was alive at a date (or during a note's span).
+    Alive {
+        date: String,
+        #[arg(long = "where")]
+        where_: Option<String>,
+    },
+    /// Change a note's date.
+    Date {
+        #[command(subcommand)]
+        action: timeline::DateCmd,
+    },
+    /// Work on dates across the vault.
+    Dates {
+        #[command(subcommand)]
+        action: timeline::DatesCmd,
     },
 }
 
@@ -701,6 +740,14 @@ fn run(cli: Cli) -> Res<ExitCode> {
             println!("{}", serde_json::to_string(&pts).unwrap());
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Timeline { where_, from, to } => {
+            timeline::cmd_timeline(&cx, where_.as_deref(), from.as_deref(), to.as_deref())
+        }
+        Cmd::When { note } => timeline::cmd_when(&cx, &note),
+        Cmd::Between { a, b, where_ } => timeline::cmd_between(&cx, &a, &b, where_.as_deref()),
+        Cmd::Alive { date, where_ } => timeline::cmd_alive(&cx, &date, where_.as_deref()),
+        Cmd::Date { action } => timeline::cmd_date(&cx, action),
+        Cmd::Dates { action } => timeline::cmd_dates(&cx, action),
         Cmd::Pull => {
             println!("{}", lorewright_core::git::pull(&cx.root)?);
             Ok(ExitCode::SUCCESS)

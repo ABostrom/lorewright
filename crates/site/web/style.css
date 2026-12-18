@@ -117,3 +117,22 @@ input.bad { border-color: var(--missing) !important; outline-color: var(--missin
 .err:empty { display: none; }
 .like { display: block; padding: 3px 4px; border-radius: 4px; color: var(--fg); cursor: pointer; }
 .like:hover { background: var(--hover); text-decoration: none; }
+
+/* timeline strip */
+.tl { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; cursor: grab; user-select: none; }
+.tl svg { display: block; }
+.tl-lane-head { fill: var(--panel); stroke: var(--line); }
+.tl-lane-name { fill: currentColor; font-size: 12px; font-weight: 600; }
+.tl-rule { stroke: var(--line); stroke-opacity: 0.5; }
+.tl-tick { stroke: var(--line); stroke-opacity: 0.6; }
+.tl-scale { fill: var(--muted); font-size: 11px; }
+.tl-age { fill: #fff; fill-opacity: 0.9; font-size: 13px; font-weight: 700; }
+.tl-label { fill: currentColor; font-size: 11px; }
+.tl-mark { cursor: pointer; }
+.tl-mark:hover .tl-label { text-decoration: underline; }
+.tl-ghost { fill: none; stroke-dasharray: 3 2; stroke-opacity: 0.7; }
+.tl-vague { color: var(--muted); }
+.tl-now { stroke: var(--accent); stroke-width: 2; }
+.tl-now-label { fill: var(--accent); font-size: 11px; }
+.tl-corner { fill: var(--bg); }
+.tl-tip { position: absolute; max-width: 320px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; pointer-events: none; }

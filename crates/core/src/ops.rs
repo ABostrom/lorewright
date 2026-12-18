@@ -332,6 +332,23 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
+    /// Set a field to a bare number (`year: 450`, not `'450'`), the way plugins that read numbers
+    /// want it.
+    pub fn set_number(&mut self, name: &str, field: &str, value: f64) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        let v = if (value - value.round()).abs() < 1e-9 {
+            format!("{}", value.round() as i64)
+        } else {
+            format!("{value}")
+        };
+        let text = fm::set(&self.text(&rel)?, field, &Value::Scalar(v.clone()));
+        let text = text.replacen(&format!("{field}: '{v}'"), &format!("{field}: {v}"), 1);
+        self.put(&rel, text)?;
+        self.log.push(format!("set {}.{field}", note.stem));
+        Ok(())
+    }
+
     /// Add items to a list field (two-way kept).
     pub fn add(&mut self, name: &str, field: &str, items: &[String]) -> Result<(), String> {
         let rel = self.resolve(name)?;

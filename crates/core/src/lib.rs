@@ -7,6 +7,7 @@ pub mod git;
 pub mod note;
 pub mod ops;
 pub mod query;
+pub mod timeline;
 pub mod tx;
 pub mod typed;
 pub mod types;
