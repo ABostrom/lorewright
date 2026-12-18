@@ -28,6 +28,16 @@ pub struct PanelSlot {
 }
 
 impl PanelSlot {
+    /// A panel a plugin made.
+    pub fn from_view(made: lorewright_plugin_ui::MadeView, title: &'static str, home: DockPlacement) -> Self {
+        PanelSlot {
+            title,
+            home,
+            view: made.view,
+            remove: made.remove,
+        }
+    }
+
     pub fn new<P: Panel>(entity: Entity<P>, title: &'static str, home: DockPlacement) -> Self {
         let e = entity.clone();
         PanelSlot {
@@ -92,6 +102,11 @@ impl PanelSlot {
         }
     }
 
+    /// Take the panel out of the dock altogether (its plugin was switched off).
+    pub fn take_out(&self, area: &mut DockArea, window: &mut Window, cx: &mut Context<DockArea>) {
+        (self.remove)(area, window, cx)
+    }
+
     pub fn toggle(&self, area: &mut DockArea, window: &mut Window, cx: &mut Context<DockArea>) {
         if self.is_shown(area, cx) {
             self.hide(area, window, cx)
@@ -108,28 +123,32 @@ pub struct Panels {
     pub details: PanelSlot,
     pub browser: PanelSlot,
     pub map: PanelSlot,
-    pub graph: PanelSlot,
     pub timeline: PanelSlot,
     pub generate: PanelSlot,
     pub sync: PanelSlot,
     pub settings: PanelSlot,
+    /// Panels from the plugins the open vault has on, by panel name ("GraphView").
+    pub plugins: Vec<(&'static str, PanelSlot)>,
 }
 
 impl Panels {
     /// In the order the Window menu lists them.
-    pub fn all(&self) -> [&PanelSlot; 10] {
-        [
+    pub fn all(&self) -> Vec<&PanelSlot> {
+        let mut all = vec![
             &self.editor,
             &self.outliner,
             &self.details,
             &self.browser,
             &self.map,
-            &self.graph,
-            &self.timeline,
-            &self.generate,
-            &self.sync,
-            &self.settings,
-        ]
+        ];
+        all.extend(self.plugins.iter().map(|(_, s)| s));
+        all.extend([&self.timeline, &self.generate, &self.sync, &self.settings]);
+        all
+    }
+
+    /// A plugin's panel, if that plugin is on.
+    pub fn plugin(&self, panel: &str) -> Option<&PanelSlot> {
+        self.plugins.iter().find(|(p, _)| *p == panel).map(|(_, s)| s)
     }
 }
 
@@ -181,9 +200,12 @@ pub fn apply_built_in(
             ),
             "Everything" => (
                 DockLayout::v_split().child(tabs(&[&p.editor, &p.map, &p.timeline], cx), None),
-                DockLayout::v_split()
-                    .child(tabs(&[&p.outliner], cx), None)
-                    .child(tabs(&[&p.graph], cx), Some(px(320.))),
+                match p.plugin("GraphView") {
+                    Some(graph) => DockLayout::v_split()
+                        .child(tabs(&[&p.outliner], cx), None)
+                        .child(tabs(&[graph], cx), Some(px(320.))),
+                    None => one(&p.outliner, cx),
+                },
                 DockLayout::v_split()
                     .child(tabs(&[&p.details], cx), None)
                     .child(tabs(&[&p.generate, &p.sync], cx), Some(px(300.))),

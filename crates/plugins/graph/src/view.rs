@@ -9,16 +9,16 @@ use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_core::vault::{Target, Vault};
+use lorewright_plugin_ui::{HostRef, MadeView};
 
-use crate::state::{Lore, LoreEvent};
+use crate::{adjacency, first_trait};
 
 /// The most notes drawn in the outer ring, so a hub note stays readable.
 const OUTER_MAX: usize = 80;
 
 pub struct GraphView {
     focus_handle: FocusHandle,
-    lore: Entity<Lore>,
+    host: HostRef,
     /// Links between notes, both ways.
     adj: Vec<BTreeSet<usize>>,
     depth: u8,
@@ -26,49 +26,31 @@ pub struct GraphView {
     _subs: Vec<Subscription>,
 }
 
-/// Every link in a note, frontmatter and body, as note indices, both ways.
-fn adjacency(v: &Vault) -> Vec<BTreeSet<usize>> {
-    let mut adj = vec![BTreeSet::new(); v.notes.len()];
-    for (i, n) in v.notes.iter().enumerate() {
-        let mut targets = lorewright_core::note::links(&n.body);
-        for (_, val) in &n.meta {
-            targets.extend(lorewright_core::note::links(val));
-        }
-        for t in targets {
-            if let Some(Target::Note(j)) = v.resolve(&t)
-                && j != i
-            {
-                adj[i].insert(j);
-                adj[j].insert(i);
-            }
-        }
-    }
-    adj
-}
-
-fn first_trait(v: &Vault, i: usize) -> String {
-    v.notes[i]
-        .components
-        .first()
-        .cloned()
-        .unwrap_or_else(|| "note".into())
+/// Makes the panel for the app.
+pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| GraphView::new(host, cx)))
 }
 
 impl GraphView {
-    pub fn new(lore: Entity<Lore>, cx: &mut Context<Self>) -> Self {
-        let subs = vec![cx.subscribe(&lore, |this: &mut Self, lore, ev: &LoreEvent, cx| {
-            if matches!(
-                ev,
-                LoreEvent::VaultOpened | LoreEvent::Reloaded | LoreEvent::NoteSaved
-            ) {
-                this.adj = lore.read(cx).vault.as_ref().map(adjacency).unwrap_or_default();
-            }
-            cx.notify()
-        })];
-        let adj = lore.read(cx).vault.as_ref().map(adjacency).unwrap_or_default();
+    pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
+        let me = cx.weak_entity();
+        let watch = host.clone();
+        let subs = vec![host.subscribe(
+            cx,
+            Box::new(move |ev, cx| {
+                let watch = watch.clone();
+                let _ = me.update(cx, |this, cx| {
+                    if ev.vault_changed() {
+                        this.adj = watch.vault(cx).map(adjacency).unwrap_or_default();
+                    }
+                    cx.notify()
+                });
+            }),
+        )];
+        let adj = host.vault(cx).map(adjacency).unwrap_or_default();
         GraphView {
             focus_handle: cx.focus_handle(),
-            lore,
+            host,
             adj,
             depth: 1,
             hidden: BTreeSet::new(),
@@ -110,8 +92,8 @@ struct Node {
 impl Render for GraphView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let lore = self.lore.read(cx);
-        let (Some(v), Some(c)) = (lore.vault.as_ref(), lore.current) else {
+        let host = self.host.clone();
+        let (Some(v), Some(c)) = (host.vault(cx), host.current(cx)) else {
             return div()
                 .size_full()
                 .p_3()
@@ -225,7 +207,7 @@ impl Render for GraphView {
         let mut field = div().relative().flex_1().min_h_0().min_w_0().child(wires);
         for node in &nodes {
             let note = &v.notes[node.i];
-            let colour = crate::editor::trait_colour(&first_trait(v, node.i));
+            let colour = host.trait_colour(&first_trait(v, node.i));
             let size = match node.ring {
                 0 => 16.,
                 1 => 10.,
@@ -278,7 +260,7 @@ impl Render for GraphView {
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
-                                    this.lore.update(cx, |l, cx| l.open_note(i, cx));
+                                    this.host.open_note(i, cx);
                                 }),
                             ),
                     ),
@@ -306,12 +288,7 @@ impl Render for GraphView {
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.secondary_hover))
                     .when(off, |d| d.opacity(0.4))
-                    .child(
-                        div()
-                            .size(px(9.))
-                            .rounded_full()
-                            .bg(crate::editor::trait_colour(&t)),
-                    )
+                    .child(div().size(px(9.)).rounded_full().bg(host.trait_colour(&t)))
                     .child(div().flex_1().text_sm().child(t))
                     .child(
                         div()

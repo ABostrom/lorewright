@@ -9,10 +9,10 @@ mod crashlog;
 mod details;
 mod editor;
 mod gen_view;
-mod graph_view;
 mod look;
 mod map_view;
 mod outliner;
+mod plugins;
 mod settings_view;
 mod state;
 mod switcher;
@@ -55,7 +55,6 @@ actions!(
 /// The views beside the editor: they open as tabs in the middle.
 struct Views {
     map: Entity<map_view::MapView>,
-    graph: Entity<graph_view::GraphView>,
     timeline: Entity<timeline_view::TimelineView>,
     settings: Entity<settings_view::SettingsView>,
     sync: Entity<sync_view::SyncView>,
@@ -65,11 +64,19 @@ struct Views {
 #[derive(Clone, Copy)]
 enum ViewKind {
     Map,
-    Graph,
     Timeline,
     Settings,
     Sync,
     Generate,
+    /// A plugin's view, by panel name.
+    Plugin(&'static str),
+}
+
+/// A view a plugin made: whose it is, and its panel.
+struct PluginView {
+    info: lorewright_plugin_ui::Info,
+    panel: &'static str,
+    slot: workspaces::PanelSlot,
 }
 
 pub struct Workspace {
@@ -79,6 +86,8 @@ pub struct Workspace {
     editor: Entity<NoteEditor>,
     views: Views,
     panels: workspaces::Panels,
+    /// Every plugin view compiled in; `panels.plugins` holds the ones the vault has on.
+    plugin_views: Vec<PluginView>,
     /// Named workspaces, and the one last chosen.
     saved: workspaces::Saved,
     focus_handle: FocusHandle,
@@ -98,7 +107,6 @@ impl Workspace {
         let browser = cx.new(|cx| browser::ContentBrowser::new(lore.clone(), window, cx));
         let views = Views {
             map: cx.new(|cx| map_view::MapView::new(lore.clone(), cx)),
-            graph: cx.new(|cx| graph_view::GraphView::new(lore.clone(), cx)),
             timeline: cx.new(|cx| timeline_view::TimelineView::new(lore.clone(), cx)),
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
             sync: cx.new(|cx| sync_view::SyncView::new(lore.clone(), window, cx)),
@@ -112,21 +120,42 @@ impl Workspace {
 
         use DockPlacement::{Bottom, Center, Left, Right};
         use workspaces::PanelSlot;
+        let host = plugins::LoreHost::shared(lore.clone());
+        let mut plugin_views = Vec::new();
+        for p in plugins::with_views() {
+            for spec in p.views() {
+                let made = (spec.make)(host.clone(), window, cx);
+                plugin_views.push(PluginView {
+                    info: p.info(),
+                    panel: spec.panel,
+                    slot: PanelSlot::from_view(made, spec.label, spec.home),
+                });
+            }
+        }
         let panels = workspaces::Panels {
             editor: PanelSlot::new(editor.clone(), "Note", Center),
             outliner: PanelSlot::new(outliner.clone(), "Outliner", Left),
             details: PanelSlot::new(details.clone(), "Details", Right),
             browser: PanelSlot::new(browser.clone(), "Content Browser", Bottom),
             map: PanelSlot::new(views.map.clone(), "Map", Center),
-            graph: PanelSlot::new(views.graph.clone(), "Graph", Center),
             timeline: PanelSlot::new(views.timeline.clone(), "Timeline", Center),
             generate: PanelSlot::new(views.generate.clone(), "Generate", Center),
             sync: PanelSlot::new(views.sync.clone(), "Publish and Pull", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
+            // Until a vault says otherwise, every plugin is at its default.
+            plugins: plugin_views
+                .iter()
+                .filter(|v| v.info.on_by_default)
+                .map(|v| (v.panel, v.slot.clone()))
+                .collect(),
         };
 
         // Panels are made once; a saved layout just says where each one sits.
-        for slot in panels.all() {
+        for slot in panels
+            .all()
+            .into_iter()
+            .chain(plugin_views.iter().map(|v| &v.slot))
+        {
             let handle = slot.view.clone();
             let name = handle.panel_name(cx);
             gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
@@ -160,6 +189,9 @@ impl Workspace {
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
                 // A saved query shows its results in the content browser, so make sure it's open,
                 // and opening a note brings the note panel back if it was closed.
+                if matches!(ev, LoreEvent::VaultOpened) {
+                    this.use_plugin_settings(window, cx);
+                }
                 let slot = match ev {
                     LoreEvent::QueryChosen(_) => Some(this.panels.browser.clone()),
                     LoreEvent::NoteOpened => Some(this.panels.editor.clone()),
@@ -215,6 +247,7 @@ impl Workspace {
             editor,
             views,
             panels,
+            plugin_views,
             saved: workspaces::load(),
             focus_handle,
             update_ready: None,
@@ -226,14 +259,49 @@ impl Workspace {
     fn show_view(&mut self, kind: ViewKind, window: &mut Window, cx: &mut Context<Self>) {
         let slot = match kind {
             ViewKind::Map => &self.panels.map,
-            ViewKind::Graph => &self.panels.graph,
             ViewKind::Timeline => &self.panels.timeline,
             ViewKind::Settings => &self.panels.settings,
             ViewKind::Sync => &self.panels.sync,
             ViewKind::Generate => &self.panels.generate,
+            ViewKind::Plugin(name) => match self.panels.plugin(name) {
+                Some(slot) => slot,
+                None => return,
+            },
         }
         .clone();
         self.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
+    }
+
+    /// Read the open vault's `.lorewright/plugins.toml`: list the views of plugins it has on, and
+    /// take any switched-off plugin's panel off screen.
+    fn use_plugin_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = match self.lore.read(cx).root() {
+            Some(root) => lorewright_plugin_ui::Settings::load(&root).unwrap_or_else(|e| {
+                log::warn!("plugins: {e}");
+                Default::default()
+            }),
+            None => Default::default(),
+        };
+        for id in plugins::all().unknown(&settings) {
+            log::warn!("plugins.toml switches '{id}', but no plugin has that name");
+        }
+        self.panels.plugins.clear();
+        let mut off = Vec::new();
+        for v in &self.plugin_views {
+            if settings.is_on(&v.info) {
+                self.panels.plugins.push((v.panel, v.slot.clone()));
+            } else {
+                off.push(v.slot.clone());
+            }
+        }
+        self.dock_area.update(cx, |area, cx| {
+            for slot in off {
+                if slot.placement(area, cx).is_some() {
+                    slot.take_out(area, window, cx);
+                }
+            }
+        });
+        cx.notify();
     }
 
     fn toggle_panel(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -559,19 +627,25 @@ impl Render for Workspace {
                             cx.listener(|this, _, window, cx| this.show_view(ViewKind::Settings, window, cx)),
                         ),
                 )
-                .children(
-                    [
-                        ("view-map", "Map", ViewKind::Map),
-                        ("view-graph", "Graph", ViewKind::Graph),
-                        ("view-timeline", "Timeline", ViewKind::Timeline),
-                        ("view-generate", "Generate", ViewKind::Generate),
-                    ]
-                    .map(|(id, label, kind)| {
+                .children({
+                    // The built-in views, with the switched-on plugins' views after the map.
+                    let mut views: Vec<(SharedString, &'static str, ViewKind)> =
+                        vec![("view-map".into(), "Map", ViewKind::Map)];
+                    for (panel, slot) in &self.panels.plugins {
+                        views.push((
+                            format!("view-{panel}").into(),
+                            slot.title,
+                            ViewKind::Plugin(panel),
+                        ));
+                    }
+                    views.push(("view-timeline".into(), "Timeline", ViewKind::Timeline));
+                    views.push(("view-generate".into(), "Generate", ViewKind::Generate));
+                    views.into_iter().map(|(id, label, kind)| {
                         Button::new(id).ghost().xsmall().label(label).on_click(
                             cx.listener(move |this, _, window, cx| this.show_view(kind, window, cx)),
                         )
-                    }),
-                )
+                    })
+                })
                 .child(
                     Button::new("undo-change")
                         .ghost()
