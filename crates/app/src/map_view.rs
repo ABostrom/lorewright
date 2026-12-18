@@ -1,5 +1,10 @@
-//! The world map as a view: every placed note as a pin on the map image. Click a pin to open the
+//! The maps as a view: every placed note as a pin on the map image. Click a pin to open the
 //! note; opening a note that is on the map brings it into view and outlines it.
+//!
+//! A vault has a world map and can have maps of single places (a city, a district), nested by
+//! where each place sits. The view shows one at a time: a breadcrumb goes back up, a place with a
+//! map of its own wears a ring (double-click it to go in), and opening a note that sits on another
+//! map moves the view there.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +16,7 @@ use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use lorewright_build::atlas::Atlas;
 use lorewright_build::map::Feature;
 use lorewright_core::vault::Target;
 
@@ -34,6 +40,9 @@ struct Loaded {
     image: PathBuf,
     size: (f32, f32),
     places: Vec<Place>,
+    /// The names in the file when it was read: a name in the file now that isn't here was added
+    /// since (by a generator, the CLI), and saving keeps it.
+    known: BTreeSet<String>,
 }
 
 pub struct MapView {
@@ -78,6 +87,17 @@ pub struct MapView {
     tracing: bool,
     /// The open note's place is let go of on the map (double-click or Esc in edit mode).
     deselected: bool,
+    /// Every map in the vault, and which one is showing.
+    atlas: Atlas,
+    at: usize,
+    /// The showing map's data file, so a reload (which may find new maps) keeps showing it.
+    at_data: Option<PathBuf>,
+    /// Smart region fill: the next click fills the painted region there as this place's area.
+    filling: Option<String>,
+    /// How far a fill spreads into different colours.
+    spread: f64,
+    /// Fit the map to the view once the view has a size (a newly opened map).
+    fit_pending: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -251,6 +271,12 @@ impl MapView {
             pixels: None,
             tracing: false,
             deselected: false,
+            atlas: Atlas::default(),
+            at: 0,
+            at_data: None,
+            filling: None,
+            spread: 30.,
+            fit_pending: false,
             _subs: subs,
         };
         v.load(cx);
@@ -270,13 +296,22 @@ impl MapView {
             return;
         };
         let root = vault.root.clone();
-        let config = lorewright_build::Config::load(&root).unwrap_or_default();
-        let Some(files) = config.map_files(&root) else {
+        let atlas = Atlas::load(&root);
+        if atlas.maps.is_empty() {
             self.map = None;
+            self.atlas = atlas;
             self.status = "This vault has no map (maps/*.json with \"features\").".into();
             cx.notify();
             return;
-        };
+        }
+        self.at = self
+            .at_data
+            .as_ref()
+            .and_then(|d| atlas.maps.iter().position(|m| &m.data == d))
+            .unwrap_or(0);
+        let files = atlas.maps[self.at].clone();
+        self.at_data = Some(files.data.clone());
+        self.atlas = atlas;
         let features = match lorewright_build::map::load(&files.data) {
             Ok(f) => f,
             Err(e) => {
@@ -304,6 +339,7 @@ impl MapView {
             })
             .collect();
         self.status = format!("{} places", places.len());
+        let known: BTreeSet<String> = places.iter().map(|p| p.name.clone()).collect();
         let image = files.image.clone();
         let full = files.image.clone();
         let data = files.data.clone();
@@ -318,7 +354,12 @@ impl MapView {
                             image: full,
                             size,
                             places,
+                            known,
                         });
+                        if v.zoom == 0. {
+                            v.zoom = 0.25;
+                            v.fit_pending = true;
+                        }
                         v.show_current(cx);
                     }
                     Err(e) => v.status = e,
@@ -366,10 +407,154 @@ impl MapView {
         self.clamp_pan();
     }
 
-    fn show_current(&mut self, cx: &App) {
+    fn show_current(&mut self, cx: &mut Context<Self>) {
         if let Some(at) = self.current_place(cx).map(|p| p.feature.label_at()) {
             self.centre_on(at);
+            return;
         }
+        // Not on this map: if it is on another, go there (unless edits here are unsaved).
+        let name = {
+            let lore = self.lore.read(cx);
+            let Some(i) = lore.current else { return };
+            let Some(v) = lore.vault.as_ref() else { return };
+            v.notes[i].stem.clone()
+        };
+        let here = self.atlas.maps.get(self.at);
+        if self.map.is_none()
+            || !self.changed.is_empty()
+            || self.drawing.is_some()
+            || here.is_some_and(|m| m.of.as_deref().is_some_and(|o| o.eq_ignore_ascii_case(&name)))
+        {
+            return;
+        }
+        if let Some(&k) = self.atlas.holding(&name).first()
+            && k != self.at
+        {
+            self.open_map(k, cx);
+        }
+    }
+
+    /// Show map `i` of the atlas.
+    fn open_map(&mut self, i: usize, cx: &mut Context<Self>) {
+        if i == self.at && self.map.is_some() {
+            return;
+        }
+        let Some(m) = self.atlas.maps.get(i) else { return };
+        if !self.changed.is_empty() {
+            self.note = format!("Save (or undo) your edits on this map before going to {}", m.name);
+            cx.notify();
+            return;
+        }
+        self.at_data = Some(m.data.clone());
+        self.drawing = None;
+        self.filling = None;
+        self.picked = None;
+        self.grab = None;
+        self.undo.clear();
+        self.redo.clear();
+        self.pixels = None;
+        self.note = String::new();
+        self.map = None;
+        self.load(cx);
+        // A new map starts fitted to the view.
+        self.zoom = 0.;
+    }
+
+    /// Give the place `name` a map of its own from a picture the user picks.
+    fn add_map(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(root) = self.lore.read(cx).root() else {
+            return;
+        };
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(format!("A map picture for {name}").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else { return };
+            let Some(pic) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |v: &mut MapView, cx| {
+                match lorewright_build::atlas::create(&root, &name, &pic) {
+                    Ok(data) => {
+                        if v.changed.is_empty() {
+                            v.at_data = Some(data);
+                            v.map = None;
+                            v.undo.clear();
+                            v.redo.clear();
+                            v.zoom = 0.;
+                        }
+                        v.note =
+                            format!("{name} has a map of its own: place its districts and buildings on it");
+                        v.load(cx);
+                    }
+                    Err(e) => v.note = e,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Smart region fill at `at`: the painted region there becomes the filling place's area.
+    fn fill_at(&mut self, at: [f64; 2], cx: &mut Context<Self>) {
+        let Some(name) = self.filling.clone() else { return };
+        let Some(path) = self.map.as_ref().map(|m| m.image.clone()) else {
+            return;
+        };
+        if self.tracing {
+            return;
+        }
+        self.tracing = true;
+        self.note = format!("Filling {name}…");
+        let have = self.pixels.clone();
+        let spread = self.spread;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_spawn(async move {
+                    let img = match have {
+                        Some(i) => i,
+                        None => std::sync::Arc::new(lorewright_build::trace::open(&path)?),
+                    };
+                    let f = lorewright_build::fill::fill(&img, at, spread, 0.35)?;
+                    Ok::<_, String>((img, f))
+                })
+                .await;
+            let _ = this.update(cx, |this: &mut MapView, cx| {
+                this.tracing = false;
+                match r {
+                    Ok((img, f)) => {
+                        this.pixels = Some(img);
+                        this.checkpoint();
+                        let mut feats = this.features();
+                        let label = match feats.get(&name) {
+                            Some(Feature::Area { label, .. } | Feature::Line { label, .. }) => *label,
+                            _ => None,
+                        };
+                        feats.insert(
+                            name.clone(),
+                            Feature::Area {
+                                parts: vec![f.corners.clone()],
+                                label,
+                            },
+                        );
+                        this.changed.insert(name.clone());
+                        this.filling = None;
+                        this.note = format!(
+                            "Filled {name}: {} corners. Drag them to tidy it, or Undo and click again",
+                            f.corners.len()
+                        );
+                        this.set_features(feats, cx);
+                    }
+                    Err(e) => this.note = e,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Zoom to `z`, keeping the map point under `anchor` (a position in the view) where it is.
@@ -870,7 +1055,15 @@ impl MapView {
         let Some(data) = self.map.as_ref().map(|m| m.data.clone()) else {
             return;
         };
-        let feats = self.features();
+        let mut feats = self.features();
+        // Keep places added to the file since it was read (a generated building, the CLI).
+        if let (Ok(disk), Some(m)) = (lorewright_build::map::load(&data), self.map.as_ref()) {
+            for (k, f) in disk {
+                if !m.known.contains(&k) && !feats.contains_key(&k) {
+                    feats.insert(k, f);
+                }
+            }
+        }
         if let Err(e) = lorewright_build::map::save(&data, &feats) {
             self.status = format!("Couldn't save the map: {e}");
             cx.notify();
@@ -917,6 +1110,25 @@ impl MapView {
         })
         .detach();
     }
+}
+
+/// Pin each named place on the own map of the first place it sits in that has one (a building
+/// made inside a town goes on the town's map). Gives "name (map)" for each one placed.
+pub fn place_on_own_maps(root: &Path, made: &[(String, Vec<String>)]) -> Vec<String> {
+    let atlas = Atlas::load(root);
+    let mut out = Vec::new();
+    for (name, parents) in made {
+        let Some(map_of) = parents.iter().find(|p| atlas.of_place(p).is_some()) else {
+            continue;
+        };
+        if !atlas.holding(name).is_empty() {
+            continue;
+        }
+        if lorewright_build::atlas::place_new(root, map_of, name, None).is_ok() {
+            out.push(format!("{name} ({map_of})"));
+        }
+    }
+    out
 }
 
 /// A smaller copy of the map image, kept in the user's cache folder, and its size.
@@ -970,6 +1182,11 @@ impl Render for MapView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // When the view changes size, keep the same part of the map in the middle.
         let size = self.view.get().size;
+        if self.fit_pending && self.map.is_some() && size.width > px(0.) {
+            self.fit_pending = false;
+            self.fit(cx);
+            self.show_current(cx);
+        }
         if size != self.laid_out {
             if self.laid_out.width > px(0.) && self.laid_out.height > px(0.) {
                 self.pan += point(
@@ -983,11 +1200,82 @@ impl Render for MapView {
         let theme = cx.theme().clone();
         let current = self.lore.read(cx).current.filter(|_| !self.deselected);
         let zoom = self.zoom;
+        // Where this map sits: world › city › district. Each step goes back up.
+        let trail = self.atlas.trail(self.at);
+        let crumbs = (self.atlas.maps.len() > 1).then(|| {
+            let n = trail.len();
+            h_flex()
+                .gap_0p5()
+                .items_center()
+                .pr_2()
+                .children(trail.iter().enumerate().map(|(k, &i)| {
+                    let last = k + 1 == n;
+                    let name = self.atlas.maps[i].name.clone();
+                    h_flex()
+                        .gap_0p5()
+                        .items_center()
+                        .when(k > 0, |d| {
+                            d.child(div().text_xs().text_color(theme.muted_foreground).child("›"))
+                        })
+                        .child(
+                            Button::new(("crumb", k))
+                                .xsmall()
+                                .map(|b| if last { b.outline() } else { b.ghost() })
+                                .label(name)
+                                .tooltip(if last {
+                                    "The map showing"
+                                } else {
+                                    "Go back to this map"
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| this.open_map(i, cx))),
+                        )
+                }))
+        });
+        // The open note has a map of its own: a way in.
+        let own_map = {
+            let lore = self.lore.read(cx);
+            lore.current
+                .and_then(|i| lore.vault.as_ref().map(|v| v.notes[i].stem.clone()))
+                .and_then(|n| self.atlas.of_place(&n).map(|k| (k, n)))
+                .filter(|(k, _)| *k != self.at)
+        };
+        let inside: Vec<(usize, String)> = self
+            .atlas
+            .children(self.at)
+            .into_iter()
+            .map(|k| (k, self.atlas.maps[k].name.clone()))
+            .collect();
         let toolbar = h_flex()
             .gap_1()
             .p_1()
             .border_b_1()
             .border_color(theme.border)
+            .children(crumbs)
+            .when_some(own_map, |bar, (k, name)| {
+                bar.child(
+                    Button::new("own-map")
+                        .xsmall()
+                        .primary()
+                        .label(format!("Open {name}'s map"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_map(k, cx))),
+                )
+            })
+            .when(!inside.is_empty() && self.atlas.maps.len() > 1, |bar| {
+                bar.child(
+                    Button::new("maps-inside")
+                        .ghost()
+                        .xsmall()
+                        .label(format!("Maps here ({})", inside.len()))
+                        .tooltip(
+                            inside
+                                .iter()
+                                .map(|(_, n)| n.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                                + ": double-click a ringed place to go in",
+                        ),
+                )
+            })
             .child(
                 Button::new("zoom-out")
                     .ghost()
@@ -1038,6 +1326,7 @@ impl Render for MapView {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.edit = !this.edit;
                         this.drawing = None;
+                        this.filling = None;
                         this.picked = None;
                         cx.notify();
                     })),
@@ -1112,7 +1401,50 @@ impl Render for MapView {
                                     .on_click(cx.listener(|this, _, _, cx| this.save_map(cx))),
                             ),
                     );
-                if let Some(d) = &self.drawing {
+                if let Some(name) = &self.filling {
+                    bar = bar
+                        .child(div().text_xs().text_color(theme.primary).child(format!(
+                            "Click inside the painted region that is {name}: the fill stops at the sea, borders and other colours"
+                        )))
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .items_center()
+                                .child(div().text_xs().child(format!("Spread {:.0}", self.spread)))
+                                .child(
+                                    Button::new("spread-less")
+                                        .ghost()
+                                        .xsmall()
+                                        .label("−")
+                                        .tooltip("Stop at smaller changes of colour")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.spread = (this.spread - 5.).max(5.);
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("spread-more")
+                                        .ghost()
+                                        .xsmall()
+                                        .label("+")
+                                        .tooltip("Spread across bigger changes of colour (texture, stamps)")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.spread = (this.spread + 5.).min(120.);
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("fill-stop")
+                                        .ghost()
+                                        .xsmall()
+                                        .label("Cancel")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.filling = None;
+                                            cx.notify();
+                                        })),
+                                ),
+                        );
+                } else if let Some(d) = &self.drawing {
                     let hint = match d.shape {
                         Shape::Point => format!("Click where {} goes", d.name),
                         _ if d.branch => format!(
@@ -1266,6 +1598,38 @@ impl Render for MapView {
                         }
                     }
                 }
+                // For the open note, whether or not it is placed yet: smart fill, and a map of its own.
+                if self.drawing.is_none() && self.filling.is_none()
+                    && let Some((name, traits, _)) = self.current_note(cx)
+                {
+                    let is_place = traits.iter().any(|t| lorewright_build::PLACES.contains(&t.as_str()));
+                    if Shape::for_traits(&traits) == Shape::Area || is_place {
+                        let n = name.clone();
+                        bar = bar.child(
+                            Button::new("fill")
+                                .ghost()
+                                .xsmall()
+                                .label(format!("Fill {name} from a click"))
+                                .tooltip("Smart region fill: click inside its painted region and the outline follows the painting")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.filling = Some(n.clone());
+                                    this.picked = None;
+                                    cx.notify();
+                                })),
+                        );
+                    }
+                    if is_place && self.atlas.of_place(&name).is_none() {
+                        let n = name.clone();
+                        bar = bar.child(
+                            Button::new("add-map")
+                                .ghost()
+                                .xsmall()
+                                .label(format!("Give {name} a map…"))
+                                .tooltip("Pick a picture (a city plan, a district): it becomes this place's own map, under this one")
+                                .on_click(cx.listener(move |this, _, _, cx| this.add_map(n.clone(), cx))),
+                        );
+                    }
+                }
                 bar
         });
 
@@ -1373,6 +1737,7 @@ impl Render for MapView {
                 7.
             };
             let note = p.note;
+            let inner = self.atlas.of_place(&p.name).filter(|&k| k != self.at);
             let show_name = on || (self.labels && (is_point && zoom >= 0.35 || zoom >= 0.6));
             layer = layer.child(
                 h_flex()
@@ -1388,6 +1753,16 @@ impl Render for MapView {
                             .size(px(size))
                             .flex_shrink_0()
                             .rounded(if is_point { px(size) } else { px(1.) })
+                            // A place with a map of its own wears a ring.
+                            .when(inner.is_some(), |d| {
+                                d.shadow(vec![BoxShadow {
+                                    color: accent,
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(0.),
+                                    spread_radius: px(3.),
+                                    inset: false,
+                                }])
+                            })
                             .bg(colour)
                             .border_1()
                             .border_color(if on {
@@ -1426,8 +1801,15 @@ impl Render for MapView {
                         )
                     })
                     .when_some(note, |d, i| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
+                        d.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                             if this.dragged > 4. {
+                                return;
+                            }
+                            // Double-click a place with a map of its own to go in.
+                            if e.click_count() >= 2
+                                && let Some(k) = inner
+                            {
+                                this.open_map(k, cx);
                                 return;
                             }
                             this.deselected = false;
@@ -1604,7 +1986,7 @@ impl Render for MapView {
 
         let view = self.view.clone();
         let dragging = self.drag.is_some();
-        let drawing = self.drawing.is_some();
+        let drawing = self.drawing.is_some() || self.filling.is_some();
         v_flex()
             .size_full()
             .track_focus(&self.focus_handle)
@@ -1635,6 +2017,7 @@ impl Render for MapView {
                                 this.deselected = true;
                             }
                             this.drawing = None;
+                            this.filling = None;
                             this.picked = None;
                             cx.notify();
                             true
@@ -1796,6 +2179,12 @@ impl Render for MapView {
                             this.drag = None;
                             if this.grab.is_some() {
                                 this.drop_grab(cx);
+                                return;
+                            }
+                            if this.filling.is_some() && this.dragged <= 4. {
+                                if let Some(at) = this.frac(e.position) {
+                                    this.fill_at(at, cx);
+                                }
                                 return;
                             }
                             if this.drawing.is_some() && this.dragged <= 4. {

@@ -121,9 +121,33 @@ It uses your own `git` and its sign-in. The app's **Publish** button (title bar)
 
 ## Map
 
-`trace <x,y> <x,y>` follows the painted map from one point to the other (map fractions), along
-pixels like those at the two ends (a river's channel, a road), and prints the corners as JSON for
-`maps/renascita.json`. The map editor's **Follow the map** does the same between clicks.
+A vault has a world map (`maps/renascita.json`, or `[map] data` in `.lorewright/build.toml`) and can
+give any place a map of its own: `maps/<Note>.json` in the same format, keyed by note name, with
+`"of": "<Note>"` and `"image"` pointing at its picture. A place's map sits under the map that has the
+place on it, so the world holds Lion's Rest, and Lion's Rest's map holds its districts and buildings.
+
+```
+lorewright maps list                         # every map, nested
+lorewright maps new "Lion's Rest" plan.jpg   # copy the picture to images/maps/, start maps/Lion's Rest.json
+lorewright maps place "Lion's Rest" "Old Gate" [--at x,y | --near x,y]
+lorewright maps find "Old Gate"              # which maps it is on, and where
+lorewright maps fill 0.19,0.69 [--map <place>] [--spread 30] [--save "<Region>"]
+```
+
+`place` without `--at` picks a free spot on dry land (it reads the picture: the sea is the colour
+round its edge, and anything clearly blue). `fill` is the smart region fill: the outline of the
+painted region round the point, stopping at the sea, borders, rivers and other colours, as an
+area's corners; `--save` writes it as that note's area.
+
+`trace <x,y> <x,y> [--map <place>]` follows the painted map from one point to the other (map
+fractions), along pixels like those at the two ends (a river's channel, a road), and prints the
+corners as JSON. The map editor's **Follow the map** does the same between clicks.
+
+`lorewright build` draws each placed note's page map from the most detailed map it is on. In the
+app, a place with a map of its own wears a ring (double-click it, or **Open <place>'s map**), the
+breadcrumb goes back up, opening a note moves the view to the map it is on, and in edit mode
+**Give <place> a map…** and **Fill <place> from a click** do what `maps new` and `maps fill` do.
+A building or district made by **Generate** inside a town that has a map is pinned on it.
 
 ## Generators
 
