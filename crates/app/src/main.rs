@@ -4,6 +4,7 @@
 
 mod browser;
 mod config;
+mod crashlog;
 mod details;
 mod editor;
 mod outliner;
@@ -289,6 +290,7 @@ impl Render for Workspace {
 }
 
 fn main() {
+    crashlog::init();
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)

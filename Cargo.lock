@@ -3955,6 +3955,7 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "gpui-kit",
+ "log",
  "lorewright-core",
  "regex",
  "serde",
