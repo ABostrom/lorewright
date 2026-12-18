@@ -8,6 +8,7 @@ pub mod note;
 pub mod ops;
 pub mod query;
 pub mod tx;
+pub mod typed;
 pub mod types;
 pub mod vault;
 pub mod views;

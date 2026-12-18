@@ -12,5 +12,6 @@ path = "src/main.rs"
 lorewright-core = { path = "../core" }
 lorewright-build = { path = "../build" }
 lorewright-site = { path = "../site" }
+lorewright-gen = { path = "../gen" }
 clap.workspace = true
 serde_json.workspace = true

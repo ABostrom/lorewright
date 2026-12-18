@@ -44,6 +44,9 @@ use lorewright_core::query;
 use lorewright_core::types::Schema;
 
 pub mod pipeline;
+pub mod rules;
+pub mod service;
+pub use service::Generators;
 pub mod world;
 pub use world::World;
 
@@ -280,7 +283,7 @@ impl Gens {
     }
 
     /// A preset by name, or a bare one for a trait (its own `gen` lines only).
-    pub fn preset<'s>(&'s self, name: &str, schema: Option<&Schema>) -> Result<Preset, String> {
+    pub fn preset(&self, name: &str, schema: Option<&Schema>) -> Result<Preset, String> {
         if let Some(p) = self.presets.get(name) {
             let mut p = p.clone_shallow();
             if p.makes.is_empty() {
@@ -1174,7 +1177,7 @@ name = { names = "{nothing}|imperial" }
         );
         let v = lorewright_core::vault::Vault::open(&root).unwrap();
         let s = Schema::load(&root.join(".types")).unwrap();
-        let g = Gens::load(&root).unwrap();
+        let reg = rules::Registry::new(Gens::load(&root).unwrap());
         let req = pipeline::Request {
             run: "hamlet".into(),
             from: Some("Greyvale".into()),
@@ -1183,7 +1186,7 @@ name = { names = "{nothing}|imperial" }
         };
         let go = |r: &pipeline::Request| {
             let mut ops = Ops::new(&v, Some(&s), "t");
-            pipeline::run(&g, &mut ops, r).unwrap()
+            pipeline::run(&reg, &mut ops, r).unwrap()
         };
         let a = go(&req);
         assert_eq!(a.drafts.len(), 3);
@@ -1201,7 +1204,7 @@ name = { names = "{nothing}|imperial" }
         let mut r = req.clone();
         let mut changed = false;
         for _ in 0..5 {
-            r = pipeline::reroll(&r, "folk.1");
+            r = pipeline::reroll(&r, "village.0/folk.1");
             let b = go(&r);
             assert_eq!(b.drafts[0], a.drafts[0]);
             assert_eq!(b.drafts[1], a.drafts[1]);
@@ -1213,17 +1216,17 @@ name = { names = "{nothing}|imperial" }
         off.off.push("folk".into());
         assert_eq!(go(&off).drafts.len(), 1);
         // A hand-given name that echoes the vault is a conflict; keep and reroll fix it.
-        let pinned = pipeline::pin(&req, "folk.0", "name", vec!["Odo Vale".into()]);
+        let pinned = pipeline::pin(&req, "village.0/folk.0", "name", vec!["Odo Vale".into()]);
         let c = go(&pinned);
         assert_eq!(c.drafts[1].draft.name, "Odo Vale");
         assert!(
-            c.conflicts.iter().any(|x| x.id == "name-echo:folk.0"),
+            c.conflicts.iter().any(|x| x.id == "name-echo:village.0/folk.0"),
             "{:?}",
             c.conflicts
         );
-        let kept = go(&pipeline::fix(&pinned, "name-echo:folk.0", "keep").unwrap());
+        let kept = go(&reg.fix(&pinned, "name-echo:village.0/folk.0", "keep").unwrap());
         assert!(!kept.conflicts.iter().any(|x| x.rule == "name-echo"));
-        let rerolled = go(&pipeline::fix(&pinned, "name-echo:folk.0", "reroll").unwrap());
+        let rerolled = go(&reg.fix(&pinned, "name-echo:village.0/folk.0", "reroll").unwrap());
         assert_ne!(rerolled.drafts[1].draft.name, "Odo Vale");
     }
 }

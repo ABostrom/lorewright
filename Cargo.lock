@@ -4042,6 +4042,7 @@ dependencies = [
  "clap",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-gen",
  "lorewright-site",
  "serde_json",
 ]
@@ -4057,6 +4058,7 @@ dependencies = [
  "log",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-gen",
  "lsp-types",
  "notify",
  "regex",

@@ -29,7 +29,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use toml::Value as T;
 
-use crate::{Draft, Generator, Gens, Rng, World, echoes};
+use crate::rules::Registry;
+use crate::{Draft, Gens, Rng, World};
 use lorewright_core::ops::Fields;
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -133,6 +134,14 @@ fn seed_for(req: &Request, key: &str) -> u64 {
 
 /// The stages a run has: a pipeline's, or one stage for a lone generator.
 pub fn stages_of(gens: &Gens, run: &str) -> Vec<Stage> {
+    // `gen:<name>` runs a generator even where a pipeline has the same name.
+    if let Some(g) = run.strip_prefix("gen:") {
+        return vec![Stage {
+            id: g.to_string(),
+            generator: g.to_string(),
+            ..Default::default()
+        }];
+    }
     match gens.pipelines.get(run) {
         Some(p) => p.stage.clone(),
         None => vec![Stage {
@@ -144,37 +153,35 @@ pub fn stages_of(gens: &Gens, run: &str) -> Vec<Stage> {
 }
 
 /// Run a request: draft every stage, staging each draft so the next stages can start from it.
-pub fn run(gens: &Gens, world: &mut dyn Stager, req: &Request) -> Result<Outcome, String> {
-    let stages = stages_of(gens, &req.run);
+pub fn run(reg: &Registry, world: &mut dyn Stager, req: &Request) -> Result<Outcome, String> {
+    let stages = stages_of(&reg.gens, &req.run);
     let mut made: Vec<Made> = Vec::new();
     for st in &stages {
         if st.optional && req.off.contains(&st.id) {
             continue;
         }
-        let parents: Vec<Option<String>> = match st.from.as_deref() {
-            None | Some("start") => vec![req.from.clone()],
+        // Each starting draft (or the run's own start) gets its own children. A child's key is its
+        // path (`village.0/households.2`), so rerolling or resizing one branch leaves the others be.
+        let parents: Vec<(Option<String>, String)> = match st.from.as_deref() {
+            None | Some("start") => vec![(req.from.clone(), String::new())],
             Some(s) => {
-                let p: Vec<Option<String>> = made
-                    .iter()
-                    .filter(|m| m.stage == s)
-                    .map(|m| Some(m.staged_as.clone()))
-                    .collect();
                 if !stages.iter().any(|x| x.id == s) {
                     return Err(format!(
                         "stage '{}' starts from '{s}', which isn't a stage",
                         st.id
                     ));
                 }
-                p
+                made.iter()
+                    .filter(|m| m.stage == s)
+                    .map(|m| (Some(m.staged_as.clone()), format!("{}/", m.key)))
+                    .collect()
             }
         };
-        let mut k = 0usize;
-        for (pi, parent) in parents.iter().enumerate() {
-            let mut count_rng = Rng::new(mix(req.seed, &format!("{}#{pi}", st.id)));
+        for (parent, prefix) in &parents {
+            let mut count_rng = Rng::new(mix(req.seed, &format!("{prefix}{}#n", st.id)));
             let n = crate::count(st.n.as_ref(), &mut count_rng);
-            for _ in 0..n {
-                let key = format!("{}.{k}", st.id);
-                k += 1;
+            for i in 0..n {
+                let key = format!("{prefix}{}.{i}", st.id);
                 let pins = req.pins.get(&key);
                 let set: Fields = pins
                     .map(|p| {
@@ -185,17 +192,17 @@ pub fn run(gens: &Gens, world: &mut dyn Stager, req: &Request) -> Result<Outcome
                     })
                     .unwrap_or_default();
                 let name = pins.and_then(|p| p.get("name")).and_then(|v| v.first()).cloned();
-                let d = {
-                    let mut g = Generator::new(gens, &*world, Rng::new(seed_for(req, &key)));
-                    g.draft(&crate::Request {
-                        generator: &st.generator,
-                        from: parent.as_deref(),
-                        set,
-                        name,
-                        folder: None,
-                    })
-                    .map_err(|e| format!("{key}: {e}"))?
+                let ask = crate::Request {
+                    generator: &st.generator,
+                    from: parent.as_deref(),
+                    set,
+                    name,
+                    folder: None,
                 };
+                let d = reg
+                    .generator(&st.generator)
+                    .generate(&*world, &ask, Rng::new(seed_for(req, &key)))
+                    .map_err(|e| format!("{key}: {e}"))?;
                 let staged_as = if d.name.trim().is_empty() {
                     stand_in(&d, &key)
                 } else {
@@ -211,68 +218,11 @@ pub fn run(gens: &Gens, world: &mut dyn Stager, req: &Request) -> Result<Outcome
             }
         }
     }
-    let conflicts = validate(world, req, &made);
+    let conflicts = reg.validate(&*world, req, &made);
     Ok(Outcome {
         drafts: made,
         conflicts,
     })
-}
-
-/// The run's own rules. (The vault checker's findings are added by the host.)
-pub fn validate(world: &dyn World, req: &Request, made: &[Made]) -> Vec<Conflict> {
-    let mut out = Vec::new();
-    let names = world.existing_names();
-    for m in made {
-        let d = &m.draft;
-        if d.name.trim().is_empty() {
-            out.push(Conflict {
-                id: format!("unnamed:{}", m.key),
-                rule: "unnamed".into(),
-                key: m.key.clone(),
-                message: format!("{} has no name yet", m.key),
-                fixers: vec!["reroll".into()],
-            });
-        } else if req.pins.get(&m.key).is_some_and(|p| p.contains_key("name")) {
-            // A name given by hand: does it echo anything else?
-            let own = m.staged_as.to_lowercase();
-            let mut others: Vec<String> = names.iter().filter(|n| **n != own).cloned().collect();
-            others.dedup();
-            if echoes(&d.name, &others) {
-                out.push(Conflict {
-                    id: format!("name-echo:{}", m.key),
-                    rule: "name-echo".into(),
-                    key: m.key.clone(),
-                    message: format!("{} sounds too like a name already in the vault", d.name),
-                    fixers: vec!["reroll".into(), "keep".into()],
-                });
-            }
-        }
-        if !d.ask.is_empty() && !d.ask.iter().all(|a| a == "name") {
-            let fields: Vec<&str> = d
-                .ask
-                .iter()
-                .filter(|a| *a != "name")
-                .map(String::as_str)
-                .collect();
-            out.push(Conflict {
-                id: format!("ask:{}", m.key),
-                rule: "ask".into(),
-                key: m.key.clone(),
-                message: format!("{} leaves {} for you to fill in", label(m), fields.join(", ")),
-                fixers: vec!["keep".into()],
-            });
-        }
-    }
-    out.retain(|c| !req.keep.contains(&c.id));
-    out
-}
-
-fn label(m: &Made) -> String {
-    if m.draft.name.is_empty() {
-        m.key.clone()
-    } else {
-        m.draft.name.clone()
-    }
 }
 
 /// Reroll one draft: a new seed, and its hand-given name dropped.
@@ -297,22 +247,4 @@ pub fn pin(req: &Request, key: &str, field: &str, values: Vec<String>) -> Reques
         .or_default()
         .insert(field.to_string(), values);
     r
-}
-
-/// Apply one of a conflict's fixers: the request to run next.
-pub fn fix(req: &Request, conflict: &str, fixer: &str) -> Result<Request, String> {
-    let (rule, key) = conflict
-        .split_once(':')
-        .ok_or_else(|| format!("'{conflict}' isn't a conflict id (rule:key)"))?;
-    match (rule, fixer) {
-        (_, "keep") => {
-            let mut r = req.clone();
-            if !r.keep.iter().any(|k| k == conflict) {
-                r.keep.push(conflict.to_string());
-            }
-            Ok(r)
-        }
-        ("unnamed" | "name-echo", "reroll") => Ok(reroll(req, key)),
-        _ => Err(format!("{rule} has no fixer called '{fixer}'")),
-    }
 }
