@@ -12,16 +12,16 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::browse::{self, Kind, Mode, Output, Part, State};
-use lorewright_core::views::{self, View};
+use lorewright_core::views::View;
 
 use crate::state::{Lore, LoreEvent};
 
 const NAME_W: f32 = 220.;
 const COL_W: f32 = 150.;
+const TILE_W: f32 = 132.;
 
 /// What the name box is being used for.
 enum Naming {
-    Save,
     Rename(usize),
 }
 
@@ -35,10 +35,6 @@ pub struct ContentBrowser {
     open_options: Vec<String>,
     /// The note shown in Details.
     selected: Option<usize>,
-    /// The saved view last loaded, by index, so Update knows what to write over.
-    loaded: Option<usize>,
-    /// The last deleted view, so it can be put back.
-    deleted: Option<(usize, View)>,
     search: Entity<InputState>,
     query: Entity<InputState>,
     show_query: bool,
@@ -47,6 +43,11 @@ pub struct ContentBrowser {
     /// Range or contains boxes, one per number or text field.
     boxes: HashMap<String, (Entity<InputState>, Subscription)>,
     thumbs: HashMap<usize, Option<PathBuf>>,
+    /// Tiles that fit on one grid row, measured from the results box.
+    per_row: std::rc::Rc<std::cell::Cell<usize>>,
+    scroll: UniformListScrollHandle,
+    /// The state the results were last drawn for.
+    shown_state: Option<State>,
     _subs: Vec<Subscription>,
 }
 
@@ -62,7 +63,6 @@ impl ContentBrowser {
                     LoreEvent::VaultOpened => {
                         this.state = State::default();
                         this.selected = None;
-                        this.loaded = None;
                         this.thumbs.clear();
                         this.boxes.clear();
                         this.refresh(cx);
@@ -106,8 +106,6 @@ impl ContentBrowser {
             open: None,
             open_options: Vec::new(),
             selected: None,
-            loaded: None,
-            deleted: None,
             search,
             query,
             show_query: false,
@@ -115,6 +113,9 @@ impl ContentBrowser {
             naming: None,
             boxes: HashMap::new(),
             thumbs: HashMap::new(),
+            per_row: std::rc::Rc::new(std::cell::Cell::new(6)),
+            scroll: UniformListScrollHandle::new(),
+            shown_state: None,
             _subs: subs,
         };
         b.refresh(cx);
@@ -130,6 +131,11 @@ impl ContentBrowser {
         };
         let ctx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
         self.out = Some(browse::run(&ctx, &self.state));
+        // New filters start the results at the top; a reload after a save keeps the place.
+        if self.shown_state.as_ref() != Some(&self.state) {
+            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            self.shown_state = Some(self.state.clone());
+        }
         self.open_options = match self.open.as_deref() {
             None | Some("search") | Some("query") => Vec::new(),
             Some("traits") => {
@@ -248,76 +254,73 @@ impl ContentBrowser {
             .unwrap_or_default()
     }
 
-    fn sentence_text(&self) -> String {
-        self.out
+    /// A name for the current view, read off the sentence: "Deceased characters of the Firebrand
+    /// Empire".
+    fn suggested_name(&self) -> String {
+        // The order isn't part of the name: "…, by importance, highest first" is left off.
+        let s: String = self
+            .out
             .as_ref()
-            .map(|o| o.sentence.iter().map(|p| p.text.as_str()).collect::<String>())
-            .unwrap_or_default()
+            .map(|o| {
+                o.sentence
+                    .iter()
+                    .filter(|p| !p.text.starts_with(", by "))
+                    .map(|p| p.text.as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let s = s.trim().trim_start_matches("Showing ").trim_end_matches('.');
+        let mut c = s.chars();
+        c.next()
+            .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "My view".into())
     }
 
-    fn start_naming(&mut self, how: Naming, window: &mut Window, cx: &mut Context<Self>) {
-        let text = match &how {
-            Naming::Save => {
-                let s = self.sentence_text();
-                let s = s.trim_start_matches("Showing ").trim_end_matches('.');
-                let mut c = s.chars();
-                c.next()
-                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-                    .unwrap_or_default()
-            }
-            Naming::Rename(k) => self
-                .lore
-                .read(cx)
-                .queries
-                .get(*k)
-                .map(|v| v.name.clone())
-                .unwrap_or_default(),
+    /// One click: the current view goes into Saved views, named from its sentence. Rename after.
+    fn save_view(&mut self, cx: &mut Context<Self>) {
+        let view = View {
+            name: self.suggested_name(),
+            query: self.query_text(cx),
+            state: Some(self.saved_state()),
+        };
+        self.lore.update(cx, |l, cx| l.add_view(view, cx));
+        cx.notify();
+    }
+
+    /// The state as it is kept in a view: which note is selected or which dropdown is open don't
+    /// belong to it.
+    fn saved_state(&self) -> State {
+        self.state.clone()
+    }
+
+    /// Whether the browser has moved away from the view it loaded.
+    fn view_changed(&self, cx: &App) -> bool {
+        let lore = self.lore.read(cx);
+        lore.loaded()
+            .and_then(|k| lore.queries.get(k))
+            .is_some_and(|v| match &v.state {
+                Some(s) => s != &self.state,
+                None => v.query != self.state.query,
+            })
+    }
+
+    fn start_rename(&mut self, k: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = self.lore.read(cx).queries.get(k).map(|v| v.name.clone()) else {
+            return;
         };
         self.name.update(cx, |i, cx| i.set_value(text, window, cx));
         self.name.update(cx, |i, cx| i.focus(window, cx));
-        self.naming = Some(how);
+        self.naming = Some(Naming::Rename(k));
         cx.notify();
     }
 
     fn finish_naming(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(how) = self.naming.take() else { return };
-        let name = self.name.read(cx).value().trim().to_string();
-        if name.is_empty() {
-            cx.notify();
+        let Some(Naming::Rename(k)) = self.naming.take() else {
             return;
-        }
-        let query = self.query_text(cx);
-        let state = self.state.clone();
-        let loaded = self.lore.update(cx, |l, cx| {
-            let k = match how {
-                Naming::Save => {
-                    let name = views::free_name(&l.queries, &name);
-                    l.queries.push(View {
-                        name,
-                        query,
-                        state: Some(state),
-                    });
-                    l.queries.len() - 1
-                }
-                Naming::Rename(k) => {
-                    let others: Vec<View> = l
-                        .queries
-                        .iter()
-                        .enumerate()
-                        .filter(|(j, _)| *j != k)
-                        .map(|(_, v)| v.clone())
-                        .collect();
-                    let name = views::free_name(&others, &name);
-                    if let Some(v) = l.queries.get_mut(k) {
-                        v.name = name;
-                    }
-                    k
-                }
-            };
-            l.save_queries(cx);
-            k
-        });
-        self.loaded = Some(loaded);
+        };
+        let name = self.name.read(cx).value().to_string();
+        self.lore.update(cx, |l, cx| l.rename_view(k, &name, cx));
         cx.notify();
     }
 
@@ -325,9 +328,10 @@ impl ContentBrowser {
         let Some(v) = self.lore.read(cx).queries.get(k).cloned() else {
             return;
         };
-        self.loaded = Some(k);
+        self.lore.update(cx, |l, _| l.loaded_view = Some(v.name.clone()));
         self.boxes.clear();
         self.open = None;
+        self.naming = None;
         let state = v.state.unwrap_or_else(|| State {
             query: v.query.clone(),
             ..State::default()
@@ -337,52 +341,124 @@ impl ContentBrowser {
 
     fn update_view(&mut self, k: usize, cx: &mut Context<Self>) {
         let query = self.query_text(cx);
-        let state = self.state.clone();
-        self.lore.update(cx, |l, cx| {
-            if let Some(v) = l.queries.get_mut(k) {
-                v.query = query;
-                v.state = Some(state);
-            }
-            l.save_queries(cx);
-        });
+        let state = self.saved_state();
+        self.lore.update(cx, |l, cx| l.update_view(k, query, state, cx));
+        cx.notify();
     }
 
     fn clone_view(&mut self, k: usize, cx: &mut Context<Self>) {
-        self.lore.update(cx, |l, cx| {
-            if let Some(mut v) = l.queries.get(k).cloned() {
-                v.name = views::free_name(&l.queries, &format!("{} copy", v.name));
-                l.queries.insert(k + 1, v);
-            }
-            l.save_queries(cx);
-        });
+        self.lore.update(cx, |l, cx| l.clone_view(k, cx));
+        cx.notify();
     }
 
     fn delete_view(&mut self, k: usize, cx: &mut Context<Self>) {
-        let gone = self.lore.update(cx, |l, cx| {
-            let v = (k < l.queries.len()).then(|| l.queries.remove(k));
-            l.save_queries(cx);
-            v
-        });
-        if let Some(v) = gone {
-            self.deleted = Some((k, v));
-        }
-        self.loaded = match self.loaded {
-            Some(j) if j == k => None,
-            Some(j) if j > k => Some(j - 1),
-            x => x,
-        };
+        self.naming = None;
+        self.lore.update(cx, |l, cx| l.delete_view(k, cx));
         cx.notify();
     }
 
     fn undo_delete(&mut self, cx: &mut Context<Self>) {
-        if let Some((k, v)) = self.deleted.take() {
-            self.lore.update(cx, |l, cx| {
-                let k = k.min(l.queries.len());
-                l.queries.insert(k, v);
-                l.save_queries(cx);
-            });
-        }
+        self.lore.update(cx, |l, cx| l.undo_delete_view(cx));
         cx.notify();
+    }
+
+    // ---- results ----
+
+    /// Click selects (Details shows it); double-click opens the note.
+    fn pick(&mut self, i: usize, e: &ClickEvent, cx: &mut Context<Self>) {
+        if e.click_count() >= 2 {
+            self.lore.update(cx, |l, cx| l.open_note(i, cx));
+        } else {
+            self.selected = Some(i);
+            cx.notify();
+        }
+    }
+
+    fn render_tile(&mut self, i: usize, cx: &mut Context<Self>) -> AnyElement {
+        let pic = self.thumb(i, cx);
+        let theme = cx.theme().clone();
+        let lore = self.lore.read(cx);
+        let (Some(vault), current) = (lore.vault.as_ref(), lore.current) else {
+            return div().into_any_element();
+        };
+        let n = &vault.notes[i];
+        let monogram: String = n
+            .stem
+            .split_whitespace()
+            .filter_map(|w| w.chars().next())
+            .filter(|c| c.is_alphanumeric())
+            .take(2)
+            .collect();
+        let picture = match pic {
+            Some(p) => img(p).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+            None => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_2xl()
+                .text_color(theme.muted_foreground)
+                .bg(theme.secondary)
+                .child(monogram)
+                .into_any_element(),
+        };
+        let stem = n.stem.clone();
+        v_flex()
+            .id(("tile", i))
+            .w(px(TILE_W))
+            .flex_shrink_0()
+            .rounded_md()
+            .overflow_hidden()
+            .border_1()
+            .border_color(if self.selected == Some(i) || current == Some(i) {
+                theme.primary
+            } else {
+                theme.border
+            })
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.secondary_hover))
+            .child(div().w_full().h(px(96.)).child(picture))
+            .child(div().px_1p5().py_1().text_xs().truncate().child(stem))
+            .on_click(cx.listener(move |this, e, _, cx| this.pick(i, e, cx)))
+            .into_any_element()
+    }
+
+    fn render_row(&mut self, i: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let lore = self.lore.read(cx);
+        let (Some(vault), Some(out)) = (lore.vault.as_ref(), self.out.as_ref()) else {
+            return div().into_any_element();
+        };
+        let n = &vault.notes[i];
+        let mut row = h_flex()
+            .id(("row", i))
+            .px_2()
+            .py_0p5()
+            .text_sm()
+            .cursor_pointer()
+            .when(self.selected == Some(i), |d| {
+                d.bg(theme.accent).text_color(theme.accent_foreground)
+            })
+            .hover(|d| d.bg(theme.secondary_hover))
+            .child(
+                div()
+                    .w(px(NAME_W))
+                    .flex_shrink_0()
+                    .truncate()
+                    .child(n.stem.clone()),
+            );
+        for c in &out.columns {
+            row = row.child(
+                div()
+                    .w(px(COL_W))
+                    .flex_shrink_0()
+                    .truncate()
+                    .pr_1()
+                    .child(browse::cell(n, &c.field)),
+            );
+        }
+        row.on_click(cx.listener(move |this, e, _, cx| this.pick(i, e, cx)))
+            .into_any_element()
     }
 
     // ---- pictures and details ----
@@ -541,25 +617,15 @@ impl Render for ContentBrowser {
             .map(|f| (f.clone(), self.field_box(f, window, cx)))
             .collect();
         let tiles = self.state.mode == Mode::Grid;
-        let shown: Vec<usize> = out
-            .results
-            .iter()
-            .copied()
-            .take(if tiles { 600 } else { 2000 })
-            .collect();
-        let pics: Vec<Option<PathBuf>> = if tiles {
-            shown.iter().map(|&i| self.thumb(i, cx)).collect()
-        } else {
-            Vec::new()
-        };
         let selected_pic = self.selected.and_then(|i| self.thumb(i, cx));
         let box_err: HashMap<String, bool> =
             boxes.keys().map(|f| (f.clone(), self.box_error(f, cx))).collect();
+        let changed = self.view_changed(cx);
 
         let lore = self.lore.read(cx);
+        let loaded = lore.loaded();
         let vault = lore.vault.as_ref().unwrap();
         let theme = cx.theme().clone();
-        let current = lore.current;
 
         // ---- left: ways in and saved views ----
         let mut traits: Vec<String> = vault
@@ -622,41 +688,48 @@ impl Render for ContentBrowser {
             );
         }
         for (k, v) in lore.queries.iter().enumerate() {
-            let on = self.loaded == Some(k);
+            let on = loaded == Some(k);
+            // A loaded view the browser has moved away from reads "Name •", and Update lights up.
+            let shown = if on && changed {
+                format!("{} •", v.name)
+            } else {
+                v.name.clone()
+            };
             let mut row = v_flex().child(
-                way(ElementId::from(("view", k)), v.name.clone(), on)
+                way(ElementId::from(("view", k)), shown, on)
                     .on_click(cx.listener(move |this, _, window, cx| this.load_view(k, window, cx))),
             );
             if on {
                 let act = |id: &'static str, label: &'static str| {
                     Button::new((id, k)).ghost().xsmall().label(label)
                 };
-                row =
-                    row.child(
-                        h_flex()
-                            .pl_2()
-                            .gap_0p5()
-                            .flex_wrap()
-                            .child(
-                                act("v-upd", "Update")
-                                    .on_click(cx.listener(move |this, _, _, cx| this.update_view(k, cx))),
-                            )
-                            .child(act("v-ren", "Rename").on_click(cx.listener(
-                                move |this, _, window, cx| this.start_naming(Naming::Rename(k), window, cx),
-                            )))
-                            .child(
-                                act("v-cln", "Clone")
-                                    .on_click(cx.listener(move |this, _, _, cx| this.clone_view(k, cx))),
-                            )
-                            .child(
-                                act("v-del", "Delete")
-                                    .on_click(cx.listener(move |this, _, _, cx| this.delete_view(k, cx))),
-                            ),
-                    );
+                let upd = Button::new(("v-upd", k)).xsmall().label("Update");
+                let upd = if changed { upd.primary() } else { upd.ghost() };
+                row = row.child(
+                    h_flex()
+                        .pl_2()
+                        .gap_0p5()
+                        .flex_wrap()
+                        .child(
+                            upd.tooltip("Write the current view over this one")
+                                .on_click(cx.listener(move |this, _, _, cx| this.update_view(k, cx))),
+                        )
+                        .child(act("v-ren", "Rename").on_click(
+                            cx.listener(move |this, _, window, cx| this.start_rename(k, window, cx)),
+                        ))
+                        .child(
+                            act("v-cln", "Clone")
+                                .on_click(cx.listener(move |this, _, _, cx| this.clone_view(k, cx))),
+                        )
+                        .child(
+                            act("v-del", "Delete")
+                                .on_click(cx.listener(move |this, _, _, cx| this.delete_view(k, cx))),
+                        ),
+                );
             }
             left = left.child(row);
         }
-        if let Some((_, v)) = &self.deleted {
+        if let Some((_, v)) = &lore.deleted_view {
             left = left.child(
                 Button::new("undo-delete")
                     .ghost()
@@ -708,7 +781,7 @@ impl Render for ContentBrowser {
                     .ghost()
                     .small()
                     .label("Save view")
-                    .on_click(cx.listener(|this, _, window, cx| this.start_naming(Naming::Save, window, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.save_view(cx))),
             )
             .child(
                 div()
@@ -937,7 +1010,7 @@ impl Render for ContentBrowser {
                 })
         });
 
-        let naming_row = self.naming.as_ref().map(|how| {
+        let naming_row = self.naming.as_ref().map(|_| {
             h_flex()
                 .gap_1()
                 .px_2()
@@ -946,11 +1019,7 @@ impl Render for ContentBrowser {
                 .child(
                     Button::new("name-ok")
                         .small()
-                        .label(if matches!(how, Naming::Save) {
-                            "Save"
-                        } else {
-                            "Rename"
-                        })
+                        .label("Rename")
                         .on_click(cx.listener(|this, _, window, cx| this.finish_naming(window, cx))),
                 )
                 .child(
@@ -966,62 +1035,51 @@ impl Render for ContentBrowser {
         });
 
         // Results.
-        let selected = self.selected;
-        let pick = move |i: usize| {
-            move |this: &mut Self, e: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
-                if e.click_count() >= 2 {
-                    this.lore.update(cx, |l, cx| l.open_note(i, cx));
-                } else {
-                    this.selected = Some(i);
-                    cx.notify();
+        // Measures the results box so the grid knows how many tiles fit on a row.
+        let per_row = self.per_row.clone();
+        let width_probe = canvas(
+            move |bounds, window, _| {
+                let per = ((f32::from(bounds.size.width) - 16. + 8.) / (TILE_W + 8.))
+                    .floor()
+                    .max(1.) as usize;
+                if per_row.replace(per) != per {
+                    window.refresh();
                 }
-            }
-        };
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         let mut header = None;
+        let count = out.results.len();
         let rows = if tiles {
-            let mut grid = h_flex().flex_wrap().gap_2().p_2().items_start();
-            for (k, &i) in shown.iter().enumerate() {
-                let n = &vault.notes[i];
-                let monogram: String = n
-                    .stem
-                    .split_whitespace()
-                    .filter_map(|w| w.chars().next())
-                    .filter(|c| c.is_alphanumeric())
-                    .take(2)
-                    .collect();
-                let picture = match pics[k].clone() {
-                    Some(p) => img(p).size_full().object_fit(ObjectFit::Cover).into_any_element(),
-                    None => div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_2xl()
-                        .text_color(theme.muted_foreground)
-                        .bg(theme.secondary)
-                        .child(monogram)
-                        .into_any_element(),
-                };
-                grid = grid.child(
-                    v_flex()
-                        .id(("tile", i))
-                        .w(px(132.))
-                        .rounded_md()
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(if selected == Some(i) || current == Some(i) {
-                            theme.primary
-                        } else {
-                            theme.border
+            // Rows of tiles, drawn only as they scroll into view: no cap however many notes match.
+            let per = self.per_row.get().max(1);
+            uniform_list(
+                "tile-rows",
+                count.div_ceil(per),
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .map(|r| {
+                            let ids: Vec<usize> = this
+                                .out
+                                .as_ref()
+                                .map(|o| o.results.iter().skip(r * per).take(per).copied().collect())
+                                .unwrap_or_default();
+                            let mut line = h_flex().gap_2().px_2().pt_2().items_start();
+                            for i in ids {
+                                line = line.child(this.render_tile(i, cx));
+                            }
+                            line.into_any_element()
                         })
-                        .cursor_pointer()
-                        .hover(|d| d.bg(theme.secondary_hover))
-                        .child(div().w_full().h(px(96.)).child(picture))
-                        .child(div().px_1p5().py_1().text_xs().truncate().child(n.stem.clone()))
-                        .on_click(cx.listener(pick(i))),
-                );
-            }
-            grid.into_any_element()
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&self.scroll)
+            .size_full()
+            .into_any_element()
         } else {
             // Sticky header and filter row: they sit above the scroll box.
             let sort = out.sort.clone();
@@ -1102,39 +1160,21 @@ impl Render for ContentBrowser {
                 filt = filt.child(div().w(px(COL_W)).flex_shrink_0().pr_1().child(cell));
             }
             header = Some(v_flex().child(head).child(filt));
-            let mut table = v_flex();
-            for &i in &shown {
-                let n = &vault.notes[i];
-                let mut row = h_flex()
-                    .id(("row", i))
-                    .px_2()
-                    .py_0p5()
-                    .text_sm()
-                    .cursor_pointer()
-                    .when(selected == Some(i), |d| {
-                        d.bg(theme.accent).text_color(theme.accent_foreground)
-                    })
-                    .hover(|d| d.bg(theme.secondary_hover))
-                    .child(
-                        div()
-                            .w(px(NAME_W))
-                            .flex_shrink_0()
-                            .truncate()
-                            .child(n.stem.clone()),
-                    );
-                for c in &out.columns {
-                    row = row.child(
-                        div()
-                            .w(px(COL_W))
-                            .flex_shrink_0()
-                            .truncate()
-                            .pr_1()
-                            .child(browse::cell(n, &c.field)),
-                    );
-                }
-                table = table.child(row.on_click(cx.listener(pick(i))));
-            }
-            table.into_any_element()
+            uniform_list(
+                "table-rows",
+                count,
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    let ids: Vec<usize> = range
+                        .filter_map(|r| this.out.as_ref().and_then(|o| o.results.get(r).copied()))
+                        .collect();
+                    ids.into_iter()
+                        .map(|i| this.render_row(i, cx))
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&self.scroll)
+            .size_full()
+            .into_any_element()
         };
 
         // ---- right: details and more like this ----
@@ -1224,7 +1264,7 @@ impl Render for ContentBrowser {
                                     .truncate()
                                     .child(why),
                             )
-                            .on_click(cx.listener(pick(j))),
+                            .on_click(cx.listener(move |this, e, _, cx| this.pick(j, e, cx))),
                     );
                 }
                 let me = n.clone();
@@ -1291,10 +1331,11 @@ impl Render for ContentBrowser {
                     .child(
                         div()
                             .id("results")
+                            .relative()
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
-                            .child(rows),
+                            .child(rows)
+                            .child(width_probe),
                     ),
             )
             .when_some(details, |d, det| {
