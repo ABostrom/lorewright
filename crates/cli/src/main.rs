@@ -1132,6 +1132,9 @@ fn cmd_site(
         title,
         repo,
         branch,
+        thumbnail: Some(Box::new(|from, to, max| {
+            lorewright_build::preview(from, to, max).map(|_| ())
+        })),
     };
     let s = lorewright_site::export(&cx.vault, out, &opts, map)?;
     if cx.json {

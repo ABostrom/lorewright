@@ -88,6 +88,7 @@ impl Lore {
                 self.error = None;
                 self.recheck();
                 crate::config::remember_vault(root);
+                crate::look::apply(&crate::look::load(root), cx);
                 // Start on the vault's index or first note so the editor isn't empty.
                 let start = self.vault.as_ref().and_then(|v| {
                     v.notes

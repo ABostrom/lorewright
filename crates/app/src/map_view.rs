@@ -65,6 +65,9 @@ pub struct MapView {
     changed: BTreeSet<String>,
     /// What the last save did.
     note: String,
+    /// Kinds hidden from the map by the legend.
+    hidden: BTreeSet<&'static str>,
+    legend: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -107,6 +110,31 @@ struct Drawing {
     name: String,
     shape: Shape,
     pts: Vec<[f64; 2]>,
+}
+
+/// The legend's kinds, in order: (trait, label). Places whose note has none of these are "other";
+/// places with no note yet are "unwritten".
+const KINDS: &[(&str, &str)] = &[
+    ("settlement", "Settlements"),
+    ("landmark", "Landmarks"),
+    ("region", "Regions"),
+    ("continent", "Continents"),
+    ("feature", "Forests, deserts…"),
+    ("range", "Mountains"),
+    ("waterway", "Rivers and seas"),
+    ("other", "Other"),
+    ("unwritten", "No note yet"),
+];
+
+/// Which legend kind a place belongs to.
+fn kind_of(p: &Place) -> &'static str {
+    if p.note.is_none() {
+        return "unwritten";
+    }
+    p.traits
+        .iter()
+        .find_map(|t| KINDS.iter().find(|(k, _)| k == t).map(|(k, _)| *k))
+        .unwrap_or("other")
 }
 
 /// Move a place, or one corner of it, by `d` (map fractions).
@@ -175,6 +203,8 @@ impl MapView {
             redo: Vec::new(),
             changed: BTreeSet::new(),
             note: String::new(),
+            hidden: BTreeSet::new(),
+            legend: true,
             _subs: subs,
         };
         v.load(cx);
@@ -745,6 +775,16 @@ impl Render for MapView {
                     })),
             )
             .child(
+                Button::new("legend")
+                    .ghost()
+                    .xsmall()
+                    .label(if self.legend { "Hide key" } else { "Key" })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.legend = !this.legend;
+                        cx.notify();
+                    })),
+            )
+            .child(
                 Button::new("edit-map")
                     .xsmall()
                     .map(|b| if self.edit { b.primary() } else { b.ghost() })
@@ -949,6 +989,9 @@ impl Render for MapView {
         order.sort_by_key(|(_, p)| p.feature.rank());
         let edit = self.edit && self.drawing.is_none();
         for (k, (idx, p)) in order.into_iter().enumerate() {
+            if self.hidden.contains(kind_of(p)) && !(p.note.is_some() && p.note == current) {
+                continue;
+            }
             let at = p.feature.label_at();
             let is_point = matches!(p.feature, Feature::Point { .. });
             let on = p.note.is_some() && p.note == current;
@@ -1106,6 +1149,78 @@ impl Render for MapView {
             }
         }
 
+        // The key: each kind's pin, how many there are, and a click to show or hide them.
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for p in &m.places {
+            *counts.entry(kind_of(p)).or_default() += 1;
+        }
+        let legend = v_flex()
+            .id("legend")
+            .absolute()
+            .min_w(px(190.))
+            .left(px(10.))
+            .bottom(px(10.))
+            .p_2()
+            .gap_0p5()
+            .rounded(theme.radius)
+            .bg(theme.popover.opacity(0.92))
+            .border_1()
+            .border_color(theme.border)
+            .text_xs()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .font_family(crate::look::heading_font(cx))
+                    .text_color(theme.muted_foreground)
+                    .pb_1()
+                    .child("KEY"),
+            )
+            .children(
+                KINDS
+                    .iter()
+                    .filter(|(k, _)| counts.contains_key(k))
+                    .enumerate()
+                    .map(|(n, (k, label))| {
+                        let k: &'static str = k;
+                        let off = self.hidden.contains(k);
+                        let traits = vec![k.to_string()];
+                        let [r, g, b] = lorewright_build::render::colour(&traits);
+                        let colour: Hsla = rgb((r as u32) << 16 | (g as u32) << 8 | b as u32).into();
+                        let round = matches!(k, "settlement" | "landmark" | "other" | "unwritten");
+                        h_flex()
+                            .id(("key", n))
+                            .gap_2()
+                            .items_center()
+                            .px_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .hover(|d| d.bg(theme.list_hover))
+                            .when(off, |d| d.opacity(0.45))
+                            .child(
+                                div()
+                                    .size(px(9.))
+                                    .flex_shrink_0()
+                                    .rounded(if round { px(9.) } else { px(1.) })
+                                    .bg(colour)
+                                    .border_1()
+                                    .border_color(gpui_kit::black().opacity(0.7)),
+                            )
+                            .child(div().flex_1().child(*label))
+                            .child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child(counts.get(k).copied().unwrap_or(0).to_string()),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.hidden.remove(k) {
+                                    this.hidden.insert(k);
+                                }
+                                cx.notify();
+                            }))
+                    }),
+            );
+
         let view = self.view.clone();
         let dragging = self.drag.is_some();
         let drawing = self.drawing.is_some();
@@ -1204,6 +1319,7 @@ impl Render for MapView {
                         .size_full(),
                     )
                     .child(layer)
+                    .when(self.legend, |d| d.child(legend))
                     // Mouse wheel zooms about the cursor; a touchpad's two-finger scroll pans, and
                     // pinch (or Ctrl + scroll) zooms. Shift + wheel pans sideways.
                     .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {

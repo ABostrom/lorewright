@@ -11,3 +11,4 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true

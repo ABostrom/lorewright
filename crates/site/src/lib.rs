@@ -2,6 +2,7 @@
 //! HTML) and the pictures the notes use. With `public`, it keeps the wiki's hiding rules: no
 //! `Story/`, no `publish: false` notes, no "Behind the screen" callouts.
 
+pub mod look;
 pub mod render;
 
 use std::collections::{BTreeMap, HashMap};
@@ -20,6 +21,26 @@ const SHELL: &[(&str, &str)] = &[
     ("style.css", include_str!("../web/style.css")),
 ];
 
+/// Undo [`encode`]: `%20` back to a space, and so on.
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// The core as WebAssembly (queries and the edit preview), when it was built before this crate.
 #[cfg(lorewright_wasm)]
 const WASM: &[(&str, &[u8])] = &[
@@ -35,12 +56,18 @@ const WASM: &[(&str, &[u8])] = &[
 #[cfg(not(lorewright_wasm))]
 const WASM: &[(&str, &[u8])] = &[];
 
+/// Makes a small copy of a picture: (source, destination, longest side).
+pub type Thumbnailer = Box<dyn Fn(&Path, &Path, u32) -> Result<(), String>>;
+
 pub struct Options {
     pub public: bool,
     pub title: String,
     /// `owner/name` on GitHub, so the app can edit notes there.
     pub repo: Option<String>,
     pub branch: String,
+    /// Makes a small copy of a picture (source, destination, longest side), for tiles. None: tiles
+    /// use the full picture.
+    pub thumbnail: Option<Thumbnailer>,
 }
 
 /// The world map for the map view: the picture (already copied into the site) and its features.
@@ -67,6 +94,9 @@ struct NoteOut {
     /// First picture, for tiles.
     #[serde(skip_serializing_if = "Option::is_none")]
     img: Option<String>,
+    /// A small copy of it, when the site was built with thumbnails.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    th: Option<String>,
     aliases: Vec<String>,
 }
 
@@ -186,6 +216,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Re
             h,
             o,
             img,
+            th: None,
             aliases,
         });
     }
@@ -194,6 +225,25 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Re
     let files = links.files.into_inner();
     for (name, from) in &files {
         std::fs::copy(from, out.join("files").join(name)).map_err(|e| format!("{}: {e}", from.display()))?;
+    }
+    // Small copies of each note's first picture, so a grid of tiles doesn't fetch every full picture.
+    if let Some(make) = &opts.thumbnail {
+        let mut made: HashMap<String, Option<String>> = HashMap::new();
+        for n in notes.iter_mut() {
+            let Some(name) = n.img.as_deref().and_then(|i| i.strip_prefix("files/")) else {
+                continue;
+            };
+            let next = made.len();
+            let th = made
+                .entry(name.to_string())
+                .or_insert_with(|| {
+                    let from = files.get(&decode(name))?;
+                    let rel = format!("thumbs/{next}.jpg");
+                    make(from, &out.join(&rel), 360).ok().map(|_| rel)
+                })
+                .clone();
+            n.th = th;
+        }
     }
 
     // Map places that point at hidden notes are left off.
@@ -244,6 +294,11 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Re
         )?;
     }
     for (name, bytes) in WASM {
+        write(name, bytes)?;
+    }
+    write("look.css", look::css(&vault.root).as_bytes())?;
+    std::fs::create_dir_all(out.join("fonts")).map_err(|e| e.to_string())?;
+    for (name, bytes) in look::FONTS {
         write(name, bytes)?;
     }
     write(".nojekyll", b"")?;
