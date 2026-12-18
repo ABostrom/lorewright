@@ -12,6 +12,7 @@ mod outliner;
 mod queries;
 mod state;
 mod switcher;
+mod update;
 mod watch;
 mod wikilinks;
 
@@ -50,6 +51,8 @@ pub struct Workspace {
     _skin: Rc<DockSkin>,
     editor: Entity<NoteEditor>,
     focus_handle: FocusHandle,
+    /// A downloaded update waiting for a restart.
+    update_ready: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -151,6 +154,18 @@ impl Workspace {
         })
         .detach();
 
+        // Look for an update in the background (installed copies only).
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_spawn(async { update::fetch() }).await;
+            if let Some(v) = found {
+                let _ = this.update(cx, |w: &mut Workspace, cx| {
+                    w.update_ready = Some(v);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
         Workspace {
@@ -159,6 +174,7 @@ impl Workspace {
             _skin: skin,
             editor,
             focus_handle,
+            update_ready: None,
             _subs: subs,
         }
     }
@@ -253,6 +269,18 @@ impl Render for Workspace {
                     .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
             )
             .child(div().flex_1())
+            .when_some(self.update_ready.clone(), |d, v| {
+                d.child(
+                    Button::new("restart-update")
+                        .primary()
+                        .xsmall()
+                        .label(format!("Restart to update ({v})"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.editor.update(cx, |e, cx| e.save_now(cx));
+                            update::restart();
+                        })),
+                )
+            })
             .child(
                 Button::new("undo-change")
                     .ghost()
@@ -353,6 +381,8 @@ impl Render for Workspace {
 }
 
 fn main() {
+    // Must run first: Velopack's install/update hooks call the exe and expect it to exit quickly.
+    velopack::VelopackApp::build().run();
     crashlog::init();
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
