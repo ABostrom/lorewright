@@ -164,6 +164,17 @@ enum Cmd {
     },
     /// Counts by trait, status and folder.
     Stats,
+    /// Bring generated parts up to date: the map at the top of each placed note, the World Map
+    /// note, a report of where the map and notes disagree, then the vault's own steps
+    /// (.lorewright/build.toml).
+    Build {
+        /// Only these steps (place-maps, world-map, map-report, scripts).
+        #[arg(long, value_delimiter = ',')]
+        steps: Vec<String>,
+        /// Only redraw these notes' maps.
+        #[arg(long = "note")]
+        notes: Vec<String>,
+    },
     /// List recent changes made through Lorewright (newest first).
     History {
         #[arg(long, default_value_t = 20)]
@@ -300,6 +311,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             Ok(())
         }),
         Cmd::Apply { file } => cmd_apply(&cx, &file),
+        Cmd::Build { steps, notes } => cmd_build(&cx, &steps, &notes),
         Cmd::Missing { limit } => cmd_missing(&cx, limit),
         Cmd::Orphans { only } => cmd_orphans(&cx, &only),
         Cmd::Stats => cmd_stats(&cx),
@@ -935,6 +947,33 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
         println!("traits: {}", line(&traits));
         println!("status: {}", line(&status));
         println!("folders: {}", line(&folders));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
+    let want: Vec<&str> = steps.iter().map(String::as_str).collect();
+    let mut tx = lorewright_core::Tx::new(&cx.vault, "build");
+    let out = lorewright_build::maps(&cx.vault, &mut tx, notes, cx.dry_run, &want)?;
+    for l in &out.lines {
+        println!("{l}");
+    }
+    let plan = tx.plan(cx.schema.as_ref());
+    let files: Vec<String> = plan.edits.iter().map(|e| e.rel.clone()).collect();
+    if plan.is_empty() {
+        println!("notes: up to date");
+    } else if cx.dry_run {
+        println!("notes: {} would change", files.len());
+    } else {
+        let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
+        let gate = if cx.force { Gate::Warn } else { Gate::Block };
+        plan.commit(gate, Some(&journal)).map_err(|e| e.to_string())?;
+        println!("notes: {} updated", files.len());
+    }
+    if !cx.dry_run && (want.is_empty() || want.contains(&"scripts")) {
+        for l in lorewright_build::scripts(&cx.root)? {
+            println!("{l}");
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

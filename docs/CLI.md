@@ -59,3 +59,16 @@ One JSON object a line; the whole file is one change (one undo):
 {"op":"move","note":"Ashwick Ford","folder":"Places/Pyrosia"}
 {"op":"retype","note":"Ashwick Ford","add":["landmark"]}
 ```
+
+## Building
+
+`lorewright build` brings generated parts up to date, as one undoable change:
+
+- `place-maps`: a crop of the world map at the top of every placed note (`images/maps/places/<Note> map.jpg`
+  and a `%% map: start %%` block under the frontmatter).
+- `world-map`: `docs/World Map.md`, a pin for every placed note (Obsidian's Leaflet plugin).
+- `map-report`: places on the map with no note, and notes whose `province` the map disagrees with.
+- `scripts`: the vault's own steps from `.lorewright/build.toml` (`[[step]] name = "..." run = "..."`).
+
+`--steps place-maps,world-map` runs only those, `--note "Lion's Rest"` redraws only that map, `--dry-run`
+writes nothing. The world map is found in `maps/*.json` (or `[map] data = ...` in `build.toml`).
