@@ -21,6 +21,16 @@ const ACCENTS: &[(&str, &str)] = &[
     ("Moss", "#7FA65A"),
 ];
 
+/// Fonts offered for the editor's Markdown text; empty means the theme's own.
+const EDITOR_FONTS: &[&str] = &[
+    "",
+    "Inter",
+    "Georgia",
+    "Cascadia Code",
+    "Consolas",
+    "JetBrains Mono",
+];
+
 pub struct SettingsView {
     focus_handle: FocusHandle,
     lore: Entity<Lore>,
@@ -28,6 +38,9 @@ pub struct SettingsView {
     font: Entity<InputState>,
     heading: Entity<InputState>,
     accent: Entity<InputState>,
+    editor_font: Entity<InputState>,
+    /// One hex box per highlighting colour, by role.
+    colours: Vec<(&'static str, Entity<InputState>)>,
     _subs: Vec<Subscription>,
 }
 
@@ -36,7 +49,17 @@ impl SettingsView {
         let font = cx.new(|cx| InputState::new(window, cx).placeholder("Any installed font"));
         let heading = cx.new(|cx| InputState::new(window, cx).placeholder("Any installed font"));
         let accent = cx.new(|cx| InputState::new(window, cx).placeholder("#rrggbb"));
-        let subs = vec![
+        let editor_font = cx.new(|cx| InputState::new(window, cx).placeholder("Any installed font"));
+        let colours: Vec<(&'static str, Entity<InputState>)> = look::ROLES
+            .iter()
+            .map(|(role, _, default)| {
+                (
+                    *role,
+                    cx.new(|cx| InputState::new(window, cx).placeholder(*default)),
+                )
+            })
+            .collect();
+        let mut subs = vec![
             cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| {
                 if matches!(ev, LoreEvent::VaultOpened) {
                     this.reload(cx);
@@ -63,7 +86,30 @@ impl SettingsView {
                     }
                 }
             }),
+            cx.subscribe(&editor_font, |this: &mut Self, s, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    this.look.editor_font = s.read(cx).value().trim().to_string();
+                    this.commit(cx);
+                }
+            }),
         ];
+        for (role, input) in &colours {
+            let role = *role;
+            subs.push(
+                cx.subscribe(input, move |this: &mut Self, s, ev: &InputEvent, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        let v = s.read(cx).value().trim().to_string();
+                        if v.is_empty() {
+                            this.look.colours.remove(role);
+                            this.commit(cx);
+                        } else if look::parse_hex(&v).is_some() {
+                            this.look.colours.insert(role.to_string(), v);
+                            this.commit(cx);
+                        }
+                    }
+                }),
+            );
+        }
         let mut v = SettingsView {
             focus_handle: cx.focus_handle(),
             lore,
@@ -71,6 +117,8 @@ impl SettingsView {
             font,
             heading,
             accent,
+            editor_font,
+            colours,
             _subs: subs,
         };
         v.reload(cx);
@@ -139,7 +187,14 @@ impl Render for SettingsView {
             (&self.font, self.look.font.clone()),
             (&self.heading, self.look.heading_font.clone()),
             (&self.accent, self.look.accent.clone()),
-        ] {
+            (&self.editor_font, self.look.editor_font.clone()),
+        ]
+        .into_iter()
+        .chain(
+            self.colours
+                .iter()
+                .map(|(role, input)| (input, self.look.colours.get(*role).cloned().unwrap_or_default())),
+        ) {
             if !input.read(cx).focus_handle(cx).is_focused(window) && input.read(cx).value() != value {
                 input.update(cx, |s, cx| s.set_value(value, window, cx));
             }
@@ -256,6 +311,66 @@ impl Render for SettingsView {
             }))
             .child(div().w(px(110.)).child(Input::new(&self.accent).small()));
 
+        let editor_font = h_flex()
+            .gap_2()
+            .flex_wrap()
+            .children(EDITOR_FONTS.iter().enumerate().map(|(k, f)| {
+                let on = if f.is_empty() {
+                    look.editor_font.is_empty()
+                } else {
+                    look.editor_font == *f
+                };
+                let f2 = f.to_string();
+                Button::new(("editor-font", k))
+                    .small()
+                    .map(|b| if on { b.primary() } else { b.ghost() })
+                    .when(!f.is_empty(), |b| {
+                        b.child(
+                            div()
+                                .font_family(SharedString::from(f.to_string()))
+                                .child(f.to_string()),
+                        )
+                    })
+                    .when(f.is_empty(), |b| b.label("Theme's own"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let f2 = f2.clone();
+                        this.set(cx, |l| l.editor_font = f2)
+                    }))
+            }))
+            .child(div().w(px(200.)).child(Input::new(&self.editor_font).small()));
+
+        let colours = v_flex()
+            .gap_1()
+            .children(self.colours.iter().enumerate().map(|(k, (role, input))| {
+                let (_, label, _) = look::ROLES
+                    .iter()
+                    .find(|(r, _, _)| r == role)
+                    .copied()
+                    .unwrap_or(("", "", ""));
+                let chosen = look.colours.contains_key(*role);
+                let role_s = role.to_string();
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().size(px(14.)).rounded(px(3.)).bg(look::colour(role)))
+                    .child(div().w(px(200.)).text_sm().child(label))
+                    .child(div().w(px(110.)).child(Input::new(input).xsmall()))
+                    .when(chosen, |d| {
+                        d.child(
+                            Button::new(("colour-reset", k))
+                                .ghost()
+                                .xsmall()
+                                .label("Default")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let r = role_s.clone();
+                                    this.set(cx, |l| {
+                                        l.colours.remove(&r);
+                                    })
+                                })),
+                        )
+                    })
+            }));
+
         let channel = {
             let ch = crate::config::channel();
             h_flex().gap_2().children(
@@ -316,6 +431,17 @@ impl Render for SettingsView {
             )))
             .child(section("Text size", heading.clone(), cx).child(size))
             .child(section("Accent colour", heading.clone(), cx).child(accents))
+            .child(section("Editor font", heading.clone(), cx).child(editor_font).child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child("The Markdown text in Markdown and Split modes."),
+            ))
+            .child(section("Highlighting colours", heading.clone(), cx).child(colours).child(
+                div().text_xs().text_color(theme.muted_foreground).child(
+                    "Links take the colour of the kind of note they reach. Type #rrggbb and press Enter; empty means the default.",
+                ),
+            ))
             .child(
                 div()
                     .text_xs()

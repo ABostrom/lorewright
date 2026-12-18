@@ -10,6 +10,7 @@ mod details;
 mod editor;
 mod gen_view;
 mod graph_view;
+mod highlight;
 mod look;
 mod map_view;
 mod outliner;
