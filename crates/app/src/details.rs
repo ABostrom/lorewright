@@ -248,9 +248,6 @@ impl BasePanel for Details {
     fn panel_name(&self) -> &'static str {
         "Details"
     }
-    fn closable(&self, _: &App) -> bool {
-        false
-    }
 }
 
 impl Panel for Details {

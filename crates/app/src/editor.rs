@@ -348,9 +348,6 @@ impl BasePanel for NoteEditor {
     fn panel_name(&self) -> &'static str {
         "NoteEditor"
     }
-    fn closable(&self, _: &App) -> bool {
-        false
-    }
 }
 
 impl Panel for NoteEditor {

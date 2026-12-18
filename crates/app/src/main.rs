@@ -21,13 +21,15 @@ mod timeline_view;
 mod update;
 mod watch;
 mod wikilinks;
+mod workspaces;
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dock::{DockArea, DockLayout, DockPlacement, DockSkin, panel_handle};
+use gpui_kit::component::dock::{DockArea, DockPlacement, DockSkin, PanelStyle};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -76,6 +78,9 @@ pub struct Workspace {
     _skin: Rc<DockSkin>,
     editor: Entity<NoteEditor>,
     views: Views,
+    panels: workspaces::Panels,
+    /// Named workspaces, and the one last chosen.
+    saved: workspaces::Saved,
     focus_handle: FocusHandle,
     /// A downloaded update waiting for a restart.
     update_ready: Option<String>,
@@ -100,50 +105,37 @@ impl Workspace {
             generate: cx.new(|cx| gen_view::GenView::new(lore.clone(), window, cx)),
         };
 
+        // Every panel has a tab header, with a close button; the Window menu brings it back.
+        skin.set_panel_style(PanelStyle::TabBar, cx);
+        skin.set_close_button_visible(true, cx);
+        dock_area.update(cx, |area, cx| area.set_center_emptiable(true, window, cx));
+
+        use DockPlacement::{Bottom, Center, Left, Right};
+        use workspaces::PanelSlot;
+        let panels = workspaces::Panels {
+            editor: PanelSlot::new(editor.clone(), "Note", Center),
+            outliner: PanelSlot::new(outliner.clone(), "Outliner", Left),
+            details: PanelSlot::new(details.clone(), "Details", Right),
+            browser: PanelSlot::new(browser.clone(), "Content Browser", Bottom),
+            map: PanelSlot::new(views.map.clone(), "Map", Center),
+            graph: PanelSlot::new(views.graph.clone(), "Graph", Center),
+            timeline: PanelSlot::new(views.timeline.clone(), "Timeline", Center),
+            generate: PanelSlot::new(views.generate.clone(), "Generate", Center),
+            sync: PanelSlot::new(views.sync.clone(), "Publish and Pull", Center),
+            settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
+        };
+
         // Panels are made once; a saved layout just says where each one sits.
-        for (name, handle) in [
-            ("NoteEditor", panel_handle(editor.clone())),
-            ("Outliner", panel_handle(outliner.clone())),
-            ("Details", panel_handle(details.clone())),
-            ("ContentBrowser", panel_handle(browser.clone())),
-            ("MapView", panel_handle(views.map.clone())),
-            ("GraphView", panel_handle(views.graph.clone())),
-            ("TimelineView", panel_handle(views.timeline.clone())),
-            ("SettingsView", panel_handle(views.settings.clone())),
-            ("SyncView", panel_handle(views.sync.clone())),
-            ("GenView", panel_handle(views.generate.clone())),
-        ] {
+        for slot in panels.all() {
+            let handle = slot.view.clone();
+            let name = handle.panel_name(cx);
             gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
         }
 
-        let center = DockLayout::v_split().child(
-            DockLayout::tabs().panel_view(panel_handle(editor.clone()), cx),
-            None,
-        );
-        let left = DockLayout::v_split().child(
-            DockLayout::tabs().panel_view(panel_handle(outliner.clone()), cx),
-            None,
-        );
-        let right = DockLayout::v_split().child(
-            DockLayout::tabs().panel_view(panel_handle(details.clone()), cx),
-            None,
-        );
-        let bottom = DockLayout::v_split().child(
-            DockLayout::tabs().panel_view(panel_handle(browser.clone()), cx),
-            None,
-        );
         dock_area.update(cx, |area, cx| {
-            area.set_center(center, window, cx);
-            for (placement, layout, size) in [
-                (DockPlacement::Left, left, px(280.)),
-                (DockPlacement::Right, right, px(320.)),
-                (DockPlacement::Bottom, bottom, px(240.)),
-            ] {
-                area.set_dock(placement, layout, window, cx);
-                area.set_dock_size(placement, size, window, cx);
-            }
+            workspaces::apply_built_in("Writing", &panels, area, window, cx);
         });
-
+        // Then the arrangement the user left last time, if there is one.
         if let Some(state) = config::load_layout() {
             dock_area.update(cx, |area, cx| {
                 if let Err(e) = area.load(state, window, cx) {
@@ -151,6 +143,7 @@ impl Workspace {
                 }
             });
         }
+
         use gpui_kit::component::dock::{DockEvent, DockToggleEvent};
         let mut subs = vec![
             cx.subscribe(&dock_area, |_: &mut Self, area, ev: &DockEvent, cx| {
@@ -165,11 +158,17 @@ impl Workspace {
         subs.push(cx.observe(&views.sync, |_, _, cx| cx.notify()));
         subs.extend([
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
-                // A saved query shows its results in the content browser, so make sure it's open.
-                if matches!(ev, LoreEvent::QueryChosen(_)) {
+                // A saved query shows its results in the content browser, so make sure it's open,
+                // and opening a note brings the note panel back if it was closed.
+                let slot = match ev {
+                    LoreEvent::QueryChosen(_) => Some(this.panels.browser.clone()),
+                    LoreEvent::NoteOpened => Some(this.panels.editor.clone()),
+                    _ => None,
+                };
+                if let Some(slot) = slot {
                     this.dock_area.update(cx, |area, cx| {
-                        if !area.is_dock_open(DockPlacement::Bottom) {
-                            area.toggle_dock(DockPlacement::Bottom, window, cx);
+                        if !slot.is_shown(area, cx) {
+                            slot.show(area, window, cx);
                         }
                     });
                 }
@@ -215,25 +214,203 @@ impl Workspace {
             _skin: skin,
             editor,
             views,
+            panels,
+            saved: workspaces::load(),
             focus_handle,
             update_ready: None,
             _subs: subs,
         }
     }
 
-    /// Open a view as a tab in the middle, or bring it to the front if it is open.
+    /// Open a view as a tab in the middle, or bring it to the front wherever it is docked.
     fn show_view(&mut self, kind: ViewKind, window: &mut Window, cx: &mut Context<Self>) {
-        let handle = match kind {
-            ViewKind::Map => panel_handle(self.views.map.clone()),
-            ViewKind::Graph => panel_handle(self.views.graph.clone()),
-            ViewKind::Timeline => panel_handle(self.views.timeline.clone()),
-            ViewKind::Settings => panel_handle(self.views.settings.clone()),
-            ViewKind::Sync => panel_handle(self.views.sync.clone()),
-            ViewKind::Generate => panel_handle(self.views.generate.clone()),
-        };
-        self.dock_area.update(cx, |area, cx| {
-            area.add_panel_view(handle, DockPlacement::Center, None, window, cx)
+        let slot = match kind {
+            ViewKind::Map => &self.panels.map,
+            ViewKind::Graph => &self.panels.graph,
+            ViewKind::Timeline => &self.panels.timeline,
+            ViewKind::Settings => &self.panels.settings,
+            ViewKind::Sync => &self.panels.sync,
+            ViewKind::Generate => &self.panels.generate,
+        }
+        .clone();
+        self.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
+    }
+
+    fn toggle_panel(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let slot = self.panels.all()[ix].clone();
+        self.dock_area
+            .update(cx, |area, cx| slot.toggle(area, window, cx));
+        cx.notify();
+    }
+
+    /// Switch to a workspace: a built-in one, or one saved by name.
+    fn use_workspace(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let panels = &self.panels;
+        let state = self.saved.saved.get(name).cloned();
+        let ok = self.dock_area.update(cx, |area, cx| match state {
+            Some(state) => area
+                .load(state, window, cx)
+                .inspect_err(|e| log::warn!("workspace {name} not loaded: {e}"))
+                .is_ok(),
+            None => workspaces::apply_built_in(name, panels, area, window, cx),
         });
+        if ok {
+            self.saved.active = Some(name.to_string());
+            workspaces::store(&self.saved);
+            config::save_layout(&self.dock_area.read(cx).dump(cx));
+        }
+        cx.notify();
+    }
+
+    /// Save the panels as they are now under a name (replacing one of that name).
+    fn save_workspace(&mut self, name: String, cx: &mut Context<Self>) {
+        let state = self.dock_area.read(cx).dump(cx);
+        self.saved.saved.insert(name.clone(), state);
+        self.saved.active = Some(name);
+        workspaces::store(&self.saved);
+        cx.notify();
+    }
+
+    fn delete_workspace(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.saved.saved.remove(name);
+        if self.saved.active.as_deref() == Some(name) {
+            self.saved.active = None;
+        }
+        workspaces::store(&self.saved);
+        cx.notify();
+    }
+
+    /// Ask for a name, then save the current arrangement under it.
+    fn save_workspace_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::WindowExt as _;
+        use gpui_kit::component::input::{Input, InputEvent, InputState};
+        let suggestion = match self.saved.active.as_deref() {
+            Some(n) if self.saved.saved.contains_key(n) => n.to_string(),
+            _ => workspaces::fresh_name(&self.saved),
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(suggestion));
+        let this = cx.entity().downgrade();
+        let save = {
+            let input = input.clone();
+            let this = this.clone();
+            move |window: &mut Window, cx: &mut App| {
+                let typed = input.read(cx).value().to_string();
+                if let Some(name) = workspaces::clean_name(&typed) {
+                    let _ = this.update(cx, |w, cx| w.save_workspace(name, cx));
+                    window.close_dialog(cx);
+                }
+            }
+        };
+        let save = Rc::new(save);
+        let on_enter = save.clone();
+        let sub = window.subscribe(&input, cx, move |_, ev: &InputEvent, window, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                on_enter(window, cx);
+            }
+        });
+        let focus = input.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let _keep = &sub;
+            let input = input.clone();
+            let save = save.clone();
+            dialog
+                .title("Save workspace")
+                .w(px(420.))
+                .content(move |content, _, cx| {
+                    content.gap_2().child(Input::new(&input)).child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Saves where every panel sits now. Using an existing name updates it."),
+                    )
+                })
+                .footer({
+                    let save = save.clone();
+                    h_flex().gap_2().justify_end().child(
+                        Button::new("ws-save")
+                            .primary()
+                            .label("Save")
+                            .on_click(move |_, window, cx| save(window, cx)),
+                    )
+                })
+        });
+        focus.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// The Window menu: every panel (ticked when on screen) and the workspaces.
+    fn window_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.entity().downgrade();
+        Button::new("window-menu")
+            .ghost()
+            .xsmall()
+            .icon(IconName::LayoutDashboard)
+            .label("Window")
+            .tooltip("Show or hide panels, and switch workspaces")
+            .dropdown_menu(move |mut menu, _, cx| {
+                let Some(ws) = this.upgrade() else { return menu };
+                let w = ws.read(cx);
+                let area = w.dock_area.read(cx);
+                let shown: Vec<(&'static str, bool)> = w
+                    .panels
+                    .all()
+                    .iter()
+                    .map(|p| (p.title, p.is_shown(area, cx)))
+                    .collect();
+                let active = w.saved.active.clone();
+                let saved: Vec<String> = w.saved.saved.keys().cloned().collect();
+
+                menu = menu.label("Panels");
+                for (ix, (title, on)) in shown.into_iter().enumerate() {
+                    let ws = ws.downgrade();
+                    menu = menu.item(
+                        PopupMenuItem::new(title)
+                            .checked(on)
+                            .on_click(move |_, window, cx| {
+                                let _ = ws.update(cx, |w, cx| w.toggle_panel(ix, window, cx));
+                            }),
+                    );
+                }
+                menu = menu.separator().label("Workspaces");
+                for (name, _) in workspaces::BUILT_IN {
+                    let ws = ws.downgrade();
+                    let on = active.as_deref() == Some(*name);
+                    menu = menu.item(
+                        PopupMenuItem::new(*name)
+                            .checked(on)
+                            .on_click(move |_, window, cx| {
+                                let _ = ws.update(cx, |w, cx| w.use_workspace(name, window, cx));
+                            }),
+                    );
+                }
+                for name in &saved {
+                    let ws = ws.downgrade();
+                    let on = active.as_deref() == Some(name.as_str());
+                    let n = name.clone();
+                    menu = menu.item(PopupMenuItem::new(name.clone()).checked(on).on_click(
+                        move |_, window, cx| {
+                            let _ = ws.update(cx, |w, cx| w.use_workspace(&n, window, cx));
+                        },
+                    ));
+                }
+                menu = menu.separator();
+                {
+                    let ws = ws.downgrade();
+                    menu = menu.item(PopupMenuItem::new("Save workspace as…").on_click(
+                        move |_, window, cx| {
+                            let _ = ws.update(cx, |w, cx| w.save_workspace_dialog(window, cx));
+                        },
+                    ));
+                }
+                if let Some(name) = active.filter(|a| saved.contains(a)) {
+                    let ws = ws.downgrade();
+                    menu = menu.item(PopupMenuItem::new(format!("Delete “{name}”")).danger().on_click(
+                        move |_, _, cx| {
+                            let _ = ws.update(cx, |w, cx| w.delete_workspace(&name, cx));
+                        },
+                    ));
+                }
+                menu
+            })
     }
 
     fn open_vault_dialog(&mut self, cx: &mut Context<Self>) {
@@ -292,6 +469,7 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let window_menu = self.window_menu(cx);
         let lore = self.lore.read(cx);
         let vault_name = lore
             .root()
@@ -332,6 +510,7 @@ impl Render for Workspace {
                         .label("Open vault…")
                         .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
                 )
+                .child(window_menu)
                 .child(div().flex_1())
                 .when_some(self.update_ready.clone(), |d, v| {
                     d.child(
