@@ -210,6 +210,55 @@ enum Cmd {
     },
     /// Undo the newest change. Refuses if a file it touched has changed since.
     Undo,
+    /// Typed field access for Rust code that reads notes: writes a module with a function per field
+    /// of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile
+    /// where it is read. Prints it, or writes it to --out.
+    TypesRust {
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
+    /// fixer, `fix one-way-link:3f9a2c1b=unlist` picks one. `--all` mends every finding that has a
+    /// fixer, with its first. With --dry-run, shows the diff only.
+    Fix {
+        ids: Vec<String>,
+        #[arg(long)]
+        all: bool,
+    },
+    /// Make notes with the vault's generators and pipelines (the generators plugin). Shows the draft
+    /// and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and
+    /// --request, changing it with --pin, --reroll, --off and --fix.
+    Gen {
+        /// A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name).
+        /// `list` lists them; `check` checks the vault's generator files.
+        run: Option<String>,
+        /// The note to start from (a city, a house...).
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long)]
+        seed: Option<u64>,
+        /// Switch an optional stage off (repeatable).
+        #[arg(long)]
+        off: Vec<String>,
+        /// Give a field by hand: key.field=value (values split on ';'). Repeatable.
+        #[arg(long)]
+        pin: Vec<String>,
+        /// Reroll one draft by key (repeatable).
+        #[arg(long)]
+        reroll: Vec<String>,
+        /// Apply a conflict's fixer: conflict=fixer (repeatable).
+        #[arg(long)]
+        fix: Vec<String>,
+        /// Start from a saved request (JSON).
+        #[arg(long)]
+        request: Option<PathBuf>,
+        /// Save the request (after the changes above) to a file.
+        #[arg(long)]
+        save: Option<PathBuf>,
+        /// Write the drafts as notes, in one transaction.
+        #[arg(long)]
+        lock: bool,
+    },
     /// Follow the painted map from one point to another (map fractions "x,y"), along pixels like
     /// those at the two ends: prints the corners as JSON, ready for maps/renascita.json.
     Trace { from: String, to: String },
@@ -411,6 +460,219 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 for c in &s.changes {
                     println!("{:8} {}", c.word(), c.path);
                 }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::TypesRust { out } => {
+            let schema = cx.schema.as_ref().ok_or("no .types/ folder")?;
+            let code = lorewright_core::typed::rust_module(schema);
+            match out {
+                Some(p) => std::fs::write(&p, code).map_err(|e| format!("{}: {e}", p.display()))?,
+                None => print!("{code}"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Fix { ids, all } => {
+            let schema = cx
+                .schema
+                .as_ref()
+                .ok_or("no .types/ folder: nothing to check against")?;
+            let findings = check(&cx.vault, schema);
+            let mut picked: Vec<lorewright_core::check::Fix> = Vec::new();
+            for (kind, items) in &findings {
+                for f in items {
+                    let id = f.id(kind);
+                    let want = ids.iter().find_map(|w| {
+                        let (i, fixer) = w
+                            .split_once('=')
+                            .map(|(a, b)| (a, Some(b)))
+                            .unwrap_or((w.as_str(), None));
+                        (i == id).then_some(fixer)
+                    });
+                    let fixer = match (want, all) {
+                        (Some(x), _) => x,
+                        (None, true) => None,
+                        (None, false) => continue,
+                    };
+                    let fix = match fixer {
+                        Some(name) => f
+                            .fixes
+                            .iter()
+                            .find(|x| x.name == name)
+                            .ok_or(format!("{id} has no fixer called '{name}'"))?,
+                        None => match f.fixes.first() {
+                            Some(x) => x,
+                            None if all => continue,
+                            None => return Err(format!("{id} has no fixer: mend it by hand")),
+                        },
+                    };
+                    picked.push(fix.clone());
+                }
+            }
+            let found = picked.len();
+            if found == 0 {
+                return Err(if all {
+                    "nothing to fix".into()
+                } else {
+                    "no finding with that id (run check --json)".into()
+                });
+            }
+            change(&cx, "fix", move |ops| {
+                for f in &picked {
+                    let v = std::slice::from_ref(&f.value);
+                    match f.op {
+                        "add" => ops.add(&f.rel, &f.field, v)?,
+                        "remove" => ops.remove(&f.rel, &f.field, v)?,
+                        _ => ops.set(&f.rel, &f.field, v)?,
+                    }
+                }
+                Ok(())
+            })
+        }
+        Cmd::Gen {
+            run,
+            from,
+            seed,
+            off,
+            pin,
+            reroll,
+            fix,
+            request,
+            save,
+            lock,
+        } => {
+            let g = lorewright_gen::Generators::new(&cx.root);
+            match run.as_deref() {
+                Some("list") => {
+                    let cat = g.catalog()?;
+                    if cx.json {
+                        println!("{}", serde_json::to_string(&cat).map_err(|e| e.to_string())?);
+                    } else {
+                        for e in cat {
+                            println!("{:<10} {:<24} {}", e.kind, e.id, e.description);
+                        }
+                    }
+                    return Ok(ExitCode::SUCCESS);
+                }
+                Some("check") => {
+                    let problems = g.check(cx.schema.as_ref())?;
+                    for p in &problems {
+                        println!("{p}");
+                    }
+                    return Ok(if problems.is_empty() {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::from(1)
+                    });
+                }
+                _ => {}
+            }
+            let mut req: lorewright_gen::pipeline::Request = match &request {
+                Some(p) => serde_json::from_str(&std::fs::read_to_string(p).map_err(|e| e.to_string())?)
+                    .map_err(|e| format!("{}: {e}", p.display()))?,
+                None => lorewright_gen::pipeline::Request {
+                    seed: lorewright_gen::Rng::from_time().next_u64(),
+                    ..Default::default()
+                },
+            };
+            if let Some(r) = run {
+                req.run = r;
+            }
+            if req.run.is_empty() {
+                return Err("name a pipeline or generator (or `list`)".into());
+            }
+            if from.is_some() {
+                req.from = from;
+            }
+            if let Some(s) = seed {
+                req.seed = s;
+            }
+            for o in off {
+                if !req.off.contains(&o) {
+                    req.off.push(o);
+                }
+            }
+            for p in pin {
+                let (target, value) = p
+                    .split_once('=')
+                    .ok_or(format!("--pin wants key.field=value: {p}"))?;
+                let (key, field) = target
+                    .rsplit_once('.')
+                    .ok_or(format!("--pin wants key.field=value: {p}"))?;
+                let values = value
+                    .split(';')
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+                    .collect();
+                req = lorewright_gen::pipeline::pin(&req, key, field, values);
+            }
+            for k in reroll {
+                req = g.reroll(&req, &k);
+            }
+            for f in fix {
+                let (c, fixer) = f
+                    .split_once('=')
+                    .ok_or(format!("--fix wants conflict=fixer: {f}"))?;
+                req = g.fix(&req, c, fixer)?;
+            }
+            if let Some(p) = &save {
+                std::fs::write(p, serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            }
+            if lock {
+                let label = format!("gen {}", req.run);
+                let gen_ref = &g;
+                let req_ref = &req;
+                return change(&cx, &label, move |ops| {
+                    let out = gen_ref.run(ops, req_ref)?;
+                    if let Some(c) = out.conflicts.iter().find(|c| c.rule == "unnamed") {
+                        return Err(format!("{}: name it or reroll it before locking in", c.message));
+                    }
+                    ops.log.push(format!(
+                        "made {}",
+                        out.drafts
+                            .iter()
+                            .map(|m| m.draft.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                    Ok(())
+                });
+            }
+            let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "gen preview");
+            let out = g.run(&mut ops, &req)?;
+            let plan = ops.plan();
+            if cx.json {
+                println!(
+                    "{}",
+                    json!({"request": req, "drafts": out.drafts, "conflicts": out.conflicts,
+                           "errors_before": plan.errors_before, "errors_after": plan.errors_after})
+                );
+            } else {
+                for m in &out.drafts {
+                    let d = &m.draft;
+                    let name = if d.name.is_empty() {
+                        "(no name)"
+                    } else {
+                        d.name.as_str()
+                    };
+                    println!("{:<12} {name}  [{}] in {}", m.key, d.traits.join(", "), d.folder);
+                    for (k, v) in &d.fields {
+                        if k != "status" {
+                            println!("{:<12}   {k}: {}", "", v.join("; "));
+                        }
+                    }
+                }
+                for c in &out.conflicts {
+                    println!("! {}  {}  (fix: {})", c.id, c.message, c.fixers.join(", "));
+                }
+                if plan.errors_after > plan.errors_before {
+                    println!(
+                        "! vault check: {} new error(s) once written",
+                        plan.errors_after - plan.errors_before
+                    );
+                }
+                println!("seed {}. Nothing written: add --lock to write it.", req.seed);
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1135,7 +1397,14 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
                 json!(
                     items
                         .iter()
-                        .map(|f| json!({"path": f.rel, "message": f.message}))
+                        .map(|f| {
+                            json!({
+                                "id": f.id(kind),
+                                "path": f.rel,
+                                "message": f.message,
+                                "fixers": f.fixes.iter().map(|x| x.name).collect::<Vec<_>>(),
+                            })
+                        })
                         .collect::<Vec<_>>()
                 ),
             );

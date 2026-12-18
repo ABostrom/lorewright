@@ -4042,6 +4042,7 @@ dependencies = [
  "clap",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-gen",
  "lorewright-site",
  "serde_json",
 ]
@@ -4057,6 +4058,7 @@ dependencies = [
  "log",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-gen",
  "lsp-types",
  "notify",
  "regex",
@@ -4091,6 +4093,18 @@ dependencies = [
  "serde",
  "serde_json",
  "similar",
+ "toml 1.2.3+spec-1.1.0",
+ "walkdir 3.1.1",
+]
+
+[[package]]
+name = "lorewright-gen"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "regex",
+ "serde",
+ "serde_json",
  "toml 1.2.3+spec-1.1.0",
  "walkdir 3.1.1",
 ]

@@ -124,3 +124,24 @@ It uses your own `git` and its sign-in. The app's **Publish** button (title bar)
 `trace <x,y> <x,y>` follows the painted map from one point to the other (map fractions), along
 pixels like those at the two ends (a river's channel, a road), and prints the corners as JSON for
 `maps/renascita.json`. The map editor's **Follow the map** does the same between clicks.
+
+## Generators
+
+| Command | What |
+|---|---|
+| `gen list` | the vault's pipelines and generators |
+| `gen check` | problems in the generator files |
+| `gen <run> --from <note> [--seed N] [--save r.json]` | draft a run and show it (nothing written) |
+| `gen --request r.json --reroll <key> --pin <key>.<field>=<value> --off <stage> --fix <conflict>=<fixer> --save r.json` | change a saved draft |
+| `gen --request r.json --lock` | write it, as one transaction |
+
+## Checker fixes
+
+`check --json` gives every finding an `id` that stays the same while the finding does, and the
+`fixers` it has (one-way links: `list-it`, `link-back`, `unlist`).
+
+| Command | What |
+|---|---|
+| `fix <id>` / `fix <id>=<fixer>` | mend findings (first fixer unless one is named); `--dry-run` shows the diff |
+| `fix --all` | mend every finding that has a fixer |
+| `types-rust [--out fields.rs]` | typed field accessors for Rust code, from `.types/` |

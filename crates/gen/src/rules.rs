@@ -1,0 +1,218 @@
+//! The typed extension points: generators make drafts, validators find conflicts in a run, fixers
+//! turn a conflict into a changed request. Everything built in is written against these same traits,
+//! and anything a vault adds later (in Rust now, perhaps wrapped as a plugin one day) plugs in the
+//! same way through a [`Registry`].
+
+use std::collections::BTreeMap;
+
+use crate::pipeline::{Conflict, Made, Request, reroll};
+use crate::{Draft, Gens, Rng, World, echoes};
+
+/// Makes one draft. `req.generator` names what to make; `rng` is already seeded for this draft.
+pub trait Generator {
+    fn generate(&self, world: &dyn World, req: &crate::Request, rng: Rng) -> Result<Draft, String>;
+}
+
+/// The vault's own generator files: presets, lists and name grammars.
+impl Generator for Gens {
+    fn generate(&self, world: &dyn World, req: &crate::Request, rng: Rng) -> Result<Draft, String> {
+        crate::Generator::new(self, world, rng).draft(req)
+    }
+}
+
+/// Finds conflicts in a run's drafts. Validators only read: they never change anything.
+pub trait Validator {
+    /// The rule's id: the part of a conflict id before the `:`.
+    fn id(&self) -> &'static str;
+    fn check(&self, world: &dyn World, req: &Request, made: &[Made]) -> Vec<Conflict>;
+}
+
+/// Mends a conflict by changing the request (a new seed, a dropped pin...), never the drafts, so a
+/// fix is just a rerun and stays undoable.
+pub trait Fixer {
+    /// The rule it fixes.
+    fn rule(&self) -> &'static str;
+    fn fixers(&self) -> &'static [&'static str];
+    fn fix(&self, req: &Request, key: &str, fixer: &str) -> Result<Request, String>;
+}
+
+/// Everything a run can use.
+pub struct Registry {
+    pub gens: Gens,
+    /// Generators written in code, by name. They win over a file of the same name.
+    pub generators: BTreeMap<String, Box<dyn Generator>>,
+    pub validators: Vec<Box<dyn Validator>>,
+    pub fixers: Vec<Box<dyn Fixer>>,
+}
+
+impl Registry {
+    /// The vault's files plus the built-in rules.
+    pub fn new(gens: Gens) -> Self {
+        Registry {
+            gens,
+            generators: BTreeMap::new(),
+            validators: vec![Box::new(Unnamed), Box::new(NameEcho), Box::new(LeftToFill)],
+            fixers: vec![Box::new(Unnamed), Box::new(NameEcho)],
+        }
+    }
+
+    pub fn generator(&self, name: &str) -> &dyn Generator {
+        match self.generators.get(name) {
+            Some(g) => g.as_ref(),
+            None => &self.gens,
+        }
+    }
+
+    /// Every validator's conflicts, minus the ones the request keeps.
+    pub fn validate(&self, world: &dyn World, req: &Request, made: &[Made]) -> Vec<Conflict> {
+        let mut out: Vec<Conflict> = self
+            .validators
+            .iter()
+            .flat_map(|v| v.check(world, req, made))
+            .collect();
+        out.retain(|c| !req.keep.contains(&c.id));
+        out
+    }
+
+    /// Apply one of a conflict's fixers. `keep` works for every rule.
+    pub fn fix(&self, req: &Request, conflict: &str, fixer: &str) -> Result<Request, String> {
+        let (rule, key) = conflict
+            .split_once(':')
+            .ok_or_else(|| format!("'{conflict}' isn't a conflict id (rule:key)"))?;
+        if fixer == "keep" {
+            let mut r = req.clone();
+            if !r.keep.iter().any(|k| k == conflict) {
+                r.keep.push(conflict.to_string());
+            }
+            return Ok(r);
+        }
+        self.fixers
+            .iter()
+            .find(|f| f.rule() == rule && f.fixers().contains(&fixer))
+            .ok_or_else(|| format!("{rule} has no fixer called '{fixer}'"))?
+            .fix(req, key, fixer)
+    }
+}
+
+fn conflict(rule: &str, key: &str, message: String, fixers: &[&str]) -> Conflict {
+    Conflict {
+        id: format!("{rule}:{key}"),
+        rule: rule.to_string(),
+        key: key.to_string(),
+        message,
+        fixers: fixers.iter().map(|f| f.to_string()).collect(),
+    }
+}
+
+/// A draft with no name can't be written.
+pub struct Unnamed;
+
+impl Validator for Unnamed {
+    fn id(&self) -> &'static str {
+        "unnamed"
+    }
+    fn check(&self, _: &dyn World, _: &Request, made: &[Made]) -> Vec<Conflict> {
+        made.iter()
+            .filter(|m| m.draft.name.trim().is_empty())
+            .map(|m| {
+                conflict(
+                    "unnamed",
+                    &m.key,
+                    format!("{} has no name yet", m.key),
+                    &["reroll"],
+                )
+            })
+            .collect()
+    }
+}
+
+impl Fixer for Unnamed {
+    fn rule(&self) -> &'static str {
+        "unnamed"
+    }
+    fn fixers(&self) -> &'static [&'static str] {
+        &["reroll"]
+    }
+    fn fix(&self, req: &Request, key: &str, _: &str) -> Result<Request, String> {
+        Ok(reroll(req, key))
+    }
+}
+
+/// A name given by hand that sounds too like one already in the vault. (Generated names never do:
+/// the name grammars refuse echoes.)
+pub struct NameEcho;
+
+impl Validator for NameEcho {
+    fn id(&self) -> &'static str {
+        "name-echo"
+    }
+    fn check(&self, world: &dyn World, req: &Request, made: &[Made]) -> Vec<Conflict> {
+        let names = world.existing_names();
+        let mut out = Vec::new();
+        for m in made {
+            let by_hand = req.pins.get(&m.key).is_some_and(|p| p.contains_key("name"));
+            if m.draft.name.trim().is_empty() || !by_hand {
+                continue;
+            }
+            let own = m.staged_as.to_lowercase();
+            let others: Vec<String> = names.iter().filter(|n| **n != own).cloned().collect();
+            if echoes(&m.draft.name, &others) {
+                out.push(conflict(
+                    "name-echo",
+                    &m.key,
+                    format!("{} sounds too like a name already in the vault", m.draft.name),
+                    &["reroll", "keep"],
+                ));
+            }
+        }
+        out
+    }
+}
+
+impl Fixer for NameEcho {
+    fn rule(&self) -> &'static str {
+        "name-echo"
+    }
+    fn fixers(&self) -> &'static [&'static str] {
+        &["reroll"]
+    }
+    fn fix(&self, req: &Request, key: &str, _: &str) -> Result<Request, String> {
+        Ok(reroll(req, key))
+    }
+}
+
+/// Fields a generator leaves for the user (`ask`), so they aren't forgotten.
+pub struct LeftToFill;
+
+impl Validator for LeftToFill {
+    fn id(&self) -> &'static str {
+        "ask"
+    }
+    fn check(&self, _: &dyn World, _: &Request, made: &[Made]) -> Vec<Conflict> {
+        made.iter()
+            .filter_map(|m| {
+                let fields: Vec<&str> = m
+                    .draft
+                    .ask
+                    .iter()
+                    .filter(|a| *a != "name")
+                    .map(String::as_str)
+                    .collect();
+                if fields.is_empty() {
+                    return None;
+                }
+                let who = if m.draft.name.is_empty() {
+                    m.key.clone()
+                } else {
+                    m.draft.name.clone()
+                };
+                Some(conflict(
+                    "ask",
+                    &m.key,
+                    format!("{who} leaves {} for you to fill in", fields.join(", ")),
+                    &["keep"],
+                ))
+            })
+            .collect()
+    }
+}

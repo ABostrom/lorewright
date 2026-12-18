@@ -14,6 +14,9 @@ pub struct Field {
     pub to: Vec<String>,
     #[serde(default)]
     pub values: Vec<String>,
+    /// How the field is generated (see `gen`): a picker, e.g. `gen = { table = { minor = 4, notable = 1 } }`.
+    #[serde(default)]
+    pub r#gen: Option<toml::Value>,
 }
 
 #[derive(Debug, Deserialize)]

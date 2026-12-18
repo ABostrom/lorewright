@@ -8,6 +8,7 @@ mod config;
 mod crashlog;
 mod details;
 mod editor;
+mod gen_view;
 mod graph_view;
 mod look;
 mod map_view;
@@ -56,6 +57,7 @@ struct Views {
     timeline: Entity<timeline_view::TimelineView>,
     settings: Entity<settings_view::SettingsView>,
     sync: Entity<sync_view::SyncView>,
+    generate: Entity<gen_view::GenView>,
 }
 
 #[derive(Clone, Copy)]
@@ -65,6 +67,7 @@ enum ViewKind {
     Timeline,
     Settings,
     Sync,
+    Generate,
 }
 
 pub struct Workspace {
@@ -94,6 +97,7 @@ impl Workspace {
             timeline: cx.new(|cx| timeline_view::TimelineView::new(lore.clone(), cx)),
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
             sync: cx.new(|cx| sync_view::SyncView::new(lore.clone(), window, cx)),
+            generate: cx.new(|cx| gen_view::GenView::new(lore.clone(), window, cx)),
         };
 
         // Panels are made once; a saved layout just says where each one sits.
@@ -107,6 +111,7 @@ impl Workspace {
             ("TimelineView", panel_handle(views.timeline.clone())),
             ("SettingsView", panel_handle(views.settings.clone())),
             ("SyncView", panel_handle(views.sync.clone())),
+            ("GenView", panel_handle(views.generate.clone())),
         ] {
             gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
         }
@@ -224,6 +229,7 @@ impl Workspace {
             ViewKind::Timeline => panel_handle(self.views.timeline.clone()),
             ViewKind::Settings => panel_handle(self.views.settings.clone()),
             ViewKind::Sync => panel_handle(self.views.sync.clone()),
+            ViewKind::Generate => panel_handle(self.views.generate.clone()),
         };
         self.dock_area.update(cx, |area, cx| {
             area.add_panel_view(handle, DockPlacement::Center, None, window, cx)
@@ -379,6 +385,7 @@ impl Render for Workspace {
                         ("view-map", "Map", ViewKind::Map),
                         ("view-graph", "Graph", ViewKind::Graph),
                         ("view-timeline", "Timeline", ViewKind::Timeline),
+                        ("view-generate", "Generate", ViewKind::Generate),
                     ]
                     .map(|(id, label, kind)| {
                         Button::new(id).ghost().xsmall().label(label).on_click(
