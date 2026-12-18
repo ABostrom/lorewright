@@ -30,6 +30,8 @@ struct Loaded {
     /// The map's data file (maps/*.json).
     data: PathBuf,
     picture: PathBuf,
+    /// The full-size map picture, for following it when drawing.
+    image: PathBuf,
     size: (f32, f32),
     places: Vec<Place>,
 }
@@ -68,6 +70,12 @@ pub struct MapView {
     /// Kinds hidden from the map by the legend.
     hidden: BTreeSet<&'static str>,
     legend: bool,
+    /// Drawing a line or area follows the painted map between clicks.
+    follow: bool,
+    /// The full map picture, read the first time a line follows it.
+    pixels: Option<std::sync::Arc<image::RgbImage>>,
+    /// A stretch being traced.
+    tracing: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -120,6 +128,8 @@ struct Drawing {
     /// Corners of the branch that land on a side of the existing shape: (part, after, point),
     /// added to that side too when the branch is finished, so the two stay joined.
     joins: Vec<(usize, usize, [f64; 2])>,
+    /// How many corners there were after each click, so Backspace undoes a whole traced stretch.
+    stops: Vec<usize>,
 }
 
 /// The legend's kinds, in order: (trait, label). Places whose note has none of these are "other";
@@ -234,6 +244,9 @@ impl MapView {
             note: String::new(),
             hidden: BTreeSet::new(),
             legend: true,
+            follow: true,
+            pixels: None,
+            tracing: false,
             _subs: subs,
         };
         v.load(cx);
@@ -288,6 +301,7 @@ impl MapView {
             .collect();
         self.status = format!("{} places", places.len());
         let image = files.image.clone();
+        let full = files.image.clone();
         let data = files.data.clone();
         cx.spawn(async move |this, cx| {
             let made = cx.background_spawn(async move { preview(&image) }).await;
@@ -297,6 +311,7 @@ impl MapView {
                         v.map = Some(Loaded {
                             data,
                             picture,
+                            image: full,
                             size,
                             places,
                         });
@@ -456,6 +471,55 @@ impl MapView {
         pt
     }
 
+    /// Draw on to `at` along the painted map (a river's channel, a road), off the UI thread.
+    fn trace_to(&mut self, at: [f64; 2], cx: &mut Context<Self>) {
+        let Some(from) = self.drawing.as_ref().and_then(|d| d.pts.last().copied()) else {
+            return;
+        };
+        let Some(path) = self.map.as_ref().map(|m| m.image.clone()) else {
+            return;
+        };
+        if self.tracing {
+            return;
+        }
+        self.tracing = true;
+        let have = self.pixels.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_spawn(async move {
+                    let img = match have {
+                        Some(i) => i,
+                        None => std::sync::Arc::new(lorewright_build::trace::open(&path)?),
+                    };
+                    let pts = lorewright_build::trace::trace(&img, from, at);
+                    Ok::<_, String>((img, pts))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.tracing = false;
+                match r {
+                    Ok((img, pts)) => {
+                        this.pixels = Some(img);
+                        if let Some(d) = this.drawing.as_mut()
+                            && d.pts.last() == Some(&from)
+                        {
+                            // Keep the clicked end exact (it may sit on a joined corner).
+                            let n = pts.len();
+                            d.pts
+                                .extend(pts.into_iter().skip(1).take(n.saturating_sub(2)).map(round));
+                            d.pts.push(at);
+                            d.stops.push(d.pts.len());
+                        }
+                    }
+                    Err(e) => this.note = e,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn features(&self) -> BTreeMap<String, Feature> {
         self.map
             .as_ref()
@@ -550,6 +614,7 @@ impl MapView {
         self.drawing = Some(Drawing {
             name,
             shape,
+            stops: from.iter().map(|_| 1).collect(),
             pts: from.into_iter().collect(),
             branch,
             joins: Vec::new(),
@@ -1010,12 +1075,30 @@ impl Render for MapView {
                             d.pts.len()
                         ),
                         _ => format!(
-                            "Drawing {} as {}: click each corner, Enter or double-click to finish, Backspace to undo a corner, Esc to stop ({} so far)",
+                            "Drawing {} as {}: {}, Enter or double-click to finish, Backspace to undo a click, Esc to stop ({} so far)",
                             d.name,
                             d.shape.label(),
+                            if self.follow {
+                                "click along it on the map and the line follows the painting between clicks"
+                            } else {
+                                "click each corner"
+                            },
                             d.pts.len()
                         ),
                     };
+                    if d.shape != Shape::Point {
+                        bar = bar.child(
+                            Button::new("follow")
+                                .xsmall()
+                                .map(|b| if self.follow { b.primary() } else { b.outline() })
+                                .label(if self.tracing { "Following the map…" } else { "Follow the map" })
+                                .tooltip("Between clicks, the line follows the painted map (a river's channel, a road)")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.follow = !this.follow;
+                                    cx.notify();
+                                })),
+                        );
+                    }
                     bar = bar.child(div().text_xs().text_color(theme.primary).child(hint));
                 } else if let Some((name, traits, place)) = here {
                     let shape = Shape::for_traits(&traits);
@@ -1515,10 +1598,12 @@ impl Render for MapView {
                         }
                         "backspace" | "delete" => {
                             if let Some(d) = this.drawing.as_mut() {
-                                if let Some(gone) = d.pts.pop()
-                                    && let Some(j) = d.joins.iter().rposition(|j| j.2 == gone)
-                                {
-                                    d.joins.remove(j);
+                                d.stops.pop();
+                                let keep = d.stops.last().copied().unwrap_or(0);
+                                for gone in d.pts.split_off(keep.min(d.pts.len())) {
+                                    if let Some(j) = d.joins.iter().rposition(|j| j.2 == gone) {
+                                        d.joins.remove(j);
+                                    }
                                 }
                                 cx.notify();
                             } else {
@@ -1668,8 +1753,18 @@ impl Render for MapView {
                                     return;
                                 }
                                 let at = this.frac(e.position).map(|at| this.snap(at));
+                                let follow = this.follow
+                                    && this
+                                        .drawing
+                                        .as_ref()
+                                        .is_some_and(|d| d.shape != Shape::Point && !d.pts.is_empty());
+                                if let (true, Some(at)) = (follow, at) {
+                                    this.trace_to(at, cx);
+                                    return;
+                                }
                                 let point_done = if let (Some(d), Some(at)) = (this.drawing.as_mut(), at) {
                                     d.pts.push(at);
+                                    d.stops.push(d.pts.len());
                                     d.shape == Shape::Point
                                 } else {
                                     false

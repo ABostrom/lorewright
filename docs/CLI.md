@@ -118,3 +118,9 @@ and Save commits the file to that repository on `--branch` (default `master`).
 
 The remote is the one called `github`, else one on github.com, else the branch's upstream, else `origin`.
 It uses your own `git` and its sign-in. The app's **Publish** button (title bar) does the same.
+
+## Map
+
+`trace <x,y> <x,y>` follows the painted map from one point to the other (map fractions), along
+pixels like those at the two ends (a river's channel, a road), and prints the corners as JSON for
+`maps/renascita.json`. The map editor's **Follow the map** does the same between clicks.
