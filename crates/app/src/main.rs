@@ -3,13 +3,20 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod browser;
+mod complete;
 mod config;
 mod crashlog;
 mod details;
 mod editor;
+mod graph_view;
+mod map_view;
 mod outliner;
+mod queries;
 mod state;
 mod switcher;
+mod timeline_view;
+mod update;
+mod watch;
 mod wikilinks;
 
 use std::path::PathBuf;
@@ -41,12 +48,29 @@ actions!(
     ]
 );
 
+/// The views beside the editor: they open as tabs in the middle.
+struct Views {
+    map: Entity<map_view::MapView>,
+    graph: Entity<graph_view::GraphView>,
+    timeline: Entity<timeline_view::TimelineView>,
+}
+
+#[derive(Clone, Copy)]
+enum ViewKind {
+    Map,
+    Graph,
+    Timeline,
+}
+
 pub struct Workspace {
     lore: Entity<Lore>,
     dock_area: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     editor: Entity<NoteEditor>,
+    views: Views,
     focus_handle: FocusHandle,
+    /// A downloaded update waiting for a restart.
+    update_ready: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -59,17 +83,41 @@ impl Workspace {
         let editor = cx.new(|cx| NoteEditor::new(lore.clone(), window, cx));
         let details = cx.new(|cx| details::Details::new(lore.clone(), cx));
         let browser = cx.new(|cx| browser::ContentBrowser::new(lore.clone(), window, cx));
+        let views = Views {
+            map: cx.new(|cx| map_view::MapView::new(lore.clone(), cx)),
+            graph: cx.new(|cx| graph_view::GraphView::new(lore.clone(), cx)),
+            timeline: cx.new(|cx| timeline_view::TimelineView::new(lore.clone(), cx)),
+        };
+
+        // Panels are made once; a saved layout just says where each one sits.
+        for (name, handle) in [
+            ("NoteEditor", panel_handle(editor.clone())),
+            ("Outliner", panel_handle(outliner.clone())),
+            ("Details", panel_handle(details.clone())),
+            ("ContentBrowser", panel_handle(browser.clone())),
+            ("MapView", panel_handle(views.map.clone())),
+            ("GraphView", panel_handle(views.graph.clone())),
+            ("TimelineView", panel_handle(views.timeline.clone())),
+        ] {
+            gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
+        }
 
         let center = DockLayout::v_split().child(
             DockLayout::tabs().panel_view(panel_handle(editor.clone()), cx),
             None,
         );
-        let left =
-            DockLayout::v_split().child(DockLayout::tabs().panel_view(panel_handle(outliner), cx), None);
-        let right =
-            DockLayout::v_split().child(DockLayout::tabs().panel_view(panel_handle(details), cx), None);
-        let bottom =
-            DockLayout::v_split().child(DockLayout::tabs().panel_view(panel_handle(browser), cx), None);
+        let left = DockLayout::v_split().child(
+            DockLayout::tabs().panel_view(panel_handle(outliner.clone()), cx),
+            None,
+        );
+        let right = DockLayout::v_split().child(
+            DockLayout::tabs().panel_view(panel_handle(details.clone()), cx),
+            None,
+        );
+        let bottom = DockLayout::v_split().child(
+            DockLayout::tabs().panel_view(panel_handle(browser.clone()), cx),
+            None,
+        );
         dock_area.update(cx, |area, cx| {
             area.set_center(center, window, cx);
             for (placement, layout, size) in [
@@ -82,11 +130,67 @@ impl Workspace {
             }
         });
 
-        let subs = vec![cx.subscribe(&lore, |_: &mut Self, _, _: &LoreEvent, cx| cx.notify())];
+        if let Some(state) = config::load_layout() {
+            dock_area.update(cx, |area, cx| {
+                if let Err(e) = area.load(state, window, cx) {
+                    log::warn!("saved layout not used: {e}");
+                }
+            });
+        }
+        use gpui_kit::component::dock::{DockEvent, DockToggleEvent};
+        let mut subs = vec![
+            cx.subscribe(&dock_area, |_: &mut Self, area, ev: &DockEvent, cx| {
+                if matches!(ev, DockEvent::LayoutChanged) {
+                    config::save_layout(&area.read(cx).dump(cx));
+                }
+            }),
+            cx.subscribe(&dock_area, |_: &mut Self, area, _: &DockToggleEvent, cx| {
+                config::save_layout(&area.read(cx).dump(cx));
+            }),
+        ];
+        subs.extend([
+            cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
+                // A saved query shows its results in the content browser, so make sure it's open.
+                if matches!(ev, LoreEvent::QueryChosen(_)) {
+                    this.dock_area.update(cx, |area, cx| {
+                        if !area.is_dock_open(DockPlacement::Bottom) {
+                            area.toggle_dock(DockPlacement::Bottom, window, cx);
+                        }
+                    });
+                }
+                cx.notify()
+            }),
+        ]);
 
         if let Some(root) = start.or_else(config::last_vault) {
             lore.update(cx, |l, cx| l.open_vault(&root, cx));
         }
+
+        // Pick up changes other programs make to the vault.
+        let poll = lore.downgrade();
+        cx.spawn(async move |_, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(700))
+                    .await;
+                if poll.update(cx, |l, cx| l.poll_outside_changes(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        // Look for an update in the background (installed copies only).
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_spawn(async { update::fetch() }).await;
+            if let Some(v) = found {
+                let _ = this.update(cx, |w: &mut Workspace, cx| {
+                    w.update_ready = Some(v);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
 
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
@@ -95,9 +199,23 @@ impl Workspace {
             dock_area,
             _skin: skin,
             editor,
+            views,
             focus_handle,
+            update_ready: None,
             _subs: subs,
         }
+    }
+
+    /// Open a view as a tab in the middle, or bring it to the front if it is open.
+    fn show_view(&mut self, kind: ViewKind, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = match kind {
+            ViewKind::Map => panel_handle(self.views.map.clone()),
+            ViewKind::Graph => panel_handle(self.views.graph.clone()),
+            ViewKind::Timeline => panel_handle(self.views.timeline.clone()),
+        };
+        self.dock_area.update(cx, |area, cx| {
+            area.add_panel_view(handle, DockPlacement::Center, None, window, cx)
+        });
     }
 
     fn open_vault_dialog(&mut self, cx: &mut Context<Self>) {
@@ -167,48 +285,73 @@ impl Render for Workspace {
         let has_vault = lore.vault.is_some();
         let theme = cx.theme();
 
-        let top = h_flex()
-            .px_2()
-            .py_1()
-            .gap_2()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.title_bar)
-            .child(div().font_semibold().child("Lorewright"))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(vault_name),
-            )
-            .child(
-                Button::new("open-vault")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::FolderOpen)
-                    .label("Open vault…")
-                    .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
-            )
-            .child(div().flex_1())
-            .child(
-                Button::new("undo-change")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::Undo2)
-                    .label("Undo last change")
-                    .tooltip("Undo the last saved change (Ctrl Alt Z)")
-                    .on_click(cx.listener(|this, _, _, cx| this.undo_change(cx))),
-            )
-            .child(
-                Button::new("goto")
-                    .outline()
-                    .xsmall()
-                    .icon(IconName::Search)
-                    .label("Go to note…   Ctrl K")
-                    .on_click(
-                        cx.listener(|this, _, window, cx| switcher::open(this.lore.clone(), window, cx)),
-                    ),
-            );
+        let top =
+            h_flex()
+                .px_2()
+                .py_1()
+                .gap_2()
+                .border_b_1()
+                .border_color(theme.border)
+                .bg(theme.title_bar)
+                .child(div().font_semibold().child("Lorewright"))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(vault_name),
+                )
+                .child(
+                    Button::new("open-vault")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::FolderOpen)
+                        .label("Open vault…")
+                        .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
+                )
+                .child(div().flex_1())
+                .when_some(self.update_ready.clone(), |d, v| {
+                    d.child(
+                        Button::new("restart-update")
+                            .primary()
+                            .xsmall()
+                            .label(format!("Restart to update ({v})"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.editor.update(cx, |e, cx| e.save_now(cx));
+                                update::restart();
+                            })),
+                    )
+                })
+                .children(
+                    [
+                        ("view-map", "Map", ViewKind::Map),
+                        ("view-graph", "Graph", ViewKind::Graph),
+                        ("view-timeline", "Timeline", ViewKind::Timeline),
+                    ]
+                    .map(|(id, label, kind)| {
+                        Button::new(id).ghost().xsmall().label(label).on_click(
+                            cx.listener(move |this, _, window, cx| this.show_view(kind, window, cx)),
+                        )
+                    }),
+                )
+                .child(
+                    Button::new("undo-change")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Undo2)
+                        .label("Undo last change")
+                        .tooltip("Undo the last saved change (Ctrl Alt Z)")
+                        .on_click(cx.listener(|this, _, _, cx| this.undo_change(cx))),
+                )
+                .child(
+                    Button::new("goto")
+                        .outline()
+                        .xsmall()
+                        .icon(IconName::Search)
+                        .label("Go to note…   Ctrl K")
+                        .on_click(
+                            cx.listener(|this, _, window, cx| switcher::open(this.lore.clone(), window, cx)),
+                        ),
+                );
 
         let main: AnyElement = if has_vault {
             self.dock_area.clone().into_any_element()
@@ -290,6 +433,8 @@ impl Render for Workspace {
 }
 
 fn main() {
+    // Must run first: Velopack's install/update hooks call the exe and expect it to exit quickly.
+    velopack::VelopackApp::build().run();
     crashlog::init();
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()

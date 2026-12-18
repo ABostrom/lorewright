@@ -52,10 +52,10 @@ impl Outliner {
         let tree = cx.new(|cx| TreeState::new(cx));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter notes…"));
         let subs = vec![
-            cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| {
-                if matches!(ev, LoreEvent::VaultOpened) {
-                    this.rebuild(cx);
-                }
+            cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| match ev {
+                LoreEvent::VaultOpened | LoreEvent::Reloaded => this.rebuild(cx),
+                LoreEvent::QueriesChanged => cx.notify(),
+                _ => {}
             }),
             cx.subscribe(&filter, |this: &mut Self, _, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -138,10 +138,64 @@ impl Render for Outliner {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lore = self.lore.clone();
         let current = self.lore.read(cx).current;
+        let queries = self.lore.read(cx).queries.clone();
+        let mut saved = v_flex();
+        if !queries.is_empty() {
+            saved = saved.child(
+                div()
+                    .px_1()
+                    .pt_1()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("QUERIES"),
+            );
+        }
+        for (k, (name, q)) in queries.into_iter().enumerate() {
+            let (lore_a, lore_b) = (self.lore.clone(), self.lore.clone());
+            saved = saved.child(
+                h_flex()
+                    .id(("query", k))
+                    .gap_1p5()
+                    .px_1()
+                    .py_0p5()
+                    .text_sm()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(cx.theme().secondary_hover))
+                    .child(
+                        Icon::new(IconName::Search)
+                            .small()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(div().flex_1().truncate().child(name))
+                    .child(
+                        div()
+                            .id(("unsave", k))
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .hover(|d| d.text_color(cx.theme().danger))
+                            .child("×")
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                lore_b.update(cx, |l, cx| {
+                                    if k < l.queries.len() {
+                                        l.queries.remove(k);
+                                    }
+                                    l.save_queries(cx);
+                                });
+                            }),
+                    )
+                    .on_click(move |_, _, cx| {
+                        let q = q.clone();
+                        lore_a.update(cx, |l, cx| l.choose_query(q, cx));
+                    }),
+            );
+        }
         v_flex()
             .size_full()
             .gap_1()
             .p_1()
+            .child(saved)
             .child(Input::new(&self.filter).small().cleanable(true))
             .child(
                 div()

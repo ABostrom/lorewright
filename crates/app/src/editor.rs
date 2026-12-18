@@ -29,6 +29,10 @@ pub struct NoteEditor {
     saved_text: String,
     status: SharedString,
     loading: bool,
+    names: crate::complete::Names,
+    /// Lower-case note name (and alias) -> its first trait, for colouring links.
+    targets: std::collections::HashMap<String, String>,
+    decorations: Option<gpui_kit::component::input::TextDecorationCollection>,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -40,18 +44,33 @@ impl NoteEditor {
                 .language("markdown")
                 .line_number(false)
         });
+        let names: crate::complete::Names = Default::default();
+        let provider = std::rc::Rc::new(crate::complete::LinkCompletions { names: names.clone() });
+        editor.update(cx, |e, _| e.lsp_mut().completion_provider = Some(provider));
         let subs = vec![
             cx.subscribe_in(
                 &lore,
                 window,
                 |this: &mut Self, _, ev: &LoreEvent, window, cx| match ev {
-                    LoreEvent::NoteOpened | LoreEvent::VaultOpened => this.load_current(window, cx),
-                    LoreEvent::Reloaded => this.reload_current(window, cx),
-                    LoreEvent::NoteSaved => {}
+                    LoreEvent::NoteOpened => this.load_current(window, cx),
+                    LoreEvent::VaultOpened => {
+                        this.refresh_names(cx);
+                        this.load_current(window, cx)
+                    }
+                    LoreEvent::Reloaded => {
+                        this.refresh_names(cx);
+                        this.reload_current(window, cx)
+                    }
+                    _ => {}
                 },
             ),
             cx.subscribe(&editor, |this: &mut Self, _, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) && !this.loading {
+                    if let Some(i) = this.note {
+                        let text = this.text(cx);
+                        this.lore.update(cx, |l, _| l.pending = Some((i, text)));
+                    }
+                    this.decorate(cx);
                     this.schedule_save(cx);
                     cx.notify();
                 }
@@ -64,13 +83,135 @@ impl NoteEditor {
             mode: Mode::Preview,
             note: None,
             saved_text: String::new(),
+            names,
+            targets: Default::default(),
+            decorations: None,
             status: "".into(),
             loading: false,
             _autosave: None,
             _subs: subs,
         };
+        this.refresh_names(cx);
         this.load_current(window, cx);
         this
+    }
+
+    fn refresh_names(&mut self, cx: &mut Context<Self>) {
+        let lore = self.lore.read(cx);
+        let list = lore
+            .vault
+            .as_ref()
+            .map(|v| {
+                v.notes
+                    .iter()
+                    .map(|n| {
+                        let aliases = n
+                            .field("aliases")
+                            .map(lorewright_core::fm::list_items)
+                            .unwrap_or_default();
+                        (n.stem.clone(), n.components.join(", "), aliases)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.targets.clear();
+        for (name, traits, aliases) in &list as &Vec<(String, String, Vec<String>)> {
+            let first = traits.as_str().split(", ").next().unwrap_or("").to_string();
+            for a in aliases {
+                self.targets
+                    .entry(a.to_lowercase())
+                    .or_insert_with(|| first.clone());
+            }
+            self.targets.insert(name.to_lowercase(), first);
+        }
+        *self.names.borrow_mut() = list;
+    }
+
+    /// Colour the Markdown: links by the kind of note they reach (red and wavy if it doesn't
+    /// exist yet), and frontmatter keys that none of the note's traits define.
+    fn decorate(&mut self, cx: &mut Context<Self>) {
+        use gpui_kit::component::input::TextDecoration;
+        use gpui_kit::{FontStyle, HighlightStyle, UnderlineStyle, hsla};
+        static LINK: std::sync::LazyLock<regex::Regex> =
+            std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]|#^]*)[^\[\]]*\]\]").unwrap());
+        let text = self.text(cx);
+        let mut out = Vec::new();
+        for c in LINK.captures_iter(&text) {
+            let m = c.get(0).unwrap();
+            let target = c[1].trim();
+            let base = target
+                .rsplit('/')
+                .next()
+                .unwrap_or(target)
+                .trim_end_matches(".md")
+                .to_lowercase();
+            let style = if base.contains('.') && !base.ends_with(".md") {
+                continue; // an attachment
+            } else if let Some(t) = self.targets.get(&base) {
+                HighlightStyle {
+                    color: Some(trait_colour(t)),
+                    ..Default::default()
+                }
+            } else {
+                let red = hsla(0.0, 0.75, 0.62, 1.0);
+                HighlightStyle {
+                    color: Some(red),
+                    underline: Some(UnderlineStyle {
+                        thickness: gpui_kit::px(1.),
+                        color: Some(red),
+                        wavy: true,
+                    }),
+                    ..Default::default()
+                }
+            };
+            out.push(TextDecoration::new(m.range(), style));
+        }
+        // Frontmatter keys the note's traits don't define.
+        let lore = self.lore.read(cx);
+        if let (Some(schema), Some(fm)) = (lore.schema.as_ref(), text.strip_prefix("---\n")) {
+            let comps = lorewright_core::note::Note::parse(String::new(), &text).components;
+            let common = [
+                "components",
+                "status",
+                "tags",
+                "aliases",
+                "created",
+                "updated",
+                "publish",
+                "cssclasses",
+            ];
+            let end = fm.find("\n---").unwrap_or(fm.len());
+            let mut pos = 4;
+            for line in fm[..end].split_inclusive('\n') {
+                if let Some((k, _)) = line.split_once(':')
+                    && !k.starts_with([' ', '-', '#'])
+                    && !k.is_empty()
+                    && !common.contains(&k)
+                    && !k.starts_with("aat-")
+                    && !comps.is_empty()
+                    && schema.field(&comps, k).is_none()
+                {
+                    out.push(TextDecoration::new(
+                        pos..pos + k.len(),
+                        HighlightStyle {
+                            color: Some(hsla(0.11, 0.8, 0.6, 1.0)),
+                            font_style: Some(FontStyle::Italic),
+                            ..Default::default()
+                        },
+                    ));
+                }
+                pos += line.len();
+            }
+        }
+        match &self.decorations {
+            Some(d) => d.set(out, cx),
+            None => {
+                let d = self
+                    .editor
+                    .update(cx, |e, cx| e.create_decorations_collection(out, cx));
+                self.decorations = Some(d);
+            }
+        }
     }
 
     pub fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
@@ -114,6 +255,7 @@ impl NoteEditor {
         self.loading = true;
         self.editor.update(cx, |e, cx| e.set_value(text, window, cx));
         self.loading = false;
+        self.decorate(cx);
         cx.notify();
     }
 
@@ -123,7 +265,7 @@ impl NoteEditor {
         self.saved_text = self.text(cx);
         self.note = None;
         self.load_current(window, cx);
-        self.status = "Reloaded after undo".into();
+        self.status = "Reloaded".into();
     }
 
     pub fn set_status(&mut self, s: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -319,4 +461,22 @@ impl Render for NoteEditor {
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(content))
     }
+}
+
+/// A steady colour per trait, so places, people and groups read differently at a glance.
+pub(crate) fn trait_colour(t: &str) -> gpui_kit::Hsla {
+    let h = match t {
+        "settlement" | "region" | "continent" | "landmark" => 0.33,
+        "character" | "deity" => 0.58,
+        "faction" | "house" | "organisation" => 0.78,
+        "range" | "waterway" | "feature" => 0.45,
+        "event" | "era" | "chronicle" => 0.08,
+        _ => {
+            let n = t
+                .bytes()
+                .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+            (n % 360) as f32 / 360.0
+        }
+    };
+    gpui_kit::hsla(h, 0.55, 0.68, 1.0)
 }

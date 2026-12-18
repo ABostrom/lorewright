@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231b1a24'/%3E%3Cpath d='M32 8 L44 30 L35 54 L29 54 L20 30 Z' fill='%23d8b25a'/%3E%3Ccircle cx='32' cy='30' r='4' fill='%231b1a24'/%3E%3C/svg%3E">
+</head>
+<body>
+<header id="top">
+  <a class="brand" href="#/">{{TITLE}}</a>
+  <nav>
+    <a href="#/browse">Browse</a>
+    <a href="#/map">Map</a>
+    <a href="#/timeline">Timeline</a>
+  </nav>
+  <div class="search">
+    <input id="find" type="search" placeholder="Go to note…  (Ctrl K)" autocomplete="off">
+    <div id="found" hidden></div>
+  </div>
+  <button id="settings" class="ghost" title="Editing">✎</button>
+</header>
+<div id="body">
+  <aside id="left">
+    <input id="filter" type="search" placeholder="Filter notes…">
+    <div id="views"></div>
+    <div id="tree"></div>
+  </aside>
+  <main id="main"><p class="muted">Loading…</p></main>
+  <aside id="right"></aside>
+</div>
+<dialog id="setup">
+  <form method="dialog">
+    <h3>Edit on GitHub</h3>
+    <p class="muted">Saving a note commits it to the repository. Your token stays in this browser.</p>
+    <label>Repository <input name="repo" placeholder="owner/name"></label>
+    <label>Branch <input name="branch" placeholder="master"></label>
+    <label>Token <input name="token" type="password" placeholder="fine-grained token with Contents: write"></label>
+    <menu><button value="forget" class="ghost">Forget token</button><button value="save">Save</button></menu>
+  </form>
+</dialog>
+<div id="toast" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
