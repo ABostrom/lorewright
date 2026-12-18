@@ -76,6 +76,8 @@ pub struct MapView {
     pixels: Option<std::sync::Arc<image::RgbImage>>,
     /// A stretch being traced.
     tracing: bool,
+    /// The open note's place is let go of on the map (double-click or Esc in edit mode).
+    deselected: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -216,6 +218,7 @@ impl MapView {
             cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| match ev {
                 LoreEvent::VaultOpened | LoreEvent::Reloaded => this.load(cx),
                 LoreEvent::NoteOpened => {
+                    this.deselected = false;
                     this.show_current(cx);
                     cx.notify()
                 }
@@ -247,6 +250,7 @@ impl MapView {
             follow: true,
             pixels: None,
             tracing: false,
+            deselected: false,
             _subs: subs,
         };
         v.load(cx);
@@ -594,6 +598,9 @@ impl MapView {
 
     /// The current note's name and traits, and its place on the map if it has one.
     fn current_note(&self, cx: &App) -> Option<(String, Vec<String>, Option<usize>)> {
+        if self.deselected {
+            return None;
+        }
         let lore = self.lore.read(cx);
         let i = lore.current?;
         let n = &lore.vault.as_ref()?.notes[i];
@@ -974,7 +981,7 @@ impl Render for MapView {
         }
         self.clamp_pan();
         let theme = cx.theme().clone();
-        let current = self.lore.read(cx).current;
+        let current = self.lore.read(cx).current.filter(|_| !self.deselected);
         let zoom = self.zoom;
         let toolbar = h_flex()
             .gap_1()
@@ -1391,6 +1398,7 @@ impl Render for MapView {
                             if this.dragged > 4. {
                                 return;
                             }
+                            this.deselected = false;
                             this.lore.update(cx, |l, cx| l.open_note(i, cx));
                         }))
                     }),
@@ -1591,6 +1599,9 @@ impl Render for MapView {
                             true
                         }
                         "escape" => {
+                            if this.drawing.is_none() && this.picked.is_none() {
+                                this.deselected = true;
+                            }
                             this.drawing = None;
                             this.picked = None;
                             cx.notify();
@@ -1687,6 +1698,13 @@ impl Render for MapView {
                         MouseButton::Left,
                         cx.listener(|this, e: &MouseDownEvent, window, cx| {
                             window.focus(&this.focus_handle, cx);
+                            if e.click_count == 2 && this.drawing.is_none() && this.edit {
+                                // In edit mode, double-clicking empty map lets go of the selection.
+                                this.deselected = true;
+                                this.picked = None;
+                                cx.notify();
+                                return;
+                            }
                             if e.click_count == 2 && this.drawing.is_none() {
                                 let at = this.local(e.position);
                                 this.zoom_at(this.zoom * 2., at, cx);

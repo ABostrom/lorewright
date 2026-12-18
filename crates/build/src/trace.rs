@@ -75,6 +75,54 @@ pub fn trace(img: &RgbImage, from: Pt, to: Pt) -> Vec<Pt> {
     };
     let at = |i: usize| (x0 + (i % gw) as f64 * step, y0 + (i / gw) as f64 * step);
 
+    // Rivers are painted as dark banks with a pale (or dark) channel between: fill each channel
+    // in, and when both ends sit on one, keep to the middle of it.
+    let dark: Vec<bool> = (0..gw * gh)
+        .map(|i| {
+            let (x, y) = at(i);
+            let p = img.get_pixel(x as u32, y as u32).0;
+            (p[0] as u32 + p[1] as u32 + p[2] as u32) < 220 && p[0] as i32 > p[2] as i32 + 15
+        })
+        .collect();
+    let cells = |px: f64| (px / step).round() as usize;
+    let thin = dilate(&erode(&dark, gw, gh, cells(2.)), gw, gh, cells(2.));
+    let body = erode(&dilate(&thin, gw, gh, cells(7.)), gw, gh, cells(7.));
+    let near_body = |c: usize| {
+        let r = cells(25.).max(1) as i64;
+        let (cx, cy) = ((c % gw) as i64, (c / gw) as i64);
+        let mut best: Option<(i64, usize)> = None;
+        for y in (cy - r).max(0)..=(cy + r).min(gh as i64 - 1) {
+            for x in (cx - r).max(0)..=(cx + r).min(gw as i64 - 1) {
+                let j = y as usize * gw + x as usize;
+                let d = (x - cx).pow(2) + (y - cy).pow(2);
+                if body[j] && best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, j));
+                }
+            }
+        }
+        best.map(|b| b.1)
+    };
+    let channel = match (near_body(cell(a)), near_body(cell(b))) {
+        (Some(s), Some(g)) => Some((s, g)),
+        _ => None,
+    };
+    if let Some((s, g)) = channel {
+        let depth = depth(&body, gw, gh);
+        let deep = (6. / step).max(1.) as f32;
+        let cost: Vec<f32> = (0..gw * gh)
+            .map(|i| {
+                if body[i] {
+                    1. + 5. * (1. - depth[i].min(deep) / deep)
+                } else {
+                    60.
+                }
+            })
+            .collect();
+        if let Some(path) = cheapest(&cost, gw, gh, s, g) {
+            return finish(path.into_iter().map(at).collect(), a, b, step, iw, ih);
+        }
+    }
+
     let want = [
         sample(img, a.0 as i64, a.1 as i64),
         sample(img, b.0 as i64, b.1 as i64),
@@ -99,6 +147,14 @@ pub fn trace(img: &RgbImage, from: Pt, to: Pt) -> Vec<Pt> {
         .collect();
 
     let (start, goal) = (cell(a), cell(b));
+    match cheapest(&cost, gw, gh, start, goal) {
+        Some(path) => finish(path.into_iter().map(at).collect(), a, b, step, iw, ih),
+        None => vec![from, to],
+    }
+}
+
+/// The cheapest 8-way path over the grid from `start` to `goal` (A*), as cell indices.
+fn cheapest(cost: &[f32], gw: usize, gh: usize, start: usize, goal: usize) -> Option<Vec<usize>> {
     let (gx, gy) = ((goal % gw) as f64, (goal / gw) as f64);
     let h = |i: usize| (((i % gw) as f64 - gx).powi(2) + ((i / gw) as f64 - gy).powi(2)).sqrt();
     let mut dist = vec![f64::INFINITY; gw * gh];
@@ -140,7 +196,7 @@ pub fn trace(img: &RgbImage, from: Pt, to: Pt) -> Vec<Pt> {
         }
     }
     if prev[goal] == usize::MAX && goal != start {
-        return vec![from, to];
+        return None;
     }
     let mut path = vec![goal];
     while let Some(&p) = path.last().map(|&i| &prev[i]) {
@@ -150,7 +206,11 @@ pub fn trace(img: &RgbImage, from: Pt, to: Pt) -> Vec<Pt> {
         path.push(p);
     }
     path.reverse();
-    let raw: Vec<(f64, f64)> = path.into_iter().map(at).collect();
+    Some(path)
+}
+
+/// Smooth a found path, pick its corners, and pin its ends to the clicked points.
+fn finish(raw: Vec<(f64, f64)>, a: (f64, f64), b: (f64, f64), step: f64, iw: f64, ih: f64) -> Vec<Pt> {
     // Even out the hops from one bank of a channel to the other before picking corners.
     let r = ((10. / step).round() as usize).max(1);
     let pts: Vec<(f64, f64)> = (0..raw.len())
@@ -167,6 +227,111 @@ pub fn trace(img: &RgbImage, from: Pt, to: Pt) -> Vec<Pt> {
         *l = b;
     }
     keep.into_iter().map(|(x, y)| [x / iw, y / ih]).collect()
+}
+
+/// Grow a mask by `r` cells (a square), rows then columns.
+fn dilate(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
+    if r == 0 {
+        return m.to_vec();
+    }
+    let mut rows = vec![false; m.len()];
+    for y in 0..h {
+        let mut last: Option<usize> = None;
+        for x in 0..w {
+            // Any set cell within r to the left (so far), found by remembering the last one.
+            if m[y * w + x] {
+                last = Some(x);
+            }
+            let left = last.is_some_and(|l| x - l <= r);
+            rows[y * w + x] = left;
+        }
+        let mut next: Option<usize> = None;
+        for x in (0..w).rev() {
+            if m[y * w + x] {
+                next = Some(x);
+            }
+            if next.is_some_and(|n| n - x <= r) {
+                rows[y * w + x] = true;
+            }
+        }
+    }
+    let mut out = vec![false; m.len()];
+    for x in 0..w {
+        let mut last: Option<usize> = None;
+        for y in 0..h {
+            if rows[y * w + x] {
+                last = Some(y);
+            }
+            out[y * w + x] = last.is_some_and(|l| y - l <= r);
+        }
+        let mut next: Option<usize> = None;
+        for y in (0..h).rev() {
+            if rows[y * w + x] {
+                next = Some(y);
+            }
+            if next.is_some_and(|n| n - y <= r) {
+                out[y * w + x] = true;
+            }
+        }
+    }
+    out
+}
+
+fn erode(m: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
+    let inv: Vec<bool> = m.iter().map(|v| !v).collect();
+    dilate(&inv, w, h, r).into_iter().map(|v| !v).collect()
+}
+
+/// How far each cell of a mask is from its edge (chamfer distance, in cells).
+fn depth(m: &[bool], w: usize, h: usize) -> Vec<f32> {
+    let big = (w + h) as f32;
+    let mut d: Vec<f32> = m.iter().map(|&v| if v { big } else { 0. }).collect();
+    let s2 = std::f32::consts::SQRT_2;
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            if d[i] == 0. {
+                continue;
+            }
+            let mut v = d[i];
+            if x > 0 {
+                v = v.min(d[i - 1] + 1.);
+            }
+            if y > 0 {
+                v = v.min(d[i - w] + 1.);
+                if x > 0 {
+                    v = v.min(d[i - w - 1] + s2);
+                }
+                if x + 1 < w {
+                    v = v.min(d[i - w + 1] + s2);
+                }
+            }
+            d[i] = v;
+        }
+    }
+    for y in (0..h).rev() {
+        for x in (0..w).rev() {
+            let i = y * w + x;
+            if d[i] == 0. {
+                continue;
+            }
+            let mut v = d[i];
+            if x + 1 < w {
+                v = v.min(d[i + 1] + 1.);
+            }
+            if y + 1 < h {
+                v = v.min(d[i + w] + 1.);
+                if x + 1 < w {
+                    v = v.min(d[i + w + 1] + s2);
+                }
+                if x > 0 {
+                    v = v.min(d[i + w - 1] + s2);
+                }
+            }
+            d[i] = v;
+        }
+    }
+    d
 }
 
 /// Ramer–Douglas–Peucker: drop points closer than `eps` pixels to the line through their neighbours.
