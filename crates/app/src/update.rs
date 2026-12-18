@@ -8,9 +8,31 @@ use velopack::{UpdateCheck, UpdateManager};
 const REPO: &str = "https://github.com/ABostrom/lorewright";
 
 fn manager() -> Option<UpdateManager> {
-    // A token lets a private repo's releases be read; public releases need none.
-    let token = std::env::var("LOREWRIGHT_GITHUB_TOKEN").ok();
-    UpdateManager::new(GithubSource::new(REPO, token, true), None, None).ok()
+    UpdateManager::new(GithubSource::new(REPO, token(), true), None, None).ok()
+}
+
+/// A token lets a private repo's releases be read; public releases need none. Uses
+/// `LOREWRIGHT_GITHUB_TOKEN` if set, otherwise borrows the GitHub CLI's login (`gh auth token`)
+/// when `gh` is installed and signed in.
+fn token() -> Option<String> {
+    if let Ok(t) = std::env::var("LOREWRIGHT_GITHUB_TOKEN")
+        && !t.trim().is_empty()
+    {
+        return Some(t.trim().to_string());
+    }
+    let mut cmd = std::process::Command::new("gh");
+    cmd.args(["auth", "token", "--hostname", "github.com"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash
+    }
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let t = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (!t.is_empty()).then_some(t)
 }
 
 /// Blocking: check and download. Returns the new version once it's ready to apply.
