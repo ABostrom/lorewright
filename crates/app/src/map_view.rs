@@ -1042,36 +1042,75 @@ impl Render for MapView {
                         cx.notify();
                     })),
             )
-            .when(self.edit, |bar| {
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(match &self.map {
+                        Some(m) => format!("{} places  ·  {:.0}%", m.places.len(), zoom * 100.),
+                        None => format!("{}  ·  {:.0}%", self.status, zoom * 100.),
+                    }),
+            )
+            .when(!self.note.is_empty(), |bar| {
+                bar.child(div().text_xs().text_color(theme.primary).child(self.note.clone()))
+            });
+
+        // The map-editing toolbox: floats over the map while editing.
+        let toolbox = self.edit.then(|| {
                 let here = self.current_note(cx);
-                let mut bar = bar
+                let mut bar = v_flex()
+                    .id("toolbox")
+                    .absolute()
+                    .left(px(10.))
+                    .top(px(10.))
+                    .w(px(220.))
+                    .p_2()
+                    .gap_1()
+                    .rounded(theme.radius)
+                    .bg(theme.popover.opacity(0.94))
+                    .border_1()
+                    .border_color(theme.border)
+                    .text_xs()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
                     .child(
-                        Button::new("map-undo")
-                            .ghost()
-                            .xsmall()
-                            .label("Undo")
-                            .disabled(self.undo.is_empty())
-                            .on_click(cx.listener(|this, _, _, cx| this.undo_edit(cx))),
+                        div()
+                            .font_family(crate::look::heading_font(cx))
+                            .text_color(theme.muted_foreground)
+                            .child("TOOLS"),
                     )
                     .child(
-                        Button::new("map-redo")
-                            .ghost()
-                            .xsmall()
-                            .label("Redo")
-                            .disabled(self.redo.is_empty())
-                            .on_click(cx.listener(|this, _, _, cx| this.redo_edit(cx))),
-                    )
-                    .child(
-                        Button::new("map-save")
-                            .xsmall()
-                            .primary()
-                            .label(if self.changed.is_empty() {
-                                "Saved".to_string()
-                            } else {
-                                format!("Save ({})", self.changed.len())
-                            })
-                            .disabled(self.changed.is_empty())
-                            .on_click(cx.listener(|this, _, _, cx| this.save_map(cx))),
+                        h_flex()
+                            .gap_1()
+                            .child(
+                                Button::new("map-undo")
+                                    .ghost()
+                                    .xsmall()
+                                    .label("Undo")
+                                    .disabled(self.undo.is_empty())
+                                    .on_click(cx.listener(|this, _, _, cx| this.undo_edit(cx))),
+                            )
+                            .child(
+                                Button::new("map-redo")
+                                    .ghost()
+                                    .xsmall()
+                                    .label("Redo")
+                                    .disabled(self.redo.is_empty())
+                                    .on_click(cx.listener(|this, _, _, cx| this.redo_edit(cx))),
+                            )
+                            .child(
+                                Button::new("map-save")
+                                    .xsmall()
+                                    .primary()
+                                    .label(if self.changed.is_empty() {
+                                        "Saved".to_string()
+                                    } else {
+                                        format!("Save ({})", self.changed.len())
+                                    })
+                                    .disabled(self.changed.is_empty())
+                                    .on_click(cx.listener(|this, _, _, cx| this.save_map(cx))),
+                            ),
                     );
                 if let Some(d) = &self.drawing {
                     let hint = match d.shape {
@@ -1228,14 +1267,7 @@ impl Render for MapView {
                     }
                 }
                 bar
-            })
-            .child(div().text_xs().text_color(theme.muted_foreground).child(match &self.map {
-                Some(m) => format!("{} places  ·  {:.0}%", m.places.len(), zoom * 100.),
-                None => format!("{}  ·  {:.0}%", self.status, zoom * 100.),
-            }))
-            .when(!self.note.is_empty(), |bar| {
-                bar.child(div().text_xs().text_color(theme.primary).child(self.note.clone()))
-            });
+        });
 
         let Some(m) = &self.map else {
             return v_flex().size_full().child(toolbar).child(
@@ -1678,6 +1710,7 @@ impl Render for MapView {
                     )
                     .child(layer)
                     .when(self.legend, |d| d.child(legend))
+                    .children(toolbox)
                     // Mouse wheel zooms about the cursor; a touchpad's two-finger scroll pans, and
                     // pinch (or Ctrl + scroll) zooms. Shift + wheel pans sideways.
                     .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
