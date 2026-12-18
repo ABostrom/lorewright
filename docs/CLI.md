@@ -37,6 +37,7 @@ in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`,
 | `rename <note> <new name> [--alias]` | relinks every `[[link]]`, keeps display text and anchors |
 | `move <note> <folder>` | folder under docs/ |
 | `new <traits> <name> [--in <folder>] [--set field=value ...]` | from the traits' templates; `;` splits list values |
+| `new <trait> <name> --from <note>` | in context: a character from a house gets `house` and `affiliation`; a settlement from a region gets `province` and its `continent`; a landmark from a city gets `inside`. The folder is where that kind of note already lives beside the source |
 | `retype <note> [--add t] [--drop t]` | adding a trait brings its empty fields |
 | `apply <plan.jsonl or ->` | many steps as one change (below) |
 

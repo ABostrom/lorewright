@@ -104,7 +104,25 @@ impl Details {
             .filter(|v| !v.is_empty())
             .collect();
         let result = self.lore.update(cx, |l, cx| {
-            if field == "+trait" {
+            if field == "+new" {
+                let (t, n) = text
+                    .split_once(':')
+                    .ok_or("Write it as  trait: Name  (e.g. character: Tessa Orien)")?;
+                let traits: Vec<String> = t
+                    .split(',')
+                    .map(|x| x.trim().to_lowercase())
+                    .filter(|x| !x.is_empty())
+                    .collect();
+                let new_name = n.trim().to_string();
+                l.run(
+                    &format!("new {new_name}"),
+                    |ops| {
+                        ops.create_from(&traits, &new_name, "", vec![], Some(&name))
+                            .map(|_| ())
+                    },
+                    cx,
+                )
+            } else if field == "+trait" {
                 let add: Vec<String> = values.iter().map(|v| v.to_lowercase()).collect();
                 l.run(
                     &format!("add trait {}", add.join(", ")),
@@ -320,6 +338,31 @@ impl Render for Details {
             ),
         };
         body = body.child(traits);
+        let new_input = self
+            .editing
+            .as_ref()
+            .filter(|(f, _, _)| f == "+new")
+            .map(|(_, i, _)| i.clone());
+        body = body.child(match new_input {
+            Some(input) => div().mt_1().child(Input::new(&input).small()).into_any_element(),
+            None => div()
+                .id("new-here")
+                .mt_1()
+                .text_xs()
+                .cursor_pointer()
+                .text_color(cx.theme().link)
+                .hover(|d| d.underline())
+                .child("+ New note from here…")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.start_edit("+new".into(), String::new(), window, cx);
+                    if let Some((_, input, _)) = &this.editing {
+                        input.update(cx, |s, cx| {
+                            s.set_placeholder("trait: Name   e.g. character: Tessa Orien", window, cx)
+                        });
+                    }
+                }))
+                .into_any_element(),
+        });
         if let Some((ok, msg)) = &self.status {
             body = body.child(
                 div()

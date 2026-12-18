@@ -42,6 +42,20 @@ pub struct Ops<'a> {
     moved: Vec<(String, String)>,
 }
 
+/// Traits that are places: a note made from one of these is `location`ed there.
+const PLACES: &[&str] = &[
+    "settlement",
+    "landmark",
+    "region",
+    "continent",
+    "feature",
+    "range",
+    "waterway",
+    "realm",
+];
+/// Fields a new note copies from the note it was made from, when both have them.
+const INHERIT: &[&str] = &["realm", "continent", "province", "race", "culture"];
+
 static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^]*)([#^][^\[\]|]*)?(\|[^\[\]]*)?\]\]").unwrap());
 
@@ -589,6 +603,110 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
+    /// `create`, in the context of another note (see [`Ops::context`]). Fields given win; an empty
+    /// folder means "where this kind lives nearest `from`".
+    pub fn create_from(
+        &mut self,
+        traits: &[String],
+        name: &str,
+        folder: &str,
+        mut fields: Vec<(String, Vec<String>)>,
+        from: Option<&str>,
+    ) -> Result<String, String> {
+        let mut folder = folder.to_string();
+        if let (Some(src), Some(first)) = (from, traits.first()) {
+            let (dir, ctx) = self.context(first, src)?;
+            if folder.is_empty() {
+                folder = dir;
+            }
+            for (k, v) in ctx {
+                if !fields.iter().any(|(f, _)| *f == k) {
+                    fields.push((k, v));
+                }
+            }
+        }
+        self.create(traits, name, &folder, &fields)
+    }
+
+    /// The folder a note's kind lives in: its own folder, or one up for a folder note (`Cities/X/X.md`).
+    fn kind_folder(&self, rel: &str) -> String {
+        let Some((d, file)) = rel.rsplit_once('/') else {
+            return String::new();
+        };
+        let last = d.rsplit('/').next().unwrap_or("");
+        if file.trim_end_matches(".md") == last {
+            d.rsplit_once('/').map(|(p, _)| p).unwrap_or("").to_string()
+        } else {
+            d.to_string()
+        }
+    }
+
+    /// What a new `trait_` note made from `from` should start with: the folder its kind usually
+    /// lives in nearest `from`, and fields pointing back at `from` or copied from it. A character
+    /// made from a house gets `house` and `affiliation`; a settlement made from a region gets
+    /// `province` and the region's `continent`.
+    pub fn context(&self, trait_: &str, from: &str) -> Result<(String, Vec<(String, Vec<String>)>), String> {
+        let rel = self.resolve(from)?;
+        let src = self.note(&rel)?;
+        let link = format!("[[{}]]", src.stem);
+        let mut fields: Vec<(String, Vec<String>)> = Vec::new();
+        if let Some(t) = self.schema.and_then(|s| s.traits.get(trait_)) {
+            for (name, f) in &t.fields {
+                let points_here = f.kind.contains("link") && f.to.iter().any(|k| src.components.contains(k));
+                let named_after = !f.kind.contains("link") && src.components.iter().any(|c| c == name);
+                let place = name == "location"
+                    && src.components.iter().any(|c| PLACES.contains(&c.as_str()))
+                    && !f.kind.contains("link");
+                if points_here || named_after || place {
+                    fields.push((name.clone(), vec![link.clone()]));
+                    continue;
+                }
+                // Inherit where it sits: continent, province, realm, race...
+                if INHERIT.contains(&name.as_str())
+                    && let Some(v) = src.field(name)
+                {
+                    let items = list_items(v);
+                    if !items.is_empty() {
+                        fields.push((name.clone(), items));
+                    }
+                }
+            }
+        }
+        // The folder: where its siblings (notes of this kind already linked to the source) live;
+        // else where notes of this kind live nearest the source note.
+        let src_dir = rel.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        let dir_of = |r: &str| r.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
+        let kind: Vec<&Note> = self
+            .vault
+            .notes
+            .iter()
+            .filter(|n| n.components.first().is_some_and(|c| c == trait_))
+            .collect();
+        let stem = src.stem.to_lowercase();
+        let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+        for n in &kind {
+            let linked = n
+                .meta
+                .iter()
+                .any(|(_, v)| links(v).iter().any(|t| t.to_lowercase() == stem));
+            if linked {
+                *counts.entry(self.kind_folder(&n.rel)).or_default() += 1;
+            }
+        }
+        let common = |a: &str, b: &str| a.split('/').zip(b.split('/')).take_while(|(x, y)| x == y).count();
+        let folder = counts
+            .into_iter()
+            .max_by_key(|(_, c)| *c)
+            .map(|(d, _)| d)
+            .or_else(|| {
+                kind.iter()
+                    .map(|n| self.kind_folder(&n.rel))
+                    .max_by_key(|d| (common(d, src_dir), std::cmp::Reverse(d.len())))
+            })
+            .unwrap_or_else(|| dir_of(&rel));
+        Ok((folder, fields))
+    }
+
     /// Notes (by path) that a query matches, in the staged state.
     pub fn query(&self, q: &str) -> Result<Vec<Note>, String> {
         let e = crate::query::parse(q)?;
@@ -606,6 +724,25 @@ impl<'a> Ops<'a> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn new_from_context_links_back() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests-fixture");
+        let vault = crate::Vault::open(&root).unwrap();
+        let schema = crate::Schema::load(&root.join(".types")).unwrap();
+        let mut ops = super::Ops::new(&vault, Some(&schema), "t");
+        let rel = ops
+            .create_from(&["settlement".into()], "Ashwick", "", vec![], Some("Greyvale"))
+            .unwrap();
+        let n = ops.note(&rel).unwrap();
+        assert_eq!(crate::note::scalar(n.field("province").unwrap()), "[[Greyvale]]");
+        assert_eq!(
+            crate::note::scalar(n.field("continent").unwrap()),
+            "[[Northreach]]"
+        );
+        let region = ops.text("Greyvale.md").unwrap();
+        assert!(region.contains("[[Ashwick]]"), "{region}");
+    }
+
     use super::*;
     use crate::tx::Gate;
 

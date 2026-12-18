@@ -132,6 +132,11 @@ enum Cmd {
         /// field=value (repeat; lists split on ';').
         #[arg(long = "set")]
         sets: Vec<String>,
+        /// Make it in the context of this note: a character from a house gets the house and
+        /// affiliation, a settlement from a region gets the province and continent, and the
+        /// folder is where that kind of note already lives nearest it.
+        #[arg(long)]
+        from: Option<String>,
     },
     /// Add or drop traits.
     Retype {
@@ -272,6 +277,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             name,
             folder,
             sets,
+            from,
         } => change(&cx, &format!("new {name}"), |ops| {
             let fields = parse_sets(&sets)?;
             let traits: Vec<String> = traits
@@ -279,7 +285,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 .map(|t| t.trim().to_lowercase())
                 .filter(|t| !t.is_empty())
                 .collect();
-            ops.create(&traits, &name, &folder, &fields).map(|_| ())
+            ops.create_from(&traits, &name, &folder, fields, from.as_deref())
+                .map(|_| ())
         }),
         Cmd::Retype {
             note,
