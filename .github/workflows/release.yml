@@ -1,0 +1,48 @@
+# Builds the Windows app. Every push to main refreshes the "latest" pre-release; a v* tag makes a
+# proper release. Pull requests upload the zip as a workflow artifact so it can be tried first.
+name: release
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p lorewright-app -p lorewright
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/Lorewright | Out-Null
+          Copy-Item target/release/lorewright-app.exe dist/Lorewright/Lorewright.exe
+          Copy-Item target/release/lorewright.exe dist/Lorewright/lorewright.exe
+          Copy-Item README.md, LICENSE dist/Lorewright/
+          Compress-Archive -Path dist/Lorewright -DestinationPath dist/Lorewright-windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lorewright-windows-x64
+          path: dist/Lorewright-windows-x64.zip
+      - name: Update the "latest" pre-release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f latest
+          git push -f origin latest
+          gh release view latest >/dev/null 2>&1 || gh release create latest --prerelease --title "Latest build" --notes "Built from the newest commit on main. Download the zip, unzip it anywhere and run Lorewright.exe."
+          gh release upload latest dist/Lorewright-windows-x64.zip --clobber
+      - name: Tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/Lorewright-windows-x64.zip --title "$GITHUB_REF_NAME" --generate-notes

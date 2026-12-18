@@ -16,6 +16,7 @@ pub struct Vault {
     pub notes: Vec<Note>,
     by_stem: HashMap<String, Vec<usize>>,
     files: BTreeSet<String>,
+    attachments: HashMap<String, PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +53,7 @@ impl Vault {
         }
         // Attachments resolve anywhere in the repo (images/ sits beside docs/).
         let mut files = BTreeSet::new();
+        let mut attachments = HashMap::new();
         let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
             if !e.file_type().is_dir() || e.depth() == 0 {
                 return true;
@@ -61,7 +63,11 @@ impl Vault {
         });
         for entry in walker.filter_map(Result::ok) {
             if entry.file_type().is_file() {
-                files.insert(entry.file_name().to_string_lossy().to_lowercase());
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                attachments
+                    .entry(name.clone())
+                    .or_insert_with(|| entry.path().to_path_buf());
+                files.insert(name);
             }
         }
         Ok(Vault {
@@ -70,6 +76,7 @@ impl Vault {
             notes,
             by_stem,
             files,
+            attachments,
         })
     }
 
@@ -117,5 +124,54 @@ impl Vault {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Where an attachment (image, pdf...) linked by file name lives on disk.
+    pub fn attachment(&self, target: &str) -> Option<&Path> {
+        let t = target.replace('\\', "/");
+        let base = t.rsplit('/').next().unwrap_or(&t).to_lowercase();
+        self.attachments.get(&base).map(PathBuf::as_path)
+    }
+
+    /// Re-read one note from disk after it was saved.
+    pub fn reload(&mut self, i: usize) -> std::io::Result<()> {
+        let path = self.docs.join(&self.notes[i].rel);
+        let fresh = Note::load(&self.docs, &path)?;
+        self.notes[i] = fresh;
+        Ok(())
+    }
+
+    /// The index of the note with this vault-relative path.
+    pub fn index_of(&self, rel: &str) -> Option<usize> {
+        self.notes.iter().position(|n| n.rel == rel)
+    }
+
+    /// Notes whose frontmatter or body links to note `i`.
+    pub fn backlinks(&self, i: usize) -> Vec<usize> {
+        let mut out = Vec::new();
+        for (j, n) in self.notes.iter().enumerate() {
+            if j == i {
+                continue;
+            }
+            let mut hit = false;
+            for (_, v) in &n.meta {
+                if crate::note::links(v)
+                    .iter()
+                    .any(|t| self.resolve(t) == Some(Target::Note(i)))
+                {
+                    hit = true;
+                    break;
+                }
+            }
+            if !hit {
+                hit = crate::note::links(&n.body)
+                    .iter()
+                    .any(|t| self.resolve(t) == Some(Target::Note(i)));
+            }
+            if hit {
+                out.push(j);
+            }
+        }
+        out
     }
 }

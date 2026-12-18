@@ -1,0 +1,186 @@
+//! Left panel: the vault's folders and notes, with a filter box.
+
+use std::collections::BTreeMap;
+
+use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::list::ListItem;
+use gpui_kit::component::tree::{TreeItem, TreeState, tree};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::*;
+
+use crate::state::{Lore, LoreEvent};
+
+pub struct Outliner {
+    focus_handle: FocusHandle,
+    lore: Entity<Lore>,
+    tree: Entity<TreeState>,
+    filter: Entity<InputState>,
+    _subs: Vec<Subscription>,
+}
+
+#[derive(Default)]
+struct Dir {
+    dirs: BTreeMap<String, Dir>,
+    notes: Vec<(String, usize)>,
+}
+
+fn build(dir: &Dir, path: &str, depth: usize) -> Vec<TreeItem> {
+    let mut out = Vec::new();
+    for (name, sub) in &dir.dirs {
+        let p = if path.is_empty() {
+            name.clone()
+        } else {
+            format!("{path}/{name}")
+        };
+        out.push(
+            TreeItem::new(format!("d:{p}"), name.clone())
+                .expanded(depth == 0)
+                .children(build(sub, &p, depth + 1)),
+        );
+    }
+    let mut notes = dir.notes.clone();
+    notes.sort_by_key(|(s, _)| s.to_lowercase());
+    for (stem, i) in notes {
+        out.push(TreeItem::new(format!("n:{i}"), stem));
+    }
+    out
+}
+
+impl Outliner {
+    pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let tree = cx.new(|cx| TreeState::new(cx));
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter notes…"));
+        let subs = vec![
+            cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| {
+                if matches!(ev, LoreEvent::VaultOpened) {
+                    this.rebuild(cx);
+                }
+            }),
+            cx.subscribe(&filter, |this: &mut Self, _, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    this.rebuild(cx);
+                }
+            }),
+        ];
+        let mut this = Outliner {
+            focus_handle: cx.focus_handle(),
+            lore,
+            tree,
+            filter,
+            _subs: subs,
+        };
+        this.rebuild(cx);
+        this
+    }
+
+    fn rebuild(&mut self, cx: &mut Context<Self>) {
+        let query = self.filter.read(cx).value().to_lowercase();
+        let lore = self.lore.read(cx);
+        let items = match &lore.vault {
+            None => Vec::new(),
+            Some(v) if !query.trim().is_empty() => {
+                let q = query.trim();
+                let mut hits: Vec<(String, usize)> = v
+                    .notes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| n.stem.to_lowercase().contains(q))
+                    .map(|(i, n)| (n.stem.clone(), i))
+                    .collect();
+                hits.sort_by_key(|(s, _)| (!s.to_lowercase().starts_with(q), s.to_lowercase()));
+                hits.into_iter()
+                    .map(|(s, i)| TreeItem::new(format!("n:{i}"), s))
+                    .collect()
+            }
+            Some(v) => {
+                let mut root = Dir::default();
+                for (i, n) in v.notes.iter().enumerate() {
+                    let mut d = &mut root;
+                    let parts: Vec<&str> = n.rel.split('/').collect();
+                    for part in &parts[..parts.len() - 1] {
+                        d = d.dirs.entry(part.to_string()).or_default();
+                    }
+                    d.notes.push((n.stem.clone(), i));
+                }
+                build(&root, "", 0)
+            }
+        };
+        self.tree.update(cx, |t, cx| t.set_items(items, cx));
+        cx.notify();
+    }
+}
+
+impl EventEmitter<PanelEvent> for Outliner {}
+
+impl Focusable for Outliner {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl BasePanel for Outliner {
+    fn panel_name(&self) -> &'static str {
+        "Outliner"
+    }
+    fn closable(&self, _: &App) -> bool {
+        false
+    }
+}
+
+impl Panel for Outliner {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        "Outliner"
+    }
+}
+
+impl Render for Outliner {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lore = self.lore.clone();
+        let current = self.lore.read(cx).current;
+        v_flex()
+            .size_full()
+            .gap_1()
+            .p_1()
+            .child(Input::new(&self.filter).small().cleanable(true))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(tree(&self.tree, move |ix, entry, selected, _, cx| {
+                        let item = entry.item();
+                        let id = item.id.clone();
+                        let is_dir = entry.is_folder();
+                        let icon = if is_dir {
+                            if entry.is_expanded() {
+                                IconName::FolderOpen
+                            } else {
+                                IconName::Folder
+                            }
+                        } else {
+                            IconName::File
+                        };
+                        let note = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok());
+                        let is_current = note.is_some() && note == current;
+                        let lore = lore.clone();
+                        let mut row = ListItem::new(ix)
+                            .selected(selected || is_current)
+                            .py_0p5()
+                            .pl(px(12.) * entry.depth() + px(6.))
+                            .child(
+                                h_flex()
+                                    .gap_1p5()
+                                    .text_sm()
+                                    .child(Icon::new(icon).small().text_color(cx.theme().muted_foreground))
+                                    .child(item.label.clone()),
+                            );
+                        if let Some(i) = note {
+                            row = row.on_click(move |_, _, cx| {
+                                lore.update(cx, |l, cx| l.open_note(i, cx));
+                            });
+                        }
+                        row
+                    })),
+            )
+    }
+}
