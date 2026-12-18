@@ -1,6 +1,9 @@
 //! Updates from GitHub releases (Velopack). Only an installed copy updates itself; a copy run from
 //! an unzipped folder just runs. Checks once at start, downloads in the background, and the top bar
 //! offers "Restart to update" when one is ready.
+//!
+//! Two channels: "latest" takes every build from main (published as pre-releases), "stable" only
+//! tagged releases. The setting lives in the app's config.
 
 use velopack::sources::GithubSource;
 use velopack::{UpdateCheck, UpdateManager};
@@ -11,7 +14,8 @@ const RELEASES: &str = "https://github.com/ABostrom/lorewright-releases";
 const REPO: &str = "https://github.com/ABostrom/lorewright";
 
 fn manager_for(url: &str, token: Option<String>) -> Option<UpdateManager> {
-    UpdateManager::new(GithubSource::new(url, token, true), None, None).ok()
+    let prerelease = crate::config::channel() == crate::config::Channel::Latest;
+    UpdateManager::new(GithubSource::new(url, token, prerelease), None, None).ok()
 }
 
 fn manager() -> Option<UpdateManager> {

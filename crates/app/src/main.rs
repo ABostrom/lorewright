@@ -320,6 +320,28 @@ impl Render for Workspace {
                             })),
                     )
                 })
+                .child({
+                    let ch = config::channel();
+                    Button::new("update-channel")
+                        .ghost()
+                        .xsmall()
+                        .label(format!("v{} · {}", env!("CARGO_PKG_VERSION"), ch.name()))
+                        .tooltip(match ch {
+                            config::Channel::Latest => {
+                                "Updates: every new build. Click to take tagged releases only."
+                            }
+                            config::Channel::Stable => {
+                                "Updates: tagged releases only. Click to take every new build."
+                            }
+                        })
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            config::set_channel(match config::channel() {
+                                config::Channel::Latest => config::Channel::Stable,
+                                config::Channel::Stable => config::Channel::Latest,
+                            });
+                            cx.notify();
+                        }))
+                })
                 .children(
                     [
                         ("view-map", "Map", ViewKind::Map),
