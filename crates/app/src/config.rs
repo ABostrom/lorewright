@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 struct Config {
     #[serde(default)]
     last_vault: Option<PathBuf>,
+    /// "latest" (every build from main) or "stable" (tagged releases only).
+    #[serde(default)]
+    update_channel: Option<String>,
 }
 
 fn config_file() -> Option<PathBuf> {
@@ -26,13 +29,46 @@ pub fn last_vault() -> Option<PathBuf> {
 }
 
 pub fn remember_vault(root: &Path) {
-    let Some(file) = config_file() else { return };
     let mut c = load();
     c.last_vault = Some(root.to_path_buf());
+    store(&c);
+}
+
+/// Which updates this copy takes: every build from main, or tagged releases only.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Channel {
+    Latest,
+    Stable,
+}
+
+impl Channel {
+    pub fn name(self) -> &'static str {
+        match self {
+            Channel::Latest => "latest",
+            Channel::Stable => "stable",
+        }
+    }
+}
+
+pub fn channel() -> Channel {
+    match load().update_channel.as_deref() {
+        Some("stable") => Channel::Stable,
+        _ => Channel::Latest,
+    }
+}
+
+pub fn set_channel(ch: Channel) {
+    let mut c = load();
+    c.update_channel = Some(ch.name().to_string());
+    store(&c);
+}
+
+fn store(c: &Config) {
+    let Some(file) = config_file() else { return };
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Ok(s) = toml::to_string(&c) {
+    if let Ok(s) = toml::to_string(c) {
         let _ = std::fs::write(file, s);
     }
 }

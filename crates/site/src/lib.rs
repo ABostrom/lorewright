@@ -79,6 +79,11 @@ struct Site<'a> {
     notes: Vec<NoteOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     map: Option<serde_json::Value>,
+    /// The content browser's settings, saved views and the trait schemas (as TOML text), so the
+    /// browser here behaves like the app.
+    browse: lorewright_core::browse::Config,
+    views: Vec<lorewright_core::views::View>,
+    types: Vec<String>,
 }
 
 pub struct Summary {
@@ -210,6 +215,23 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Re
         branch: &opts.branch,
         notes,
         map,
+        browse: lorewright_core::browse::Config::load(&vault.root),
+        views: lorewright_core::views::load(&vault.root),
+        types: std::fs::read_dir(vault.root.join(".types"))
+            .map(|d| {
+                let mut paths: Vec<_> = d
+                    .filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+                    .filter(|p| !p.file_name().unwrap().to_string_lossy().starts_with('_'))
+                    .collect();
+                paths.sort();
+                paths
+                    .iter()
+                    .filter_map(|p| std::fs::read_to_string(p).ok())
+                    .collect()
+            })
+            .unwrap_or_default(),
     };
     let json = serde_json::to_string(&site).map_err(|e| e.to_string())?;
     let write =

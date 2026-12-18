@@ -297,7 +297,7 @@ pub fn parse(src: &str) -> Result<Expr, String> {
 }
 
 /// What a value means for comparison: a link's target, else the text, lower-cased.
-fn norm(v: &str) -> String {
+pub fn norm(v: &str) -> String {
     let v = scalar(v.trim());
     links(v)
         .first()
@@ -307,7 +307,7 @@ fn norm(v: &str) -> String {
         .to_lowercase()
 }
 
-fn values(note: &Note, field: &str) -> Vec<String> {
+pub fn values(note: &Note, field: &str) -> Vec<String> {
     match field {
         "name" => vec![note.stem.clone()],
         "path" => vec![note.rel.clone()],
