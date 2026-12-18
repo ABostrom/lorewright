@@ -210,6 +210,17 @@ enum Cmd {
     },
     /// Undo the newest change. Refuses if a file it touched has changed since.
     Undo,
+    /// What has changed in the vault's git repository, and how far it is from the remote.
+    Status,
+    /// Bring in what changed on the remote (fast-forward, or merge).
+    Pull,
+    /// Commit the given files (paths from the vault's root) and push them to the remote.
+    /// Without files, pushes what is already committed. Other changes stay uncommitted.
+    Publish {
+        #[arg(short, long, default_value = "Edits in Lorewright")]
+        message: String,
+        files: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -378,6 +389,36 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Missing { limit } => cmd_missing(&cx, limit),
         Cmd::Orphans { only } => cmd_orphans(&cx, &only),
         Cmd::Stats => cmd_stats(&cx),
+        Cmd::Status => {
+            let s = lorewright_core::git::status(&cx.root)?;
+            if cx.json {
+                let changes: Vec<Json> = s
+                    .changes
+                    .iter()
+                    .map(|c| serde_json::json!({"path": c.path, "change": c.word()}))
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::json!({"branch": s.branch, "remote": s.remote.map(|r| r.0),
+                        "ahead": s.ahead, "behind": s.behind, "changes": changes})
+                );
+            } else {
+                let remote = s.remote.map(|r| r.0).unwrap_or_else(|| "no remote".into());
+                println!("{} -> {remote}: {} ahead, {} behind", s.branch, s.ahead, s.behind);
+                for c in &s.changes {
+                    println!("{:8} {}", c.word(), c.path);
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Pull => {
+            println!("{}", lorewright_core::git::pull(&cx.root)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Publish { message, files } => {
+            println!("{}", lorewright_core::git::publish(&cx.root, &files, &message)?);
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::History { limit } => {
             let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
             let entries: Vec<_> = journal.entries().into_iter().rev().take(limit).collect();

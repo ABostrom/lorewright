@@ -15,6 +15,7 @@ mod outliner;
 mod settings_view;
 mod state;
 mod switcher;
+mod sync_view;
 mod timeline_view;
 mod update;
 mod watch;
@@ -54,6 +55,7 @@ struct Views {
     graph: Entity<graph_view::GraphView>,
     timeline: Entity<timeline_view::TimelineView>,
     settings: Entity<settings_view::SettingsView>,
+    sync: Entity<sync_view::SyncView>,
 }
 
 #[derive(Clone, Copy)]
@@ -62,6 +64,7 @@ enum ViewKind {
     Graph,
     Timeline,
     Settings,
+    Sync,
 }
 
 pub struct Workspace {
@@ -90,6 +93,7 @@ impl Workspace {
             graph: cx.new(|cx| graph_view::GraphView::new(lore.clone(), cx)),
             timeline: cx.new(|cx| timeline_view::TimelineView::new(lore.clone(), cx)),
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
+            sync: cx.new(|cx| sync_view::SyncView::new(lore.clone(), window, cx)),
         };
 
         // Panels are made once; a saved layout just says where each one sits.
@@ -102,6 +106,7 @@ impl Workspace {
             ("GraphView", panel_handle(views.graph.clone())),
             ("TimelineView", panel_handle(views.timeline.clone())),
             ("SettingsView", panel_handle(views.settings.clone())),
+            ("SyncView", panel_handle(views.sync.clone())),
         ] {
             gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
         }
@@ -152,6 +157,7 @@ impl Workspace {
                 config::save_layout(&area.read(cx).dump(cx));
             }),
         ];
+        subs.push(cx.observe(&views.sync, |_, _, cx| cx.notify()));
         subs.extend([
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
                 // A saved query shows its results in the content browser, so make sure it's open.
@@ -217,6 +223,7 @@ impl Workspace {
             ViewKind::Graph => panel_handle(self.views.graph.clone()),
             ViewKind::Timeline => panel_handle(self.views.timeline.clone()),
             ViewKind::Settings => panel_handle(self.views.settings.clone()),
+            ViewKind::Sync => panel_handle(self.views.sync.clone()),
         };
         self.dock_area.update(cx, |area, cx| {
             area.add_panel_view(handle, DockPlacement::Center, None, window, cx)
@@ -330,6 +337,26 @@ impl Render for Workspace {
                                 this.editor.update(cx, |e, cx| e.save_now(cx));
                                 update::restart();
                             })),
+                    )
+                })
+                .when_some(self.views.sync.read(cx).summary(), |d, (files, ahead, behind)| {
+                    let mut label = String::from("Publish");
+                    if files + ahead > 0 {
+                        label = format!("Publish ({})", files.max(ahead));
+                    }
+                    if behind > 0 {
+                        label.push_str(&format!(" · {behind} to pull"));
+                    }
+                    d.child(
+                        Button::new("sync")
+                            .xsmall()
+                            .map(|b| if behind > 0 { b.outline() } else { b.ghost() })
+                            .icon(IconName::Github)
+                            .label(label)
+                            .tooltip("Publish your changes to GitHub, or pull in changes made elsewhere")
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.show_view(ViewKind::Sync, window, cx)),
+                            ),
                     )
                 })
                 .child(

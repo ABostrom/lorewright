@@ -107,3 +107,14 @@ no callout titled "Behind the screen". Map places for hidden notes are left off 
 
 With `--repo`, notes get an Edit button: the reader sets a GitHub token once (kept in their browser)
 and Save commits the file to that repository on `--branch` (default `master`).
+
+## Git
+
+| Command | What it does |
+|---|---|
+| `status` | Branch, remote, commits ahead/behind, and each changed file (`--json` too). |
+| `pull` | Fetch and bring in the remote's commits: fast-forward, or a merge (aborted, with nothing changed, if it can't merge cleanly). |
+| `publish -m "<message>" <files…>` | Commit exactly these files (new, changed or deleted) and push. Anything else that changed stays uncommitted. Pulls first if the remote moved on. Without files, pushes what is already committed. |
+
+The remote is the one called `github`, else one on github.com, else the branch's upstream, else `origin`.
+It uses your own `git` and its sign-in. The app's **Publish** button (title bar) does the same.
