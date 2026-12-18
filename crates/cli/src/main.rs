@@ -210,6 +210,20 @@ enum Cmd {
     },
     /// Undo the newest change. Refuses if a file it touched has changed since.
     Undo,
+    /// Follow the painted map from one point to another (map fractions "x,y"), along pixels like
+    /// those at the two ends: prints the corners as JSON, ready for maps/renascita.json.
+    Trace { from: String, to: String },
+    /// What has changed in the vault's git repository, and how far it is from the remote.
+    Status,
+    /// Bring in what changed on the remote (fast-forward, or merge).
+    Pull,
+    /// Commit the given files (paths from the vault's root) and push them to the remote.
+    /// Without files, pushes what is already committed. Other changes stay uncommitted.
+    Publish {
+        #[arg(short, long, default_value = "Edits in Lorewright")]
+        message: String,
+        files: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -378,6 +392,61 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Missing { limit } => cmd_missing(&cx, limit),
         Cmd::Orphans { only } => cmd_orphans(&cx, &only),
         Cmd::Stats => cmd_stats(&cx),
+        Cmd::Status => {
+            let s = lorewright_core::git::status(&cx.root)?;
+            if cx.json {
+                let changes: Vec<Json> = s
+                    .changes
+                    .iter()
+                    .map(|c| serde_json::json!({"path": c.path, "change": c.word()}))
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::json!({"branch": s.branch, "remote": s.remote.map(|r| r.0),
+                        "ahead": s.ahead, "behind": s.behind, "changes": changes})
+                );
+            } else {
+                let remote = s.remote.map(|r| r.0).unwrap_or_else(|| "no remote".into());
+                println!("{} -> {remote}: {} ahead, {} behind", s.branch, s.ahead, s.behind);
+                for c in &s.changes {
+                    println!("{:8} {}", c.word(), c.path);
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Trace { from, to } => {
+            let pt = |s: &str| -> Result<[f64; 2], String> {
+                let v: Vec<f64> = s.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                (v.len() == 2)
+                    .then(|| [v[0], v[1]])
+                    .ok_or(format!("expected x,y: {s}"))
+            };
+            let (a, b) = (pt(&from)?, pt(&to)?);
+            let map: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(cx.root.join("maps/renascita.json")).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            let image = cx.root.join("maps").join(
+                map["image"]
+                    .as_str()
+                    .unwrap_or("../images/maps/renascita-map.jpg"),
+            );
+            let img = lorewright_build::trace::open(&image)?;
+            let pts: Vec<[f64; 2]> = lorewright_build::trace::trace(&img, a, b)
+                .into_iter()
+                .map(|p| [(p[0] * 1e4).round() / 1e4, (p[1] * 1e4).round() / 1e4])
+                .collect();
+            println!("{}", serde_json::to_string(&pts).unwrap());
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Pull => {
+            println!("{}", lorewright_core::git::pull(&cx.root)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Publish { message, files } => {
+            println!("{}", lorewright_core::git::publish(&cx.root, &files, &message)?);
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::History { limit } => {
             let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
             let entries: Vec<_> = journal.entries().into_iter().rev().take(limit).collect();

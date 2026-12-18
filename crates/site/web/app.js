@@ -333,7 +333,7 @@ function showMap(focus) {
   const placeColour = { settlement: "#8a3b12", landmark: "#5b3a8a", region: "#2f6b2f", continent: "#1f4e79", range: "#6b5b45", waterway: "#1d6fa5", feature: "#3f7d3f" };
   const pins = Object.entries(m.features).map(([name, f]) => {
     const pts = f.kind === "point" ? [f.at] : f.parts.flat();
-    const at = f.kind === "point" ? f.at : [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+    const at = f.kind === "point" ? f.at : f.label ? f.label : [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
     const i = resolve(name);
     const t = i == null ? [] : notes[i].t;
     const kind = i == null ? "unwritten" : t.find((x) => placeColour[x]) || "other";

@@ -156,7 +156,7 @@ pub fn place(
         let me = other.as_str() == name;
         let col = if me { red } else { colour(&traits(other)) };
         match g {
-            Feature::Area { parts } => {
+            Feature::Area { parts, .. } => {
                 for part in parts {
                     let pts: Vec<_> = part.iter().map(|p| xy(*p)).collect();
                     polygon(
@@ -168,7 +168,7 @@ pub fn place(
                     );
                 }
             }
-            Feature::Line { parts } => {
+            Feature::Line { parts, .. } => {
                 for part in parts {
                     let pts: Vec<_> = part.iter().map(|p| xy(*p)).collect();
                     stroke(

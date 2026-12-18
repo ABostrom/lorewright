@@ -30,6 +30,8 @@ struct Loaded {
     /// The map's data file (maps/*.json).
     data: PathBuf,
     picture: PathBuf,
+    /// The full-size map picture, for following it when drawing.
+    image: PathBuf,
     size: (f32, f32),
     places: Vec<Place>,
 }
@@ -68,6 +70,12 @@ pub struct MapView {
     /// Kinds hidden from the map by the legend.
     hidden: BTreeSet<&'static str>,
     legend: bool,
+    /// Drawing a line or area follows the painted map between clicks.
+    follow: bool,
+    /// The full map picture, read the first time a line follows it.
+    pixels: Option<std::sync::Arc<image::RgbImage>>,
+    /// A stretch being traced.
+    tracing: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -101,15 +109,27 @@ struct Grab {
     place: usize,
     /// (part, corner), or None to move the whole place.
     vertex: Option<(usize, usize)>,
+    /// Move only the name of a line or area.
+    label: bool,
     last: Point<Pixels>,
     /// The map before the drag, kept for undo once it moves.
     before: Option<BTreeMap<String, Feature>>,
 }
 
+/// A snapped click: how far it moved in pixels, where to, and the side it landed on, if any.
+type Snap = (f64, [f64; 2], Option<(usize, usize)>);
+
 struct Drawing {
     name: String,
     shape: Shape,
     pts: Vec<[f64; 2]>,
+    /// Add these corners to the place's shape as another branch, instead of replacing it.
+    branch: bool,
+    /// Corners of the branch that land on a side of the existing shape: (part, after, point),
+    /// added to that side too when the branch is finished, so the two stay joined.
+    joins: Vec<(usize, usize, [f64; 2])>,
+    /// How many corners there were after each click, so Backspace undoes a whole traced stretch.
+    stops: Vec<usize>,
 }
 
 /// The legend's kinds, in order: (trait, label). Places whose note has none of these are "other";
@@ -137,22 +157,38 @@ fn kind_of(p: &Place) -> &'static str {
         .unwrap_or("other")
 }
 
-/// Move a place, or one corner of it, by `d` (map fractions).
-fn shift(f: &mut Feature, d: [f64; 2], vertex: Option<(usize, usize)>) {
+/// Move a place, one corner of it, or (with `label`) only its name, by `d` (map fractions).
+fn shift(f: &mut Feature, d: [f64; 2], vertex: Option<(usize, usize)>, label: bool) {
     let mv = |p: &mut [f64; 2]| {
         p[0] = (p[0] + d[0]).clamp(0., 1.);
         p[1] = (p[1] + d[1]).clamp(0., 1.);
     };
+    let middle = f.label_at();
     match f {
         Feature::Point { at } => mv(at),
-        Feature::Line { parts } | Feature::Area { parts } => match vertex {
+        Feature::Line { parts, label: l } | Feature::Area { parts, label: l } => match vertex {
+            _ if label => mv(l.get_or_insert(middle)),
             Some((part, k)) => {
-                if let Some(p) = parts.get_mut(part).and_then(|pp| pp.get_mut(k)) {
-                    mv(p)
+                // Move every corner sitting on this one too, so branches stay joined.
+                if let Some(old) = parts.get(part).and_then(|pp| pp.get(k)).copied() {
+                    parts.iter_mut().flatten().filter(|p| **p == old).for_each(mv)
                 }
             }
-            None => parts.iter_mut().flatten().for_each(mv),
+            None => {
+                parts.iter_mut().flatten().for_each(mv);
+                if let Some(l) = l {
+                    mv(l)
+                }
+            }
         },
+    }
+}
+
+/// Put a line's or area's name back in its middle.
+fn reset_label(f: &mut Feature) -> bool {
+    match f {
+        Feature::Line { label, .. } | Feature::Area { label, .. } => label.take().is_some(),
+        Feature::Point { .. } => false,
     }
 }
 
@@ -165,8 +201,11 @@ fn round(p: [f64; 2]) -> [f64; 2] {
 fn round_all(f: &mut Feature) {
     match f {
         Feature::Point { at } => *at = round(*at),
-        Feature::Line { parts } | Feature::Area { parts } => {
-            parts.iter_mut().flatten().for_each(|p| *p = round(*p))
+        Feature::Line { parts, label } | Feature::Area { parts, label } => {
+            parts.iter_mut().flatten().for_each(|p| *p = round(*p));
+            if let Some(l) = label {
+                *l = round(*l)
+            }
         }
     }
 }
@@ -205,6 +244,9 @@ impl MapView {
             note: String::new(),
             hidden: BTreeSet::new(),
             legend: true,
+            follow: true,
+            pixels: None,
+            tracing: false,
             _subs: subs,
         };
         v.load(cx);
@@ -259,6 +301,7 @@ impl MapView {
             .collect();
         self.status = format!("{} places", places.len());
         let image = files.image.clone();
+        let full = files.image.clone();
         let data = files.data.clone();
         cx.spawn(async move |this, cx| {
             let made = cx.background_spawn(async move { preview(&image) }).await;
@@ -268,6 +311,7 @@ impl MapView {
                         v.map = Some(Loaded {
                             data,
                             picture,
+                            image: full,
                             size,
                             places,
                         });
@@ -374,6 +418,108 @@ impl MapView {
         ]))
     }
 
+    /// While adding a branch, pull a click onto the shape it joins: onto a corner, or onto a
+    /// side (remembering to add a corner there). Within a few pixels only.
+    fn snap(&mut self, at: [f64; 2]) -> [f64; 2] {
+        let Some((w, h)) = self.content() else { return at };
+        let Some(d) = &self.drawing else { return at };
+        if !d.branch {
+            return at;
+        }
+        let Some(Feature::Line { parts, .. } | Feature::Area { parts, .. }) = self
+            .map
+            .as_ref()
+            .and_then(|m| m.places.iter().find(|p| p.name == d.name))
+            .map(|p| &p.feature)
+        else {
+            return at;
+        };
+        let closed = d.shape == Shape::Area;
+        let px_d = |a: [f64; 2], b: [f64; 2]| {
+            (((a[0] - b[0]) * w as f64).powi(2) + ((a[1] - b[1]) * h as f64).powi(2)).sqrt()
+        };
+        let mut best: Option<Snap> = None;
+        let mut offer = |dist: f64, pt: [f64; 2], side: Option<(usize, usize)>| {
+            if dist <= 10. && best.is_none_or(|(b, _, _)| dist < b) {
+                best = Some((dist, pt, side));
+            }
+        };
+        for (pi, pp) in parts.iter().enumerate() {
+            for q in pp {
+                offer(px_d(*q, at) - 2., *q, None);
+            }
+            let n = pp.len();
+            let sides = if closed && n > 2 { n } else { n.saturating_sub(1) };
+            for k in 0..sides {
+                let (a, b) = (pp[k], pp[(k + 1) % n]);
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let len = dx * dx + dy * dy;
+                if len == 0. {
+                    continue;
+                }
+                let t = (((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / len).clamp(0., 1.);
+                let q = round([a[0] + t * dx, a[1] + t * dy]);
+                if q != a && q != b {
+                    offer(px_d(q, at), q, Some((pi, k)));
+                }
+            }
+        }
+        let Some((_, pt, side)) = best else { return at };
+        if let (Some((part, after)), Some(d)) = (side, self.drawing.as_mut()) {
+            d.joins.push((part, after, pt));
+        }
+        pt
+    }
+
+    /// Draw on to `at` along the painted map (a river's channel, a road), off the UI thread.
+    fn trace_to(&mut self, at: [f64; 2], cx: &mut Context<Self>) {
+        let Some(from) = self.drawing.as_ref().and_then(|d| d.pts.last().copied()) else {
+            return;
+        };
+        let Some(path) = self.map.as_ref().map(|m| m.image.clone()) else {
+            return;
+        };
+        if self.tracing {
+            return;
+        }
+        self.tracing = true;
+        let have = self.pixels.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_spawn(async move {
+                    let img = match have {
+                        Some(i) => i,
+                        None => std::sync::Arc::new(lorewright_build::trace::open(&path)?),
+                    };
+                    let pts = lorewright_build::trace::trace(&img, from, at);
+                    Ok::<_, String>((img, pts))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.tracing = false;
+                match r {
+                    Ok((img, pts)) => {
+                        this.pixels = Some(img);
+                        if let Some(d) = this.drawing.as_mut()
+                            && d.pts.last() == Some(&from)
+                        {
+                            // Keep the clicked end exact (it may sit on a joined corner).
+                            let n = pts.len();
+                            d.pts
+                                .extend(pts.into_iter().skip(1).take(n.saturating_sub(2)).map(round));
+                            d.pts.push(at);
+                            d.stops.push(d.pts.len());
+                        }
+                    }
+                    Err(e) => this.note = e,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn features(&self) -> BTreeMap<String, Feature> {
         self.map
             .as_ref()
@@ -455,11 +601,23 @@ impl MapView {
         Some((n.stem.clone(), n.components.clone(), place))
     }
 
-    fn start_drawing(&mut self, name: String, shape: Shape, cx: &mut Context<Self>) {
+    fn start_drawing(&mut self, name: String, shape: Shape, branch: bool, cx: &mut Context<Self>) {
+        // Drawing on from a picked end corner starts there.
+        let from = self.picked.and_then(|(place, part, k)| {
+            let p = self.map.as_ref()?.places.get(place)?;
+            let Feature::Line { parts, .. } = &p.feature else {
+                return None;
+            };
+            let pp = parts.get(part)?;
+            (branch && p.name == name && (k == 0 || k + 1 == pp.len())).then(|| pp[k])
+        });
         self.drawing = Some(Drawing {
             name,
             shape,
-            pts: Vec::new(),
+            stops: from.iter().map(|_| 1).collect(),
+            pts: from.into_iter().collect(),
+            branch,
+            joins: Vec::new(),
         });
         self.picked = None;
         cx.notify();
@@ -477,10 +635,49 @@ impl MapView {
             cx.notify();
             return;
         }
+        if d.branch {
+            self.checkpoint();
+            let mut feats = self.features();
+            let is_line = d.shape == Shape::Line;
+            if let Some(Feature::Line { parts, .. } | Feature::Area { parts, .. }) = feats.get_mut(&d.name) {
+                // A line drawn on from one of its ends simply grows longer.
+                let start = d.pts[0];
+                if is_line && let Some(pp) = parts.iter_mut().find(|pp| pp.last() == Some(&start)) {
+                    pp.extend_from_slice(&d.pts[1..]);
+                    self.changed.insert(d.name);
+                    self.set_features(feats, cx);
+                    return;
+                }
+                if is_line && let Some(pp) = parts.iter_mut().find(|pp| pp.first() == Some(&start)) {
+                    pp.splice(0..0, d.pts[1..].iter().rev().copied());
+                    self.changed.insert(d.name);
+                    self.set_features(feats, cx);
+                    return;
+                }
+                // Later sides first, so earlier insert positions stay right.
+                let mut joins = d.joins.clone();
+                joins.sort_by_key(|j| std::cmp::Reverse((j.0, j.1)));
+                for (part, after, at) in joins {
+                    if let Some(pp) = parts.get_mut(part) {
+                        pp.insert(after + 1, at);
+                    }
+                }
+                parts.push(d.pts);
+            }
+            self.changed.insert(d.name);
+            self.set_features(feats, cx);
+            return;
+        }
         let feature = match d.shape {
             Shape::Point => Feature::Point { at: d.pts[0] },
-            Shape::Line => Feature::Line { parts: vec![d.pts] },
-            Shape::Area => Feature::Area { parts: vec![d.pts] },
+            Shape::Line => Feature::Line {
+                parts: vec![d.pts],
+                label: None,
+            },
+            Shape::Area => Feature::Area {
+                parts: vec![d.pts],
+                label: None,
+            },
         };
         self.checkpoint();
         let mut feats = self.features();
@@ -505,27 +702,65 @@ impl MapView {
         self.set_features(feats, cx);
     }
 
+    /// Put a line's or area's name back in its middle.
+    fn centre_label(&mut self, place: usize, cx: &mut Context<Self>) {
+        let before = self.features();
+        if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place))
+            && reset_label(&mut p.feature)
+        {
+            self.changed.insert(p.name.clone());
+            self.undo.push(before);
+            self.redo.clear();
+            cx.notify();
+        }
+    }
+
     /// Remove the picked corner, keeping a line at two corners and an area at three.
     fn remove_corner(&mut self, cx: &mut Context<Self>) {
         let Some((place, part, k)) = self.picked else {
             return;
         };
-        let ok = self
+        // A line keeps two corners and an area three; below that, a branch goes altogether
+        // (unless it is the only one).
+        let (keep, branches) = self
             .map
             .as_ref()
             .and_then(|m| m.places.get(place))
-            .is_some_and(|p| match &p.feature {
-                Feature::Line { parts } => parts.get(part).is_some_and(|pp| pp.len() > 2),
-                Feature::Area { parts } => parts.get(part).is_some_and(|pp| pp.len() > 3),
-                Feature::Point { .. } => false,
-            });
+            .map(|p| match &p.feature {
+                Feature::Line { parts, .. } => (parts.get(part).is_some_and(|pp| pp.len() > 2), parts.len()),
+                Feature::Area { parts, .. } => (parts.get(part).is_some_and(|pp| pp.len() > 3), parts.len()),
+                Feature::Point { .. } => (false, 0),
+            })
+            .unwrap_or((false, 0));
+        if !keep {
+            if branches > 1 {
+                self.remove_part(place, part, cx);
+            }
+            return;
+        }
+        self.checkpoint();
+        if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place)) {
+            if let Feature::Line { parts, .. } | Feature::Area { parts, .. } = &mut p.feature {
+                parts[part].remove(k);
+            }
+            self.changed.insert(p.name.clone());
+        }
+        self.picked = None;
+        cx.notify();
+    }
+
+    /// Remove one branch (or piece) of a line or area, keeping at least one.
+    fn remove_part(&mut self, place: usize, part: usize, cx: &mut Context<Self>) {
+        let ok = self.map.as_ref().and_then(|m| m.places.get(place)).is_some_and(|p| {
+            matches!(&p.feature, Feature::Line { parts, .. } | Feature::Area { parts, .. } if parts.len() > 1 && part < parts.len())
+        });
         if !ok {
             return;
         }
         self.checkpoint();
         if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place)) {
-            if let Feature::Line { parts } | Feature::Area { parts } = &mut p.feature {
-                parts[part].remove(k);
+            if let Feature::Line { parts, .. } | Feature::Area { parts, .. } = &mut p.feature {
+                parts.remove(part);
             }
             self.changed.insert(p.name.clone());
         }
@@ -538,12 +773,14 @@ impl MapView {
         &mut self,
         place: usize,
         vertex: Option<(usize, usize)>,
+        label: bool,
         at: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
         self.grab = Some(Grab {
             place,
             vertex,
+            label,
             last: at,
             before: Some(self.features()),
         });
@@ -564,7 +801,7 @@ impl MapView {
     ) {
         let before = self.features();
         if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place)) {
-            if let Feature::Line { parts } | Feature::Area { parts } = &mut p.feature {
+            if let Feature::Line { parts, .. } | Feature::Area { parts, .. } = &mut p.feature {
                 parts[part].insert(after + 1, at);
             }
             self.changed.insert(p.name.clone());
@@ -574,6 +811,7 @@ impl MapView {
         self.grab = Some(Grab {
             place,
             vertex: Some((part, after + 1)),
+            label: false,
             last: pos,
             before: None,
         });
@@ -595,10 +833,10 @@ impl MapView {
             self.undo.push(before);
             self.redo.clear();
         }
-        let (place, vertex) = (g.place, g.vertex);
+        let (place, vertex, label) = (g.place, g.vertex, g.label);
         let delta = [(f32::from(d.x) / w) as f64, (f32::from(d.y) / h) as f64];
         if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place)) {
-            shift(&mut p.feature, delta, vertex);
+            shift(&mut p.feature, delta, vertex, label);
             self.changed.insert(p.name.clone());
         }
         cx.notify();
@@ -831,13 +1069,36 @@ impl Render for MapView {
                 if let Some(d) = &self.drawing {
                     let hint = match d.shape {
                         Shape::Point => format!("Click where {} goes", d.name),
+                        _ if d.branch => format!(
+                            "Adding a branch to {}: start on the line to join it (clicks near it snap on), Enter or double-click to finish, Backspace to undo a corner, Esc to stop ({} so far)",
+                            d.name,
+                            d.pts.len()
+                        ),
                         _ => format!(
-                            "Drawing {} as {}: click each corner, Enter or double-click to finish, Backspace to undo a corner, Esc to stop ({} so far)",
+                            "Drawing {} as {}: {}, Enter or double-click to finish, Backspace to undo a click, Esc to stop ({} so far)",
                             d.name,
                             d.shape.label(),
+                            if self.follow {
+                                "click along it on the map and the line follows the painting between clicks"
+                            } else {
+                                "click each corner"
+                            },
                             d.pts.len()
                         ),
                     };
+                    if d.shape != Shape::Point {
+                        bar = bar.child(
+                            Button::new("follow")
+                                .xsmall()
+                                .map(|b| if self.follow { b.primary() } else { b.outline() })
+                                .label(if self.tracing { "Following the map…" } else { "Follow the map" })
+                                .tooltip("Between clicks, the line follows the painted map (a river's channel, a road)")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.follow = !this.follow;
+                                    cx.notify();
+                                })),
+                        );
+                    }
                     bar = bar.child(div().text_xs().text_color(theme.primary).child(hint));
                 } else if let Some((name, traits, place)) = here {
                     let shape = Shape::for_traits(&traits);
@@ -855,7 +1116,7 @@ impl Render for MapView {
                                             format!("as {}", sh.label())
                                         })
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.start_drawing(n.clone(), sh, cx)
+                                            this.start_drawing(n.clone(), sh, false, cx)
                                         })),
                                 );
                             }
@@ -870,15 +1131,83 @@ impl Render for MapView {
                                     Feature::Area { .. } => Shape::Area,
                                 })
                                 .unwrap_or(shape);
+                            let moved = self.map.as_ref().is_some_and(|m| {
+                                matches!(
+                                    m.places[i].feature,
+                                    Feature::Line { label: Some(_), .. } | Feature::Area { label: Some(_), .. }
+                                )
+                            });
+                            // What the picked corner allows: (is it an end of a line, how many branches).
+                            let corner = self.picked.filter(|c| c.0 == i).and_then(|(_, part, k)| {
+                                match &self.map.as_ref()?.places[i].feature {
+                                    Feature::Line { parts, .. } => {
+                                        let n = parts.get(part)?.len();
+                                        Some((part, k == 0 || k + 1 == n, parts.len()))
+                                    }
+                                    Feature::Area { parts, .. } => Some((part, false, parts.len())),
+                                    Feature::Point { .. } => None,
+                                }
+                            });
                             let n = name.clone();
                             bar = bar
+                                .when_some(corner, |b, (part, end, branches)| {
+                                    let n = name.clone();
+                                    b.child(
+                                        Button::new("del-corner")
+                                            .ghost()
+                                            .xsmall()
+                                            .label("Delete corner")
+                                            .on_click(cx.listener(|this, _, _, cx| this.remove_corner(cx))),
+                                    )
+                                    .when(end, |b| {
+                                        b.child(
+                                            Button::new("continue")
+                                                .ghost()
+                                                .xsmall()
+                                                .label("Draw on from here")
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.start_drawing(n.clone(), Shape::Line, true, cx)
+                                                })),
+                                        )
+                                    })
+                                    .when(branches > 1, |b| {
+                                        b.child(
+                                            Button::new("del-branch")
+                                                .ghost()
+                                                .xsmall()
+                                                .label(if kind == Shape::Line { "Remove this branch" } else { "Remove this piece" })
+                                                .on_click(cx.listener(move |this, _, _, cx| this.remove_part(i, part, cx))),
+                                        )
+                                    })
+                                })
+                                .when(moved, |b| {
+                                    b.child(
+                                        Button::new("centre-label")
+                                            .ghost()
+                                            .xsmall()
+                                            .label("Centre the name")
+                                            .on_click(cx.listener(move |this, _, _, cx| this.centre_label(i, cx))),
+                                    )
+                                })
+                                .when(kind != Shape::Point, |b| {
+                                    let n = name.clone();
+                                    b.child(
+                                        Button::new("branch")
+                                            .ghost()
+                                            .xsmall()
+                                            .label(if kind == Shape::Line { "Add a branch" } else { "Add another piece" })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.start_drawing(n.clone(), kind, true, cx)
+                                            })),
+                                    )
+                                })
                                 .child(
                                     Button::new("redraw")
                                         .ghost()
                                         .xsmall()
                                         .label(format!("Redraw {name}"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.start_drawing(n.clone(), kind, cx)
+                                            this.start_drawing(n.clone(), kind, false, cx)
                                         })),
                                 )
                                 .child(
@@ -918,7 +1247,7 @@ impl Render for MapView {
             .iter()
             .filter(|p| p.note.is_some() && p.note == current)
             .flat_map(|p| match &p.feature {
-                Feature::Line { parts } | Feature::Area { parts } => parts
+                Feature::Line { parts, .. } | Feature::Area { parts, .. } => parts
                     .iter()
                     .map(|part| {
                         let mut pts: Vec<Point<Pixels>> = part
@@ -1049,7 +1378,10 @@ impl Render for MapView {
                             MouseButton::Left,
                             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                                 window.focus(&this.focus_handle, cx);
-                                this.grab(idx, None, e.position, cx);
+                                // A line's or area's pin carries its name: drag it alone, or
+                                // hold Shift to move the whole shape.
+                                let label = !is_point && !e.modifiers.shift;
+                                this.grab(idx, None, label, e.position, cx);
                                 cx.stop_propagation();
                             }),
                         )
@@ -1071,7 +1403,7 @@ impl Render for MapView {
                 .places
                 .iter()
                 .position(|p| p.note.is_some() && p.note == current)
-            && let Feature::Line { parts } | Feature::Area { parts } = &m.places[idx].feature
+            && let Feature::Line { parts, .. } | Feature::Area { parts, .. } = &m.places[idx].feature
         {
             let closed = matches!(m.places[idx].feature, Feature::Area { .. });
             let mut n = 0usize;
@@ -1125,7 +1457,16 @@ impl Render for MapView {
                                 MouseButton::Left,
                                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                                     window.focus(&this.focus_handle, cx);
-                                    this.grab(idx, Some((pi, vi)), e.position, cx);
+                                    this.grab(idx, Some((pi, vi)), false, e.position, cx);
+                                    cx.stop_propagation();
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                    window.focus(&this.focus_handle, cx);
+                                    this.picked = Some((idx, pi, vi));
+                                    this.remove_corner(cx);
                                     cx.stop_propagation();
                                 }),
                             ),
@@ -1257,7 +1598,13 @@ impl Render for MapView {
                         }
                         "backspace" | "delete" => {
                             if let Some(d) = this.drawing.as_mut() {
-                                d.pts.pop();
+                                d.stops.pop();
+                                let keep = d.stops.last().copied().unwrap_or(0);
+                                for gone in d.pts.split_off(keep.min(d.pts.len())) {
+                                    if let Some(j) = d.joins.iter().rposition(|j| j.2 == gone) {
+                                        d.joins.remove(j);
+                                    }
+                                }
                                 cx.notify();
                             } else {
                                 this.remove_corner(cx);
@@ -1405,9 +1752,19 @@ impl Render for MapView {
                                     this.finish_drawing(cx);
                                     return;
                                 }
-                                let at = this.frac(e.position);
+                                let at = this.frac(e.position).map(|at| this.snap(at));
+                                let follow = this.follow
+                                    && this
+                                        .drawing
+                                        .as_ref()
+                                        .is_some_and(|d| d.shape != Shape::Point && !d.pts.is_empty());
+                                if let (true, Some(at)) = (follow, at) {
+                                    this.trace_to(at, cx);
+                                    return;
+                                }
                                 let point_done = if let (Some(d), Some(at)) = (this.drawing.as_mut(), at) {
                                     d.pts.push(at);
+                                    d.stops.push(d.pts.len());
                                     d.shape == Shape::Point
                                 } else {
                                     false
