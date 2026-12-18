@@ -1,0 +1,166 @@
+//! A note on disk: its name, frontmatter (kept as raw text per key) and body.
+
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Za-z_][\w -]*?):(.*)$").unwrap());
+static LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"!?\[\[([^\[\]|#^]*)(?:[#^][^\[\]|]*)?(?:\|[^\[\]]*)?\]\]").unwrap());
+
+#[derive(Debug, Clone)]
+pub struct Note {
+    /// Path relative to the docs root, with `/` separators.
+    pub rel: String,
+    /// File name without `.md`: the note's name, unique across the vault.
+    pub stem: String,
+    pub has_frontmatter: bool,
+    /// Frontmatter keys in file order, each with its raw value text (scalars and lists alike).
+    pub meta: Vec<(String, String)>,
+    pub components: Vec<String>,
+    pub body: String,
+}
+
+impl Note {
+    pub fn load(root: &Path, path: &Path) -> std::io::Result<Self> {
+        let bytes = std::fs::read(path)?;
+        let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
+        Ok(Self::parse(rel_path(root, path), &text))
+    }
+
+    pub fn parse(rel: String, text: &str) -> Self {
+        let stem = rel
+            .rsplit('/')
+            .next()
+            .unwrap_or(&rel)
+            .trim_end_matches(".md")
+            .to_string();
+        let (fm, body) = split_frontmatter(text);
+        let meta = fm.map(parse_meta).unwrap_or_default();
+        let components = meta
+            .iter()
+            .find(|(k, _)| k == "components")
+            .map(|(_, v)| parse_components(v))
+            .unwrap_or_default();
+        Note {
+            rel,
+            stem,
+            has_frontmatter: fm.is_some(),
+            meta,
+            components,
+            body: body.to_string(),
+        }
+    }
+
+    pub fn field(&self, key: &str) -> Option<&str> {
+        self.meta.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+}
+
+fn rel_path(root: &Path, path: &Path) -> String {
+    let rel: PathBuf = path.strip_prefix(root).unwrap_or(path).to_path_buf();
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// `---\n...\n---` at the very top, else no frontmatter.
+pub fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
+    if text.starts_with("---\n")
+        && let Some(end) = text[3..].find("\n---").map(|i| i + 3)
+        && end > 0
+    {
+        return (Some(&text[4..end]), &text[(end + 4).min(text.len())..]);
+    }
+    (None, text)
+}
+
+/// key -> raw value text. A key line starts at column 0; following lines belong to it.
+fn parse_meta(fm: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in fm.split('\n') {
+        let starts_key = !line.starts_with(char::is_whitespace) && !line.starts_with('-');
+        match KEY.captures(line).filter(|_| starts_key) {
+            Some(c) => {
+                let key = c[1].trim().to_string();
+                let val = c[2].trim().to_string();
+                if let Some(slot) = out.iter_mut().find(|(k, _)| *k == key) {
+                    slot.1 = val;
+                } else {
+                    out.push((key, val));
+                }
+            }
+            None => {
+                if let Some(last) = out.last_mut() {
+                    last.1.push('\n');
+                    last.1.push_str(line);
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn scalar(v: &str) -> &str {
+    let v = v.trim();
+    let b = v.as_bytes();
+    if b.len() >= 2 && (b[0] == b'\'' || b[0] == b'"') && b[b.len() - 1] == b[0] {
+        &v[1..v.len() - 1]
+    } else {
+        v
+    }
+}
+
+/// `[a, b]`, a block list, or a single name.
+pub fn parse_components(raw: &str) -> Vec<String> {
+    let raw = raw.trim();
+    let items: Vec<&str> = if raw.starts_with('[') {
+        raw.trim_matches(|c| c == '[' || c == ']').split(',').collect()
+    } else {
+        raw.split('\n')
+            .map(|l| l.trim().trim_start_matches('-'))
+            .collect()
+    };
+    items
+        .into_iter()
+        .map(|i| scalar(i.trim()).to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Link targets in a piece of text: `[[Target]]`, `[[Target|text]]`, `[[Target#h]]`, `![[embed]]`.
+pub fn links(text: &str) -> Vec<String> {
+    LINK.captures_iter(text)
+        .map(|c| c[1].trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_frontmatter_and_links() {
+        let n = Note::parse(
+            "Cities/Zahirah.md".into(),
+            "---\ncomponents: [settlement]\nprovince: \"[[Vasir]]\"\nleadership:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\n---\nBody [[Vasir#Borders]] ![[map.jpg]]\n",
+        );
+        assert_eq!(n.stem, "Zahirah");
+        assert_eq!(n.components, vec!["settlement"]);
+        assert_eq!(links(n.field("leadership").unwrap()), vec!["A", "B"]);
+        assert_eq!(links(&n.body), vec!["Vasir", "map.jpg"]);
+    }
+
+    #[test]
+    fn components_in_every_shape() {
+        assert_eq!(parse_components("[region, feature]"), vec!["region", "feature"]);
+        assert_eq!(
+            parse_components("\n  - region\n  - 'feature'"),
+            vec!["region", "feature"]
+        );
+        assert_eq!(parse_components("character"), vec!["character"]);
+    }
+}

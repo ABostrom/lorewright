@@ -1,0 +1,121 @@
+//! A vault on disk: every note under `docs/`, and every attachment file name in the repo.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+use walkdir::WalkDir;
+
+use crate::note::Note;
+
+/// Folders that never hold notes. `.obsidian` is Obsidian's and is never read.
+pub const SKIP_DIRS: &[&str] = &[".obsidian", ".smart-connections", ".trash"];
+
+pub struct Vault {
+    pub root: PathBuf,
+    pub docs: PathBuf,
+    pub notes: Vec<Note>,
+    by_stem: HashMap<String, Vec<usize>>,
+    files: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    File,
+    Note(usize),
+}
+
+fn is_skipped(name: &str) -> bool {
+    SKIP_DIRS.contains(&name)
+}
+
+impl Vault {
+    /// `root` is the repo; notes live in `root/docs` when that exists, else in `root` itself.
+    pub fn open(root: &Path) -> std::io::Result<Self> {
+        let docs = if root.join("docs").is_dir() {
+            root.join("docs")
+        } else {
+            root.to_path_buf()
+        };
+        let mut notes = Vec::new();
+        let walker = WalkDir::new(&docs).into_iter().filter_entry(|e| {
+            !(e.file_type().is_dir() && e.depth() > 0 && is_skipped(&e.file_name().to_string_lossy()))
+        });
+        for entry in walker.filter_map(Result::ok) {
+            let p = entry.path();
+            if entry.file_type().is_file() && p.extension().is_some_and(|x| x == "md") {
+                notes.push(Note::load(&docs, p)?);
+            }
+        }
+        let mut by_stem: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, n) in notes.iter().enumerate() {
+            by_stem.entry(n.stem.to_lowercase()).or_default().push(i);
+        }
+        // Attachments resolve anywhere in the repo (images/ sits beside docs/).
+        let mut files = BTreeSet::new();
+        let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
+            if !e.file_type().is_dir() || e.depth() == 0 {
+                return true;
+            }
+            let n = e.file_name().to_string_lossy();
+            !(is_skipped(&n) || n.starts_with('.') || n == "node_modules" || n == "__pycache__")
+        });
+        for entry in walker.filter_map(Result::ok) {
+            if entry.file_type().is_file() {
+                files.insert(entry.file_name().to_string_lossy().to_lowercase());
+            }
+        }
+        Ok(Vault {
+            root: root.to_path_buf(),
+            docs,
+            notes,
+            by_stem,
+            files,
+        })
+    }
+
+    /// Notes sharing a name (case-insensitive), in load order.
+    pub fn name_groups(&self) -> impl Iterator<Item = &Vec<usize>> {
+        self.by_stem.values()
+    }
+
+    /// Resolve a link target the way Obsidian does: an attachment by file name, else a note by name,
+    /// narrowed by any path given.
+    pub fn resolve(&self, target: &str) -> Option<Target> {
+        let t = target.replace('\\', "/");
+        let base = t.rsplit('/').next().unwrap_or(&t);
+        let ext = match base.rfind('.') {
+            Some(i) if i > 0 => base[i..].to_lowercase(),
+            _ => String::new(),
+        };
+        if !ext.is_empty() && ext != ".md" {
+            return self.files.contains(&base.to_lowercase()).then_some(Target::File);
+        }
+        let key = base.strip_suffix(".md").unwrap_or(base).to_lowercase();
+        let hits = self.by_stem.get(&key)?;
+        if t.contains('/') {
+            let want = t.to_lowercase();
+            let want = want.strip_suffix(".md").unwrap_or(&want).to_string();
+            hits.iter()
+                .copied()
+                .find(|&i| {
+                    let rel = self.notes[i].rel.to_lowercase();
+                    rel.strip_suffix(".md").unwrap_or(&rel).ends_with(&want)
+                })
+                .map(Target::Note)
+        } else {
+            hits.first().copied().map(Target::Note)
+        }
+    }
+
+    /// Notes a frontmatter field links to.
+    pub fn linked(&self, note: usize, field: &str) -> Vec<usize> {
+        let raw = self.notes[note].field(field).unwrap_or("");
+        crate::note::links(raw)
+            .iter()
+            .filter_map(|t| match self.resolve(t) {
+                Some(Target::Note(i)) => Some(i),
+                _ => None,
+            })
+            .collect()
+    }
+}
