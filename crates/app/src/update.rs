@@ -5,10 +5,17 @@
 use velopack::sources::GithubSource;
 use velopack::{UpdateCheck, UpdateManager};
 
+/// Where releases are published: the public releases-only repo first (no token needed), then the
+/// code repo itself (needs a token while it is private).
+const RELEASES: &str = "https://github.com/ABostrom/lorewright-releases";
 const REPO: &str = "https://github.com/ABostrom/lorewright";
 
+fn manager_for(url: &str, token: Option<String>) -> Option<UpdateManager> {
+    UpdateManager::new(GithubSource::new(url, token, true), None, None).ok()
+}
+
 fn manager() -> Option<UpdateManager> {
-    UpdateManager::new(GithubSource::new(REPO, token(), true), None, None).ok()
+    manager_for(RELEASES, None)
 }
 
 /// A token lets a private repo's releases be read; public releases need none. Uses
@@ -38,7 +45,16 @@ fn token() -> Option<String> {
 /// Blocking: check and download. Returns the new version once it's ready to apply.
 pub fn fetch() -> Option<String> {
     let um = manager()?;
-    match um.check_for_updates() {
+    let (um, check) = match um.check_for_updates() {
+        Ok(c) => (um, Ok(c)),
+        Err(e) => {
+            log::info!("releases repo not reachable ({e}); trying the code repo");
+            let um = manager_for(REPO, token())?;
+            let c = um.check_for_updates();
+            (um, c)
+        }
+    };
+    match check {
         Ok(UpdateCheck::UpdateAvailable(info)) => match um.download_updates(&info, None) {
             Ok(()) => Some(info.TargetFullRelease.Version.clone()),
             Err(e) => {
