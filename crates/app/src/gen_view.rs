@@ -30,6 +30,8 @@ pub struct GenView {
     picked: Option<String>,
     name: Entity<InputState>,
     note: String,
+    /// Make the next run at the point last clicked on the map.
+    at_point: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -59,6 +61,7 @@ impl GenView {
             picked: None,
             name,
             note: String::new(),
+            at_point: false,
             _subs: subs,
         };
         v.load(cx);
@@ -99,10 +102,13 @@ impl GenView {
 
     /// Start a new run of `id`, from the note that is open.
     fn start(&mut self, id: &str, cx: &mut Context<Self>) {
+        let at = self.lore.read(cx).map_point.filter(|_| self.at_point);
         let req = Request {
             run: id.to_string(),
-            from: self.current_name(cx),
+            // Made at a map point, it reads the land there instead of an open note.
+            from: if at.is_some() { None } else { self.current_name(cx) },
             seed: lorewright_gen::Rng::from_time().next_u64(),
+            at,
             ..Default::default()
         };
         self.picked = None;
@@ -196,6 +202,9 @@ impl GenView {
                                 .join(", ")
                         ),
                     );
+                    if let Some(placed) = g.place(&req, &out)? {
+                        ops.log.push(format!("Placed {placed} on the map"));
+                    }
                     Ok(())
                 },
                 cx,
@@ -275,6 +284,31 @@ impl Render for GenView {
         }
 
         let from = self.current_name(cx);
+        let point = self.lore.read(cx).map_point;
+        if let Some([x, y]) = point {
+            let on = self.at_point;
+            page = page.child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        Button::new("at-point")
+                            .small()
+                            .when(on, |b| b.primary())
+                            .when(!on, |b| b.outline())
+                            .label(if on {
+                                "Making it at the map point"
+                            } else {
+                                "Make it at the map point"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.at_point = !this.at_point;
+                                cx.notify();
+                            })),
+                    )
+                    .child(muted(format!("Last clicked on the map: {x:.3}, {y:.3}"))),
+            );
+        }
         page = page.child(muted(match &from {
             Some(n) => format!("Starts from the open note: {n}. Nothing is written until you lock it in."),
             None => {
@@ -443,6 +477,43 @@ impl Render for GenView {
                 )));
             }
             page = page.child(list);
+        }
+
+        // What the world didn't say, that the run had to guess around: lore to write.
+        let mut gaps: Vec<String> = out.drafts.iter().flat_map(|m| m.draft.gaps.clone()).collect();
+        gaps.sort();
+        gaps.dedup();
+        if !gaps.is_empty() {
+            let mut list = v_flex().gap_1().child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Gaps in the lore"),
+            );
+            for g in gaps {
+                list = list.child(muted(g));
+            }
+            page = page.child(list);
+        }
+        // What the map shows where it's being made.
+        if let Some(here) = out
+            .drafts
+            .first()
+            .map(|m| &m.draft.here)
+            .filter(|h| !h.is_empty())
+        {
+            let line = here
+                .iter()
+                .filter(|(k, _)| {
+                    !matches!(
+                        k.as_str(),
+                        "here.x" | "here.y" | "here.settlements" | "here.rivers"
+                    )
+                })
+                .map(|(k, v)| format!("{}: {}", k.trim_start_matches("here."), v.join(", ")))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            page = page.child(muted(format!("On the map: {line}")));
         }
 
         // The drafts.

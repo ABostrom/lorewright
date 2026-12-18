@@ -2212,6 +2212,15 @@ impl Render for MapView {
                                 if point_done {
                                     this.finish_drawing(cx);
                                 }
+                            } else if this.drawing.is_none() && this.dragged <= 4. {
+                                // A plain click remembers the spot, so Generate can make a place there.
+                                if let Some(at) = this.frac(e.position) {
+                                    let at = round(at);
+                                    this.lore.update(cx, |l, cx| {
+                                        l.map_point = Some(at);
+                                        cx.notify();
+                                    });
+                                }
                             }
                             cx.notify();
                         }),
