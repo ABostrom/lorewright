@@ -1,23 +1,53 @@
+<p align="center"><img src="assets/logo-128.png" width="96" alt="Lorewright"></p>
+
 # Lorewright
 
 A typed, Obsidian-compatible Markdown vault editor in Rust. Notes stay plain `.md` with YAML
 frontmatter and `[[wikilinks]]`; traits (schemas in the vault's `.types/` folder) add typed links,
 live checks, queries and generators on top. Spec: see the project's design doc.
 
+## Try it (Windows)
+
+Download `Lorewright-windows-x64.zip` from the **Latest build** release, unzip it anywhere and run
+`Lorewright.exe`. Click **Open vault…** and pick the repo folder (the one holding `docs/` and
+`.types/`). It remembers the vault next time.
+
+- **Left, Outliner:** the folders. Type in the filter box to find a note by name.
+- **Centre, the note:** Preview, Split or Markdown (Ctrl E cycles). Edits save themselves a moment
+  after you stop typing; Ctrl S saves at once. Wikilinks in the preview are clickable.
+- **Right, Details:** the note's traits, fields (links clickable), checker problems and what links to it.
+- **Bottom, Content Browser:** click traits to narrow the list (they combine), search by name.
+- **Ctrl K** (or Ctrl P): jump to any note by name or alias. `settlement: rest` filters by trait.
+- **Undo last change** (Ctrl Alt Z): every save is journalled outside the vault, so changes can be
+  undone even after a restart. `lorewright history` and `lorewright undo` use the same journal
+  (on Windows the command line tool ships as `lorewright-cli.exe`).
+- Alt Left / Alt Right: back and forward. Panels can be dragged, resized and hidden (status bar buttons).
+
+Settings live in the app's own folder (`%APPDATA%\Lorewright`); `.obsidian` is never read or written.
+
 ## Status
 
-Milestone 2, the headless core:
-
 - `lorewright-core`: loads a vault, reads `.types/`, runs structural checks.
-- `lorewright` CLI: `lorewright --root <vault repo> check [--summary] [--only <path text>]`.
-
-On the Renascitur vault its report is byte-for-byte identical to `scripts/check_vault.py`.
+- `lorewright` CLI: read, query and change the vault from scripts and AI agents (`get`, `context`,
+  `query`, `set`/`add`/`remove` with `--where`, `rename`, `move`, `new`, `retype`, `apply`, `missing`,
+  `--json`, `--dry-run`). See [docs/CLI.md](docs/CLI.md). Its `check` report is byte-for-byte
+  identical to Renascitur's `scripts/check_vault.py`.
+- Transactions (`lorewright_core::tx`): every write is planned in memory, checked, written atomically
+  (temp file + rename), refused if the file changed on disk meanwhile, and journalled for undo.
+- `lorewright-app`: the desktop app (GPUI + gpui-component): editor, Outliner, Details, content
+  browser (list or picture tiles, queries, saved queries), and Map, Graph and Timeline views.
+- `lorewright build`: the map at the top of each placed note, the World Map note, place-map images.
+- `lorewright site`: the vault as a website with a browser app (`lorewright-site`, and
+  `lorewright-web`, the core as WebAssembly: `scripts/build-web.sh`). `--public` keeps a wiki's
+  hiding rules.
 
 ## Develop
 
 ```
-cargo test
+cargo test --workspace
 cargo run -p lorewright -- --root ../Renascitur check --summary
+cargo run -p lorewright-app -- ../Renascitur
 ```
 
-Rust 2024 edition, latest stable crates.
+Rust 2024 edition, latest stable Rust (1.100+; GPUI needs it). On Linux the app needs
+`libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev`.

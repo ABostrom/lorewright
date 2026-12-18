@@ -1,0 +1,13 @@
+[package]
+name = "lorewright-site"
+description = "Turns a vault into a website: notes as HTML, the data the browser app reads, and the public filter"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true

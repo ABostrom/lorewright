@@ -1,0 +1,93 @@
+# The `lorewright` command line
+
+The same core as the app. Every change is planned in memory, checked, then written in one go or not
+at all, and lands in the journal (`lorewright undo` takes it back; so does Ctrl Alt Z in the app).
+Run it from the vault's repo root, or pass `--root <path>`.
+
+Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write nothing),
+`--force` (write even if the checker would report more errors), `-q` (essentials only).
+
+## Reading (narrow, to save tokens)
+
+| Command | What you get |
+|---|---|
+| `get <note> [--fields a,b] [--section "History"] [--body]` | fields, a few fields, or one section |
+| `outline <note>` | headings with line counts |
+| `context <note>` | fields, headings, links out, unwritten links, linked from: one call |
+| `query '<expr>' [--select a,b] [--count] [--limit n]` | matching notes, with chosen fields |
+| `missing [--limit n]` | link targets with no note yet, most linked first |
+| `orphans [--only <path>]` | notes nothing links to |
+| `stats` | counts by trait, status, folder; checker errors |
+| `check [--summary] [--only <path>]` | the checker (same output as check_vault.py) |
+| `history`, `undo` | the journal |
+
+### Queries
+
+`Character && house == [[House Orien]] && age > 16`. A bare word is a trait test (`character`,
+`Settlement`) or a filled field (`province`). `Trait.field` tests both. Operators: `== != < <= > >=`,
+`contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers, enums
+in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`.
+
+## Changing
+
+| Command | Notes |
+|---|---|
+| `set <note> <field> <values...>` | lists take several values; link fields get `[[ ]]`; enums are checked |
+| `add` / `remove <note> <field> <items...>` | list fields |
+| `rename <note> <new name> [--alias]` | relinks every `[[link]]`, keeps display text and anchors |
+| `move <note> <folder>` | folder under docs/ |
+| `new <traits> <name> [--in <folder>] [--set field=value ...]` | from the traits' templates; `;` splits list values |
+| `new <trait> <name> --from <note>` | in context: a character from a house gets `house` and `affiliation`; a settlement from a region gets `province` and its `continent`; a landmark from a city gets `inside`. The folder is where that kind of note already lives beside the source |
+| `retype <note> [--add t] [--drop t]` | adding a trait brings its empty fields |
+| `apply <plan.jsonl or ->` | many steps as one change (below) |
+
+`set`, `add`, `remove`, `move` and `retype` take `--where '<query>'` instead of a note to act on every
+match: `lorewright add tags reviewed --where 'waterway && continent == [[Pyrosia]]'`.
+
+Two-way links stay in step: setting a settlement's `province` adds it to the new region's
+`settlements` and takes it out of the old one's. `updated:` is bumped on every note changed.
+
+### apply
+
+One JSON object a line; the whole file is one change (one undo):
+
+```
+{"op":"new","traits":["settlement"],"name":"Ashwick","in":"Places","set":{"continent":"Pyrosia"}}
+{"op":"set","note":"Ashwick","field":"size","values":["village"]}
+{"op":"add","where":"house == [[House Orien]]","field":"tags","items":["orien"]}
+{"op":"rename","note":"Ashwick","to":"Ashwick Ford","alias":true}
+{"op":"move","note":"Ashwick Ford","folder":"Places/Pyrosia"}
+{"op":"retype","note":"Ashwick Ford","add":["landmark"]}
+```
+
+## Building
+
+`lorewright build` brings generated parts up to date, as one undoable change:
+
+- `place-maps`: a crop of the world map at the top of every placed note (`images/maps/places/<Note> map.jpg`
+  and a `%% map: start %%` block under the frontmatter).
+- `world-map`: `docs/World Map.md`, a pin for every placed note (Obsidian's Leaflet plugin).
+- `map-report`: places on the map with no note, and notes whose `province` the map disagrees with.
+- `scripts`: the vault's own steps from `.lorewright/build.toml` (`[[step]] name = "..." run = "..."`).
+
+`--steps place-maps,world-map` runs only those, `--note "Lion's Rest"` redraws only that map, `--dry-run`
+writes nothing. The world map is found in `maps/*.json` (or `[map] data = ...` in `build.toml`).
+
+## Website
+
+```
+lorewright site --out site                                   # everything, for yourself
+lorewright site --out site --public --repo owner/name        # the public wiki
+```
+
+Writes a static website: the browser app (`index.html`, `app.js`), `vault.json` with every note's
+fields and HTML, the world map and the pictures notes embed. Open it from any static host (GitHub
+Pages, `python -m http.server`). The app has Go to note (Ctrl K), the content browser with trait
+facets, queries (the same query language, run by the core as WebAssembly) and saved views, the map,
+the timeline and each note's graph.
+
+`--public` keeps the wiki's hiding rules: nothing under `Story/`, no note with `publish: false`, and
+no callout titled "Behind the screen". Map places for hidden notes are left off too.
+
+With `--repo`, notes get an Edit button: the reader sets a GitHub token once (kept in their browser)
+and Save commits the file to that repository on `--branch` (default `master`).
