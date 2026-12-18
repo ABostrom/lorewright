@@ -9,8 +9,10 @@ mod crashlog;
 mod details;
 mod editor;
 mod graph_view;
+mod look;
 mod map_view;
 mod outliner;
+mod settings_view;
 mod state;
 mod switcher;
 mod timeline_view;
@@ -25,7 +27,6 @@ use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{DockArea, DockLayout, DockPlacement, DockSkin, panel_handle};
 use gpui_kit::component::status_bar::StatusBar;
-use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -52,6 +53,7 @@ struct Views {
     map: Entity<map_view::MapView>,
     graph: Entity<graph_view::GraphView>,
     timeline: Entity<timeline_view::TimelineView>,
+    settings: Entity<settings_view::SettingsView>,
 }
 
 #[derive(Clone, Copy)]
@@ -59,6 +61,7 @@ enum ViewKind {
     Map,
     Graph,
     Timeline,
+    Settings,
 }
 
 pub struct Workspace {
@@ -86,6 +89,7 @@ impl Workspace {
             map: cx.new(|cx| map_view::MapView::new(lore.clone(), cx)),
             graph: cx.new(|cx| graph_view::GraphView::new(lore.clone(), cx)),
             timeline: cx.new(|cx| timeline_view::TimelineView::new(lore.clone(), cx)),
+            settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
         };
 
         // Panels are made once; a saved layout just says where each one sits.
@@ -97,6 +101,7 @@ impl Workspace {
             ("MapView", panel_handle(views.map.clone())),
             ("GraphView", panel_handle(views.graph.clone())),
             ("TimelineView", panel_handle(views.timeline.clone())),
+            ("SettingsView", panel_handle(views.settings.clone())),
         ] {
             gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
         }
@@ -211,6 +216,7 @@ impl Workspace {
             ViewKind::Map => panel_handle(self.views.map.clone()),
             ViewKind::Graph => panel_handle(self.views.graph.clone()),
             ViewKind::Timeline => panel_handle(self.views.timeline.clone()),
+            ViewKind::Settings => panel_handle(self.views.settings.clone()),
         };
         self.dock_area.update(cx, |area, cx| {
             area.add_panel_view(handle, DockPlacement::Center, None, window, cx)
@@ -292,7 +298,13 @@ impl Render for Workspace {
                 .border_b_1()
                 .border_color(theme.border)
                 .bg(theme.title_bar)
-                .child(div().font_semibold().child("Lorewright"))
+                .child(
+                    div()
+                        .font_family(look::heading_font(cx))
+                        .font_semibold()
+                        .text_color(theme.primary)
+                        .child("Lorewright"),
+                )
                 .child(
                     div()
                         .text_sm()
@@ -320,28 +332,21 @@ impl Render for Workspace {
                             })),
                     )
                 })
-                .child({
-                    let ch = config::channel();
-                    Button::new("update-channel")
+                .child(
+                    Button::new("settings")
                         .ghost()
                         .xsmall()
-                        .label(format!("v{} · {}", env!("CARGO_PKG_VERSION"), ch.name()))
-                        .tooltip(match ch {
-                            config::Channel::Latest => {
-                                "Updates: every new build. Click to take tagged releases only."
-                            }
-                            config::Channel::Stable => {
-                                "Updates: tagged releases only. Click to take every new build."
-                            }
-                        })
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            config::set_channel(match config::channel() {
-                                config::Channel::Latest => config::Channel::Stable,
-                                config::Channel::Stable => config::Channel::Latest,
-                            });
-                            cx.notify();
-                        }))
-                })
+                        .icon(IconName::Settings)
+                        .label(format!(
+                            "v{} · {}",
+                            env!("CARGO_PKG_VERSION"),
+                            config::channel().name()
+                        ))
+                        .tooltip("Settings: theme, fonts, colours and updates")
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.show_view(ViewKind::Settings, window, cx)),
+                        ),
+                )
                 .children(
                     [
                         ("view-map", "Map", ViewKind::Map),
@@ -462,7 +467,7 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            Theme::change(ThemeMode::Dark, None, cx);
+            look::init(cx);
             cx.bind_keys([
                 KeyBinding::new("ctrl-k", OpenSwitcher, None),
                 KeyBinding::new("cmd-k", OpenSwitcher, None),

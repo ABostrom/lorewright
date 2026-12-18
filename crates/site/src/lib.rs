@@ -2,6 +2,7 @@
 //! HTML) and the pictures the notes use. With `public`, it keeps the wiki's hiding rules: no
 //! `Story/`, no `publish: false` notes, no "Behind the screen" callouts.
 
+pub mod look;
 pub mod render;
 
 use std::collections::{BTreeMap, HashMap};
@@ -244,6 +245,11 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Re
         )?;
     }
     for (name, bytes) in WASM {
+        write(name, bytes)?;
+    }
+    write("look.css", look::css(&vault.root).as_bytes())?;
+    std::fs::create_dir_all(out.join("fonts")).map_err(|e| e.to_string())?;
+    for (name, bytes) in look::FONTS {
         write(name, bytes)?;
     }
     write(".nojekyll", b"")?;
