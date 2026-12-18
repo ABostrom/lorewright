@@ -1,0 +1,49 @@
+/// The interface between Lorewright and its plugins (WASM components).
+///
+/// Plugins see the vault only through `host`. Everything crosses as JSON text so the interface stays
+/// small while the data shapes grow; the shapes are documented in docs/Plugins.md.
+package lorewright:ext@0.1.0;
+
+/// What Lorewright gives a plugin. Answers come from the run's transaction, so anything staged earlier
+/// in the run (a village made by an earlier stage) is visible.
+interface host {
+    /// The text of each `.types/*.toml` file.
+    types: func() -> list<string>;
+    /// Files under `.lorewright/<dir>/` as JSON `[{"dir", "id", "text"}]`.
+    config: func(dirs: list<string>) -> string;
+    /// A note's vault path from its name or a link to it.
+    resolve: func(name: string) -> result<string, string>;
+    /// A note's full text (frontmatter and body).
+    note: func(rel: string) -> result<string, string>;
+    /// Paths of the notes a query matches.
+    query: func(q: string) -> result<list<string>, string>;
+    /// JSON `{"folder", "fields": [[field, [values]]]}` for a new note of `trait` started from `from`.
+    context: func(%trait: string, %from: string) -> result<string, string>;
+    /// The folder notes of a trait mostly live in.
+    home: func(%trait: string) -> string;
+    /// Every note name and alias, lower-cased, staged ones included.
+    names: func() -> list<string>;
+    /// Stage a draft (JSON) as a note called `name`; returns its path.
+    stage: func(draft: string, name: string) -> result<string, string>;
+    /// A line for the log.
+    log: func(msg: string);
+}
+
+/// A plugin that makes notes.
+interface generators {
+    /// JSON `[{"id", "kind": "pipeline"|"generator", "description"}]`.
+    list: func() -> string;
+    /// Run a request (JSON) and return the outcome (JSON: drafts and conflicts).
+    run: func(request: string) -> result<string, string>;
+    /// The request to run after applying `fixer` to conflict `conflict`.
+    fix: func(request: string, conflict: string, fixer: string) -> result<string, string>;
+    /// The request to run after rerolling one draft.
+    reroll: func(request: string, key: string) -> string;
+    /// Problems with the vault's generator files.
+    check: func() -> list<string>;
+}
+
+world generator-plugin {
+    import host;
+    export generators;
+}

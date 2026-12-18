@@ -75,6 +75,14 @@ impl<'a> Ops<'a> {
         }
     }
 
+    pub fn vault(&self) -> &'a Vault {
+        self.vault
+    }
+
+    pub fn schema(&self) -> Option<&'a Schema> {
+        self.schema
+    }
+
     /// Notes created in this transaction: (name, path).
     pub fn created(&self) -> &[(String, String)] {
         &self.created
@@ -632,7 +640,7 @@ impl<'a> Ops<'a> {
     }
 
     /// The folder a note's kind lives in: its own folder, or one up for a folder note (`Cities/X/X.md`).
-    fn kind_folder(&self, rel: &str) -> String {
+    pub fn kind_folder(&self, rel: &str) -> String {
         let Some((d, file)) = rel.rsplit_once('/') else {
             return String::new();
         };
