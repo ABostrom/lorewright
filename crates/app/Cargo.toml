@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-build = { path = "../build" }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 gpui-kit = { version = "1", features = ["tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-yaml"] }
 anyhow = "1"
 log = "0.4"

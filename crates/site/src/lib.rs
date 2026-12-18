@@ -1,0 +1,234 @@
+//! A vault as a website. `export` writes the browser app, `vault.json` (every note's fields and
+//! HTML) and the pictures the notes use. With `public`, it keeps the wiki's hiding rules: no
+//! `Story/`, no `publish: false` notes, no "Behind the screen" callouts.
+
+pub mod render;
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use lorewright_core::note::Note;
+use lorewright_core::vault::{Target, Vault};
+use serde::Serialize;
+
+pub use render::{Resolver, encode, is_public, strip_secrets, to_html};
+
+/// The browser app's files, built in.
+const SHELL: &[(&str, &str)] = &[
+    ("index.html", include_str!("../web/index.html")),
+    ("app.js", include_str!("../web/app.js")),
+    ("style.css", include_str!("../web/style.css")),
+];
+
+/// The core as WebAssembly (queries and the edit preview), when it was built before this crate.
+#[cfg(lorewright_wasm)]
+const WASM: &[(&str, &[u8])] = &[
+    (
+        "lorewright_web.js",
+        include_bytes!("../web/pkg/lorewright_web.js"),
+    ),
+    (
+        "lorewright_web_bg.wasm",
+        include_bytes!("../web/pkg/lorewright_web_bg.wasm"),
+    ),
+];
+#[cfg(not(lorewright_wasm))]
+const WASM: &[(&str, &[u8])] = &[];
+
+pub struct Options {
+    pub public: bool,
+    pub title: String,
+    /// `owner/name` on GitHub, so the app can edit notes there.
+    pub repo: Option<String>,
+    pub branch: String,
+}
+
+/// The world map for the map view: the picture (already copied into the site) and its features.
+pub struct Map {
+    pub image: String,
+    pub size: (u32, u32),
+    pub features: serde_json::Value,
+}
+
+#[derive(Serialize)]
+struct NoteOut {
+    /// Name.
+    n: String,
+    /// Path under docs/.
+    p: String,
+    /// Traits.
+    t: Vec<String>,
+    /// Frontmatter as written.
+    fm: String,
+    /// Body as HTML.
+    h: String,
+    /// Notes it links to (indices).
+    o: Vec<usize>,
+    /// First picture, for tiles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    img: Option<String>,
+    aliases: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct Site<'a> {
+    title: &'a str,
+    public: bool,
+    repo: Option<&'a str>,
+    branch: &'a str,
+    notes: Vec<NoteOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    map: Option<serde_json::Value>,
+}
+
+pub struct Summary {
+    pub notes: usize,
+    pub hidden: usize,
+    pub files: usize,
+    pub wasm: bool,
+}
+
+struct SiteLinks<'a> {
+    vault: &'a Vault,
+    shown: &'a HashMap<usize, usize>,
+    files: std::cell::RefCell<BTreeMap<String, std::path::PathBuf>>,
+}
+
+impl Resolver for SiteLinks<'_> {
+    fn note(&self, target: &str) -> Option<String> {
+        match self.vault.resolve(target) {
+            Some(Target::Note(i)) if self.shown.contains_key(&i) => Some(self.vault.notes[i].stem.clone()),
+            _ => None,
+        }
+    }
+    fn file(&self, target: &str) -> Option<String> {
+        let path = self.vault.attachment(target)?;
+        let name = path.file_name()?.to_string_lossy().to_string();
+        self.files.borrow_mut().insert(name.clone(), path.to_path_buf());
+        Some(format!("files/{}", encode(&name)))
+    }
+}
+
+fn frontmatter(n: &Note) -> String {
+    n.meta
+        .iter()
+        .map(|(k, v)| {
+            if v.starts_with('\n') || v.is_empty() {
+                format!("{k}:{v}")
+            } else {
+                format!("{k}: {v}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Write the site into `out`.
+pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Result<Summary, String> {
+    let shown_list: Vec<usize> = (0..vault.notes.len())
+        .filter(|&i| {
+            let n = &vault.notes[i];
+            !opts.public || is_public(&n.rel, n.field("publish"))
+        })
+        .collect();
+    let shown: HashMap<usize, usize> = shown_list.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+    let links = SiteLinks {
+        vault,
+        shown: &shown,
+        files: Default::default(),
+    };
+
+    let mut notes = Vec::with_capacity(shown_list.len());
+    for &i in &shown_list {
+        let n = &vault.notes[i];
+        let body = if opts.public {
+            strip_secrets(&n.body)
+        } else {
+            n.body.clone()
+        };
+        let h = to_html(&body, &links);
+        let mut targets = lorewright_core::note::links(&body);
+        for (_, v) in &n.meta {
+            targets.extend(lorewright_core::note::links(v));
+        }
+        let mut o: Vec<usize> = targets
+            .iter()
+            .filter_map(|t| match vault.resolve(t) {
+                Some(Target::Note(j)) if j != i => shown.get(&j).copied(),
+                _ => None,
+            })
+            .collect();
+        o.sort_unstable();
+        o.dedup();
+        let img = h
+            .split("<img src=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .map(|s| s.to_string());
+        let aliases = n
+            .field("aliases")
+            .map(lorewright_core::fm::list_items)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| lorewright_core::note::scalar(&a).to_string())
+            .filter(|a| !a.is_empty())
+            .collect();
+        notes.push(NoteOut {
+            n: n.stem.clone(),
+            p: n.rel.clone(),
+            t: n.components.clone(),
+            fm: frontmatter(n),
+            h,
+            o,
+            img,
+            aliases,
+        });
+    }
+
+    std::fs::create_dir_all(out.join("files")).map_err(|e| format!("{}: {e}", out.display()))?;
+    let files = links.files.into_inner();
+    for (name, from) in &files {
+        std::fs::copy(from, out.join("files").join(name)).map_err(|e| format!("{}: {e}", from.display()))?;
+    }
+
+    // Map places that point at hidden notes are left off.
+    let map = map.map(|m| {
+        let mut features = m.features;
+        if let Some(obj) = features.as_object_mut() {
+            obj.retain(|name, _| match vault.resolve(name) {
+                Some(Target::Note(i)) => shown.contains_key(&i),
+                _ => !opts.public,
+            });
+        }
+        serde_json::json!({ "image": m.image, "size": [m.size.0, m.size.1], "features": features })
+    });
+
+    let site = Site {
+        title: &opts.title,
+        public: opts.public,
+        repo: opts.repo.as_deref(),
+        branch: &opts.branch,
+        notes,
+        map,
+    };
+    let json = serde_json::to_string(&site).map_err(|e| e.to_string())?;
+    let write =
+        |name: &str, bytes: &[u8]| std::fs::write(out.join(name), bytes).map_err(|e| format!("{name}: {e}"));
+    write("vault.json", json.as_bytes())?;
+    for (name, text) in SHELL {
+        write(
+            name,
+            text.replace("{{TITLE}}", &render::escape(&opts.title)).as_bytes(),
+        )?;
+    }
+    for (name, bytes) in WASM {
+        write(name, bytes)?;
+    }
+    write(".nojekyll", b"")?;
+    Ok(Summary {
+        notes: site.notes.len(),
+        hidden: vault.notes.len() - site.notes.len(),
+        files: files.len(),
+        wasm: !WASM.is_empty(),
+    })
+}

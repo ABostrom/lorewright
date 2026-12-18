@@ -175,6 +175,24 @@ enum Cmd {
         #[arg(long = "note")]
         notes: Vec<String>,
     },
+    /// Write the vault as a website: the browser app, every note as HTML, the map and pictures.
+    /// `--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no
+    /// "Behind the screen" callouts).
+    Site {
+        /// Folder to write the site into.
+        #[arg(long, default_value = "site")]
+        out: PathBuf,
+        #[arg(long)]
+        public: bool,
+        /// The site's title (default: the vault folder's name).
+        #[arg(long)]
+        title: Option<String>,
+        /// GitHub repository (owner/name) the app's Edit button saves to.
+        #[arg(long)]
+        repo: Option<String>,
+        #[arg(long, default_value = "master")]
+        branch: String,
+    },
     /// List recent changes made through Lorewright (newest first).
     History {
         #[arg(long, default_value_t = 20)]
@@ -312,6 +330,13 @@ fn run(cli: Cli) -> Res<ExitCode> {
         }),
         Cmd::Apply { file } => cmd_apply(&cx, &file),
         Cmd::Build { steps, notes } => cmd_build(&cx, &steps, &notes),
+        Cmd::Site {
+            out,
+            public,
+            title,
+            repo,
+            branch,
+        } => cmd_site(&cx, &out, public, title, repo, branch),
         Cmd::Missing { limit } => cmd_missing(&cx, limit),
         Cmd::Orphans { only } => cmd_orphans(&cx, &only),
         Cmd::Stats => cmd_stats(&cx),
@@ -1031,4 +1056,68 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+fn cmd_site(
+    cx: &Ctx,
+    out: &std::path::Path,
+    public: bool,
+    title: Option<String>,
+    repo: Option<String>,
+    branch: String,
+) -> Result<ExitCode, String> {
+    let title = title.unwrap_or_else(|| {
+        let root = cx.root.canonicalize().unwrap_or_else(|_| cx.root.clone());
+        root.file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Lore".into())
+    });
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let config = lorewright_build::Config::load(&cx.root)?;
+    let map = match config.map_files(&cx.root) {
+        Some(files) => {
+            let text =
+                std::fs::read_to_string(&files.data).map_err(|e| format!("{}: {e}", files.data.display()))?;
+            let v: Json =
+                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", files.data.display()))?;
+            let size = lorewright_build::preview(&files.image, &out.join("files/world-map.jpg"), 4096)?;
+            Some(lorewright_site::Map {
+                image: "files/world-map.jpg".into(),
+                size,
+                features: v.get("features").cloned().unwrap_or(Json::Null),
+            })
+        }
+        None => None,
+    };
+    let opts = lorewright_site::Options {
+        public,
+        title,
+        repo,
+        branch,
+    };
+    let s = lorewright_site::export(&cx.vault, out, &opts, map)?;
+    if cx.json {
+        println!(
+            "{}",
+            json!({"notes": s.notes, "hidden": s.hidden, "files": s.files, "wasm": s.wasm, "out": out})
+        );
+    } else if !cx.quiet {
+        println!(
+            "wrote {} notes{} and {} pictures to {}{}",
+            s.notes,
+            if s.hidden > 0 {
+                format!(" ({} kept off the public site)", s.hidden)
+            } else {
+                String::new()
+            },
+            s.files,
+            out.display(),
+            if s.wasm {
+                ""
+            } else {
+                " (without WebAssembly: queries and the edit preview are off)"
+            }
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }

@@ -72,3 +72,22 @@ One JSON object a line; the whole file is one change (one undo):
 
 `--steps place-maps,world-map` runs only those, `--note "Lion's Rest"` redraws only that map, `--dry-run`
 writes nothing. The world map is found in `maps/*.json` (or `[map] data = ...` in `build.toml`).
+
+## Website
+
+```
+lorewright site --out site                                   # everything, for yourself
+lorewright site --out site --public --repo owner/name        # the public wiki
+```
+
+Writes a static website: the browser app (`index.html`, `app.js`), `vault.json` with every note's
+fields and HTML, the world map and the pictures notes embed. Open it from any static host (GitHub
+Pages, `python -m http.server`). The app has Go to note (Ctrl K), the content browser with trait
+facets, queries (the same query language, run by the core as WebAssembly) and saved views, the map,
+the timeline and each note's graph.
+
+`--public` keeps the wiki's hiding rules: nothing under `Story/`, no note with `publish: false`, and
+no callout titled "Behind the screen". Map places for hidden notes are left off too.
+
+With `--repo`, notes get an Edit button: the reader sets a GitHub token once (kept in their browser)
+and Save commits the file to that repository on `--branch` (default `master`).

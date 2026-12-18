@@ -206,18 +206,8 @@ fn preview(image: &Path) -> Result<(PathBuf, (f32, f32)), String> {
     if let Ok((w, h)) = image::image_dimensions(&out) {
         return Ok((out, (w as f32, h as f32)));
     }
-    let (w, h) = image::image_dimensions(image).map_err(|e| format!("{}: {e}", image.display()))?;
-    if w.max(h) <= PREVIEW {
-        return Ok((image.to_path_buf(), (w as f32, h as f32)));
-    }
-    let img = image::open(image).map_err(|e| format!("{}: {e}", image.display()))?;
-    let small = img.resize(PREVIEW, PREVIEW, image::imageops::FilterType::Triangle);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    small
-        .to_rgb8()
-        .save(&out)
-        .map_err(|e| format!("{}: {e}", out.display()))?;
-    Ok((out, (small.width() as f32, small.height() as f32)))
+    let (w, h) = lorewright_build::preview(image, &out, PREVIEW)?;
+    Ok((out, (w as f32, h as f32)))
 }
 
 impl EventEmitter<PanelEvent> for MapView {}
