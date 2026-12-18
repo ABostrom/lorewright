@@ -11,9 +11,20 @@ pub type Pt = [f64; 2];
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Feature {
-    Point { at: Pt },
-    Line { parts: Vec<Vec<Pt>> },
-    Area { parts: Vec<Vec<Pt>> },
+    Point {
+        at: Pt,
+    },
+    Line {
+        parts: Vec<Vec<Pt>>,
+        /// Where its name sits, when moved off the middle.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<Pt>,
+    },
+    Area {
+        parts: Vec<Vec<Pt>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<Pt>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -120,7 +131,7 @@ impl Feature {
     pub fn points(&self) -> Vec<Pt> {
         match self {
             Feature::Point { at } => vec![*at],
-            Feature::Line { parts } | Feature::Area { parts } => {
+            Feature::Line { parts, .. } | Feature::Area { parts, .. } => {
                 let mut out = Vec::new();
                 for part in parts {
                     for w in part.windows(2) {
@@ -148,6 +159,7 @@ impl Feature {
     pub fn label_at(&self) -> Pt {
         match self {
             Feature::Point { at } => *at,
+            Feature::Line { label: Some(l), .. } | Feature::Area { label: Some(l), .. } => *l,
             _ => self.centre(),
         }
     }
@@ -173,7 +185,7 @@ impl Feature {
 
     /// Whether a point lies inside this area.
     pub fn contains(&self, pt: Pt) -> bool {
-        let Feature::Area { parts } = self else {
+        let Feature::Area { parts, .. } = self else {
             return false;
         };
         parts.iter().any(|poly| {
