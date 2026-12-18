@@ -65,6 +65,31 @@ impl Generators {
         pipeline::run(&self.registry()?, ops, req)
     }
 
+    /// After a run made at a point is locked in: put its first draft on the world map there (the
+    /// map's own file, outside the note transaction). Returns the name placed, if any.
+    pub fn place(&self, req: &Request, out: &Outcome) -> Result<Option<String>, String> {
+        let Some(at) = req.at else { return Ok(None) };
+        let Some(first) = out.drafts.first() else {
+            return Ok(None);
+        };
+        if first.draft.name.trim().is_empty() {
+            return Ok(None);
+        }
+        let files = lorewright_build::Config::load(&self.root)?
+            .map_files(&self.root)
+            .ok_or("this vault has no world map")?;
+        let mut feats = lorewright_build::map::load(&files.data)?;
+        if feats.contains_key(&first.draft.name) {
+            return Ok(None);
+        }
+        feats.insert(
+            first.draft.name.clone(),
+            lorewright_build::map::Feature::Point { at },
+        );
+        lorewright_build::map::save(&files.data, &feats)?;
+        Ok(Some(first.draft.name.clone()))
+    }
+
     pub fn fix(&self, req: &Request, conflict: &str, fixer: &str) -> Result<Request, String> {
         self.registry()?.fix(req, conflict, fixer)
     }
