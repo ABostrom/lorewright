@@ -68,7 +68,7 @@ pub fn css(root: &Path) -> String {
         .and_then(|v| v.as_float())
         .filter(|s| (9.0..=24.0).contains(s))
         .unwrap_or(14.0);
-    format!(
+    let mut css = format!(
         "@font-face {{ font-family: \"Inter\"; src: url(fonts/Inter.ttf) format(\"truetype\"); font-weight: 100 900; font-display: swap; }}\n\
 @font-face {{ font-family: \"Cinzel\"; src: url(fonts/Cinzel.ttf) format(\"truetype\"); font-weight: 400 900; font-display: swap; }}\n\
 :root {{\n  color-scheme: {mode};\n  --bg: {bg}; --panel: {panel}; --line: {line}; --fg: {fg}; --muted: {muted};\n  --accent: {primary}; --on-accent: {on}; --link: {link}; --hover: {hover}; --chrome: {chrome};\n  --font: {font}; --heading: {heading};\n  font: {px}px/1.55 var(--font);\n}}\n",
@@ -84,7 +84,35 @@ pub fn css(root: &Path) -> String {
         font = family(field(&look, "font", "Inter"), false),
         heading = family(field(&look, "heading_font", "Cinzel"), true),
         px = size + 1.0,
-    )
+    );
+    // Highlighting colours chosen in Settings: every role as a variable, and the ones the site
+    // draws (missing links, callouts) applied.
+    if let Some(colours) = look.get("colours").and_then(|v| v.as_table()) {
+        let hex = |k: &str| {
+            colours.get(k).and_then(|v| v.as_str()).filter(|s| {
+                s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+            })
+        };
+        let mut vars = String::new();
+        for (k, _) in colours {
+            if let Some(h) = hex(k) {
+                vars.push_str(&format!(
+                    " --c-{}: {h};",
+                    k.replace(|c: char| !c.is_ascii_alphanumeric(), "-")
+                ));
+            }
+        }
+        if let Some(h) = hex("missing") {
+            vars.push_str(&format!(" --missing: {h};"));
+        }
+        if !vars.is_empty() {
+            css.push_str(&format!(":root {{{vars} }}\n"));
+        }
+        if let Some(h) = hex("callout") {
+            css.push_str(&format!(".callout {{ border-left-color: {h}; }}\n"));
+        }
+    }
+    css
 }
 
 #[cfg(test)]
@@ -97,7 +125,7 @@ mod tests {
         assert!(css.contains("--accent: #E2713A"), "{css}");
         std::fs::write(
             root.join(".lorewright/look.toml"),
-            "theme = \"Parchment Atlas\"\naccent = \"#123456\"\nheading_font = \"Georgia\"\n",
+            "theme = \"Parchment Atlas\"\naccent = \"#123456\"\nheading_font = \"Georgia\"\n[colours]\nmissing = \"#ff0000\"\ncallout = \"#00ff00\"\n",
         )
         .unwrap();
         let css = super::css(&root);
@@ -107,6 +135,10 @@ mod tests {
         );
         assert!(
             css.contains("color-scheme: light") && css.contains("--heading: \"Georgia\""),
+            "{css}"
+        );
+        assert!(
+            css.contains("--missing: #ff0000") && css.contains(".callout { border-left-color: #00ff00; }"),
             "{css}"
         );
     }
