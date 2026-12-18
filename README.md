@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo-128.png" width="96" alt="Lorewright"></p>
+
 # Lorewright
 
 A typed, Obsidian-compatible Markdown vault editor in Rust. Notes stay plain `.md` with YAML

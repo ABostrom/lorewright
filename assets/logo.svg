@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="56" fill="#16181d"/>
+  <!-- quill nib -->
+  <path d="M128 36 L176 120 Q178 150 150 176 L134 196 L134 150 A9 9 0 1 0 122 150 L122 196 L106 176 Q78 150 80 120 Z" fill="#e9a23b"/>
+  <!-- the L: baseline stroke under the nib -->
+  <path d="M84 214 H172" stroke="#efe3c8" stroke-width="14" stroke-linecap="round"/>
+</svg>
