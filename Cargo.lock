@@ -3958,6 +3958,7 @@ dependencies = [
  "gpui-kit",
  "log",
  "lorewright-core",
+ "lsp-types",
  "regex",
  "serde",
  "toml 1.2.3+spec-1.1.0",
