@@ -248,7 +248,7 @@ function brender() {
   // Results.
   const shown = out.results.slice(0, bstate.mode === "grid" ? 600 : 2000);
   if (bstate.mode === "grid") {
-    $("#bres").innerHTML = `<div class="tiles">${shown.map((i) => `<a class="tile ${bsel === i ? "sel" : ""}" data-i="${i}"><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div></a>`).join("")}</div>`;
+    $("#bres").innerHTML = `<div class="tiles">${shown.map((i) => `<a class="tile ${bsel === i ? "sel" : ""}" data-i="${i}"><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].th || notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div></a>`).join("")}</div>`;
   } else {
     const arrow = (f) => (out.sort.field === f ? (out.sort.desc ? " ▾" : " ▴") : "");
     $("#bres").innerHTML = `<table class="btable"><thead><tr><th data-sort="name">Name${arrow("name")}</th>${out.columns.map((c) => `<th data-sort="${esc(c.field)}">${esc(c.label)}${arrow(c.field)}</th>`).join("")}</tr>
