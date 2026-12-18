@@ -19,6 +19,10 @@ pub struct ContentBrowser {
     /// The parsed query and the notes it matched, recomputed when the query or vault changes.
     matched: Result<Option<Vec<usize>>, String>,
     selected: BTreeSet<String>,
+    /// Tiles with pictures instead of a list.
+    tiles: bool,
+    /// Note -> its first embedded picture, found when first shown.
+    thumbs: std::collections::HashMap<usize, Option<std::path::PathBuf>>,
     _subs: Vec<Subscription>,
 }
 
@@ -33,9 +37,13 @@ impl ContentBrowser {
                 match ev {
                     LoreEvent::VaultOpened => {
                         this.selected.clear();
+                        this.thumbs.clear();
                         this.rerun(cx);
                     }
-                    LoreEvent::Reloaded => this.rerun(cx),
+                    LoreEvent::Reloaded => {
+                        this.thumbs.clear();
+                        this.rerun(cx)
+                    }
                     LoreEvent::QueryChosen(q) => {
                         let q = q.clone();
                         this.query.update(cx, |s, cx| s.set_value(q, window, cx));
@@ -64,6 +72,8 @@ impl ContentBrowser {
             query,
             matched: Ok(None),
             selected: BTreeSet::new(),
+            tiles: false,
+            thumbs: Default::default(),
             _subs: subs,
         }
     }
@@ -90,6 +100,23 @@ impl ContentBrowser {
                     .collect(),
             )
         });
+    }
+
+    fn thumb(&mut self, i: usize, cx: &App) -> Option<std::path::PathBuf> {
+        use std::sync::LazyLock;
+        static EMBED: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r"(?i)!\[\[([^\[\]|#]+\.(?:png|jpe?g|webp|gif))(?:\|[^\]]*)?\]\]").unwrap()
+        });
+        if let Some(t) = self.thumbs.get(&i) {
+            return t.clone();
+        }
+        let lore = self.lore.read(cx);
+        let found = lore.vault.as_ref().and_then(|v| {
+            let c = EMBED.captures(&v.notes[i].body)?;
+            v.attachment(c[1].trim()).map(|p| p.to_path_buf())
+        });
+        self.thumbs.insert(i, found.clone());
+        found
     }
 
     fn save_query(&mut self, cx: &mut Context<Self>) {
@@ -194,14 +221,83 @@ impl Render for ContentBrowser {
 
         let current = lore.current;
         let shown = matches.len();
-        let mut rows = v_flex();
-        for &i in matches.iter().take(500) {
-            let n = &vault.notes[i];
-            let folder = n
-                .rel
-                .rsplit_once('/')
-                .map(|(d, _)| d.to_string())
-                .unwrap_or_default();
+        let tiles = self.tiles;
+        let entries: Vec<(usize, String, String, String)> = matches
+            .iter()
+            .take(500)
+            .map(|&i| {
+                let n = &vault.notes[i];
+                let folder = n
+                    .rel
+                    .rsplit_once('/')
+                    .map(|(d, _)| d.to_string())
+                    .unwrap_or_default();
+                (i, n.stem.clone(), n.components.join(", "), folder)
+            })
+            .collect();
+        let pics: Vec<Option<std::path::PathBuf>> = if tiles {
+            entries.iter().map(|e| self.thumb(e.0, cx)).collect()
+        } else {
+            Vec::new()
+        };
+        let theme = cx.theme();
+        let mut rows = if tiles {
+            h_flex().flex_wrap().gap_2().p_2().items_start()
+        } else {
+            v_flex()
+        };
+        for (k, (i, stem, traits, folder)) in entries.into_iter().enumerate() {
+            if tiles {
+                let monogram: String = stem
+                    .split_whitespace()
+                    .filter_map(|w| w.chars().next())
+                    .filter(|c| c.is_alphanumeric())
+                    .take(2)
+                    .collect();
+                let picture = match pics[k].clone() {
+                    Some(p) => img(p).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+                    None => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_2xl()
+                        .text_color(theme.muted_foreground)
+                        .bg(theme.secondary)
+                        .child(monogram)
+                        .into_any_element(),
+                };
+                rows = rows.child(
+                    v_flex()
+                        .id(("tile", i))
+                        .w(px(132.))
+                        .rounded_md()
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(if current == Some(i) {
+                            theme.primary
+                        } else {
+                            theme.border
+                        })
+                        .cursor_pointer()
+                        .hover(|d| d.bg(theme.secondary_hover))
+                        .child(div().w_full().h(px(96.)).child(picture))
+                        .child(div().px_1p5().pt_1().text_xs().truncate().child(stem))
+                        .child(
+                            div()
+                                .px_1p5()
+                                .pb_1()
+                                .text_xs()
+                                .truncate()
+                                .text_color(theme.primary)
+                                .child(traits),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.lore.update(cx, |l, cx| l.open_note(i, cx));
+                        })),
+                );
+                continue;
+            }
             rows = rows.child(
                 h_flex()
                     .id(("row", i))
@@ -212,14 +308,14 @@ impl Render for ContentBrowser {
                     .cursor_pointer()
                     .when(current == Some(i), |d| d.bg(theme.accent))
                     .hover(|d| d.bg(theme.secondary_hover))
-                    .child(div().w(px(240.)).flex_shrink_0().truncate().child(n.stem.clone()))
+                    .child(div().w(px(240.)).flex_shrink_0().truncate().child(stem))
                     .child(
                         div()
                             .w(px(200.))
                             .flex_shrink_0()
                             .truncate()
                             .text_color(theme.primary)
-                            .child(n.components.join(", ")),
+                            .child(traits),
                     )
                     .child(
                         div()
@@ -277,6 +373,16 @@ impl Render for ContentBrowser {
                                     .flex_1()
                                     .min_w(px(200.))
                                     .child(Input::new(&self.query).small().cleanable(true)),
+                            )
+                            .child(
+                                Button::new("view-mode")
+                                    .ghost()
+                                    .small()
+                                    .label(if tiles { "List" } else { "Tiles" })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.tiles = !this.tiles;
+                                        cx.notify();
+                                    })),
                             )
                             .child(
                                 Button::new("save-query")
