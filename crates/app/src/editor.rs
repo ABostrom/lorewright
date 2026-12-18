@@ -47,11 +47,15 @@ impl NoteEditor {
                 |this: &mut Self, _, ev: &LoreEvent, window, cx| match ev {
                     LoreEvent::NoteOpened | LoreEvent::VaultOpened => this.load_current(window, cx),
                     LoreEvent::Reloaded => this.reload_current(window, cx),
-                    LoreEvent::NoteSaved => {}
+                    _ => {}
                 },
             ),
             cx.subscribe(&editor, |this: &mut Self, _, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) && !this.loading {
+                    if let Some(i) = this.note {
+                        let text = this.text(cx);
+                        this.lore.update(cx, |l, _| l.pending = Some((i, text)));
+                    }
                     this.schedule_save(cx);
                     cx.notify();
                 }
@@ -123,7 +127,7 @@ impl NoteEditor {
         self.saved_text = self.text(cx);
         self.note = None;
         self.load_current(window, cx);
-        self.status = "Reloaded after undo".into();
+        self.status = "Reloaded".into();
     }
 
     pub fn set_status(&mut self, s: impl Into<SharedString>, cx: &mut Context<Self>) {

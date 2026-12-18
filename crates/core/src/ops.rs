@@ -58,6 +58,20 @@ impl<'a> Ops<'a> {
         }
     }
 
+    /// Notes created in this transaction: (name, path).
+    pub fn created(&self) -> &[(String, String)] {
+        &self.created
+    }
+
+    /// Where a path ends up after the renames and moves staged so far.
+    pub fn follow(&self, rel: &str) -> String {
+        let mut rel = rel.to_string();
+        while let Some((_, to)) = self.moved.iter().find(|(from, _)| *from == rel) {
+            rel = to.clone();
+        }
+        rel
+    }
+
     /// Finish: the edits, their diff and the checker's verdict. Commit it or drop it.
     pub fn plan(self) -> Plan {
         self.tx.plan(self.schema)

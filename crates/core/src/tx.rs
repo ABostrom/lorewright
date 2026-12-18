@@ -51,9 +51,10 @@ impl std::fmt::Display for TxError {
         match self {
             TxError::Conflict(rel) => write!(f, "{rel} changed on disk since it was read; nothing written"),
             TxError::Worse { before, after } => {
+                let n = after.saturating_sub(*before);
                 write!(
                     f,
-                    "would raise checker errors from {before} to {after}; nothing written"
+                    "not changed: it would add {n} checker error(s) ({before} -> {after})"
                 )
             }
             TxError::Io(e) => write!(f, "{e}"),

@@ -8,6 +8,7 @@ mod crashlog;
 mod details;
 mod editor;
 mod outliner;
+mod queries;
 mod state;
 mod switcher;
 mod wikilinks;
@@ -82,7 +83,19 @@ impl Workspace {
             }
         });
 
-        let subs = vec![cx.subscribe(&lore, |_: &mut Self, _, _: &LoreEvent, cx| cx.notify())];
+        let subs = vec![
+            cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
+                // A saved query shows its results in the content browser, so make sure it's open.
+                if matches!(ev, LoreEvent::QueryChosen(_)) {
+                    this.dock_area.update(cx, |area, cx| {
+                        if !area.is_dock_open(DockPlacement::Bottom) {
+                            area.toggle_dock(DockPlacement::Bottom, window, cx);
+                        }
+                    });
+                }
+                cx.notify()
+            }),
+        ];
 
         if let Some(root) = start.or_else(config::last_vault) {
             lore.update(cx, |l, cx| l.open_vault(&root, cx));

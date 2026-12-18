@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{Context, EventEmitter};
+use lorewright_core::ops::Ops;
 use lorewright_core::tx::TxError;
 use lorewright_core::vault::Target;
 use lorewright_core::{Gate, Journal, Schema, Tx, Vault};
@@ -15,8 +16,12 @@ pub enum LoreEvent {
     NoteOpened,
     /// The current note was saved and re-read.
     NoteSaved,
-    /// Files changed underneath (undo): reload what is shown.
+    /// Files changed underneath (a command, undo, another program): reload what is shown.
     Reloaded,
+    /// The content browser's query was set from elsewhere (a saved query in the Outliner).
+    QueryChosen(String),
+    /// The saved queries changed.
+    QueriesChanged,
 }
 
 pub struct Lore {
@@ -33,6 +38,10 @@ pub struct Lore {
     pub error: Option<String>,
     /// Every write is journalled here so it can be undone, even after a restart.
     pub journal: Option<Journal>,
+    /// Text typed in the editor but not saved yet, so a command can save it first.
+    pub pending: Option<(usize, String)>,
+    /// Saved queries (name, query), kept in the vault's `.lorewright/queries.toml`.
+    pub queries: Vec<(String, String)>,
 }
 
 impl EventEmitter<LoreEvent> for Lore {}
@@ -49,6 +58,8 @@ impl Lore {
             problem_count: 0,
             error: None,
             journal: None,
+            pending: None,
+            queries: Vec::new(),
         }
     }
 
@@ -59,6 +70,7 @@ impl Lore {
                 self.vault = Some(vault);
                 self.schema = schema;
                 self.journal = Journal::for_vault(root).ok();
+                self.queries = crate::queries::load(root);
                 self.current = None;
                 self.history.clear();
                 self.history_pos = 0;
@@ -157,6 +169,7 @@ impl Lore {
     /// Save note `i` through a transaction: atomic write, refused if the file changed on disk, journalled
     /// for undo. Returns a warning if the save raised the checker's error count.
     pub fn save(&mut self, i: usize, text: &str, cx: &mut Context<Self>) -> Result<Option<String>, TxError> {
+        self.pending = None;
         let Some(vault) = self.vault.as_ref() else {
             return Ok(None);
         };
@@ -184,20 +197,82 @@ impl Lore {
             return Err(TxError::Nothing);
         };
         let entry = journal.undo(vault)?;
-        if let Some(v) = self.vault.as_mut() {
-            for e in &entry.edits {
-                match v.index_of(&e.rel) {
-                    Some(i) if e.before.is_some() => v.reload(i)?,
-                    _ => {
-                        let text = e.before.clone();
-                        v.put(&e.rel, text.as_deref());
-                    }
+        let keep = self
+            .current
+            .map(|i| self.vault.as_ref().unwrap().notes[i].rel.clone());
+        self.reload_from_disk(keep, cx);
+        Ok(entry.label)
+    }
+
+    /// Re-read the whole vault (after a command or undo), keeping the note shown if it still exists.
+    pub fn reload_from_disk(&mut self, keep: Option<String>, cx: &mut Context<Self>) {
+        let Some(root) = self.root() else { return };
+        match Vault::open(&root) {
+            Ok(v) => {
+                self.current = keep
+                    .and_then(|rel| v.index_of(&rel))
+                    .or(self.current.filter(|&i| i < v.notes.len()));
+                self.history = self.current.into_iter().collect();
+                self.history_pos = self.history.len();
+                self.vault = Some(v);
+                if let Ok(s) = Schema::load(&root.join(".types")) {
+                    self.schema = Some(s);
                 }
             }
+            Err(e) => self.error = Some(e.to_string()),
         }
+        self.pending = None;
         self.recheck();
         cx.emit(LoreEvent::Reloaded);
         cx.notify();
-        Ok(entry.label)
+    }
+
+    /// Run commands as one change: saves unsaved typing first, plans, checks (refuses if the
+    /// vault would get worse), writes, journals, reloads. Returns a one-line summary.
+    pub fn run(
+        &mut self,
+        label: &str,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+        cx: &mut Context<Self>,
+    ) -> Result<String, String> {
+        if let Some((i, text)) = self.pending.take() {
+            self.save(i, &text, cx).map_err(|e| e.to_string())?;
+        }
+        let vault = self.vault.as_ref().ok_or("No vault open")?;
+        let current_rel = self.current.map(|i| vault.notes[i].rel.clone());
+        let mut ops = Ops::new(vault, self.schema.as_ref(), label);
+        f(&mut ops)?;
+        let keep = ops
+            .created()
+            .first()
+            .map(|(_, rel)| rel.clone())
+            .or_else(|| current_rel.map(|r| ops.follow(&r)));
+        let log = std::mem::take(&mut ops.log);
+        let plan = ops.plan();
+        if plan.is_empty() {
+            return Ok("No change".into());
+        }
+        let n = plan.edits.len();
+        plan.commit(Gate::Block, self.journal.as_ref())
+            .map_err(|e| e.to_string())?;
+        self.reload_from_disk(keep, cx);
+        let first = log.first().cloned().unwrap_or_else(|| label.to_string());
+        Ok(if n > 1 {
+            format!("{first} ({n} files)")
+        } else {
+            first
+        })
+    }
+
+    pub fn save_queries(&mut self, cx: &mut Context<Self>) {
+        if let Some(root) = self.root() {
+            crate::queries::save(&root, &self.queries);
+        }
+        cx.emit(LoreEvent::QueriesChanged);
+        cx.notify();
+    }
+
+    pub fn choose_query(&mut self, q: String, cx: &mut Context<Self>) {
+        cx.emit(LoreEvent::QueryChosen(q));
     }
 }
