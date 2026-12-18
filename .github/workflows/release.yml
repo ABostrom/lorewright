@@ -122,5 +122,6 @@ jobs:
         env:
           GH_TOKEN: ${{ env.PUBLISH_TOKEN }}
         run: |
-          for i in 1 2 3 4 5 6; do gh release view latest -R "$PUBLISH_REPO" >/dev/null 2>&1 && break; sleep 60; done
-          gh release upload latest -R "$PUBLISH_REPO" lorewright-linux-x64.tar.gz --clobber
+          # Whichever job gets here first makes the release; the other just adds to it.
+          gh release view latest -R "$PUBLISH_REPO" >/dev/null 2>&1 || gh release create latest -R "$PUBLISH_REPO" --prerelease --title "Latest build" --notes "Built from the newest commit on main. Download the zip, unzip it anywhere and run Lorewright.exe." || true
+          for i in 1 2 3 4 5; do gh release upload latest -R "$PUBLISH_REPO" lorewright-linux-x64.tar.gz --clobber && break; sleep 20; done
