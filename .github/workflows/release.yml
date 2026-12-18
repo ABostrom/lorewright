@@ -23,7 +23,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist/Lorewright | Out-Null
           Copy-Item target/release/lorewright-app.exe dist/Lorewright/Lorewright.exe
-          Copy-Item target/release/lorewright.exe dist/Lorewright/lorewright.exe
+          Copy-Item target/release/lorewright.exe dist/Lorewright/lorewright-cli.exe
           Copy-Item README.md, LICENSE dist/Lorewright/
           Compress-Archive -Path dist/Lorewright -DestinationPath dist/Lorewright-windows-x64.zip -Force
           Get-ChildItem dist/Lorewright, dist/Lorewright-windows-x64.zip | Format-Table Name, Length

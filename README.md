@@ -19,7 +19,8 @@ Download `Lorewright-windows-x64.zip` from the **Latest build** release, unzip i
 - **Bottom, Content Browser:** click traits to narrow the list (they combine), search by name.
 - **Ctrl K** (or Ctrl P): jump to any note by name or alias. `settlement: rest` filters by trait.
 - **Undo last change** (Ctrl Alt Z): every save is journalled outside the vault, so changes can be
-  undone even after a restart. `lorewright history` and `lorewright undo` use the same journal.
+  undone even after a restart. `lorewright history` and `lorewright undo` use the same journal
+  (on Windows the command line tool ships as `lorewright-cli.exe`).
 - Alt Left / Alt Right: back and forward. Panels can be dragged, resized and hidden (status bar buttons).
 
 Settings live in the app's own folder (`%APPDATA%\Lorewright`); `.obsidian` is never read or written.
