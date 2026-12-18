@@ -36,3 +36,21 @@ pub fn remember_vault(root: &Path) {
         let _ = std::fs::write(file, s);
     }
 }
+
+fn layout_path() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join("Lorewright").join("layout.json"))
+}
+
+/// The dock layout the user left, if it was saved by this layout version.
+pub fn load_layout() -> Option<gpui_kit::component::dock::DockAreaState> {
+    let text = std::fs::read_to_string(layout_path()?).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+pub fn save_layout(state: &gpui_kit::component::dock::DockAreaState) {
+    let Some(path) = layout_path() else { return };
+    if let Ok(text) = serde_json::to_string_pretty(state) {
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        let _ = std::fs::write(path, text);
+    }
+}

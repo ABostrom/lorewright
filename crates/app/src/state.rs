@@ -42,6 +42,10 @@ pub struct Lore {
     pub pending: Option<(usize, String)>,
     /// Saved queries (name, query), kept in the vault's `.lorewright/queries.toml`.
     pub queries: Vec<(String, String)>,
+    /// Watches the vault for edits made by other programs (the CLI, git, an AI).
+    watcher: Option<crate::watch::Watch>,
+    /// When we last wrote, so our own writes don't count as outside changes.
+    pub last_write: std::time::Instant,
 }
 
 impl EventEmitter<LoreEvent> for Lore {}
@@ -60,6 +64,8 @@ impl Lore {
             journal: None,
             pending: None,
             queries: Vec::new(),
+            watcher: None,
+            last_write: std::time::Instant::now(),
         }
     }
 
@@ -71,6 +77,7 @@ impl Lore {
                 self.schema = schema;
                 self.journal = Journal::for_vault(root).ok();
                 self.queries = crate::queries::load(root);
+                self.watcher = crate::watch::Watch::start(root);
                 self.current = None;
                 self.history.clear();
                 self.history_pos = 0;
@@ -181,6 +188,7 @@ impl Lore {
             return Ok(None);
         }
         let done = plan.commit(Gate::Warn, self.journal.as_ref())?;
+        self.last_write = std::time::Instant::now();
         if let Some(v) = self.vault.as_mut() {
             v.reload(i)?;
         }
@@ -197,6 +205,7 @@ impl Lore {
             return Err(TxError::Nothing);
         };
         let entry = journal.undo(vault)?;
+        self.last_write = std::time::Instant::now();
         let keep = self
             .current
             .map(|i| self.vault.as_ref().unwrap().notes[i].rel.clone());
@@ -262,6 +271,21 @@ impl Lore {
         } else {
             first
         })
+    }
+
+    /// Called on a timer: reload if another program changed the vault (and we didn't just write).
+    pub fn poll_outside_changes(&mut self, cx: &mut Context<Self>) {
+        let Some(w) = &self.watcher else { return };
+        if self.last_write.elapsed() < std::time::Duration::from_millis(1500) {
+            w.take();
+            return;
+        }
+        if w.take() {
+            let keep = self
+                .current
+                .and_then(|i| Some(self.vault.as_ref()?.notes[i].rel.clone()));
+            self.reload_from_disk(keep, cx);
+        }
     }
 
     pub fn save_queries(&mut self, cx: &mut Context<Self>) {

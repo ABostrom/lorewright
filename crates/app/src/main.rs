@@ -12,6 +12,7 @@ mod outliner;
 mod queries;
 mod state;
 mod switcher;
+mod watch;
 mod wikilinks;
 
 use std::path::PathBuf;
@@ -62,16 +63,32 @@ impl Workspace {
         let details = cx.new(|cx| details::Details::new(lore.clone(), cx));
         let browser = cx.new(|cx| browser::ContentBrowser::new(lore.clone(), window, cx));
 
+        // Panels are made once; a saved layout just says where each one sits.
+        for (name, handle) in [
+            ("NoteEditor", panel_handle(editor.clone())),
+            ("Outliner", panel_handle(outliner.clone())),
+            ("Details", panel_handle(details.clone())),
+            ("ContentBrowser", panel_handle(browser.clone())),
+        ] {
+            gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
+        }
+
         let center = DockLayout::v_split().child(
             DockLayout::tabs().panel_view(panel_handle(editor.clone()), cx),
             None,
         );
-        let left =
-            DockLayout::v_split().child(DockLayout::tabs().panel_view(panel_handle(outliner), cx), None);
-        let right =
-            DockLayout::v_split().child(DockLayout::tabs().panel_view(panel_handle(details), cx), None);
-        let bottom =
-            DockLayout::v_split().child(DockLayout::tabs().panel_view(panel_handle(browser), cx), None);
+        let left = DockLayout::v_split().child(
+            DockLayout::tabs().panel_view(panel_handle(outliner.clone()), cx),
+            None,
+        );
+        let right = DockLayout::v_split().child(
+            DockLayout::tabs().panel_view(panel_handle(details.clone()), cx),
+            None,
+        );
+        let bottom = DockLayout::v_split().child(
+            DockLayout::tabs().panel_view(panel_handle(browser.clone()), cx),
+            None,
+        );
         dock_area.update(cx, |area, cx| {
             area.set_center(center, window, cx);
             for (placement, layout, size) in [
@@ -84,7 +101,25 @@ impl Workspace {
             }
         });
 
-        let subs = vec![
+        if let Some(state) = config::load_layout() {
+            dock_area.update(cx, |area, cx| {
+                if let Err(e) = area.load(state, window, cx) {
+                    log::warn!("saved layout not used: {e}");
+                }
+            });
+        }
+        use gpui_kit::component::dock::{DockEvent, DockToggleEvent};
+        let mut subs = vec![
+            cx.subscribe(&dock_area, |_: &mut Self, area, ev: &DockEvent, cx| {
+                if matches!(ev, DockEvent::LayoutChanged) {
+                    config::save_layout(&area.read(cx).dump(cx));
+                }
+            }),
+            cx.subscribe(&dock_area, |_: &mut Self, area, _: &DockToggleEvent, cx| {
+                config::save_layout(&area.read(cx).dump(cx));
+            }),
+        ];
+        subs.extend([
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
                 // A saved query shows its results in the content browser, so make sure it's open.
                 if matches!(ev, LoreEvent::QueryChosen(_)) {
@@ -96,11 +131,25 @@ impl Workspace {
                 }
                 cx.notify()
             }),
-        ];
+        ]);
 
         if let Some(root) = start.or_else(config::last_vault) {
             lore.update(cx, |l, cx| l.open_vault(&root, cx));
         }
+
+        // Pick up changes other programs make to the vault.
+        let poll = lore.downgrade();
+        cx.spawn(async move |_, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(700))
+                    .await;
+                if poll.update(cx, |l, cx| l.poll_outside_changes(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
 
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
