@@ -42,6 +42,9 @@ pub struct Ops<'a> {
     moved: Vec<(String, String)>,
 }
 
+/// Field values to set: (field, values).
+pub type Fields = Vec<(String, Vec<String>)>;
+
 /// Traits that are places: a note made from one of these is `location`ed there.
 const PLACES: &[&str] = &[
     "settlement",
@@ -645,7 +648,7 @@ impl<'a> Ops<'a> {
     /// lives in nearest `from`, and fields pointing back at `from` or copied from it. A character
     /// made from a house gets `house` and `affiliation`; a settlement made from a region gets
     /// `province` and the region's `continent`.
-    pub fn context(&self, trait_: &str, from: &str) -> Result<(String, Vec<(String, Vec<String>)>), String> {
+    pub fn context(&self, trait_: &str, from: &str) -> Result<(String, Fields), String> {
         let rel = self.resolve(from)?;
         let src = self.note(&rel)?;
         let link = format!("[[{}]]", src.stem);
