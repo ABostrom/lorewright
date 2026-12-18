@@ -1,7 +1,9 @@
 //! The world map as a view: every placed note as a pin on the map image. Click a pin to open the
 //! note; opening a note that is on the map brings it into view and outlines it.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
@@ -36,7 +38,14 @@ pub struct MapView {
     status: String,
     zoom: f32,
     labels: bool,
-    scroll: ScrollHandle,
+    /// Where the map's top-left corner sits in the view.
+    pan: Point<Pixels>,
+    /// The view's bounds, from the last paint.
+    view: Rc<Cell<Bounds<Pixels>>>,
+    /// The last mouse position while dragging the map.
+    drag: Option<Point<Pixels>>,
+    /// How far the current drag has moved, so a drag doesn't also click a pin.
+    dragged: f32,
     _subs: Vec<Subscription>,
 }
 
@@ -59,7 +68,10 @@ impl MapView {
             status: String::new(),
             zoom: 0.25,
             labels: true,
-            scroll: ScrollHandle::new(),
+            pan: point(px(0.), px(0.)),
+            view: Rc::new(Cell::new(Bounds::default())),
+            drag: None,
+            dragged: 0.,
             _subs: subs,
         };
         v.load(cx);
@@ -133,53 +145,82 @@ impl MapView {
         self.map.as_ref()?.places.iter().find(|p| p.note == Some(cur))
     }
 
-    /// Scroll so the point at map fraction `at` sits in the middle of the view.
-    fn centre_on(&self, at: [f64; 2]) {
-        let Some(m) = &self.map else { return };
-        let view = self.scroll.bounds().size;
-        let x = at[0] as f32 * m.size.0 * self.zoom - f32::from(view.width) / 2.;
-        let y = at[1] as f32 * m.size.1 * self.zoom - f32::from(view.height) / 2.;
-        self.scroll.set_offset(point(px(-x.max(0.)), px(-y.max(0.))));
+    /// The view's width and height.
+    fn view_size(&self) -> (f32, f32) {
+        let s = self.view.get().size;
+        (f32::from(s.width), f32::from(s.height))
+    }
+
+    /// The map's drawn width and height at the current zoom.
+    fn content(&self) -> Option<(f32, f32)> {
+        self.map
+            .as_ref()
+            .map(|m| (m.size.0 * self.zoom, m.size.1 * self.zoom))
+    }
+
+    /// Keep the map in view: centred when it is smaller than the view, edge to edge otherwise.
+    fn clamp_pan(&mut self) {
+        let Some((w, h)) = self.content() else { return };
+        let (vw, vh) = self.view_size();
+        let fix = |p: f32, c: f32, v: f32| if c <= v { (v - c) / 2. } else { p.clamp(v - c, 0.) };
+        self.pan = point(
+            px(fix(f32::from(self.pan.x), w, vw)),
+            px(fix(f32::from(self.pan.y), h, vh)),
+        );
+    }
+
+    /// Pan so the point at map fraction `at` sits in the middle of the view.
+    fn centre_on(&mut self, at: [f64; 2]) {
+        let Some((w, h)) = self.content() else { return };
+        let (vw, vh) = self.view_size();
+        self.pan = point(px(vw / 2. - at[0] as f32 * w), px(vh / 2. - at[1] as f32 * h));
+        self.clamp_pan();
     }
 
     fn show_current(&mut self, cx: &App) {
-        if let Some(p) = self.current_place(cx) {
-            let at = p.feature.label_at();
+        if let Some(at) = self.current_place(cx).map(|p| p.feature.label_at()) {
             self.centre_on(at);
         }
     }
 
-    /// The map fraction now in the middle of the view.
-    fn middle(&self) -> Option<[f64; 2]> {
-        let m = self.map.as_ref()?;
-        let view = self.scroll.bounds().size;
-        let off = self.scroll.offset();
-        let w = m.size.0 * self.zoom;
-        let h = m.size.1 * self.zoom;
-        Some([
-            ((f32::from(-off.x) + f32::from(view.width) / 2.) / w) as f64,
-            ((f32::from(-off.y) + f32::from(view.height) / 2.) / h) as f64,
-        ])
+    /// Zoom to `z`, keeping the map point under `anchor` (a position in the view) where it is.
+    fn zoom_at(&mut self, z: f32, anchor: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some((w, h)) = self.content() else { return };
+        let fx = f32::from(anchor.x - self.pan.x) / w;
+        let fy = f32::from(anchor.y - self.pan.y) / h;
+        self.zoom = z.clamp(0.05, 4.0);
+        let Some((w, h)) = self.content() else { return };
+        self.pan = point(anchor.x - px(fx * w), anchor.y - px(fy * h));
+        self.clamp_pan();
+        cx.notify();
     }
 
+    /// Zoom about the middle of the view.
     fn set_zoom(&mut self, z: f32, cx: &mut Context<Self>) {
-        let mid = self.middle();
-        self.zoom = z.clamp(0.05, 2.0);
-        if let Some(m) = mid {
-            self.centre_on(m);
-        }
+        let (vw, vh) = self.view_size();
+        self.zoom_at(z, point(px(vw / 2.), px(vh / 2.)), cx);
+    }
+
+    fn pan_by(&mut self, d: Point<Pixels>, cx: &mut Context<Self>) {
+        self.pan += d;
+        self.clamp_pan();
         cx.notify();
     }
 
     fn fit(&mut self, cx: &mut Context<Self>) {
         let Some(m) = &self.map else { return };
-        let view = self.scroll.bounds().size;
-        let z = (f32::from(view.width) / m.size.0).min(f32::from(view.height) / m.size.1);
+        let (vw, vh) = self.view_size();
+        let z = (vw / m.size.0).min(vh / m.size.1);
         if z > 0. {
             self.zoom = z;
-            self.scroll.set_offset(point(px(0.), px(0.)));
+            self.clamp_pan();
         }
         cx.notify();
+    }
+
+    /// The mouse position relative to the view.
+    fn local(&self, at: Point<Pixels>) -> Point<Pixels> {
+        at - self.view.get().origin
     }
 }
 
@@ -232,6 +273,7 @@ impl Panel for MapView {
 
 impl Render for MapView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.clamp_pan();
         let theme = cx.theme().clone();
         let current = self.lore.read(cx).current;
         let zoom = self.zoom;
@@ -332,7 +374,9 @@ impl Render for MapView {
         .size_full();
 
         let mut layer = div()
-            .relative()
+            .absolute()
+            .left(self.pan.x)
+            .top(self.pan.y)
             .w(px(w))
             .h(px(h))
             .child(
@@ -402,20 +446,111 @@ impl Render for MapView {
                     })
                     .when_some(note, |d, i| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
+                            if this.dragged > 4. {
+                                return;
+                            }
                             this.lore.update(cx, |l, cx| l.open_note(i, cx));
                         }))
                     }),
             );
         }
 
-        v_flex().size_full().child(toolbar).child(
-            div()
-                .id("map-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_scroll()
-                .track_scroll(&self.scroll)
-                .child(layer),
-        )
+        let view = self.view.clone();
+        let dragging = self.drag.is_some();
+        v_flex()
+            .size_full()
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                let step = px(120.);
+                match e.keystroke.key.as_str() {
+                    "+" | "=" => this.set_zoom(this.zoom * 1.25, cx),
+                    "-" => this.set_zoom(this.zoom / 1.25, cx),
+                    "0" => this.fit(cx),
+                    "left" => this.pan_by(point(step, px(0.)), cx),
+                    "right" => this.pan_by(point(-step, px(0.)), cx),
+                    "up" => this.pan_by(point(px(0.), step), cx),
+                    "down" => this.pan_by(point(px(0.), -step), cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(toolbar)
+            .child(
+                div()
+                    .id("map-view")
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .map(|d| {
+                        if dragging {
+                            d.cursor_grabbing()
+                        } else {
+                            d.cursor_grab()
+                        }
+                    })
+                    .child(
+                        canvas(move |bounds, _, _| view.set(bounds), |_, _, _, _| {})
+                            .absolute()
+                            .size_full(),
+                    )
+                    .child(layer)
+                    // Mouse wheel zooms about the cursor; a touchpad's two-finger scroll pans, and
+                    // pinch (or Ctrl + scroll) zooms. Shift + wheel pans sideways.
+                    .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
+                        let at = this.local(e.position);
+                        match e.delta {
+                            ScrollDelta::Lines(d) if e.modifiers.shift => {
+                                this.pan_by(point(px(d.y * 60.), px(d.x * 60.)), cx)
+                            }
+                            ScrollDelta::Lines(d) => this.zoom_at(this.zoom * 1.2f32.powf(d.y), at, cx),
+                            ScrollDelta::Pixels(d) if e.modifiers.control => {
+                                this.zoom_at(this.zoom * 1.01f32.powf(f32::from(d.y)), at, cx)
+                            }
+                            ScrollDelta::Pixels(d) => this.pan_by(d, cx),
+                        }
+                        cx.stop_propagation();
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus_handle, cx);
+                            if e.click_count == 2 {
+                                let at = this.local(e.position);
+                                this.zoom_at(this.zoom * 2., at, cx);
+                                return;
+                            }
+                            this.drag = Some(e.position);
+                            this.dragged = 0.;
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                        let Some(last) = this.drag else { return };
+                        if e.pressed_button != Some(MouseButton::Left) {
+                            this.drag = None;
+                            cx.notify();
+                            return;
+                        }
+                        let d = e.position - last;
+                        this.dragged += f32::from(d.x).abs() + f32::from(d.y).abs();
+                        this.drag = Some(e.position);
+                        this.pan_by(d, cx);
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.drag = None;
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.drag = None;
+                            cx.notify();
+                        }),
+                    ),
+            )
     }
 }

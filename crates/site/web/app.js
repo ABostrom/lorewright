@@ -205,16 +205,61 @@ function showMap(focus) {
       `<a class="pin ${p.i === focus && p.i != null ? "on" : ""}" style="left:${p.at[0] * w}px;top:${p.at[1] * h}px" ${p.i != null ? `href="${href(notes[p.i].n)}"` : ""} title="${esc(p.name)}"><i style="background:${p.c};${p.point ? "" : "border-radius:2px"}"></i>${label(p) ? `<span>${esc(p.name)}</span>` : ""}</a>`).join("");
     $("#zoomv").textContent = Math.round(zoom * 100) + "%";
   };
-  $("#main").innerHTML = `<div class="tools"><button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span></div><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div>`;
+  $("#main").innerHTML = `<div class="tools"><button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span></div><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div>`;
   const wrap = $("#mapwrap");
-  const rezoom = (z) => {
-    const cx = (wrap.scrollLeft + wrap.clientWidth / 2) / (W * zoom), cy = (wrap.scrollTop + wrap.clientHeight / 2) / (H * zoom);
-    zoom = Math.min(2, Math.max(0.05, z)); draw();
-    wrap.scrollLeft = cx * W * zoom - wrap.clientWidth / 2; wrap.scrollTop = cy * H * zoom - wrap.clientHeight / 2;
+  // Zoom to z, keeping the map point under (ax, ay) — a position in the view — where it is.
+  const rezoom = (z, ax = wrap.clientWidth / 2, ay = wrap.clientHeight / 2) => {
+    const fx = (wrap.scrollLeft + ax) / (W * zoom), fy = (wrap.scrollTop + ay) / (H * zoom);
+    zoom = Math.min(4, Math.max(0.05, z)); draw();
+    wrap.scrollLeft = fx * W * zoom - ax; wrap.scrollTop = fy * H * zoom - ay;
   };
+  const fit = () => { zoom = Math.min(wrap.clientWidth / W, wrap.clientHeight / H); draw(); wrap.scrollLeft = 0; wrap.scrollTop = 0; };
+  const local = (e) => { const r = wrap.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   $("#zin").onclick = () => rezoom(zoom * 1.4);
   $("#zout").onclick = () => rezoom(zoom / 1.4);
-  wrap.addEventListener("wheel", (e) => { if (e.ctrlKey) { e.preventDefault(); rezoom(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)); } }, { passive: false });
+  $("#zfit").onclick = fit;
+  // Wheel zooms about the cursor (pinch arrives as Ctrl + wheel); Shift + wheel scrolls sideways.
+  wrap.addEventListener("wheel", (e) => {
+    if (e.shiftKey) return;
+    e.preventDefault();
+    const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    rezoom(zoom * Math.pow(e.ctrlKey ? 1.01 : 1.0015, -d), ...local(e));
+  }, { passive: false });
+  // Drag to pan. A drag that moved more than a few pixels doesn't also follow a pin's link.
+  let drag = null, moved = 0;
+  wrap.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    drag = [e.clientX, e.clientY]; moved = 0; wrap.classList.add("grabbing");
+  });
+  wrap.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
+    moved += Math.abs(dx) + Math.abs(dy); drag = [e.clientX, e.clientY];
+    if (moved > 4) {
+      if (!wrap.hasPointerCapture(e.pointerId)) wrap.setPointerCapture(e.pointerId);
+      wrap.scrollLeft -= dx; wrap.scrollTop -= dy;
+    }
+  });
+  const stop = () => { drag = null; wrap.classList.remove("grabbing"); };
+  wrap.addEventListener("pointerup", stop);
+  wrap.addEventListener("pointercancel", stop);
+  wrap.addEventListener("click", (e) => { if (moved > 4) { e.preventDefault(); e.stopPropagation(); } }, true);
+  wrap.addEventListener("dragstart", (e) => e.preventDefault());
+  wrap.addEventListener("dblclick", (e) => { e.preventDefault(); rezoom(zoom * 2, ...local(e)); });
+  // Keys: + and − zoom, 0 fits, arrows pan.
+  wrap.tabIndex = 0;
+  wrap.addEventListener("keydown", (e) => {
+    const k = e.key, step = 120;
+    if (k === "+" || k === "=") rezoom(zoom * 1.25);
+    else if (k === "-" || k === "_") rezoom(zoom / 1.25);
+    else if (k === "0") fit();
+    else if (k === "ArrowLeft") wrap.scrollLeft -= step;
+    else if (k === "ArrowRight") wrap.scrollLeft += step;
+    else if (k === "ArrowUp") wrap.scrollTop -= step;
+    else if (k === "ArrowDown") wrap.scrollTop += step;
+    else return;
+    e.preventDefault();
+  });
   draw();
   const f = pins.find((p) => p.i === focus && focus != null);
   if (f) { wrap.scrollLeft = f.at[0] * W * zoom - wrap.clientWidth / 2; wrap.scrollTop = f.at[1] * H * zoom - wrap.clientHeight / 2; }
