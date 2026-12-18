@@ -464,7 +464,7 @@ impl Render for NoteEditor {
 }
 
 /// A steady colour per trait, so places, people and groups read differently at a glance.
-fn trait_colour(t: &str) -> gpui_kit::Hsla {
+pub(crate) fn trait_colour(t: &str) -> gpui_kit::Hsla {
     let h = match t {
         "settlement" | "region" | "continent" | "landmark" => 0.33,
         "character" | "deity" => 0.58,
