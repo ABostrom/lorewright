@@ -440,8 +440,8 @@ impl<'a> Ops<'a> {
         let rel = self.resolve(name)?;
         let old_stem = Self::stem(&rel);
         let new_name = new_name.trim().trim_end_matches(".md");
-        if new_name.contains(['/', '\\', '[', ']', '|', '#', '^']) {
-            return Err(format!("'{new_name}' can't be a note name"));
+        if let Some(why) = crate::vault::name_problem(new_name) {
+            return Err(why);
         }
         if self
             .vault
@@ -770,6 +770,9 @@ impl<'a> Ops<'a> {
         fields: &[(String, Vec<String>)],
     ) -> Result<String, String> {
         let name = name.trim();
+        if let Some(why) = crate::vault::name_problem(name) {
+            return Err(why);
+        }
         if self.vault.resolve(name).is_some()
             || self.created.iter().any(|(n, _)| n.eq_ignore_ascii_case(name))
         {
