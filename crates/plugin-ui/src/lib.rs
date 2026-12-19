@@ -63,6 +63,9 @@ pub trait Host: 'static {
     /// `f` plans edits on `Ops`, the checker gates them, and they go in the journal (so Undo
     /// takes them back). Returns the change's summary, or why nothing was written.
     fn run(&self, label: &str, f: Change<'_>, cx: &mut App) -> Result<String, String>;
+    /// Take back the last change made through the journal (the app's Ctrl Z for changes).
+    /// Returns the change's label.
+    fn undo(&self, cx: &mut App) -> Result<String, String>;
     /// The point last clicked on the world map, as fractions of the image, if any.
     fn map_point(&self, cx: &App) -> Option<[f64; 2]>;
 }

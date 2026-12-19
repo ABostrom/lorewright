@@ -1,0 +1,22 @@
+[package]
+name = "lorewright-timeline"
+description = "Lorewright plugin: the timeline of events (ages, world dates, the zoomable strip)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+default = ["plugin"]
+# The plugin's entry for the app's and the CLI's lists. The web build leaves it out (and with it
+# the plugin crate's dependencies) and uses the model alone.
+plugin = ["dep:lorewright-plugin"]
+# The desktop panel.
+ui = ["plugin", "dep:gpui-kit", "dep:lorewright-plugin-ui"]
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin", optional = true }
+lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
+gpui-kit = { version = "1", optional = true }
+serde.workspace = true
+toml.workspace = true

@@ -13,6 +13,7 @@ pub fn with_views() -> Vec<&'static dyn UiPlugin> {
         &lorewright_lineage::LINEAGE,
         &lorewright_knowledge::KNOWLEDGE,
         &lorewright_generate::GENERATE,
+        &lorewright_timeline::TIMELINE,
         &lorewright_publish::PUBLISH,
     ]
 }
@@ -73,6 +74,12 @@ impl Host for LoreHost {
 
     fn run(&self, label: &str, f: lorewright_plugin_ui::Change<'_>, cx: &mut App) -> Result<String, String> {
         self.lore.update(cx, |l, cx| l.run(label, f, cx))
+    }
+
+    fn undo(&self, cx: &mut App) -> Result<String, String> {
+        self.lore
+            .update(cx, |l, cx| l.undo(cx))
+            .map_err(|e| e.to_string())
     }
 
     fn map_point(&self, cx: &App) -> Option<[f64; 2]> {

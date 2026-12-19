@@ -209,6 +209,9 @@ impl Family {
             let word = blood_word(v, b, up, down);
             return Some(if half { format!("half-{word}") } else { word });
         }
+        if let Some(word) = self.in_law_or_step(v, a, b) {
+            return Some(word);
+        }
         // By marriage: one partner step at either end. Read as "b is a's ...".
         for &p in &self.partners[a] {
             if let Some((_, up, down)) = self.common_ancestor(p, b) {
@@ -223,6 +226,77 @@ impl Family {
             }
         }
         None
+    }
+
+    /// The kin by marriage that have names of their own: in-laws (a partner's parents and
+    /// siblings, a child's or sibling's partner) and step-kin (a partner's children, a parent's
+    /// partner, that partner's children). Blood kin are worked out before this, so a half-sibling
+    /// never reads as a stepsibling.
+    fn in_law_or_step(&self, v: &Vault, a: usize, b: usize) -> Option<String> {
+        let g = |plain: &str, man: &str, woman: &str| gendered(v, b, plain, man, woman);
+        let is_sibling = |x: usize, y: usize| {
+            let (full, half) = self.siblings(x);
+            full.contains(&y) || half.contains(&y)
+        };
+        for &p in &self.partners[a] {
+            if self.parents[p].contains(&b) {
+                return Some(g("parent-in-law", "father-in-law", "mother-in-law"));
+            }
+            if self.children[p].contains(&b) && !self.children[a].contains(&b) {
+                return Some(g("stepchild", "stepson", "stepdaughter"));
+            }
+            if is_sibling(p, b) {
+                return Some(g("sibling-in-law", "brother-in-law", "sister-in-law"));
+            }
+        }
+        if self.children[a].iter().any(|&c| self.partners[c].contains(&b)) {
+            return Some(g("child-in-law", "son-in-law", "daughter-in-law"));
+        }
+        let (full, half) = self.siblings(a);
+        if full.iter().chain(&half).any(|&s| self.partners[s].contains(&b)) {
+            return Some(g("sibling-in-law", "brother-in-law", "sister-in-law"));
+        }
+        for &p in &self.parents[a] {
+            if self.partners[p].contains(&b) && !self.parents[a].contains(&b) {
+                return Some(g("step-parent", "stepfather", "stepmother"));
+            }
+            for &q in &self.partners[p] {
+                if !self.parents[a].contains(&q) && self.children[q].contains(&b) {
+                    return Some(g("stepsibling", "stepbrother", "stepsister"));
+                }
+            }
+        }
+        None
+    }
+
+    /// Everyone related to `i` by blood or marriage within `steps` parent, child or partner steps,
+    /// with what they are to `i`, nearest first.
+    pub fn kin_list(&self, v: &Vault, i: usize, steps: usize) -> Vec<(usize, String)> {
+        let mut dist = BTreeMap::from([(i, 0usize)]);
+        let mut queue = VecDeque::from([i]);
+        while let Some(j) = queue.pop_front() {
+            let d = dist[&j];
+            if d == steps {
+                continue;
+            }
+            for &k in self.parents[j]
+                .iter()
+                .chain(&self.children[j])
+                .chain(&self.partners[j])
+            {
+                if let std::collections::btree_map::Entry::Vacant(e) = dist.entry(k) {
+                    e.insert(d + 1);
+                    queue.push_back(k);
+                }
+            }
+        }
+        let mut out: Vec<(usize, usize, String)> = dist
+            .into_iter()
+            .filter(|&(k, _)| k != i)
+            .filter_map(|(k, d)| self.relation(v, i, k).map(|w| (d, k, w)))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0).then(stem(v, a.1).cmp(stem(v, b.1))));
+        out.into_iter().map(|(_, k, w)| (k, w)).collect()
     }
 
     /// The parents through which a person reaches the generation `up` above (for half kin).
@@ -344,6 +418,8 @@ mod tests {
             ),
             ("Esk", "gender: male\nparents:\n  - \"[[Bea]]\""),
             ("Fen", "gender: female\nspouse: \"[[Esk]]\""),
+            ("Jon", "gender: male\nparents:\n  - \"[[Fen]]\""),
+            ("Kai", "gender: male\nspouse: \"[[Dara]]\""),
             ("Gil", "parents:\n  - \"[[Cato]]\"\n  - \"[[Bea]]\""),
             ("Hale", "gender: male\nparents:\n  - \"[[Dara]]\""),
             (
@@ -389,6 +465,22 @@ mod tests {
         assert_eq!(rel("Fen", "Hale"), "husband's nephew");
         assert_eq!(rel("Hale", "Fen"), "uncle Esk's wife");
         assert_eq!(rel("Hale", "Cato"), "");
+        // Named in-laws and step-kin.
+        assert_eq!(rel("Kai", "Aldo"), "father-in-law");
+        assert_eq!(rel("Aldo", "Kai"), "son-in-law");
+        assert_eq!(rel("Kai", "Esk"), "brother-in-law");
+        assert_eq!(rel("Esk", "Kai"), "brother-in-law");
+        assert_eq!(rel("Esk", "Jon"), "stepson");
+        assert_eq!(rel("Jon", "Esk"), "stepfather");
+        assert_eq!(rel("Ira", "Jon"), "half-brother");
+        let kin: Vec<String> = f
+            .kin_list(&v, ix("Esk"), 2)
+            .into_iter()
+            .map(|(k, w)| format!("{} {w}", v.notes[k].stem))
+            .collect();
+        assert!(kin.contains(&"Fen wife".to_string()), "{kin:?}");
+        assert!(kin.contains(&"Jon stepson".to_string()), "{kin:?}");
+        assert!(kin.contains(&"Dara sister".to_string()), "{kin:?}");
 
         let path = f.path(ix("Hale"), ix("Fen")).unwrap();
         let words: Vec<(&str, &str)> = path

@@ -83,8 +83,8 @@ One at a time, each as its own change:
 | Feature | Kind | State |
 |---|---|---|
 | Graph | view | moved (the first plugin) |
-| Timeline | view | after the timeline rewrite lands; its `core::timeline` moves with it |
-| Lineage | view | new, `crates/plugins/lineage`: the Family tree panel (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
+| Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |
+| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from `core::kin`) (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Calendars | view | new: built as a plugin from the start |
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, and pinning made places on town maps). The engine stays in `lorewright-gen` and the CLI's `gen` |
