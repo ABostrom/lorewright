@@ -624,7 +624,7 @@ function showTimeline(params) {
   const qs = q ? "&q=" + encodeURIComponent(q) : "";
   $("#main").innerHTML = `<div class="tools">Lanes ${modes.map(([k, l]) => `<a class="chip ${k === mode ? "on" : ""}" href="#/timeline?lanes=${k}${qs}">${l}</a>`).join("")}
     <a class="chip" href="#/timeline?lanes=${mode}&list=1">As a list</a> <span class="muted">${tl.marks.length} on the strip · wheel zooms, drag pans</span></div>
-    <div class="tools"><input id="tlq" placeholder="Narrow with a query: event && place == Pyrosia" value="${esc(q)}">${q ? `<a class="chip" href="#/browse?q=${encodeURIComponent(q)}">Show in browser</a><a class="chip" href="#/timeline?lanes=${mode}">Clear</a>` : ""}${qerr ? `<span class="err">${esc(qerr)}</span>` : ""}</div>
+    <div class="tools"><input id="tlq" placeholder="Narrow with a query: event && status == canon" value="${esc(q)}">${q ? `<a class="chip" href="#/browse?q=${encodeURIComponent(q)}">Show in browser</a><a class="chip" href="#/timeline?lanes=${mode}">Clear</a>` : ""}${qerr ? `<span class="err">${esc(qerr)}</span>` : ""}</div>
     <div id="tl" class="tl"><svg id="tl-svg"></svg><div id="tl-tip" class="tl-tip" hidden></div></div>
     ${loose ? `<div class="tools"><span class="muted">Not placed yet:</span> ${loose}</div>` : ""}`;
   $("#tlq").onchange = (e) => { const v = e.target.value.trim(); location.hash = `#/timeline?lanes=${mode}${v ? "&q=" + encodeURIComponent(v) : ""}`; };
