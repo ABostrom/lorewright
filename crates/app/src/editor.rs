@@ -91,10 +91,6 @@ impl NoteEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.bind_keys([
-            KeyBinding::new("ctrl-shift-o", GoToHeading, None),
-            KeyBinding::new("cmd-shift-o", GoToHeading, None),
-        ]);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language("markdown")
@@ -190,6 +186,15 @@ impl NoteEditor {
         this._subs
             .push(cx.on_focus_in(&focus, window, |this, _, cx| this.activate(cx)));
         this
+    }
+
+    /// Arriving from the keyboard (F6): straight into the text, when there is text to type in.
+    pub fn focus_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::Preview {
+            self.focus_handle.focus(window, cx);
+        } else {
+            self.editor.update(cx, |e, cx| e.focus(window, cx));
+        }
     }
 
     /// Whether this panel is the one that follows the current note: the one used last, or the
@@ -386,7 +391,7 @@ impl NoteEditor {
     }
 
     /// Ctrl+Shift+O: pick one of the note's headings and put the cursor on it.
-    fn go_to_heading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn go_to_heading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use gpui_kit::component::WindowExt as _;
         use gpui_kit::component::command::{Command, CommandItem, CommandState};
         let heads = crate::complete::outline(&self.text(cx));
@@ -926,7 +931,9 @@ pub(crate) fn trait_colour(t: &str) -> gpui_kit::Hsla {
     let n = t
         .bytes()
         .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-    gpui_kit::hsla((n % 360) as f32 / 360.0, 0.55, 0.68, 1.0)
+    // Light enough to read on a dark page, dark enough on a light one (4.5:1 either way).
+    let l = if crate::look::is_light() { 0.30 } else { 0.68 };
+    gpui_kit::hsla((n % 360) as f32 / 360.0, 0.55, l, 1.0)
 }
 
 /// Scroll the preview to `fraction` of its height once it has a height (waiting up to `tries`

@@ -210,6 +210,13 @@ Dates are read the way notes write them (see [Timeline.md](Timeline.md)): `11500
 
 All take `--json`; `date set` and `dates migrate` take `--dry-run`.
 
+## Calendar
+
+`lorewright calendar` reads the calendar file: `calendar day <date>` (weekday, festivals, moons,
+what happened), `calendar month <year> <month>`, `calendar year <year>`,
+`calendar add <date> <n> days|weeks|months|years` and `calendar between <date> and <date>`.
+See [Calendar.md](Calendar.md).
+
 ## Handouts
 
 `lorewright handouts` lists the handout notes; `lorewright handout <note>` writes one for the

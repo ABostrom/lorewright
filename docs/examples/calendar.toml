@@ -1,0 +1,51 @@
+# An example calendar for a made-up world. Copy it to .lorewright/calendar.toml and change
+# every name and number: they are placeholders, not any real setting.
+numbering = "age"
+present = "2A 310 Harvest 12"
+weekdays = ["Firstday", "Seconday", "Thirday", "Fourthday", "Fifthday", "Restday"]
+first_weekday = "Firstday"   # the weekday of year 0's first day on the absolute count
+
+[[age]]
+note = "The First Age"
+tag = "1A"
+start = 1
+end = 1000
+
+[[age]]
+note = "The Second Age"
+tag = "2A"
+start = 1001
+end = 2000
+
+[[month]]
+name = "Thaw"
+days = 30
+[[month]]
+name = "Bloom"
+days = 30
+[[month]]
+name = "Highsun"
+days = 31
+[[month]]
+name = "Harvest"
+days = 30
+[[month]]
+name = "Leaffall"
+days = 30
+[[month]]
+name = "Deepcold"
+days = 29
+
+[[festival]]
+name = "First Light"
+month = "Thaw"
+day = 1
+[[festival]]
+name = "Harvest Fair"
+month = "Harvest"
+day = 15
+
+[[moon]]
+name = "Pale"
+cycle = 29.5
+full = "2A 1 Thaw 14"

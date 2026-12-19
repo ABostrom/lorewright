@@ -45,17 +45,19 @@ pub struct Look {
 
 /// The colours the editor (and graph, timeline and website) use to mark what text is, with their
 /// defaults: links by the kind of note they reach, then problems and Markdown extras.
-pub const ROLES: &[(&str, &str, &str)] = &[
-    ("places", "Places", "#86CF86"),
-    ("people", "People", "#7FB2E5"),
-    ("groups", "Factions and houses", "#C495E0"),
-    ("nature", "Rivers, ranges, wilds", "#7CCFB4"),
-    ("history", "Events and eras", "#E0A070"),
-    ("missing", "Link to a missing note", "#EB6262"),
-    ("problem", "Wrong kind of note, bad value", "#F0B442"),
-    ("tag", "Tags", "#D9A441"),
-    ("callout", "Callouts", "#E2713A"),
-    ("comment", "Comments", "#7D7066"),
+/// Each role: id, label, default on dark themes, default on light ones (both read at 4.5:1 or
+/// better on the themes' backgrounds; comments, meant to recede, at 3:1).
+pub const ROLES: &[(&str, &str, &str, &str)] = &[
+    ("places", "Places", "#86CF86", "#2A692A"),
+    ("people", "People", "#7FB2E5", "#2160A0"),
+    ("groups", "Factions and houses", "#C495E0", "#8635B6"),
+    ("nature", "Rivers, ranges, wilds", "#7CCFB4", "#266853"),
+    ("history", "Events and eras", "#E0A070", "#8E4E1F"),
+    ("missing", "Link to a missing note", "#EB6262", "#BB1818"),
+    ("problem", "Wrong kind of note, bad value", "#F0B442", "#7B540A"),
+    ("tag", "Tags", "#D9A441", "#785718"),
+    ("callout", "Callouts", "#E2713A", "#9A4217"),
+    ("comment", "Comments", "#7D7066", "#7D7066"),
 ];
 
 /// Which colour role a trait's links wear, if it has one of the named roles.
@@ -73,6 +75,14 @@ pub fn role_of_trait(t: &str) -> Option<&'static str> {
 static PALETTE: std::sync::RwLock<std::collections::BTreeMap<String, String>> =
     std::sync::RwLock::new(std::collections::BTreeMap::new());
 
+/// Whether the theme in use is a light one, for the role colours' defaults.
+static LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the theme in use is light (dark text on a pale page).
+pub fn is_light() -> bool {
+    LIGHT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The colour in use for a role: the vault's choice, else the default.
 pub fn colour(role: &str) -> Hsla {
     let chosen = PALETTE
@@ -81,10 +91,11 @@ pub fn colour(role: &str) -> Hsla {
         .and_then(|p| p.get(role).and_then(|h| parse_hex(h)));
     chosen
         .or_else(|| {
+            let light = is_light();
             ROLES
                 .iter()
-                .find(|(r, _, _)| *r == role)
-                .and_then(|(_, _, d)| parse_hex(d))
+                .find(|(r, ..)| *r == role)
+                .and_then(|(_, _, dark, lightc)| parse_hex(if light { lightc } else { dark }))
         })
         .unwrap_or_else(|| hsla(0., 0., 0.7, 1.))
 }
@@ -172,6 +183,7 @@ pub fn apply(look: &Look, cx: &mut App) {
     let mode = match &config {
         Some(c) => {
             Theme::global_mut(cx).apply_config(c);
+            LIGHT.store(!c.mode.is_dark(), std::sync::atomic::Ordering::Relaxed);
             c.mode
         }
         None => ThemeMode::Dark,
