@@ -53,6 +53,8 @@ pub struct Lore {
     watcher: Option<crate::watch::Watch>,
     /// When we last wrote, so our own writes don't count as outside changes.
     pub last_write: std::time::Instant,
+    /// The last spot clicked on the world map (fractions of the image), for making things there.
+    pub map_point: Option<[f64; 2]>,
 }
 
 impl EventEmitter<LoreEvent> for Lore {}
@@ -76,6 +78,7 @@ impl Lore {
             browse: Default::default(),
             watcher: None,
             last_write: std::time::Instant::now(),
+            map_point: None,
         }
     }
 
