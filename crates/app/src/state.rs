@@ -419,6 +419,28 @@ impl Lore {
         f: impl FnOnce(&mut Ops) -> Result<(), String>,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
+        self.run_inner(label, gate, true, f, cx)
+    }
+
+    /// `run` that stays on the current note even when the change makes a new one (a note made
+    /// from the editor's selection: the editor keeps the note it was on).
+    pub fn run_in_place(
+        &mut self,
+        label: &str,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+        cx: &mut Context<Self>,
+    ) -> Result<String, String> {
+        self.run_inner(label, Gate::Block, false, f, cx)
+    }
+
+    fn run_inner(
+        &mut self,
+        label: &str,
+        gate: Gate,
+        go_to_new: bool,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+        cx: &mut Context<Self>,
+    ) -> Result<String, String> {
         if let Some((i, text)) = self.pending.take() {
             self.save(i, &text, cx).map_err(|e| e.to_string())?;
         }
@@ -429,6 +451,7 @@ impl Lore {
         let keep = ops
             .created()
             .first()
+            .filter(|_| go_to_new)
             .map(|(_, rel)| rel.clone())
             .or_else(|| current_rel.map(|r| ops.follow(&r)));
         let log = std::mem::take(&mut ops.log);
