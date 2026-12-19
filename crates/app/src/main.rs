@@ -15,6 +15,7 @@ mod map_view;
 mod note_actions;
 mod outliner;
 mod plugins;
+mod search;
 mod settings_view;
 mod state;
 mod switcher;
@@ -54,7 +55,8 @@ actions!(
         NewNote,
         RenameNote,
         DeleteNote,
-        CommandPalette
+        CommandPalette,
+        SearchNotes
     ]
 );
 
@@ -758,6 +760,10 @@ impl Render for Workspace {
                 this.editor.update(cx, |e, cx| e.save_now(cx));
                 note_actions::delete(this.lore.clone(), window, cx)
             }))
+            .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
+                this.editor.update(cx, |e, cx| e.save_now(cx));
+                search::open(this.lore.clone(), window, cx)
+            }))
             .on_action(cx.listener(|this, _: &CommandPalette, window, cx| {
                 note_actions::palette(palette_entries(), this.focus_handle.clone(), window, cx)
             }))
@@ -769,63 +775,20 @@ impl Render for Workspace {
 
 /// The command palette's list: every workspace action, with its keys.
 fn palette_entries() -> Vec<note_actions::PaletteEntry> {
-    use note_actions::PaletteEntry as E;
+    use note_actions::entry as e;
     vec![
-        E {
-            label: "Go to note",
-            keys: "Ctrl K",
-            action: Box::new(OpenSwitcher),
-        },
-        E {
-            label: "New note",
-            keys: "Ctrl N",
-            action: Box::new(NewNote),
-        },
-        E {
-            label: "Rename this note",
-            keys: "F2",
-            action: Box::new(RenameNote),
-        },
-        E {
-            label: "Delete this note",
-            keys: "",
-            action: Box::new(DeleteNote),
-        },
-        E {
-            label: "Save",
-            keys: "Ctrl S",
-            action: Box::new(Save),
-        },
-        E {
-            label: "Preview, Split or Markdown",
-            keys: "Ctrl E",
-            action: Box::new(CycleMode),
-        },
-        E {
-            label: "Undo last change",
-            keys: "Ctrl Alt Z",
-            action: Box::new(UndoChange),
-        },
-        E {
-            label: "Back",
-            keys: "Alt Left",
-            action: Box::new(Back),
-        },
-        E {
-            label: "Forward",
-            keys: "Alt Right",
-            action: Box::new(Forward),
-        },
-        E {
-            label: "Open vault",
-            keys: "Ctrl O",
-            action: Box::new(OpenVault),
-        },
-        E {
-            label: "Quit",
-            keys: "Ctrl Q",
-            action: Box::new(Quit),
-        },
+        e("Go to note", "Ctrl K", OpenSwitcher),
+        e("Search inside notes", "Ctrl Shift F", SearchNotes),
+        e("New note", "Ctrl N", NewNote),
+        e("Rename this note", "F2", RenameNote),
+        e("Delete this note", "", DeleteNote),
+        e("Save", "Ctrl S", Save),
+        e("Preview, Split or Markdown", "Ctrl E", CycleMode),
+        e("Undo last change", "Ctrl Alt Z", UndoChange),
+        e("Back", "Alt Left", Back),
+        e("Forward", "Alt Right", Forward),
+        e("Open vault", "Ctrl O", OpenVault),
+        e("Quit", "Ctrl Q", Quit),
     ]
 }
 
@@ -855,6 +818,8 @@ fn main() {
                 KeyBinding::new("cmd-n", NewNote, None),
                 KeyBinding::new("f2", RenameNote, None),
                 KeyBinding::new("ctrl-shift-p", CommandPalette, None),
+                KeyBinding::new("ctrl-shift-f", SearchNotes, None),
+                KeyBinding::new("cmd-shift-f", SearchNotes, None),
                 KeyBinding::new("cmd-shift-p", CommandPalette, None),
             ]);
             cx.on_action(|_: &Quit, cx| cx.quit());

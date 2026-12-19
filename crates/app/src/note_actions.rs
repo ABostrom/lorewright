@@ -189,6 +189,14 @@ pub struct PaletteEntry {
     pub action: Box<dyn Action>,
 }
 
+pub fn entry(label: &'static str, keys: &'static str, action: impl Action) -> PaletteEntry {
+    PaletteEntry {
+        label,
+        keys,
+        action: Box::new(action),
+    }
+}
+
 /// Ctrl Shift P: every action by name, with its keys. Choosing one runs it on the workspace.
 pub fn palette(entries: Vec<PaletteEntry>, workspace: FocusHandle, window: &mut Window, cx: &mut App) {
     let state = cx.new(|cx| CommandState::new(window, cx));
