@@ -1,0 +1,14 @@
+[package]
+name = "lorewright-export"
+description = "Lorewright plugin: export the lore for other tools (JSON for game engines, Foundry VTT journals)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-site = { path = "../../site" }
+regex.workspace = true
+serde_json.workspace = true
+

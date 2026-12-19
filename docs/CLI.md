@@ -36,6 +36,7 @@ Read-only, short answers that name the links they used (`--json` for agents).
 | `path <a> <b> [--via f,g]` | the shortest chain of links either way; skips realm/continent/era and very wide notes unless `--via` |
 | `sides <faction> [<faction>]` | who stands with it (affiliation, house, parent factions); with two, who stands with both and kin across |
 | `tensions` | partners, kin and friends on rival sides, with the rivalry |
+| `family <note> [--steps N]` | (lineage plugin) a family chart as a ```` ```mermaid ```` block to paste into a note: Obsidian draws it, couples joined at a dot, names linking to notes; `N` links out (3) |
 
 Kin comes from `parents`/`father`/`mother`, `children` and `spouse`/`partners`, read both ways.
 
@@ -227,6 +228,13 @@ what it names that `reveals:` leaves out. Styles, exports and what prints: [Hand
 | `gen <run> --each <trait>` | dry-run from every note of a trait, and list the gaps in the lore it hit |
 | `here x,y` | what the map says about a point |
 | `titles [note]` | characters' titles, worded from `role`, `role_of` and `.lorewright/roles.toml` |
+
+## Export
+
+`export <json|foundry> --out <dir> [--where <query>] [--view <name>] [--audience public|gm]` writes
+the chosen notes for another tool: `lore.json` for game engines and scripts, or Foundry VTT journal
+entries plus an `import.js` macro. `public` (the default) follows the wiki's hiding rules. See
+[Export.md](Export.md). From the export plugin.
 
 ## Checker fixes
 
