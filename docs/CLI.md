@@ -151,6 +151,9 @@ breadcrumb goes back up, opening a note moves the view to the map it is on, and 
 **Give <place> a map…** and **Fill <place> from a click** do what `maps new` and `maps fill` do.
 A building or district made by **Generate** inside a town that has a map is pinned on it.
 
+`lorewright site` writes every map too (hidden places' maps are left off with `--public`): the web
+map has the same breadcrumb, ringed places and **Open <place>'s map**, at `#/map?m=<n>`.
+
 ## Generators
 
 | Command | What |

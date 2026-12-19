@@ -1703,22 +1703,27 @@ fn cmd_site(
             .unwrap_or_else(|| "Lore".into())
     });
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let config = lorewright_build::Config::load(&cx.root)?;
-    let map = match config.map_files(&cx.root) {
-        Some(files) => {
-            let text =
-                std::fs::read_to_string(&files.data).map_err(|e| format!("{}: {e}", files.data.display()))?;
-            let v: Json =
-                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", files.data.display()))?;
-            let size = lorewright_build::preview(&files.image, &out.join("files/world-map.jpg"), 4096)?;
-            Some(lorewright_site::Map {
-                image: "files/world-map.jpg".into(),
-                size,
-                features: v.get("features").cloned().unwrap_or(Json::Null),
-            })
-        }
-        None => None,
-    };
+    // Every map: the world map, then maps of single places, each picture shrunk into files/.
+    let atlas = lorewright_build::atlas::Atlas::load(&cx.root);
+    let mut maps = Vec::new();
+    for (k, m) in atlas.maps.iter().enumerate() {
+        let text = std::fs::read_to_string(&m.data).map_err(|e| format!("{}: {e}", m.data.display()))?;
+        let v: Json = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", m.data.display()))?;
+        let file = if k == 0 {
+            "files/world-map.jpg".to_string()
+        } else {
+            format!("files/map-{k}.jpg")
+        };
+        let size = lorewright_build::preview(&m.image, &out.join(&file), 4096)?;
+        maps.push(lorewright_site::Map {
+            name: m.name.clone(),
+            of: m.of.clone(),
+            parent: m.parent,
+            image: file,
+            size,
+            features: v.get("features").cloned().unwrap_or(Json::Null),
+        });
+    }
     let opts = lorewright_site::Options {
         public,
         title,
@@ -1728,7 +1733,7 @@ fn cmd_site(
             lorewright_build::preview(from, to, max).map(|_| ())
         })),
     };
-    let s = lorewright_site::export(&cx.vault, out, &opts, map)?;
+    let s = lorewright_site::export(&cx.vault, out, &opts, maps)?;
     if cx.json {
         println!(
             "{}",

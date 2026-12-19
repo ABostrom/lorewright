@@ -74,6 +74,10 @@ h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: 0.02em; }
 .pin i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid #000a; flex-shrink: 0; }
 .pin span { font-size: 12px; background: #000a; color: #fff; padding: 0 4px; border-radius: 3px; white-space: nowrap; }
 .pin.on i { width: 13px; height: 13px; border-color: var(--accent); }
+/* A place with a map of its own: double-click to go in. */
+.pin.ring i { box-shadow: 0 0 0 3px var(--accent); }
+.tools .crumbs { margin-right: 8px; }
+.tools .crumbs a { color: var(--link, var(--accent)); }
 .mapwrap { overflow: auto; height: 100%; touch-action: none; border: 1px solid var(--line); border-radius: 6px; cursor: grab; user-select: none; outline: none; }
 .mapwrap.grabbing { cursor: grabbing; }
 .mapbox { position: relative; flex: 1; min-height: 0; }

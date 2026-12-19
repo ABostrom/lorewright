@@ -191,13 +191,14 @@ function browse(params) {
   $("#bshowq").onclick = () => { $("#bq").hidden = !$("#bq").hidden; $("#bshowq").textContent = $("#bq").hidden ? "Show as query" : "Hide query"; };
   if (bstate.query) $("#bq").hidden = false;
   $("#bsave").onclick = () => {
-    const text = [...$("#bsent").childNodes].map((n) => n.textContent).join("").replace(/^Showing /, "").replace(/\.$/, "");
-    const name = prompt("Name this view", text.charAt(0).toUpperCase() + text.slice(1));
-    if (!name) return;
+    const text = [...$("#bsent").childNodes].map((n) => n.textContent).join("").replace(/^Showing /, "").replace(/\.$/, "").replace(/, by .*$/, "");
+    // One click: saved under a name read off the sentence; Rename is beside it.
     const views = webViews();
+    const name = freeName(views, (text.charAt(0).toUpperCase() + text.slice(1)).trim() || "My view");
     views.push({ name, query: brun().query, state: JSON.parse(JSON.stringify(bstate)) });
     localStorage.setItem("lw.views", JSON.stringify(views));
     savedViews(); brender();
+    toast(`Saved “${name}”.`);
   };
   brender();
 }
@@ -287,13 +288,21 @@ function bdetails(out) {
   $("#right").querySelectorAll("[data-nf]").forEach((a) => (a.onclick = () => { badd(a.dataset.nf, a.dataset.nv); brender(); }));
   $("#right").querySelectorAll("[data-like]").forEach((a) => (a.onclick = () => { bsel = +a.dataset.like; brender(); }));
 }
-// Saved views: the vault's own (read only here) and the ones saved in this browser.
+// A view name not yet used: "name", else "name 2", "name 3"...
+function freeName(views, name) {
+  const used = new Set([...views, ...(site.views || [])].map((v) => v.name));
+  if (!used.has(name)) return name;
+  for (let k = 2; ; k++) if (!used.has(`${name} ${k}`)) return `${name} ${k}`;
+}
+// Saved views: the vault's own (read only here, Clone makes an editable copy) and the ones saved
+// in this browser.
 function bviews() {
   const el = $("#bviews");
   if (!el) return;
   const mine = webViews(), vault = site.views || [];
   el.innerHTML = (vault.length || mine.length) ? [
-    ...vault.map((v, k) => `<a class="f" data-vv="${k}" title="${esc(v.query)}">${esc(v.name)}</a>`),
+    ...vault.map((v, k) => `<div class="f"><a data-vv="${k}" title="${esc(v.query)}">${esc(v.name)}</a>
+      <span class="acts"><a data-vcl="${k}" title="Copy into your own views to change it">Clone</a></span></div>`),
     ...mine.map((v, k) => `<div class="f"><a data-mv="${k}" title="${esc(v.query || v.q || "")}">${esc(v.name)}</a>
       <span class="acts"><a data-upd="${k}" title="Write the current view over this one">Update</a> <a data-ren="${k}">Rename</a> <a data-cln="${k}">Clone</a> <a data-del="${k}">×</a></span></div>`),
   ].join("") : `<span class="muted">None yet. Narrow, then Save view.</span>`;
@@ -302,8 +311,9 @@ function bviews() {
   el.querySelectorAll("[data-mv]").forEach((a) => (a.onclick = () => load(mine[+a.dataset.mv])));
   const save = () => { localStorage.setItem("lw.views", JSON.stringify(mine)); savedViews(); bviews(); };
   el.querySelectorAll("[data-upd]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.upd]; v.state = JSON.parse(JSON.stringify(bstate)); v.query = brun().query; save(); toast(`Updated “${v.name}”.`); }));
-  el.querySelectorAll("[data-ren]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.ren]; const n = prompt("Rename view", v.name); if (n) { v.name = n; save(); } }));
-  el.querySelectorAll("[data-cln]").forEach((a) => (a.onclick = () => { const k = +a.dataset.cln; mine.splice(k + 1, 0, { ...JSON.parse(JSON.stringify(mine[k])), name: mine[k].name + " copy" }); save(); }));
+  el.querySelectorAll("[data-ren]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.ren]; const n = prompt("Rename view", v.name); if (n && n.trim() && n.trim() !== v.name) { v.name = freeName(mine, n.trim()); save(); } }));
+  el.querySelectorAll("[data-cln]").forEach((a) => (a.onclick = () => { const k = +a.dataset.cln; mine.splice(k + 1, 0, { ...JSON.parse(JSON.stringify(mine[k])), name: freeName(mine, mine[k].name + " copy") }); save(); }));
+  el.querySelectorAll("[data-vcl]").forEach((a) => (a.onclick = () => { const v = vault[+a.dataset.vcl]; mine.push({ ...JSON.parse(JSON.stringify(v)), name: freeName(mine, v.name + " copy") }); save(); }));
   el.querySelectorAll("[data-del]").forEach((a) => (a.onclick = () => {
     const k = +a.dataset.del, gone = mine.splice(k, 1)[0]; save();
     toast(`Deleted “${gone.name}”.`, () => { mine.splice(k, 0, gone); save(); });
@@ -325,10 +335,23 @@ function browseBasic(params) {
 
 // ---------- map ----------
 let zoom = 0.25;
-function showMap(focus) {
+// The vault's maps: the world map first, then maps of single places (a city, a district), each
+// sitting inside the map that has its place on it.
+const allMaps = () => site.maps || (site.map ? [site.map] : []);
+const mapOf = (name) => allMaps().findIndex((m) => m.of && m.of.toLowerCase() === String(name).toLowerCase());
+const mapTrail = (k) => { const out = []; for (let at = k; at != null && !out.includes(at); at = allMaps()[at].parent) out.unshift(at); return out; };
+const mapHref = (k, n) => `#/map?m=${k}${n != null ? "&n=" + encodeURIComponent(notes[n].n) : ""}`;
+function showMap(focus, which) {
   $("#right").innerHTML = "";
-  const m = site.map;
-  if (!m) { $("#main").innerHTML = `<p class="muted">This vault has no map.</p>`; return; }
+  const maps = allMaps();
+  if (!maps.length) { $("#main").innerHTML = `<p class="muted">This vault has no map.</p>`; return; }
+  // Which map: the one asked for, else the most detailed one the note is on, else the world.
+  let k = which != null && maps[which] ? which : 0;
+  if (which == null && focus != null) {
+    const on = maps.map((mm, j) => j).filter((j) => Object.keys(maps[j].features).some((nm) => resolve(nm) === focus));
+    if (on.length) k = on.sort((a, b) => mapTrail(b).length - mapTrail(a).length)[0];
+  }
+  const m = maps[k];
   const [W, H] = m.size;
   const placeColour = { settlement: "#8a3b12", landmark: "#5b3a8a", region: "#2f6b2f", continent: "#1f4e79", range: "#6b5b45", waterway: "#1d6fa5", feature: "#3f7d3f" };
   const pins = Object.entries(m.features).map(([name, f]) => {
@@ -337,7 +360,8 @@ function showMap(focus) {
     const i = resolve(name);
     const t = i == null ? [] : notes[i].t;
     const kind = i == null ? "unwritten" : t.find((x) => placeColour[x]) || "other";
-    return { name, at, i, kind, point: f.kind === "point", c: placeColour[kind] || "#5a5a5a", rank: f.kind === "point" ? 2 : f.kind === "line" ? 1 : 0 };
+    const inner = mapOf(name);
+    return { name, at, i, kind, inner: inner > 0 && inner !== k ? inner : null, point: f.kind === "point", c: placeColour[kind] || "#5a5a5a", rank: f.kind === "point" ? 2 : f.kind === "line" ? 1 : 0 };
   }).sort((a, b) => a.rank - b.rank);
   // The key: each kind's pin and count; click one to show or hide it.
   const KINDS = [["settlement", "Settlements"], ["landmark", "Landmarks"], ["region", "Regions"], ["continent", "Continents"], ["feature", "Forests, deserts…"], ["range", "Mountains"], ["waterway", "Rivers and seas"], ["other", "Other"], ["unwritten", "No note yet"]];
@@ -350,10 +374,16 @@ function showMap(focus) {
     const label = (p) => p.i === focus || (p.point ? zoom >= 0.35 : zoom >= 0.6);
     $("#mapin").style.width = w + "px";
     $("#mapin").innerHTML = `<img src="${m.image}" width="${w}" height="${h}" alt="">` + pins.filter((p) => !hidden.has(p.kind) || (p.i === focus && p.i != null)).map((p) =>
-      `<a class="pin ${p.i === focus && p.i != null ? "on" : ""}" style="left:${p.at[0] * w}px;top:${p.at[1] * h}px" ${p.i != null ? `href="${href(notes[p.i].n)}"` : ""} title="${esc(p.name)}"><i style="background:${p.c};${p.point ? "" : "border-radius:2px"}"></i>${label(p) ? `<span>${esc(p.name)}</span>` : ""}</a>`).join("");
+      `<a class="pin ${p.i === focus && p.i != null ? "on" : ""} ${p.inner != null ? "ring" : ""}" ${p.inner != null ? `data-inner="${p.inner}"` : ""} style="left:${p.at[0] * w}px;top:${p.at[1] * h}px" ${p.i != null ? `href="${href(notes[p.i].n)}"` : ""} title="${esc(p.name)}"><i style="background:${p.c};${p.point ? "" : "border-radius:2px"}"></i>${label(p) ? `<span>${esc(p.name)}</span>` : ""}</a>`).join("");
     $("#zoomv").textContent = Math.round(zoom * 100) + "%";
   };
-  $("#main").innerHTML = `<div class="tools"><button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span></div><div class="mapbox"><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div><div class="mapkey" id="mapkey">${keyHtml()}</div></div>`;
+  // Where this map sits (world › city › district), and the way into the open note's own map.
+  const crumbs = maps.length > 1 ? mapTrail(k).map((j) => j === k ? `<b>${esc(maps[j].name)}</b>` : `<a href="${mapHref(j)}">${esc(maps[j].name)}</a>`).join(" › ") : "";
+  const own = focus != null ? mapOf(notes[focus].n) : -1;
+  const into = own > 0 && own !== k ? `<a class="chip on" href="${mapHref(own)}">Open ${esc(maps[own].name)}'s map</a>` : "";
+  const here = maps.map((mm, j) => j).filter((j) => maps[j].parent === k);
+  const inside = here.length ? `<span class="muted">Maps here:</span> ${here.map((j) => `<a href="${mapHref(j)}">${esc(maps[j].name)}</a>`).join(", ")}` : "";
+  $("#main").innerHTML = `<div class="tools">${crumbs ? `<span class="crumbs">${crumbs}</span>` : ""}${into}<button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span>${inside}</div><div class="mapbox"><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div><div class="mapkey" id="mapkey">${keyHtml()}</div></div>`;
   if (narrow.matches && localStorage.getItem("lw.mapKey") !== "open") $("#mapkey").classList.add("shut");
   $("#mapkey").onclick = (e) => {
     if (e.target.closest(".maphead")) {
@@ -430,7 +460,13 @@ function showMap(focus) {
   wrap.addEventListener("dragstart", (e) => e.preventDefault());
   // Right-drag pans, so the browser's menu stays out of the map.
   wrap.addEventListener("contextmenu", (e) => e.preventDefault());
-  wrap.addEventListener("dblclick", (e) => { e.preventDefault(); rezoom(zoom * 2, ...local(e)); });
+  // Double-click a ringed place to go into its own map; anywhere else zooms in.
+  wrap.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    const pin = e.target.closest("[data-inner]");
+    if (pin) { location.hash = mapHref(+pin.dataset.inner); return; }
+    rezoom(zoom * 2, ...local(e));
+  });
   // Keys: + and − zoom, 0 fits, arrows pan.
   wrap.tabIndex = 0;
   wrap.addEventListener("keydown", (e) => {
@@ -453,6 +489,9 @@ function showMap(focus) {
     showMap.seen = true; zoom = Math.max(wrap.clientWidth / W, wrap.clientHeight / H); draw();
     wrap.scrollLeft = (W * zoom - wrap.clientWidth) / 2; wrap.scrollTop = 0;
   }
+  // A map just switched to starts fitted to the view.
+  if (showMap.last !== undefined && showMap.last !== k && !f) fit();
+  showMap.last = k;
   if (f) { wrap.scrollLeft = f.at[0] * W * zoom - wrap.clientWidth / 2; wrap.scrollTop = f.at[1] * H * zoom - wrap.clientHeight / 2; }
 }
 
@@ -647,7 +686,7 @@ function route() {
   if (path.startsWith("/e/") && named("/e/") != null) return edit(named("/e/"));
   if (path.startsWith("/g/") && named("/g/") != null) return showGraph(named("/g/"));
   if (path === "/browse") return browse(params);
-  if (path === "/map") return showMap(params.get("n") ? resolve(params.get("n")) : null);
+  if (path === "/map") return showMap(params.get("n") ? resolve(params.get("n")) : null, params.get("m") != null ? +params.get("m") : null);
   if (path === "/timeline") return showTimeline(params);
   const home = resolve("index") ?? resolve("home") ?? resolve(site.title);
   if (home != null) return showNote(home);

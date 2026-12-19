@@ -137,6 +137,10 @@ impl Vault {
     /// Replace, add (`Some`) or remove (`None`) the note at `rel` in memory only. Used to see what the
     /// vault would look like after a transaction, before anything is written.
     pub fn put(&mut self, rel: &str, text: Option<&str>) {
+        // Transactions can carry other files (a map's json); only notes are notes.
+        if !rel.ends_with(".md") {
+            return;
+        }
         let existing = self.index_of(rel);
         match (existing, text) {
             (Some(i), Some(t)) => self.notes[i] = Note::parse(rel.to_string(), &t.replace("\r\n", "\n")),
