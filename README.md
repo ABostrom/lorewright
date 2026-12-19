@@ -54,6 +54,7 @@ Settings live in the app's own folder (`%APPDATA%\Lorewright`); `.obsidian` is n
 
 ```
 cargo test --workspace
+scripts/ci-local.sh [--e2e]          # what CI runs, plus the end-to-end tests (docs/Testing.md)
 cargo run -p lorewright -- --root ../Renascitur check --summary
 cargo run -p lorewright-app -- ../Renascitur
 ```

@@ -1,0 +1,204 @@
+// End-to-end tests of the desktop app, run headless: a virtual X display (Xvfb), the app on a fresh
+// copy of the test vault, keys and clicks from xdotool, and buttons found by their words on screen
+// (tesseract), so the tests don't hard-code where things are.
+// Run: node tests/e2e/desktop.mjs [--update]  (after cargo build -p lorewright-app -p lorewright).
+// Needs: Xvfb, xdotool, ImageMagick, tesseract-ocr, and on a machine with no GPU mesa's lavapipe.
+import { spawn, execFileSync } from "node:child_process";
+import { readFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { repo, out, cli, freshVault, sh, test, assert, shot, finish } from "./lib.mjs";
+
+const app = process.env.LOREWRIGHT_APP || join(repo, "target", "debug", "lorewright-app");
+const W = 1600, H = 1000;
+const display = `:${90 + (process.pid % 9)}`;
+const vault = freshVault("desktop-vault");
+// A fresh home each run: the app restores the last session's tabs and layout from it.
+const home = join(out, "desktop-home");
+rmSync(home, { recursive: true, force: true });
+mkdirSync(home, { recursive: true });
+
+const xvfb = spawn("Xvfb", [display, "-screen", "0", `${W}x${H}x24`, "-nolisten", "tcp"], { stdio: "ignore" });
+const env = { ...process.env, DISPLAY: display, HOME: home, XDG_CONFIG_HOME: join(home, ".config"),
+  XDG_DATA_HOME: join(home, ".local/share"), LOREWRIGHT_BROWSER: process.env.LOREWRIGHT_BROWSER || "" };
+const lavapipe = "/usr/share/vulkan/icd.d/lvp_icd.json";
+if (!env.VK_ICD_FILENAMES && existsSync(lavapipe)) env.VK_ICD_FILENAMES = lavapipe;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await sleep(500);
+
+const x = (...args) => execFileSync("xdotool", args, { env, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
+const key = (...keys) => x("key", "--clearmodifiers", ...keys);
+const type = (text) => x("type", "--delay", "15", text);
+const click = (px, py) => { x("mousemove", String(px), String(py)); x("click", "1"); };
+let n = 0;
+function grab(name) {
+  const p = join(out, `${name || "screen-" + n++}.png`);
+  execFileSync("import", ["-window", "root", p], { env });
+  return p;
+}
+
+/// Where a word or phrase is on screen, by reading it: the centre of the first match, or null.
+function find(phrase, { from = grab(), below = 0, right = 0, before = Infinity } = {}) {
+  // Light text on a dark theme reads best inverted, grey and doubled; white words on the accent
+  // colour (a pressed or primary button) need the contrast pushed as well.
+  const tries = [[2, []], [2, ["-level", "0%,60%"]], [3, ["-threshold", "35%"]], [3, []]];
+  for (const [scale, extra] of tries) {
+    const at = findIn(read(from, scale, extra), phrase, below, right, before);
+    if (at) return at;
+  }
+  return null;
+}
+
+function read(from, scale, extra) {
+  const big = join(out, "ocr.png");
+  execFileSync("convert", [from, "-colorspace", "Gray", "-negate", "-resize", `${scale * 100}%`, ...extra, big]);
+  const tsv = execFileSync("tesseract", [big, "-", "--psm", "11", "tsv"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return tsv.split("\n").slice(1).map((l) => l.split("\t")).filter((c) => c.length >= 12 && c[11].trim())
+    .map((c) => ({ x: +c[6] / scale, y: +c[7] / scale, w: +c[8] / scale, h: +c[9] / scale, t: c[11].trim() }));
+}
+
+/// The same word, allowing one misread letter in a longer word (OCR reads "Millford" as "Milford").
+function close(a, b) {
+  if (a === b) return true;
+  if (b.length < 6 || Math.abs(a.length - b.length) > 1) return false;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length] <= 1;
+}
+
+function findIn(words, phrase, below, right, before) {
+  const norm = (t) => t.toLowerCase().replace(/[^\w']/g, "");
+  const want = phrase.split(/\s+/).map(norm);
+  words = words.filter((w) => norm(w.t));
+  for (let i = 0; i < words.length; i++) {
+    const run = words.slice(i, i + want.length);
+    if (run.length === want.length && run.every((w, k) => close(norm(w.t), want[k])) && run[0].y >= below && run[0].x >= right && run[0].x < before) {
+      const last = run[run.length - 1];
+      return { x: Math.round((run[0].x + last.x + last.w) / 2), y: Math.round(run[0].y + run[0].h / 2), left: Math.round(run[0].x) };
+    }
+  }
+  return null;
+}
+async function waitFor(phrase, ms = 15000, opts = {}) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const at = find(phrase, opts);
+    if (at) return at;
+    await sleep(400);
+  }
+  throw new Error(`"${phrase}" never showed on screen`);
+}
+async function clickText(phrase, opts) {
+  const at = await waitFor(phrase, 15000, opts);
+  click(at.x, at.y);
+  await sleep(500);
+}
+
+const appProc = spawn(app, [vault], { env, stdio: ["ignore", "ignore", "pipe"] });
+let appLog = "";
+appProc.stderr.on("data", (d) => (appLog += d));
+
+await test("opens the vault", async () => {
+  await waitFor("Outliner", 60000);
+  await sleep(1000);
+  // Make the window fill the screen, so screenshots are the same size every run.
+  await sleep(800);
+  shot(grab("desktop-open"), "desktop-open");
+});
+
+await test("opens a note with Go to note (Ctrl K)", async () => {
+  key("ctrl+k");
+  await sleep(400);
+  type("Greyvale");
+  await sleep(300);
+  key("Return");
+  await waitFor("market town");
+  await sleep(500);
+  shot(grab("desktop-note"), "desktop-note");
+});
+
+await test("edits a note and saves it to disk (Ctrl S)", async () => {
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  // Markdown view, so typing goes into the text.
+  await clickText("Markdown");
+  const at = await waitFor("market town");
+  click(at.x, at.y);
+  key("End");
+  type(" Its bridge is new.");
+  key("ctrl+s");
+  const end = Date.now() + 5000;
+  while (Date.now() < end && !readFileSync(file, "utf8").includes("Its bridge is new.")) await sleep(200);
+  assert(readFileSync(file, "utf8").includes("Its bridge is new."), "the edit never reached the file");
+});
+
+await test("shows the timeline", async () => {
+  await clickText("Timeline");
+  await waitFor("Long Frost");
+  await sleep(600);
+  shot(grab("desktop-timeline"), "desktop-timeline");
+});
+
+await test("shows the map", async () => {
+  await clickText("Map");
+  await sleep(1500);
+  shot(grab("desktop-map"), "desktop-map");
+});
+
+await test("moves a place on the map and saves it", async () => {
+  const data = join(vault, "maps", "world.json");
+  const before = JSON.parse(readFileSync(data, "utf8")).features.Millford.at;
+  await clickText("Fit");
+  await clickText("Edit map");
+  await sleep(800);
+  // A place's name moves with it: drag the name.
+  // On the map, not the Outliner's or Details' entries of the same name (dragging the Outliner's
+  // would move the file).
+  const outliner = await waitFor("Outliner");
+  const details = await waitFor("Details");
+  const label = await waitFor("Millford", 15000, { below: 120, right: outliner.x + 250, before: details.x - 30 });
+  const px = label.x, py = label.y;
+  x("mousemove", String(px), String(py));
+  x("mousedown", "1");
+  for (let i = 1; i <= 8; i++) { x("mousemove", String(px + i * 8), String(py + i * 4)); await sleep(30); }
+  x("mouseup", "1");
+  await sleep(600);
+  grab("desktop-map-moved");
+  await clickText("Save");
+  const end = Date.now() + 6000;
+  let after = before;
+  while (Date.now() < end) {
+    after = JSON.parse(readFileSync(data, "utf8")).features.Millford.at;
+    if (after[0] !== before[0]) break;
+    await sleep(300);
+  }
+  assert(after[0] > before[0] && after[1] > before[1], `Millford did not move right and down (${before} -> ${after})`);
+  await clickText("Editing");
+});
+
+await test("generates two villagers and locks them in", async () => {
+  const before = readdirSync(join(vault, "docs", "Societies")).length;
+  await clickText("Generate");
+  await clickText("household (pipeline)");
+  // The button, not the words "lock it in" in the panel's first line.
+  const top = (await waitFor("household (pipeline)")).y + 10;
+  await waitFor("Lock it in", 15000, { below: top });
+  // No screenshot here: each run draws new names.
+  await clickText("Lock it in", { below: top });
+  const end = Date.now() + 8000;
+  let after = before;
+  while (Date.now() < end && after === before) { await sleep(300); after = readdirSync(join(vault, "docs", "Societies")).length; }
+  assert(after > before, `no new notes written (Societies: ${before} -> ${after})`);
+  const check = sh(cli, ["--root", vault, "check", "--summary"]);
+  assert(/ 0 findings/.test(check), `the vault has problems after locking in:\n${check}`);
+});
+
+await test("the app logged no errors", async () => {
+  const errs = appLog.split("\n").filter((l) => /\b(ERROR|panicked)\b/.test(l));
+  assert(errs.length === 0, errs.slice(0, 5).join("\n"));
+});
+
+appProc.kill();
+xvfb.kill();
+finish("desktop");
