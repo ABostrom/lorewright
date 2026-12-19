@@ -83,6 +83,7 @@ The browser's columns, chips, default order and sentence wording per trait can b
 | `add` / `remove <note> <field> <items...>` | list fields |
 | `rename <note> <new name> [--alias]` | relinks every `[[link]]`, keeps display text and anchors |
 | `move <note> <folder>` | folder under docs/ |
+| `move-folder <from> <to>` | rename or move a folder (under docs/) and every note in it |
 | `new <traits> <name> [--in <folder>] [--set field=value ...]` | from the traits' templates; `;` splits list values |
 | `new <trait> <name> --from <note>` | in context: a character from a house gets `house` and `affiliation`; a settlement from a region gets `province` and its `continent`; a landmark from a city gets `inside`. The folder is where that kind of note already lives beside the source |
 | `retype <note> [--add t] [--drop t]` | adding a trait brings its empty fields |

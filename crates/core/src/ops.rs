@@ -650,6 +650,53 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
+    /// Rename or move a folder (under docs/): every note in it, and in its subfolders, moves along.
+    /// Links are by name, so none change. Other files in the folder stay where they are.
+    pub fn move_folder(&mut self, from: &str, to: &str) -> Result<(), String> {
+        let clean = |f: &str| {
+            let f = f.trim().trim_matches('/').replace('\\', "/");
+            f.strip_prefix("docs/").unwrap_or(&f).to_string()
+        };
+        let (from, to) = (clean(from), clean(to));
+        if from.is_empty() {
+            return Err("name the folder to move".into());
+        }
+        if from == to {
+            return Ok(());
+        }
+        if to == from || to.starts_with(&format!("{from}/")) {
+            return Err(format!("can't move {from} inside itself"));
+        }
+        let inside: Vec<String> = self
+            .vault
+            .notes
+            .iter()
+            .map(|n| n.rel.clone())
+            .filter(|r| r.starts_with(&format!("{from}/")))
+            .collect();
+        if inside.is_empty() {
+            return Err(format!("no notes in a folder called '{from}'"));
+        }
+        for rel in &inside {
+            let rest = &rel[from.len() + 1..];
+            let new_rel = if to.is_empty() {
+                rest.to_string()
+            } else {
+                format!("{to}/{rest}")
+            };
+            if self.vault.notes.iter().any(|n| n.rel == new_rel) {
+                return Err(format!("{new_rel} is there already"));
+            }
+            let text = self.text(rel)?;
+            self.tx.delete(rel);
+            self.tx.write(&new_rel, text);
+            self.moved.push((rel.clone(), new_rel));
+        }
+        self.log
+            .push(format!("moved {from} -> {to} ({} notes)", inside.len()));
+        Ok(())
+    }
+
     /// The empty frontmatter and body for a trait, from its template (keys in template order).
     fn skeleton(&self, traits: &[String], title: &str) -> Result<String, String> {
         let schema = self.schema.ok_or("no .types/ schema loaded")?;
@@ -1011,5 +1058,24 @@ mod tests {
         assert!(!root.join("maps/Greyvale.json").exists());
         let o = std::fs::read_to_string(root.join("maps/Grey Vale.json")).unwrap();
         assert!(o.contains("\"of\": \"Grey Vale\""), "{o}");
+    }
+
+    #[test]
+    fn move_folder_takes_every_note() {
+        let root = fixture("move-folder");
+        let docs = root.join("docs");
+        std::fs::create_dir_all(docs.join("Places/Towns")).unwrap();
+        std::fs::rename(docs.join("Millford.md"), docs.join("Places/Towns/Millford.md")).unwrap();
+        std::fs::rename(docs.join("Greyvale.md"), docs.join("Places/Greyvale.md")).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "move folder");
+        assert!(ops.move_folder("Places", "Places/Inner").is_err());
+        assert!(ops.move_folder("Nowhere", "Else").is_err());
+        ops.move_folder("Places", "World/Places").unwrap();
+        ops.plan().commit(Gate::Warn, None).unwrap();
+        assert!(docs.join("World/Places/Greyvale.md").exists());
+        assert!(docs.join("World/Places/Towns/Millford.md").exists());
+        assert!(!docs.join("Places").exists(), "the emptied folder goes too");
+        assert!(docs.join("Northreach.md").exists());
     }
 }

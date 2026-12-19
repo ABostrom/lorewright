@@ -128,6 +128,8 @@ enum Cmd {
         #[arg(long = "where")]
         where_: Option<String>,
     },
+    /// Rename or move a folder (under docs/) with every note in it. `move-folder Places World/Places`
+    MoveFolder { from: String, to: String },
     /// Make a note from its traits' templates. `new settlement "Ashford" --in Places --set province=Greyvale`
     New {
         /// Comma-separated traits; the first decides the template's body.
@@ -572,6 +574,9 @@ fn run(cli: Cli) -> Res<ExitCode> {
             alias,
         } => change(&cx, &format!("rename {note} to {new_name}"), |ops| {
             ops.rename(&note, &new_name, alias)
+        }),
+        Cmd::MoveFolder { from, to } => change(&cx, &format!("move folder {from} to {to}"), |ops| {
+            ops.move_folder(&from, &to)
         }),
         Cmd::Move { args, where_ } => {
             let (note, folder, _) = split_args(&args, where_.is_some(), "folder")?;
