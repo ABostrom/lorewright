@@ -40,20 +40,6 @@ impl ContentBrowser {
                     })),
             )
             .child(
-                Button::new("show-query")
-                    .ghost()
-                    .small()
-                    .label(if self.show_query {
-                        "Hide query"
-                    } else {
-                        "Show as query"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_query = !this.show_query;
-                        cx.notify();
-                    })),
-            )
-            .child(
                 Button::new("save-view")
                     .ghost()
                     .small()
@@ -117,37 +103,42 @@ impl ContentBrowser {
         )
     }
 
-    /// The current filters as a query, and a box to add one, when "Show as query" is on.
+    /// The query bar: the whole state as a query. Typing there narrows the controls to match;
+    /// a query that can't run says why, and the results stay those of the last one that did.
     pub(super) fn render_query_row(&self, out: &Output, cx: &Context<Self>) -> Option<Div> {
-        if !self.show_query {
-            return None;
-        }
         let theme = cx.theme();
-        let lore = self.lore.read(cx);
-        let vault = lore.vault.as_ref()?;
-        let q = browse::to_query(
-            &browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse),
-            &self.state,
-        );
+        let error = self
+            .query_error
+            .as_ref()
+            .map(|(e, _)| e.clone())
+            .or_else(|| out.errors.get("query").cloned());
         Some(
             v_flex()
-                .gap_1()
+                .gap_0p5()
                 .px_2()
                 .pb_1()
                 .child(
-                    div()
-                        .text_xs()
-                        .font_family("monospace")
-                        .text_color(theme.muted_foreground)
-                        .child(if q.is_empty() {
-                            "(every note)".to_string()
-                        } else {
-                            q
-                        }),
+                    h_flex()
+                        .gap_2()
+                        .child(div().text_xs().text_color(theme.muted_foreground).child("QUERY"))
+                        .child(
+                            div()
+                                .flex_1()
+                                .font_family("monospace")
+                                .when(error.is_some(), |d| {
+                                    d.border_1().border_color(theme.danger).rounded_md()
+                                })
+                                .child(Input::new(&self.query).small().cleanable(true)),
+                        ),
                 )
-                .child(Input::new(&self.query).small().cleanable(true))
-                .when_some(out.errors.get("query").cloned(), |d, e| {
-                    d.child(div().text_xs().text_color(theme.danger).child(e))
+                .when_some(error, |d, e| {
+                    d.child(
+                        div()
+                            .pl(px(46.))
+                            .text_xs()
+                            .text_color(theme.danger)
+                            .child(format!("{e}. Showing the last query that ran.")),
+                    )
                 }),
         )
     }

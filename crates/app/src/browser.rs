@@ -1,6 +1,8 @@
-//! Bottom panel: the content browser. Pick a way in (a trait), narrow by clicking words, and see
-//! the notes as tiles or a table. The sentence, the chips and the table's column filters all edit
-//! one filter state (`lorewright_core::browse::State`), and every state can be saved as a view.
+//! Bottom panel: the content browser. Pick a trait, narrow by clicking words or type a query, and
+//! see the notes as tiles or a table. The query bar, the sentence, the chips and the table's column
+//! filters all edit one filter state (`lorewright_core::browse::State`): the bar always shows that
+//! state as a query, and what is typed there is read back into the controls. Every state can be
+//! saved as a view.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -66,8 +68,13 @@ pub struct ContentBrowser {
     /// The note shown in Details.
     selected: Option<usize>,
     search: Entity<InputState>,
+    /// The query bar: the whole state as a query, and editable.
     query: Entity<InputState>,
-    show_query: bool,
+    /// The query the bar was last given, so the bar is rewritten only when the state moves.
+    bar_text: String,
+    /// Why the typed query can't run, and the state it was typed over. The results stay those of
+    /// the last query that ran.
+    query_error: Option<(String, State)>,
     name: Entity<InputState>,
     naming: Option<Naming>,
     /// Range or contains boxes, one per number or text field.
@@ -84,8 +91,10 @@ pub struct ContentBrowser {
 impl ContentBrowser {
     pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search names…"));
-        let query =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Add a query: character && age > 16"));
+        let query = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Query: Character && house == [[House Medani]] && age > 16")
+        });
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name this view"));
         let subs = vec![
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
@@ -105,11 +114,7 @@ impl ContentBrowser {
                     // "Show in browser" from another view: its query becomes ours.
                     LoreEvent::QueryHandedTo(p) if p == "ContentBrowser" => {
                         if let Some(q) = this.lore.update(cx, |l, _| l.take_query("ContentBrowser")) {
-                            let state = lorewright_core::browse::State {
-                                query: q,
-                                mode: this.state.mode,
-                                ..Default::default()
-                            };
+                            let state = this.read_query(&q, cx);
                             this.set_state(state, window, cx);
                         }
                     }
@@ -117,12 +122,16 @@ impl ContentBrowser {
                 }
                 cx.notify();
             }),
-            cx.subscribe(&query, |this: &mut Self, s, ev: &InputEvent, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    this.state.query = s.read(cx).value().to_string();
-                    this.refresh(cx);
-                }
-            }),
+            cx.subscribe_in(
+                &query,
+                window,
+                |this: &mut Self, s, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::Change) {
+                        let text = s.read(cx).value().to_string();
+                        this.typed_query(&text, window, cx);
+                    }
+                },
+            ),
             cx.subscribe(&search, |this: &mut Self, s, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
                     this.state.search = s.read(cx).value().to_string();
@@ -151,7 +160,8 @@ impl ContentBrowser {
             selected: None,
             search,
             query,
-            show_query: false,
+            bar_text: String::new(),
+            query_error: None,
             name,
             naming: None,
             boxes: HashMap::new(),
@@ -220,12 +230,96 @@ impl ContentBrowser {
             })
     }
 
+    /// A query as browser state: what the controls can hold goes into them, the rest stays a query.
+    /// A query that doesn't parse is kept whole, so its error shows.
+    pub(super) fn read_query(&self, q: &str, cx: &App) -> State {
+        let base = State {
+            mode: self.state.mode,
+            ..State::default()
+        };
+        let lore = self.lore.read(cx);
+        lore.vault
+            .as_ref()
+            .and_then(|v| {
+                let ctx = browse::Ctx::new(&v.notes, lore.schema.as_ref(), &lore.browse);
+                browse::from_query(&ctx, &base, q).ok()
+            })
+            .unwrap_or_else(|| State {
+                query: q.to_string(),
+                ..base
+            })
+    }
+
+    /// What was typed in the query bar: read back into the controls when it parses, else say why
+    /// not and keep the results of the last query that ran.
+    fn typed_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let read = {
+            let lore = self.lore.read(cx);
+            let Some(vault) = lore.vault.as_ref() else { return };
+            let ctx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
+            browse::from_query(&ctx, &self.state, text)
+        };
+        self.bar_text = text.to_string();
+        match read {
+            Ok(state) => {
+                self.query_error = None;
+                self.apply_state(state, window, cx);
+            }
+            Err(e) => {
+                self.query_error = Some((e, self.state.clone()));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Take a state into the controls without touching the query bar (which may be mid-typing).
+    fn apply_state(&mut self, state: State, window: &mut Window, cx: &mut Context<Self>) {
+        // A trait that came or went changes which fields there are.
+        if state.traits != self.state.traits {
+            self.boxes.clear();
+            self.open = None;
+        }
+        self.state = state;
+        let s = self.state.search.clone();
+        if self.search.read(cx).value() != s {
+            self.search.update(cx, |i, cx| i.set_value(s, window, cx));
+        }
+        let fields: Vec<String> = self.boxes.keys().cloned().collect();
+        for f in fields {
+            let v = self.state.values(&f).join(", ");
+            if let Some((b, _)) = self.boxes.get(&f)
+                && b.read(cx).value() != v
+            {
+                b.update(cx, |i, cx| i.set_value(v, window, cx));
+            }
+        }
+        self.refresh(cx);
+    }
+
+    /// Show the state in the query bar, unless someone is typing there. A query that didn't parse
+    /// stays until the controls move the state on.
+    fn sync_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.query.read(cx).focus_handle(cx).is_focused(window) {
+            return;
+        }
+        if let Some((_, at)) = &self.query_error {
+            if *at == self.state {
+                return;
+            }
+            self.query_error = None;
+        }
+        let q = self.query_text(cx);
+        if q != self.bar_text {
+            self.query.update(cx, |i, cx| i.set_value(q.clone(), window, cx));
+            self.bar_text = q;
+        }
+    }
+
     fn set_state(&mut self, state: State, window: &mut Window, cx: &mut Context<Self>) {
         self.state = state;
-        let (s, q) = (self.state.search.clone(), self.state.query.clone());
+        self.query_error = None;
+        let s = self.state.search.clone();
         self.search.update(cx, |i, cx| i.set_value(s, window, cx));
-        self.query.update(cx, |i, cx| i.set_value(q, window, cx));
-        self.show_query = !self.state.query.is_empty();
         let fields: Vec<String> = self.boxes.keys().cloned().collect();
         for f in fields {
             let v = self.state.values(&f).join(", ");
@@ -245,13 +339,18 @@ impl ContentBrowser {
         self.refresh(cx);
     }
 
-    fn pick_trait(&mut self, t: Option<String>, cx: &mut Context<Self>) {
-        self.state.traits = t.into_iter().collect();
-        self.state.filters.clear();
-        self.state.sort = None;
+    /// A trait from the list: a fresh start on that trait, as if `Settlement` were typed.
+    pub(super) fn pick_trait(&mut self, t: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.boxes.clear();
         self.open = None;
-        self.refresh(cx);
+        // A fresh start isn't an edit of the view that was loaded.
+        self.lore.update(cx, |l, _| l.loaded_view = None);
+        let state = State {
+            traits: t.into_iter().collect(),
+            mode: self.state.mode,
+            ..State::default()
+        };
+        self.set_state(state, window, cx);
     }
 
     /// A range or contains box for a field, made on first use.
@@ -408,6 +507,7 @@ impl Render for ContentBrowser {
             return div().size_full().p_3().child("No vault open.");
         };
         let boxes = self.boxes_for_frame(window, cx);
+        self.sync_bar(window, cx);
         let theme = cx.theme().clone();
 
         let left = self.render_left(cx);

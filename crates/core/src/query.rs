@@ -114,7 +114,8 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
                 out.push(Tok::RParen);
                 i += 1;
             }
-            '[' if next == '[' => {
+            // `[[link]]`, but `[[[a]], [[b]]]` opens a list first.
+            '[' if next == '[' && c.get(i + 2) != Some(&'[') => {
                 let start = i;
                 while i < c.len() && !(c[i] == ']' && c.get(i + 1) == Some(&']')) {
                     i += 1;
@@ -153,7 +154,14 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
             }
             _ if ch.is_alphanumeric() || ch == '_' || ch == '-' => {
                 let start = i;
-                while i < c.len() && (c[i].is_alphanumeric() || c[i] == '_' || c[i] == '-') {
+                // An apostrophe inside a word is part of it: `Lion's Rest`, `Magnus’ Rest`.
+                let inner = |k: usize| {
+                    c[k].is_alphanumeric()
+                        || c[k] == '_'
+                        || c[k] == '-'
+                        || (matches!(c[k], '\'' | '’') && c.get(k + 1).is_some_and(|n| n.is_alphanumeric()))
+                };
+                while i < c.len() && inner(i) {
                     i += 1;
                 }
                 let w: String = c[start..i].iter().collect();
@@ -213,10 +221,22 @@ impl Parser {
         }
         self.atom()
     }
+    /// A value: quoted, a `[[link]]`, or bare words (`House Medani`), which run to the next
+    /// operator, bracket or comma.
     fn value(&mut self) -> Result<String, String> {
         match self.next() {
-            Some(Tok::Str(s)) | Some(Tok::Ident(s)) => Ok(s),
-            t => Err(format!("expected a value, found {t:?}")),
+            Some(Tok::Str(s)) => Ok(s),
+            Some(Tok::Ident(s)) => {
+                let mut words = s;
+                while let Some(Tok::Ident(w)) = self.peek() {
+                    words.push(' ');
+                    words.push_str(w);
+                    self.pos += 1;
+                }
+                Ok(words)
+            }
+            None => Err("a value is missing at the end".into()),
+            Some(t) => Err(format!("expected a value, found {}", t.shown())),
         }
     }
     fn atom(&mut self) -> Result<Expr, String> {
@@ -225,7 +245,7 @@ impl Parser {
                 let e = self.or()?;
                 match self.next() {
                     Some(Tok::RParen) => Ok(e),
-                    t => Err(format!("expected ')', found {t:?}")),
+                    t => Err(format!("a ')' is missing{}", found(&t))),
                 }
             }
             Some(Tok::Ident(first)) => {
@@ -233,7 +253,7 @@ impl Parser {
                     self.pos += 1;
                     match self.next() {
                         Some(Tok::Ident(f)) => (Some(first.to_lowercase()), field_name(&f)),
-                        t => Err(format!("expected a field after '.', found {t:?}"))?,
+                        t => Err(format!("a field name should follow '.'{}", found(&t)))?,
                     }
                 } else {
                     (None, first.clone())
@@ -256,7 +276,7 @@ impl Parser {
                                 match self.next() {
                                     Some(Tok::Comma) => {}
                                     Some(Tok::RBrack) => break,
-                                    t => return Err(format!("expected ',' or ']', found {t:?}")),
+                                    t => return Err(format!("expected ',' or ']'{}", found(&t))),
                                 }
                             }
                             vs
@@ -278,7 +298,52 @@ impl Parser {
                     }),
                 }
             }
-            t => Err(format!("unexpected {t:?}")),
+            None => Err("the query stops short: something should follow".into()),
+            Some(t) => Err(format!("{} can't start a test here", t.shown())),
+        }
+    }
+}
+
+impl Tok {
+    /// The token as typed, for messages.
+    fn shown(&self) -> String {
+        match self {
+            Tok::Ident(w) => format!("“{w}”"),
+            Tok::Str(s) if s.starts_with("[[") => s.clone(),
+            Tok::Str(s) => format!("\"{s}\""),
+            Tok::Op(op) => format!("“{}”", op.text()),
+            Tok::And => "“&&”".into(),
+            Tok::Or => "“||”".into(),
+            Tok::Not => "“!”".into(),
+            Tok::LParen => "“(”".into(),
+            Tok::RParen => "“)”".into(),
+            Tok::LBrack => "“[”".into(),
+            Tok::RBrack => "“]”".into(),
+            Tok::Comma => "“,”".into(),
+            Tok::Dot => "“.”".into(),
+        }
+    }
+}
+
+/// ", found X" for a message, or "" at the end of the query.
+fn found(t: &Option<Tok>) -> String {
+    match t {
+        Some(t) => format!(", found {}", t.shown()),
+        None => String::new(),
+    }
+}
+
+impl Op {
+    pub fn text(self) -> &'static str {
+        match self {
+            Op::Eq => "==",
+            Op::Ne => "!=",
+            Op::Lt => "<",
+            Op::Le => "<=",
+            Op::Gt => ">",
+            Op::Ge => ">=",
+            Op::Contains => "contains",
+            Op::In => "in",
         }
     }
 }
@@ -291,9 +356,110 @@ pub fn parse(src: &str) -> Result<Expr, String> {
     let mut p = Parser { toks, pos: 0 };
     let e = p.or()?;
     if p.pos < p.toks.len() {
-        return Err(format!("unexpected {:?}", p.toks[p.pos]));
+        let t = p.toks[p.pos].shown();
+        return Err(match p.toks[p.pos] {
+            Tok::RParen => "a “)” has no “(” to close".into(),
+            _ => format!("{t} doesn't fit here: join tests with && or ||"),
+        });
     }
     Ok(e)
+}
+
+/// A value written back into a query: bare when it is one plain word or a number, else quoted.
+pub fn quote_value(v: &str) -> String {
+    let plain = !v.is_empty()
+        && v.chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '.')
+        && !matches!(v, "and" | "or" | "not" | "contains" | "in" | "AND" | "OR" | "NOT");
+    if plain {
+        v.to_string()
+    } else if v.contains('"') {
+        format!("'{v}'")
+    } else {
+        format!("\"{v}\"")
+    }
+}
+
+/// The expression written as a query again. Brackets go only where the meaning needs them.
+pub fn to_text(e: &Expr) -> String {
+    fn side(e: &Expr, inside_and: bool) -> String {
+        match e {
+            Expr::Or(..) if inside_and => format!("({})", to_text(e)),
+            _ => to_text(e),
+        }
+    }
+    fn head(field: &str, trait_: &Option<String>) -> String {
+        match trait_ {
+            Some(t) => {
+                let mut c = t.chars();
+                let t: String = c
+                    .next()
+                    .map(|f| f.to_uppercase().chain(c).collect())
+                    .unwrap_or_default();
+                format!("{t}.{field}")
+            }
+            None => field.to_string(),
+        }
+    }
+    match e {
+        Expr::And(a, b) => format!("{} && {}", side(a, true), side(b, true)),
+        Expr::Or(a, b) => format!("{} || {}", to_text(a), to_text(b)),
+        Expr::Not(a) => match **a {
+            Expr::And(..) | Expr::Or(..) => format!("!({})", to_text(a)),
+            _ => format!("!{}", to_text(a)),
+        },
+        Expr::Trait(t) => {
+            let mut c = t.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        }
+        Expr::Has { field, trait_ } => head(field, trait_),
+        Expr::Cmp {
+            field,
+            trait_,
+            op,
+            value,
+        } => {
+            let v = if *op == Op::In {
+                format!(
+                    "[{}]",
+                    value
+                        .iter()
+                        .map(|v| quote_value(v))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            } else {
+                quote_value(value.first().map(String::as_str).unwrap_or(""))
+            };
+            format!("{} {} {v}", head(field, trait_), op.text())
+        }
+    }
+}
+
+/// The tests joined by `&&` at the top of the expression, in order.
+pub fn conjuncts(e: Expr) -> Vec<Expr> {
+    match e {
+        Expr::And(a, b) => {
+            let mut v = conjuncts(*a);
+            v.extend(conjuncts(*b));
+            v
+        }
+        e => vec![e],
+    }
+}
+
+/// The tests joined by `||` at the top of the expression, in order.
+pub fn alternatives(e: &Expr) -> Vec<&Expr> {
+    match e {
+        Expr::Or(a, b) => {
+            let mut v = alternatives(a);
+            v.extend(alternatives(b));
+            v
+        }
+        e => vec![e],
+    }
 }
 
 /// What a value means for comparison: a link's target, else the text, lower-cased.
@@ -381,6 +547,14 @@ pub fn matches(e: &Expr, note: &Note, schema: Option<&Schema>) -> bool {
             use std::cmp::Ordering::*;
             let any = |f: &dyn Fn(&str) -> bool| vals.iter().any(|v| f(v));
             match op {
+                // A tag takes in its nested tags: `tags == place` finds `place/ruin`.
+                Op::Eq if field == "tags" || field == "tag" => {
+                    let want = norm(&value[0]);
+                    any(&|v| {
+                        let v = norm(v);
+                        v == want || v.strip_prefix(want.as_str()).is_some_and(|r| r.starts_with('/'))
+                    })
+                }
                 Op::Eq => any(&|v| norm(v) == norm(&value[0])),
                 Op::Ne => !any(&|v| norm(v) == norm(&value[0])),
                 Op::Contains => {
@@ -425,5 +599,48 @@ mod tests {
         assert!(q("(Region || Settlement) && links contains qeth"));
         assert!(q("leadership && !houses"));
         assert!(parse("Settlement &&").is_err());
+    }
+
+    #[test]
+    fn bare_words_and_apostrophes() {
+        let n = note(
+            "---\ncomponents: [character]\nhouse: \"[[House Medani]]\"\nlocation: \"[[Lion's Rest]]\"\n---\n",
+        );
+        let q = |s: &str| matches(&parse(s).unwrap(), &n, None);
+        assert!(q("house == House Medani"));
+        assert!(q("Character && house == House Medani && location == Lion's Rest"));
+        assert!(q("house in [House Medani, House Orien]"));
+        assert!(q("house in [[[House Medani]], [[House Orien]]]"));
+        assert!(!q("house == House Orien"));
+        assert!(q("name == 'Zahirah'"));
+    }
+
+    #[test]
+    fn messages_read_like_words() {
+        assert_eq!(
+            parse("Settlement &&").unwrap_err(),
+            "the query stops short: something should follow"
+        );
+        assert!(parse("age >").unwrap_err().contains("value is missing"));
+        assert!(parse("(Settlement").unwrap_err().contains("')' is missing"));
+        assert!(!parse("Settlement Character").unwrap_err().contains("Ident"));
+    }
+
+    #[test]
+    fn written_back() {
+        for q in [
+            "Settlement && province == \"[[Vasir]]\"",
+            "(Region || Feature) && !status == canon",
+            "Settlement.size >= town",
+            "controlled_by in [\"Firebrand Empire\", Flamebound]",
+            "!(a || b)",
+        ] {
+            let e = parse(q).unwrap();
+            assert_eq!(parse(&to_text(&e)).unwrap(), e, "{q} -> {}", to_text(&e));
+        }
+        assert_eq!(
+            to_text(&parse("house == House Medani").unwrap()),
+            "house == \"House Medani\""
+        );
     }
 }

@@ -339,6 +339,27 @@ fn range_words(r: &Range) -> String {
     }
 }
 
+/// A range as a range box shows it: `25`, `20-30`, `>20`, `>=20 <30`.
+fn range_text(r: &Range) -> String {
+    match (r.lo, r.hi) {
+        (Some((a, false)), Some((b, false))) if a == b => fmt_num(a),
+        (Some((a, false)), Some((b, false))) => format!("{}-{}", fmt_num(a), fmt_num(b)),
+        (lo, hi) => {
+            let lo = lo.map(|(a, s)| format!("{}{}", if s { ">" } else { ">=" }, fmt_num(a)));
+            let hi = hi.map(|(b, s)| format!("{}{}", if s { "<" } else { "<=" }, fmt_num(b)));
+            [lo, hi].into_iter().flatten().collect::<Vec<_>>().join(" ")
+        }
+    }
+}
+
+/// Range box text written the one way `range_text` does.
+fn tidy_ranges(spec: &str) -> String {
+    match parse_ranges(spec) {
+        Ok(rs) => rs.iter().map(range_text).collect::<Vec<_>>().join(", "),
+        Err(_) => spec.to_string(),
+    }
+}
+
 fn range_query(field: &str, r: &Range) -> String {
     let mut parts = Vec::new();
     match (r.lo, r.hi) {
@@ -375,10 +396,6 @@ fn any_of(items: &[String]) -> String {
             items[items.len() - 1]
         ),
     }
-}
-
-fn quote(v: &str) -> String {
-    format!("\"{}\"", v.replace('"', "'"))
 }
 
 /// Everything about the vault the browser needs, read once per run.
@@ -763,7 +780,18 @@ pub fn sentence(ctx: &Ctx, state: &State) -> Vec<Part> {
 
 /// The state as a query in the core query language.
 pub fn to_query(ctx: &Ctx, state: &State) -> String {
-    let mut parts: Vec<String> = state.traits.iter().map(|t| t.to_string()).collect();
+    use crate::query::quote_value;
+    // A trait reads capitalised, as typed: `Character`.
+    let mut parts: Vec<String> = state
+        .traits
+        .iter()
+        .map(|t| {
+            let mut c = t.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        })
+        .collect();
     for f in state.filters.iter().filter(|f| !f.values.is_empty()) {
         let one = match ctx.kind(state, &f.field) {
             Kind::Number => match parse_ranges(&f.values.join(", ")) {
@@ -791,7 +819,7 @@ pub fn to_query(ctx: &Ctx, state: &State) -> String {
                 let alts: Vec<String> = f
                     .values
                     .iter()
-                    .map(|v| format!("{} contains {}", f.field, quote(v)))
+                    .map(|v| format!("{} contains {}", f.field, quote_value(v)))
                     .collect();
                 if alts.len() == 1 {
                     alts[0].clone()
@@ -800,19 +828,16 @@ pub fn to_query(ctx: &Ctx, state: &State) -> String {
                 }
             }
             Kind::Link => {
-                let vs: Vec<String> = f
-                    .values
-                    .iter()
-                    .map(|v| format!("\"[[{}]]\"", display(v)))
-                    .collect();
+                let vs: Vec<String> = f.values.iter().map(|v| format!("[[{}]]", display(v))).collect();
                 if vs.len() == 1 {
                     format!("{} == {}", f.field, vs[0])
                 } else {
-                    format!("{} in [{}]", f.field, vs.join(", "))
+                    // Spaced, so the list's bracket doesn't run into the links' own.
+                    format!("{} in [ {} ]", f.field, vs.join(", "))
                 }
             }
             Kind::Enum => {
-                let vs: Vec<String> = f.values.iter().map(|v| quote(&display(v))).collect();
+                let vs: Vec<String> = f.values.iter().map(|v| quote_value(&display(v))).collect();
                 if vs.len() == 1 {
                     format!("{} == {}", f.field, vs[0])
                 } else {
@@ -823,12 +848,222 @@ pub fn to_query(ctx: &Ctx, state: &State) -> String {
         parts.push(one);
     }
     if !state.search.trim().is_empty() {
-        parts.push(format!("name contains {}", quote(state.search.trim())));
+        parts.push(format!("name contains {}", quote_value(state.search.trim())));
     }
     if !state.query.trim().is_empty() {
-        parts.push(format!("({})", state.query.trim()));
+        // Brackets only where an `||` at the top would otherwise swallow the rest.
+        let q = state.query.trim();
+        parts.push(match crate::query::parse(q) {
+            Ok(e @ crate::query::Expr::Or(..)) if !parts.is_empty() => {
+                format!("({})", crate::query::to_text(&e))
+            }
+            Ok(e) => crate::query::to_text(&e),
+            Err(_) => format!("({q})"),
+        });
     }
     parts.join(" && ")
+}
+
+/// A typed query read back into the browser's controls, as far as they can hold it: a trait test
+/// is a way in, `field == v` and `field in [..]` pick values, `field contains v` fills a text box,
+/// number comparisons make a range and `name contains v` is the name search. The rest stays as the
+/// query, so nothing typed is lost. `sort` and `mode` are kept from `base`.
+pub fn from_query(ctx: &Ctx, base: &State, text: &str) -> Result<State, String> {
+    use crate::query::{Expr, Op, alternatives, conjuncts, parse, to_text};
+    let mut state = State {
+        sort: base.sort.clone(),
+        mode: base.mode,
+        ..State::default()
+    };
+    if text.trim().is_empty() {
+        return Ok(state);
+    }
+    let known: std::collections::BTreeSet<String> = ctx
+        .notes
+        .iter()
+        .flat_map(|n| n.components.iter().map(|c| c.to_lowercase()))
+        .collect();
+    let tests = conjuncts(parse(text)?);
+    // Ways in first: the other tests' kinds are judged among those traits' notes.
+    let mut rest = Vec::new();
+    for t in tests {
+        match &t {
+            Expr::Trait(name) if !state.traits.contains(name) => state.traits.push(name.clone()),
+            Expr::Has { field, trait_: None } if known.contains(field) => {
+                if !state.traits.contains(field) {
+                    state.traits.push(field.clone());
+                }
+            }
+            _ => rest.push(t),
+        }
+    }
+    // A number test: one end of a range, as `parse_ranges` reads it.
+    let bound = |op: Op, v: &str| -> Option<String> {
+        let v = v.trim();
+        v.parse::<f64>().ok()?;
+        Some(match op {
+            Op::Eq => v.to_string(),
+            Op::Gt => format!(">{v}"),
+            Op::Ge => format!(">={v}"),
+            Op::Lt => format!("<{v}"),
+            Op::Le => format!("<={v}"),
+            _ => return None,
+        })
+    };
+    // `age > 20 && age < 30`, `age == 25`: one range of a number field.
+    let range_of = |e: &Expr| -> Option<(String, String)> {
+        let mut field: Option<String> = None;
+        let mut parts = Vec::new();
+        for c in conjuncts(e.clone()) {
+            let Expr::Cmp {
+                field: f,
+                trait_: None,
+                op,
+                value,
+            } = c
+            else {
+                return None;
+            };
+            if field.as_ref().is_some_and(|x| *x != f) || value.len() != 1 {
+                return None;
+            }
+            parts.push(bound(op, &value[0])?);
+            field = Some(f);
+        }
+        Some((field?, parts.join(" ")))
+    };
+    let mut leftover = Vec::new();
+    // Number fields given one range so far, which a further test on them may close.
+    let mut one_range = std::collections::HashSet::new();
+    for t in rest {
+        let alts = alternatives(&t);
+        let taken = match alts.as_slice() {
+            [
+                Expr::Cmp {
+                    field,
+                    trait_: None,
+                    op: Op::Contains,
+                    value,
+                },
+            ] if field == "name" && state.search.is_empty() => {
+                state.search = value[0].clone();
+                true
+            }
+            [
+                Expr::Cmp {
+                    field,
+                    trait_: None,
+                    op: Op::Eq | Op::In,
+                    value,
+                },
+            ] if field != "name"
+                && matches!(ctx.kind(&state, field), Kind::Link | Kind::Enum)
+                && state.values(field).is_empty() =>
+            {
+                for v in value {
+                    state.add(field, &display(v));
+                }
+                true
+            }
+            // `province == A || province == B`: the same as `province in [A, B]`.
+            alts if alts.len() > 1
+                && alts.iter().all(|a| {
+                    matches!(
+                        a,
+                        Expr::Cmp {
+                            trait_: None,
+                            op: Op::Eq,
+                            ..
+                        }
+                    )
+                })
+                && alts.windows(2).all(|w| match (w[0], w[1]) {
+                    (Expr::Cmp { field: a, .. }, Expr::Cmp { field: b, .. }) => a == b,
+                    _ => false,
+                })
+                && match alts[0] {
+                    Expr::Cmp { field, .. } => {
+                        field != "name"
+                            && matches!(ctx.kind(&state, field), Kind::Link | Kind::Enum)
+                            && state.values(field).is_empty()
+                    }
+                    _ => false,
+                } =>
+            {
+                for a in alts {
+                    if let Expr::Cmp { field, value, .. } = a {
+                        state.add(field, &display(&value[0]));
+                    }
+                }
+                true
+            }
+            _ => {
+                // Any of: `field contains a || field contains b`, or number ranges on one field.
+                let texts: Option<(String, Vec<String>)> =
+                    alts.iter()
+                        .try_fold((String::new(), Vec::new()), |(f0, mut vs), a| match a {
+                            Expr::Cmp {
+                                field,
+                                trait_: None,
+                                op: Op::Contains,
+                                value,
+                            } if field != "name" && (f0.is_empty() || f0 == *field) => {
+                                vs.push(value[0].clone());
+                                Some((field.clone(), vs))
+                            }
+                            _ => None,
+                        });
+                let ranges: Option<(String, Vec<String>)> =
+                    alts.iter()
+                        .try_fold((String::new(), Vec::new()), |(f0, mut vs), a| {
+                            let (f, r) = range_of(a)?;
+                            (f0.is_empty() || f0 == f).then(|| {
+                                vs.push(r);
+                                (f, vs)
+                            })
+                        });
+                match (texts, ranges) {
+                    (Some((f, vs)), _)
+                        if ctx.kind(&state, &f) == Kind::Text && state.values(&f).is_empty() =>
+                    {
+                        for v in vs {
+                            state.add(&f, &v);
+                        }
+                        true
+                    }
+                    (_, Some((f, rs))) if ctx.kind(&state, &f) == Kind::Number => {
+                        if state.values(&f).is_empty() {
+                            if rs.len() == 1 {
+                                one_range.insert(f.clone());
+                            }
+                            state.set(&f, &tidy_ranges(&rs.join(", ")));
+                            true
+                        } else if rs.len() == 1 && one_range.contains(&f) {
+                            // `age > 20 && age < 30`: both ends of one range.
+                            let joined = format!("{} {}", state.values(&f).join(" "), rs[0]);
+                            state.set(&f, &tidy_ranges(&joined));
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                }
+            }
+        };
+        if !taken {
+            leftover.push(t);
+        }
+    }
+    state.query = leftover
+        .iter()
+        .map(|e| match e {
+            Expr::Or(..) => format!("({})", to_text(e)),
+            _ => to_text(e),
+        })
+        .collect::<Vec<_>>()
+        .join(" && ");
+    Ok(state)
 }
 
 /// Run the browser for a state.
@@ -1143,6 +1378,64 @@ mod tests {
         }));
         let limit = if cfg!(debug_assertions) { 500 } else { 50 };
         assert!(took.as_millis() < limit, "took {took:?}");
+    }
+
+    #[test]
+    fn a_typed_query_comes_back_as_controls() {
+        let ns = notes();
+        let cfg = Config::default();
+        let ctx = Ctx::new(&ns, None, &cfg);
+        let base = State::default();
+        let s = from_query(
+            &ctx,
+            &base,
+            "Character && affiliation == Firebrand Empire && age > 20 && age <= 40 && name contains a",
+        )
+        .unwrap();
+        assert_eq!(s.traits, vec!["character".to_string()]);
+        assert_eq!(s.values("affiliation"), vec!["Firebrand Empire".to_string()]);
+        assert_eq!(s.values("age"), vec![">20 <=40".to_string()]);
+        assert_eq!(s.search, "a");
+        assert_eq!(s.query, "");
+        assert_eq!(run(&ctx, &s).results, vec![0]);
+        // What the controls can't hold stays as the query.
+        let s = from_query(
+            &ctx,
+            &base,
+            "character && (living_status == deceased || age < 25)",
+        )
+        .unwrap();
+        assert_eq!(s.traits, vec!["character".to_string()]);
+        assert_eq!(s.query, "(living_status == deceased || age < 25)");
+        assert_eq!(
+            to_query(&ctx, &s),
+            "Character && (living_status == deceased || age < 25)"
+        );
+        assert_eq!(run(&ctx, &s).results, vec![0, 1, 2]);
+        let s = from_query(
+            &ctx,
+            &base,
+            "Character && (affiliation == [[House Orien]] || affiliation == Firebrand Empire)",
+        )
+        .unwrap();
+        assert_eq!(
+            s.values("affiliation"),
+            vec!["House Orien".to_string(), "Firebrand Empire".to_string()]
+        );
+        assert_eq!(s.query, "");
+        // Every state the controls make reads back as itself.
+        let mut made = State {
+            traits: vec!["character".into()],
+            ..State::default()
+        };
+        made.add("affiliation", "Firebrand Empire");
+        made.add("affiliation", "House Orien");
+        made.add("living_status", "deceased");
+        made.set("age", "20-30, >60");
+        made.search = "y".into();
+        let back = from_query(&ctx, &base, &to_query(&ctx, &made)).unwrap();
+        assert_eq!(back, made, "{}", to_query(&ctx, &made));
+        assert!(from_query(&ctx, &base, "Character &&").is_err());
     }
 
     #[test]
