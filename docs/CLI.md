@@ -21,9 +21,22 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
 | `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
 | `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`), and the commands they add |
-| `kin <note>` | (lineage) parents, partners, children, then siblings, grandparents and grandchildren worked out |
-| `relation <a> <b>` | (lineage) what b is to a ("uncle Esk's wife", "first cousin once removed") and the chain of family between them |
 | `history`, `undo` | the journal |
+
+### Tracing ties
+
+Read-only, short answers that name the links they used (`--json` for agents).
+
+| Command | What you get |
+|---|---|
+| `ties <note>` | every link out, every link in (by field), and worked-out kin |
+| `kin <note> [--up n] [--down n]` | parents, children and partners as a tree; siblings worked out |
+| `relation <a> <b>` | what a is to b ("first cousin once removed", "sibling's spouse") and the chain |
+| `path <a> <b> [--via f,g]` | the shortest chain of links either way; skips realm/continent/era and very wide notes unless `--via` |
+| `sides <faction> [<faction>]` | who stands with it (affiliation, house, parent factions); with two, who stands with both and kin across |
+| `tensions` | partners, kin and friends on rival sides, with the rivalry |
+
+Kin comes from `parents`/`father`/`mother`, `children` and `spouse`/`partners`, read both ways.
 
 ### Queries
 

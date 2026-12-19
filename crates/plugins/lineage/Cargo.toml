@@ -14,4 +14,3 @@ lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }
-serde_json.workspace = true

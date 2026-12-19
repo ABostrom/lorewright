@@ -1,4 +1,6 @@
-//! `[[` in the editor offers note names (with their traits), and `[[Note#` offers its headings.
+//! Completion in the editor. `[[` offers note names (with their traits) and `[[Note#` its headings.
+//! In the frontmatter it knows the note's traits: a new line offers the fields they define, an enum
+//! field offers its values, and a link field lists notes of the kinds it takes first.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -17,9 +19,46 @@ pub type Names = Rc<RefCell<Vec<(String, String, Vec<String>)>>>;
 /// Lower-case note name (and each alias) -> the note's headings, in order.
 pub type Headings = Rc<RefCell<std::collections::HashMap<String, Vec<String>>>>;
 
+/// A field a trait defines, as completion needs it.
+#[derive(Clone, Debug, Default)]
+pub struct FieldInfo {
+    pub name: String,
+    pub kind: String,
+    pub to: Vec<String>,
+    pub values: Vec<String>,
+}
+
+/// Trait name -> the fields it defines.
+pub type Fields = Rc<RefCell<std::collections::BTreeMap<String, Vec<FieldInfo>>>>;
+
 pub struct LinkCompletions {
     pub names: Names,
     pub headings: Headings,
+    pub fields: Fields,
+}
+
+/// Keys any note may carry.
+const COMMON_KEYS: &[&str] = &["status", "aliases", "tags", "created", "updated", "publish"];
+
+/// If `offset` is inside the frontmatter, the frontmatter text before it.
+fn frontmatter_before(text: &str, offset: usize) -> Option<&str> {
+    let rest = text.strip_prefix("---\n")?;
+    let end = rest.find("\n---").map_or(rest.len(), |e| e + 1);
+    (offset >= 4 && offset - 4 <= end).then(|| &rest[..offset - 4])
+}
+
+/// The key the cursor's line belongs to: its own `key:`, or the one above a list item.
+fn current_key(fm_before: &str) -> Option<String> {
+    let mut lines = fm_before.rsplit('\n');
+    lines.next(); // the cursor's own line, up to the cursor
+    let own = fm_before.rsplit('\n').next().unwrap_or("");
+    let key_of = |l: &str| {
+        (!l.starts_with([' ', '\t', '-', '#']))
+            .then(|| l.split_once(':').map(|(k, _)| k.trim().to_string()))
+            .flatten()
+            .filter(|k| !k.is_empty())
+    };
+    key_of(own).or_else(|| lines.find_map(key_of))
 }
 
 /// The headings of a Markdown text, skipping frontmatter and fenced code.
@@ -83,9 +122,33 @@ impl CompletionProvider for LinkCompletions {
             .map(|i| i + 1)
             .unwrap_or(0);
         let line = rope.slice(line_start..offset).to_string();
+        let full = rope.to_string();
+        let fm = frontmatter_before(&full, offset);
+        let traits = if fm.is_some() {
+            lorewright_core::note::Note::parse(String::new(), &full).components
+        } else {
+            Vec::new()
+        };
+        let field = |key: &str| -> Option<FieldInfo> {
+            let fields = self.fields.borrow();
+            traits
+                .iter()
+                .find_map(|t| fields.get(t)?.iter().find(|f| f.name == key).cloned())
+        };
         let Some(rel_start) = link_start(&line) else {
+            if let Some(fm) = fm {
+                return Task::ready(Ok(CompletionResponse::Array(
+                    self.frontmatter_items(rope, offset, &line, fm, &traits, &field),
+                )));
+            }
             return empty();
         };
+        // In a link field, notes of the kinds it takes come first.
+        let wanted: Vec<String> = fm
+            .and_then(current_key)
+            .and_then(|k| field(&k))
+            .map(|f| f.to)
+            .unwrap_or_default();
         let typed = &line[rel_start..];
         let close = rope.slice(offset..(offset + 2).min(rope.len())) == "]]";
         if let Some((note, part)) = typed.split_once('#') {
@@ -130,12 +193,17 @@ impl CompletionProvider for LinkCompletions {
         let names = self.names.borrow();
         for (name, traits, aliases) in names.iter() {
             let n = name.to_lowercase();
+            let off_kind = if wanted.is_empty() || traits.split(", ").any(|t| wanted.iter().any(|w| w == t)) {
+                0
+            } else {
+                3
+            };
             if n.starts_with(&q) {
-                hits.push((0, name, traits, None));
+                hits.push((off_kind, name, traits, None));
             } else if n.contains(&q) {
-                hits.push((1, name, traits, None));
+                hits.push((1 + off_kind, name, traits, None));
             } else if let Some(a) = aliases.iter().find(|a| a.to_lowercase().starts_with(&q)) {
-                hits.push((2, name, traits, Some(a)));
+                hits.push((2 + off_kind, name, traits, Some(a)));
             }
         }
         hits.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.len().cmp(&b.1.len())).then(a.1.cmp(b.1)));
@@ -170,6 +238,92 @@ impl CompletionProvider for LinkCompletions {
     }
 }
 
+impl LinkCompletions {
+    /// Field names on a new frontmatter line, and an enum field's values after `key: `.
+    fn frontmatter_items(
+        &self,
+        rope: &Rope,
+        offset: usize,
+        line: &str,
+        fm: &str,
+        traits: &[String],
+        field: &dyn Fn(&str) -> Option<FieldInfo>,
+    ) -> Vec<CompletionItem> {
+        let item =
+            |label: String, detail: String, from: usize, new_text: String, typed: &str| CompletionItem {
+                label,
+                filter_text: Some(typed.to_string()),
+                kind: Some(CompletionItemKind::FIELD),
+                detail: Some(detail),
+                text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                    range: Range {
+                        start: rope.offset_to_position(from),
+                        end: rope.offset_to_position(offset),
+                    },
+                    new_text,
+                })),
+                ..Default::default()
+            };
+        // `key: par|` on an enum field: its values.
+        if let Some((key, rest)) = line.split_once(':')
+            && !line.starts_with([' ', '\t', '-'])
+            && !rest.contains('[')
+            && let Some(f) = field(key.trim())
+            && f.kind == "enum"
+        {
+            let typed = rest.trim_start();
+            let q = typed.to_lowercase();
+            let from = offset - typed.len();
+            return f
+                .values
+                .iter()
+                .filter(|v| v.to_lowercase().starts_with(&q) && v.as_str() != typed)
+                .map(|v| item(v.clone(), format!("{} value", f.name), from, v.clone(), typed))
+                .collect();
+        }
+        // A new key: the fields of the note's traits it doesn't have yet.
+        let typed = line;
+        if typed.is_empty()
+            || typed.contains(':')
+            || !typed
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            || traits.is_empty()
+        {
+            return Vec::new();
+        }
+        let have: Vec<String> = fm
+            .lines()
+            .filter_map(|l| {
+                (!l.starts_with([' ', '\t', '-']))
+                    .then(|| l.split_once(':').map(|(k, _)| k.trim().to_string()))
+                    .flatten()
+            })
+            .collect();
+        let q = typed.to_lowercase();
+        let fields = self.fields.borrow();
+        let mut out = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let ours = traits.iter().flat_map(|t| {
+            fields
+                .get(t)
+                .into_iter()
+                .flatten()
+                .map(move |f| (f.name.clone(), format!("{t} · {}", f.kind)))
+        });
+        let common = COMMON_KEYS
+            .iter()
+            .map(|k| (k.to_string(), "any note".to_string()));
+        for (name, detail) in ours.chain(common) {
+            if name.starts_with(&q) && !have.contains(&name) && seen.insert(name.clone()) {
+                let from = offset - typed.len();
+                out.push(item(name.clone(), detail, from, format!("{name}: "), typed));
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -178,6 +332,16 @@ mod tests {
         assert_eq!(super::link_start("see [[Grey]] and"), None);
         assert_eq!(super::link_start("[[A|b"), None);
         assert_eq!(super::link_start("plain"), None);
+    }
+
+    #[test]
+    fn frontmatter_context() {
+        let text = "---\ncomponents: [settlement]\nleadership:\n  - \"[[A]]\"\n  - \"[[\n---\nbody";
+        let at = text.rfind("[[").unwrap() + 2;
+        let fm = super::frontmatter_before(text, at).unwrap();
+        assert_eq!(super::current_key(fm).as_deref(), Some("leadership"));
+        assert!(super::frontmatter_before(text, text.len()).is_none());
+        assert_eq!(super::current_key("province: \"[[").as_deref(), Some("province"));
     }
 
     #[test]

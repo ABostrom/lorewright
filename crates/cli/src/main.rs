@@ -284,6 +284,32 @@ enum Cmd {
     /// The titles a character's roles give them, worded by `.lorewright/roles.toml` for who they are
     /// and what the role is of ("Reeve of Old Ashstead"). Without a note: every character with a role.
     Titles { note: Option<String> },
+    /// Family around a person: parents and children (stored both ways), partners, and worked-out kin.
+    Kin {
+        note: String,
+        /// Generations up.
+        #[arg(long, default_value_t = 2)]
+        up: usize,
+        /// Generations down.
+        #[arg(long, default_value_t = 2)]
+        down: usize,
+    },
+    /// What a is to b by blood or marriage ("first cousin", "sibling's spouse"), with the links used.
+    Relation { a: String, b: String },
+    /// The shortest chain of links between two notes, either way along each link.
+    Path {
+        a: String,
+        b: String,
+        /// Only through these fields (comma-separated), e.g. parents,children,spouse.
+        #[arg(long)]
+        via: Option<String>,
+    },
+    /// Every tie a note has: its links out, the links in, and worked-out kin.
+    Ties { note: String },
+    /// Partners, kin and friends who stand on rival sides, with why.
+    Tensions,
+    /// Who stands with a faction or house; with two, who stands with both or has kin across.
+    Sides { a: String, b: Option<String> },
     /// What the world map knows about a point ("x,y" fractions): the region, rivers, coast,
     /// mountains and settlements around it. What a generator made there reads as `{here.*}`.
     Here { at: String },
@@ -872,6 +898,12 @@ fn run(cli: Cli) -> Res<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Kin { note, up, down } => cmd_kin(&cx, &note, up, down),
+        Cmd::Relation { a, b } => cmd_relation(&cx, &a, &b),
+        Cmd::Path { a, b, via } => cmd_path(&cx, &a, &b, via.as_deref()),
+        Cmd::Ties { note } => cmd_ties(&cx, &note),
+        Cmd::Tensions => cmd_tensions(&cx),
+        Cmd::Sides { a, b } => cmd_sides(&cx, &a, b.as_deref()),
         Cmd::Here { at } => {
             let at = point(&at)?;
             let files = lorewright_build::Config::load(&cx.root)?
@@ -2072,6 +2104,252 @@ fn cmd_views(cx: &Ctx, action: ViewCmd) -> Res<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+// ---- Tracing ties (read-only) ----
+
+fn graph_find(g: &lorewright_core::kin::Graph, name: &str) -> Res<usize> {
+    g.find(name).ok_or_else(|| format!("no note called '{name}'"))
+}
+
+fn emit(cx: &Ctx, json: Json, text: impl FnOnce() -> String) -> Res<ExitCode> {
+    if cx.json {
+        println!("{json}");
+    } else {
+        let t = text();
+        if !t.is_empty() {
+            println!("{t}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn hops_text(hops: &[lorewright_core::kin::Hop]) -> String {
+    let mut out = String::new();
+    for (k, h) in hops.iter().enumerate() {
+        if k == 0 {
+            out.push_str(&h.from);
+        }
+        match h.dir.as_str() {
+            "out" => out.push_str(&format!(" -{}-> {}", h.field, h.to)),
+            _ => out.push_str(&format!(" <-{}- {}", h.field, h.to)),
+        }
+    }
+    out
+}
+
+fn cmd_kin(cx: &Ctx, note: &str, up: usize, down: usize) -> Res<ExitCode> {
+    let g = lorewright_core::kin::Graph::build(&cx.vault);
+    let i = graph_find(&g, note)?;
+    fn tree(
+        g: &lorewright_core::kin::Graph,
+        i: usize,
+        depth: usize,
+        next: &dyn Fn(usize) -> Vec<usize>,
+        seen: &mut Vec<usize>,
+    ) -> Json {
+        let mut kids = Vec::new();
+        if depth > 0 {
+            for j in next(i) {
+                if !seen.contains(&j) {
+                    seen.push(j);
+                    kids.push(tree(g, j, depth - 1, next, seen));
+                }
+            }
+        }
+        let partners: Vec<String> = g.partners(i).into_iter().map(|p| g.name(p)).collect();
+        json!({"name": g.name(i), "partners": partners, "next": kids})
+    }
+    let ups = tree(&g, i, up, &|x| g.parents(x), &mut vec![i]);
+    let downs = tree(&g, i, down, &|x| g.children(x), &mut vec![i]);
+    let siblings: Vec<String> = g.siblings(i).into_iter().map(|x| g.name(x)).collect();
+    let j = json!({"note": g.name(i), "partners": downs["partners"], "siblings": siblings,
+        "ancestors": ups["next"], "descendants": downs["next"]});
+    emit(cx, j.clone(), || {
+        fn lines(v: &Json, pad: usize, out: &mut Vec<String>) {
+            for n in v.as_array().into_iter().flatten() {
+                let partners = n["partners"]
+                    .as_array()
+                    .map(|p| p.iter().filter_map(Json::as_str).collect::<Vec<_>>().join(", "));
+                let with = match partners {
+                    Some(p) if !p.is_empty() => format!("  (with {p})"),
+                    _ => String::new(),
+                };
+                out.push(format!(
+                    "{}{}{with}",
+                    "  ".repeat(pad),
+                    n["name"].as_str().unwrap_or("")
+                ));
+                lines(&n["next"], pad + 1, out);
+            }
+        }
+        let mut out = vec![g.name(i)];
+        let p = j["partners"]
+            .as_array()
+            .map(|p| p.iter().filter_map(Json::as_str).collect::<Vec<_>>().join(", "))
+            .unwrap_or_default();
+        if !p.is_empty() {
+            out.push(format!("partners: {p}"));
+        }
+        if !siblings.is_empty() {
+            out.push(format!("siblings (worked out): {}", siblings.join(", ")));
+        }
+        if j["ancestors"].as_array().is_some_and(|a| !a.is_empty()) {
+            out.push("ancestors:".into());
+            lines(&j["ancestors"], 1, &mut out);
+        }
+        if j["descendants"].as_array().is_some_and(|a| !a.is_empty()) {
+            out.push("descendants:".into());
+            lines(&j["descendants"], 1, &mut out);
+        }
+        if out.len() == 1 {
+            out.push("no kin written (parents, children, spouse)".into());
+        }
+        out.join("\n")
+    })
+}
+
+fn cmd_relation(cx: &Ctx, a: &str, b: &str) -> Res<ExitCode> {
+    let g = lorewright_core::kin::Graph::build(&cx.vault);
+    let (ia, ib) = (graph_find(&g, a)?, graph_find(&g, b)?);
+    match g.relation(ia, ib) {
+        Some(r) => emit(cx, serde_json::to_value(&r).map_err(|e| e.to_string())?, || {
+            let through = r
+                .through
+                .as_ref()
+                .map(|t| format!(" (through {t})"))
+                .unwrap_or_default();
+            format!(
+                "{} is {}'s {}{through}\n{}",
+                g.name(ia),
+                g.name(ib),
+                r.term,
+                hops_text(&r.path)
+            )
+        }),
+        None => emit(cx, Json::Null, || {
+            format!("{} and {} are not kin by what's written", g.name(ia), g.name(ib))
+        }),
+    }
+}
+
+fn cmd_path(cx: &Ctx, a: &str, b: &str, via: Option<&str>) -> Res<ExitCode> {
+    let g = lorewright_core::kin::Graph::build(&cx.vault);
+    let (ia, ib) = (graph_find(&g, a)?, graph_find(&g, b)?);
+    let fields: Vec<String> = via
+        .map(|v| {
+            v.split(',')
+                .map(|f| f.trim().to_lowercase())
+                .filter(|f| !f.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let refs: Vec<&str> = fields.iter().map(String::as_str).collect();
+    let hops = g.path(ia, ib, via.map(|_| refs.as_slice()));
+    match hops {
+        Some(h) => emit(cx, serde_json::to_value(&h).map_err(|e| e.to_string())?, || {
+            hops_text(&h)
+        }),
+        None => emit(cx, Json::Null, || {
+            format!("no chain of links from {} to {}", g.name(ia), g.name(ib))
+        }),
+    }
+}
+
+fn cmd_ties(cx: &Ctx, note: &str) -> Res<ExitCode> {
+    let g = lorewright_core::kin::Graph::build(&cx.vault);
+    let i = graph_find(&g, note)?;
+    let ties = g.ties(i);
+    emit(
+        cx,
+        serde_json::to_value(&ties).map_err(|e| e.to_string())?,
+        || {
+            let mut by: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+            for t in &ties {
+                by.entry((t.dir.clone(), t.field.clone()))
+                    .or_default()
+                    .push(t.note.clone());
+            }
+            by.iter()
+                .map(|((dir, f), ns)| {
+                    let label = match dir.as_str() {
+                        "out" => format!("{f}:"),
+                        "in" => format!("named in {f} by:"),
+                        _ => format!("{f} (worked out):"),
+                    };
+                    format!("{label} {}", ns.join(", "))
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        },
+    )
+}
+
+fn cmd_tensions(cx: &Ctx) -> Res<ExitCode> {
+    let g = lorewright_core::kin::Graph::build(&cx.vault);
+    let t = g.tensions();
+    emit(cx, serde_json::to_value(&t).map_err(|e| e.to_string())?, || {
+        if t.is_empty() {
+            return "no ties across rival sides".into();
+        }
+        t.iter()
+            .map(|x| format!("{} and {} ({}): {}", x.a, x.b, x.tie, x.why))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+}
+
+fn cmd_sides(cx: &Ctx, a: &str, b: Option<&str>) -> Res<ExitCode> {
+    let g = lorewright_core::kin::Graph::build(&cx.vault);
+    let ia = graph_find(&g, a)?;
+    let ma = g.members(ia);
+    let names = |v: &[usize]| v.iter().map(|&x| g.name(x)).collect::<Vec<_>>();
+    let Some(b) = b else {
+        let m = names(&ma);
+        return emit(cx, json!({"side": g.name(ia), "members": m}), || {
+            format!("{} ({}): {}", g.name(ia), m.len(), m.join(", "))
+        });
+    };
+    let ib = graph_find(&g, b)?;
+    let mb = g.members(ib);
+    let both: Vec<usize> = ma.iter().copied().filter(|x| mb.contains(x)).collect();
+    let mut across: Vec<Json> = Vec::new();
+    for &x in &ma {
+        for &y in &mb {
+            if x != y
+                && !both.contains(&x)
+                && !both.contains(&y)
+                && let Some(r) = g.relation(x, y)
+            {
+                across.push(json!({"a": g.name(x), "b": g.name(y), "term": r.term}));
+            }
+        }
+    }
+    let rivals = g.rivals(ia, ib);
+    let j = json!({"a": g.name(ia), "b": g.name(ib), "rivals": rivals,
+        "a_members": names(&ma), "b_members": names(&mb), "both": names(&both), "kin_across": across});
+    emit(cx, j, || {
+        let mut out = vec![format!(
+            "{} ({}) and {} ({}){}",
+            g.name(ia),
+            ma.len(),
+            g.name(ib),
+            mb.len(),
+            if rivals { ": rivals" } else { "" }
+        )];
+        if !both.is_empty() {
+            out.push(format!("with both: {}", names(&both).join(", ")));
+        }
+        for k in &across {
+            out.push(format!(
+                "kin across: {} is {}'s {}",
+                k["a"].as_str().unwrap_or(""),
+                k["b"].as_str().unwrap_or(""),
+                k["term"].as_str().unwrap_or("")
+            ));
+        }
+        out.join("\n")
+    })
 }
 
 /// "x,y" map fractions.

@@ -76,7 +76,7 @@ One at a time, each as its own change:
 |---|---|---|
 | Graph | view | moved (the first plugin) |
 | Timeline | view | after the timeline rewrite lands; its `core::timeline` moves with it |
-| Lineage | view | new, `crates/plugins/lineage`: Family tree panel, `kin` and `relation` commands |
+| Lineage | view | new, `crates/plugins/lineage`: the Family tree panel (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
 | Knowledge, calendars | view | new: built as plugins from the start |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
