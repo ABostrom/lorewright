@@ -4180,6 +4180,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "serde_json",
 ]
 
 [[package]]

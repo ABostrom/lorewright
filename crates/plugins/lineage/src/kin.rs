@@ -282,6 +282,70 @@ impl Family {
     }
 }
 
+/// A family chart in Mermaid, which Obsidian draws inside a ```` ```mermaid ```` block: everyone
+/// within `steps` parent, child or partner links of `i`, couples joined at a small dot their
+/// children hang from. Each name is a link to its note in Obsidian.
+pub fn mermaid(f: &Family, v: &Vault, i: usize, steps: usize) -> String {
+    // Who's in it: a walk of `steps` links out.
+    let mut depth: BTreeMap<usize, usize> = BTreeMap::from([(i, 0)]);
+    let mut queue = VecDeque::from([i]);
+    while let Some(j) = queue.pop_front() {
+        let d = depth[&j];
+        if d == steps {
+            continue;
+        }
+        for &k in f.parents[j].iter().chain(&f.children[j]).chain(&f.partners[j]) {
+            if let std::collections::btree_map::Entry::Vacant(e) = depth.entry(k) {
+                e.insert(d + 1);
+                queue.push_back(k);
+            }
+        }
+    }
+    let label = |k: usize| stem(v, k).replace('"', "#quot;");
+    let mut out = String::from("flowchart TD\n");
+    for &k in depth.keys() {
+        out.push_str(&format!("    n{k}[\"{}\"]\n", label(k)));
+    }
+    // A dot for each couple: partners, and any two who share a child.
+    let mut couples: BTreeSet<(usize, usize)> = BTreeSet::new();
+    for &a in depth.keys() {
+        for &b in &f.partners[a] {
+            if a < b && depth.contains_key(&b) {
+                couples.insert((a, b));
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    for &c in depth.keys() {
+        let ps: Vec<usize> = f.parents[c]
+            .iter()
+            .copied()
+            .filter(|p| depth.contains_key(p))
+            .collect();
+        if let [a, b] = ps[..] {
+            couples.insert((a.min(b), a.max(b)));
+            lines.push(format!("    u{}_{} --> n{c}", a.min(b), a.max(b)));
+        } else {
+            for p in ps {
+                lines.push(format!("    n{p} --> n{c}"));
+            }
+        }
+    }
+    for &(a, b) in &couples {
+        let tie = if f.partners[a].contains(&b) { "---" } else { "-.-" };
+        out.push_str(&format!(
+            "    u{a}_{b}(( ))\n    n{a} {tie} u{a}_{b}\n    n{b} {tie} u{a}_{b}\n"
+        ));
+    }
+    for l in lines {
+        out.push_str(&l);
+        out.push('\n');
+    }
+    let ids: Vec<String> = depth.keys().map(|k| format!("n{k}")).collect();
+    out.push_str(&format!("    class {} internal-link\n", ids.join(",")));
+    out
+}
+
 fn stem(v: &Vault, i: usize) -> &str {
     &v.notes[i].stem
 }
@@ -463,6 +527,21 @@ mod tests {
             .collect();
         assert_eq!(words.len(), 4, "{words:?}");
         assert_eq!(words.last().unwrap().1, "Fen");
+
+        // The Mermaid chart: Esk and Fen joined at a dot Ira hangs from, Hale under Dara alone.
+        let m = mermaid(&f, &v, ix("Esk"), 2);
+        let (esk, fen, ira, dara, hale) = (ix("Esk"), ix("Fen"), ix("Ira"), ix("Dara"), ix("Hale"));
+        let (a, b) = (esk.min(fen), esk.max(fen));
+        assert!(m.starts_with("flowchart TD\n"), "{m}");
+        assert!(m.contains(&format!("n{esk}[\"Esk\"]")), "{m}");
+        assert!(m.contains(&format!("n{a} --- u{a}_{b}")), "{m}");
+        assert!(m.contains(&format!("u{a}_{b} --> n{ira}")), "{m}");
+        assert!(
+            !m.contains(&format!("n{hale}[")),
+            "Hale is three links from Esk: {m}"
+        );
+        assert!(m.contains(&format!("n{dara}[")), "{m}");
+        assert!(m.contains("internal-link"), "{m}");
         let _ = std::fs::remove_dir_all(root);
     }
 }
