@@ -23,6 +23,7 @@ mod watch;
 mod wikilinks;
 mod workspaces;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -43,6 +44,8 @@ actions!(
     [
         OpenSwitcher,
         OpenVault,
+        NewTab,
+        CloseTab,
         Save,
         CycleMode,
         Back,
@@ -90,6 +93,8 @@ pub struct Workspace {
     dock_area: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     editor: Entity<NoteEditor>,
+    /// Extra note tabs, besides the main note panel.
+    tabs: Rc<RefCell<Vec<WeakEntity<NoteEditor>>>>,
     panels: workspaces::Panels,
     /// Every plugin view compiled in; `panels.plugins` holds the ones the vault has on.
     plugin_views: Vec<PluginView>,
@@ -161,6 +166,17 @@ impl Workspace {
             let name = handle.panel_name(cx);
             gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
         }
+        // Extra note tabs come back from a saved layout on the note they showed.
+        let tabs: Rc<RefCell<Vec<WeakEntity<NoteEditor>>>> = Default::default();
+        {
+            let (lore, tabs) = (lore.clone(), tabs.clone());
+            gpui_kit::component::dock::register_panel(cx, editor::TAB_PANEL, move |b, window, cx| {
+                let rel = editor::tab_note(&b.state().info);
+                let tab = cx.new(|cx| NoteEditor::restored_tab(lore.clone(), rel, window, cx));
+                tabs.borrow_mut().push(tab.downgrade());
+                gpui_kit::component::dock::panel_handle(tab)
+            });
+        }
 
         dock_area.update(cx, |area, cx| {
             workspaces::apply_built_in("Writing", &panels, area, window, cx);
@@ -205,15 +221,17 @@ impl Workspace {
                 if matches!(ev, LoreEvent::VaultOpened | LoreEvent::PluginsChanged) {
                     this.use_plugin_settings(window, cx);
                 }
+                if let LoreEvent::OpenTab(i) = ev {
+                    this.open_tab(*i, window, cx);
+                }
                 if let LoreEvent::ShowNote { edit, line } = ev {
-                    let slot = this.panels.editor.clone();
-                    this.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
+                    this.show_note_panel(window, cx);
                     // A new note opens ready to type in, as in any notes app.
                     if *edit {
-                        this.editor.update(cx, |e, cx| e.ready_to_type(window, cx));
+                        this.note_panel(cx).update(cx, |e, cx| e.ready_to_type(window, cx));
                     }
                     if let Some(line) = *line {
-                        this.editor.update(cx, |e, cx| e.show_line(line, window, cx));
+                        this.note_panel(cx).update(cx, |e, cx| e.show_line(line, window, cx));
                     }
                 }
                 if let LoreEvent::QueryHandedTo(panel) = ev
@@ -225,7 +243,9 @@ impl Workspace {
                 let slot = match ev {
                     LoreEvent::QueryChosen(_) => Some(this.panels.browser.clone()),
                     LoreEvent::QueryHandedTo(p) if p == "ContentBrowser" => Some(this.panels.browser.clone()),
-                    LoreEvent::NoteOpened => Some(this.panels.editor.clone()),
+                    LoreEvent::NoteOpened if this.lore.read(cx).active_editor.is_none() => {
+                        Some(this.panels.editor.clone())
+                    }
                     _ => None,
                 };
                 if let Some(slot) = slot {
@@ -276,6 +296,7 @@ impl Workspace {
             dock_area,
             _skin: skin,
             editor,
+            tabs,
             panels,
             plugin_views,
             saved: workspaces::load(),
@@ -283,6 +304,88 @@ impl Workspace {
             update_ready: None,
             _subs: subs,
         }
+    }
+
+    /// The note panel in use: the last one clicked or typed in.
+    fn note_panel(&self, cx: &App) -> Entity<NoteEditor> {
+        self.lore
+            .read(cx)
+            .active_editor
+            .as_ref()
+            .and_then(|e| e.upgrade())
+            .unwrap_or_else(|| self.editor.clone())
+    }
+
+    /// Save typing in every note panel.
+    fn save_notes(&mut self, cx: &mut Context<Self>) {
+        self.tabs.borrow_mut().retain(|t| t.upgrade().is_some());
+        let tabs: Vec<_> = self.tabs.borrow().iter().filter_map(|t| t.upgrade()).collect();
+        for e in std::iter::once(self.editor.clone()).chain(tabs) {
+            e.update(cx, |e, cx| e.save_now(cx));
+        }
+    }
+
+    /// Bring the note panel in use to the front.
+    fn show_note_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = self.note_panel(cx);
+        if panel == self.editor {
+            let slot = self.panels.editor.clone();
+            self.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
+        } else {
+            let id = gpui_kit::component::dock::PanelId::from(panel.entity_id());
+            self.dock_area.update(cx, |area, cx| area.select_panel(id, window, cx));
+        }
+    }
+
+    /// Close the note tab in use. The main note panel stays (the Window menu hides it).
+    fn close_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = self.note_panel(cx);
+        if panel != self.editor {
+            self.dock_area
+                .update(cx, |area, cx| area.remove_panel(panel, window, cx));
+        }
+    }
+
+    /// Open note `i` in a new tab, in the same group as the note panel in use.
+    fn open_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::dock::{InsertTarget, PanelId};
+        let beside = PanelId::from(self.note_panel(cx).entity_id());
+        let lore = self.lore.clone();
+        let tab = cx.new(|cx| NoteEditor::new_tab(lore, Some(i), window, cx));
+        self.tabs.borrow_mut().push(tab.downgrade());
+        let id = PanelId::from(tab.entity_id());
+        let view = gpui_kit::component::dock::panel_handle(tab);
+        self.dock_area.update(cx, |area, cx| {
+            let home = [
+                DockPlacement::Center,
+                DockPlacement::Left,
+                DockPlacement::Right,
+                DockPlacement::Bottom,
+            ]
+            .into_iter()
+            .find_map(|p| {
+                let tree = area.layout(p)?;
+                let node = tree.find_panel_node(beside)?;
+                let ix = tree.find_node(node).and_then(|n| match n.kind() {
+                    gpui_kit::component::dock::PaneRef::Tabs { panels, .. } => {
+                        panels.iter().position(|p| *p == beside)
+                    }
+                    _ => None,
+                });
+                Some((p, node, ix))
+            });
+            let place = home.map(|h| h.0).unwrap_or(DockPlacement::Center);
+            area.add_panel_view(view, place, None, window, cx);
+            if let Some((_, node, ix)) = home {
+                let target = InsertTarget::Tabs {
+                    node,
+                    ix: ix.map(|k| k + 1),
+                    activate: true,
+                };
+                area.move_panel(id, target, window, cx);
+            }
+            area.select_panel(id, window, cx);
+        });
     }
 
     /// Open a view as a tab in the middle, or bring it to the front wherever it is docked.
@@ -544,6 +647,8 @@ impl Workspace {
             act("Go to note", "Ctrl K", Box::new(OpenSwitcher)),
             act("Search inside notes", "Ctrl Shift F", Box::new(SearchNotes)),
             act("New note", "Ctrl N", Box::new(NewNote)),
+            act("Open this note in a new tab", "Ctrl T", Box::new(NewTab)),
+            act("Close this note tab", "Ctrl W", Box::new(CloseTab)),
             act("Rename this note", "F2", Box::new(RenameNote)),
             act("Delete this note", "", Box::new(DeleteNote)),
             act("Save", "Ctrl S", Box::new(Save)),
@@ -597,13 +702,13 @@ impl Workspace {
     }
 
     fn undo_change(&mut self, cx: &mut Context<Self>) {
-        self.editor.update(cx, |e, cx| e.save_now(cx));
+        self.save_notes(cx);
         let result = self.lore.update(cx, |l, cx| l.undo(cx));
         let msg = match result {
             Ok(label) => format!("Undid: {label}"),
             Err(e) => format!("Nothing undone: {e}"),
         };
-        self.editor.update(cx, |e, cx| e.set_status(msg, cx));
+        self.note_panel(cx).update(cx, |e, cx| e.set_status(msg, cx));
     }
 
     fn toggle_dock_button(
@@ -683,7 +788,7 @@ impl Render for Workspace {
                             .xsmall()
                             .label(format!("Restart to update ({v})"))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.editor.update(cx, |e, cx| e.save_now(cx));
+                                this.save_notes(cx);
                                 update::restart();
                             })),
                     )
@@ -832,9 +937,15 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, _: &OpenVault, _, cx| this.open_vault_dialog(cx)))
-            .on_action(cx.listener(|this, _: &Save, _, cx| this.editor.update(cx, |e, cx| e.save_now(cx))))
+            .on_action(cx.listener(|this, _: &NewTab, window, cx| {
+                if let Some(i) = this.lore.read(cx).current {
+                    this.open_tab(i, window, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_tab(window, cx)))
+            .on_action(cx.listener(|this, _: &Save, _, cx| this.save_notes(cx)))
             .on_action(cx.listener(|this, _: &CycleMode, window, cx| {
-                this.editor.update(cx, |e, cx| e.cycle_mode(window, cx))
+                this.note_panel(cx).update(cx, |e, cx| e.cycle_mode(window, cx))
             }))
             .on_action(cx.listener(|this, _: &UndoChange, _, cx| this.undo_change(cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.lore.update(cx, |l, cx| l.back(cx))))
@@ -845,15 +956,15 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, _: &RenameNote, window, cx| {
-                this.editor.update(cx, |e, cx| e.save_now(cx));
+                this.save_notes(cx);
                 note_actions::rename(this.lore.clone(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &DeleteNote, window, cx| {
-                this.editor.update(cx, |e, cx| e.save_now(cx));
+                this.save_notes(cx);
                 note_actions::delete(this.lore.clone(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
-                this.editor.update(cx, |e, cx| e.save_now(cx));
+                this.save_notes(cx);
                 search::open(this.lore.clone(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &CommandPalette, window, cx| {
@@ -887,6 +998,10 @@ fn main() {
                 KeyBinding::new("cmd-k", OpenSwitcher, None),
                 KeyBinding::new("ctrl-p", OpenSwitcher, None),
                 KeyBinding::new("ctrl-o", OpenVault, None),
+                KeyBinding::new("ctrl-t", NewTab, None),
+                KeyBinding::new("cmd-t", NewTab, None),
+                KeyBinding::new("ctrl-w", CloseTab, None),
+                KeyBinding::new("cmd-w", CloseTab, None),
                 KeyBinding::new("ctrl-s", Save, None),
                 KeyBinding::new("cmd-s", Save, None),
                 KeyBinding::new("ctrl-e", CycleMode, None),

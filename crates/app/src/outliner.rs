@@ -281,8 +281,13 @@ impl Render for Outliner {
                                     .child(item.label.clone()),
                             );
                         if let Some(i) = note {
-                            row = row.on_click(move |_, _, cx| {
-                                lore.update(cx, |l, cx| l.open_note(i, cx));
+                            // Ctrl click (Cmd on a Mac) opens it in a new tab, as in a browser.
+                            row = row.on_click(move |ev, _, cx| {
+                                if ev.modifiers().secondary(cx) {
+                                    lore.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)));
+                                } else {
+                                    lore.update(cx, |l, cx| l.open_note(i, cx));
+                                }
                             });
                         }
                         row
@@ -323,7 +328,11 @@ fn row_menu(lore: &Entity<Lore>, entry: &TreeEntry, menu: PopupMenu) -> PopupMen
         lore.clone(),
         lore.clone(),
     );
+    let l6 = lore.clone();
     menu.item(PopupMenuItem::new("Open").on_click(move |_, _, cx| open(&l1, cx)))
+        .item(PopupMenuItem::new("Open in new tab").on_click(move |_, _, cx| {
+            l6.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)))
+        }))
         .item(PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
             open(&l2, cx);
             crate::note_actions::rename(l2.clone(), window, cx);
