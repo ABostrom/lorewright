@@ -17,7 +17,9 @@ run, and say in the pull request that it passed.
 `ABostrom/lorewright-releases`: the Velopack installer and update package that installed copies
 update to, plus the zip and the Linux CLI on the "latest" pre-release. `--setup` installs the tools
 once (MinGW, Wine, .NET and vpk, wasm-bindgen), `--no-publish` only builds into `dist/`, and
-`--stable` publishes the version in `Cargo.toml` as a stable release.
+`--stable` publishes the version in `Cargo.toml` as a stable release. Claude's cloud sessions may
+build but not create releases: there, build with `--no-publish`, copy `dist/` (and the script) to a
+machine signed in to `gh` (Git Bash on Windows is fine) and run `--publish-only` there.
 
 The Windows app is cross-compiled for `x86_64-pc-windows-gnu`. GPUI's Direct3D shaders are compiled
 by Microsoft's `fxc.exe` (from the Windows SDK package on nuget.org) under Wine, so they match a

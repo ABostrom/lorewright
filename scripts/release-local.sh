@@ -8,6 +8,11 @@
 #   scripts/release-local.sh                # build, then publish a pre-release ("latest" channel)
 #   scripts/release-local.sh --no-publish   # build only; everything lands in dist/
 #   scripts/release-local.sh --stable       # publish the version in Cargo.toml as a stable release
+#   scripts/release-local.sh --publish-only # publish what an earlier --no-publish run left in dist/
+#
+# Claude's cloud sessions may build but not create releases, so there the build runs with
+# --no-publish and dist/ is copied to a machine signed in to gh (Git Bash on Windows works), which
+# runs --publish-only.
 #
 # What it publishes, the same as release.yml did on main:
 #   - a Velopack release v<version> (Setup.exe, Portable.zip, the update package) that installed
@@ -26,13 +31,14 @@ CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/lorewright-release"
 SDK_VERSION=10.0.28000.3231 # Microsoft.Windows.SDK.CPP on nuget.org, for fxc.exe
 WASM_BINDGEN=0.2.130
 
-publish=1 stable=0 setup=0
+publish=1 stable=0 setup=0 only=0
 for a in "$@"; do
   case "$a" in
     --no-publish) publish=0 ;;
     --stable) stable=1 ;;
     --setup) setup=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    --publish-only) only=1 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -54,6 +60,13 @@ if [ "$setup" = 1 ]; then
   exit 0
 fi
 
+if [ "$only" = 1 ]; then
+  command -v gh >/dev/null || die "gh is missing (needed to publish)"
+  v=$(sed -n 's/.*"Version": *"\([^"]*\)".*/\1/p' dist/releases/releases.win.json 2>/dev/null | head -1)
+  [ -n "$v" ] || die "no build in dist/releases: run with --no-publish first"
+  case "$v" in *-pre.*) ;; *) stable=1 ;; esac
+  echo "Publishing the build in dist/: $v"
+else
 export PATH="$PATH:$HOME/.dotnet/tools:$HOME/.cargo/bin"
 for t in cargo rustup x86_64-w64-mingw32-gcc wasm-bindgen vpk zip unzip curl; do
   command -v "$t" >/dev/null || die "$t is missing: run scripts/release-local.sh --setup"
@@ -160,6 +173,8 @@ tar -czf dist/lorewright-linux-x64.tar.gz -C target/release lorewright
 vpk '[win]' pack --packId Lorewright --packVersion "$v" --packDir dist/Lorewright --mainExe Lorewright.exe \
   --packTitle Lorewright --packAuthors "Aaron Bostrom" --icon assets/lorewright.ico --outputDir dist/releases
 ls -l dist dist/releases
+
+fi
 
 [ "$publish" = 1 ] || { echo; echo "Built $v in dist/ (not published)."; exit 0; }
 
