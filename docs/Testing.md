@@ -5,10 +5,25 @@
 | Unit and integration tests | `cargo test --workspace` |
 | Everything CI runs | `scripts/ci-local.sh` (fmt, clippy `-D warnings`, tests, the web build) |
 | Plus the end-to-end tests | `scripts/ci-local.sh --e2e` |
+| Build and publish a release | `scripts/release-local.sh` (below) |
 | Speed | `lorewright check --profile`, and [Performance.md](Performance.md) |
 
 `ci-local.sh` stops at the first failure and names the step. Use it whenever GitHub Actions can't
 run, and say in the pull request that it passed.
+
+## Releases without Actions
+
+`scripts/release-local.sh` builds what `release.yml` builds, on Linux (or WSL), and publishes it to
+`ABostrom/lorewright-releases`: the Velopack installer and update package that installed copies
+update to, plus the zip and the Linux CLI on the "latest" pre-release. `--setup` installs the tools
+once (MinGW, Wine, .NET and vpk, wasm-bindgen), `--no-publish` only builds into `dist/`, and
+`--stable` publishes the version in `Cargo.toml` as a stable release.
+
+The Windows app is cross-compiled for `x86_64-pc-windows-gnu`. GPUI's Direct3D shaders are compiled
+by Microsoft's `fxc.exe` (from the Windows SDK package on nuget.org) under Wine, so they match a
+Windows build byte for byte; they are cached per `gpui_renderer_d3d11` version. The release workflow
+now runs only on `v*` tags or by hand, since a Windows build for every pull request used up the
+Actions allowance.
 
 ## End-to-end tests
 
