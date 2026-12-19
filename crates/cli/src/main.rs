@@ -169,6 +169,15 @@ enum Cmd {
         #[arg(long, default_value = "")]
         only: String,
     },
+    /// Notes that name this one (or an alias) in plain text without linking it.
+    Mentions {
+        note: String,
+        /// Turn every mention listed into a link.
+        #[arg(long)]
+        link: bool,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
     /// Counts by trait, status and folder.
     Stats,
     /// The plugins built into this CLI that the vault has on (.lorewright/plugins.toml). Views
@@ -610,6 +619,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
         } => cmd_site(&cx, &out, public, title, repo, branch),
         Cmd::Missing { limit } => cmd_missing(&cx, limit),
         Cmd::Orphans { only } => cmd_orphans(&cx, &only),
+        Cmd::Mentions { note, link, limit } => cmd_mentions(&cx, &note, link, limit),
         Cmd::Stats => cmd_stats(&cx),
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
         Cmd::Rules => cmd_rules(&cx),
@@ -1580,6 +1590,41 @@ fn cmd_orphans(cx: &Ctx, only: &str) -> Res<ExitCode> {
         }
         if !cx.quiet {
             println!("{} orphans", v.len());
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_mentions(cx: &Ctx, name: &str, link: bool, limit: usize) -> Res<ExitCode> {
+    let note = find(cx, name)?;
+    let i = cx.vault.index_of(&note.rel).ok_or("note not found")?;
+    let found = lorewright_core::search::unlinked_mentions(&cx.vault, i, limit);
+    if link {
+        let target = note.stem.clone();
+        return change(cx, &format!("link mentions of {target}"), |ops| {
+            for m in &found {
+                let rel = cx.vault.notes[m.hit.note].rel.clone();
+                ops.link_mention(&rel, m.hit.line, &m.said, &target)?;
+            }
+            Ok(())
+        });
+    }
+    if cx.json {
+        let o: Vec<Json> = found
+            .iter()
+            .map(|m| {
+                let n = &cx.vault.notes[m.hit.note];
+                json!({"name": n.stem, "path": n.rel, "line": m.hit.line, "said": m.said, "text": m.hit.text})
+            })
+            .collect();
+        println!("{}", Json::Array(o));
+    } else {
+        for m in &found {
+            let n = &cx.vault.notes[m.hit.note];
+            println!("{}:{}  {}", n.stem, m.hit.line, m.hit.text);
+        }
+        if !cx.quiet {
+            println!("{} unlinked mentions", found.len());
         }
     }
     Ok(ExitCode::SUCCESS)

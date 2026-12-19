@@ -133,7 +133,8 @@ pub fn parse_components(raw: &str) -> Vec<String> {
 /// Link targets in a piece of text: `[[Target]]`, `[[Target|text]]`, `[[Target#h]]`, `![[embed]]`.
 pub fn links(text: &str) -> Vec<String> {
     LINK.captures_iter(text)
-        .map(|c| c[1].trim().to_string())
+        // `[[Name\|shown]]` is how a link with display text is written inside a table row.
+        .map(|c| c[1].trim().trim_end_matches('\\').trim().to_string())
         .filter(|s| !s.is_empty())
         .collect()
 }
@@ -152,6 +153,7 @@ mod tests {
         assert_eq!(n.components, vec!["settlement"]);
         assert_eq!(links(n.field("leadership").unwrap()), vec!["A", "B"]);
         assert_eq!(links(&n.body), vec!["Vasir", "map.jpg"]);
+        assert_eq!(links("| [[Unimus\\|Old Lion]] |"), vec!["Unimus"]);
     }
 
     #[test]

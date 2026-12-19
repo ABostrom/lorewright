@@ -1,6 +1,7 @@
 //! Right panel: the current note's traits, fields, problems and backlinks.
 
 use gpui_kit::component::StyledExt as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tag::Tag;
@@ -8,6 +9,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::fm::list_items;
+use lorewright_core::search::{Mention, unlinked_mentions};
 
 use crate::state::{Lore, LoreEvent};
 
@@ -15,6 +17,8 @@ pub struct Details {
     focus_handle: FocusHandle,
     lore: Entity<Lore>,
     backlinks: Option<(usize, Vec<usize>)>,
+    /// Notes that name the current one in plain text, worked out once per note.
+    mentions: Option<(usize, Vec<Mention>)>,
     /// The field being edited ("+trait" for adding a trait) and its input.
     editing: Option<(String, Entity<InputState>, Subscription)>,
     /// What the last edit did, or why it was refused.
@@ -26,6 +30,7 @@ impl Details {
     pub fn new(lore: Entity<Lore>, cx: &mut Context<Self>) -> Self {
         let subs = vec![cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| {
             this.backlinks = None;
+            this.mentions = None;
             if matches!(ev, LoreEvent::NoteOpened | LoreEvent::VaultOpened) {
                 this.status = None;
                 this.editing = None;
@@ -36,6 +41,7 @@ impl Details {
             focus_handle: cx.focus_handle(),
             lore,
             backlinks: None,
+            mentions: None,
             editing: None,
             status: None,
             _subs: subs,
@@ -132,6 +138,28 @@ impl Details {
             } else {
                 l.run(&format!("set {field}"), |ops| ops.set(&name, &field, &values), cx)
             }
+        });
+        self.status = Some(match result {
+            Ok(msg) => (true, msg),
+            Err(e) => (false, e),
+        });
+        cx.notify();
+    }
+
+    /// Turn a plain mention into a link to the current note.
+    fn link_mention(&mut self, m: &Mention, cx: &mut Context<Self>) {
+        let lore = self.lore.read(cx);
+        let Some(v) = lore.vault.as_ref() else { return };
+        let Some(i) = lore.current else { return };
+        let target = v.notes[i].stem.clone();
+        let in_note = v.notes[m.hit.note].rel.clone();
+        let (line, said) = (m.hit.line, m.said.clone());
+        let result = self.lore.update(cx, |l, cx| {
+            l.run(
+                &format!("link {said}"),
+                |ops| ops.link_mention(&in_note, line, &said, &target),
+                cx,
+            )
         });
         self.status = Some(match result {
             Ok(msg) => (true, msg),
@@ -282,6 +310,12 @@ impl Render for Details {
             && let Some(v) = self.lore.read(cx).vault.as_ref()
         {
             self.backlinks = Some((i, v.backlinks(i)));
+        }
+        if let Some(i) = self.lore.read(cx).current
+            && self.mentions.as_ref().is_none_or(|(n, _)| *n != i)
+            && let Some(v) = self.lore.read(cx).vault.as_ref()
+        {
+            self.mentions = Some((i, unlinked_mentions(v, i, 50)));
         }
         let lore = self.lore.read(cx);
         let mut body = v_flex().p_3().gap_1().text_sm();
@@ -461,6 +495,47 @@ impl Render for Details {
             ));
         }
 
-        div().id("details").size_full().overflow_y_scroll().child(body)
+        // Unlinked mentions: notes that name this one without linking it.
+        let mentions = self.mentions.as_ref().map(|(_, m)| m.clone()).unwrap_or_default();
+        if !mentions.is_empty() {
+            body = body.child(section(&format!("Unlinked mentions ({})", mentions.len()), cx));
+            for (k, m) in mentions.into_iter().enumerate() {
+                let n = &vault.notes[m.hit.note];
+                let link = link_chip(
+                    SharedString::from(format!("um-{k}")),
+                    n.rel.trim_end_matches(".md").to_string(),
+                    n.stem.clone(),
+                    &lore_e,
+                    cx,
+                );
+                let snippet = m.hit.text.clone();
+                body = body.child(
+                    v_flex()
+                        .gap_0p5()
+                        .child(
+                            h_flex().justify_between().gap_2().child(link).child(
+                                Button::new(SharedString::from(format!("um-link-{k}")))
+                                    .ghost()
+                                    .xsmall()
+                                    .label("Link it")
+                                    .tooltip(format!("Make “{}” a link to this note", m.said))
+                                    .on_click(cx.listener(move |this, _, _, cx| this.link_mention(&m, cx))),
+                            ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(snippet),
+                        ),
+                );
+            }
+        }
+
+        div()
+            .id("details")
+            .size_full()
+            .overflow_y_scroll()
+            .child(body.pb_16())
     }
 }

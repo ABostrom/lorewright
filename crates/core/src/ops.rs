@@ -593,6 +593,34 @@ impl<'a> Ops<'a> {
         ))
     }
 
+    /// Turn a plain-text mention into a link: on `line` (1-based) of `in_note`, the first unlinked
+    /// `said` becomes `[[target]]` (or `[[target|said]]`).
+    pub fn link_mention(
+        &mut self,
+        in_note: &str,
+        line: usize,
+        said: &str,
+        target: &str,
+    ) -> Result<(), String> {
+        let rel = self.resolve(in_note)?;
+        let text = self.text(&rel)?;
+        let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let k = line
+            .checked_sub(1)
+            .filter(|&k| k < lines.len())
+            .ok_or("that line isn't there any more")?;
+        let body = lines[k].trim_end_matches(['\n', '\r']);
+        let end = &lines[k][body.len()..];
+        let fixed = crate::search::link_in_line(body, said, target)
+            .ok_or_else(|| format!("'{said}' isn't on that line any more"))?;
+        let new_line = format!("{fixed}{end}");
+        lines[k] = &new_line;
+        let out: String = lines.concat();
+        self.log
+            .push(format!("linked {said} to [[{target}]] in {}", Self::stem(&rel)));
+        self.put(&rel, out)
+    }
+
     /// Delete a note. Links to it stay as they are and show as unwritten; `undo` brings it back.
     pub fn delete(&mut self, name: &str) -> Result<(), String> {
         let rel = self.resolve(name)?;

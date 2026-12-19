@@ -87,9 +87,131 @@ fn snippet(line: &str, at: usize) -> String {
     s
 }
 
+/// A place where a note is named in plain text but not linked: Obsidian's "unlinked mentions".
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mention {
+    pub hit: Hit,
+    /// The words as written there (the note's name or one of its aliases, in that line's case).
+    pub said: String,
+}
+
+/// The note's name and aliases, longest first, skipping any too short to mean anything alone.
+fn names_of(vault: &Vault, i: usize) -> Vec<String> {
+    let n = &vault.notes[i];
+    let mut names = vec![n.stem.clone()];
+    if let Some(a) = n.field("aliases") {
+        for item in a
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .split([',', '\n'])
+        {
+            let item = item
+                .trim()
+                .trim_start_matches("- ")
+                .trim()
+                .trim_matches(['"', '\''])
+                .trim();
+            if !item.is_empty() && !names.iter().any(|x: &String| x.eq_ignore_ascii_case(item)) {
+                names.push(item.to_string());
+            }
+        }
+    }
+    names.retain(|s| s.chars().count() >= 3);
+    names.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
+    names
+}
+
+/// Every line of another note's body that names note `i` (or an alias) as a whole word outside any
+/// link. One per line; stops after `limit`.
+pub fn unlinked_mentions(vault: &Vault, i: usize, limit: usize) -> Vec<Mention> {
+    let names = names_of(vault, i);
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let alts: Vec<String> = names.iter().map(|n| regex::escape(n)).collect();
+    let Ok(re) = regex::Regex::new(&format!(r"(?i)\b(?:{})\b", alts.join("|"))) else {
+        return Vec::new();
+    };
+    let links = regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern");
+    let mut out = Vec::new();
+    for (j, n) in vault.notes.iter().enumerate() {
+        if j == i {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(vault.docs.join(&n.rel)) else {
+            continue;
+        };
+        let mut in_fm = text.starts_with("---");
+        for (k, line) in text.lines().enumerate() {
+            if in_fm {
+                if k > 0 && line.trim() == "---" {
+                    in_fm = false;
+                }
+                continue;
+            }
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            // Blank out links so a name inside one doesn't count.
+            let plain = links.replace_all(line, |c: &regex::Captures| " ".repeat(c[0].len()));
+            if let Some(m) = re.find(&plain) {
+                out.push(Mention {
+                    hit: Hit {
+                        note: j,
+                        line: k + 1,
+                        text: snippet(line, m.start()),
+                    },
+                    said: line[m.start()..m.end()].to_string(),
+                });
+                if out.len() >= limit {
+                    return out;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `line` with its first unlinked `said` made into a link to `target` (`[[target]]`, or
+/// `[[target|said]]` when the words differ from the name). None if it isn't there any more.
+pub fn link_in_line(line: &str, said: &str, target: &str) -> Option<String> {
+    let links = regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern");
+    let plain = links.replace_all(line, |c: &regex::Captures| " ".repeat(c[0].len()));
+    let re = regex::Regex::new(&format!(r"\b{}\b", regex::escape(said))).ok()?;
+    let m = re.find(&plain)?;
+    let link = if said == target {
+        format!("[[{target}]]")
+    } else if line.trim_start().starts_with('|') {
+        // Inside a table row the display bar has to be escaped.
+        format!("[[{target}\\|{said}]]")
+    } else {
+        format!("[[{target}|{said}]]")
+    };
+    Some(format!("{}{link}{}", &line[..m.start()], &line[m.end()..]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn link_in_line_skips_links_and_escapes_tables() {
+        assert_eq!(
+            link_in_line(
+                "see [[Lion's Rest]] and Lion's Rest",
+                "Lion's Rest",
+                "Lion's Rest"
+            )
+            .as_deref(),
+            Some("see [[Lion's Rest]] and [[Lion's Rest]]")
+        );
+        assert_eq!(
+            link_in_line("| Old Lion | x |", "Old Lion", "Unimus").as_deref(),
+            Some("| [[Unimus\\|Old Lion]] | x |")
+        );
+        assert_eq!(link_in_line("[[Vialux]] only", "Vialux", "Vialux"), None);
+    }
 
     #[test]
     fn terms_keep_quoted_phrases() {
@@ -124,6 +246,37 @@ mod tests {
         assert!(
             s.contains("needle") && s.starts_with('…') && s.ends_with('…'),
             "{s}"
+        );
+    }
+
+    #[test]
+    fn unlinked_mentions_skip_links_and_headings() {
+        let root = std::env::temp_dir().join(format!("lw-mentions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(
+            root.join("docs/Lion's Rest.md"),
+            "---\naliases: [The Den City]\n---\n# Lion's Rest\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("docs/B.md"),
+            "---\nprovince: Lion's Rest\n---\n# Lion's Rest roads\nThe road to [[Lion's Rest]] is long.\nTraders reach lion's rest by noon.\nSome call it the den city.\n",
+        )
+        .unwrap();
+        let v = Vault::open(&root).unwrap();
+        let a = v.index_of("Lion's Rest.md").unwrap();
+        let m = unlinked_mentions(&v, a, 10);
+        let lines: Vec<usize> = m.iter().map(|m| m.hit.line).collect();
+        assert_eq!(lines, vec![6, 7]);
+        assert_eq!(m[0].said, "lion's rest");
+        assert_eq!(
+            link_in_line("Traders reach lion's rest by noon.", "lion's rest", "Lion's Rest").as_deref(),
+            Some("Traders reach [[Lion's Rest|lion's rest]] by noon.")
+        );
+        assert_eq!(
+            link_in_line("See [[Lion's Rest]].", "Lion's Rest", "Lion's Rest"),
+            None
         );
     }
 }
