@@ -178,8 +178,7 @@ impl MapView {
 
     /// Replace every place, linking each to its note.
     pub(super) fn set_features(&mut self, feats: BTreeMap<String, Feature>, cx: &mut Context<Self>) {
-        let lore = self.lore.read(cx);
-        let Some(vault) = lore.vault.as_ref() else { return };
+        let Some(vault) = self.host.vault(cx) else { return };
         let places: Vec<Place> = feats
             .into_iter()
             .map(|(name, feature)| {
@@ -241,9 +240,8 @@ impl MapView {
         if self.deselected {
             return None;
         }
-        let lore = self.lore.read(cx);
-        let i = lore.current?;
-        let n = &lore.vault.as_ref()?.notes[i];
+        let i = self.host.current(cx)?;
+        let n = &self.host.vault(cx)?.notes[i];
         let place = self.map.as_ref()?.places.iter().position(|p| p.note == Some(i));
         Some((n.stem.clone(), n.components.clone(), place))
     }
@@ -526,7 +524,7 @@ impl MapView {
         }
         let names: Vec<String> = std::mem::take(&mut self.changed).into_iter().collect();
         let count = names.len();
-        let Some(root) = self.lore.read(cx).root() else {
+        let Some(root) = self.host.root(cx) else {
             return;
         };
         self.note = format!("Saved {count} place(s); redrawing their maps…");
@@ -554,12 +552,8 @@ impl MapView {
                     Ok(n) => format!("Saved {count} place(s); {n} note(s) redrawn"),
                     Err(e) => format!("Saved the map, but redrawing failed: {e}"),
                 };
-                let keep = {
-                    let lore = v.lore.read(cx);
-                    lore.current
-                        .and_then(|i| lore.vault.as_ref().map(|vv| vv.notes[i].rel.clone()))
-                };
-                v.lore.update(cx, |l, cx| l.reload_from_disk(keep, cx));
+                // The host keeps the open note open across the reload.
+                v.host.clone().reload_from_disk(cx);
                 cx.notify();
             });
         })
