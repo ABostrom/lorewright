@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -26,8 +27,8 @@ const ROW_GAP: f32 = 46.;
 const MAX_STEPS: usize = 5;
 
 /// Makes the panel for the app.
-pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
-    MadeView::new(cx.new(|cx| FamilyTree::new(host, cx)))
+pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| FamilyTree::new(host, window, cx)))
 }
 
 pub struct FamilyTree {
@@ -38,7 +39,32 @@ pub struct FamilyTree {
     down: usize,
     size: Rc<Cell<Size<Pixels>>>,
     tab: Tab,
+    /// Adding someone to the open person's family: what they'll be, and the name typed so far.
+    adding: Option<AddKin>,
+    query: Entity<InputState>,
+    /// What the last add did, or why it didn't.
+    added: String,
     _subs: Vec<Subscription>,
+}
+
+/// What the person picked will be to the open one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AddKin {
+    Parent,
+    Child,
+    Spouse,
+    Friend,
+}
+
+impl AddKin {
+    fn word(self) -> &'static str {
+        match self {
+            AddKin::Parent => "parent",
+            AddKin::Child => "child",
+            AddKin::Spouse => "spouse",
+            AddKin::Friend => "friend",
+        }
+    }
 }
 
 /// What the panel shows.
@@ -61,7 +87,8 @@ enum Tab {
 const KIN_STEPS: usize = 5;
 
 impl FamilyTree {
-    pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
+    pub fn new(host: HostRef, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Type a name"));
         let me = cx.weak_entity();
         let watch = host.clone();
         let subs = vec![host.subscribe(
@@ -76,6 +103,12 @@ impl FamilyTree {
                 });
             }),
         )];
+        let mut subs = subs;
+        subs.push(cx.subscribe(&query, |_: &mut Self, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                cx.notify()
+            }
+        }));
         let family = host.vault(cx).map(Family::of).unwrap_or_default();
         FamilyTree {
             focus_handle: cx.focus_handle(),
@@ -85,6 +118,9 @@ impl FamilyTree {
             down: 2,
             size: Rc::new(Cell::new(size(px(900.), px(600.)))),
             tab: Tab::Tree,
+            adding: None,
+            query,
+            added: String::new(),
             _subs: subs,
         }
     }
@@ -371,11 +407,169 @@ impl FamilyTree {
         col.into_any_element()
     }
 
+    /// "Add a parent / child / spouse / friend": pick the kind, type a name, click the person.
+    /// Both notes are written in one change (the parent's `children` with the child's `parents`),
+    /// so the link goes both ways and Undo takes it back.
+    fn adder(&self, v: &Vault, c: usize, cx: &Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let mut row = h_flex().gap_1().items_center().flex_wrap().child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .mr_1()
+                .child("ADD A"),
+        );
+        for kind in [AddKin::Parent, AddKin::Child, AddKin::Spouse, AddKin::Friend] {
+            let on = self.adding == Some(kind);
+            row = row.child(
+                Button::new(("add-kin", kind as usize))
+                    .xsmall()
+                    .when(on, |b| b.primary())
+                    .when(!on, |b| b.ghost())
+                    .label(kind.word())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.adding = if this.adding == Some(kind) {
+                            None
+                        } else {
+                            Some(kind)
+                        };
+                        this.query.update(cx, |q, cx| q.set_value("", window, cx));
+                        if this.adding.is_some() {
+                            let h = this.query.read(cx).focus_handle(cx);
+                            window.focus(&h, cx);
+                        }
+                        this.added.clear();
+                        cx.notify();
+                    })),
+            );
+        }
+        let mut col = v_flex().gap_1().child(row);
+        if !self.added.is_empty() {
+            col = col.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(self.added.clone()),
+            );
+        }
+        let Some(kind) = self.adding else {
+            return col;
+        };
+        col = col.child(div().w(px(260.)).child(Input::new(&self.query).small()));
+        let q = self.query.read(cx).value().to_lowercase();
+        if q.trim().is_empty() {
+            return col;
+        }
+        // People only, where the vault says who is a person.
+        let typed = v
+            .notes
+            .iter()
+            .any(|n| n.components.iter().any(|t| t == "character"));
+        let already: BTreeSet<usize> = self
+            .family
+            .parents(c)
+            .iter()
+            .chain(self.family.children(c))
+            .chain(self.family.partners(c))
+            .copied()
+            .collect();
+        let matches: Vec<usize> = (0..v.notes.len())
+            .filter(|&i| i != c && !already.contains(&i))
+            .filter(|&i| !typed || v.notes[i].components.iter().any(|t| t == "character"))
+            .filter(|&i| v.notes[i].stem.to_lowercase().contains(q.trim()))
+            .take(8)
+            .collect();
+        if matches.is_empty() {
+            return col.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child("No one by that name."),
+            );
+        }
+        for i in matches {
+            col = col.child(
+                div()
+                    .id(("add-kin-pick", i))
+                    .px_2()
+                    .py_0p5()
+                    .rounded_md()
+                    .text_sm()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.secondary_hover))
+                    .child(format!(
+                        "{} as {}'s {}",
+                        v.notes[i].stem,
+                        v.notes[c].stem,
+                        kind.word()
+                    ))
+                    .on_click(cx.listener(move |this, _, window, cx| this.add_kin(kind, c, i, window, cx))),
+            );
+        }
+        col
+    }
+
+    fn add_kin(&mut self, kind: AddKin, c: usize, other: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let host = self.host.clone();
+        let Some(v) = host.vault(cx) else { return };
+        let (me, them) = (v.notes[c].stem.clone(), v.notes[other].stem.clone());
+        if kind == AddKin::Spouse {
+            // Either side already married (by their own field or the other's): leave it to a person.
+            let taken = |i: usize| {
+                !self.family.partners(i).is_empty()
+                    || v.notes[i]
+                        .field("spouse")
+                        .is_some_and(|s| !matches!(scalar(s.trim()), "" | "''" | "[]"))
+            };
+            if let Some(i) = [c, other].into_iter().find(|&i| taken(i)) {
+                self.added = format!(
+                    "{} already has a spouse or partner: change it in their fields if it's meant to change.",
+                    v.notes[i].stem
+                );
+                cx.notify();
+                return;
+            }
+        }
+        let link = |s: &str| vec![format!("[[{s}]]")];
+        let label = format!("family: {them} as {me}'s {}", kind.word());
+        let (a, b) = (me.clone(), them.clone());
+        let done = host.run(
+            &label,
+            Box::new(move |ops: &mut lorewright_core::ops::Ops| match kind {
+                AddKin::Parent => {
+                    ops.add(&a, "parents", &link(&b))?;
+                    ops.add(&b, "children", &link(&a))
+                }
+                AddKin::Child => {
+                    ops.add(&a, "children", &link(&b))?;
+                    ops.add(&b, "parents", &link(&a))
+                }
+                AddKin::Spouse => {
+                    ops.set(&a, "spouse", &link(&b))?;
+                    ops.set(&b, "spouse", &link(&a))
+                }
+                AddKin::Friend => {
+                    ops.add(&a, "friends", &link(&b))?;
+                    ops.add(&b, "friends", &link(&a))
+                }
+            }),
+            cx,
+        );
+        self.added = match done {
+            Ok(_) => format!("Added {them} as {me}'s {} (Undo takes it back).", kind.word()),
+            Err(e) => format!("Not added: {e}"),
+        };
+        self.adding = None;
+        self.query.update(cx, |q, cx| q.set_value("", window, cx));
+        cx.notify();
+    }
+
     /// Everyone related by blood or marriage, with what they are; then friends and rivals.
     fn kin_list(&self, v: &Vault, c: usize, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let mut col = v_flex().gap_1().p_3();
         let kin = self.family.kin_list(v, c, KIN_STEPS);
+        col = col.child(self.adder(v, c, cx));
         col = col.child(Self::heading("Family", cx));
         if kin.is_empty() {
             col = col.child(
