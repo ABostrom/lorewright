@@ -26,6 +26,7 @@ pub fn all() -> Plugins {
         list.push(p);
     }
     list.push(&lorewright_lore_rules::LORE_RULES);
+    list.push(&lorewright_export::EXPORT);
     Plugins::new(list)
 }
 

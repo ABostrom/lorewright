@@ -4042,6 +4042,7 @@ dependencies = [
  "clap",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-export",
  "lorewright-gen",
  "lorewright-handout",
  "lorewright-knowledge",
@@ -4065,6 +4066,7 @@ dependencies = [
  "log",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-export",
  "lorewright-generate",
  "lorewright-graph",
  "lorewright-handout",
@@ -4110,6 +4112,17 @@ dependencies = [
  "similar",
  "toml 1.2.3+spec-1.1.0",
  "walkdir 3.1.1",
+]
+
+[[package]]
+name = "lorewright-export"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-site",
+ "regex",
+ "serde_json",
 ]
 
 [[package]]

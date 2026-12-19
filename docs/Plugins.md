@@ -96,6 +96,7 @@ One at a time, each as its own change:
 
 | Feature | Kind | State |
 |---|---|---|
+| Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin) |
 | Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |
 | Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from `core::kin`, and a House tab listing a house by generation) (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
