@@ -63,13 +63,27 @@ fn current_key(fm_before: &str) -> Option<String> {
 
 /// The headings of a Markdown text, skipping frontmatter and fenced code.
 pub fn headings_of(text: &str) -> Vec<String> {
+    outline(text).into_iter().map(|h| h.text).collect()
+}
+
+/// One heading: its 0-based line in the text, its level (1 to 6) and its text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heading {
+    pub line: usize,
+    pub level: usize,
+    pub text: String,
+}
+
+/// The note's headings in order, with where they are. Frontmatter and fenced code are skipped.
+pub fn outline(text: &str) -> Vec<Heading> {
     let mut out = Vec::new();
     let mut fence = false;
-    let body = text
+    // Lines of frontmatter, so line numbers still count from the top of the text.
+    let skip = text
         .strip_prefix("---\n")
-        .and_then(|r| r.find("\n---").map(|i| &r[i + 4..]))
-        .unwrap_or(text);
-    for line in body.lines() {
+        .and_then(|r| r.find("\n---").map(|i| r[..i].lines().count() + 2))
+        .unwrap_or(0);
+    for (n, line) in text.lines().enumerate().skip(skip) {
         let t = line.trim_start();
         if t.starts_with("```") || t.starts_with("~~~") {
             fence = !fence;
@@ -91,7 +105,11 @@ pub fn headings_of(text: &str) -> Vec<String> {
                 .trim()
                 .to_string();
             if !h.is_empty() {
-                out.push(h);
+                out.push(Heading {
+                    line: n,
+                    level: hashes,
+                    text: h,
+                });
             }
         }
     }
@@ -348,5 +366,8 @@ mod tests {
     fn finds_headings() {
         let text = "---\ntitle: x\n# not a heading\n---\n# One\ntext\n## Two ##\n```\n# code\n```\n#tag\n### [[Ember Peaks|The Peaks]]\n";
         assert_eq!(super::headings_of(text), vec!["One", "Two", "The Peaks"]);
+        let o = super::outline(text);
+        assert_eq!((o[0].line, o[0].level), (4, 1));
+        assert_eq!((o[1].line, o[1].level), (6, 2));
     }
 }

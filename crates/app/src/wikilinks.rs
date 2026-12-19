@@ -61,6 +61,63 @@ const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"];
 /// `[[Target|Shown]]` becomes a link the preview hands back to us; `%% comments %%` vanish;
 /// `![[image.png]]` becomes an image when `find` knows where the file is; callouts get a bold title.
 pub fn to_markdown(body: &str, find: impl Fn(&str) -> Option<String>) -> String {
+    to_markdown_with(body, &find, &|_| None)
+}
+
+/// The opening of a note (or of one of its sections), for showing it embedded in another.
+pub fn excerpt(body: &str, heading: Option<&str>) -> String {
+    let body = COMMENT.replace_all(body, "");
+    let mut lines = body.lines().peekable();
+    if let Some(h) = heading {
+        let want = h.trim().to_lowercase();
+        while let Some(l) = lines.next() {
+            let t = l.trim_start();
+            let text = t
+                .trim_start_matches('#')
+                .trim()
+                .replace("[[", "")
+                .replace("]]", "")
+                .to_lowercase();
+            if t.starts_with('#') && text == want {
+                break;
+            }
+        }
+    }
+    let mut para = Vec::new();
+    for l in lines {
+        let t = l.trim();
+        if t.starts_with('#') && !para.is_empty() {
+            break;
+        }
+        // The first prose paragraph: lists, tables, quotes and embeds before it are passed over.
+        let not_prose =
+            t.starts_with("- ") || t.starts_with("* ") || t.starts_with('|') || t.starts_with('>');
+        if t.is_empty() || t.starts_with('#') || t.starts_with("![[") || not_prose {
+            if !para.is_empty() {
+                break;
+            }
+            continue;
+        }
+        para.push(t.to_string());
+    }
+    let mut text = para.join(" ");
+    if text.chars().count() > 420 {
+        text = text.chars().take(420).collect::<String>();
+        if let Some(cut) = text.rfind(' ') {
+            text.truncate(cut);
+        }
+        text.push('…');
+    }
+    text
+}
+
+/// [`to_markdown`], with `![[Note]]` shown as a quote of the note's opening: `note` gives a
+/// note's name and body for an embed target.
+pub fn to_markdown_with(
+    body: &str,
+    find: &dyn Fn(&str) -> Option<String>,
+    note: &dyn Fn(&str) -> Option<(String, String)>,
+) -> String {
     let s = COMMENT.replace_all(body, "");
     let s = CALLOUT.replace_all(&s, |c: &regex::Captures| {
         let kind = title_case(&c[2]);
@@ -78,6 +135,25 @@ pub fn to_markdown(body: &str, find: impl Fn(&str) -> Option<String>) -> String 
             && let Some(path) = find(target)
         {
             return format!("![{target}]({IMAGE}{})", encode(&path.replace('\\', "/")));
+        }
+        let (name, heading) = match target.split_once('#') {
+            Some((n, h)) => (n.trim(), Some(h)),
+            None => (target, None),
+        };
+        if let Some((title, text)) = note(name) {
+            let quote = excerpt(&text, heading);
+            let inner = to_markdown(&quote, |_| None);
+            let shown = match heading {
+                Some(h) => format!("{title} › {}", h.trim()),
+                None => title.clone(),
+            };
+            let shown = shown.replace('[', "\\[").replace(']', "\\]");
+            let mut out = format!("> **[{shown}]({SCHEME}{})**", encode(target));
+            if !inner.trim().is_empty() {
+                out.push_str("\n>\n> ");
+                out.push_str(inner.trim());
+            }
+            return out;
         }
         format!("*[embedded: {target}]*")
     });
@@ -108,6 +184,18 @@ pub fn target_of(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn note_embeds_quote_the_opening() {
+        let body = "# Port Ardere\n- [[Ashen Plains]]\n\nA harbour of [[Ash]] and salt.\nMore of it.\n\n## Trade\nFish.\n";
+        let md = to_markdown_with("![[Port Ardere]]\n![[Port Ardere#Trade]]", &|_| None, &|n| {
+            (n == "Port Ardere").then(|| ("Port Ardere".to_string(), body.to_string()))
+        });
+        assert_eq!(
+            md,
+            "> **[Port Ardere](lorewright:Port%20Ardere)**\n>\n> A harbour of [Ash](lorewright:Ash) and salt. More of it.\n> **[Port Ardere › Trade](lorewright:Port%20Ardere#Trade)**\n>\n> Fish."
+        );
+    }
 
     #[test]
     fn links_round_trip() {
