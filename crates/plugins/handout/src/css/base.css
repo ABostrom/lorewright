@@ -1,0 +1,39 @@
+/* Every handout: an A4 sheet. Style files only change what differs. */
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { margin: 0; padding: 0; }
+body { background: #6f6353; }
+.sheet {
+  position: relative;
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  padding: 24mm 22mm;
+  color: #2a2017;
+  background: #fffdf8;
+  font: 12pt/1.55 "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  overflow-wrap: break-word;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+@media print { body { background: none; } }
+h1, h2, h3, h4, h5, h6, th { font-family: "Cinzel", Georgia, serif; line-height: 1.2; }
+h1 { font-size: 22pt; text-align: center; margin: 0 0 0.8em; }
+h2 { font-size: 15pt; margin: 1.3em 0 0.5em; }
+h3 { font-size: 12.5pt; margin: 1.1em 0 0.4em; }
+p { margin: 0 0 0.8em; }
+ul, ol { margin: 0 0 0.8em; padding-left: 1.4em; }
+li { margin: 0.2em 0; }
+a, .wl, .wl-missing { color: inherit; text-decoration: none; border: 0; }
+img { display: block; max-width: 100%; margin: 1em auto; }
+table { width: 100%; border-collapse: collapse; margin: 0.8em 0 1.1em; font-size: 10pt; }
+th, td { padding: 4px 6px; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(70, 48, 26, 0.3); }
+th { font-size: 9.5pt; border-bottom-width: 2px; }
+tr { break-inside: avoid; }
+blockquote { margin: 0.8em 0; padding: 0 1em; border-left: 3px solid rgba(70, 48, 26, 0.4); font-style: italic; }
+hr { border: 0; border-top: 1px solid rgba(70, 48, 26, 0.4); margin: 1.2em 0; }
+.callout { margin: 0.8em 0; padding: 0.4em 0.9em; border-left: 3px solid rgba(70, 48, 26, 0.45); }
+.callout-title { font-family: "Cinzel", Georgia, serif; font-weight: 700; margin-bottom: 0.3em; }
+details > summary { list-style: none; }
+code { font-family: inherit; }
