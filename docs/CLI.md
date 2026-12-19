@@ -22,7 +22,7 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
 | `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
 | `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`), and the commands they add |
-| `history`, `undo` | the journal |
+| `history`, `undo [--forget]` | the journal; `--forget` drops the newest step without writing (when its files were edited since) |
 
 ### Tracing ties
 
