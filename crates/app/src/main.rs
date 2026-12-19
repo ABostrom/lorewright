@@ -18,7 +18,6 @@ mod search;
 mod settings_view;
 mod state;
 mod switcher;
-mod timeline_view;
 mod update;
 mod watch;
 mod wikilinks;
@@ -65,14 +64,12 @@ actions!(
 /// The views beside the editor: they open as tabs in the middle.
 struct Views {
     map: Entity<map_view::MapView>,
-    timeline: Entity<timeline_view::TimelineView>,
     settings: Entity<settings_view::SettingsView>,
 }
 
 #[derive(Clone, Copy)]
 enum ViewKind {
     Map,
-    Timeline,
     Settings,
     /// A plugin's view, by panel name.
     Plugin(&'static str),
@@ -115,7 +112,6 @@ impl Workspace {
         let browser = cx.new(|cx| browser::ContentBrowser::new(lore.clone(), window, cx));
         let views = Views {
             map: cx.new(|cx| map_view::MapView::new(lore.clone(), cx)),
-            timeline: cx.new(|cx| timeline_view::TimelineView::new(lore.clone(), cx)),
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
         };
 
@@ -146,7 +142,6 @@ impl Workspace {
             details: PanelSlot::new(details.clone(), "Details", Right),
             browser: PanelSlot::new(browser.clone(), "Content Browser", Bottom),
             map: PanelSlot::new(views.map.clone(), "Map", Center),
-            timeline: PanelSlot::new(views.timeline.clone(), "Timeline", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
             // Until a vault says otherwise, every plugin is at its default.
             plugins: plugin_views
@@ -284,7 +279,6 @@ impl Workspace {
     fn show_view(&mut self, kind: ViewKind, window: &mut Window, cx: &mut Context<Self>) {
         let slot = match kind {
             ViewKind::Map => &self.panels.map,
-            ViewKind::Timeline => &self.panels.timeline,
             ViewKind::Settings => &self.panels.settings,
             ViewKind::Plugin(name) => match self.panels.plugin(name) {
                 Some(slot) => slot,
@@ -558,7 +552,6 @@ impl Workspace {
         for (panel, slot) in &self.panels.plugins {
             views.push((slot.title.to_string(), ViewKind::Plugin(panel)));
         }
-        views.push(("Timeline".into(), ViewKind::Timeline));
         let this = cx.entity().downgrade();
         for (title, kind) in views {
             let this = this.clone();
@@ -737,7 +730,6 @@ impl Render for Workspace {
                             ViewKind::Plugin(panel),
                         ));
                     }
-                    views.push(("view-timeline".into(), "Timeline", ViewKind::Timeline));
                     views.into_iter().map(|(id, label, kind)| {
                         Button::new(id).ghost().xsmall().label(label).on_click(
                             cx.listener(move |this, _, window, cx| this.show_view(kind, window, cx)),

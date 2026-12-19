@@ -311,8 +311,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
                     .collect()
             })
             .unwrap_or_default(),
-        calendar: std::fs::read_to_string(vault.root.join(lorewright_core::timeline::CALENDAR))
-            .unwrap_or_default(),
+        calendar: std::fs::read_to_string(vault.root.join(lorewright_timeline::CALENDAR)).unwrap_or_default(),
     };
     let json = serde_json::to_string(&site).map_err(|e| e.to_string())?;
     let write =

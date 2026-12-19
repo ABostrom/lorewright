@@ -123,7 +123,6 @@ pub struct Panels {
     pub details: PanelSlot,
     pub browser: PanelSlot,
     pub map: PanelSlot,
-    pub timeline: PanelSlot,
     pub settings: PanelSlot,
     /// Panels from the plugins the open vault has on, by panel name ("GraphView").
     pub plugins: Vec<(&'static str, PanelSlot)>,
@@ -140,7 +139,7 @@ impl Panels {
             &self.map,
         ];
         all.extend(self.plugins.iter().map(|(_, s)| s));
-        all.extend([&self.timeline, &self.settings]);
+        all.push(&self.settings);
         all
     }
 
@@ -197,7 +196,16 @@ pub fn apply_built_in(
                 [true, true, false],
             ),
             "Everything" => (
-                DockLayout::v_split().child(tabs(&[&p.editor, &p.map, &p.timeline], cx), None),
+                DockLayout::v_split().child(
+                    tabs(
+                        &[&p.editor, &p.map]
+                            .into_iter()
+                            .chain(p.plugin("TimelineView"))
+                            .collect::<Vec<_>>(),
+                        cx,
+                    ),
+                    None,
+                ),
                 match p.plugin("GraphView") {
                     Some(graph) => DockLayout::v_split()
                         .child(tabs(&[&p.outliner], cx), None)

@@ -6,12 +6,13 @@
 //! Wheel zooms about the cursor (Shift + wheel, or a touchpad, pans). Drag a mark to change its
 //! date (drag a bar's right end to change when it ended); Ctrl Z takes it back. Double-click empty
 //! space in a lane to start a new event there. Undated events wait in the tray at the bottom: drag
-//! one onto the strip to date it. All of the date logic is in `lorewright_core::timeline`.
+//! one onto the strip to date it. All of the date logic is in [`crate::model`].
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+use crate::model::{self as timeline, Calendar, How, Kind, Mark, Timeline};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -19,9 +20,8 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::query;
-use lorewright_core::timeline::{self, Calendar, How, Kind, Mark, Timeline};
 
-use crate::state::{Lore, LoreEvent};
+use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
 
 /// Width of the lane names on the left.
 const LEFT: f32 = 150.;
@@ -85,9 +85,14 @@ struct Drag {
     from_tray: bool,
 }
 
+/// Makes the panel for the app.
+pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| TimelineView::new(host, cx)))
+}
+
 pub struct TimelineView {
     focus_handle: FocusHandle,
-    lore: Entity<Lore>,
+    host: HostRef,
     /// The laid-out history, rebuilt when the vault changes.
     built: Option<(Calendar, Timeline)>,
     dirty: bool,
@@ -119,22 +124,25 @@ pub struct TimelineView {
 }
 
 impl TimelineView {
-    pub fn new(lore: Entity<Lore>, cx: &mut Context<Self>) -> Self {
-        let subs = vec![cx.subscribe(&lore, |this: &mut Self, _, e: &LoreEvent, cx| {
-            if matches!(
-                e,
-                LoreEvent::VaultOpened | LoreEvent::Reloaded | LoreEvent::NoteSaved
-            ) {
-                this.dirty = true;
-                if matches!(e, LoreEvent::VaultOpened) {
-                    this.fitted = false;
-                }
-            }
-            cx.notify()
-        })];
+    pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
+        let me = cx.weak_entity();
+        let subs = vec![host.subscribe(
+            cx,
+            Box::new(move |e, cx| {
+                let _ = me.update(cx, |this, cx| {
+                    if e.vault_changed() {
+                        this.dirty = true;
+                        if e == HostEvent::VaultOpened {
+                            this.fitted = false;
+                        }
+                    }
+                    cx.notify()
+                });
+            }),
+        )];
         TimelineView {
             focus_handle: cx.focus_handle(),
-            lore,
+            host,
             built: None,
             dirty: true,
             ppu: 0.05,
@@ -166,8 +174,8 @@ impl TimelineView {
             return;
         }
         self.dirty = false;
-        let lore = self.lore.read(cx);
-        let Some(v) = lore.vault.as_ref() else {
+        let host = self.host.clone();
+        let Some(v) = host.vault(cx) else {
             self.built = None;
             return;
         };
@@ -262,8 +270,8 @@ impl TimelineView {
         };
         let y = self.snap(y, !cal.months.is_empty());
         let value = tl.world(y);
-        let lore = self.lore.read(cx);
-        let Some(v) = lore.vault.as_ref() else { return };
+        let host = self.host.clone();
+        let Some(v) = host.vault(cx) else { return };
         let target = timeline::write_target(tl, &v.notes, cal, note, end, &value);
         let name = v.notes[note].stem.clone();
         let (field, value) = match target {
@@ -276,16 +284,14 @@ impl TimelineView {
         };
         let plain = value.parse::<f64>().ok();
         let label = format!("date {name}");
-        let result = self.lore.update(cx, |l, cx| {
-            l.run(
-                &label,
-                |ops| match plain {
-                    Some(y) => ops.set_number(&name, &field, y),
-                    None => ops.set(&name, &field, std::slice::from_ref(&value)),
-                },
-                cx,
-            )
-        });
+        let result = self.host.clone().run(
+            &label,
+            Box::new(|ops| match plain {
+                Some(y) => ops.set_number(&name, &field, y),
+                None => ops.set(&name, &field, std::slice::from_ref(&value)),
+            }),
+            cx,
+        );
         self.status = match result {
             Ok(_) => format!(
                 "{name}: {} {value} (Ctrl Z takes it back)",
@@ -317,12 +323,12 @@ impl TimelineView {
             Some(y) => tl.world(self.snap(y, !cal.months.is_empty())),
             // In an age without years, the event belongs to the age.
             None => match tl.age_at(u).and_then(|k| tl.ages[k].note) {
-                Some(i) => format!("[[{}]]", self.lore.read(cx).vault.as_ref().unwrap().notes[i].stem),
+                Some(i) => format!("[[{}]]", self.host.vault(cx).unwrap().notes[i].stem),
                 None => String::new(),
             },
         };
-        let lore = self.lore.read(cx);
-        let Some(v) = lore.vault.as_ref() else { return };
+        let host = self.host.clone();
+        let Some(v) = host.vault(cx) else { return };
         // File it beside the nearest event in time.
         let folder = tl
             .marks
@@ -342,8 +348,7 @@ impl TimelineView {
             })
             .unwrap_or_default();
         let has = |field: &str| {
-            lore.schema
-                .as_ref()
+            host.schema(cx)
                 .is_none_or(|s| s.field(&["event".to_string()], field).is_some())
         };
         let mut fields: Vec<(String, Vec<String>)> = Vec::new();
@@ -364,19 +369,17 @@ impl TimelineView {
                 _ => {}
             }
         }
-        let result = self.lore.update(cx, |l, cx| {
-            l.run(
-                &format!("new event {name}"),
-                |ops| {
-                    ops.create(&["event".to_string()], &name, &folder, &fields)?;
-                    if let Some(y) = year {
-                        ops.set_number(&name, "date", y)?;
-                    }
-                    Ok(())
-                },
-                cx,
-            )
-        });
+        let result = self.host.clone().run(
+            &format!("new event {name}"),
+            Box::new(|ops| {
+                ops.create(&["event".to_string()], &name, &folder, &fields)?;
+                if let Some(y) = year {
+                    ops.set_number(&name, "date", y)?;
+                }
+                Ok(())
+            }),
+            cx,
+        );
         self.status = match result {
             Ok(_) => format!("Made {name} ({date})."),
             Err(e) => e,
@@ -387,7 +390,7 @@ impl TimelineView {
     }
 
     fn undo(&mut self, cx: &mut Context<Self>) {
-        let r = self.lore.update(cx, |l, cx| l.undo(cx));
+        let r = self.host.clone().undo(cx);
         self.status = match r {
             Ok(label) => format!("Undid: {label}"),
             Err(e) => format!("Nothing undone: {e}"),
@@ -488,9 +491,9 @@ impl Render for TimelineView {
         }
         let (cal, tl) = self.built.clone().unwrap();
         let (cal, tl) = (&cal, &tl);
-        let lore = self.lore.read(cx);
-        let current = lore.current;
-        let notes = lore.vault.as_ref().map(|v| v.notes.as_slice()).unwrap_or(&[]);
+        let host = self.host.clone();
+        let current = host.current(cx);
+        let notes = host.vault(cx).map(|v| v.notes.as_slice()).unwrap_or(&[]);
         let dragged_name = self
             .drag
             .as_ref()
@@ -508,7 +511,7 @@ impl Render for TimelineView {
                     Some(
                         tl.marks
                             .iter()
-                            .filter(|m| query::matches(&e, &notes[m.note], lore.schema.as_ref()))
+                            .filter(|m| query::matches(&e, &notes[m.note], host.schema(cx)))
                             .map(|m| m.note)
                             .collect(),
                     ),
@@ -589,7 +592,7 @@ impl Render for TimelineView {
                     .child(div().pl(px(8. + (-x0).max(0.))).pr_2().truncate().child(label))
                     .when_some(note, |d, i| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
-                            this.lore.update(cx, |l, cx| l.open_note(i, cx));
+                            this.host.open_note(i, cx);
                         }))
                     }),
             );
@@ -960,7 +963,7 @@ impl Render for TimelineView {
                                 }),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.lore.update(cx, |l, cx| l.open_note(i, cx));
+                                this.host.open_note(i, cx);
                             })),
                     );
                 }
@@ -1386,7 +1389,7 @@ impl TimelineView {
     ) -> AnyElement {
         let m = p.m;
         let i = m.note;
-        let colour = crate::editor::trait_colour(&m.trait_);
+        let colour = self.host.trait_colour(&m.trait_);
         let top = LANE_PAD + p.row as f32 * ROW_H;
         let selected = current == Some(i);
         let point = p.x1 - p.x0 < 6.;
@@ -1549,7 +1552,7 @@ impl TimelineView {
                 if this.drag.is_some() {
                     return;
                 }
-                this.lore.update(cx, |l, cx| l.open_note(i, cx));
+                this.host.open_note(i, cx);
             }));
 
         // Ghosts: other tellers' dates, in the same row.
