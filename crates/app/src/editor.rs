@@ -31,6 +31,7 @@ pub struct NoteEditor {
     loading: bool,
     names: crate::complete::Names,
     headings: crate::complete::Headings,
+    fields: crate::complete::Fields,
     /// Lower-case note name (and alias) -> its traits, for colouring and checking links.
     targets: std::collections::HashMap<String, Vec<String>>,
     decorations: Option<gpui_kit::component::input::TextDecorationCollection>,
@@ -47,9 +48,11 @@ impl NoteEditor {
         });
         let names: crate::complete::Names = Default::default();
         let headings: crate::complete::Headings = Default::default();
+        let fields: crate::complete::Fields = Default::default();
         let provider = std::rc::Rc::new(crate::complete::LinkCompletions {
             names: names.clone(),
             headings: headings.clone(),
+            fields: fields.clone(),
         });
         editor.update(cx, |e, _| e.lsp_mut().completion_provider = Some(provider));
         let subs = vec![
@@ -90,6 +93,7 @@ impl NoteEditor {
             saved_text: String::new(),
             names,
             headings,
+            fields,
             targets: Default::default(),
             decorations: None,
             status: "".into(),
@@ -143,6 +147,28 @@ impl NoteEditor {
             })
             .unwrap_or_default();
         *self.headings.borrow_mut() = heads;
+        *self.fields.borrow_mut() = lore
+            .schema
+            .as_ref()
+            .map(|s| {
+                s.traits
+                    .iter()
+                    .map(|(name, t)| {
+                        let fields = t
+                            .fields
+                            .iter()
+                            .map(|(f, def)| crate::complete::FieldInfo {
+                                name: f.clone(),
+                                kind: def.kind.clone(),
+                                to: def.to.clone(),
+                                values: def.values.clone(),
+                            })
+                            .collect();
+                        (name.clone(), fields)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         self.targets.clear();
         for (name, traits, aliases) in &list as &Vec<(String, String, Vec<String>)> {
             let all: Vec<String> = traits
@@ -231,6 +257,16 @@ impl NoteEditor {
                     .update(cx, |e, cx| e.create_decorations_collection(out, cx));
                 self.decorations = Some(d);
             }
+        }
+    }
+
+    /// Open the note named by the link under the cursor, if there is one.
+    fn follow_at_cursor(&mut self, cx: &mut Context<Self>) {
+        let text = self.text(cx);
+        let at = self.editor.read(cx).cursor();
+        if let Some(target) = link_at(&text, at) {
+            self.save_now(cx);
+            self.lore.update(cx, |l, cx| l.follow(&target, cx));
         }
     }
 
@@ -457,9 +493,17 @@ impl Render for NoteEditor {
                     })),
             );
 
+        // Ctrl+click (Cmd+click on a Mac) on a link in the Markdown opens the note it names.
+        let me = cx.entity().downgrade();
         let source = || {
+            let me = me.clone();
             div()
                 .size_full()
+                .on_mouse_up(MouseButton::Left, move |ev: &MouseUpEvent, _, cx| {
+                    if ev.modifiers.secondary(cx) {
+                        let _ = me.update(cx, |this, cx| this.follow_at_cursor(cx));
+                    }
+                })
                 .child(Editor::new(&self.editor).bordered(false).h_full())
         };
         let content = match mode {
@@ -489,4 +533,28 @@ pub(crate) fn trait_colour(t: &str) -> gpui_kit::Hsla {
         .bytes()
         .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
     gpui_kit::hsla((n % 360) as f32 / 360.0, 0.55, 0.68, 1.0)
+}
+
+/// The target of the `[[link]]` that covers byte `at`, if any.
+fn link_at(text: &str, at: usize) -> Option<String> {
+    static LINK: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]]+)\]\]").unwrap());
+    LINK.captures_iter(text)
+        .find(|c| {
+            let m = c.get(0).unwrap();
+            m.start() <= at && at <= m.end()
+        })
+        .map(|c| c[1].split(['|', '#']).next().unwrap_or("").trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn link_under_cursor() {
+        let t = "see [[Ember Peaks#Top|the peaks]] and more";
+        assert_eq!(super::link_at(t, 8).as_deref(), Some("Ember Peaks"));
+        assert_eq!(super::link_at(t, 2), None);
+        assert_eq!(super::link_at(t, 40), None);
+    }
 }
