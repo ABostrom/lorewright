@@ -98,7 +98,11 @@ impl NoteEditor {
             headings: headings.clone(),
             fields: fields.clone(),
         });
-        editor.update(cx, |e, _| e.lsp_mut().completion_provider = Some(provider));
+        let hover = crate::hover::provider(lore.clone());
+        editor.update(cx, |e, _| {
+            e.lsp_mut().completion_provider = Some(provider);
+            e.lsp_mut().hover_provider = Some(hover);
+        });
         let subs = vec![
             cx.subscribe_in(
                 &lore,
@@ -665,6 +669,19 @@ impl NoteEditor {
                             Some(p) => ImageSource::from(p),
                             None => ImageSource::from(uri.to_string()),
                         })
+                        .link_tooltip({
+                            let lore = lore.clone();
+                            move |url, _, cx| {
+                                let peek = wikilinks::target_of(url)
+                                    .and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
+                                    .unwrap_or_else(|| crate::hover::Peek {
+                                        title: url.to_string(),
+                                        about: "Opens in your browser".into(),
+                                        excerpt: String::new(),
+                                    });
+                                crate::hover::PeekCard::view(peek, cx)
+                            }
+                        })
                         .on_link_click(move |url, ev, window, cx| {
                             // Ctrl click (Cmd on a Mac): open the note in a new tab.
                             if ev.modifiers().secondary(cx)
@@ -912,7 +929,7 @@ fn scroll_preview_when_laid_out(scroll: ScrollHandle, fraction: f32, tries: u8, 
 }
 
 /// The note (empty for this one) and heading of the `[[link]]` that covers byte `at`, if any.
-fn link_at(text: &str, at: usize) -> Option<(String, Option<String>)> {
+pub fn link_at(text: &str, at: usize) -> Option<(String, Option<String>)> {
     static LINK: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]]+)\]\]").unwrap());
     LINK.captures_iter(text)

@@ -8,6 +8,7 @@ mod config;
 mod crashlog;
 mod details;
 mod editor;
+mod hover;
 mod highlight;
 mod look;
 mod map_view;
