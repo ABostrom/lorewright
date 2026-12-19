@@ -1,7 +1,7 @@
 //! Sync: keep a vault and its GitHub copy in step without being asked. One `sync_once` is a whole
 //! round: move stale git lock files aside, fetch, bring in what changed elsewhere (after leaving a
-//! safety ref to come back to), commit the files the app saved, and push once the checker is
-//! happy. The app runs a round when the vault opens and then every few minutes; `lorewright sync`
+//! safety ref to come back to), commit the files the app wrote (saves, renames, moves, undo), and
+//! push once the checker is happy. The app runs a round when the vault opens and then every few minutes; `lorewright sync`
 //! runs one from the command line.
 //!
 //! What it will never do: force-push, commit a file it wasn't given (edits made in other programs
@@ -183,6 +183,29 @@ pub fn safety_refs(root: &Path) -> Vec<(String, String, String)> {
     .collect()
 }
 
+/// Commit the round's files that have changed, and nothing else.
+fn commit_saved(root: &Path, round: &Round, s: &git::Status, rep: &mut Report) {
+    let changed: Vec<&String> = s.changes.iter().map(|c| &c.path).collect();
+    let to_commit: Vec<String> = round
+        .commit
+        .iter()
+        .filter(|p| changed.contains(p))
+        .cloned()
+        .collect();
+    if to_commit.is_empty() {
+        return;
+    }
+    let message = if round.message.trim().is_empty() {
+        message_for(&to_commit)
+    } else {
+        round.message.clone()
+    };
+    match git::commit(root, &to_commit, &message) {
+        Ok(()) => rep.committed = to_commit.len(),
+        Err(e) => rep.waiting.push(format!("couldn't save the changes: {e}")),
+    }
+}
+
 /// One round. Errors only when the vault isn't a repository or has nowhere to sync with; anything
 /// else that stops a step is reported in `waiting` and the round goes on as far as it safely can.
 /// `errors` counts the checker's errors in the vault as it is on disk; it is asked just before a
@@ -201,41 +224,42 @@ pub fn sync_once(root: &Path, round: &Round, errors: &dyn Fn(&Path) -> usize) ->
         return Err("Not on a branch (a detached HEAD): sync waits until one is checked out.".into());
     }
 
-    // 1. Bring in what changed elsewhere.
+    // 1. Bring in what changed elsewhere. If git won't, because the app's own unsaved-to-git
+    //    edits touch the same files, commit those first and try once more (a merge, then).
     let fetched = git::fetch(root).is_ok();
     rep.offline = !fetched;
     let mut s = git::status(root)?;
+    let mut committed_first = false;
     if fetched && s.behind > 0 {
         let name = format!("refs/lorewright/before-sync/{}", stamp());
-        if run(root, &["update-ref", &name, "HEAD"]).is_ok() {
-            rep.safety_ref = Some(name);
-        }
+        let marked = run(root, &["update-ref", &name, "HEAD"]).is_ok();
         let behind = s.behind;
-        match git::pull(root) {
-            Ok(_) => rep.pulled = behind,
-            Err(e) => rep.waiting.push(format!("couldn't bring changes in: {e}")),
+        let mut pulled = git::pull(root);
+        if pulled.is_err() {
+            commit_saved(root, round, &s, &mut rep);
+            committed_first = true;
+            pulled = git::pull(root);
+        }
+        match pulled {
+            Ok(_) => {
+                rep.pulled = behind;
+                rep.safety_ref = marked.then_some(name);
+            }
+            Err(e) => {
+                // Nothing came in, so there is nothing to go back to: don't pile up refs while
+                // a conflict waits.
+                if marked {
+                    let _ = run(root, &["update-ref", "-d", &name]);
+                }
+                rep.waiting.push(format!("couldn't bring changes in: {e}"));
+            }
         }
         s = git::status(root)?;
     }
 
-    // 2. Commit what the app saved, and only that.
-    let changed: Vec<String> = s.changes.iter().map(|c| c.path.clone()).collect();
-    let to_commit: Vec<String> = round
-        .commit
-        .iter()
-        .filter(|p| changed.contains(p))
-        .cloned()
-        .collect();
-    if !to_commit.is_empty() {
-        let message = if round.message.trim().is_empty() {
-            message_for(&to_commit)
-        } else {
-            round.message.clone()
-        };
-        match git::commit(root, &to_commit, &message) {
-            Ok(()) => rep.committed = to_commit.len(),
-            Err(e) => rep.waiting.push(format!("couldn't save the changes: {e}")),
-        }
+    // 2. Commit what the app wrote, and only that.
+    if !committed_first {
+        commit_saved(root, round, &s, &mut rep);
         s = git::status(root)?;
     }
 
@@ -406,6 +430,48 @@ mod tests {
         assert!(!rep.waiting.is_empty());
         assert!(!pc.join(".git").join("MERGE_HEAD").exists());
         assert_eq!(std::fs::read_to_string(pc.join("a.md")).unwrap(), "again\n");
+        // It says which file, and leaves no safety ref behind for a pull that didn't happen.
+        assert!(rep.waiting[0].contains("a.md changed both here"), "{rep:?}");
+        assert!(rep.safety_ref.is_none());
+        assert_eq!(safety_refs(&pc).len(), 1);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A note saved in the app that the other side also changed (other lines): git won't pull
+    /// over the uncommitted edit, so the round commits it first and merges.
+    #[test]
+    fn a_saved_edit_to_a_file_changed_elsewhere_is_committed_then_merged() {
+        let tmp = std::env::temp_dir().join(format!("lw-sync-both-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let hub = tmp.join("hub.git");
+        sh(
+            &tmp,
+            &["init", "-q", "--bare", "-b", "main", hub.to_str().unwrap()],
+        );
+        let seed = clone(&tmp, &hub, "seed");
+        std::fs::write(seed.join("a.md"), "one\ntwo\nthree\nfour\nfive\n").unwrap();
+        sh(&seed, &["add", "."]);
+        sh(&seed, &["commit", "-qm", "start"]);
+        sh(&seed, &["push", "-q", "origin", "main"]);
+        let (pc, cloud) = (clone(&tmp, &hub, "pc"), clone(&tmp, &hub, "cloud"));
+        std::fs::write(cloud.join("a.md"), "ONE\ntwo\nthree\nfour\nfive\n").unwrap();
+        sh(&cloud, &["commit", "-qam", "cloud"]);
+        sh(&cloud, &["push", "-q", "origin", "main"]);
+        std::fs::write(pc.join("a.md"), "one\ntwo\nthree\nfour\nFIVE\n").unwrap();
+        let round = Round {
+            commit: vec!["a.md".into()],
+            push: true,
+            ..Default::default()
+        };
+        let rep = sync_once(&pc, &round, &|_| 0).unwrap();
+        assert_eq!((rep.committed, rep.pulled), (1, 1), "{rep:?}");
+        assert!(rep.waiting.is_empty(), "{rep:?}");
+        assert!(rep.pushed > 0);
+        assert_eq!(
+            std::fs::read_to_string(pc.join("a.md")).unwrap(),
+            "ONE\ntwo\nthree\nfour\nFIVE\n"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
