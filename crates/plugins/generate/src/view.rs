@@ -168,32 +168,12 @@ impl GenView {
             return;
         };
         let label = format!("Generate {}", req.run);
-        // Places made inside a town (a building, a district) and the places they sit in, to pin
-        // them on that town's own map once written.
-        let mut to_place: Vec<(String, Vec<String>)> = Vec::new();
+        let mut placed: Vec<String> = Vec::new();
         let host = self.host.clone();
         let r = host.run(
             &label,
             Box::new(|ops| {
                 let out = g.run(ops, &req)?;
-                for m in &out.drafts {
-                    let d = &m.draft;
-                    if d.name.is_empty()
-                        || !d
-                            .traits
-                            .iter()
-                            .any(|t| lorewright_build::PLACES.contains(&t.as_str()))
-                    {
-                        continue;
-                    }
-                    let parents: Vec<String> = ["inside", "settlement", "location", "province"]
-                        .iter()
-                        .filter_map(|f| d.get(f))
-                        .flatten()
-                        .flat_map(|v| lorewright_core::note::links(v))
-                        .collect();
-                    to_place.push((d.name.clone(), parents));
-                }
                 if let Some(c) = out.conflicts.iter().find(|c| c.rule == "unnamed") {
                     return Err(format!("{}: give it a name or reroll it first", c.message));
                 }
@@ -208,20 +188,13 @@ impl GenView {
                             .join(", ")
                     ),
                 );
-                if let Some(placed) = g.place(&req, &out)? {
-                    ops.log.push(format!("Placed {placed} on the map"));
-                }
+                // On the maps in the same change: undone with the notes, never left behind
+                // when the change is refused.
+                placed = g.place(ops, &req, &out)?;
                 Ok(())
             }),
             cx,
         );
-        let placed = match (&r, self.host.root(cx)) {
-            (Ok(_), Some(root)) => crate::place_on_own_maps(&root, &to_place),
-            _ => Vec::new(),
-        };
-        if !placed.is_empty() {
-            self.host.reload_from_disk(cx);
-        }
         match r {
             Ok(msg) => {
                 let msg = if placed.is_empty() {
