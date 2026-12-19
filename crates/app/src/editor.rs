@@ -42,12 +42,55 @@ pub struct NoteEditor {
     /// A heading to show once the next note loads (from a `[[Note#Heading]]` link).
     jump: Option<String>,
     preview_scroll: ScrollHandle,
+    /// An extra tab (Ctrl click a link, "Open in new tab"), not the main note panel. Every note
+    /// panel keeps its own note; the one last used follows the Outliner, links and Back.
+    tab: bool,
+    id: EntityId,
+    /// The shown note's path in the vault, so it can be found again after notes come and go.
+    rel: Option<String>,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
 impl NoteEditor {
     pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::make(lore, None, false, window, cx)
+    }
+
+    /// Another note panel, showing note `note` (the main one shows whatever is current).
+    pub fn new_tab(
+        lore: Entity<Lore>,
+        note: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::make(lore, note, true, window, cx)
+    }
+
+    /// A tab from a saved layout, on the note at `rel`: found now, or once the vault opens.
+    pub fn restored_tab(
+        lore: Entity<Lore>,
+        rel: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let note = rel
+            .as_ref()
+            .and_then(|r| lore.read(cx).vault.as_ref()?.index_of(r));
+        let mut this = Self::make(lore, note, true, window, cx);
+        if note.is_none() {
+            this.rel = rel;
+        }
+        this
+    }
+
+    fn make(
+        lore: Entity<Lore>,
+        open: Option<usize>,
+        tab: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.bind_keys([
             KeyBinding::new("ctrl-shift-o", GoToHeading, None),
             KeyBinding::new("cmd-shift-o", GoToHeading, None),
@@ -65,20 +108,40 @@ impl NoteEditor {
             headings: headings.clone(),
             fields: fields.clone(),
         });
-        editor.update(cx, |e, _| e.lsp_mut().completion_provider = Some(provider));
+        let hover = crate::hover::provider(lore.clone());
+        editor.update(cx, |e, _| {
+            e.lsp_mut().completion_provider = Some(provider);
+            e.lsp_mut().hover_provider = Some(hover);
+        });
         let subs = vec![
             cx.subscribe_in(
                 &lore,
                 window,
                 |this: &mut Self, _, ev: &LoreEvent, window, cx| match ev {
-                    LoreEvent::NoteOpened => this.load_current(window, cx),
+                    LoreEvent::NoteOpened => {
+                        if this.is_active(cx) && this.lore.read(cx).current != this.note {
+                            this.load_current(window, cx)
+                        }
+                    }
                     LoreEvent::VaultOpened => {
                         this.refresh_names(cx);
-                        this.load_current(window, cx)
+                        if this.is_active(cx) {
+                            this.load_current(window, cx)
+                        } else {
+                            this.reload_own(window, cx)
+                        }
                     }
                     LoreEvent::Reloaded => {
                         this.refresh_names(cx);
-                        this.reload_current(window, cx)
+                        if this.is_active(cx) {
+                            this.reload_current(window, cx)
+                        } else {
+                            this.reload_own(window, cx)
+                        }
+                    }
+                    // The note panel in use went away: the main one takes over, showing its own note.
+                    LoreEvent::TabClosed if !this.tab && this.lore.read(cx).active_editor.is_none() => {
+                        this.activate(cx)
                     }
                     _ => {}
                 },
@@ -110,14 +173,62 @@ impl NoteEditor {
             decorations: None,
             jump: None,
             preview_scroll: ScrollHandle::new(),
+            tab,
+            id: cx.entity_id(),
+            rel: None,
             status: "".into(),
             loading: false,
             _autosave: None,
             _subs: subs,
         };
         this.refresh_names(cx);
-        this.load_current(window, cx);
+        match open {
+            Some(i) => this.load_note(Some(i), window, cx),
+            None => this.load_current(window, cx),
+        }
+        let focus = this.focus_handle.clone();
+        this._subs
+            .push(cx.on_focus_in(&focus, window, |this, _, cx| this.activate(cx)));
         this
+    }
+
+    /// Whether this panel is the one that follows the current note: the one used last, or the
+    /// main one when no other has been.
+    pub fn is_active(&self, cx: &App) -> bool {
+        match &self.lore.read(cx).active_editor {
+            Some(e) => e.entity_id() == self.id,
+            None => !self.tab,
+        }
+    }
+
+    /// Make this the note panel in use: its note becomes the current one (Details, Outliner and
+    /// Back follow it), and the next note opened goes here.
+    pub fn activate(&mut self, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        let note = self.note;
+        self.lore.update(cx, |l, cx| {
+            l.active_editor = Some(me);
+            if let Some(i) = note
+                && l.current != Some(i)
+            {
+                l.open_note(i, cx);
+            }
+        });
+    }
+
+    /// The vault changed underneath a panel not in use: find its note again by path.
+    fn reload_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._autosave = None;
+        self.saved_text = self.text(cx);
+        // By path, or by name if it moved (names are unique across the vault).
+        let found = self.rel.as_ref().and_then(|r| {
+            let v = self.lore.read(cx).vault.as_ref()?;
+            let stem = r.rsplit('/').next().unwrap_or(r).trim_end_matches(".md");
+            v.index_of(r)
+                .or_else(|| v.notes.iter().position(|n| n.stem == stem))
+        });
+        self.note = None;
+        self.load_note(found, window, cx);
     }
 
     fn refresh_names(&mut self, cx: &mut Context<Self>) {
@@ -419,10 +530,14 @@ impl NoteEditor {
     }
 
     fn load_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.lore.read(cx).current;
+        self.load_note(current, window, cx)
+    }
+
+    fn load_note(&mut self, current: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         // Leaving a note saves it first.
         self.save_now(cx);
         let lore = self.lore.read(cx);
-        let current = lore.current;
         if current != self.note
             && let Some(m) = self.restore_mode.take()
         {
@@ -433,6 +548,9 @@ impl NoteEditor {
             .and_then(|p| std::fs::read(p).ok())
             .map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n"))
             .unwrap_or_default();
+        self.rel = current
+            .and_then(|i| lore.vault.as_ref()?.notes.get(i))
+            .map(|n| n.rel.clone());
         self.note = current;
         self.saved_text = text.clone();
         self.status = "".into();
@@ -564,7 +682,28 @@ impl NoteEditor {
                             Some(p) => ImageSource::from(p),
                             None => ImageSource::from(uri.to_string()),
                         })
-                        .on_link_click(move |url, _, window, cx| {
+                        .link_tooltip({
+                            let lore = lore.clone();
+                            move |url, _, cx| {
+                                let peek = wikilinks::target_of(url)
+                                    .and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
+                                    .unwrap_or_else(|| crate::hover::Peek {
+                                        title: url.to_string(),
+                                        about: "Opens in your browser".into(),
+                                        excerpt: String::new(),
+                                    });
+                                crate::hover::PeekCard::view(peek, cx)
+                            }
+                        })
+                        .on_link_click(move |url, ev, window, cx| {
+                            // Ctrl click (Cmd on a Mac): open the note in a new tab.
+                            if ev.modifiers().secondary(cx)
+                                && let Some(target) = wikilinks::target_of(url)
+                                && !target.starts_with('#')
+                                && lore.update(cx, |l, cx| l.follow_in_tab(&target, cx))
+                            {
+                                return;
+                            }
                             if let Some(target) = wikilinks::target_of(url) {
                                 // The clicked text goes away with the note; keep the keyboard here.
                                 let _ = me.update(cx, |e, cx| e.focus_handle.focus(window, cx));
@@ -605,17 +744,59 @@ impl Focusable for NoteEditor {
 
 impl BasePanel for NoteEditor {
     fn panel_name(&self) -> &'static str {
-        "NoteEditor"
+        if self.tab { TAB_PANEL } else { "NoteEditor" }
+    }
+
+    fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+        if active {
+            self.activate(cx);
+        }
+    }
+
+    fn on_removed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.save_now(cx);
+        if self.is_active(cx) {
+            self.lore.update(cx, |l, cx| {
+                l.active_editor = None;
+                cx.emit(LoreEvent::TabClosed);
+            });
+        }
+    }
+
+    /// A tab remembers its note in the saved layout, so it opens again on the same one.
+    fn dump(&self, _: &App) -> gpui_kit::component::dock::PanelState {
+        use gpui_kit::component::dock::{PanelInfo, PanelState};
+        let mut state = PanelState::new(self.panel_name());
+        if self.tab {
+            state.info = PanelInfo::panel(serde_json::json!({ "note": self.rel }));
+        }
+        state
+    }
+}
+
+/// The saved-layout name of extra note tabs.
+pub const TAB_PANEL: &str = "NoteTab";
+
+/// The note a saved tab showed, from its layout entry.
+pub fn tab_note(info: &gpui_kit::component::dock::PanelInfo) -> Option<String> {
+    match info {
+        gpui_kit::component::dock::PanelInfo::Panel(v) => v.get("note")?.as_str().map(str::to_string),
+        _ => None,
     }
 }
 
 impl Panel for NoteEditor {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lore = self.lore.read(cx);
-        match (lore.vault.as_ref(), self.note) {
-            (Some(v), Some(i)) => {
+        match lore
+            .vault
+            .as_ref()
+            .zip(self.note)
+            .and_then(|(v, i)| v.notes.get(i))
+        {
+            Some(n) => {
                 let dirty = if self.dirty(cx) { " •" } else { "" };
-                format!("{}{dirty}", v.notes[i].stem)
+                format!("{}{dirty}", n.stem)
             }
             _ => "Note".to_string(),
         }
@@ -766,7 +947,7 @@ fn scroll_preview_when_laid_out(scroll: ScrollHandle, fraction: f32, tries: u8, 
 }
 
 /// The note (empty for this one) and heading of the `[[link]]` that covers byte `at`, if any.
-fn link_at(text: &str, at: usize) -> Option<(String, Option<String>)> {
+pub fn link_at(text: &str, at: usize) -> Option<(String, Option<String>)> {
     static LINK: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]]+)\]\]").unwrap());
     LINK.captures_iter(text)
