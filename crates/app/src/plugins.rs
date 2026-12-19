@@ -8,7 +8,7 @@ use crate::state::{Lore, LoreEvent};
 
 /// Plugins with views, in the order their buttons appear.
 pub fn with_views() -> Vec<&'static dyn UiPlugin> {
-    vec![&lorewright_graph::GRAPH]
+    vec![&lorewright_graph::GRAPH, &lorewright_publish::PUBLISH]
 }
 
 /// Every plugin compiled in, views or not.
@@ -49,6 +49,18 @@ impl LoreHost {
 impl Host for LoreHost {
     fn vault<'a>(&self, cx: &'a App) -> Option<&'a Vault> {
         self.lore.read(cx).vault.as_ref()
+    }
+
+    fn root(&self, cx: &App) -> Option<std::path::PathBuf> {
+        self.lore.read(cx).root()
+    }
+
+    fn reload_from_disk(&self, cx: &mut App) {
+        self.lore.update(cx, |l, cx| l.reload_from_disk(None, cx));
+    }
+
+    fn heading_font(&self, cx: &App) -> gpui_kit::SharedString {
+        crate::look::heading_font(cx)
     }
 
     fn schema<'a>(&self, cx: &'a App) -> Option<&'a Schema> {

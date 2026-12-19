@@ -32,9 +32,10 @@ A switched-off view loses its title-bar button and its Window menu entry, and it
 2. Put the logic with no UI in `lib.rs`: it takes a `&Vault` (or notes) and returns data.
 3. Implement `Plugin` (its `Info`) and, under `ui`, `UiPlugin::views()` returning one `ViewSpec`
    per panel. The panel name in a `ViewSpec` is how saved layouts find it: never rename it.
-4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `schema`,
-   `current`, `open_note`, `subscribe` (vault opened, note opened or saved, files reloaded) and
-   `trait_colour`.
+4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
+   `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
+   saved, files reloaded), `trait_colour` and `heading_font`. `MadeView::with_status` gives a
+   view a title-bar status button instead of a plain one (Publish (3) · 1 to pull).
 5. Add the crate to the workspace and to `with_views()` in `crates/app/src/plugins.rs`.
 
 ## Checker rules
@@ -72,5 +73,5 @@ One at a time, each as its own change:
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | Qualities, professions, class and ranks, the RPG template bundle | world | needs a types hook |
 | Build/cook, site export, exports, handouts | tool | needs CLI and build-step hooks |
-| Publish and pull (git) | tool + view | after the tool hooks |
+| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app) |
 | Map | view | last: the biggest, and the multi-map work is in flight |

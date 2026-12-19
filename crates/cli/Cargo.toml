@@ -15,5 +15,6 @@ lorewright-site = { path = "../site" }
 lorewright-gen = { path = "../gen" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-lore-rules = { path = "../plugins/lore-rules" }
+lorewright-publish = { path = "../plugins/publish" }
 clap.workspace = true
 serde_json.workspace = true

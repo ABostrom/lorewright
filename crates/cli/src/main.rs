@@ -390,7 +390,23 @@ fn main() -> ExitCode {
 
 /// The plugins built into the CLI: the ones with no UI.
 fn plugins() -> lorewright_plugin::Plugins {
-    lorewright_plugin::Plugins::new(vec![&lorewright_lore_rules::LORE_RULES])
+    lorewright_plugin::Plugins::new(vec![
+        &lorewright_lore_rules::LORE_RULES,
+        &lorewright_publish::PUBLISH,
+    ])
+}
+
+/// Stop with a clear message when a command's plugin is switched off for this vault.
+fn need(root: &std::path::Path, id: &str) -> Res<()> {
+    let all = plugins();
+    let p = all.get(id).ok_or_else(|| format!("no plugin called '{id}'"))?;
+    if lorewright_plugin::Settings::load(root)?.is_on(&p.info()) {
+        Ok(())
+    } else {
+        Err(format!(
+            "the {id} plugin is off for this vault (lorewright plugins --on {id})"
+        ))
+    }
 }
 
 fn run(cli: Cli) -> Res<ExitCode> {
@@ -522,7 +538,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
         Cmd::Rules => cmd_rules(&cx),
         Cmd::Status => {
-            let s = lorewright_core::git::status(&cx.root)?;
+            need(&cx.root, "publish")?;
+            let s = lorewright_publish::git::status(&cx.root)?;
             if cx.json {
                 let changes: Vec<Json> = s
                     .changes
@@ -864,11 +881,17 @@ fn run(cli: Cli) -> Res<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Pull => {
-            println!("{}", lorewright_core::git::pull(&cx.root)?);
+            println!("{}", {
+                need(&cx.root, "publish")?;
+                lorewright_publish::git::pull(&cx.root)?
+            });
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Publish { message, files } => {
-            println!("{}", lorewright_core::git::publish(&cx.root, &files, &message)?);
+            println!("{}", {
+                need(&cx.root, "publish")?;
+                lorewright_publish::git::publish(&cx.root, &files, &message)?
+            });
             Ok(ExitCode::SUCCESS)
         }
         Cmd::History { limit } => {

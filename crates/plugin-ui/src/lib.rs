@@ -5,12 +5,14 @@
 //! is an ordinary gpui panel that only talks to it. So a view can move between crates, or be
 //! switched off, without the app knowing anything about it beyond its [`ViewSpec`].
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+pub use gpui_kit::component::IconName;
 pub use gpui_kit::component::dock::DockPlacement;
 use gpui_kit::component::dock::{BasePanelView, DockArea, Panel, panel_handle};
-use gpui_kit::{App, Context, Entity, Hsla, Subscription, Window};
+use gpui_kit::{App, Context, Entity, Hsla, SharedString, Subscription, Window};
 use lorewright_core::{Schema, Vault};
 pub use lorewright_plugin::{Info, Kind, Plugin, Plugins, Settings};
 
@@ -42,6 +44,8 @@ impl HostEvent {
 /// What the app gives a plugin's view.
 pub trait Host: 'static {
     fn vault<'a>(&self, cx: &'a App) -> Option<&'a Vault>;
+    /// The open vault's folder.
+    fn root(&self, cx: &App) -> Option<PathBuf>;
     fn schema<'a>(&self, cx: &'a App) -> Option<&'a Schema>;
     /// Index into `vault.notes` of the note being edited.
     fn current(&self, cx: &App) -> Option<usize>;
@@ -49,8 +53,12 @@ pub trait Host: 'static {
     fn open_note(&self, i: usize, cx: &mut App);
     /// Call `f` on every change. Keep the subscription for as long as the view lives.
     fn subscribe(&self, cx: &mut App, f: OnEvent) -> Subscription;
+    /// Read the vault from disk again, after something outside the app changed files (a pull).
+    fn reload_from_disk(&self, cx: &mut App);
     /// The colour the app uses for a trait, so every view agrees.
     fn trait_colour(&self, name: &str) -> Hsla;
+    /// The font the app uses for headings.
+    fn heading_font(&self, cx: &App) -> SharedString;
 }
 
 pub type HostRef = Rc<dyn Host>;
@@ -61,20 +69,53 @@ pub type PanelRef = Arc<dyn BasePanelView>;
 /// makes it while it still knows the type.
 pub type Remover = Rc<dyn Fn(&mut DockArea, &mut Window, &mut Context<DockArea>)>;
 
+/// Calls back whenever the view redraws, so the app can update what it shows from it.
+pub type Observer = Rc<dyn Fn(&mut App, Box<dyn Fn(&mut App)>) -> Subscription>;
+
+/// A button a view keeps in the title bar's status area (Publish (3) · 1 to pull).
+#[derive(Clone)]
+pub struct StatusButton {
+    pub label: SharedString,
+    pub icon: Option<IconName>,
+    pub tooltip: &'static str,
+    /// Draw it outlined, to ask for attention.
+    pub loud: bool,
+}
+
+/// What a view says about itself in the title bar; `None` hides the button.
+pub type Status = Rc<dyn Fn(&App) -> Option<StatusButton>>;
+
 /// A made panel, ready for the dock.
 #[derive(Clone)]
 pub struct MadeView {
     pub view: PanelRef,
     pub remove: Remover,
+    pub observe: Observer,
+    /// A status button instead of a plain one in the row of views.
+    pub status: Option<Status>,
 }
 
 impl MadeView {
     pub fn new<P: Panel>(entity: Entity<P>) -> Self {
         let e = entity.clone();
+        let o = entity.clone();
         MadeView {
             view: panel_handle(entity),
             remove: Rc::new(move |area, window, cx| area.remove_panel(e.clone(), window, cx)),
+            observe: Rc::new(move |cx, f| cx.observe(&o, move |_, cx| f(cx))),
+            status: None,
         }
+    }
+
+    /// Give the view a status button, worked out from the panel each time the title bar draws.
+    pub fn with_status<P: Panel>(
+        mut self,
+        entity: &Entity<P>,
+        f: impl Fn(&P, &App) -> Option<StatusButton> + 'static,
+    ) -> Self {
+        let e = entity.clone();
+        self.status = Some(Rc::new(move |cx| f(e.read(cx), cx)));
+        self
     }
 }
 

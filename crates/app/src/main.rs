@@ -17,7 +17,6 @@ mod plugins;
 mod settings_view;
 mod state;
 mod switcher;
-mod sync_view;
 mod timeline_view;
 mod update;
 mod watch;
@@ -58,7 +57,6 @@ struct Views {
     map: Entity<map_view::MapView>,
     timeline: Entity<timeline_view::TimelineView>,
     settings: Entity<settings_view::SettingsView>,
-    sync: Entity<sync_view::SyncView>,
     generate: Entity<gen_view::GenView>,
 }
 
@@ -67,7 +65,6 @@ enum ViewKind {
     Map,
     Timeline,
     Settings,
-    Sync,
     Generate,
     /// A plugin's view, by panel name.
     Plugin(&'static str),
@@ -78,6 +75,9 @@ struct PluginView {
     info: lorewright_plugin_ui::Info,
     panel: &'static str,
     slot: workspaces::PanelSlot,
+    observe: lorewright_plugin_ui::Observer,
+    /// Its title-bar status button, if it keeps one (then it has no plain button).
+    status: Option<lorewright_plugin_ui::Status>,
 }
 
 pub struct Workspace {
@@ -85,7 +85,6 @@ pub struct Workspace {
     dock_area: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     editor: Entity<NoteEditor>,
-    views: Views,
     panels: workspaces::Panels,
     /// Every plugin view compiled in; `panels.plugins` holds the ones the vault has on.
     plugin_views: Vec<PluginView>,
@@ -110,7 +109,6 @@ impl Workspace {
             map: cx.new(|cx| map_view::MapView::new(lore.clone(), cx)),
             timeline: cx.new(|cx| timeline_view::TimelineView::new(lore.clone(), cx)),
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
-            sync: cx.new(|cx| sync_view::SyncView::new(lore.clone(), window, cx)),
             generate: cx.new(|cx| gen_view::GenView::new(lore.clone(), window, cx)),
         };
 
@@ -129,6 +127,8 @@ impl Workspace {
                 plugin_views.push(PluginView {
                     info: p.info(),
                     panel: spec.panel,
+                    observe: made.observe.clone(),
+                    status: made.status.clone(),
                     slot: PanelSlot::from_view(made, spec.label, spec.home),
                 });
             }
@@ -141,7 +141,6 @@ impl Workspace {
             map: PanelSlot::new(views.map.clone(), "Map", Center),
             timeline: PanelSlot::new(views.timeline.clone(), "Timeline", Center),
             generate: PanelSlot::new(views.generate.clone(), "Generate", Center),
-            sync: PanelSlot::new(views.sync.clone(), "Publish and Pull", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
             // Until a vault says otherwise, every plugin is at its default.
             plugins: plugin_views
@@ -185,7 +184,19 @@ impl Workspace {
                 config::save_layout(&area.read(cx).dump(cx));
             }),
         ];
-        subs.push(cx.observe(&views.sync, |_, _, cx| cx.notify()));
+        // A plugin view with a title-bar button redraws the title bar when it changes.
+        let me = cx.weak_entity();
+        for v in &plugin_views {
+            if v.status.is_some() {
+                let me = me.clone();
+                subs.push((v.observe)(
+                    cx,
+                    Box::new(move |cx| {
+                        let _ = me.update(cx, |_, cx| cx.notify());
+                    }),
+                ));
+            }
+        }
         subs.extend([
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
                 // A saved query shows its results in the content browser, so make sure it's open,
@@ -246,7 +257,6 @@ impl Workspace {
             dock_area,
             _skin: skin,
             editor,
-            views,
             panels,
             plugin_views,
             saved: workspaces::load(),
@@ -262,7 +272,6 @@ impl Workspace {
             ViewKind::Map => &self.panels.map,
             ViewKind::Timeline => &self.panels.timeline,
             ViewKind::Settings => &self.panels.settings,
-            ViewKind::Sync => &self.panels.sync,
             ViewKind::Generate => &self.panels.generate,
             ViewKind::Plugin(name) => match self.panels.plugin(name) {
                 Some(slot) => slot,
@@ -590,26 +599,25 @@ impl Render for Workspace {
                             })),
                     )
                 })
-                .when_some(self.views.sync.read(cx).summary(), |d, (files, ahead, behind)| {
-                    let mut label = String::from("Publish");
-                    if files + ahead > 0 {
-                        label = format!("Publish ({})", files.max(ahead));
-                    }
-                    if behind > 0 {
-                        label.push_str(&format!(" · {behind} to pull"));
-                    }
-                    d.child(
-                        Button::new("sync")
-                            .xsmall()
-                            .map(|b| if behind > 0 { b.outline() } else { b.ghost() })
-                            .icon(IconName::Github)
-                            .label(label)
-                            .tooltip("Publish your changes to GitHub, or pull in changes made elsewhere")
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.show_view(ViewKind::Sync, window, cx)),
-                            ),
-                    )
-                })
+                .children(
+                    // Plugin views' status buttons (Publish (3) · 1 to pull), for plugins that are on.
+                    self.plugin_views
+                        .iter()
+                        .filter(|v| self.panels.plugin(v.panel).is_some())
+                        .filter_map(|v| Some((v.panel, v.status.as_ref()?(cx)?)))
+                        .map(|(panel, b)| {
+                            Button::new(SharedString::from(format!("status-{panel}")))
+                                .xsmall()
+                                .map(|x| if b.loud { x.outline() } else { x.ghost() })
+                                .when_some(b.icon, |x, i| x.icon(i))
+                                .label(b.label)
+                                .tooltip(b.tooltip)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.show_view(ViewKind::Plugin(panel), window, cx)
+                                }))
+                        })
+                        .collect::<Vec<_>>(),
+                )
                 .child(
                     Button::new("settings")
                         .ghost()
@@ -630,6 +638,13 @@ impl Render for Workspace {
                     let mut views: Vec<(SharedString, &'static str, ViewKind)> =
                         vec![("view-map".into(), "Map", ViewKind::Map)];
                     for (panel, slot) in &self.panels.plugins {
+                        if self
+                            .plugin_views
+                            .iter()
+                            .any(|v| v.panel == *panel && v.status.is_some())
+                        {
+                            continue;
+                        }
                         views.push((
                             format!("view-{panel}").into(),
                             slot.title,

@@ -481,14 +481,22 @@ mod tests {
         let root = std::env::temp_dir().join(format!("lw-check-levels-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join(".lorewright")).unwrap();
-        std::fs::write(root.join("A.md"), "---\ncomponents: [thing]\n---\nSee [[Nowhere]].\n").unwrap();
+        std::fs::write(
+            root.join("A.md"),
+            "---\ncomponents: [thing]\n---\nSee [[Nowhere]].\n",
+        )
+        .unwrap();
         let vault = Vault::open(&root).unwrap();
         let schema = Schema::default();
         let body = |f: &Findings| f.get("broken link (body)").cloned().unwrap_or_default();
 
         let found = check(&vault, &schema);
         assert!(body(&found)[0].warning, "a body link is a warning by default");
-        assert_eq!(error_count(&found), 1, "only the unknown component counts as an error");
+        assert_eq!(
+            error_count(&found),
+            1,
+            "only the unknown component counts as an error"
+        );
 
         std::fs::write(levels_path(&root), "[rules]\nbroken-link-body = \"error\"\n").unwrap();
         let found = check(&vault, &schema);
