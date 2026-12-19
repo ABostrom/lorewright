@@ -56,7 +56,9 @@ impl Host for LoreHost {
                     LoreEvent::NoteOpened => HostEvent::NoteOpened,
                     LoreEvent::NoteSaved => HostEvent::NoteSaved,
                     LoreEvent::Reloaded => HostEvent::Reloaded,
-                    LoreEvent::QueryChosen(_) | LoreEvent::QueriesChanged => HostEvent::Other,
+                    LoreEvent::QueryChosen(_) | LoreEvent::QueriesChanged | LoreEvent::ShowNote { .. } => {
+                        HostEvent::Other
+                    }
                 },
                 cx,
             )

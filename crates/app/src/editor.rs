@@ -357,6 +357,34 @@ impl NoteEditor {
         cx.notify();
     }
 
+    /// A note just made: show its text (Split, unless already editing) with the cursor on the line
+    /// under its title, past the frontmatter, so typing goes into the body.
+    pub fn ready_to_type(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::Preview {
+            self.set_mode(Mode::Split, window, cx);
+        }
+        let text = self.text(cx);
+        let lines: Vec<&str> = text.lines().collect();
+        let body = match lines.first() {
+            Some(l) if l.trim() == "---" => lines
+                .iter()
+                .skip(1)
+                .position(|l| l.trim() == "---")
+                .map_or(0, |k| k + 2),
+            _ => 0,
+        };
+        let line = lines
+            .iter()
+            .enumerate()
+            .skip(body)
+            .find(|(_, l)| l.starts_with("# "))
+            .map_or(lines.len(), |(k, _)| k + 1)
+            .min(lines.len().saturating_sub(1));
+        let at = gpui_kit::component::input::Position::new(line as u32, 0);
+        self.editor
+            .update(cx, |e, cx| e.set_cursor_position(at, window, cx));
+    }
+
     pub fn cycle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = match self.mode {
             Mode::Preview => Mode::Split,
@@ -469,11 +497,15 @@ impl NoteEditor {
                         Some(p) => ImageSource::from(p),
                         None => ImageSource::from(uri.to_string()),
                     })
-                    .on_link_click(move |url, _, _, cx| {
+                    .on_link_click(move |url, _, window, cx| {
                         if let Some(target) = wikilinks::target_of(url) {
-                            lore.update(cx, |l, cx| {
-                                l.follow(&target, cx);
-                            });
+                            let found = lore.update(cx, |l, cx| l.follow(&target, cx));
+                            // A note not written yet: offer to create it, as Obsidian does.
+                            if !found {
+                                let name = target.split(['#', '^', '|']).next().unwrap_or("");
+                                let name = name.rsplit('/').next().unwrap_or(name).trim();
+                                crate::switcher::open_new_named(lore.clone(), name, window, cx);
+                            }
                         } else {
                             cx.open_url(url);
                         }

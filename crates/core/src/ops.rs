@@ -535,6 +535,14 @@ impl<'a> Ops<'a> {
         changed
     }
 
+    /// Delete a note. Links to it stay as they are and show as unwritten; `undo` brings it back.
+    pub fn delete(&mut self, name: &str) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        self.tx.delete(&rel);
+        self.log.push(format!("deleted {}", Self::stem(&rel)));
+        Ok(())
+    }
+
     /// Move a note to another folder (under docs/). Links are by name, so none change.
     pub fn move_to(&mut self, name: &str, folder: &str) -> Result<(), String> {
         let rel = self.resolve(name)?;
