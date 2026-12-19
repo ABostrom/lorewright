@@ -106,5 +106,5 @@ One at a time, each as its own change:
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | Qualities, professions, class and ranks, the RPG template bundle | world | the types hook is ready (`Plugin::types`); the bundles themselves are still to make |
 | Build/cook, site export, exports, handouts | tool | needs CLI and build-step hooks |
-| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app) |
+| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
 | Map | view | last: the biggest, and the multi-map work is in flight |

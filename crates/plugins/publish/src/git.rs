@@ -56,7 +56,7 @@ fn git(root: &Path) -> Command {
     c
 }
 
-fn run(root: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run(root: &Path, args: &[&str]) -> Result<String, String> {
     run_with(root, args, None)
 }
 
@@ -208,29 +208,35 @@ pub fn pull(root: &Path) -> Result<String, String> {
     }
 }
 
+/// Commit exactly `paths` (new, changed or deleted files), and nothing else that has changed.
+pub fn commit(root: &Path, paths: &[String], message: &str) -> Result<(), String> {
+    let list = paths.iter().map(|p| format!("{p}\0")).collect::<String>();
+    run_with(
+        root,
+        &["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"],
+        Some(list.as_bytes()),
+    )?;
+    run_with(
+        root,
+        &[
+            "commit",
+            "--quiet",
+            "-m",
+            message,
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+        ],
+        Some(list.as_bytes()),
+    )?;
+    Ok(())
+}
+
 /// Commit exactly `paths` (new, changed or deleted files; nothing else that has changed), then
 /// bring in the remote's changes and push. With no paths, pushes what is already committed.
 pub fn publish(root: &Path, paths: &[String], message: &str) -> Result<String, String> {
     let mut said = Vec::new();
     if !paths.is_empty() {
-        let list = paths.iter().map(|p| format!("{p}\0")).collect::<String>();
-        run_with(
-            root,
-            &["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"],
-            Some(list.as_bytes()),
-        )?;
-        run_with(
-            root,
-            &[
-                "commit",
-                "--quiet",
-                "-m",
-                message,
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ],
-            Some(list.as_bytes()),
-        )?;
+        commit(root, paths, message)?;
         said.push(format!("Committed {} file(s).", paths.len()));
     }
     let s = status(root)?;

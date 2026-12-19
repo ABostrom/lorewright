@@ -14,6 +14,7 @@ use gpui_kit::*;
 use lorewright_plugin_ui::{HostEvent, HostRef, IconName, MadeView, StatusButton};
 
 use crate::git::{self, Status};
+use crate::sync::{self, Report, Round, Settings};
 
 /// Makes the panel for the app, with its Publish button for the title bar.
 pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
@@ -26,6 +27,9 @@ pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
         }
         if behind > 0 {
             label.push_str(&format!(" · {behind} to pull"));
+        }
+        if v.settings.auto && v.last.as_ref().is_some_and(|(_, r)| r.offline) {
+            label.push_str(" · offline");
         }
         Some(StatusButton {
             label: label.into(),
@@ -50,7 +54,14 @@ pub struct SyncView {
     url: Entity<InputState>,
     busy: Option<&'static str>,
     note: String,
+    /// Sync settings (`.lorewright/sync.toml`).
+    settings: Settings,
+    /// Notes saved in the app since the last sync round: the only files sync commits.
+    saved: BTreeSet<String>,
+    /// The last sync round: when (seconds since the epoch) and what it did.
+    last: Option<(u64, Report)>,
     _poll: Option<Task<()>>,
+    _auto: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -68,9 +79,23 @@ impl SyncView {
                         this.opened = SystemTime::now();
                         this.picked.clear();
                         this.seen.clear();
+                        this.saved.clear();
+                        this.last = None;
+                        this.settings = this.root(cx).map(|r| Settings::load(&r)).unwrap_or_default();
+                        // Pull on open: bring in what changed elsewhere before anything is edited.
+                        if this.settings.auto {
+                            this.sync_round(cx);
+                        } else {
+                            this.refresh(false, cx);
+                        }
+                    }
+                    HostEvent::NoteSaved => {
+                        if let Some(p) = this.saved_path(cx) {
+                            this.saved.insert(p);
+                        }
                         this.refresh(false, cx);
                     }
-                    HostEvent::NoteSaved | HostEvent::Reloaded => this.refresh(false, cx),
+                    HostEvent::Reloaded => this.refresh(false, cx),
                     _ => {}
                 });
             }),
@@ -84,6 +109,26 @@ impl SyncView {
                 }
             }
         });
+        // Sync in the background, when the vault asks for it.
+        let auto = cx.spawn(async move |this, cx| {
+            let mut waited = 0u64;
+            loop {
+                cx.background_executor().timer(Duration::from_secs(60)).await;
+                waited += 1;
+                let go = this.update(cx, |this, _| {
+                    this.settings.auto && waited >= this.settings.every_minutes.max(1)
+                });
+                match go {
+                    Err(_) => break,
+                    Ok(true) => {
+                        waited = 0;
+                        let _ = this.update(cx, |this, cx| this.sync_round(cx));
+                    }
+                    Ok(false) => {}
+                }
+            }
+        });
+        let settings = host.root(cx).map(|r| Settings::load(&r)).unwrap_or_default();
         let mut v = SyncView {
             focus_handle: cx.focus_handle(),
             host,
@@ -95,7 +140,11 @@ impl SyncView {
             url,
             busy: None,
             note: String::new(),
+            settings,
+            saved: BTreeSet::new(),
+            last: None,
             _poll: Some(poll),
+            _auto: Some(auto),
             _subs: subs,
         };
         v.refresh(true, cx);
@@ -112,6 +161,77 @@ impl SyncView {
 
     fn root(&self, cx: &App) -> Option<PathBuf> {
         self.host.root(cx)
+    }
+
+    /// The current note's path from the vault's root (`docs/...`), for sync to commit.
+    fn saved_path(&self, cx: &App) -> Option<String> {
+        let v = self.host.vault(cx)?;
+        let i = self.host.current(cx)?;
+        let full = v.docs.join(&v.notes.get(i)?.rel);
+        let rel = full.strip_prefix(&v.root).ok()?;
+        Some(rel.to_string_lossy().replace('\\', "/"))
+    }
+
+    /// Run one sync round off the UI thread: pull, commit the notes saved here, push.
+    pub fn sync_round(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root(cx) else { return };
+        if self.busy.is_some() {
+            return;
+        }
+        let round = Round {
+            commit: if self.settings.commit {
+                self.saved.iter().cloned().collect()
+            } else {
+                Vec::new()
+            },
+            message: String::new(),
+            push: self.settings.push,
+        };
+        self.busy = Some("Syncing…");
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let r2 = root.clone();
+            let out = cx
+                .background_spawn(async move { sync::sync_once(&r2, &round, &check_errors) })
+                .await;
+            let st = cx
+                .background_spawn(async move { (git::status(&root), root) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = None;
+                match out {
+                    Ok(rep) => {
+                        if rep.committed > 0 {
+                            this.saved.clear();
+                        }
+                        if rep.pulled > 0 {
+                            this.host.reload_from_disk(cx);
+                        }
+                        let now = SystemTime::now()
+                            .duration_since(SystemTime::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+                        this.last = Some((now, rep));
+                    }
+                    Err(e) => this.note = e,
+                }
+                this.take_status(st.0, &st.1, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn set_auto(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.auto = on;
+        if let Some(root) = self.root(cx)
+            && let Err(e) = self.settings.save(&root)
+        {
+            self.note = e;
+        }
+        if on {
+            self.sync_round(cx);
+        }
+        cx.notify();
     }
 
     /// Read git's status again, off the UI thread; with `fetch`, ask the remote first.
@@ -219,23 +339,24 @@ impl SyncView {
     }
 }
 
+/// Errors the checker finds in the vault on disk, for sync's push gate.
+fn check_errors(root: &std::path::Path) -> usize {
+    let Ok(v) = lorewright_core::Vault::open(root) else {
+        return 1;
+    };
+    match lorewright_core::Schema::load(&root.join(".types")) {
+        Ok(s) => lorewright_core::check(&v, &s)
+            .values()
+            .flatten()
+            .filter(|f| !f.warning)
+            .count(),
+        Err(_) => 0,
+    }
+}
+
 /// "Edit Kaldar Range, Earthspur Beck and 3 more" from the picked files.
 fn default_message(paths: &[String]) -> String {
-    let names: Vec<&str> = paths
-        .iter()
-        .filter(|p| p.ends_with(".md"))
-        .filter_map(|p| p.rsplit('/').next())
-        .map(|f| f.trim_end_matches(".md"))
-        .collect();
-    let map = paths
-        .iter()
-        .any(|p| p.ends_with("renascita.json") || p.starts_with("maps/"));
-    match names.len() {
-        0 if map => "Map edits".into(),
-        0 => "Edits in Lorewright".into(),
-        1..=3 => format!("Edit {}", names.join(", ")),
-        n => format!("Edit {} and {} more", names[..2].join(", "), n - 2),
-    }
+    sync::message_for(paths)
 }
 
 impl EventEmitter<PanelEvent> for SyncView {}
@@ -326,6 +447,45 @@ impl Render for SyncView {
                             .on_click(cx.listener(|this, _, _, cx| this.refresh(true, cx))),
                     ),
             );
+
+        let auto = self.settings.auto;
+        let last = match &self.last {
+            Some((_, r)) => format!("Last sync: {}.", r.line()),
+            None if auto => "Syncs when the vault opens and every few minutes.".into(),
+            None => "Off: publish and pull by hand below.".into(),
+        };
+        page = page.child(
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(
+                    Button::new("auto-sync")
+                        .small()
+                        .when(auto, |b| b.primary())
+                        .when(!auto, |b| b.outline())
+                        .label(if auto {
+                            "Syncing automatically"
+                        } else {
+                            "Sync automatically"
+                        })
+                        .disabled(busy.is_some() || s.remote.is_none())
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_auto(!auto, cx))),
+                )
+                .child(
+                    Button::new("sync-now")
+                        .small()
+                        .ghost()
+                        .label("Sync now")
+                        .disabled(busy.is_some() || s.remote.is_none())
+                        .on_click(cx.listener(|this, _, _, cx| this.sync_round(cx))),
+                )
+                .child(div().text_xs().text_color(theme.muted_foreground).child(last)),
+        );
+        if auto {
+            page = page.child(div().text_xs().text_color(theme.muted_foreground).child(
+                "Sync commits only the notes you save here. Edits made in other programs wait for Publish. It never force-pushes, and it holds a push while the checker finds errors.",
+            ));
+        }
 
         if !on_github {
             page = page.child(
