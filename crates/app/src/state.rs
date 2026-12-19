@@ -127,11 +127,18 @@ impl Lore {
                 self.recheck();
                 crate::config::remember_vault(root);
                 crate::look::apply(&crate::look::load(root), cx);
-                // Start on the vault's index or first note so the editor isn't empty.
+                // Start where the user left off, else on the vault's index or first note so the
+                // editor isn't empty.
+                let last = crate::config::last_note(root);
                 let start = self.vault.as_ref().and_then(|v| {
                     v.notes
                         .iter()
-                        .position(|n| n.rel.eq_ignore_ascii_case("index.md"))
+                        .position(|n| last.as_deref() == Some(n.rel.as_str()))
+                        .or_else(|| {
+                            v.notes
+                                .iter()
+                                .position(|n| n.rel.eq_ignore_ascii_case("index.md"))
+                        })
                         .or_else(|| (!v.notes.is_empty()).then_some(0))
                 });
                 cx.emit(LoreEvent::VaultOpened);
@@ -200,8 +207,18 @@ impl Lore {
         self.history.push(i);
         self.history_pos = self.history.len();
         self.current = Some(i);
+        self.remember_current();
         cx.emit(LoreEvent::NoteOpened);
         cx.notify();
+    }
+
+    /// Note the open note in the app's config, so the vault reopens on it.
+    fn remember_current(&self) {
+        if let (Some(v), Some(i)) = (self.vault.as_ref(), self.current)
+            && let Some(n) = v.notes.get(i)
+        {
+            crate::config::remember_note(&v.root, &n.rel);
+        }
     }
 
     /// Open note `i` and bring the note panel to the front: for "go to this note" commands.
@@ -262,6 +279,7 @@ impl Lore {
         if self.history_pos > 1 {
             self.history_pos -= 1;
             self.current = Some(self.history[self.history_pos - 1]);
+            self.remember_current();
             cx.emit(LoreEvent::NoteOpened);
             cx.notify();
         }
@@ -271,6 +289,7 @@ impl Lore {
         if self.history_pos < self.history.len() {
             self.history_pos += 1;
             self.current = Some(self.history[self.history_pos - 1]);
+            self.remember_current();
             cx.emit(LoreEvent::NoteOpened);
             cx.notify();
         }

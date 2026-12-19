@@ -139,15 +139,7 @@ impl NewNote {
             return (dir, fields);
         }
         // Where notes of this kind mostly live.
-        let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
-        for n in vault.notes.iter().filter(|n| n.components.first() == Some(first)) {
-            *counts.entry(ops.kind_folder(&n.rel)).or_default() += 1;
-        }
-        let dir = counts
-            .into_iter()
-            .max_by_key(|(_, c)| *c)
-            .map(|(d, _)| d)
-            .unwrap_or_default();
+        let dir = ops.usual_folder(first);
         (dir, Vec::new())
     }
 

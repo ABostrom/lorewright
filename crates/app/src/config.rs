@@ -14,6 +14,9 @@ struct Config {
     /// Keyboard shortcuts the user changed: command id -> keys (an empty list switches it off).
     #[serde(default)]
     keys: std::collections::BTreeMap<String, Vec<String>>,
+    /// The note last open in each vault (vault folder -> note path), to start there next time.
+    #[serde(default)]
+    last_notes: std::collections::BTreeMap<String, String>,
 }
 
 fn config_file() -> Option<PathBuf> {
@@ -35,6 +38,23 @@ pub fn remember_vault(root: &Path) {
     let mut c = load();
     c.last_vault = Some(root.to_path_buf());
     store(&c);
+}
+
+/// The note last open in this vault, if any.
+pub fn last_note(root: &Path) -> Option<String> {
+    load()
+        .last_notes
+        .get(&root.to_string_lossy().into_owned())
+        .cloned()
+}
+
+pub fn remember_note(root: &Path, rel: &str) {
+    let mut c = load();
+    let key = root.to_string_lossy().into_owned();
+    if c.last_notes.get(&key).map(String::as_str) != Some(rel) {
+        c.last_notes.insert(key, rel.to_string());
+        store(&c);
+    }
 }
 
 /// Which updates this copy takes: every build from main, or tagged releases only.

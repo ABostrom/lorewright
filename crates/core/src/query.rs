@@ -8,6 +8,7 @@
 //! name contains "Rest" || aliases contains "Rest"
 //! controlled_by in ["Firebrand Empire", "Flamebound"]
 //! leadership                         # a bare field: it has a value
+//! house == ""                        # it has none (`!= ""`: it has one)
 //! ```
 //!
 //! A capitalised word on its own is a trait test (`Settlement`). `Trait.field` tests the trait and
@@ -555,6 +556,10 @@ pub fn matches(e: &Expr, note: &Note, schema: Option<&Schema>) -> bool {
                         v == want || v.strip_prefix(want.as_str()).is_some_and(|r| r.starts_with('/'))
                     })
                 }
+                // `field == ""` is "has no value" and `field != ""` "has one", as a reader expects:
+                // an empty list or a missing key counts as empty too.
+                Op::Eq if norm(&value[0]).is_empty() => !any(&|v| !norm(v).is_empty()),
+                Op::Ne if norm(&value[0]).is_empty() => any(&|v| !norm(v).is_empty()),
                 Op::Eq => any(&|v| norm(v) == norm(&value[0])),
                 Op::Ne => !any(&|v| norm(v) == norm(&value[0])),
                 Op::Contains => {
@@ -613,6 +618,18 @@ mod tests {
         assert!(q("house in [[[House Medani]], [[House Orien]]]"));
         assert!(!q("house == House Orien"));
         assert!(q("name == 'Zahirah'"));
+    }
+
+    #[test]
+    fn empty_string_means_no_value() {
+        let n = note("---\ncomponents: [character]\nhouse: ''\nparents: []\nrace: \"[[Leonin]]\"\n---\n");
+        let q = |s: &str| matches(&parse(s).unwrap(), &n, None);
+        assert!(q("house == \"\""));
+        assert!(q("parents == ''"));
+        assert!(q("spouse == ''"), "a missing key has no value");
+        assert!(!q("parents != ''"));
+        assert!(q("race != ''"));
+        assert!(!q("race == ''"));
     }
 
     #[test]

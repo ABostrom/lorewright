@@ -52,6 +52,20 @@ fn cmd_titles(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             out.push((n.stem.clone(), t));
         }
     }
+    if let Some(want) = note
+        && out.is_empty()
+        && !cx.json
+    {
+        return Ok(
+            match cx.vault.notes.iter().find(|n| n.stem.eq_ignore_ascii_case(want)) {
+                Some(n) => format!(
+                    "{} has no title: no `role` (or no wording for it in .lorewright/roles.toml)",
+                    n.stem
+                ),
+                None => return Err(format!("no note called '{want}'")),
+            },
+        );
+    }
     Ok(if cx.json {
         serde_json::to_string(&out).map_err(|e| e.to_string())?
     } else {

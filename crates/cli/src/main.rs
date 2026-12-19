@@ -139,17 +139,33 @@ enum Cmd {
         /// Comma-separated traits; the first decides the template's body.
         traits: String,
         name: String,
-        /// Folder under docs/.
+        /// Folder under docs/. Without it (or --from), where notes of its first trait mostly live.
         #[arg(long = "in", default_value = "")]
         folder: String,
-        /// field=value (repeat; lists split on ';').
-        #[arg(long = "set")]
+        /// field=value, one or more (`--set race=Leonin house="House Medani"`); lists split on ';'.
+        #[arg(long = "set", num_args = 1..)]
         sets: Vec<String>,
         /// Make it in the context of this note: a character from a house gets the house and
         /// affiliation, a settlement from a region gets the province and continent, and the
         /// folder is where that kind of note already lives nearest it.
         #[arg(long)]
         from: Option<String>,
+    },
+    /// Write a note's text: one section (`--section Description`, sub-sections included), or the
+    /// whole body with --whole. The text is the last argument, or stdin when it is `-` or left out.
+    /// --append adds to the end instead of replacing. A section the note lacks is added at the end.
+    Write {
+        note: String,
+        /// The heading whose section to write (its words, with or without the #s).
+        #[arg(long)]
+        section: Option<String>,
+        /// Add to the end of the section (or body) instead of replacing it.
+        #[arg(long)]
+        append: bool,
+        /// Replace the whole body (needed without --section, unless --append).
+        #[arg(long)]
+        whole: bool,
+        text: Option<String>,
     },
     /// Add or drop traits.
     Retype {
@@ -164,6 +180,11 @@ enum Cmd {
     },
     /// Run many commands as one change: a JSON-lines file (or - for stdin), one object a line,
     /// e.g. {"op":"set","note":"Millford","field":"province","values":["Greyvale"]}.
+    ///
+    /// Ops and their keys ("note" or "where" picks the notes, where it makes sense):
+    /// set {field, values}; add / remove {field, items}; rename {note, to, alias?};
+    /// move {folder}; new {traits, name, in?, set: {field: value}}; retype {add?, drop?};
+    /// write {section?, text, append?, whole?}.
     Apply { file: String },
     /// Link targets with no note yet, most-linked first: the to-do list.
     Missing {
@@ -452,7 +473,26 @@ struct Ctx {
 }
 
 fn main() -> ExitCode {
-    let mut cli = Cli::parse();
+    use clap::{CommandFactory, FromArgMatches};
+    // The plugins' commands aren't clap's, so name them under the built-in ones.
+    let mut extra = String::from(
+        "Plugin commands (`lorewright <command> --help` for one; `lorewright plugins` for all):\n",
+    );
+    for p in plugins().all() {
+        for c in p.commands() {
+            let first = c.about.split(": ").last().unwrap_or(c.about);
+            extra.push_str(&format!(
+                "  {:<12} {}\n",
+                c.name,
+                first.split(". ").next().unwrap_or(first)
+            ));
+        }
+    }
+    let matches = Cli::command().after_help(extra).get_matches();
+    let mut cli = match Cli::from_arg_matches(&matches) {
+        Ok(c) => c,
+        Err(e) => e.exit(),
+    };
     lift_globals(&mut cli);
     match run(cli) {
         Ok(code) => code,
@@ -633,9 +673,52 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 .map(|t| t.trim().to_lowercase())
                 .filter(|t| !t.is_empty())
                 .collect();
+            let mut folder = folder.clone();
+            if folder.is_empty()
+                && from.is_none()
+                && let Some(first) = traits.first()
+            {
+                folder = ops.usual_folder(first);
+                if !folder.is_empty() && !cx.quiet {
+                    eprintln!("in {folder}, where most {first} notes live (--in or --from to choose)");
+                }
+            }
             ops.create_from(&traits, &name, &folder, fields, from.as_deref())
                 .map(|_| ())
         }),
+        Cmd::Write {
+            note,
+            section,
+            append,
+            whole,
+            text,
+        } => {
+            if section.is_none() && !append && !whole {
+                return Err("say which part: --section <heading>, --append (to the end), or --whole (the entire body)".into());
+            }
+            let text = match text.as_deref() {
+                Some(t) if t != "-" => t.to_string(),
+                _ => {
+                    let mut t = String::new();
+                    std::io::stdin()
+                        .read_to_string(&mut t)
+                        .map_err(|e| e.to_string())?;
+                    t
+                }
+            };
+            let mode = if append {
+                lorewright_core::ops::Write::Append
+            } else {
+                lorewright_core::ops::Write::Replace
+            };
+            let label = match &section {
+                Some(h) => format!("write {note}: {h}"),
+                None => format!("write {note}"),
+            };
+            change(&cx, &label, |ops| {
+                ops.write_text(&note, section.as_deref(), &text, mode)
+            })
+        }
         Cmd::Retype {
             note,
             add,
@@ -668,6 +751,10 @@ fn run(cli: Cli) -> Res<ExitCode> {
             let command = plugins()
                 .command(&settings, name)
                 .ok_or_else(|| format!("no command '{name}' (lorewright --help, lorewright plugins)"))?;
+            if args.iter().any(|a| a == "--help" || a == "-h") {
+                println!("lorewright {} {}", command.name, command.about);
+                return Ok(ExitCode::SUCCESS);
+            }
             let pcx = lorewright_plugin::CommandCx {
                 root: &cx.root,
                 vault: &cx.vault,
@@ -1346,6 +1433,24 @@ fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
                     )
                     .map_err(at)?;
                 }
+                "write" => {
+                    let mode = if matches!(st.fields.get("append"), Some(Json::Bool(true))) {
+                        lorewright_core::ops::Write::Append
+                    } else {
+                        lorewright_core::ops::Write::Replace
+                    };
+                    let section = st.opt("section");
+                    if section.is_none()
+                        && mode == lorewright_core::ops::Write::Replace
+                        && !matches!(st.fields.get("whole"), Some(Json::Bool(true)))
+                    {
+                        return Err(at("say \"section\", \"append\": true or \"whole\": true".into()));
+                    }
+                    for n in names.map_err(at)? {
+                        ops.write_text(&n, section.as_deref(), &st.s("text").map_err(at)?, mode)
+                            .map_err(at)?;
+                    }
+                }
                 "retype" => {
                     for n in names.map_err(at)? {
                         ops.retype(&n, &st.list("add"), &st.list("drop")).map_err(at)?;
@@ -1353,7 +1458,7 @@ fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
                 }
                 other => {
                     return Err(at(format!(
-                        "unknown op '{other}' (set, add, remove, rename, move, new, retype)"
+                        "unknown op '{other}' (set, add, remove, rename, move, new, retype, write)"
                     )));
                 }
             }
@@ -1420,32 +1525,7 @@ fn note_fields(n: &Note, only: &[String]) -> Vec<(String, String)> {
 }
 
 /// Headings in a body: (level, text, start line, line count).
-fn outline(body: &str) -> Vec<(usize, String, usize, usize)> {
-    let lines: Vec<&str> = body.lines().collect();
-    let mut out: Vec<(usize, String, usize, usize)> = Vec::new();
-    let mut fence = false;
-    for (i, l) in lines.iter().enumerate() {
-        if l.trim_start().starts_with("```") {
-            fence = !fence;
-        }
-        if fence {
-            continue;
-        }
-        let level = l.chars().take_while(|&c| c == '#').count();
-        if (1..=6).contains(&level) && l[level..].starts_with(' ') {
-            out.push((level, l[level..].trim().to_string(), i, 0));
-        }
-    }
-    for k in 0..out.len() {
-        let end = out[k + 1..]
-            .iter()
-            .find(|h| h.0 <= out[k].0)
-            .map(|h| h.2)
-            .unwrap_or(lines.len());
-        out[k].3 = end - out[k].2;
-    }
-    out
-}
+use lorewright_core::ops::headings as outline;
 
 fn section<'b>(body: &'b str, name: &str) -> Option<String> {
     let lines: Vec<&'b str> = body.lines().collect();
@@ -1520,8 +1600,12 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
     let mut out_links: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
     for t in links(&n.body) {
-        let resolved = cx.vault.resolve(&t).is_some();
-        let list = if resolved { &mut out_links } else { &mut missing };
+        // A path-style link (`[[Races/Kyojin/Leonin/Leonin]]`) is listed by the note's name.
+        let (t, list) = match cx.vault.resolve(&t) {
+            Some(Target::Note(j)) => (cx.vault.notes[j].stem.clone(), &mut out_links),
+            Some(_) => (t, &mut out_links),
+            None => (t, &mut missing),
+        };
         if !list.iter().any(|x| x.eq_ignore_ascii_case(&t)) {
             list.push(t);
         }
@@ -1534,7 +1618,7 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
         .collect();
     let heads: Vec<String> = outline(&n.body)
         .into_iter()
-        .map(|h| format!("{}{}", "#".repeat(h.0), h.1))
+        .map(|h| format!("{} {}", "#".repeat(h.0), h.1))
         .collect();
     let fields: Vec<(String, String)> = n
         .meta
@@ -1567,9 +1651,35 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// A `--select` column: a field, or one of the query's pseudo-fields (`name`, `path`, `traits`,
+/// `tags`, `links`), which aren't frontmatter keys.
+fn select_json(n: &Note, k: &str) -> Json {
+    use lorewright_core::query::values;
+    match k {
+        "name" | "path" => json!(values(n, k).into_iter().next().unwrap_or_default()),
+        "traits" | "components" | "tags" | "tag" | "links" => json!(values(n, k)),
+        _ => field_json(n.field(k).unwrap_or("")),
+    }
+}
+
 fn cmd_query(cx: &Ctx, expr: &str, select: &[String], count: bool, limit: usize) -> Res<ExitCode> {
     let ops = Ops::new(&cx.vault, cx.schema.as_ref(), "query");
     let mut hits = ops.query(expr)?;
+    const PSEUDO: [&str; 8] = [
+        "name",
+        "path",
+        "traits",
+        "components",
+        "tags",
+        "tag",
+        "links",
+        "body",
+    ];
+    for k in select {
+        if !PSEUDO.contains(&k.as_str()) && !hits.is_empty() && hits.iter().all(|n| n.field(k).is_none()) {
+            eprintln!("note: none of the {} match(es) has a field '{k}'", hits.len());
+        }
+    }
     hits.sort_by_key(|n| n.stem.to_lowercase());
     let total = hits.len();
     if limit > 0 {
@@ -1592,7 +1702,7 @@ fn cmd_query(cx: &Ctx, expr: &str, select: &[String], count: bool, limit: usize)
             .map(|n| {
                 let mut o = json!({"name": n.stem, "path": n.rel});
                 for k in select {
-                    o[k] = field_json(n.field(k).unwrap_or(""));
+                    o[k] = select_json(n, k);
                 }
                 o
             })
@@ -1605,7 +1715,11 @@ fn cmd_query(cx: &Ctx, expr: &str, select: &[String], count: bool, limit: usize)
             } else {
                 let cols: Vec<String> = select
                     .iter()
-                    .map(|k| field_text(n.field(k).unwrap_or("")))
+                    .map(|k| match select_json(n, k) {
+                        Json::Array(a) => a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("; "),
+                        Json::String(s) => s,
+                        v => v.to_string(),
+                    })
                     .collect();
                 println!("{}\t{}", n.stem, cols.join("\t"));
             }

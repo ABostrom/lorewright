@@ -43,6 +43,7 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                         let n = l.vault.as_ref()?.notes.get(h.note)?;
                         let (stem, line, text) =
                             (n.stem.clone(), h.line, lorewright_core::search::readable(&h.text));
+                        let marks = marks(&text, &f.query);
                         Some(
                             CommandItem::new()
                                 .label(format!("{stem} {text}"))
@@ -66,7 +67,18 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                                                 .truncate()
                                                 .text_xs()
                                                 .text_color(cx.theme().muted_foreground)
-                                                .child(text.clone()),
+                                                .child(StyledText::new(text.clone()).with_highlights(
+                                                    marks.iter().map(|r| {
+                                                        (
+                                                            r.clone(),
+                                                            HighlightStyle {
+                                                                color: Some(cx.theme().foreground),
+                                                                font_weight: Some(FontWeight::BOLD),
+                                                                ..Default::default()
+                                                            },
+                                                        )
+                                                    }),
+                                                )),
                                         )
                                 }),
                         )
@@ -139,4 +151,49 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
             })
     });
     focus_state.update(cx, |s, cx| s.focus(window, cx));
+}
+
+/// Where the query's words fall in a hit's text (byte ranges), to show them in bold.
+fn marks(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
+    let hay = text.to_ascii_lowercase();
+    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    for w in query.split_whitespace() {
+        let w = w
+            .trim_matches(|c: char| c == '"' || c == '\'')
+            .to_ascii_lowercase();
+        if w.is_empty() {
+            continue;
+        }
+        let mut from = 0;
+        while let Some(i) = hay[from..].find(&w) {
+            let r = from + i..from + i + w.len();
+            if text.is_char_boundary(r.start) && text.is_char_boundary(r.end) {
+                out.push(r.clone());
+            }
+            from = r.end;
+        }
+    }
+    out.sort_by_key(|r| r.start);
+    // Overlapping words merge, as highlights must not overlap.
+    let mut merged: Vec<std::ops::Range<usize>> = Vec::new();
+    for r in out {
+        match merged.last_mut() {
+            Some(m) if r.start <= m.end => m.end = m.end.max(r.end),
+            _ => merged.push(r),
+        }
+    }
+    merged
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn marks_find_words_any_case() {
+        assert_eq!(
+            super::marks("The Imperator and imperial", "imper"),
+            vec![4..9, 18..23]
+        );
+        assert_eq!(super::marks("abc", "ab bc"), vec![0..3]);
+        assert!(super::marks("abc", "").is_empty());
+    }
 }
