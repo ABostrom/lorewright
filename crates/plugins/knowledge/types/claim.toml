@@ -1,0 +1,12 @@
+# Brought by the knowledge plugin. A vault's own .types/claim.toml wins over this one.
+# A claim big enough for its own note: a prophecy, a founding myth, a rumour that matters.
+name = "claim"
+body = ["The claim", "Behind the screen"]
+
+[fields]
+truth = { type = "enum", values = ["true", "false", "partly", "open"], note = "is it so? open: deliberately unsettled" }
+told_by = { type = "list<link>", note = "who tells it; add (lie), (deceives)... after a name" }
+believed_by = { type = "list<link>", note = "who holds it true; add (doubts) after a name for doubt" }
+doubted_by = { type = "list<link>" }
+known_false_by = { type = "list<link>" }
+secret = { type = "enum", values = ["true", "false"], note = "kept from players" }

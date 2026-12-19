@@ -50,6 +50,9 @@ that read differently, and the section it retells. It is false unless it gives a
 > Kas fell in battle, loyal to the last.
 ```
 
+The plugin brings `claim` and `account` traits (a vault's own `.types/claim.toml` or
+`account.toml` wins), so `lorewright new claim "The Ashen Omen"` makes one with its fields.
+
 A long account can be its own note instead: `components: [account]`, `about: "[[Kas]]"`, the same
 fields in frontmatter, and the retold sections as ordinary headings. A big claim (a prophecy, a
 founding myth) can be its own note with `components: [claim]`.

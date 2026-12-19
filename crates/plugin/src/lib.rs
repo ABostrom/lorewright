@@ -76,6 +76,12 @@ pub trait Plugin: Sync {
     fn commands(&self) -> Vec<Command> {
         Vec::new()
     }
+
+    /// Traits the plugin brings, each the text of a `.types` file (`include_str!` it). A vault's
+    /// own file for the same trait wins.
+    fn types(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
 }
 
 /// What a plugin's CLI command gets.
@@ -186,6 +192,19 @@ impl Plugins {
     pub fn install_check_rules(&self, settings: &Settings) {
         let rules = self.enabled(settings).flat_map(|p| p.check_rules()).collect();
         lorewright_core::check::set_plugin_rules(rules);
+    }
+
+    /// Hand the switched-on plugins' traits to the core's schema loading.
+    pub fn install_types(&self, settings: &Settings) {
+        let texts = self.enabled(settings).flat_map(|p| p.types()).collect();
+        lorewright_core::types::set_bundled(texts);
+    }
+
+    /// Everything the switched-on plugins add to the core: checker rules and traits. Call it
+    /// before loading the schema.
+    pub fn install(&self, settings: &Settings) {
+        self.install_check_rules(settings);
+        self.install_types(settings);
     }
 
     /// A switched-on plugin's command by name.

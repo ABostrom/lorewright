@@ -442,8 +442,8 @@ fn need(root: &std::path::Path, id: &str) -> Res<()> {
 
 fn run(cli: Cli) -> Res<ExitCode> {
     let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
-    // The vault's switched-on plugins add their checker rules.
-    plugins().install_check_rules(&lorewright_plugin::Settings::load(&cli.root)?);
+    // The vault's switched-on plugins add their checker rules and traits.
+    plugins().install(&lorewright_plugin::Settings::load(&cli.root)?);
     let types = cli.root.join(".types");
     let schema = if types.is_dir() {
         Some(Schema::load(&types)?)

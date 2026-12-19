@@ -87,6 +87,8 @@ impl Lore {
     pub fn open_vault(&mut self, root: &Path, cx: &mut Context<Self>) {
         match Vault::open(root) {
             Ok(vault) => {
+                // Plugins first: they bring traits the schema loads, and checker rules.
+                crate::plugins::install(root);
                 let schema = Schema::load(&root.join(".types")).ok();
                 self.vault = Some(vault);
                 self.schema = schema;
@@ -100,7 +102,6 @@ impl Lore {
                 self.history.clear();
                 self.history_pos = 0;
                 self.error = None;
-                crate::plugins::install_check_rules(root);
                 self.recheck();
                 crate::config::remember_vault(root);
                 crate::look::apply(&crate::look::load(root), cx);
@@ -135,7 +136,8 @@ impl Lore {
         let mut settings = lorewright_plugin_ui::Settings::load(&root)?;
         settings.set(&info, on);
         settings.save(&root)?;
-        crate::plugins::install_check_rules(&root);
+        crate::plugins::install(&root);
+        self.schema = Schema::load(&root.join(".types")).ok();
         self.recheck();
         cx.emit(LoreEvent::PluginsChanged);
         cx.notify();

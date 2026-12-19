@@ -67,8 +67,14 @@ transactions like every other change.
 ## Generator rules and world packs
 
 `Plugin::add_rules` adds generators, validators and fixers to a generator run (see
-[Generators](Generators.md)). More hooks arrive with the plugins that need them: types bundles,
-CLI commands and build steps.
+[Generators](Generators.md)).
+
+`Plugin::types` brings traits: each item is the text of a `.types` file, usually
+`include_str!("../types/claim.toml")`. They join the vault's own traits when the schema loads, and
+a vault's own file for the same trait wins, so a vault can always reshape a plugin's trait. A vault
+with no `.types` folder isn't typed, and gets none. The knowledge plugin brings `claim` and
+`account` this way; a world pack (qualities, professions, ranks, a whole RPG template bundle) would
+bring its traits the same way. Build steps are the hook still to come.
 
 ## Moving features out of the core
 
@@ -84,7 +90,7 @@ One at a time, each as its own change:
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, and pinning made places on town maps). The engine stays in `lorewright-gen` and the CLI's `gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
-| Qualities, professions, class and ranks, the RPG template bundle | world | needs a types hook |
+| Qualities, professions, class and ranks, the RPG template bundle | world | the types hook is ready (`Plugin::types`); the bundles themselves are still to make |
 | Build/cook, site export, exports, handouts | tool | needs CLI and build-step hooks |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app) |
 | Map | view | last: the biggest, and the multi-map work is in flight |

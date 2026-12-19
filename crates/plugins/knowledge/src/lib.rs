@@ -36,6 +36,13 @@ impl Plugin for KnowledgePlugin {
         vec![&BadTruth, &MixedStance, &UnknownClaim]
     }
 
+    fn types(&self) -> Vec<&'static str> {
+        vec![
+            include_str!("../types/claim.toml"),
+            include_str!("../types/account.toml"),
+        ]
+    }
+
     fn commands(&self) -> Vec<Command> {
         vec![
             Command {

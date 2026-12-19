@@ -181,3 +181,22 @@ fn checks_find_problems() {
     assert!(msgs[1].contains("Mira both believes"));
     assert!(msgs[2].contains("[[Kas#^nope]]"));
 }
+
+#[test]
+fn brings_claim_and_account_traits() {
+    let (_v, root) = world("types");
+    let types = root.join(".types");
+    std::fs::create_dir_all(&types).unwrap();
+    // The vault's own account trait wins over the plugin's.
+    std::fs::write(
+        types.join("account.toml"),
+        "name = \"account\"\n[fields]\nmine = { type = \"text\" }\n",
+    )
+    .unwrap();
+    lorewright_core::types::set_bundled(KNOWLEDGE.types());
+    let s = lorewright_core::Schema::load(&types).unwrap();
+    lorewright_core::types::set_bundled(Vec::new());
+    assert!(s.traits["claim"].fields.contains_key("truth"));
+    assert!(s.traits["account"].fields.contains_key("mine"));
+    assert!(!s.traits["account"].fields.contains_key("about"));
+}

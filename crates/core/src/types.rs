@@ -1,7 +1,8 @@
-//! Trait schemas from the vault's `.types/` folder.
+//! Trait schemas from the vault's `.types/` folder, plus any that switched-on plugins bring.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::RwLock;
 
 use serde::Deserialize;
 
@@ -53,7 +54,28 @@ pub struct Schema {
     pub traits: BTreeMap<String, Trait>,
 }
 
+/// Trait schemas the switched-on plugins bring, as `.types` file text. Set by the host (the app,
+/// the CLI) from the vault's plugin switches.
+static BUNDLED: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
+
+/// Set the trait schemas plugins bring. A vault's own `.types` file for the same trait wins, so a
+/// vault can always reshape a plugin's trait.
+pub fn set_bundled(texts: Vec<&'static str>) {
+    *BUNDLED.write().unwrap_or_else(|e| e.into_inner()) = texts;
+}
+
+/// Add the plugins' traits the vault doesn't define itself.
+fn add_bundled(traits: &mut BTreeMap<String, Trait>) -> Result<(), String> {
+    for text in BUNDLED.read().unwrap_or_else(|e| e.into_inner()).iter() {
+        let t: Trait = toml::from_str(text).map_err(|e| format!("a plugin's trait: {e}"))?;
+        traits.entry(t.name.clone()).or_insert(t);
+    }
+    Ok(())
+}
+
 impl Schema {
+    /// The vault's `.types` folder, and the plugins' traits. A vault with no `.types` folder has
+    /// no schema at all (its notes aren't typed), so the plugins add nothing to it.
     pub fn load(dir: &Path) -> Result<Self, String> {
         let mut traits = BTreeMap::new();
         let mut entries: Vec<_> = std::fs::read_dir(dir)
@@ -69,6 +91,7 @@ impl Schema {
             let t: Trait = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
             traits.insert(t.name.clone(), t);
         }
+        add_bundled(&mut traits)?;
         Ok(Schema { traits })
     }
 
