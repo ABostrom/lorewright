@@ -205,6 +205,7 @@ fn run_handout(cx: &CommandCx, args: &[String]) -> Result<String, String> {
                 "names": h.names,
                 "unrevealed": h.unrevealed,
                 "hidden": h.hidden,
+                "missing_pictures": h.missing,
                 "warning": (!is_handout(&cx.vault.notes[i])).then_some("not a handout note"),
             })
             .to_string();
@@ -220,6 +221,12 @@ fn run_handout(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         }
         if !h.unrevealed.is_empty() {
             s.push_str(&format!("\n  names, not in reveals: {}", some(&h.unrevealed)));
+        }
+        if !h.missing.is_empty() {
+            s.push_str(&format!(
+                "\n  pictures not in the vault (left off the page): {}",
+                some(&h.missing)
+            ));
         }
         if !h.hidden.is_empty() {
             s.push_str(&format!(

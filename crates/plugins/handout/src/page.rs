@@ -180,6 +180,10 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// The page holds everything it shows, and no script runs in it: a `<script>` or `onload=` in a
+/// note (one pulled from someone else's vault, say) does nothing while the browser prints it.
+const CSP: &str = "default-src 'none'; img-src data: https:; font-src data:; style-src 'unsafe-inline'";
+
 /// The handout as a page. `style` is one of [`styles`]; `title` prints the note's name at the top.
 pub fn html(vault: &Vault, h: &Handout, style: &str, title: bool, paper: Paper) -> String {
     let fonts: String = lorewright_site::look::FONTS
@@ -220,7 +224,7 @@ pub fn html(vault: &Vault, h: &Handout, style: &str, title: bool, paper: Paper) 
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
     format!(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>\n{fonts}{size}{BASE}\n{}\n{own}\n</style>\n</head>\n<body class=\"style-{class}\">\n<main class=\"sheet\">\n{head}{body}</main>\n</body>\n</html>\n",
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">\n<title>{}</title>\n<style>\n{fonts}{size}{BASE}\n{}\n{own}\n</style>\n</head>\n<body class=\"style-{class}\">\n<main class=\"sheet\">\n{head}{body}</main>\n</body>\n</html>\n",
         escape(&h.name),
         style_css(style),
     )
