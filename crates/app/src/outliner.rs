@@ -7,6 +7,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::tree::{TreeItem, TreeState, tree};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::state::{Lore, LoreEvent};
@@ -136,6 +137,7 @@ impl Render for Outliner {
         let lore = self.lore.clone();
         let current = self.lore.read(cx).current;
         let queries = self.lore.read(cx).queries.clone();
+        let loaded = self.lore.read(cx).loaded();
         let mut saved = v_flex();
         if !queries.is_empty() {
             saved = saved.child(
@@ -160,6 +162,7 @@ impl Render for Outliner {
                     .rounded_sm()
                     .cursor_pointer()
                     .hover(|d| d.bg(cx.theme().secondary_hover))
+                    .when(loaded == Some(k), |d| d.bg(cx.theme().secondary_active))
                     .child(
                         Icon::new(IconName::Search)
                             .small()
@@ -175,12 +178,8 @@ impl Render for Outliner {
                             .child("×")
                             .on_click(move |_, _, cx| {
                                 cx.stop_propagation();
-                                lore_b.update(cx, |l, cx| {
-                                    if k < l.queries.len() {
-                                        l.queries.remove(k);
-                                    }
-                                    l.save_queries(cx);
-                                });
+                                // Undo sits in the content browser's Saved views.
+                                lore_b.update(cx, |l, cx| l.delete_view(k, cx));
                             }),
                     )
                     .on_click(move |_, _, cx| {

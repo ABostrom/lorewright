@@ -42,6 +42,11 @@ pub struct Lore {
     pub pending: Option<(usize, String)>,
     /// Saved views, kept in the vault's `.lorewright/queries.toml`.
     pub queries: Vec<lorewright_core::views::View>,
+    /// The saved view the content browser last loaded or saved, by name, so Update knows what to
+    /// write over and both the Outliner and the browser can mark it.
+    pub loaded_view: Option<String>,
+    /// The last deleted view and where it was, so it can be put back.
+    pub deleted_view: Option<(usize, lorewright_core::views::View)>,
     /// The vault's content browser settings (`.lorewright/browse.toml`).
     pub browse: lorewright_core::browse::Config,
     /// Watches the vault for edits made by other programs (the CLI, git, an AI).
@@ -68,6 +73,8 @@ impl Lore {
             journal: None,
             pending: None,
             queries: Vec::new(),
+            loaded_view: None,
+            deleted_view: None,
             browse: Default::default(),
             watcher: None,
             last_write: std::time::Instant::now(),
@@ -83,6 +90,8 @@ impl Lore {
                 self.schema = schema;
                 self.journal = Journal::for_vault(root).ok();
                 self.queries = lorewright_core::views::load(root);
+                self.loaded_view = None;
+                self.deleted_view = None;
                 self.browse = lorewright_core::browse::Config::load(root);
                 self.watcher = crate::watch::Watch::start(root);
                 self.current = None;
@@ -235,6 +244,13 @@ impl Lore {
                 if let Ok(s) = Schema::load(&root.join(".types")) {
                     self.schema = Some(s);
                 }
+                // Views saved from the CLI or another program show up too.
+                self.queries = lorewright_core::views::load(&root);
+                if let Some(name) = &self.loaded_view
+                    && !self.queries.iter().any(|v| &v.name == name)
+                {
+                    self.loaded_view = None;
+                }
             }
             Err(e) => self.error = Some(e.to_string()),
         }
@@ -302,8 +318,93 @@ impl Lore {
         {
             log::warn!("couldn't save views: {e}");
         }
+        self.last_write = std::time::Instant::now();
         cx.emit(LoreEvent::QueriesChanged);
         cx.notify();
+    }
+
+    // ---- saved views: one place for the browser and the Outliner to change them ----
+
+    pub fn view_index(&self, name: &str) -> Option<usize> {
+        self.queries.iter().position(|v| v.name == name)
+    }
+
+    /// The view the browser is on, if it still exists.
+    pub fn loaded(&self) -> Option<usize> {
+        self.loaded_view.as_deref().and_then(|n| self.view_index(n))
+    }
+
+    /// Save a new view under a free name close to `name`; it becomes the loaded one.
+    pub fn add_view(&mut self, mut view: lorewright_core::views::View, cx: &mut Context<Self>) {
+        view.name = lorewright_core::views::free_name(&self.queries, view.name.trim());
+        self.loaded_view = Some(view.name.clone());
+        self.queries.push(view);
+        self.save_queries(cx);
+    }
+
+    pub fn rename_view(&mut self, k: usize, name: &str, cx: &mut Context<Self>) {
+        let name = name.trim();
+        if name.is_empty() || k >= self.queries.len() {
+            return;
+        }
+        let others: Vec<_> = self
+            .queries
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != k)
+            .map(|(_, v)| v.clone())
+            .collect();
+        let name = lorewright_core::views::free_name(&others, name);
+        if self.loaded_view.as_deref() == Some(self.queries[k].name.as_str()) {
+            self.loaded_view = Some(name.clone());
+        }
+        self.queries[k].name = name;
+        self.save_queries(cx);
+    }
+
+    /// Write `query` and `state` over view `k`.
+    pub fn update_view(
+        &mut self,
+        k: usize,
+        query: String,
+        state: lorewright_core::browse::State,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(v) = self.queries.get_mut(k) {
+            v.query = query;
+            v.state = Some(state);
+            self.save_queries(cx);
+        }
+    }
+
+    /// A copy just below the original, named "<name> copy"; the copy becomes the loaded one.
+    pub fn clone_view(&mut self, k: usize, cx: &mut Context<Self>) {
+        if let Some(mut v) = self.queries.get(k).cloned() {
+            v.name = lorewright_core::views::free_name(&self.queries, &format!("{} copy", v.name));
+            self.loaded_view = Some(v.name.clone());
+            self.queries.insert(k + 1, v);
+            self.save_queries(cx);
+        }
+    }
+
+    pub fn delete_view(&mut self, k: usize, cx: &mut Context<Self>) {
+        if k >= self.queries.len() {
+            return;
+        }
+        let v = self.queries.remove(k);
+        if self.loaded_view.as_deref() == Some(v.name.as_str()) {
+            self.loaded_view = None;
+        }
+        self.deleted_view = Some((k, v));
+        self.save_queries(cx);
+    }
+
+    pub fn undo_delete_view(&mut self, cx: &mut Context<Self>) {
+        if let Some((k, mut v)) = self.deleted_view.take() {
+            v.name = lorewright_core::views::free_name(&self.queries, &v.name);
+            self.queries.insert(k.min(self.queries.len()), v);
+            self.save_queries(cx);
+        }
     }
 
     pub fn choose_query(&mut self, k: usize, cx: &mut Context<Self>) {

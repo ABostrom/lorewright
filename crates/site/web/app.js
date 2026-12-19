@@ -191,13 +191,14 @@ function browse(params) {
   $("#bshowq").onclick = () => { $("#bq").hidden = !$("#bq").hidden; $("#bshowq").textContent = $("#bq").hidden ? "Show as query" : "Hide query"; };
   if (bstate.query) $("#bq").hidden = false;
   $("#bsave").onclick = () => {
-    const text = [...$("#bsent").childNodes].map((n) => n.textContent).join("").replace(/^Showing /, "").replace(/\.$/, "");
-    const name = prompt("Name this view", text.charAt(0).toUpperCase() + text.slice(1));
-    if (!name) return;
+    const text = [...$("#bsent").childNodes].map((n) => n.textContent).join("").replace(/^Showing /, "").replace(/\.$/, "").replace(/, by .*$/, "");
+    // One click: saved under a name read off the sentence; Rename is beside it.
     const views = webViews();
+    const name = freeName(views, (text.charAt(0).toUpperCase() + text.slice(1)).trim() || "My view");
     views.push({ name, query: brun().query, state: JSON.parse(JSON.stringify(bstate)) });
     localStorage.setItem("lw.views", JSON.stringify(views));
     savedViews(); brender();
+    toast(`Saved “${name}”.`);
   };
   brender();
 }
@@ -287,13 +288,21 @@ function bdetails(out) {
   $("#right").querySelectorAll("[data-nf]").forEach((a) => (a.onclick = () => { badd(a.dataset.nf, a.dataset.nv); brender(); }));
   $("#right").querySelectorAll("[data-like]").forEach((a) => (a.onclick = () => { bsel = +a.dataset.like; brender(); }));
 }
-// Saved views: the vault's own (read only here) and the ones saved in this browser.
+// A view name not yet used: "name", else "name 2", "name 3"...
+function freeName(views, name) {
+  const used = new Set([...views, ...(site.views || [])].map((v) => v.name));
+  if (!used.has(name)) return name;
+  for (let k = 2; ; k++) if (!used.has(`${name} ${k}`)) return `${name} ${k}`;
+}
+// Saved views: the vault's own (read only here, Clone makes an editable copy) and the ones saved
+// in this browser.
 function bviews() {
   const el = $("#bviews");
   if (!el) return;
   const mine = webViews(), vault = site.views || [];
   el.innerHTML = (vault.length || mine.length) ? [
-    ...vault.map((v, k) => `<a class="f" data-vv="${k}" title="${esc(v.query)}">${esc(v.name)}</a>`),
+    ...vault.map((v, k) => `<div class="f"><a data-vv="${k}" title="${esc(v.query)}">${esc(v.name)}</a>
+      <span class="acts"><a data-vcl="${k}" title="Copy into your own views to change it">Clone</a></span></div>`),
     ...mine.map((v, k) => `<div class="f"><a data-mv="${k}" title="${esc(v.query || v.q || "")}">${esc(v.name)}</a>
       <span class="acts"><a data-upd="${k}" title="Write the current view over this one">Update</a> <a data-ren="${k}">Rename</a> <a data-cln="${k}">Clone</a> <a data-del="${k}">×</a></span></div>`),
   ].join("") : `<span class="muted">None yet. Narrow, then Save view.</span>`;
@@ -302,8 +311,9 @@ function bviews() {
   el.querySelectorAll("[data-mv]").forEach((a) => (a.onclick = () => load(mine[+a.dataset.mv])));
   const save = () => { localStorage.setItem("lw.views", JSON.stringify(mine)); savedViews(); bviews(); };
   el.querySelectorAll("[data-upd]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.upd]; v.state = JSON.parse(JSON.stringify(bstate)); v.query = brun().query; save(); toast(`Updated “${v.name}”.`); }));
-  el.querySelectorAll("[data-ren]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.ren]; const n = prompt("Rename view", v.name); if (n) { v.name = n; save(); } }));
-  el.querySelectorAll("[data-cln]").forEach((a) => (a.onclick = () => { const k = +a.dataset.cln; mine.splice(k + 1, 0, { ...JSON.parse(JSON.stringify(mine[k])), name: mine[k].name + " copy" }); save(); }));
+  el.querySelectorAll("[data-ren]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.ren]; const n = prompt("Rename view", v.name); if (n && n.trim() && n.trim() !== v.name) { v.name = freeName(mine, n.trim()); save(); } }));
+  el.querySelectorAll("[data-cln]").forEach((a) => (a.onclick = () => { const k = +a.dataset.cln; mine.splice(k + 1, 0, { ...JSON.parse(JSON.stringify(mine[k])), name: freeName(mine, mine[k].name + " copy") }); save(); }));
+  el.querySelectorAll("[data-vcl]").forEach((a) => (a.onclick = () => { const v = vault[+a.dataset.vcl]; mine.push({ ...JSON.parse(JSON.stringify(v)), name: freeName(mine, v.name + " copy") }); save(); }));
   el.querySelectorAll("[data-del]").forEach((a) => (a.onclick = () => {
     const k = +a.dataset.del, gone = mine.splice(k, 1)[0]; save();
     toast(`Deleted “${gone.name}”.`, () => { mine.splice(k, 0, gone); save(); });
