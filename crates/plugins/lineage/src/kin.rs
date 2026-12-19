@@ -1,18 +1,12 @@
-//! Kinship from the fields notes actually hold: `parents` and `children` (either side of the
-//! pair is enough), and `spouse` / `partners`. Everything else (siblings, grandparents, cousins,
-//! how two people are related) is worked out, never stored.
+//! The Family panel's kinship: the core's family links ([`lorewright_core::kin::Graph`]: which
+//! fields hold parents, children and partners, read either side of a pair) held as sets for fast
+//! walking, plus the gendered words the panel shows ("stepdaughter", "great-aunt"). Everything
+//! beyond the stored links (siblings, cousins, how two people are related) is worked out.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use lorewright_core::note::scalar;
 use lorewright_core::vault::Vault;
-
-/// Fields that name a person's parents.
-pub const PARENTS: &[&str] = &["parents", "father", "mother"];
-/// Fields that name a person's children.
-pub const CHILDREN: &[&str] = &["children"];
-/// Fields that name a person's partners.
-pub const PARTNERS: &[&str] = &["spouse", "partners"];
 
 /// Who is whose parent and partner, both ways, for the whole vault.
 #[derive(Default)]
@@ -48,31 +42,11 @@ impl Family {
             children: vec![BTreeSet::new(); n],
             partners: vec![BTreeSet::new(); n],
         };
+        let g = lorewright_core::kin::Graph::build(v);
         for i in 0..n {
-            for field in PARENTS {
-                for p in v.linked(i, field) {
-                    if p != i {
-                        f.parents[i].insert(p);
-                        f.children[p].insert(i);
-                    }
-                }
-            }
-            for field in CHILDREN {
-                for c in v.linked(i, field) {
-                    if c != i {
-                        f.children[i].insert(c);
-                        f.parents[c].insert(i);
-                    }
-                }
-            }
-            for field in PARTNERS {
-                for p in v.linked(i, field) {
-                    if p != i {
-                        f.partners[i].insert(p);
-                        f.partners[p].insert(i);
-                    }
-                }
-            }
+            f.parents[i].extend(g.parents(i));
+            f.children[i].extend(g.children(i));
+            f.partners[i].extend(g.partners(i));
         }
         f
     }
