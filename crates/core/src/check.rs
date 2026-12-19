@@ -52,7 +52,45 @@ pub enum Level {
 pub struct Cx<'a> {
     pub vault: &'a Vault,
     pub schema: &'a Schema,
+    /// Work shared between rules in one check: see [`Cx::shared`].
+    pub memo: Memo,
 }
+
+impl<'a> Cx<'a> {
+    pub fn new(vault: &'a Vault, schema: &'a Schema) -> Self {
+        Cx {
+            vault,
+            schema,
+            memo: Memo::default(),
+        }
+    }
+
+    /// Build a value once per check and hand every rule the same one. A plugin whose rules all
+    /// read one model of the vault (the knowledge plugin's claims, say) builds it here.
+    pub fn shared<T: Send + Sync + 'static>(&self, make: impl FnOnce(&Vault) -> T) -> std::sync::Arc<T> {
+        use std::any::{Any, TypeId};
+        let mut m = self.memo.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = m.get(&TypeId::of::<T>())
+            && let Ok(t) = v.clone().downcast::<T>()
+        {
+            return t;
+        }
+        let t = std::sync::Arc::new(make(self.vault));
+        m.insert(
+            TypeId::of::<T>(),
+            t.clone() as std::sync::Arc<dyn Any + Send + Sync>,
+        );
+        t
+    }
+}
+
+/// Values built once per check, by type.
+#[derive(Default)]
+pub struct Memo(
+    std::sync::Mutex<
+        std::collections::HashMap<std::any::TypeId, std::sync::Arc<dyn std::any::Any + Send + Sync>>,
+    >,
+);
 
 /// One check. It reports findings of one kind; the checker sets their level.
 pub trait Rule: Sync {
@@ -205,7 +243,7 @@ pub fn run(
     vault: &Vault,
     schema: &Schema,
 ) -> Findings {
-    let cx = Cx { vault, schema };
+    let cx = Cx::new(vault, schema);
     let mut out: Findings = BTreeMap::new();
     for r in rules {
         let level = levels.get(&slug(r.kind())).copied().unwrap_or(r.default_level());

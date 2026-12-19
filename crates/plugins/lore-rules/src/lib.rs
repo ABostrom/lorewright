@@ -145,13 +145,7 @@ mod tests {
     fn found(rule: &dyn Rule, v: &Vault) -> Vec<String> {
         let schema = Schema::default();
         let mut out = Vec::new();
-        rule.check(
-            &Cx {
-                vault: v,
-                schema: &schema,
-            },
-            &mut out,
-        );
+        rule.check(&Cx::new(v, &schema), &mut out);
         let mut msgs: Vec<String> = out
             .into_iter()
             .map(|f| format!("{}: {}", f.rel, f.message))

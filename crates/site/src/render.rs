@@ -107,7 +107,8 @@ fn links(md: &str, r: &dyn Resolver) -> String {
         let line = LINK.replace_all(&line, |c: &regex::Captures| {
             let inner = &c[1];
             let (target, text) = match inner.split_once('|') {
-                Some((t, x)) => (t, x.to_string()),
+                // `[[Name\|shown]]` is the form used inside table rows.
+                Some((t, x)) => (t.trim_end_matches('\\'), x.to_string()),
                 None => (inner, inner.split('#').next().unwrap_or(inner).to_string()),
             };
             let name = target.split('#').next().unwrap_or(target).trim();
