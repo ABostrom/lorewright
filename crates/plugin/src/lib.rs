@@ -1,0 +1,230 @@
+//! Lorewright's plugins: features that live outside the core and plug into it.
+//!
+//! The core keeps notes, types, transactions, the editor and this host. Everything else (views
+//! such as the graph and timeline, rule packs, world packs, build steps, publishing) is meant to
+//! be a plugin: a crate that is compiled and linked into Lorewright and describes itself with a
+//! [`Plugin`]. A vault switches plugins off (or back on) in `.lorewright/plugins.toml`:
+//!
+//! ```toml
+//! [plugins]
+//! graph = false
+//! ```
+//!
+//! Plugins are typed Rust in the same process for now. The traits are kept small and plain so a
+//! sandboxed runtime (WASM) could wrap them later without changing the plugins themselves.
+//!
+//! This crate has no UI in it, so the CLI and the web build can use it. Views add their panels
+//! through `lorewright-plugin-ui`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use lorewright_gen::rules::Registry as Rules;
+
+/// What sort of thing a plugin adds. Only used to group plugins in lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A panel: map, graph, timeline, lineage...
+    View,
+    /// Validators and fixers: checker rules, naming rules, map rules.
+    Rules,
+    /// A world's own types and generators: qualities, professions, ranks.
+    World,
+    /// Something run on the vault: build, site export, publish.
+    Tool,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::View => "view",
+            Kind::Rules => "rules",
+            Kind::World => "world",
+            Kind::Tool => "tool",
+        }
+    }
+}
+
+/// How a plugin describes itself.
+#[derive(Clone, Copy, Debug)]
+pub struct Info {
+    /// Short and stable: the key in `plugins.toml`. Lowercase, no spaces.
+    pub id: &'static str,
+    pub name: &'static str,
+    /// One line on what it does.
+    pub about: &'static str,
+    pub kind: Kind,
+    /// Whether a vault that says nothing about it has it on.
+    pub on_by_default: bool,
+}
+
+/// A feature outside the core. Every hook has a default, so a plugin only writes the ones it uses.
+pub trait Plugin: Sync {
+    fn info(&self) -> Info;
+
+    /// Add generators, validators and fixers to a generator run.
+    fn add_rules(&self, _rules: &mut Rules) {}
+}
+
+/// Where a vault keeps its plugin switches.
+pub fn settings_path(root: &Path) -> PathBuf {
+    root.join(".lorewright").join("plugins.toml")
+}
+
+/// A vault's plugin switches. Plugins it doesn't mention keep their default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Settings {
+    #[serde(default)]
+    pub plugins: BTreeMap<String, bool>,
+}
+
+impl Settings {
+    /// The vault's switches; none if the file is missing. A file that won't read is an error, so
+    /// a typo doesn't quietly turn everything back on.
+    pub fn load(root: &Path) -> Result<Self, String> {
+        let path = settings_path(root);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    pub fn save(&self, root: &Path) -> Result<(), String> {
+        let path = settings_path(root);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        let text = toml::to_string(self).map_err(|e| e.to_string())?;
+        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn is_on(&self, info: &Info) -> bool {
+        self.plugins.get(info.id).copied().unwrap_or(info.on_by_default)
+    }
+
+    /// Switch a plugin; a switch back to its default is dropped from the file.
+    pub fn set(&mut self, info: &Info, on: bool) {
+        if on == info.on_by_default {
+            self.plugins.remove(info.id);
+        } else {
+            self.plugins.insert(info.id.to_string(), on);
+        }
+    }
+}
+
+/// The plugins compiled into this build, in the order they were listed.
+pub struct Plugins {
+    all: Vec<&'static dyn Plugin>,
+}
+
+impl Plugins {
+    /// Panics on two plugins with one id: that's a build mistake, not a vault one.
+    pub fn new(all: Vec<&'static dyn Plugin>) -> Self {
+        let mut seen = std::collections::BTreeSet::new();
+        for p in &all {
+            let id = p.info().id;
+            assert!(seen.insert(id), "two plugins are called '{id}'");
+        }
+        Plugins { all }
+    }
+
+    pub fn all(&self) -> &[&'static dyn Plugin] {
+        &self.all
+    }
+
+    pub fn get(&self, id: &str) -> Option<&'static dyn Plugin> {
+        self.all.iter().copied().find(|p| p.info().id == id)
+    }
+
+    /// The ones the vault has on.
+    pub fn enabled<'a>(&'a self, settings: &'a Settings) -> impl Iterator<Item = &'static dyn Plugin> + 'a {
+        self.all.iter().copied().filter(|p| settings.is_on(&p.info()))
+    }
+
+    /// Every switched-on plugin's rules, added to a generator registry.
+    pub fn add_rules(&self, settings: &Settings, rules: &mut Rules) {
+        for p in self.enabled(settings) {
+            p.add_rules(rules);
+        }
+    }
+
+    /// Ids in `plugins.toml` that no compiled plugin has: worth a warning, likely a typo.
+    pub fn unknown<'a>(&self, settings: &'a Settings) -> Vec<&'a str> {
+        settings
+            .plugins
+            .keys()
+            .map(String::as_str)
+            .filter(|id| self.get(id).is_none())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct A;
+    impl Plugin for A {
+        fn info(&self) -> Info {
+            Info {
+                id: "a",
+                name: "A",
+                about: "",
+                kind: Kind::View,
+                on_by_default: true,
+            }
+        }
+    }
+    struct B;
+    impl Plugin for B {
+        fn info(&self) -> Info {
+            Info {
+                id: "b",
+                name: "B",
+                about: "",
+                kind: Kind::Tool,
+                on_by_default: false,
+            }
+        }
+    }
+
+    #[test]
+    fn switches_and_defaults() {
+        let plugins = Plugins::new(vec![&A, &B]);
+        let mut s = Settings::default();
+        let on = |s: &Settings| plugins.enabled(s).map(|p| p.info().id).collect::<Vec<_>>();
+        assert_eq!(on(&s), ["a"]);
+        s.set(&B.info(), true);
+        s.set(&A.info(), false);
+        assert_eq!(on(&s), ["b"]);
+        s.set(&A.info(), true);
+        assert!(
+            !s.plugins.contains_key("a"),
+            "a switch back to the default is dropped"
+        );
+    }
+
+    #[test]
+    fn reads_and_writes_the_vault_file() {
+        let root = std::env::temp_dir().join(format!("lw-plugins-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(Settings::load(&root).unwrap(), Settings::default());
+        let mut s = Settings::default();
+        s.set(&A.info(), false);
+        s.plugins.insert("typo".into(), true);
+        s.save(&root).unwrap();
+        let back = Settings::load(&root).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(Plugins::new(vec![&A, &B]).unknown(&back), ["typo"]);
+        std::fs::write(settings_path(&root), "plugins = 3").unwrap();
+        assert!(Settings::load(&root).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[should_panic]
+    fn one_id_per_plugin() {
+        Plugins::new(vec![&A, &A]);
+    }
+}

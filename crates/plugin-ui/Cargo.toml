@@ -1,0 +1,11 @@
+[package]
+name = "lorewright-plugin-ui"
+description = "How Lorewright plugins add panels to the desktop app"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-plugin = { path = "../plugin" }
+gpui-kit = "1"
