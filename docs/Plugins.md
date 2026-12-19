@@ -98,6 +98,11 @@ plugin's model of every claim) and handed to each rule that asks for the same ty
 
 ## Moving features out of the core
 
+What stays in the core: notes and the vault, types, queries, transactions and the journal, the
+structural checker rules, kinship maths (`core::kin`, which the CLI's tracing commands share), the
+editor, outliner, details and content browser, the plugin host, and `lorewright site`. Everything
+else is a plugin a vault can switch off.
+
 One at a time, each as its own change:
 
 | Feature | Kind | State |
@@ -113,6 +118,7 @@ One at a time, each as its own change:
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | Qualities, professions, class and ranks, the RPG template bundle | world | the types hook is ready (`Plugin::types`); the bundles themselves are still to make |
 | Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
-| Build/cook, site export, exports | tool | needs CLI and build-step hooks |
+| Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
+| Site export | tool | stays in the core for now: `lorewright site` is how the web app and the Pages site are built, and its flags are richer than a plugin command's plain words |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
-| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). The map files and drawing stay in `lorewright-build`, shared with `lorewright build`; the app no longer depends on it. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |
+| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step; the drawing itself stays in `lorewright-build`, which the app no longer depends on. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |
