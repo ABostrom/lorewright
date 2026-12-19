@@ -1,0 +1,8 @@
+name = "culture"
+body = ["Overview", "Values and Beliefs", "Practices", "History"]
+
+[fields]
+races = { type = "list<text>" }
+homeland = { type = "text" }
+era_bloom = { type = "text" }
+era_decline = { type = "text" }

@@ -52,6 +52,14 @@ pub struct TwoWay {
 #[derive(Debug, Default)]
 pub struct Schema {
     pub traits: BTreeMap<String, Trait>,
+    /// Fields every note may have, whatever its traits (`_common.toml`: status, tags, aliases...).
+    pub common: BTreeMap<String, Field>,
+}
+
+#[derive(Deserialize)]
+struct Common {
+    #[serde(default)]
+    fields: BTreeMap<String, Field>,
 }
 
 /// Trait schemas the switched-on plugins bring, as `.types` file text. Set by the host (the app,
@@ -62,6 +70,19 @@ static BUNDLED: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
 /// vault can always reshape a plugin's trait.
 pub fn set_bundled(texts: Vec<&'static str>) {
     *BUNDLED.write().unwrap_or_else(|e| e.into_inner()) = texts;
+}
+
+/// A world pack is on: its traits type a vault even when the vault has no `.types` folder.
+static WORLD_PACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Say whether a switched-on world pack brings traits (the plugin host does, with `set_bundled`).
+pub fn set_world_pack(on: bool) {
+    WORLD_PACK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Is a world pack on, so a vault without `.types` is still typed?
+pub fn world_pack() -> bool {
+    WORLD_PACK.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Add the plugins' traits the vault doesn't define itself.
@@ -75,9 +96,17 @@ fn add_bundled(traits: &mut BTreeMap<String, Trait>) -> Result<(), String> {
 
 impl Schema {
     /// The vault's `.types` folder, and the plugins' traits. A vault with no `.types` folder has
-    /// no schema at all (its notes aren't typed), so the plugins add nothing to it.
+    /// no schema at all (its notes aren't typed), unless a world pack is on: then the pack's
+    /// traits are its schema.
     pub fn load(dir: &Path) -> Result<Self, String> {
         let mut traits = BTreeMap::new();
+        if !dir.is_dir() && world_pack() {
+            add_bundled(&mut traits)?;
+            return Ok(Schema {
+                traits,
+                common: BTreeMap::new(),
+            });
+        }
         let mut entries: Vec<_> = std::fs::read_dir(dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?
             .filter_map(Result::ok)
@@ -92,7 +121,12 @@ impl Schema {
             traits.insert(t.name.clone(), t);
         }
         add_bundled(&mut traits)?;
-        Ok(Schema { traits })
+        let common = std::fs::read_to_string(dir.join("_common.toml"))
+            .ok()
+            .and_then(|t| toml::from_str::<Common>(&t).ok())
+            .map(|c| c.fields)
+            .unwrap_or_default();
+        Ok(Schema { traits, common })
     }
 
     /// Schemas from the text of each `.types/*.toml` file (for the browser, which has no folder).
@@ -102,7 +136,10 @@ impl Schema {
             let t: Trait = toml::from_str(text).map_err(|e| e.to_string())?;
             traits.insert(t.name.clone(), t);
         }
-        Ok(Schema { traits })
+        Ok(Schema {
+            traits,
+            common: BTreeMap::new(),
+        })
     }
 
     pub fn known(&self) -> BTreeSet<String> {
@@ -127,6 +164,12 @@ impl Schema {
     /// The definition of `field` on any of these traits.
     pub fn field(&self, traits: &[String], field: &str) -> Option<&Field> {
         traits.iter().find_map(|t| self.traits.get(t)?.fields.get(field))
+    }
+
+    /// `field`, or else a field every note may have (status, tags...). For editors; the checker
+    /// and `set` go by the traits alone.
+    pub fn field_or_common(&self, traits: &[String], field: &str) -> Option<&Field> {
+        self.field(traits, field).or_else(|| self.common.get(field))
     }
 
     pub fn two_way(&self) -> Vec<TwoWay> {

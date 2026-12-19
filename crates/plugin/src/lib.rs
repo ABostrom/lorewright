@@ -21,7 +21,8 @@ use std::path::{Path, PathBuf};
 
 use lorewright_gen::rules::Registry as Rules;
 
-/// What sort of thing a plugin adds. Only used to group plugins in lists.
+/// What sort of thing a plugin adds. Groups plugins in lists; a `World` plugin's traits also type
+/// a vault that has no `.types` folder of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// A panel: map, graph, timeline, lineage...
@@ -240,6 +241,12 @@ impl Plugins {
     pub fn install_types(&self, settings: &Settings) {
         let texts = self.enabled(settings).flat_map(|p| p.types()).collect();
         lorewright_core::types::set_bundled(texts);
+        // A world pack types even a vault with no `.types` of its own; other plugins' traits
+        // (the knowledge plugin's claim) only join a vault that is typed already.
+        let world = self
+            .enabled(settings)
+            .any(|p| p.info().kind == Kind::World && !p.types().is_empty());
+        lorewright_core::types::set_world_pack(world);
     }
 
     /// Everything the switched-on plugins add to the core: checker rules and traits. Call it

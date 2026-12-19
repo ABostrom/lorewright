@@ -1,0 +1,12 @@
+name = "waterway"
+body = ["Course", "Significance"]
+
+[fields]
+continent = { type = "link", to = ["continent"] }
+kind = { type = "enum", values = ["river", "lake", "sea", "coast", "estuary"], default = "river" }
+source = { type = "text" }
+mouth = { type = "text" }
+
+# A child names its parent here; the parent's list is kept in step.
+[relations]
+continent = { inverse = "continent.rivers" }

@@ -1,0 +1,14 @@
+name = "feature"
+body = ["Description", "Inhabitants", "Significance", "Adventure Hooks"]
+
+[fields]
+kind = { type = "enum", values = ["forest", "jungle", "desert", "swamp", "plains", "tundra", "glacier", "cavern", "reef", "volcano"] }
+continent = { type = "link", to = ["continent"] }
+province = { type = "link", to = ["region"], note = "the region it lies in, if it lies in one" }
+inhabited_by = { type = "list<link>", to = ["culture", "faction", "race"] }
+controlled_by = { type = "link", to = ["character", "faction", "house", "organisation"] }
+
+# A child names its parent here; the parent's list is kept in step.
+[relations]
+continent = { inverse = "continent.features" }
+province = { inverse = "region.features" }

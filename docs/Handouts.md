@@ -86,6 +86,6 @@ as PDFs** writes each in its own style, ready to print for the session.
 
 ## Later
 
-A Print button on the private website; place markers chosen by hand on map excerpts; seals and stamps (a picture named by a field, pressed at
+Place markers chosen by hand on map excerpts; seals and stamps (a picture named by a field, pressed at
 the foot of a letter); a handout from a selection in the editor; and, with the knowledge work,
 which players have been given which handout.

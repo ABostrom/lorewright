@@ -1,0 +1,10 @@
+name = "landmark"
+body = ["Description", "Significance", "Adventure Hooks"]
+
+[fields]
+continent = { type = "link", to = ["continent"] }
+province = { type = "link", to = ["region"] }
+inside = { type = "link", to = ["feature", "landmark", "settlement"], note = "parent settlement, if this is a district/site within a city" }
+nature = { type = "text", note = "e.g. divine, arcane, ruin, natural" }
+kind = { type = "text", note = "what it is: inn, smithy, chapel, mill, watchtower..." }
+controlled_by = { type = "link", to = ["character", "faction", "house", "organisation"] }

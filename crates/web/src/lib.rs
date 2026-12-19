@@ -177,3 +177,61 @@ pub fn timeline(calendar: &str) -> Result<String, JsError> {
         serde_json::to_string(&tl).map_err(|e| JsError::new(&e.to_string()))
     })
 }
+
+/// The calendar page's data as JSON. `calendar` is the vault's calendar file (TOML text). With
+/// `whole_year`, the year's months; else one month. Without `year`, the page opens where the
+/// calendar starts (the present day, else the first dated day). `null` when the calendar has no
+/// months.
+#[wasm_bindgen]
+pub fn calendar(
+    calendar: &str,
+    year: Option<f64>,
+    month: Option<u32>,
+    whole_year: bool,
+) -> Result<String, JsError> {
+    use lorewright_timeline::Calendar;
+    let cal = Calendar::from_text(calendar).map_err(|e| JsError::new(&e))?;
+    if cal.months.is_empty() {
+        return Ok("null".into());
+    }
+    STATE.with(|s| {
+        let s = s.borrow();
+        let w = lorewright_calendar::World::new(cal, &s.notes);
+        let days = w.days(&s.notes).map_err(|e| JsError::new(&e))?;
+        let start = w.start(&days);
+        let (y, m) = match year {
+            Some(y) => (y as i64, month.map(|m| m as usize).unwrap_or(start.1)),
+            None => start,
+        };
+        let mut out = if whole_year {
+            w.year_json(&days, y)
+        } else {
+            w.month_json(&days, y, m)
+        };
+        out["start"] = serde_json::json!([start.0, start.1]);
+        if !whole_year {
+            out["months"] =
+                serde_json::json!(w.cal.months.iter().map(|m| m.name.clone()).collect::<Vec<_>>());
+        }
+        Ok(out.to_string())
+    })
+}
+
+/// The day a note is dated to, as `[year, month]` for the calendar page, when it has one.
+#[wasm_bindgen]
+pub fn calendar_day_of(calendar: &str, note: u32) -> Option<Vec<f64>> {
+    let cal = lorewright_timeline::Calendar::from_text(calendar).ok()?;
+    if cal.months.is_empty() {
+        return None;
+    }
+    STATE.with(|s| {
+        let s = s.borrow();
+        let w = lorewright_calendar::World::new(cal, &s.notes);
+        let days = w.days(&s.notes).ok()?;
+        let (d, _) = w
+            .on_days(&days)
+            .into_iter()
+            .find(|(_, m)| m.note == note as usize)?;
+        Some(vec![d.year as f64, d.month as f64, d.day as f64])
+    })
+}

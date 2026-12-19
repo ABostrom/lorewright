@@ -1,0 +1,9 @@
+name = "artifact"
+body = ["Description", "History", "Powers / Properties"]
+
+[fields]
+era_of_creation = { type = "text" }
+created_by = { type = "text" }
+current_location = { type = "text" }
+material = { type = "list<text>" }
+historical_bearers = { type = "list<text>" }

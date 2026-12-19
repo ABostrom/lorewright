@@ -136,11 +136,22 @@ lorewright site --out site --public --repo owner/name        # the public wiki
 Writes a static website: the browser app (`index.html`, `app.js`), `vault.json` with every note's
 fields and HTML, the world map and the pictures notes embed. Open it from any static host (GitHub
 Pages, `python -m http.server`). The app has Go to note (Ctrl K), the content browser with trait
-facets, queries (the same query language, run by the core as WebAssembly) and saved views, the map,
-the timeline and each note's graph.
+facets, queries (the same query language, run by the core as WebAssembly) and saved views, the map
+(city maps inside the world map; a note that isn't placed shows at the place its `location`,
+`inside` or `province` names), the timeline (narrowed by a query; the content browser's Show on
+timeline hands its query over, Show in browser hands it back), the calendar when the calendar file
+has months (see [Calendar.md](Calendar.md)), each note's graph and family, and link previews on
+hover (with a mouse).
+
+A site for yourself (without `--public`) also shows each note's claims (who tells, believes or
+doubts them, and which are lies) and gives a handout note a Print handout button: the handout as
+the players get it, in its style (see [Handouts.md](Handouts.md)), to print from the browser.
 
 `--public` keeps the wiki's hiding rules: nothing under `Story/`, no note with `publish: false`, and
-no callout titled "Behind the screen". Map places for hidden notes are left off too.
+no callout titled "Behind the screen". It also cuts what the knowledge plugin marks as the GM's: a
+`[!truth]` callout unless it says `secret:: false`, and the `key:: value` lines of `[!claim]` and
+`[!account]` callouts (the claim's words stay, who lies about it doesn't). Claims and handouts
+aren't on it at all, and map places, family and links to hidden notes are left off too.
 
 With `--repo`, notes get an Edit button: the reader sets a GitHub token once (kept in their browser)
 and Save commits the file to that repository on `--branch` (default `master`).

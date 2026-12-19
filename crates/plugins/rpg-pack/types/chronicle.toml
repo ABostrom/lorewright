@@ -1,0 +1,9 @@
+name = "chronicle"
+body = ["Provenance", "Contents", "Excerpts"]
+
+[fields]
+attributed_to = { type = "text" }
+era_of_composition = { type = "text" }
+housed_in = { type = "text" }
+records = { type = "list<text>" }
+language = { type = "text" }

@@ -4052,6 +4052,7 @@ dependencies = [
  "lorewright-map",
  "lorewright-plugin",
  "lorewright-publish",
+ "lorewright-rpg-pack",
  "lorewright-site",
  "lorewright-timeline",
  "serde_json",
@@ -4077,6 +4078,7 @@ dependencies = [
  "lorewright-map",
  "lorewright-plugin-ui",
  "lorewright-publish",
+ "lorewright-rpg-pack",
  "lorewright-timeline",
  "lsp-types",
  "notify",
@@ -4266,6 +4268,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-rpg-pack"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+]
+
+[[package]]
 name = "lorewright-site"
 version = "0.1.0"
 dependencies = [
@@ -4294,6 +4304,7 @@ dependencies = [
 name = "lorewright-web"
 version = "0.1.0"
 dependencies = [
+ "lorewright-calendar",
  "lorewright-core",
  "lorewright-site",
  "lorewright-timeline",

@@ -57,6 +57,9 @@ each; click one to open it. **Present day** goes back to the calendar's `present
 Only dates written to the day show on days. A note dated to a year alone belongs to the year, not
 to its first day, so it stays on the timeline.
 
+On the website (`lorewright site`) the same month and year pages are under **Calendar** in the
+top bar, and a note dated to a day has a Calendar button that opens its month.
+
 ## On the command line
 
 | Command | What |

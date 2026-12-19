@@ -1,0 +1,7 @@
+name = "campaign"
+body = ["Premise", "Theme", "Arc", "Open Questions"]
+
+[fields]
+setting = { type = "list<text>", note = "where it takes place" }
+leads_to = { type = "text", note = "a later campaign this one sets up" }
+follows = { type = "text", note = "an earlier campaign it follows on from" }

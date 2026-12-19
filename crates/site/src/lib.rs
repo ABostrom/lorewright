@@ -69,6 +69,12 @@ const WASM: &[(&str, &[u8])] = &[];
 /// Makes a small copy of a picture: (source, destination, longest side).
 pub type Thumbnailer = Box<dyn Fn(&Path, &Path, u32) -> Result<(), String>>;
 
+/// What plugins add to a note's page (family, claims...): given the vault, the note and a way to
+/// turn any vault note into its index on the site (`None` when the site leaves it out), a JSON
+/// object whose keys the browser app knows. Plugins live above the site crate, so the CLI passes
+/// this in.
+pub type Extras = Box<dyn Fn(&Vault, usize, &dyn Fn(usize) -> Option<usize>) -> serde_json::Value>;
+
 pub struct Options {
     pub public: bool,
     pub title: String,
@@ -78,6 +84,8 @@ pub struct Options {
     /// Makes a small copy of a picture (source, destination, longest side), for tiles. None: tiles
     /// use the full picture.
     pub thumbnail: Option<Thumbnailer>,
+    /// Per-note additions from plugins; see [`Extras`].
+    pub extras: Option<Extras>,
 }
 
 /// A map for the map view: the picture (already copied into the site) and its features. The first
@@ -115,6 +123,9 @@ struct NoteOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     th: Option<String>,
     aliases: Vec<String>,
+    /// What plugins add (see [`Extras`]).
+    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    x: serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -237,6 +248,12 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
             img,
             th: None,
             aliases,
+            x: opts
+                .extras
+                .as_ref()
+                .map(|f| f(vault, i, &|j| shown.get(&j).copied()))
+                .filter(|x| x.as_object().is_some_and(|o| !o.is_empty()))
+                .unwrap_or_default(),
         });
     }
 

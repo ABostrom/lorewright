@@ -1,0 +1,7 @@
+name = "technology"
+body = ["Principle", "History", "Applications"]
+
+[fields]
+era_of_invention = { type = "text" }
+invented_by = { type = "text" }
+discipline = { type = "text" }

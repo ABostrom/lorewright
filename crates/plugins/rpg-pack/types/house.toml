@@ -1,0 +1,14 @@
+name = "house"
+body = ["Domain", "Leadership", "Headquarters", "Political Alignment", "Overview", "History"]
+
+[fields]
+parent_faction = { type = "link", to = ["faction", "organisation"] }
+domain = { type = "text" }
+current_head = { type = "text" }
+race = { type = "link", to = ["race"] }
+seat_city = { type = "text" }
+primary_seat = { type = "text" }
+allied_houses = { type = "list<text>" }
+rival_houses = { type = "list<text>" }
+era_founded = { type = "text" }
+era_extinct = { type = "text" }

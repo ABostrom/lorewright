@@ -1,0 +1,11 @@
+name = "celestial"
+body = ["Appearance", "Lore", "Behind the Screen"]
+
+[fields]
+kind = { type = "enum", values = ["sun", "black sun", "moon", "star", "constellation", "remnant"], open = true }
+seen_from = { type = "link", to = ["realm"], note = "the realm whose sky it's in" }
+paired_with = { type = "list<link>", to = ["celestial"], note = "bodies it moves with, e.g. a sun and its twin" }
+
+# A child names its parent here; the parent's list is kept in step.
+[relations]
+paired_with = { inverse = "celestial.paired_with" }

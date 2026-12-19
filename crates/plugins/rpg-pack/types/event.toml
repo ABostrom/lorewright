@@ -1,0 +1,12 @@
+name = "event"
+body = ["What Happened", "Causes", "Consequences", "Sources"]
+
+[fields]
+date = { type = "text", note = "when it began, in the world's own dating" }
+end = { type = "text", note = "when it ended" }
+era = { type = "text" }
+location = { type = "text" }
+participants = { type = "list<text>" }
+caused_by = { type = "list<text>" }
+caused = { type = "list<text>" }
+chronicled_in = { type = "list<text>" }

@@ -10,7 +10,7 @@ use gpui_kit::*;
 use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
 
 use crate::World;
-use crate::days::{Day, Days, phase_glyph};
+use crate::days::{Day, phase_glyph};
 
 /// Makes the panel for the app.
 pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
@@ -90,24 +90,11 @@ impl CalendarView {
         else {
             return;
         };
-        let Ok(days) = w.days(v) else { return };
+        let Ok(days) = w.days(&v.notes) else { return };
         if let Some((d, _)) = w.on_days(&days).into_iter().find(|(_, m)| m.note == i) {
             self.shown = Some((d.year, d.month));
             self.mode = Mode::Month;
         }
-    }
-
-    /// The present day, else the first day anything happened, else the first dated age.
-    fn start(w: &World, days: &Days) -> (i64, usize) {
-        if let Some(y) = w.tl.present.iter().find_map(|p| p.pos.years.map(|y| y.0)) {
-            let d = days.from_years(y);
-            return (d.year, d.month);
-        }
-        if let Some((d, _)) = w.on_days(days).first() {
-            return (d.year, d.month);
-        }
-        let y = w.tl.ages.iter().find_map(|a| a.start).unwrap_or(0.);
-        (y as i64, 0)
     }
 
     fn step(&mut self, by: i64) {
@@ -173,14 +160,14 @@ impl Render for CalendarView {
                     .into(),
             );
         }
-        let days = match w.days(v) {
+        let days = match w.days(&v.notes) {
             Ok(d) => d,
             Err(e) => return muted(e),
         };
         let (year, month) = match self.shown {
             Some(s) => s,
             None => {
-                let s = Self::start(w, &days);
+                let s = w.start(&days);
                 self.shown = Some(s);
                 s
             }

@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod site_extras;
 mod timeline;
 
 use clap::{Parser, Subcommand};
@@ -503,6 +504,7 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_export::EXPORT,
         &lorewright_handout::HANDOUT,
         &lorewright_calendar::CALENDAR,
+        &lorewright_rpg_pack::RPG_PACK,
     ])
 }
 
@@ -524,7 +526,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     // The vault's switched-on plugins add their checker rules and traits.
     plugins().install(&lorewright_plugin::Settings::load(&cli.root)?);
     let types = cli.root.join(".types");
-    let schema = if types.is_dir() {
+    let schema = if types.is_dir() || lorewright_core::types::world_pack() {
         Some(Schema::load(&types)?)
     } else {
         None
@@ -2060,6 +2062,7 @@ fn cmd_site(
         thumbnail: Some(Box::new(|from, to, max| {
             lorewright_build::preview(from, to, max).map(|_| ())
         })),
+        extras: Some(site_extras::extras(&cx.vault, out, public)?),
     };
     let s = lorewright_site::export(&cx.vault, out, &opts, maps)?;
     if cx.json {
