@@ -217,15 +217,20 @@ fn make(lore: &Entity<Lore>, traits: Vec<String>, name: String, window: &mut Win
 
 /// Open the switcher over the window.
 pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
-    open_with(lore, false, window, cx);
+    open_with(lore, false, "", window, cx);
 }
 
 /// Ctrl N: the switcher, ready to make a note. Type its name (and `trait:` to choose its kind).
 pub fn open_new(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
-    open_with(lore, true, window, cx);
+    open_with(lore, true, "", window, cx);
 }
 
-fn open_with(lore: Entity<Lore>, new_first: bool, window: &mut Window, cx: &mut App) {
+/// A link to a note not written yet was followed: offer to create it, as Obsidian does on click.
+pub fn open_new_named(lore: Entity<Lore>, name: &str, window: &mut Window, cx: &mut App) {
+    open_with(lore, true, name, window, cx);
+}
+
+fn open_with(lore: Entity<Lore>, new_first: bool, query: &str, window: &mut Window, cx: &mut App) {
     if lore.read(cx).vault.is_none() {
         return;
     }
@@ -234,6 +239,9 @@ fn open_with(lore: Entity<Lore>, new_first: bool, window: &mut Window, cx: &mut 
         s.new_first = new_first;
         if new_first {
             s.results.clear();
+        }
+        if !query.is_empty() {
+            s.requery(query, cx);
         }
         s
     });
@@ -358,5 +366,11 @@ fn open_with(lore: Entity<Lore>, new_first: bool, window: &mut Window, cx: &mut 
                 )
             })
     });
-    focus_state.update(cx, |s, cx| s.focus(window, cx));
+    let query = query.to_string();
+    focus_state.update(cx, |s, cx| {
+        if !query.is_empty() {
+            s.set_query(query, window, cx);
+        }
+        s.focus(window, cx);
+    });
 }

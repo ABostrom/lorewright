@@ -342,11 +342,15 @@ impl NoteEditor {
                         Some(p) => ImageSource::from(p),
                         None => ImageSource::from(uri.to_string()),
                     })
-                    .on_link_click(move |url, _, _, cx| {
+                    .on_link_click(move |url, _, window, cx| {
                         if let Some(target) = wikilinks::target_of(url) {
-                            lore.update(cx, |l, cx| {
-                                l.follow(&target, cx);
-                            });
+                            let found = lore.update(cx, |l, cx| l.follow(&target, cx));
+                            // A note not written yet: offer to create it, as Obsidian does.
+                            if !found {
+                                let name = target.split(['#', '^', '|']).next().unwrap_or("");
+                                let name = name.rsplit('/').next().unwrap_or(name).trim();
+                                crate::switcher::open_new_named(lore.clone(), name, window, cx);
+                            }
                         } else {
                             cx.open_url(url);
                         }
