@@ -27,7 +27,6 @@ mod nav;
 mod panels;
 
 use edit::round;
-pub use nav::place_on_own_maps;
 
 /// Largest side of the picture the view draws. The full map can be bigger than a GPU texture allows.
 const PREVIEW: u32 = 4096;

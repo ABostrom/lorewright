@@ -124,7 +124,6 @@ pub struct Panels {
     pub browser: PanelSlot,
     pub map: PanelSlot,
     pub timeline: PanelSlot,
-    pub generate: PanelSlot,
     pub settings: PanelSlot,
     /// Panels from the plugins the open vault has on, by panel name ("GraphView").
     pub plugins: Vec<(&'static str, PanelSlot)>,
@@ -141,7 +140,7 @@ impl Panels {
             &self.map,
         ];
         all.extend(self.plugins.iter().map(|(_, s)| s));
-        all.extend([&self.timeline, &self.generate, &self.settings]);
+        all.extend([&self.timeline, &self.settings]);
         all
     }
 
@@ -207,7 +206,9 @@ pub fn apply_built_in(
                 },
                 DockLayout::v_split().child(tabs(&[&p.details], cx), None).child(
                     tabs(
-                        &std::iter::once(&p.generate)
+                        &p.plugin("GenView")
+                            .into_iter()
+                            .chain(p.plugin("ClaimsView"))
                             .chain(p.plugin("SyncView"))
                             .collect::<Vec<_>>(),
                         cx,

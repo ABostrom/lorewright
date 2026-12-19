@@ -34,7 +34,8 @@ A switched-off view loses its title-bar button and its Window menu entry, and it
    per panel. The panel name in a `ViewSpec` is how saved layouts find it: never rename it.
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
-   saved, files reloaded), `trait_colour` and `heading_font`. `MadeView::with_status` gives a
+   saved, files reloaded), `trait_colour`, `heading_font`, `map_point` (the last point clicked on
+   the world map) and `run` (make a change as one checked, undoable transaction). `MadeView::with_status` gives a
    view a title-bar status button instead of a plain one (Publish (3) · 1 to pull).
 5. Add the crate to the workspace and to `with_views()` in `crates/app/src/plugins.rs`.
 
@@ -79,6 +80,7 @@ One at a time, each as its own change:
 | Lineage | view | new, `crates/plugins/lineage`: the Family tree panel (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Calendars | view | new: built as a plugin from the start |
+| Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, and pinning made places on town maps). The engine stays in `lorewright-gen` and the CLI's `gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | Qualities, professions, class and ranks, the RPG template bundle | world | needs a types hook |

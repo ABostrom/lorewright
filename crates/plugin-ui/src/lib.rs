@@ -59,7 +59,16 @@ pub trait Host: 'static {
     fn trait_colour(&self, name: &str) -> Hsla;
     /// The font the app uses for headings.
     fn heading_font(&self, cx: &App) -> SharedString;
+    /// Make a change to the vault as one transaction, the way the app's own edits are made:
+    /// `f` plans edits on `Ops`, the checker gates them, and they go in the journal (so Undo
+    /// takes them back). Returns the change's summary, or why nothing was written.
+    fn run(&self, label: &str, f: Change<'_>, cx: &mut App) -> Result<String, String>;
+    /// The point last clicked on the world map, as fractions of the image, if any.
+    fn map_point(&self, cx: &App) -> Option<[f64; 2]>;
 }
+
+/// A change for [`Host::run`] to make.
+pub type Change<'a> = Box<dyn FnOnce(&mut lorewright_core::ops::Ops) -> Result<(), String> + 'a>;
 
 pub type HostRef = Rc<dyn Host>;
 /// A view's change handler.

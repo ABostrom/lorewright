@@ -12,6 +12,7 @@ pub fn with_views() -> Vec<&'static dyn UiPlugin> {
         &lorewright_graph::GRAPH,
         &lorewright_lineage::LINEAGE,
         &lorewright_knowledge::KNOWLEDGE,
+        &lorewright_generate::GENERATE,
         &lorewright_publish::PUBLISH,
     ]
 }
@@ -61,7 +62,21 @@ impl Host for LoreHost {
     }
 
     fn reload_from_disk(&self, cx: &mut App) {
-        self.lore.update(cx, |l, cx| l.reload_from_disk(None, cx));
+        self.lore.update(cx, |l, cx| {
+            // Stay on the same note even if files were added or removed around it.
+            let keep = l
+                .current
+                .and_then(|i| l.vault.as_ref().map(|v| v.notes[i].rel.clone()));
+            l.reload_from_disk(keep, cx)
+        });
+    }
+
+    fn run(&self, label: &str, f: lorewright_plugin_ui::Change<'_>, cx: &mut App) -> Result<String, String> {
+        self.lore.update(cx, |l, cx| l.run(label, f, cx))
+    }
+
+    fn map_point(&self, cx: &App) -> Option<[f64; 2]> {
+        self.lore.read(cx).map_point
     }
 
     fn heading_font(&self, cx: &App) -> gpui_kit::SharedString {

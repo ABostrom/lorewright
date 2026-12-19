@@ -8,7 +8,6 @@ mod config;
 mod crashlog;
 mod details;
 mod editor;
-mod gen_view;
 mod highlight;
 mod look;
 mod map_view;
@@ -57,7 +56,6 @@ struct Views {
     map: Entity<map_view::MapView>,
     timeline: Entity<timeline_view::TimelineView>,
     settings: Entity<settings_view::SettingsView>,
-    generate: Entity<gen_view::GenView>,
 }
 
 #[derive(Clone, Copy)]
@@ -65,7 +63,6 @@ enum ViewKind {
     Map,
     Timeline,
     Settings,
-    Generate,
     /// A plugin's view, by panel name.
     Plugin(&'static str),
 }
@@ -109,7 +106,6 @@ impl Workspace {
             map: cx.new(|cx| map_view::MapView::new(lore.clone(), cx)),
             timeline: cx.new(|cx| timeline_view::TimelineView::new(lore.clone(), cx)),
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
-            generate: cx.new(|cx| gen_view::GenView::new(lore.clone(), window, cx)),
         };
 
         // Every panel has a tab header, with a close button; the Window menu brings it back.
@@ -140,7 +136,6 @@ impl Workspace {
             browser: PanelSlot::new(browser.clone(), "Content Browser", Bottom),
             map: PanelSlot::new(views.map.clone(), "Map", Center),
             timeline: PanelSlot::new(views.timeline.clone(), "Timeline", Center),
-            generate: PanelSlot::new(views.generate.clone(), "Generate", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
             // Until a vault says otherwise, every plugin is at its default.
             plugins: plugin_views
@@ -272,7 +267,6 @@ impl Workspace {
             ViewKind::Map => &self.panels.map,
             ViewKind::Timeline => &self.panels.timeline,
             ViewKind::Settings => &self.panels.settings,
-            ViewKind::Generate => &self.panels.generate,
             ViewKind::Plugin(name) => match self.panels.plugin(name) {
                 Some(slot) => slot,
                 None => return,
@@ -652,7 +646,6 @@ impl Render for Workspace {
                         ));
                     }
                     views.push(("view-timeline".into(), "Timeline", ViewKind::Timeline));
-                    views.push(("view-generate".into(), "Generate", ViewKind::Generate));
                     views.into_iter().map(|(id, label, kind)| {
                         Button::new(id).ghost().xsmall().label(label).on_click(
                             cx.listener(move |this, _, window, cx| this.show_view(kind, window, cx)),

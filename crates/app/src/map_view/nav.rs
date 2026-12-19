@@ -1,9 +1,5 @@
 //! Moving between maps (world, city, district), giving a place a map, and smart region fill.
-
-use std::path::Path;
-
 use gpui_kit::*;
-use lorewright_build::atlas::Atlas;
 use lorewright_build::map::Feature;
 
 use super::MapView;
@@ -158,23 +154,4 @@ impl MapView {
         })
         .detach();
     }
-}
-
-/// Pin each named place on the own map of the first place it sits in that has one (a building
-/// made inside a town goes on the town's map). Gives "name (map)" for each one placed.
-pub fn place_on_own_maps(root: &Path, made: &[(String, Vec<String>)]) -> Vec<String> {
-    let atlas = Atlas::load(root);
-    let mut out = Vec::new();
-    for (name, parents) in made {
-        let Some(map_of) = parents.iter().find(|p| atlas.of_place(p).is_some()) else {
-            continue;
-        };
-        if !atlas.holding(name).is_empty() {
-            continue;
-        }
-        if lorewright_build::atlas::place_new(root, map_of, name, None).is_ok() {
-            out.push(format!("{name} ({map_of})"));
-        }
-    }
-    out
 }

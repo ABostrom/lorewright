@@ -12,13 +12,13 @@ path = "src/main.rs"
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-build = { path = "../build" }
-lorewright-gen = { path = "../gen" }
 lorewright-plugin-ui = { path = "../plugin-ui" }
 lorewright-graph = { path = "../plugins/graph", features = ["ui"] }
 lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-publish = { path = "../plugins/publish", features = ["ui"] }
 lorewright-lineage = { path = "../plugins/lineage", features = ["ui"] }
 lorewright-knowledge = { path = "../plugins/knowledge", features = ["ui"] }
+lorewright-generate = { path = "../plugins/generate", features = ["ui"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 gpui-kit = { version = "1", features = ["tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-yaml"] }
 anyhow = "1"

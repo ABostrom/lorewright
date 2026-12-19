@@ -1,4 +1,4 @@
-//! Generate: run the vault's generators and pipelines (the generators plugin) into a draft, change
+//! Generate: run the vault's generators and pipelines (the generate plugin) into a draft, change
 //! it (reroll a piece, give a name by hand, switch stages off, apply a conflict's fixer), and lock
 //! it in as one change. Nothing is written before that.
 
@@ -13,12 +13,16 @@ use lorewright_gen::Generators;
 use lorewright_gen::pipeline::{self, Outcome, Request};
 use lorewright_gen::service::Entry;
 
-use crate::look;
-use crate::state::{Lore, LoreEvent};
+use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
+
+/// Makes the panel for the app.
+pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| GenView::new(host, window, cx)))
+}
 
 pub struct GenView {
     focus_handle: FocusHandle,
-    lore: Entity<Lore>,
+    host: HostRef,
     gens: Option<std::rc::Rc<Generators>>,
     catalog: Vec<Entry>,
     /// The run being drafted, and what it gave.
@@ -36,23 +40,27 @@ pub struct GenView {
 }
 
 impl GenView {
-    pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(host: HostRef, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("A name of your own"));
-        let subs = vec![
-            cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| match ev {
-                LoreEvent::VaultOpened => {
-                    this.gens = None;
-                    this.req = None;
-                    this.out = None;
-                    this.load(cx);
-                }
-                LoreEvent::Reloaded => this.refresh_catalog(cx),
-                _ => {}
+        let me = cx.weak_entity();
+        let subs = vec![host.subscribe(
+            cx,
+            Box::new(move |ev, cx| {
+                let _ = me.update(cx, |this, cx| match ev {
+                    HostEvent::VaultOpened => {
+                        this.gens = None;
+                        this.req = None;
+                        this.out = None;
+                        this.load(cx);
+                    }
+                    HostEvent::Reloaded => this.refresh_catalog(cx),
+                    _ => {}
+                });
             }),
-        ];
+        )];
         let mut v = GenView {
             focus_handle: cx.focus_handle(),
-            lore,
+            host,
             gens: None,
             catalog: Vec::new(),
             req: None,
@@ -70,7 +78,7 @@ impl GenView {
 
     /// Read the vault's generator files.
     fn load(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.lore.read(cx).root() else {
+        let Some(root) = self.host.root(cx) else {
             return;
         };
         let g = Generators::new(&root);
@@ -95,14 +103,13 @@ impl GenView {
     }
 
     fn current_name(&self, cx: &App) -> Option<String> {
-        let l = self.lore.read(cx);
-        let v = l.vault.as_ref()?;
-        l.current.map(|i| v.notes[i].stem.clone())
+        let v = self.host.vault(cx)?;
+        self.host.current(cx).map(|i| v.notes[i].stem.clone())
     }
 
     /// Start a new run of `id`, from the note that is open.
     fn start(&mut self, id: &str, cx: &mut Context<Self>) {
-        let at = self.lore.read(cx).map_point.filter(|_| self.at_point);
+        let at = self.host.map_point(cx).filter(|_| self.at_point);
         let req = Request {
             run: id.to_string(),
             // Made at a map point, it reads the land there instead of an open note.
@@ -118,9 +125,8 @@ impl GenView {
     /// Run a request into a throwaway transaction and show what it made.
     fn go(&mut self, req: Request, cx: &mut Context<Self>) {
         let Some(g) = self.gens.clone() else { return };
-        let lore = self.lore.read(cx);
-        let Some(vault) = lore.vault.as_ref() else { return };
-        let mut ops = Ops::new(vault, lore.schema.as_ref(), "generate (preview)");
+        let Some(vault) = self.host.vault(cx) else { return };
+        let mut ops = Ops::new(vault, self.host.schema(cx), "generate (preview)");
         let out = g.run(&mut ops, &req);
         let plan = ops.plan();
         self.new_errors = plan.errors_after.saturating_sub(plan.errors_before);
@@ -165,62 +171,56 @@ impl GenView {
         // Places made inside a town (a building, a district) and the places they sit in, to pin
         // them on that town's own map once written.
         let mut to_place: Vec<(String, Vec<String>)> = Vec::new();
-        let r = self.lore.update(cx, |l, cx| {
-            l.run(
-                &label,
-                |ops| {
-                    let out = g.run(ops, &req)?;
-                    for m in &out.drafts {
-                        let d = &m.draft;
-                        if d.name.is_empty()
-                            || !d
-                                .traits
-                                .iter()
-                                .any(|t| lorewright_build::PLACES.contains(&t.as_str()))
-                        {
-                            continue;
-                        }
-                        let parents: Vec<String> = ["inside", "settlement", "location", "province"]
+        let host = self.host.clone();
+        let r = host.run(
+            &label,
+            Box::new(|ops| {
+                let out = g.run(ops, &req)?;
+                for m in &out.drafts {
+                    let d = &m.draft;
+                    if d.name.is_empty()
+                        || !d
+                            .traits
                             .iter()
-                            .filter_map(|f| d.get(f))
-                            .flatten()
-                            .flat_map(|v| lorewright_core::note::links(v))
-                            .collect();
-                        to_place.push((d.name.clone(), parents));
+                            .any(|t| lorewright_build::PLACES.contains(&t.as_str()))
+                    {
+                        continue;
                     }
-                    if let Some(c) = out.conflicts.iter().find(|c| c.rule == "unnamed") {
-                        return Err(format!("{}: give it a name or reroll it first", c.message));
-                    }
-                    ops.log.insert(
-                        0,
-                        format!(
-                            "Made {}",
-                            out.drafts
-                                .iter()
-                                .map(|m| m.draft.name.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                    );
-                    if let Some(placed) = g.place(&req, &out)? {
-                        ops.log.push(format!("Placed {placed} on the map"));
-                    }
-                    Ok(())
-                },
-                cx,
-            )
-        });
-        let placed = match (&r, self.lore.read(cx).root()) {
-            (Ok(_), Some(root)) => crate::map_view::place_on_own_maps(&root, &to_place),
+                    let parents: Vec<String> = ["inside", "settlement", "location", "province"]
+                        .iter()
+                        .filter_map(|f| d.get(f))
+                        .flatten()
+                        .flat_map(|v| lorewright_core::note::links(v))
+                        .collect();
+                    to_place.push((d.name.clone(), parents));
+                }
+                if let Some(c) = out.conflicts.iter().find(|c| c.rule == "unnamed") {
+                    return Err(format!("{}: give it a name or reroll it first", c.message));
+                }
+                ops.log.insert(
+                    0,
+                    format!(
+                        "Made {}",
+                        out.drafts
+                            .iter()
+                            .map(|m| m.draft.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                );
+                if let Some(placed) = g.place(&req, &out)? {
+                    ops.log.push(format!("Placed {placed} on the map"));
+                }
+                Ok(())
+            }),
+            cx,
+        );
+        let placed = match (&r, self.host.root(cx)) {
+            (Ok(_), Some(root)) => crate::place_on_own_maps(&root, &to_place),
             _ => Vec::new(),
         };
         if !placed.is_empty() {
-            self.lore.update(cx, |l, cx| {
-                let keep = l
-                    .current
-                    .and_then(|i| l.vault.as_ref().map(|v| v.notes[i].rel.clone()));
-                l.reload_from_disk(keep, cx)
-            });
+            self.host.reload_from_disk(cx);
         }
         match r {
             Ok(msg) => {
@@ -263,7 +263,7 @@ impl Panel for GenView {
 impl Render for GenView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let heading = look::heading_font(cx);
+        let heading = self.host.heading_font(cx);
         let muted = |s: String| div().text_xs().text_color(theme.muted_foreground).child(s);
         let mut page = v_flex()
             .id("generate")
@@ -284,7 +284,7 @@ impl Render for GenView {
         }
 
         let from = self.current_name(cx);
-        let point = self.lore.read(cx).map_point;
+        let point = self.host.map_point(cx);
         if let Some([x, y]) = point {
             let on = self.at_point;
             page = page.child(
