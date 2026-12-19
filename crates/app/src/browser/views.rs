@@ -157,16 +157,29 @@ impl ContentBrowser {
                 .hover(|d| d.bg(theme.secondary_hover))
                 .child(text)
         };
-        let heading = |t: &str| {
+        // Section headings fold their section away on a click: the tag list can run to hundreds.
+        let folded = self.folded.clone();
+        let heading = |t: &'static str| {
+            let open = !folded.contains(t);
             div()
+                .id(ElementId::from(SharedString::from(format!("fold-{t}"))))
                 .px_2()
                 .pt_2()
                 .pb_0p5()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(t.to_string())
+                .cursor_pointer()
+                .hover(|d| d.text_color(theme.foreground))
+                .child(format!("{} {t}", if open { "▾" } else { "▸" }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.folded.remove(t) {
+                        this.folded.insert(t);
+                    }
+                    cx.notify();
+                }))
         };
-        let mut left = v_flex().gap_0p5().child(heading("WAYS IN")).child(
+        let mut left = v_flex().gap_0p5().child(heading("WAYS IN"));
+        let mut ways = v_flex().gap_0p5().child(
             way(
                 ElementId::from(SharedString::from("way-all")),
                 "All notes".into(),
@@ -177,7 +190,7 @@ impl ContentBrowser {
         for t in traits {
             let on = self.state.traits.len() == 1 && self.state.traits[0] == t;
             let key = t.clone();
-            left = left.child(
+            ways = ways.child(
                 way(
                     ElementId::from(SharedString::from(format!("way-{t}"))),
                     browse::label(&t),
@@ -186,9 +199,13 @@ impl ContentBrowser {
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_trait(Some(key.clone()), cx))),
             );
         }
+        if !folded.contains("WAYS IN") {
+            left = left.child(ways);
+        }
         left = left.child(heading("SAVED VIEWS"));
+        let mut saved = v_flex().gap_0p5();
         if lore.queries.is_empty() {
-            left = left.child(
+            saved = saved.child(
                 div()
                     .px_2()
                     .text_xs()
@@ -236,16 +253,50 @@ impl ContentBrowser {
                         ),
                 );
             }
-            left = left.child(row);
+            saved = saved.child(row);
         }
         if let Some((_, v)) = &lore.deleted_view {
-            left = left.child(
+            saved = saved.child(
                 Button::new("undo-delete")
                     .ghost()
                     .xsmall()
                     .label(format!("Undo delete of “{}”", v.name))
                     .on_click(cx.listener(|this, _, _, cx| this.undo_delete(cx))),
             );
+        }
+        if !folded.contains("SAVED VIEWS") {
+            left = left.child(saved);
+        }
+        // Tags, like Obsidian's tag pane: every tag among what the other filters leave, and a
+        // click narrows to it (several are "any of"). Nested tags read in full: `place/ruin`.
+        if !self.tags.is_empty() {
+            left = left.child(heading("TAGS"));
+            let active = self.state.values("tags");
+            let shown: Vec<String> = if folded.contains("TAGS") {
+                // Folded, the tags in use stay in reach.
+                self.tags
+                    .iter()
+                    .filter(|t| active.iter().any(|a| a.eq_ignore_ascii_case(t)))
+                    .cloned()
+                    .collect()
+            } else {
+                self.tags.clone()
+            };
+            for t in shown {
+                let on = active.iter().any(|a| a.eq_ignore_ascii_case(&t));
+                let key = t.clone();
+                left = left.child(
+                    way(
+                        ElementId::from(SharedString::from(format!("tag-{t}"))),
+                        format!("#{t}"),
+                        on,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.state.toggle("tags", &key);
+                        this.refresh(cx);
+                    })),
+                );
+            }
         }
 
         left
