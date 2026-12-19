@@ -238,7 +238,12 @@ enum Cmd {
         limit: usize,
     },
     /// Undo the newest change. Refuses if a file it touched has changed since.
-    Undo,
+    Undo {
+        /// Drop the newest change from the undo list without writing anything (when its files
+        /// were edited since, so undoing it would overwrite that).
+        #[arg(long)]
+        forget: bool,
+    },
     /// Typed field access for Rust code that reads notes: writes a module with a function per field
     /// of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile
     /// where it is read. Prints it, or writes it to --out.
@@ -1111,8 +1116,20 @@ fn run(cli: Cli) -> Res<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Undo => {
+        Cmd::Undo { forget } => {
             let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
+            if forget {
+                return match journal.forget_newest().map_err(|e| e.to_string())? {
+                    Some(e) => {
+                        println!("forgot {}: {} (nothing written)", e.id, e.label);
+                        Ok(ExitCode::SUCCESS)
+                    }
+                    None => {
+                        eprintln!("nothing to forget");
+                        Ok(ExitCode::from(1))
+                    }
+                };
+            }
             match journal.undo(&cx.vault) {
                 Ok(e) => {
                     println!("undid {}: {} ({} file(s))", e.id, e.label, e.edits.len());
@@ -1120,6 +1137,11 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 }
                 Err(e) => {
                     eprintln!("nothing undone: {e}");
+                    if matches!(e, lorewright_core::tx::TxError::Conflict(_)) {
+                        eprintln!(
+                            "(it was edited since this change; `undo --forget` drops this step and keeps the file as it is)"
+                        );
+                    }
                     Ok(ExitCode::from(1))
                 }
             }

@@ -596,11 +596,18 @@ impl Workspace {
         cx.refresh_windows();
     }
 
-    fn undo_change(&mut self, cx: &mut Context<Self>) {
+    fn undo_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, |e, cx| e.save_now(cx));
+        let label = self.lore.read(cx).newest_step();
         let result = self.lore.update(cx, |l, cx| l.undo(cx));
         let msg = match result {
             Ok(label) => format!("Undid: {label}"),
+            // Edited since (in another app, or by hand): undoing would overwrite that. Offer to
+            // drop the step instead, so older steps can still be undone.
+            Err(lorewright_core::tx::TxError::Conflict(rel)) => {
+                note_actions::offer_forget(self.lore.clone(), label.unwrap_or_default(), rel, window, cx);
+                return;
+            }
             Err(e) => format!("Nothing undone: {e}"),
         };
         self.editor.update(cx, |e, cx| e.set_status(msg, cx));
@@ -753,7 +760,7 @@ impl Render for Workspace {
                         .icon(IconName::Undo2)
                         .label("Undo last change")
                         .tooltip("Undo the last saved change (Ctrl Alt Z)")
-                        .on_click(cx.listener(|this, _, _, cx| this.undo_change(cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.undo_change(window, cx))),
                 )
                 .child(
                     Button::new("goto")
@@ -836,7 +843,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CycleMode, window, cx| {
                 this.editor.update(cx, |e, cx| e.cycle_mode(window, cx))
             }))
-            .on_action(cx.listener(|this, _: &UndoChange, _, cx| this.undo_change(cx)))
+            .on_action(cx.listener(|this, _: &UndoChange, window, cx| this.undo_change(window, cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.lore.update(cx, |l, cx| l.back(cx))))
             .on_action(cx.listener(|this, _: &Forward, _, cx| this.lore.update(cx, |l, cx| l.forward(cx))))
             .on_action(
