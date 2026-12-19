@@ -44,6 +44,8 @@ pub enum TxError {
     },
     Io(std::io::Error),
     Nothing,
+    /// An edit would write outside docs/.
+    Outside(String),
 }
 
 impl std::fmt::Display for TxError {
@@ -59,6 +61,7 @@ impl std::fmt::Display for TxError {
             }
             TxError::Io(e) => write!(f, "{e}"),
             TxError::Nothing => write!(f, "nothing to change"),
+            TxError::Outside(rel) => write!(f, "{rel} is outside the vault's notes; nothing written"),
         }
     }
 }
@@ -209,6 +212,17 @@ impl Plan {
                 before: self.errors_before,
                 after: self.errors_after,
             });
+        }
+        for e in &self.edits {
+            // Notes live under docs/; vault files such as maps/*.json are reached as `../maps/…`.
+            // Nothing may go further out than the vault, or be written by an absolute path.
+            let rest = e.rel.strip_prefix("../").unwrap_or(&e.rel);
+            if !Path::new(rest)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+            {
+                return Err(TxError::Outside(e.rel.clone()));
+            }
         }
         for e in &self.edits {
             if read_disk(&self.docs, &e.rel) != e.before {

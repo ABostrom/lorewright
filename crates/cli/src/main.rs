@@ -491,6 +491,7 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_knowledge::KNOWLEDGE,
         &lorewright_timeline::TIMELINE,
         &lorewright_export::EXPORT,
+        &lorewright_handout::HANDOUT,
     ])
 }
 
