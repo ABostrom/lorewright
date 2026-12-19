@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod site_extras;
 mod timeline;
 
 use clap::{Parser, Subcommand};
@@ -2060,6 +2061,7 @@ fn cmd_site(
         thumbnail: Some(Box::new(|from, to, max| {
             lorewright_build::preview(from, to, max).map(|_| ())
         })),
+        extras: Some(site_extras::extras(&cx.vault, out, public)?),
     };
     let s = lorewright_site::export(&cx.vault, out, &opts, maps)?;
     if cx.json {

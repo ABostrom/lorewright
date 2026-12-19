@@ -120,8 +120,8 @@ fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
     had
 }
 
-/// One claim as JSON, with every written stance and the case it makes.
-fn claim_json(v: &Vault, k: &Knowledge, ci: usize) -> Value {
+/// One claim as JSON, with every written stance and the case it makes (the CLI and the GM site).
+pub fn claim_json(v: &Vault, k: &Knowledge, ci: usize) -> Value {
     let c = &k.claims[ci];
     let (stances, clashes) = k.stances(ci);
     let holders: Vec<Value> = stances
