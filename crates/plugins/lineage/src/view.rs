@@ -333,7 +333,7 @@ impl FamilyTree {
                 let tie = match k.checked_sub(1).map(|p| holders[p]) {
                     None => "the first".to_string(),
                     Some(p) => match self.family.relation(v, p, h) {
-                        Some(word) => format!("{}'s {word}", v.notes[p].stem),
+                        Some(word) => format!("{}'s {}", v.notes[p].stem, self.family.marked(p, h, word)),
                         None => format!("no known kin of {}", v.notes[p].stem),
                     },
                 };
@@ -723,7 +723,7 @@ impl Render for FamilyTree {
             let word = if is_focus {
                 None
             } else {
-                self.family.relation(v, c, i)
+                self.family.relation(v, c, i).map(|w| self.family.marked(c, i, w))
             };
             let edge = host.trait_colour(&house_key(v, i));
             field = field.child(

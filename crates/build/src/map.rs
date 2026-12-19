@@ -34,7 +34,12 @@ struct File {
 
 pub fn load(path: &Path) -> Result<BTreeMap<String, Feature>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let f: File = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The places in a map file's text.
+pub fn parse(text: &str) -> Result<BTreeMap<String, Feature>, String> {
+    let f: File = serde_json::from_str(text).map_err(|e| e.to_string())?;
     Ok(f.features)
 }
 
@@ -43,14 +48,23 @@ pub fn load(path: &Path) -> Result<BTreeMap<String, Feature>, String> {
 /// matches what the map editor and Python's `json.dump(indent=2)` write, so diffs stay small.
 pub fn save(path: &Path, features: &BTreeMap<String, Feature>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let body = render(&text, features).map_err(|e| format!("{}: {e}", path.display()))?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, body).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The map file `text` with its places replaced by `features`, laid out as [`save`] writes it.
+/// For a change that goes through a transaction (so Undo takes it back) instead of to disk.
+pub fn render(text: &str, features: &BTreeMap<String, Feature>) -> Result<String, String> {
     let mut top: indexmap::IndexMap<String, serde_json::Value> =
-        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        serde_json::from_str(text).map_err(|e| e.to_string())?;
     #[derive(Deserialize)]
     struct Keys {
         #[serde(default)]
         features: indexmap::IndexMap<String, serde::de::IgnoredAny>,
     }
-    let old: Keys = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let old: Keys = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let old = old.features;
     let mut out: indexmap::IndexMap<String, &Feature> = indexmap::IndexMap::new();
     for name in old.keys() {
@@ -83,9 +97,7 @@ pub fn save(path: &Path, features: &BTreeMap<String, Feature>) -> Result<(), Str
         ));
     }
     body.push_str("}\n");
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, body).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+    Ok(body)
 }
 
 /// Indent every line after the first by `level` steps of two spaces.

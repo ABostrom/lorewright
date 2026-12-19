@@ -917,10 +917,10 @@ fn run(cli: Cli) -> Res<ExitCode> {
                             .collect::<Vec<_>>()
                             .join(", ")
                     ));
-                    if !cx.dry_run
-                        && let Some(placed) = gen_ref.place(req_ref, &out)?
-                    {
-                        ops.log.push(format!("placed {placed} on the map"));
+                    // On the maps in the same change, so --dry-run shows it and undo takes it back.
+                    let placed = gen_ref.place(ops, req_ref, &out)?;
+                    if !placed.is_empty() {
+                        ops.log.push(format!("placed {} on the map", placed.join(", ")));
                     }
                     Ok(())
                 });

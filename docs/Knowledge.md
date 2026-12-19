@@ -103,6 +103,20 @@ liar: members inherit the belief, not the telling.
 
 Two holders believing opposite things is never a problem: that is how lore works.
 
+## Secret kin
+
+A parent, child or partner nobody is meant to know goes in a `[!truth]` callout on the person's
+note, as a field line:
+
+```markdown
+> [!truth] His real father
+> parents:: [[Cato]]
+```
+
+The Family panel counts it like any other tie and marks every kinship that runs through it
+"(secret)"; `lorewright family` draws it as a dotted line labelled secret. The open `parents:`
+field, the checker and the kin-pairs build step never see it.
+
 ## Tools
 
 The CLI commands are in [CLI.md](CLI.md#knowledge-the-knowledge-plugin). In the app, the Claims panel

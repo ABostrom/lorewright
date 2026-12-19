@@ -4210,6 +4210,7 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "lorewright-core",
+ "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde_json",

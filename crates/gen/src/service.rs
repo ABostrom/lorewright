@@ -67,27 +67,65 @@ impl Generators {
 
     /// After a run made at a point is locked in: put its first draft on the world map there (the
     /// map's own file, outside the note transaction). Returns the name placed, if any.
-    pub fn place(&self, req: &Request, out: &Outcome) -> Result<Option<String>, String> {
-        let Some(at) = req.at else { return Ok(None) };
-        let Some(first) = out.drafts.first() else {
-            return Ok(None);
-        };
-        if first.draft.name.trim().is_empty() {
-            return Ok(None);
+    pub fn place(&self, ops: &mut Ops, req: &Request, out: &Outcome) -> Result<Vec<String>, String> {
+        use lorewright_build::map::Feature;
+        let mut said = Vec::new();
+        // Made at a point on the world map: the first draft goes there.
+        if let Some(at) = req.at
+            && let Some(first) = out.drafts.first()
+            && !first.draft.name.trim().is_empty()
+        {
+            let files = lorewright_build::Config::load(&self.root)?
+                .map_files(&self.root)
+                .ok_or("this vault has no world map")?;
+            let name = first.draft.name.clone();
+            if put_on_map(ops, &files.data, |feats| {
+                feats.insert(name.clone(), Feature::Point { at }).is_none()
+            })? {
+                said.push(name);
+            }
         }
-        let files = lorewright_build::Config::load(&self.root)?
-            .map_files(&self.root)
-            .ok_or("this vault has no world map")?;
-        let mut feats = lorewright_build::map::load(&files.data)?;
-        if feats.contains_key(&first.draft.name) {
-            return Ok(None);
+        // A place made inside a town (a building, a district) goes on the town's own map: the
+        // first place it sits in that has one.
+        let atlas = lorewright_build::atlas::Atlas::load(&self.root);
+        for m in &out.drafts {
+            let d = &m.draft;
+            if d.name.is_empty()
+                || !d
+                    .traits
+                    .iter()
+                    .any(|t| lorewright_build::PLACES.contains(&t.as_str()))
+                || !atlas.holding(&d.name).is_empty()
+            {
+                continue;
+            }
+            let parents: Vec<String> = ["inside", "settlement", "location", "province"]
+                .iter()
+                .filter_map(|f| d.get(f))
+                .flatten()
+                .flat_map(|v| lorewright_core::note::links(v))
+                .collect();
+            let Some((map_of, i)) = parents
+                .iter()
+                .find_map(|p| atlas.of_place(p).map(|i| (p.clone(), i)))
+            else {
+                continue;
+            };
+            let map = &atlas.maps[i];
+            let img = lorewright_build::trace::open(&map.image).ok();
+            let name = d.name.clone();
+            if put_on_map(ops, &map.data, |feats| {
+                if feats.contains_key(&name) {
+                    return false;
+                }
+                let at = lorewright_build::atlas::free_spot(feats, img.as_ref(), [0.5, 0.5], 0.04);
+                feats.insert(name.clone(), Feature::Point { at });
+                true
+            })? {
+                said.push(format!("{name} ({map_of})"));
+            }
         }
-        feats.insert(
-            first.draft.name.clone(),
-            lorewright_build::map::Feature::Point { at },
-        );
-        lorewright_build::map::save(&files.data, &feats)?;
-        Ok(Some(first.draft.name.clone()))
+        Ok(said)
     }
 
     pub fn fix(&self, req: &Request, conflict: &str, fixer: &str) -> Result<Request, String> {
@@ -142,4 +180,28 @@ impl Generators {
         }
         Ok(out)
     }
+}
+
+/// Change a map file inside the transaction (so it is undone, checked and synced with the notes it
+/// places) rather than on disk. `f` edits the places and says whether anything changed.
+fn put_on_map(
+    ops: &mut Ops,
+    data: &Path,
+    f: impl FnOnce(&mut std::collections::BTreeMap<String, lorewright_build::map::Feature>) -> bool,
+) -> Result<bool, String> {
+    let v = ops.vault();
+    let from_root = data
+        .strip_prefix(&v.root)
+        .map_err(|_| format!("{} is outside the vault", data.display()))?;
+    // Transaction paths run from docs/; the maps sit beside it.
+    let up = if v.docs == v.root { "" } else { "../" };
+    let rel = format!("{up}{}", from_root.to_string_lossy().replace('\\', "/"));
+    let text = ops.text(&rel)?;
+    let mut feats = lorewright_build::map::parse(&text)?;
+    if !f(&mut feats) {
+        return Ok(false);
+    }
+    let new = lorewright_build::map::render(&text, &feats)?;
+    ops.tx_mut().write(&rel, new);
+    Ok(true)
 }

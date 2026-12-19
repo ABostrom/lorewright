@@ -82,6 +82,11 @@ pub trait Host: 'static {
     /// The query another view handed to `panel`, if one is waiting (after
     /// [`HostEvent::QueryHandedOver`]).
     fn take_query(&self, panel: &str, cx: &mut App) -> Option<String>;
+    /// Files the app has written since this was last asked (paths from the vault's root): every
+    /// save, command and undo. Sync commits these and nothing else.
+    fn take_written(&self, _cx: &mut App) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// A change for [`Host::run`] to make.
