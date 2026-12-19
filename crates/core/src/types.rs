@@ -52,6 +52,14 @@ pub struct TwoWay {
 #[derive(Debug, Default)]
 pub struct Schema {
     pub traits: BTreeMap<String, Trait>,
+    /// Fields every note may have, whatever its traits (`_common.toml`: status, tags, aliases...).
+    pub common: BTreeMap<String, Field>,
+}
+
+#[derive(Deserialize)]
+struct Common {
+    #[serde(default)]
+    fields: BTreeMap<String, Field>,
 }
 
 /// Trait schemas the switched-on plugins bring, as `.types` file text. Set by the host (the app,
@@ -92,7 +100,12 @@ impl Schema {
             traits.insert(t.name.clone(), t);
         }
         add_bundled(&mut traits)?;
-        Ok(Schema { traits })
+        let common = std::fs::read_to_string(dir.join("_common.toml"))
+            .ok()
+            .and_then(|t| toml::from_str::<Common>(&t).ok())
+            .map(|c| c.fields)
+            .unwrap_or_default();
+        Ok(Schema { traits, common })
     }
 
     /// Schemas from the text of each `.types/*.toml` file (for the browser, which has no folder).
@@ -102,7 +115,10 @@ impl Schema {
             let t: Trait = toml::from_str(text).map_err(|e| e.to_string())?;
             traits.insert(t.name.clone(), t);
         }
-        Ok(Schema { traits })
+        Ok(Schema {
+            traits,
+            common: BTreeMap::new(),
+        })
     }
 
     pub fn known(&self) -> BTreeSet<String> {
@@ -127,6 +143,12 @@ impl Schema {
     /// The definition of `field` on any of these traits.
     pub fn field(&self, traits: &[String], field: &str) -> Option<&Field> {
         traits.iter().find_map(|t| self.traits.get(t)?.fields.get(field))
+    }
+
+    /// `field`, or else a field every note may have (status, tags...). For editors; the checker
+    /// and `set` go by the traits alone.
+    pub fn field_or_common(&self, traits: &[String], field: &str) -> Option<&Field> {
+        self.field(traits, field).or_else(|| self.common.get(field))
     }
 
     pub fn two_way(&self) -> Vec<TwoWay> {

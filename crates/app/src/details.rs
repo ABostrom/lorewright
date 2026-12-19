@@ -1,9 +1,13 @@
 //! Right panel: the current note's traits, fields, problems and backlinks.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,11 +23,98 @@ pub struct Details {
     backlinks: Option<(usize, Vec<usize>)>,
     /// Notes that name the current one in plain text, worked out once per note.
     mentions: Option<(usize, Vec<Mention>)>,
-    /// The field being edited ("+trait" for adding a trait) and its input.
-    editing: Option<(String, Entity<InputState>, Subscription)>,
+    /// The form's text boxes, by field (`+add:<field>` adds to a list), for note `boxes_for`.
+    boxes: HashMap<String, Entity<InputState>>,
+    boxes_for: Option<usize>,
+    box_subs: Vec<Subscription>,
     /// What the last edit did, or why it was refused.
     status: Option<(bool, String)>,
     _subs: Vec<Subscription>,
+}
+
+/// How a field is edited, from its type in the trait's schema.
+#[derive(Clone, PartialEq, Debug)]
+enum Control {
+    /// One of a fixed set of values: a dropdown.
+    Choice(Vec<String>),
+    /// A link to one note of these kinds (any kind when empty): a note picker.
+    Link(Vec<String>),
+    /// Links to several notes.
+    Links(Vec<String>),
+    /// Several words or phrases.
+    List,
+    Number,
+    Date,
+    Text,
+}
+
+impl Control {
+    fn of(def: Option<&lorewright_core::types::Field>, raw: Option<&str>) -> Control {
+        let c = Self::by_type(def, raw);
+        // A text field that holds links (`house: "[[House Medani]]"`) is edited as links.
+        let links = raw.map(lorewright_core::note::links).unwrap_or_default();
+        match c {
+            Control::Text if links.len() == 1 => Control::Link(Vec::new()),
+            Control::Text | Control::List if !links.is_empty() => Control::Links(Vec::new()),
+            c => c,
+        }
+    }
+
+    fn by_type(def: Option<&lorewright_core::types::Field>, raw: Option<&str>) -> Control {
+        let Some(f) = def else {
+            // Not in any trait: go by what is written.
+            return match raw {
+                Some(r)
+                    if list_items(r).len() > 1
+                        || r.trim_start().starts_with('[') && !r.trim_start().starts_with("[[") =>
+                {
+                    Control::List
+                }
+                _ => Control::Text,
+            };
+        };
+        let kind = f.kind.as_str();
+        if !f.values.is_empty() && !kind.starts_with("list") {
+            return Control::Choice(f.values.clone());
+        }
+        match kind {
+            "link" => Control::Link(f.to.clone()),
+            k if k.starts_with("list") && k.contains("link") => Control::Links(f.to.clone()),
+            k if k.starts_with("list") => Control::List,
+            "number" | "int" | "integer" | "float" => Control::Number,
+            "date" => Control::Date,
+            _ => Control::Text,
+        }
+    }
+}
+
+/// `2026-12-19`: a real calendar day.
+fn is_date(s: &str) -> bool {
+    let p: Vec<&str> = s.split('-').collect();
+    let [y, m, d] = p.as_slice() else { return false };
+    let (Ok(y), Ok(m), Ok(d)) = (y.parse::<i32>(), m.parse::<u32>(), d.parse::<u32>()) else {
+        return false;
+    };
+    let days = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        2 => 28,
+        _ => return false,
+    };
+    p[0].len() == 4 && (1..=days).contains(&d)
+}
+
+/// A scalar field's value as typed: no quotes.
+fn scalar_text(raw: &str) -> String {
+    list_items(raw).into_iter().next().unwrap_or_default()
+}
+
+/// A link item's note name: `[[Vialux|the city]]` -> `Vialux`.
+fn link_name(item: &str) -> String {
+    let t = item.trim().trim_matches(|c| c == '"' || c == '\'');
+    let inner = t.trim_start_matches("[[").trim_end_matches("]]");
+    inner.split(['|', '#']).next().unwrap_or(inner).trim().to_string()
 }
 
 impl Details {
@@ -33,7 +124,6 @@ impl Details {
             this.mentions = None;
             if matches!(ev, LoreEvent::NoteOpened | LoreEvent::VaultOpened) {
                 this.status = None;
-                this.editing = None;
             }
             cx.notify();
         })];
@@ -42,108 +132,221 @@ impl Details {
             lore,
             backlinks: None,
             mentions: None,
-            editing: None,
+            boxes: HashMap::new(),
+            boxes_for: None,
+            box_subs: Vec::new(),
             status: None,
             _subs: subs,
         }
     }
 
-    /// The text a field is edited as: list items split by "; ", links by name.
-    fn edit_text(&self, field: &str, raw: &str, cx: &App) -> String {
+    /// The current note's path, to name it in commands.
+    fn current_rel(&self, cx: &App) -> Option<String> {
         let lore = self.lore.read(cx);
-        let is_link = lore
-            .current
+        lore.current
             .zip(lore.vault.as_ref())
-            .and_then(|(i, v)| lore.schema.as_ref()?.field(&v.notes[i].components, field))
-            .is_some_and(|f| f.kind.contains("link"));
-        list_items(raw)
-            .into_iter()
-            .map(|v| {
-                if is_link {
-                    let l = lorewright_core::note::links(&v);
-                    if l.len() == 1 && v.trim().starts_with("[[") && v.trim().ends_with("]]") {
-                        let inner = v.trim().trim_start_matches("[[").trim_end_matches("]]");
-                        return inner.to_string();
-                    }
-                }
-                v
-            })
-            .collect::<Vec<_>>()
-            .join("; ")
+            .and_then(|(i, v)| v.notes.get(i))
+            .map(|n| n.rel.clone())
     }
 
-    fn start_edit(&mut self, field: String, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
-        let sub = cx.subscribe_in(
-            &input,
-            window,
-            |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
-                InputEvent::PressEnter { .. } => this.commit_edit(window, cx),
-                InputEvent::Blur => {
-                    this.editing = None;
-                    cx.notify();
-                }
-                _ => {}
-            },
-        );
-        input.update(cx, |s, cx| s.focus(window, cx));
-        self.editing = Some((field, input, sub));
-        cx.notify();
-    }
-
-    fn commit_edit(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        let Some((field, input, _)) = self.editing.take() else {
-            return;
-        };
-        let text = input.read(cx).value().to_string();
-        let lore = self.lore.read(cx);
-        let Some(name) = lore
-            .current
-            .zip(lore.vault.as_ref())
-            .map(|(i, v)| v.notes[i].rel.clone())
-        else {
-            return;
-        };
-        let values: Vec<String> = text
-            .split(';')
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-            .collect();
-        let result = self.lore.update(cx, |l, cx| {
-            if field == "+new" {
-                let (t, n) = text
-                    .split_once(':')
-                    .ok_or("Write it as  trait: Name  (e.g. character: Tessa Orien)")?;
-                let traits: Vec<String> = t
-                    .split(',')
-                    .map(|x| x.trim().to_lowercase())
-                    .filter(|x| !x.is_empty())
-                    .collect();
-                let new_name = n.trim().to_string();
-                l.run(
-                    &format!("new {new_name}"),
-                    |ops| {
-                        ops.create_from(&traits, &new_name, "", vec![], Some(&name))
-                            .map(|_| ())
-                    },
-                    cx,
-                )
-            } else if field == "+trait" {
-                let add: Vec<String> = values.iter().map(|v| v.to_lowercase()).collect();
-                l.run(
-                    &format!("add trait {}", add.join(", ")),
-                    |ops| ops.retype(&name, &add, &[]),
-                    cx,
-                )
-            } else {
-                l.run(&format!("set {field}"), |ops| ops.set(&name, &field, &values), cx)
-            }
-        });
+    /// Make one change to the current note through the transaction layer (checked, journalled,
+    /// undoable), and say how it went.
+    fn change(
+        &mut self,
+        label: String,
+        f: impl FnOnce(&mut lorewright_core::ops::Ops, &str) -> Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(rel) = self.current_rel(cx) else { return };
+        let result = self
+            .lore
+            .update(cx, |l, cx| l.run(&label, |ops| f(ops, &rel), cx));
         self.status = Some(match result {
             Ok(msg) => (true, msg),
             Err(e) => (false, e),
         });
         cx.notify();
+    }
+
+    fn set_field(&mut self, field: &str, values: Vec<String>, cx: &mut Context<Self>) {
+        let f = field.to_string();
+        self.change(format!("set {f}"), move |ops, rel| ops.set(rel, &f, &values), cx);
+    }
+
+    fn add_item(&mut self, field: &str, item: String, cx: &mut Context<Self>) {
+        let f = field.to_string();
+        self.change(
+            format!("add to {f}"),
+            move |ops, rel| ops.add(rel, &f, &[item]),
+            cx,
+        );
+    }
+
+    fn remove_item(&mut self, field: &str, item: String, cx: &mut Context<Self>) {
+        let f = field.to_string();
+        self.change(
+            format!("remove from {f}"),
+            move |ops, rel| ops.remove(rel, &f, &[item]),
+            cx,
+        );
+    }
+
+    /// The text box for `key`, made the first time it is drawn for this note.
+    fn text_box(
+        &mut self,
+        key: &str,
+        initial: &str,
+        placeholder: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        if let Some(b) = self.boxes.get(key) {
+            // Show what is saved, unless it is being typed in.
+            if !b.read(cx).focus_handle(cx).is_focused(window)
+                && !key.starts_with("+add:")
+                && b.read(cx).value() != initial
+            {
+                let v = initial.to_string();
+                b.update(cx, |s, cx| s.set_value(v, window, cx));
+            }
+            return b.clone();
+        }
+        let (init, ph) = (initial.to_string(), placeholder.to_string());
+        let b = cx.new(|cx| InputState::new(window, cx).default_value(init).placeholder(ph));
+        let k = key.to_string();
+        self.box_subs.push(cx.subscribe_in(
+            &b,
+            window,
+            move |this: &mut Self, s, ev: &InputEvent, window, cx| {
+                let enter = matches!(ev, InputEvent::PressEnter { .. });
+                if enter || matches!(ev, InputEvent::Blur) {
+                    let text = s.read(cx).value().trim().to_string();
+                    this.commit_box(&k, text, enter, s.clone(), window, cx);
+                }
+            },
+        ));
+        self.boxes.insert(key.to_string(), b.clone());
+        b
+    }
+
+    /// A box was left or Enter was pressed in it: save what it says, if it changed and fits.
+    fn commit_box(
+        &mut self,
+        key: &str,
+        text: String,
+        enter: bool,
+        input: Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(field) = key.strip_prefix("+add:") {
+            // Adding to a list goes on Enter only, so clicking away doesn't add half a word.
+            if enter && !text.is_empty() {
+                self.add_item(field, text, cx);
+                input.update(cx, |s, cx| s.set_value("", window, cx));
+            }
+            return;
+        }
+        let (raw, control) = {
+            let lore = self.lore.read(cx);
+            let Some(note) = lore
+                .current
+                .zip(lore.vault.as_ref())
+                .and_then(|(i, v)| v.notes.get(i))
+            else {
+                return;
+            };
+            let raw = note.field(key).map(str::to_string);
+            let def = lore
+                .schema
+                .as_ref()
+                .and_then(|s| s.field_or_common(&note.components, key));
+            (raw.clone(), Control::of(def, raw.as_deref()))
+        };
+        let now = raw.as_deref().map(scalar_text).unwrap_or_default();
+        if text == now {
+            return;
+        }
+        match control {
+            Control::Number if !text.is_empty() && text.parse::<f64>().is_err() => {
+                self.status = Some((false, format!("{key} is a number")));
+                cx.notify();
+            }
+            Control::Date if !text.is_empty() && !is_date(&text) => {
+                self.status = Some((false, format!("{key} is a date: YYYY-MM-DD")));
+                cx.notify();
+            }
+            _ => {
+                let values = if text.is_empty() { vec![] } else { vec![text] };
+                self.set_field(key, values, cx);
+            }
+        }
+    }
+
+    /// Pick a note for a link field: replaces a single link, adds to a list of links.
+    fn pick_link(
+        &mut self,
+        field: String,
+        kinds: Vec<String>,
+        many: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let me = cx.entity().downgrade();
+        let title = if kinds.is_empty() {
+            format!("Choose a note for {field}")
+        } else {
+            format!("Choose a {} for {field}", kinds.join(" or "))
+        };
+        let on_pick: crate::note_picker::OnPick = Rc::new(move |name, _, cx| {
+            let f = field.clone();
+            let _ = me.update(cx, |this, cx| {
+                if many {
+                    this.add_item(&f, name, cx)
+                } else {
+                    this.set_field(&f, vec![name], cx)
+                }
+            });
+        });
+        crate::note_picker::open(self.lore.clone(), &title, kinds, on_pick, window, cx);
+    }
+
+    /// "+ trait": choose a trait to add; its fields arrive empty, ready to fill.
+    fn pick_trait(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lore = self.lore.read(cx);
+        let Some(note) = lore
+            .current
+            .zip(lore.vault.as_ref())
+            .and_then(|(i, v)| v.notes.get(i))
+        else {
+            return;
+        };
+        let have = note.components.clone();
+        let items: Vec<(String, String)> = lore
+            .schema
+            .as_ref()
+            .map(|s| {
+                s.traits
+                    .values()
+                    .filter(|t| !have.contains(&t.name))
+                    .map(|t| {
+                        let fields: Vec<&str> = t.fields.keys().map(String::as_str).take(4).collect();
+                        (t.name.clone(), fields.join(", "))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let me = cx.entity().downgrade();
+        let on_pick: crate::note_picker::OnPick = Rc::new(move |t, _, cx| {
+            let _ = me.update(cx, |this, cx| {
+                this.change(
+                    format!("add trait {t}"),
+                    move |ops, rel| ops.retype(rel, &[t], &[]),
+                    cx,
+                )
+            });
+        });
+        crate::note_picker::open_list("Add a trait", items, on_pick, window, cx);
     }
 
     /// Turn a plain mention into a link to the current note.
@@ -169,26 +372,169 @@ impl Details {
     }
 
     fn drop_trait(&mut self, t: String, cx: &mut Context<Self>) {
-        let lore = self.lore.read(cx);
-        let Some(name) = lore
-            .current
-            .zip(lore.vault.as_ref())
-            .map(|(i, v)| v.notes[i].rel.clone())
-        else {
-            return;
+        self.change(
+            format!("drop trait {t}"),
+            move |ops, rel| ops.retype(rel, &[], std::slice::from_ref(&t)),
+            cx,
+        );
+    }
+
+    /// One field of the form: its name, then the control its type calls for.
+    fn field_row(
+        &mut self,
+        key: &str,
+        raw: Option<&str>,
+        control: Control,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let lore_e = self.lore.clone();
+        let id = |what: &str| SharedString::from(format!("{what}-{key}"));
+        let items: Vec<String> = raw.map(list_items).unwrap_or_default();
+        let value: AnyElement = match &control {
+            Control::Choice(values) => {
+                let now = raw.map(scalar_text).unwrap_or_default();
+                let (values, k, me) = (values.clone(), key.to_string(), cx.entity().downgrade());
+                Button::new(id("choice"))
+                    .outline()
+                    .xsmall()
+                    .label(if now.is_empty() {
+                        "Choose…".to_string()
+                    } else {
+                        now.clone()
+                    })
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for v in &values {
+                            let (v2, k2, me2) = (v.clone(), k.clone(), me.clone());
+                            menu = menu.item(PopupMenuItem::new(v.clone()).checked(*v == now).on_click(
+                                move |_, _, cx| {
+                                    let _ =
+                                        me2.update(cx, |this, cx| this.set_field(&k2, vec![v2.clone()], cx));
+                                },
+                            ));
+                        }
+                        let (k2, me2) = (k.clone(), me.clone());
+                        menu.separator()
+                            .item(PopupMenuItem::new("None").on_click(move |_, _, cx| {
+                                let _ = me2.update(cx, |this, cx| this.set_field(&k2, vec![], cx));
+                            }))
+                    })
+                    .into_any_element()
+            }
+            Control::Link(kinds) | Control::Links(kinds) => {
+                let many = matches!(control, Control::Links(_));
+                let mut col = v_flex().gap_0p5();
+                for (n, item) in items.iter().enumerate() {
+                    let name = link_name(item);
+                    let shown = item
+                        .split_once('|')
+                        .map(|(_, s)| s.trim_end_matches("]]").trim().to_string())
+                        .unwrap_or_else(|| name.clone());
+                    let kind = (kinds.len() == 1).then(|| kinds[0].clone());
+                    let (k, it) = (key.to_string(), item.clone());
+                    col = col.child(
+                        h_flex()
+                            .gap_1()
+                            .child(link_chip(
+                                SharedString::from(format!("f-{key}-{n}")),
+                                name,
+                                shown,
+                                kind,
+                                &lore_e,
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("x-{key}-{n}")))
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .text_color(theme.muted_foreground)
+                                    .hover(|d| d.text_color(theme.danger))
+                                    .child("×")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if many {
+                                            this.remove_item(&k, it.clone(), cx)
+                                        } else {
+                                            this.set_field(&k, vec![], cx)
+                                        }
+                                    })),
+                            ),
+                    );
+                }
+                let label = match (many, items.is_empty()) {
+                    (true, _) => "+ add",
+                    (false, true) => "Choose…",
+                    (false, false) => "Change…",
+                };
+                let (k, kinds) = (key.to_string(), kinds.clone());
+                col.child(
+                    div()
+                        .id(id("pick"))
+                        .text_xs()
+                        .cursor_pointer()
+                        .text_color(theme.muted_foreground)
+                        .hover(|d| d.text_color(theme.foreground))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_link(k.clone(), kinds.clone(), many, window, cx)
+                        })),
+                )
+                .into_any_element()
+            }
+            Control::List => {
+                let mut col = v_flex().gap_0p5();
+                for (n, item) in items.iter().enumerate() {
+                    let (k, it) = (key.to_string(), item.clone());
+                    col = col.child(
+                        h_flex().gap_1().child(div().child(item.clone())).child(
+                            div()
+                                .id(SharedString::from(format!("x-{key}-{n}")))
+                                .text_xs()
+                                .cursor_pointer()
+                                .text_color(theme.muted_foreground)
+                                .hover(|d| d.text_color(theme.danger))
+                                .child("×")
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.remove_item(&k, it.clone(), cx)),
+                                ),
+                        ),
+                    );
+                }
+                let add = self.text_box(&format!("+add:{key}"), "", "Add, then Enter", window, cx);
+                col.child(Input::new(&add).xsmall()).into_any_element()
+            }
+            Control::Number | Control::Date | Control::Text => {
+                let now = raw.map(scalar_text).unwrap_or_default();
+                let ph = match control {
+                    Control::Number => "A number",
+                    Control::Date => "YYYY-MM-DD",
+                    _ => "",
+                };
+                let b = self.text_box(key, &now, ph, window, cx);
+                Input::new(&b).xsmall().into_any_element()
+            }
         };
-        let result = self.lore.update(cx, |l, cx| {
-            l.run(
-                &format!("drop trait {t}"),
-                |ops| ops.retype(&name, &[], std::slice::from_ref(&t)),
-                cx,
+        h_flex()
+            .id(id("field"))
+            .items_start()
+            .gap_2()
+            .py_0p5()
+            .child(
+                div()
+                    .w(px(110.))
+                    .flex_shrink_0()
+                    .pt_0p5()
+                    .truncate()
+                    .text_color(if raw.is_some() {
+                        theme.muted_foreground
+                    } else {
+                        theme.muted_foreground.opacity(0.7)
+                    })
+                    .child(key.to_string()),
             )
-        });
-        self.status = Some(match result {
-            Ok(msg) => (true, msg),
-            Err(e) => (false, e),
-        });
-        cx.notify();
+            .child(div().flex_1().min_w_0().child(value))
+            .into_any_element()
     }
 }
 
@@ -230,73 +576,6 @@ fn link_chip(
         .into_any_element()
 }
 
-/// A field value: its links become chips, anything else is plain text.
-fn value_view(key: &str, raw: &str, lore: &Entity<Lore>, cx: &App) -> AnyElement {
-    let link_re = regex_link();
-    // What kind of note this field links to, when it names just one (for making a missing one).
-    let kind = {
-        let l = lore.read(cx);
-        l.current
-            .zip(l.vault.as_ref())
-            .and_then(|(i, v)| l.schema.as_ref()?.field(&v.notes[i].components, key))
-            .filter(|f| f.to.len() == 1)
-            .map(|f| f.to[0].clone())
-    };
-    let mut parts: Vec<AnyElement> = Vec::new();
-    for (n, line) in raw.lines().enumerate() {
-        let line = line.trim().trim_start_matches("- ").trim();
-        if line.is_empty() {
-            continue;
-        }
-        let mut found = false;
-        for (m, c) in link_re.captures_iter(line).enumerate() {
-            found = true;
-            let target = c.get(1).map_or("", |m| m.as_str()).trim().to_string();
-            let shown = c
-                .get(2)
-                .map(|m| m.as_str().trim().to_string())
-                .unwrap_or_else(|| target.clone());
-            parts.push(link_chip(
-                SharedString::from(format!("f-{key}-{n}-{m}")),
-                target,
-                shown,
-                kind.clone(),
-                lore,
-                cx,
-            ));
-        }
-        if !found {
-            // An inline list (`[language, solaran]`) shows one item per line, without brackets.
-            let items = if line.starts_with('[') && !line.starts_with("[[") {
-                list_items(line)
-            } else {
-                vec![line.to_string()]
-            };
-            for item in items {
-                let text = item.trim_matches(|c| c == '\'' || c == '"').to_string();
-                if !text.is_empty() && text != "[]" {
-                    parts.push(div().child(text).into_any_element());
-                }
-            }
-        }
-    }
-    if parts.is_empty() {
-        return div()
-            .text_color(cx.theme().muted_foreground)
-            .child("—")
-            .into_any_element();
-    }
-    v_flex().gap_0p5().children(parts).into_any_element()
-}
-
-fn regex_link() -> &'static regex::Regex {
-    use std::sync::LazyLock;
-    static RE: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"\[\[([^\[\]|#^]*)(?:[#^][^\[\]|]*)?(?:\|([^\[\]]*))?\]\]").unwrap()
-    });
-    &RE
-}
-
 impl EventEmitter<PanelEvent> for Details {}
 
 impl Focusable for Details {
@@ -328,7 +607,7 @@ fn section(title: &str, cx: &App) -> Div {
 }
 
 impl Render for Details {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lore_e = self.lore.clone();
         if let Some(i) = self.lore.read(cx).current
             && self.backlinks.as_ref().is_none_or(|(n, _)| *n != i)
@@ -380,36 +659,20 @@ impl Render for Details {
                     ),
             );
         }
-        let adding = self
-            .editing
-            .as_ref()
-            .filter(|(f, _, _)| f == "+trait")
-            .map(|(_, i, _)| i.clone());
-        traits = match adding {
-            Some(input) => traits.child(div().w(px(120.)).child(Input::new(&input).xsmall())),
-            None => traits.child(
-                div()
-                    .id("add-trait")
-                    .text_xs()
-                    .px_1()
-                    .cursor_pointer()
-                    .text_color(cx.theme().muted_foreground)
-                    .hover(|d| d.text_color(cx.theme().foreground))
-                    .child("+ trait")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.start_edit("+trait".into(), String::new(), window, cx)
-                    })),
-            ),
-        };
+        traits = traits.child(
+            div()
+                .id("add-trait")
+                .text_xs()
+                .px_1()
+                .cursor_pointer()
+                .text_color(cx.theme().muted_foreground)
+                .hover(|d| d.text_color(cx.theme().foreground))
+                .child("+ trait")
+                .on_click(cx.listener(|this, _, window, cx| this.pick_trait(window, cx))),
+        );
         body = body.child(traits);
-        let new_input = self
-            .editing
-            .as_ref()
-            .filter(|(f, _, _)| f == "+new")
-            .map(|(_, i, _)| i.clone());
-        body = body.child(match new_input {
-            Some(input) => div().mt_1().child(Input::new(&input).small()).into_any_element(),
-            None => div()
+        body = body.child(
+            div()
                 .id("new-here")
                 .mt_1()
                 .text_xs()
@@ -418,15 +681,10 @@ impl Render for Details {
                 .hover(|d| d.underline())
                 .child("+ New note from here…")
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.start_edit("+new".into(), String::new(), window, cx);
-                    if let Some((_, input, _)) = &this.editing {
-                        input.update(cx, |s, cx| {
-                            s.set_placeholder("trait: Name   e.g. character: Tessa Orien", window, cx)
-                        });
-                    }
-                }))
-                .into_any_element(),
-        });
+                    let from = this.current_rel(cx);
+                    crate::new_note::open(this.lore.clone(), from, window, cx)
+                })),
+        );
         if let Some((ok, msg)) = &self.status {
             body = body.child(
                 div()
@@ -440,49 +698,53 @@ impl Render for Details {
             );
         }
 
-        // Fields.
-        body = body.child(section("Fields", cx));
-        let meta = note.meta.clone();
-        let editing = self.editing.as_ref().map(|(f, i, _)| (f.clone(), i.clone()));
-        for (k, v) in &meta {
-            if k == "components" {
-                continue;
-            }
-            let value = match &editing {
-                Some((f, input)) if f == k => Input::new(input).small().into_any_element(),
-                _ => value_view(k, v, &lore_e, cx),
-            };
-            let (key, text) = (k.clone(), self.edit_text(k, v, cx));
-            body = body.child(
-                h_flex()
-                    .id(SharedString::from(format!("field-{k}")))
-                    .items_start()
-                    .gap_2()
-                    .py_0p5()
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("key-{k}")))
-                            .w(px(110.))
-                            .flex_shrink_0()
-                            .cursor_pointer()
-                            .text_color(cx.theme().muted_foreground)
-                            .hover(|d| d.text_color(cx.theme().foreground))
-                            .child(k.clone())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.start_edit(key.clone(), text.clone(), window, cx)
-                            })),
-                    )
-                    .child(div().flex_1().min_w_0().child(value)),
-            );
+        // Fields: a form. What the note has, in its order; then its traits' fields still empty.
+        if self.boxes_for != Some(i) {
+            self.boxes.clear();
+            self.box_subs.clear();
+            self.boxes_for = Some(i);
         }
-        body = body.when(editing.is_none(), |b| {
-            b.child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Click a field name to edit. Lists: separate with ;"),
-            )
-        });
+        let comps = note.components.clone();
+        let meta = note.meta.clone();
+        let mut rows: Vec<(String, Option<String>, Control)> = Vec::new();
+        let mut empty: Vec<(String, Option<String>, Control)> = Vec::new();
+        {
+            let schema = lore.schema.as_ref();
+            let def = |k: &str| schema.and_then(|s| s.field_or_common(&comps, k));
+            for (k, v) in &meta {
+                if k == "components" {
+                    continue;
+                }
+                rows.push((k.clone(), Some(v.clone()), Control::of(def(k), Some(v))));
+            }
+            for c in &comps {
+                if let Some(t) = schema.and_then(|s| s.traits.get(c)) {
+                    for (k, f) in &t.fields {
+                        if !meta.iter().any(|(m, _)| m == k) && !empty.iter().any(|(e, _, _)| e == k) {
+                            empty.push((k.clone(), None, Control::of(Some(f), None)));
+                        }
+                    }
+                }
+            }
+        }
+        let _ = lore;
+        body = body.child(section("Fields", cx));
+        for (k, v, control) in rows {
+            let row = self.field_row(&k, v.as_deref(), control, window, cx);
+            body = body.child(row);
+        }
+        if !empty.is_empty() {
+            body = body.child(section("Still to fill", cx));
+            for (k, v, control) in empty {
+                let row = self.field_row(&k, v.as_deref(), control, window, cx);
+                body = body.child(row);
+            }
+        }
+        let lore = self.lore.read(cx);
+        let Some(vault) = lore.vault.as_ref() else {
+            return div().id("details").size_full().child(body);
+        };
+        let note = &vault.notes[i];
 
         // Problems.
         if let Some(list) = lore.problems.get(&note.rel) {
@@ -564,5 +826,54 @@ impl Render for Details {
             .size_full()
             .overflow_y_scroll()
             .child(body.pb_16())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Control, is_date, link_name};
+    use lorewright_core::types::Schema;
+
+    #[test]
+    fn dates_are_real_days() {
+        assert!(is_date("2026-12-19"));
+        assert!(is_date("2024-02-29"));
+        assert!(!is_date("2026-02-29"));
+        assert!(!is_date("2026-13-01"));
+        assert!(!is_date("19 Dec"));
+    }
+
+    #[test]
+    fn fields_get_the_control_their_type_calls_for() {
+        let s = Schema::from_texts([r#"
+name = "character"
+[fields]
+race = { type = "link", to = ["race"] }
+affiliation = { type = "list<link>", to = ["faction", "house"] }
+importance = { type = "enum", values = ["minor", "major"] }
+role = { type = "list<text>" }
+age = { type = "number" }
+born = { type = "date" }
+house = { type = "text" }
+"#])
+        .unwrap();
+        let c = vec!["character".to_string()];
+        let of = |k: &str, raw: Option<&str>| Control::of(s.field(&c, k), raw);
+        assert_eq!(of("race", None), Control::Link(vec!["race".into()]));
+        assert_eq!(
+            of("affiliation", None),
+            Control::Links(vec!["faction".into(), "house".into()])
+        );
+        assert_eq!(
+            of("importance", None),
+            Control::Choice(vec!["minor".into(), "major".into()])
+        );
+        assert_eq!(of("role", None), Control::List);
+        assert_eq!(of("age", None), Control::Number);
+        assert_eq!(of("born", None), Control::Date);
+        assert_eq!(of("house", Some("Medani")), Control::Text);
+        // A text field holding a link is edited as one.
+        assert_eq!(of("house", Some("\"[[House Medani]]\"")), Control::Link(vec![]));
+        assert_eq!(link_name("\"[[Vialux|the city]]\""), "Vialux");
     }
 }
