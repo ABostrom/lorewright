@@ -637,8 +637,7 @@ impl<'a> Ops<'a> {
     /// Move a note to another folder (under docs/). Links are by name, so none change.
     pub fn move_to(&mut self, name: &str, folder: &str) -> Result<(), String> {
         let rel = self.resolve(name)?;
-        let folder = folder.trim().trim_matches('/').replace('\\', "/");
-        let folder = folder.strip_prefix("docs/").unwrap_or(&folder).to_string();
+        let folder = folder_arg(folder)?;
         let new_rel = if folder.is_empty() {
             format!("{}.md", Self::stem(&rel))
         } else {
@@ -658,11 +657,7 @@ impl<'a> Ops<'a> {
     /// Rename or move a folder (under docs/): every note in it, and in its subfolders, moves along.
     /// Links are by name, so none change. Other files in the folder stay where they are.
     pub fn move_folder(&mut self, from: &str, to: &str) -> Result<(), String> {
-        let clean = |f: &str| {
-            let f = f.trim().trim_matches('/').replace('\\', "/");
-            f.strip_prefix("docs/").unwrap_or(&f).to_string()
-        };
-        let (from, to) = (clean(from), clean(to));
+        let (from, to) = (folder_arg(from)?, folder_arg(to)?);
         if from.is_empty() {
             return Err("name the folder to move".into());
         }
@@ -778,8 +773,7 @@ impl<'a> Ops<'a> {
         {
             return Err(format!("a note called '{name}' already exists"));
         }
-        let folder = folder.trim().trim_matches('/').replace('\\', "/");
-        let folder = folder.strip_prefix("docs/").unwrap_or(&folder).to_string();
+        let folder = folder_arg(folder)?;
         let rel = if folder.is_empty() {
             format!("{name}.md")
         } else {
@@ -952,6 +946,31 @@ impl<'a> Ops<'a> {
     }
 }
 
+/// A folder under docs/ as given by a person or a script: `/` or `\\` between parts, an optional
+/// `docs/` in front. Refused if it would leave docs/ (`..`), name a hidden folder (`.obsidian`,
+/// `.git`, `.lorewright`), or hold characters no file name can.
+fn folder_arg(folder: &str) -> Result<String, String> {
+    let f = folder.trim().replace('\\', "/");
+    let f = f.trim_matches('/');
+    let f = f.strip_prefix("docs/").unwrap_or(f);
+    let mut parts = Vec::new();
+    for part in f.split('/').map(str::trim).filter(|p| !p.is_empty()) {
+        if part.starts_with('.') {
+            return Err(format!(
+                "'{folder}' isn't a folder notes can go in (it leaves docs/ or is hidden)"
+            ));
+        }
+        if let Some(why) = crate::vault::name_problem(part) {
+            return Err(format!(
+                "folder '{part}': {}",
+                why.replace("a note name", "a folder name")
+            ));
+        }
+        parts.push(part);
+    }
+    Ok(parts.join("/"))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1066,6 +1085,15 @@ mod tests {
         assert!(!root.join("maps/Greyvale.json").exists());
         let o = std::fs::read_to_string(root.join("maps/Grey Vale.json")).unwrap();
         assert!(o.contains("\"of\": \"Grey Vale\""), "{o}");
+    }
+
+    #[test]
+    fn folders_stay_inside_docs() {
+        assert_eq!(folder_arg("docs\\Places\\Towns/").unwrap(), "Places/Towns");
+        assert_eq!(folder_arg("  ").unwrap(), "");
+        for bad in ["../outside", "Places/../..", ".obsidian", "a/.git", "Time: Lost"] {
+            assert!(folder_arg(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
