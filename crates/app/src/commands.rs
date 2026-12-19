@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use gpui_kit::{Action, App, KeyBinding, NoAction};
 
-use crate::editor::GoToHeading;
+use crate::editor::{GoToHeading, NoteFromSelection};
 use crate::{
     Back, CloseTab, CommandPalette, CycleMode, DeleteNote, Forward, NewNote, NewTab, NextPanel, OpenSettings,
     OpenSwitcher, OpenVault, PreviousPanel, Quit, RenameNote, Save, SearchNotes, UndoChange, ZoomIn, ZoomOut,
@@ -51,6 +51,12 @@ pub const COMMANDS: &[Cmd] = &[
         "Go to a heading",
         ["secondary-shift-o"],
         GoToHeading
+    ),
+    cmd!(
+        "note.from_selection",
+        "Turn selected text into a note",
+        ["secondary-shift-n"],
+        NoteFromSelection
     ),
     cmd!("tab.new", "Open this note in a new tab", ["secondary-t"], NewTab),
     cmd!("tab.close", "Close this note tab", ["secondary-w"], CloseTab),
