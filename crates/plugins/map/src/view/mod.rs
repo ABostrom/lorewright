@@ -215,7 +215,8 @@ impl MapView {
             host,
             map: None,
             status: String::new(),
-            zoom: 0.25,
+            // 0 = not drawn yet: the first map to load is fitted to the view.
+            zoom: 0.,
             labels: true,
             pan: point(px(0.), px(0.)),
             view: Rc::new(Cell::new(Bounds::default())),
@@ -653,7 +654,7 @@ impl Render for MapView {
                     .text_color(theme.muted_foreground)
                     .child(match &self.map {
                         Some(m) => format!("{} places  ·  {:.0}%", m.places.len(), zoom * 100.),
-                        None => format!("{}  ·  {:.0}%", self.status, zoom * 100.),
+                        None => self.status.clone(),
                     }),
             )
             .when(!self.note.is_empty(), |bar| {
