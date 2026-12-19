@@ -444,6 +444,12 @@ impl Render for HandoutView {
                 crate::some(&h.hidden)
             )));
         }
+        if !h.missing.is_empty() {
+            gm = gm.child(div().text_xs().text_color(theme.warning).child(format!(
+                "Pictures not in the vault (left off the page): {}",
+                crate::some(&h.missing)
+            )));
+        }
 
         // The sketch of the page.
         let parchment = style == "letter" || style == "notice";
