@@ -99,7 +99,7 @@ One at a time, each as its own change:
 | Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin) |
 | Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |
-| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from `core::kin`, and a House tab listing a house by generation) (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
+| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from `core::kin`, and a House tab listing a house by generation; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws) (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Calendars | view | new: built as a plugin from the start |
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, and pinning made places on town maps). The engine stays in `lorewright-gen` and the CLI's `gen` |
