@@ -404,6 +404,9 @@ impl<'a> Ctx<'a> {
         if field == "name" {
             return Kind::Text;
         }
+        if field == "tags" {
+            return Kind::Enum;
+        }
         if let Some(k) = self.kinds.borrow().get(field) {
             return *k;
         }
@@ -465,7 +468,14 @@ fn filter_hit(ctx: &Ctx, state: &State, n: &Note, f: &Filter) -> bool {
         }
         Kind::Link | Kind::Enum => {
             let have: Vec<String> = values(n, &f.field).iter().map(|v| norm(v)).collect();
-            f.values.iter().any(|w| have.contains(&norm(w)))
+            // A tag takes in its nested tags: `place` finds `place/ruin`.
+            let nested = f.field == "tags";
+            f.values.iter().any(|w| {
+                let w = norm(w);
+                have.iter().any(|h| {
+                    *h == w || (nested && h.strip_prefix(w.as_str()).is_some_and(|r| r.starts_with('/')))
+                })
+            })
         }
     }
 }
@@ -698,6 +708,10 @@ pub fn sentence(ctx: &Ctx, state: &State) -> Vec<Part> {
     {
         let text = match cfg.phrases.get(&f.field) {
             Some(p) => p.replace("{}", &words(f)),
+            None if f.field == "tags" => format!(
+                "tagged {}",
+                any_of(&f.values.iter().map(|v| format!("#{v}")).collect::<Vec<_>>())
+            ),
             None => match ctx.kind(state, &f.field) {
                 Kind::Text => format!("with {} like {}", label(&f.field).to_lowercase(), words(f)),
                 _ => format!("with {} {}", label(&f.field).to_lowercase(), words(f)),

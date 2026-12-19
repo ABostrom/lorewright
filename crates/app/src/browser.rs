@@ -59,6 +59,10 @@ pub struct ContentBrowser {
     /// The field whose options are open (from the sentence or a column's filter button).
     open: Option<String>,
     open_options: Vec<String>,
+    /// Tags among the notes the other filters leave, for the tag list.
+    tags: Vec<String>,
+    /// Left-column sections folded away by their heading.
+    folded: std::collections::HashSet<&'static str>,
     /// The note shown in Details.
     selected: Option<usize>,
     search: Entity<InputState>,
@@ -142,6 +146,8 @@ impl ContentBrowser {
             out: None,
             open: None,
             open_options: Vec::new(),
+            tags: Vec::new(),
+            folded: Default::default(),
             selected: None,
             search,
             query,
@@ -173,6 +179,14 @@ impl ContentBrowser {
             self.scroll.scroll_to_item(0, ScrollStrategy::Top);
             self.shown_state = Some(self.state.clone());
         }
+        let mut tags = browse::options(&ctx, &self.state, "tags");
+        for t in self.state.values("tags") {
+            if !tags.iter().any(|x| x.eq_ignore_ascii_case(&t)) {
+                tags.push(t);
+            }
+        }
+        tags.sort_by_key(|t| t.to_lowercase());
+        self.tags = tags;
         self.open_options = match self.open.as_deref() {
             None | Some("search") | Some("query") => Vec::new(),
             Some("traits") => {

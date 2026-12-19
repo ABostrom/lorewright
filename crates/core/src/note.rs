@@ -54,6 +54,80 @@ impl Note {
     pub fn field(&self, key: &str) -> Option<&str> {
         self.meta.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
+
+    /// The note's tags, as Obsidian reads them: the `tags:` field (a list, or one value with
+    /// commas or spaces) and `#tag` words in the body. Without the `#`, in first-seen spelling,
+    /// each once whatever its case.
+    pub fn tags(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut push = |t: &str| {
+            let t = t.trim().trim_start_matches('#').trim_end_matches('/');
+            if is_tag(t) && !out.iter().any(|o| o.eq_ignore_ascii_case(t)) {
+                out.push(t.to_string());
+            }
+        };
+        if let Some(raw) = self.field("tags").or_else(|| self.field("tag")) {
+            for item in crate::fm::list_items(raw) {
+                for t in scalar(&item).split([',', ' ']) {
+                    push(t);
+                }
+            }
+        }
+        for t in body_tags(&self.body) {
+            push(t);
+        }
+        out
+    }
+}
+
+/// A tag has letters, digits, `_`, `-` and `/`, and at least one character that isn't a digit
+/// (`#1984` is a number, not a tag).
+fn is_tag(t: &str) -> bool {
+    !t.is_empty()
+        && t.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/'))
+        && t.chars().any(|c| !c.is_ascii_digit())
+        && !t.starts_with('/')
+}
+
+/// `#tag` words in a body: a `#` at the start of a line or after a space or `(`, outside code
+/// blocks and inline code. `# Heading` (a space after the `#`) and `[[Note#Heading]]` are not tags.
+fn body_tags(body: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut fenced = false;
+    for line in body.split('\n') {
+        let t = line.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        let b = line.as_bytes();
+        let mut in_code = false;
+        let mut i = 0;
+        while i < b.len() {
+            match b[i] {
+                b'`' => in_code = !in_code,
+                b'#' if !in_code && (i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'(')) => {
+                    let start = i + 1;
+                    let end = line[start..]
+                        .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '/')))
+                        .map_or(line.len(), |e| start + e);
+                    let tag = line[start..end].trim_end_matches('/');
+                    if is_tag(tag) {
+                        out.push(tag);
+                    }
+                    i = end.max(start);
+                    continue;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+    out
 }
 
 fn rel_path(root: &Path, path: &Path) -> String {
@@ -160,6 +234,18 @@ pub fn links(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_from_field_and_body() {
+        let n = Note::parse(
+            "A.md".into(),
+            "---\ntags: [race, '#elemental', Race]\n---\n# Heading\nSee [[B#Part]] and #lore/old, (#x) \
+             not#this, #1984 or `#code`.\n```\n#fenced\n```\n#last-one\n",
+        );
+        assert_eq!(n.tags(), ["race", "elemental", "lore/old", "x", "last-one"]);
+        let n = Note::parse("B.md".into(), "---\ntags: one, two\n---\n");
+        assert_eq!(n.tags(), ["one", "two"]);
+    }
 
     #[test]
     fn parses_frontmatter_and_links() {
