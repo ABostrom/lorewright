@@ -206,6 +206,58 @@ pub fn delete(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     });
 }
 
+/// Undo refused because the step's file was edited since: offer to forget the step instead.
+pub fn offer_forget(lore: Entity<Lore>, label: String, rel: String, window: &mut Window, cx: &mut App) {
+    let note = rel
+        .rsplit('/')
+        .next()
+        .unwrap_or(&rel)
+        .trim_end_matches(".md")
+        .to_string();
+    window.open_dialog(cx, move |dialog, _, _| {
+        let lore = lore.clone();
+        let note = note.clone();
+        dialog
+            .title(format!("Can't undo “{label}”"))
+            .w(px(460.))
+            .content(move |content, _, cx| {
+                content.child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!(
+                            "{note} has been changed since, outside this step (in another app, or by hand). \
+                         Undoing it now would overwrite that. You can forget this step instead: \
+                         nothing is written, and older steps stay undoable."
+                        )),
+                )
+            })
+            .footer(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("undo-keep")
+                            .ghost()
+                            .label("Keep it")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("undo-forget")
+                            .primary()
+                            .label("Forget this step")
+                            .on_click(move |_, window, cx| {
+                                let gone = lore.update(cx, |l, _| l.forget_newest_step());
+                                window.close_dialog(cx);
+                                if let Some(gone) = gone {
+                                    window.push_notification(format!("Forgot the undo step “{gone}”."), cx);
+                                }
+                            }),
+                    ),
+            )
+    });
+}
+
 /// What a dialog's button does.
 pub type Go = Rc<dyn Fn(&mut Window, &mut App)>;
 

@@ -311,6 +311,21 @@ impl Lore {
         Ok(entry.label)
     }
 
+    /// The newest undo step's label, if there is one.
+    pub fn newest_step(&self) -> Option<String> {
+        self.journal.as_ref()?.last().map(|e| e.label)
+    }
+
+    /// Drop the newest undo step without writing (its files were edited since).
+    pub fn forget_newest_step(&mut self) -> Option<String> {
+        self.journal
+            .as_ref()?
+            .forget_newest()
+            .ok()
+            .flatten()
+            .map(|e| e.label)
+    }
+
     /// Re-read the whole vault (after a command or undo), keeping the note shown if it still exists.
     pub fn reload_from_disk(&mut self, keep: Option<String>, cx: &mut Context<Self>) {
         let Some(root) = self.root() else { return };
