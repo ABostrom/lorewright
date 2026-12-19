@@ -1,7 +1,7 @@
 //! The Claims panel: for the open note, every claim written in it (its truth, and who tells,
 //! believes or doubts it, marked lie / false belief / truth), then the claims elsewhere that the
 //! note's person or group holds. Click a name to go there. "See as" shows the note as one of its
-//! holders would tell it.
+//! holders would tell it. "Every claim" lists the whole vault's claims.
 
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -23,6 +23,8 @@ pub struct ClaimsView {
     knowledge: Option<Knowledge>,
     /// Showing a note as this holder reads it: (note, holder).
     see_as: Option<(usize, Holder)>,
+    /// Showing every claim in the vault, not just the open note's.
+    all: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -45,6 +47,7 @@ impl ClaimsView {
             host,
             knowledge: None,
             see_as: None,
+            all: false,
             _subs: subs,
         }
     }
@@ -107,6 +110,129 @@ fn chip(text: impl Into<SharedString>, colour: Hsla) -> Div {
 
 impl Render for ClaimsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let tab = |id: &'static str, label: &'static str, on: bool, all: bool| {
+            div()
+                .id(id)
+                .px_2()
+                .rounded_md()
+                .text_xs()
+                .cursor_pointer()
+                .when(on, |d| d.bg(theme.primary).text_color(theme.primary_foreground))
+                .when(!on, |d| d.hover(|d| d.bg(theme.secondary_hover)))
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.all = all;
+                    cx.notify()
+                }))
+        };
+        let tabs = h_flex()
+            .gap_1()
+            .px_2()
+            .pt_2()
+            .child(tab("claims-note", "This note", !self.all, false))
+            .child(tab("claims-all", "Every claim", self.all, true));
+        let body = if self.all {
+            self.every_claim(cx)
+        } else {
+            self.note_body(cx)
+        };
+        v_flex()
+            .size_full()
+            .child(tabs)
+            .child(div().flex_1().min_h_0().child(body))
+    }
+}
+
+impl ClaimsView {
+    /// Every claim in the vault, note by note: its truth, whether it's secret, and how many hold
+    /// it as a lie, a false belief or the truth. Click one to open its note.
+    fn every_claim(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let host = self.host.clone();
+        let Some(v) = host.vault(cx) else {
+            return div().into_any_element();
+        };
+        let k = self.knowledge.get_or_insert_with(|| Knowledge::of(v));
+        if k.claims.is_empty() {
+            return div()
+                .p_3()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(
+                    "No claims in this vault yet. Plain text is true: mark lies, false beliefs \
+                     and secrets with [!claim] and [!truth] callouts.",
+                )
+                .into_any_element();
+        }
+        let mut order: Vec<usize> = (0..k.claims.len()).collect();
+        order.sort_by(|&a, &b| {
+            (&v.notes[k.claims[a].note].stem, k.claims[a].line)
+                .cmp(&(&v.notes[k.claims[b].note].stem, k.claims[b].line))
+        });
+        let mut list = v_flex().gap_1().p_2();
+        let mut last = None;
+        for ci in order {
+            let c = &k.claims[ci];
+            if last != Some(c.note) {
+                last = Some(c.note);
+                list = list.child(
+                    div()
+                        .pt_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(v.notes[c.note].stem.to_uppercase()),
+                );
+            }
+            let mut counts: std::collections::BTreeMap<&'static str, usize> = Default::default();
+            for s in k.stances(ci).0.into_values() {
+                *counts.entry(Case::of(c.truth, s).word()).or_default() += 1;
+            }
+            let summary = counts
+                .iter()
+                .map(|(w, n)| format!("{n} {w}"))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let note = c.note;
+            list = list.child(
+                v_flex()
+                    .id(("every-claim", ci))
+                    .gap_0p5()
+                    .p_2()
+                    .rounded_md()
+                    .bg(theme.secondary)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.secondary_hover))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.all = false;
+                        this.host.open_note(note, cx)
+                    }))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(div().flex_1().text_sm().child(if c.title.is_empty() {
+                                c.key(v)
+                            } else {
+                                c.title.clone()
+                            }))
+                            .when(c.secret(), |d| d.child(chip("secret", theme.muted_foreground)))
+                            .child(chip(c.truth.word(), truth_colour(c.truth))),
+                    )
+                    .when(!summary.is_empty(), |d| {
+                        d.child(div().text_xs().text_color(theme.muted_foreground).child(summary))
+                    }),
+            );
+        }
+        div()
+            .id("every-claim-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .child(list)
+            .into_any_element()
+    }
+
+    fn note_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let host = self.host.clone();
         let muted = |text: String| {
