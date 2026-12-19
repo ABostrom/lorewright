@@ -15,6 +15,8 @@
 //! run = "python scripts/export.py"
 //! ```
 
+pub mod atlas;
+pub mod fill;
 pub mod map;
 pub mod render;
 pub mod trace;
@@ -79,7 +81,8 @@ impl Config {
         }
     }
 
-    /// The map files, from the config or found: the first `maps/*.json` holding `features`.
+    /// The world map's files, from the config or found: the first `maps/*.json` holding `features`
+    /// that is not a map of one place (those carry `"of"`; see [`atlas`]).
     pub fn map_files(&self, root: &Path) -> Option<MapFiles> {
         let data = match &self.map.data {
             Some(d) => root.join(d),
@@ -89,7 +92,12 @@ impl Config {
                     .flatten()
                     .map(|e| e.path())
                     .filter(|p| p.extension().is_some_and(|x| x == "json"))
-                    .filter(|p| std::fs::read_to_string(p).is_ok_and(|t| t.contains("\"features\"")))
+                    .filter(|p| {
+                        std::fs::read_to_string(p)
+                            .ok()
+                            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                            .is_some_and(|v| v.get("features").is_some() && v.get("of").is_none())
+                    })
                     .collect();
                 found.sort();
                 found.into_iter().next()?
@@ -167,7 +175,16 @@ pub fn maps(
             images: vec![],
         });
     };
-    let feats = map::load(&files.data)?;
+    let atlas = atlas::Atlas::load(&vault.root);
+    // Every map's places: the world map first, then maps of single places.
+    let mut all: Vec<(String, BTreeMap<String, map::Feature>, PathBuf)> = Vec::new();
+    for m in &atlas.maps {
+        all.push((m.name.clone(), map::load(&m.data)?, m.image.clone()));
+    }
+    if all.is_empty() {
+        all.push(("World".into(), map::load(&files.data)?, files.image.clone()));
+    }
+    let feats = all[0].1.clone();
     let by_name: BTreeMap<String, usize> = vault
         .notes
         .iter()
@@ -180,6 +197,19 @@ pub fn maps(
             .map(|&i| vault.notes[i].components.clone())
             .unwrap_or_default()
     };
+    // The map a name is drawn from on its note: the most detailed one it is on.
+    let depth = |k: usize| {
+        if atlas.maps.is_empty() {
+            0
+        } else {
+            atlas.trail(k).len()
+        }
+    };
+    let best_map = |name: &str| -> Option<usize> {
+        (0..all.len())
+            .filter(|&k| all[k].1.contains_key(name))
+            .max_by_key(|&k| depth(k))
+    };
     let mut out = Outcome {
         lines: vec![],
         images: vec![],
@@ -187,7 +217,29 @@ pub fn maps(
     let want = |s: &str| steps.is_empty() || steps.contains(&s);
 
     if want("map-report") {
-        let missing: Vec<&String> = feats.keys().filter(|k| !by_name.contains_key(*k)).collect();
+        let mut missing: Vec<&String> = all
+            .iter()
+            .flat_map(|(_, f, _)| f.keys())
+            .filter(|k| !by_name.contains_key(*k))
+            .collect();
+        missing.sort();
+        missing.dedup();
+        for (k, m) in atlas.maps.iter().enumerate().skip(1) {
+            if m.of.as_deref().is_some_and(|o| !by_name.contains_key(o)) {
+                out.lines.push(format!(
+                    "{}: a map of {}, which has no note yet",
+                    m.data.file_name().unwrap_or_default().to_string_lossy(),
+                    m.name
+                ));
+            }
+            if !m.image.exists() {
+                out.lines.push(format!(
+                    "{}'s map picture is missing: {}",
+                    all[k].0,
+                    m.image.display()
+                ));
+            }
+        }
         if !missing.is_empty() {
             out.lines.push(format!(
                 "on the map with no note yet ({}): {}",
@@ -277,26 +329,26 @@ pub fn maps(
         } else {
             only.iter().filter_map(|n| by_name.get(n).copied()).collect()
         };
-        let mut base: Option<image::RgbaImage> = None;
+        let mut bases: BTreeMap<usize, image::RgbaImage> = BTreeMap::new();
         let mut written = 0;
         for i in targets {
             let n = &vault.notes[i];
             let file = format!("{} map.jpg", n.stem);
-            let placed = feats.contains_key(&n.stem);
-            if placed {
-                if base.is_none() {
-                    let img =
-                        image::open(&files.image).map_err(|e| format!("{}: {e}", files.image.display()))?;
+            let on = best_map(&n.stem);
+            if let Some(k) = on {
+                if let std::collections::btree_map::Entry::Vacant(e) = bases.entry(k) {
+                    let path = &all[k].2;
+                    let img = image::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
                     let w = 3000.min(img.width());
                     let h = (img.height() as f64 * w as f64 / img.width() as f64).round() as u32;
-                    base = Some(image::imageops::resize(
+                    e.insert(image::imageops::resize(
                         &img.to_rgba8(),
                         w,
                         h,
                         image::imageops::FilterType::Lanczos3,
                     ));
                 }
-                let img = render::place(&n.stem, &feats, &traits, base.as_ref().unwrap());
+                let img = render::place(&n.stem, &all[k].1, &traits, &bases[&k]);
                 let mut buf = Cursor::new(Vec::new());
                 let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
                 image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 82)
@@ -313,7 +365,7 @@ pub fn maps(
                 }
             }
             if let Some(text) = tx.read(&n.rel) {
-                let new = set_block(&text, placed.then_some(file.as_str()));
+                let new = set_block(&text, on.is_some().then_some(file.as_str()));
                 if new != text.replace("\r\n", "\n") {
                     tx.write(&n.rel, new);
                 }
@@ -329,7 +381,7 @@ pub fn maps(
             for e in dir.flatten() {
                 let f = e.file_name().to_string_lossy().into_owned();
                 if let Some(stem) = f.strip_suffix(" map.jpg")
-                    && !(feats.contains_key(stem) && by_name.contains_key(stem))
+                    && !(best_map(stem).is_some() && by_name.contains_key(stem))
                 {
                     if !dry_run {
                         let _ = std::fs::remove_file(e.path());
