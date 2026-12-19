@@ -1,12 +1,12 @@
-# Builds the Windows app (and the Linux CLI, for building websites in a vault's CI). Every push to main publishes a Velopack pre-release (Setup.exe + update
-# packages, version 0.1.<run number>) that installed copies update to, and refreshes the "latest"
-# zip. A v* tag makes a proper release. Pull requests upload the zip and the installer as artifacts.
+# Builds the Windows app (and the Linux CLI, for building websites in a vault's CI) on GitHub's
+# runners. Runs only on a v* tag or by hand (Actions, release, Run workflow): Windows minutes are
+# billed double, and a build for every pull request used up the account's allowance. Day-to-day
+# pre-releases are built on Linux with scripts/release-local.sh, which publishes the same files.
+# A v* tag makes a proper release; a run by hand from main publishes a pre-release.
 name: release
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: write
@@ -37,17 +37,24 @@ jobs:
       # sort just above the newest tag (v1.0.0 -> 1.0.1-pre.<run>), so both channels move forward.
       - name: Version (the tag's version on v* tags, else just above the newest tag)
         shell: bash
+        env:
+          GH_TOKEN: ${{ env.PUBLISH_TOKEN }}
         run: |
           git fetch --tags --force --quiet origin || true
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             v="${GITHUB_REF_NAME#v}"
           else
             last=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
+            # One past the newest published pre-release, which scripts/release-local.sh also counts
+            # from, so installed copies always see the new build as newer.
+            n=$(gh api "repos/$PUBLISH_REPO/releases?per_page=100" --jq '.[].tag_name' \
+              | sed -n 's/.*-pre\.\([0-9]*\)$/\1/p' | sort -n | tail -1)
+            n=$(( ${n:-$GITHUB_RUN_NUMBER} + 1 ))
             if [ -z "$last" ]; then
-              v="0.1.$GITHUB_RUN_NUMBER"
+              v="0.1.$n"
             else
               IFS=. read -r a b c <<< "${last#v}"; c="${c%%-*}"
-              v="$a.$b.$((c + 1))-pre.$GITHUB_RUN_NUMBER"
+              v="$a.$b.$((c + 1))-pre.$n"
             fi
           fi
           echo "VERSION=$v" >> "$GITHUB_ENV"
