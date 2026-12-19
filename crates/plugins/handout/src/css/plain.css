@@ -1,0 +1,3 @@
+/* Black on white, nothing to waste ink on. */
+.sheet { color: #000; background: #fff; }
+th, td { border-bottom-color: #999; }

@@ -789,6 +789,19 @@ impl<'a> Ops<'a> {
         Ok(rel)
     }
 
+    /// Replace a note's body (everything after the frontmatter); the frontmatter stays as it is.
+    pub fn set_body(&mut self, name: &str, body: &str) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let text = self.text(&rel)?;
+        let new = match split_frontmatter(&text).0 {
+            Some(fm) => format!("---\n{fm}\n---\n{body}"),
+            None => body.to_string(),
+        };
+        self.put(&rel, new)?;
+        self.log.push(format!("{}: new text", Self::stem(&rel)));
+        Ok(())
+    }
+
     /// Add or drop a trait. Adding brings the trait's empty fields; dropping keeps the values.
     pub fn retype(&mut self, name: &str, add: &[String], drop: &[String]) -> Result<(), String> {
         let rel = self.resolve(name)?;
@@ -1047,6 +1060,19 @@ mod tests {
         let vault = Vault::open(&root).unwrap();
         let after = crate::check(&vault, &schema);
         assert_eq!(after.get("one-way link"), errors_before.get("one-way link"));
+    }
+
+    #[test]
+    fn set_body_keeps_frontmatter() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests-fixture");
+        let vault = crate::Vault::open(&root).unwrap();
+        let mut ops = super::Ops::new(&vault, None, "t");
+        ops.set_body("Greyvale", "# Greyvale\n\nNew words.\n").unwrap();
+        let rel = ops.resolve("Greyvale").unwrap();
+        let text = ops.text(&rel).unwrap();
+        let old = &vault.notes[vault.index_of(&rel).unwrap()];
+        assert!(text.ends_with("---\n# Greyvale\n\nNew words.\n"), "{text}");
+        assert_eq!(crate::Note::parse(rel.clone(), &text).components, old.components);
     }
 
     #[test]

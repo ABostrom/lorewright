@@ -208,6 +208,12 @@ Dates are read the way notes write them (see [Timeline.md](Timeline.md)): `11500
 
 All take `--json`; `date set` and `dates migrate` take `--dry-run`.
 
+## Handouts
+
+`lorewright handouts` lists the handout notes; `lorewright handout <note>` writes one for the
+players as a PDF (or `--out x.png`, `--html`), with the GM's parts kept off, and `--check` reports
+what it names that `reveals:` leaves out. Styles, exports and what prints: [Handouts.md](Handouts.md).
+
 ## Generators
 
 | Command | What |

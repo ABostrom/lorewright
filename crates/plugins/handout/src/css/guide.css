@@ -1,0 +1,7 @@
+/* A player guide: clean paper, runs over as many pages as it needs. */
+@page guide { size: A4; margin: 18mm 20mm; }
+.sheet { font-size: 11pt; }
+@media print {
+  .sheet { page: guide; width: auto; min-height: 0; padding: 0; background: none; }
+}
+.sheet h2 { border-bottom: 1px solid rgba(70, 48, 26, 0.35); padding-bottom: 0.15em; }
