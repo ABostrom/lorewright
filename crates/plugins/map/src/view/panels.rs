@@ -33,7 +33,7 @@ impl MapView {
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .font_family(crate::look::heading_font(cx))
+                    .font_family(self.host.heading_font(cx))
                     .text_color(theme.muted_foreground)
                     .child("TOOLS"),
             )
@@ -348,7 +348,7 @@ impl MapView {
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .font_family(crate::look::heading_font(cx))
+                    .font_family(self.host.heading_font(cx))
                     .text_color(theme.muted_foreground)
                     .pb_1()
                     .child("KEY"),

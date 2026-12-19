@@ -1,5 +1,5 @@
 /* A player guide: clean paper, runs over as many pages as it needs. */
-@page guide { size: A4; margin: 18mm 20mm; }
+@page guide { margin: 18mm 20mm; }
 .sheet { font-size: 11pt; }
 @media print {
   .sheet { page: guide; width: auto; min-height: 0; padding: 0; background: none; }

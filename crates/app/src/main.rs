@@ -12,7 +12,6 @@ mod editor;
 mod highlight;
 mod hover;
 mod look;
-mod map_view;
 mod note_actions;
 mod outliner;
 mod plugins;
@@ -41,6 +40,9 @@ use gpui_kit::*;
 use crate::editor::NoteEditor;
 use crate::state::{Lore, LoreEvent};
 
+/// Save is shared with plugin views (the map saves its edits with it).
+pub use lorewright_plugin_ui::Save;
+
 actions!(
     lorewright,
     [
@@ -50,7 +52,6 @@ actions!(
         CloseTab,
         NextPanel,
         PreviousPanel,
-        Save,
         CycleMode,
         Back,
         Forward,
@@ -70,13 +71,11 @@ actions!(
 
 /// The views beside the editor: they open as tabs in the middle.
 struct Views {
-    map: Entity<map_view::MapView>,
     settings: Entity<settings_view::SettingsView>,
 }
 
 #[derive(Clone, Copy)]
 enum ViewKind {
-    Map,
     Settings,
     /// A plugin's view, by panel name.
     Plugin(&'static str),
@@ -121,7 +120,6 @@ impl Workspace {
         let details = cx.new(|cx| details::Details::new(lore.clone(), cx));
         let browser = cx.new(|cx| browser::ContentBrowser::new(lore.clone(), window, cx));
         let views = Views {
-            map: cx.new(|cx| map_view::MapView::new(lore.clone(), cx)),
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
         };
 
@@ -151,7 +149,6 @@ impl Workspace {
             outliner: PanelSlot::new(outliner.clone(), "Outliner", Left),
             details: PanelSlot::new(details.clone(), "Details", Right),
             browser: PanelSlot::new(browser.clone(), "Content Browser", Bottom),
-            map: PanelSlot::new(views.map.clone(), "Map", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
             // Until a vault says otherwise, every plugin is at its default.
             plugins: plugin_views
@@ -450,7 +447,6 @@ impl Workspace {
     /// Open a view as a tab in the middle, or bring it to the front wherever it is docked.
     fn show_view(&mut self, kind: ViewKind, window: &mut Window, cx: &mut Context<Self>) {
         let slot = match kind {
-            ViewKind::Map => &self.panels.map,
             ViewKind::Settings => &self.panels.settings,
             ViewKind::Plugin(name) => match self.panels.plugin(name) {
                 Some(slot) => slot,
@@ -717,6 +713,10 @@ impl Workspace {
         let this = cx.entity().downgrade();
         let area = self.dock_area.read(cx);
         for (ix, p) in self.panels.all().iter().enumerate() {
+            // Plugin views have their own "Open" entries below.
+            if self.panels.plugins.iter().any(|(_, s)| std::ptr::eq(s, *p)) {
+                continue;
+            }
             let this = this.clone();
             let verb = if p.is_shown(area, cx) { "Hide" } else { "Show" };
             out.push(PaletteEntry {
@@ -752,7 +752,7 @@ impl Workspace {
                 }),
             });
         }
-        let mut views: Vec<(String, ViewKind)> = vec![("Map".into(), ViewKind::Map)];
+        let mut views: Vec<(String, ViewKind)> = Vec::new();
         for (panel, slot) in &self.panels.plugins {
             views.push((slot.title.to_string(), ViewKind::Plugin(panel)));
         }
@@ -789,11 +789,18 @@ impl Workspace {
         cx.refresh_windows();
     }
 
-    fn undo_change(&mut self, cx: &mut Context<Self>) {
+    fn undo_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_notes(cx);
+        let label = self.lore.read(cx).newest_step();
         let result = self.lore.update(cx, |l, cx| l.undo(cx));
         let msg = match result {
             Ok(label) => format!("Undid: {label}"),
+            // Edited since (in another app, or by hand): undoing would overwrite that. Offer to
+            // drop the step instead, so older steps can still be undone.
+            Err(lorewright_core::tx::TxError::Conflict(rel)) => {
+                note_actions::offer_forget(self.lore.clone(), label.unwrap_or_default(), rel, window, cx);
+                return;
+            }
             Err(e) => format!("Nothing undone: {e}"),
         };
         self.note_panel(cx).update(cx, |e, cx| e.set_status(msg, cx));
@@ -916,9 +923,8 @@ impl Render for Workspace {
                         ),
                 )
                 .children({
-                    // The built-in views, with the switched-on plugins' views after the map.
-                    let mut views: Vec<(SharedString, &'static str, ViewKind)> =
-                        vec![("view-map".into(), "Map", ViewKind::Map)];
+                    // The switched-on plugins' views.
+                    let mut views: Vec<(SharedString, &'static str, ViewKind)> = Vec::new();
                     for (panel, slot) in &self.panels.plugins {
                         if self
                             .plugin_views
@@ -946,7 +952,7 @@ impl Render for Workspace {
                         .icon(IconName::Undo2)
                         .label("Undo last change")
                         .tooltip("Undo the last saved change (Ctrl Alt Z)")
-                        .on_click(cx.listener(|this, _, _, cx| this.undo_change(cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.undo_change(window, cx))),
                 )
                 .child(
                     Button::new("goto")
@@ -1042,7 +1048,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CycleMode, window, cx| {
                 this.note_panel(cx).update(cx, |e, cx| e.cycle_mode(window, cx))
             }))
-            .on_action(cx.listener(|this, _: &UndoChange, _, cx| this.undo_change(cx)))
+            .on_action(cx.listener(|this, _: &UndoChange, window, cx| this.undo_change(window, cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.lore.update(cx, |l, cx| l.back(cx))))
             .on_action(cx.listener(|this, _: &Forward, _, cx| this.lore.update(cx, |l, cx| l.forward(cx))))
             .on_action(

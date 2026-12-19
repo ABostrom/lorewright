@@ -12,10 +12,9 @@ impl MapView {
         }
         // Not on this map: if it is on another, go there (unless edits here are unsaved).
         let name = {
-            let lore = self.lore.read(cx);
-            let Some(i) = lore.current else { return };
+            let Some(i) = self.host.current(cx) else { return };
             let i = self.stand_in(i, cx);
-            let Some(v) = lore.vault.as_ref() else { return };
+            let Some(v) = self.host.vault(cx) else { return };
             v.notes[i].stem.clone()
         };
         let here = self.atlas.maps.get(self.at);
@@ -61,7 +60,7 @@ impl MapView {
 
     /// Give the place `name` a map of its own from a picture the user picks.
     pub(super) fn add_map(&mut self, name: String, cx: &mut Context<Self>) {
-        let Some(root) = self.lore.read(cx).root() else {
+        let Some(root) = self.host.root(cx) else {
             return;
         };
         let rx = cx.prompt_for_paths(PathPromptOptions {

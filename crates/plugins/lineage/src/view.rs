@@ -52,6 +52,9 @@ enum Tab {
     Tensions,
     /// The current person's house (or the house that is open), generation by generation.
     House,
+    /// The titles open (a title note) or held (a person's `titles`), holder by holder, each with
+    /// what they were to the one before.
+    Succession,
 }
 
 /// How far the Kin list reaches, in parent, child and partner steps.
@@ -234,6 +237,7 @@ impl FamilyTree {
             ("tab-kin", "Kin", Tab::Kin),
             ("tab-tensions", "Tensions", Tab::Tensions),
             ("tab-house", "House", Tab::House),
+            ("tab-succession", "Succession", Tab::Succession),
         ] {
             let on = self.tab == tab;
             row = row.child(
@@ -289,6 +293,82 @@ impl FamilyTree {
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .child(text.to_uppercase())
+    }
+
+    /// Each title in turn: its holders in order, the current one marked, and what each was to the
+    /// holder before them ("Tertia's son"), or that they were no kin of theirs.
+    fn succession(&self, v: &Vault, c: usize, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let mut col = v_flex().gap_1().p_3();
+        let titles: Vec<usize> = if v.notes[c].field("holders").is_some() {
+            vec![c]
+        } else {
+            v.linked(c, "titles")
+        };
+        if titles.is_empty() {
+            return col
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child("No titles here: open a title (a note with holders), or someone whose titles are filled in."),
+                )
+                .into_any_element();
+        }
+        let mut row = 0usize;
+        for t in titles {
+            col = col.child(Self::heading(&v.notes[t].stem, cx));
+            let holders = v.linked(t, "holders");
+            let current = v.linked(t, "current_holder");
+            if holders.is_empty() {
+                col = col.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child("No holders listed yet."),
+                );
+            }
+            for (k, &h) in holders.iter().enumerate() {
+                row += 1;
+                let tie = match k.checked_sub(1).map(|p| holders[p]) {
+                    None => "the first".to_string(),
+                    Some(p) => match self.family.relation(v, p, h) {
+                        Some(word) => format!("{}'s {word}", v.notes[p].stem),
+                        None => format!("no known kin of {}", v.notes[p].stem),
+                    },
+                };
+                col = col.child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .w(px(22.))
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(format!("{}.", k + 1)),
+                        )
+                        .child(
+                            self.person(v, h, ("holder", row), cx)
+                                .when(h == c, |d| d.font_weight(FontWeight::BOLD)),
+                        )
+                        .child(div().text_xs().text_color(theme.muted_foreground).child(tie))
+                        .when(current.contains(&h), |d| {
+                            d.child(
+                                div()
+                                    .px_1()
+                                    .rounded_sm()
+                                    .text_xs()
+                                    .text_color(theme.primary)
+                                    .border_1()
+                                    .border_color(theme.primary)
+                                    .child("holds it now"),
+                            )
+                        }),
+                );
+            }
+        }
+        col.into_any_element()
     }
 
     /// Everyone related by blood or marriage, with what they are; then friends and rivals.
@@ -523,6 +603,7 @@ impl Render for FamilyTree {
             let body = match self.tab {
                 Tab::Kin => self.kin_list(v, c, cx),
                 Tab::House => self.house(v, c, cx),
+                Tab::Succession => self.succession(v, c, cx),
                 _ => self.tensions(v, c, cx),
             };
             return v_flex()
@@ -546,10 +627,22 @@ impl Render for FamilyTree {
                 .into_any_element();
         }
         if !self.family.has_kin(c) {
-            return muted(format!(
-                "{} has no family in the vault yet: add parents, children or a spouse to their fields.",
-                v.notes[c].stem
-            ));
+            // Keep the tabs: a house or a title has no family of its own, but its other tabs do.
+            return v_flex()
+                .size_full()
+                .child(
+                    h_flex()
+                        .px_2()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .child(self.tabs(cx)),
+                )
+                .child(muted(format!(
+                    "{} has no family in the vault yet: add parents, children or a spouse to their fields.",
+                    v.notes[c].stem
+                )))
+                .into_any_element();
         }
 
         let layout = lay_out(&self.family, v, c, self.up, self.down);

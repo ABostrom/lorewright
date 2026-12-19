@@ -9,6 +9,7 @@ use crate::state::{Lore, LoreEvent};
 /// Plugins with views, in the order their buttons appear.
 pub fn with_views() -> Vec<&'static dyn UiPlugin> {
     vec![
+        &lorewright_map::MAP,
         &lorewright_graph::GRAPH,
         &lorewright_lineage::LINEAGE,
         &lorewright_knowledge::KNOWLEDGE,
@@ -86,6 +87,13 @@ impl Host for LoreHost {
 
     fn map_point(&self, cx: &App) -> Option<[f64; 2]> {
         self.lore.read(cx).map_point
+    }
+
+    fn set_map_point(&self, at: Option<[f64; 2]>, cx: &mut App) {
+        self.lore.update(cx, |l, cx| {
+            l.map_point = at;
+            cx.notify();
+        });
     }
 
     fn hand_query(&self, panel: &str, query: String, cx: &mut App) {

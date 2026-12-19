@@ -44,6 +44,8 @@ pub struct Handout {
     pub from_callout: bool,
     /// The lead before the first callout, such as how the prop looks. Shown to the GM, never printed.
     pub prop: String,
+    /// The notes `reveals:` lists, by name.
+    pub reveals: Vec<String>,
     /// Notes the printed text names, in order.
     pub names: Vec<String>,
     /// Of those, the ones the note's `reveals:` leaves out.
@@ -93,6 +95,7 @@ impl Handout {
             text: text.trim().to_string(),
             from_callout,
             prop,
+            reveals: reveals.iter().map(|&k| vault.notes[k].stem.clone()).collect(),
             names,
             unrevealed,
             hidden,
