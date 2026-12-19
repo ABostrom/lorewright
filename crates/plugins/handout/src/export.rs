@@ -43,6 +43,20 @@ pub fn default_out(root: &Path, name: &str, kind: Kind) -> PathBuf {
         .join(format!("{safe}.{}", kind.ext()))
 }
 
+/// Exports are made again whenever asked, so they stay out of git: `exports/.gitignore` ignores
+/// everything under it. Made once; a vault that wants them committed can change it.
+pub fn keep_out_of_git(root: &Path) {
+    let dir = root.join("exports");
+    let ignore = dir.join(".gitignore");
+    if !ignore.exists() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(
+            &ignore,
+            "# Handouts and other exports are made again on demand: not committed.\n*\n",
+        );
+    }
+}
+
 /// A headless browser: `LOREWRIGHT_BROWSER`, then Chrome, Chromium or Edge on the PATH, then
 /// where they usually install.
 pub fn find_browser() -> Option<PathBuf> {
@@ -100,8 +114,8 @@ fn file_url(path: &Path) -> String {
 }
 
 /// Write `html` to `out` as `kind`. PDF and PNG need a browser ([`find_browser`]); the picture is
-/// the first page, at twice screen size.
-pub fn write(html: &str, out: &Path, kind: Kind) -> Result<PathBuf, String> {
+/// the first sheet of `paper`, at twice screen size.
+pub fn write(html: &str, out: &Path, kind: Kind, paper: crate::page::Paper) -> Result<PathBuf, String> {
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -134,6 +148,12 @@ pub fn write(html: &str, out: &Path, kind: Kind) -> Result<PathBuf, String> {
         // Nothing to fetch: the page holds everything, so the browser needn't call home.
         "--disable-background-networking",
         "--disable-component-update",
+        "--disable-domain-reliability",
+        "--disable-sync",
+        "--no-pings",
+        "--metrics-recording-only",
+        "--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication,CertificateTransparencyComponentUpdater",
+        "--variations-server-url=data:,",
     ]);
     // A browser run as root on Linux (containers, CI) refuses to start without this.
     #[cfg(target_os = "linux")]
@@ -144,8 +164,9 @@ pub fn write(html: &str, out: &Path, kind: Kind) -> Result<PathBuf, String> {
                 .arg(format!("--print-to-pdf={}", out_abs.display()));
         }
         Kind::Png => {
-            // A4 at 96 dpi.
-            cmd.args(["--window-size=794,1123", "--force-device-scale-factor=2"])
+            let (w, h) = paper.px();
+            cmd.arg(format!("--window-size={w},{h}"))
+                .arg("--force-device-scale-factor=2")
                 .arg(format!("--screenshot={}", out_abs.display()));
         }
         Kind::Html => unreachable!(),

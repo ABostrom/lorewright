@@ -1,13 +1,13 @@
-/* Every handout: an A4 sheet. Style files only change what differs. */
-@page { size: A4; margin: 0; }
+/* Every handout: one sheet of the vault's paper (--page-w, --page-h, and @page, set by the page).
+   Style files only change what differs. */
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 html, body { margin: 0; padding: 0; }
 body { background: #6f6353; }
 .sheet {
   position: relative;
-  width: 210mm;
-  min-height: 297mm;
+  width: var(--page-w);
+  min-height: var(--page-h);
   margin: 0 auto;
   padding: 24mm 22mm;
   color: #2a2017;

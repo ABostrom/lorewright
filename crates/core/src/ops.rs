@@ -59,8 +59,9 @@ const PLACES: &[&str] = &[
 /// Fields a new note copies from the note it was made from, when both have them.
 const INHERIT: &[&str] = &["realm", "continent", "province", "race", "culture"];
 
+// The display part keeps a `\` before its `|`: `[[Name\|shown]]` is a link inside a table row.
 static LINK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^]*)([#^][^\[\]|]*)?(\|[^\[\]]*)?\]\]").unwrap());
+    LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^\\]*)([#^][^\[\]|\\]*)?(\\?\|[^\[\]]*)?\]\]").unwrap());
 
 impl<'a> Ops<'a> {
     pub fn new(vault: &'a Vault, schema: Option<&'a Schema>, label: impl Into<String>) -> Self {
@@ -1078,6 +1079,10 @@ mod tests {
     #[test]
     fn rename_relinks_everything() {
         let root = fixture("rename");
+        let north = root.join("docs/Northreach.md");
+        let mut text = std::fs::read_to_string(&north).unwrap();
+        text.push_str("\n| x | [[Greyvale\\|the vale]] | ![[Greyvale#Borders]] |\n");
+        std::fs::write(&north, text).unwrap();
         let vault = Vault::open(&root).unwrap();
         let schema = Schema::load(&root.join(".types")).unwrap();
         let mut ops = Ops::new(&vault, Some(&schema), "rename");
@@ -1091,6 +1096,11 @@ mod tests {
         );
         let m = read(&root, "Millford.md");
         assert!(m.contains("[[Grey Vale]]") && !m.contains("[[Greyvale"), "{m}");
+        let n = read(&root, "Northreach.md");
+        assert!(
+            n.contains("| [[Grey Vale\\|the vale]] | ![[Grey Vale#Borders]] |"),
+            "{n}"
+        );
     }
 
     #[test]

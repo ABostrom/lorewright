@@ -17,6 +17,9 @@ use lorewright_plugin_ui::{HostRef, MadeView};
 
 use crate::kin::Family;
 
+/// How far out a copied Mermaid chart reaches: parents, partners and children, three links deep.
+const MERMAID_STEPS: usize = 3;
+
 const CARD_W: f32 = 132.;
 const CARD_H: f32 = 44.;
 const ROW_GAP: f32 = 46.;
@@ -242,6 +245,24 @@ impl FamilyTree {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.tab = tab;
                         cx.notify();
+                    })),
+            );
+        }
+        if self.tab == Tab::Tree {
+            row = row.child(div().flex_1()).child(
+                Button::new("copy-mermaid")
+                    .xsmall()
+                    .ghost()
+                    .label("Copy as Mermaid")
+                    .tooltip("A chart for a ```mermaid block: Obsidian draws it, names link to notes")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let host = this.host.clone();
+                        if let (Some(v), Some(n)) = (host.vault(cx), host.current(cx)) {
+                            let chart = crate::kin::mermaid(&Family::of(v), v, n, MERMAID_STEPS);
+                            cx.write_to_clipboard(ClipboardItem::new_string(format!(
+                                "```mermaid\n{chart}```\n"
+                            )));
+                        }
                     })),
             );
         }

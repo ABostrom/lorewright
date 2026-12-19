@@ -124,8 +124,21 @@ impl<'a> Tx<'a> {
     /// Work out the edits and run the checker over the result, without writing anything.
     pub fn plan(self, schema: Option<&Schema>) -> Plan {
         let mut edits = Vec::new();
+        let deleted: Vec<String> = self
+            .staged
+            .iter()
+            .filter(|(_, a)| a.is_none())
+            .map(|(r, _)| r.clone())
+            .collect();
         for (rel, after) in self.staged {
-            let before = read_disk(&self.vault.docs, &rel);
+            // Renaming `leonford` to `Leonford`: on Windows and macOS both names are one file, which
+            // already holds the text. Treat the new name as new, so the write isn't dropped and
+            // only the old name's delete left (which would delete the note).
+            let before = if after.is_some() && case_twin(&rel, &deleted) {
+                None
+            } else {
+                read_disk(&self.vault.docs, &rel)
+            };
             let after = after.map(|a| match_line_ends(before.as_deref(), &a));
             if before != after {
                 edits.push(Edit { rel, before, after });
@@ -147,6 +160,14 @@ impl<'a> Tx<'a> {
             errors_after,
         }
     }
+}
+
+/// Whether `rel` differs from one of `deleted` only in letter case: the same file on a
+/// case-insensitive disk (Windows, macOS).
+fn case_twin(rel: &str, deleted: &[String]) -> bool {
+    deleted
+        .iter()
+        .any(|d| d != rel && d.to_lowercase() == rel.to_lowercase())
 }
 
 fn count_errors(vault: &Vault, schema: &Schema) -> usize {
@@ -222,13 +243,26 @@ impl Plan {
                 return Err(TxError::Outside(e.rel.clone()));
             }
         }
+        let deleted: Vec<String> = self
+            .edits
+            .iter()
+            .filter(|e| e.after.is_none())
+            .map(|e| e.rel.clone())
+            .collect();
         for e in &self.edits {
-            if read_disk(&self.docs, &e.rel) != e.before {
+            // A case-only rename's new name reads as the old file on a case-insensitive disk;
+            // the old name's own check covers it.
+            let twin = e.before.is_none() && case_twin(&e.rel, &deleted);
+            if !twin && read_disk(&self.docs, &e.rel) != e.before {
                 return Err(TxError::Conflict(e.rel.clone()));
             }
         }
+        // Deletes first, then writes: on a case-insensitive disk a case-only rename must remove
+        // the old name before the new one is written, not after.
+        let mut order: Vec<&Edit> = self.edits.iter().collect();
+        order.sort_by_key(|e| e.after.is_some());
         let mut done: Vec<&Edit> = Vec::new();
-        for e in &self.edits {
+        for e in order {
             let path = self.docs.join(&e.rel);
             let result = match &e.after {
                 Some(t) => write_atomic(&path, t),
@@ -430,6 +464,25 @@ mod tests {
         std::fs::write(root.join("docs/B.md"), "# B\n").unwrap();
         let v = Vault::open(&root).unwrap();
         (root, v)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn case_only_rename_keeps_the_note() {
+        // Stand-in for a case-insensitive disk: `b.md` is the same file as `B.md`.
+        let (root, vault) = temp_vault("case");
+        std::os::unix::fs::symlink("B.md", root.join("docs/b.md")).unwrap();
+        let journal = Journal::open(root.join("journal")).unwrap();
+        let mut tx = Tx::new(&vault, "rename");
+        tx.delete("B.md");
+        tx.write("b.md", "# B\n");
+        let plan = tx.plan(None);
+        assert_eq!(plan.edits.len(), 2, "the write must not be dropped");
+        plan.commit(Gate::Warn, Some(&journal)).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("docs/b.md")).unwrap(), "# B\n");
+        let vault = Vault::open(&root).unwrap();
+        journal.undo(&vault).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("docs/B.md")).unwrap(), "# B\n");
     }
 
     #[test]
