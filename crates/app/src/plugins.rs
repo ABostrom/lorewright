@@ -106,6 +106,10 @@ impl Host for LoreHost {
         self.lore.update(cx, |l, _| l.take_query(panel))
     }
 
+    fn take_written(&self, cx: &mut App) -> Vec<String> {
+        self.lore.update(cx, |l, _| l.take_written())
+    }
+
     fn heading_font(&self, cx: &App) -> gpui_kit::SharedString {
         crate::look::heading_font(cx)
     }
