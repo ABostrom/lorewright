@@ -498,6 +498,40 @@ fn blood_word(v: &Vault, b: usize, up: usize, down: usize) -> String {
     }
 }
 
+/// The Kin list's sections, in the order they are shown.
+pub const KIN_GROUPS: [&str; 6] = [
+    "Partners",
+    "Parents and grandparents",
+    "Brothers and sisters",
+    "Children and grandchildren",
+    "Wider family",
+    "By marriage",
+];
+
+/// Which of [`KIN_GROUPS`] a relation word belongs in: "granddaughter" with the children,
+/// "great-aunt" in the wider family, in-laws, step-kin and "wife's cousin" by marriage.
+pub fn kin_group(word: &str) -> &'static str {
+    let w = word.trim_end_matches(" (secret)").trim_start_matches("half-");
+    let ends = |xs: &[&str]| xs.iter().any(|x| w.ends_with(x));
+    if w.contains("-in-law")
+        || w.starts_with("step")
+        || w.contains("'s ")
+        || w.contains(' ') && ends(&["husband", "wife", "partner"])
+    {
+        "By marriage"
+    } else if matches!(w, "husband" | "wife" | "partner") {
+        "Partners"
+    } else if ends(&["parent", "father", "mother"]) {
+        "Parents and grandparents"
+    } else if ends(&["child", "son", "daughter"]) {
+        "Children and grandchildren"
+    } else if matches!(w, "sibling" | "brother" | "sister") {
+        "Brothers and sisters"
+    } else {
+        "Wider family"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,5 +671,23 @@ mod tests {
         let m = mermaid(&f, &v, kai, 1);
         assert!(m.contains(&format!("n{cato} -. secret .-> n{kai}")), "{m}");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn kin_groups() {
+        for (w, g) in [
+            ("wife", "Partners"),
+            ("great-grandmother", "Parents and grandparents"),
+            ("half-brother", "Brothers and sisters"),
+            ("granddaughter (secret)", "Children and grandchildren"),
+            ("first cousin once removed", "Wider family"),
+            ("great-aunt", "Wider family"),
+            ("daughter-in-law", "By marriage"),
+            ("stepson", "By marriage"),
+            ("wife's first cousin", "By marriage"),
+            ("niece Ivy's husband", "By marriage"),
+        ] {
+            assert_eq!(kin_group(w), g, "{w}");
+        }
     }
 }

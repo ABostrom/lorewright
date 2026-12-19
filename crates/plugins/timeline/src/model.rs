@@ -305,6 +305,8 @@ pub struct Mark {
     pub place: Option<String>,
     pub group: Option<String>,
     pub accounts: Vec<Account>,
+    /// A life with a start, no end and nothing saying they died: drawn on to the present day.
+    pub ongoing: bool,
 }
 
 /// A note that belongs on the timeline but can't be placed yet.
@@ -1142,6 +1144,7 @@ impl Timeline {
                         place: first_value(n, &f.place).map(|(_, v)| plain_link(&v)),
                         group: first_value(n, &f.group).map(|(_, v)| plain_link(&v)),
                         accounts: Vec::new(),
+                        ongoing: false,
                     });
                 }
                 Err(e) => {
@@ -1229,6 +1232,18 @@ impl Timeline {
             }
         }
 
+        // The living run on to the present day (the calendar's own, else the first campaign's).
+        if let Some(now) = present.first().map(|p| p.pos.u0) {
+            for m in &mut marks {
+                let dead = notes[m.note]
+                    .field("living_status")
+                    .is_some_and(|s| matches!(scalar(s).trim(), "deceased" | "dead"));
+                if m.kind == Kind::Life && m.end.is_none() && !dead && m.u0 < now {
+                    m.u1 = m.u1.max(now);
+                    m.ongoing = true;
+                }
+            }
+        }
         let lo = b.ages.first().map(|a| a.u0).unwrap_or(0.);
         let hi = b.ages.last().map(|a| a.u1).unwrap_or(0.);
         let lo = marks.iter().map(|m| m.u0).fold(lo, f64::min);

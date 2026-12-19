@@ -189,9 +189,9 @@ await test("moves a place on the map and saves it", async () => {
 await test("generates two villagers and locks them in", async () => {
   const before = readdirSync(join(vault, "docs", "Societies")).length;
   await clickText("Generate");
-  await clickText("household (pipeline)");
+  await clickText("household");
   // The button, not the words "lock it in" in the panel's first line.
-  const top = (await waitFor("household (pipeline)")).y + 10;
+  const top = (await waitFor("household")).y + 10;
   await waitFor("Lock it in", 15000, { below: top });
   // No screenshot here: each run draws new names.
   await clickText("Lock it in", { below: top });

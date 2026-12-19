@@ -162,6 +162,45 @@ impl World {
         })
     }
 
+    /// What happened in `year` that isn't dated to a day (those sit on the month's squares):
+    /// births and deaths, events, and the starts and ends of longer spans. Each is (note, name,
+    /// what: "born", "died", "begins", "ends" or "" for an event), in order of the year.
+    pub fn in_year(&self, year: i64) -> Vec<(usize, String, &'static str)> {
+        let y = year as f64;
+        let within = |p: &lorewright_timeline::Pos| p.years.is_some_and(|(a, _)| a.floor() == y);
+        let to_the_day = |p: &lorewright_timeline::Pos| {
+            p.how == How::Exact
+                && p.years
+                    .is_some_and(|(a, _)| a.fract().abs() > 1e-9 || p.text.split_whitespace().count() > 2)
+        };
+        let mut out = Vec::new();
+        for m in &self.tl.marks {
+            let life = m.kind == lorewright_timeline::Kind::Life;
+            if within(&m.start) && !to_the_day(&m.start) {
+                let what = match (life, m.end.is_some()) {
+                    (true, _) => "born",
+                    (false, true) => "begins",
+                    (false, false) => "",
+                };
+                out.push((m.start.u0, m.note, m.name.clone(), what));
+            }
+            if let Some(e) = &m.end
+                && within(e)
+                && !to_the_day(e)
+            {
+                out.push((e.u0, m.note, m.name.clone(), if life { "died" } else { "ends" }));
+            }
+        }
+        out.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.2.cmp(&b.2))
+        });
+        out.into_iter()
+            .map(|(_, n, name, what)| (n, name, what))
+            .collect()
+    }
+
     /// One year: each month's length, festivals and how many notes are dated to its days.
     pub fn year_json(&self, days: &Days, year: i64) -> serde_json::Value {
         let on = self.on_days(days);

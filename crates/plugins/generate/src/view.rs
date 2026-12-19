@@ -296,29 +296,78 @@ impl Render for GenView {
             ));
         }
         let running = self.req.as_ref().map(|r| r.run.clone());
-        page = page.child(
+        // What the open note is decides which generators can start from it. Made at a map point,
+        // nothing starts from a note, so every one fits.
+        let traits: Option<Vec<String>> = if self.at_point && point.is_some() {
+            None
+        } else {
+            self.host
+                .vault(cx)
+                .zip(self.host.current(cx))
+                .map(|(v, i)| v.notes[i].components.clone())
+        };
+        let (fit, rest): (Vec<_>, Vec<_>) = self
+            .catalog
+            .iter()
+            .enumerate()
+            .partition(|(_, e)| traits.as_ref().is_none_or(|t| e.fits(t)));
+        let a_an = |w: &str| {
+            if w.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                format!("an {w}")
+            } else {
+                format!("a {w}")
+            }
+        };
+        let row = |k: usize, e: &lorewright_gen::service::Entry, ok: bool| {
+            let id = if e.kind == "pipeline" {
+                e.id.clone()
+            } else {
+                format!("gen:{}", e.id)
+            };
+            let on = running.as_deref() == Some(id.as_str());
+            let mut said = e.description.clone();
+            if !ok {
+                let from: Vec<String> = e.starts_from.iter().map(|t| a_an(t)).collect();
+                said = format!("Starts from {}: open one first. {said}", from.join(" or "));
+            } else if e.kind == "pipeline" && !e.stages.is_empty() {
+                let stages: Vec<&str> = e.stages.iter().map(|(s, _)| s.as_str()).collect();
+                said = format!("{said} (makes: {})", stages.join(", "));
+            }
             h_flex()
-                .flex_wrap()
-                .gap_1()
-                .children(self.catalog.iter().enumerate().map(|(k, e)| {
-                    let id = if e.kind == "pipeline" {
-                        e.id.clone()
-                    } else {
-                        format!("gen:{}", e.id)
-                    };
-                    let on = running.as_deref() == Some(id.as_str());
+                .gap_3()
+                .items_center()
+                .child(
                     Button::new(("gen", k))
                         .small()
                         .map(|b| if on { b.primary() } else { b.outline() })
-                        .label(if e.kind == "pipeline" {
-                            format!("{} (pipeline)", e.id)
-                        } else {
-                            e.id.clone()
-                        })
-                        .tooltip(e.description.clone())
-                        .on_click(cx.listener(move |this, _, _, cx| this.start(&id, cx)))
-                })),
-        );
+                        .disabled(!ok)
+                        .label(e.id.clone())
+                        .on_click(cx.listener(move |this, _, _, cx| this.start(&id, cx))),
+                )
+                .child(div().text_xs().text_color(theme.muted_foreground).child(said))
+        };
+        if !fit.is_empty() {
+            let mut list = v_flex().gap_1();
+            for (k, e) in &fit {
+                list = list.child(row(*k, e, true));
+            }
+            page = page.child(list);
+        } else if !self.catalog.is_empty() {
+            page = page.child(muted(
+                "Nothing here starts from this note: open the kind of note a generator below starts from."
+                    .into(),
+            ));
+        }
+        if !rest.is_empty() {
+            let mut list = v_flex()
+                .gap_1()
+                .pt_2()
+                .child(muted("Need another note open".into()));
+            for (k, e) in &rest {
+                list = list.child(row(*k, e, false));
+            }
+            page = page.child(list);
+        }
 
         let Some(req) = self.req.clone() else {
             if !self.note.is_empty() {

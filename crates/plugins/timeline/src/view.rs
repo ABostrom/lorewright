@@ -1160,9 +1160,9 @@ impl TimelineView {
                 .flex_shrink_0()
                 .rounded(px(bar_h / 2.))
                 .bg(bg)
-                .when(soft, |d| {
+                // Fade out on the right: a soft date, or a life still going at the present day.
+                .when(soft || m.ongoing, |d| {
                     d.child(
-                        // Fade out on the right too.
                         div()
                             .absolute()
                             .top_0()

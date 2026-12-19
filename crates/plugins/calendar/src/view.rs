@@ -94,6 +94,16 @@ impl CalendarView {
         if let Some((d, _)) = w.on_days(&days).into_iter().find(|(_, m)| m.note == i) {
             self.shown = Some((d.year, d.month));
             self.mode = Mode::Month;
+        } else if let Some(y) =
+            w.tl.marks
+                .iter()
+                .find(|m| m.note == i)
+                .and_then(|m| m.start.years)
+                .map(|y| y.0.floor() as i64)
+        {
+            // Dated to a year alone: show that year, where it is listed under the months.
+            self.shown = Some((y, self.shown.map_or(0, |s| s.1)));
+            self.mode = Mode::Year;
         }
     }
 
@@ -280,6 +290,38 @@ impl Render for CalendarView {
                     })),
             );
 
+        // What the calendar can't put on a day: notes dated to the year alone.
+        let in_year = w.in_year(year);
+        let year_list = (!in_year.is_empty()).then(|| {
+            v_flex()
+                .pt_3()
+                .gap_0p5()
+                .child(
+                    div()
+                        .font_family(heading.clone())
+                        .font_weight(FontWeight::BOLD)
+                        .child(format!("In {year_text}, day unknown")),
+                )
+                .children(in_year.into_iter().enumerate().map(|(i, (n, name, what))| {
+                    h_flex()
+                        .gap_1()
+                        .text_sm()
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("cal-yr-{i}")))
+                                .text_color(theme.link)
+                                .cursor_pointer()
+                                .hover(|s| s.underline())
+                                .child(name)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.host.open_note(n, cx);
+                                })),
+                        )
+                        .when(!what.is_empty(), |d| {
+                            d.child(div().text_color(theme.muted_foreground).child(what))
+                        })
+                }))
+        });
         let body = match mode {
             Mode::Month => {
                 let mo = &w.cal.months[month];
@@ -438,6 +480,7 @@ impl Render for CalendarView {
                     .p_2()
                     .child(grid.children(rows))
                     .child(notes)
+                    .children(year_list)
                     .into_any_element()
             }
             Mode::Year => {
@@ -513,6 +556,7 @@ impl Render for CalendarView {
                             )),
                     )
                     .child(h_flex().flex_wrap().items_start().gap_2().children(tiles))
+                    .children(year_list)
                     .into_any_element()
             }
         };
