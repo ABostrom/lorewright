@@ -189,21 +189,6 @@ pub fn eval_int(s: &str) -> Option<i64> {
     Some(total + sign * num.parse::<i64>().ok()?)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sums_with_min_and_max() {
-        assert_eq!(eval_int("52 - 16"), Some(36));
-        assert_eq!(eval_int("min(40, 30) - 16"), Some(14));
-        assert_eq!(eval_int("min(40, ) - 16"), Some(24));
-        assert_eq!(eval_int("max(2, min(9, 5))"), Some(5));
-        assert_eq!(eval_int("min()"), None);
-        assert_eq!(eval_int("-5 + 2"), Some(-3));
-    }
-}
-
 pub(crate) fn num(v: &T) -> Option<f64> {
     v.as_float().or_else(|| v.as_integer().map(|i| i as f64))
 }
@@ -234,5 +219,20 @@ pub(crate) fn weights_of(t: &T) -> Vec<(String, f64)> {
             .collect(),
         T::String(s) => vec![(s.clone(), 1.0)],
         _ => vec![],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sums_with_min_and_max() {
+        assert_eq!(eval_int("52 - 16"), Some(36));
+        assert_eq!(eval_int("min(40, 30) - 16"), Some(14));
+        assert_eq!(eval_int("min(40, ) - 16"), Some(24));
+        assert_eq!(eval_int("max(2, min(9, 5))"), Some(5));
+        assert_eq!(eval_int("min()"), None);
+        assert_eq!(eval_int("-5 + 2"), Some(-3));
     }
 }
