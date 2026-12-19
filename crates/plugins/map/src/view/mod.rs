@@ -20,7 +20,7 @@ use lorewright_build::atlas::Atlas;
 use lorewright_build::map::Feature;
 use lorewright_core::vault::Target;
 
-use crate::state::{Lore, LoreEvent};
+use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
 
 /// Fields that say where a note that isn't on the map itself is, in the order they are tried.
 const STAND_IN_FIELDS: [&str; 3] = ["location", "inside", "province"];
@@ -56,7 +56,7 @@ struct Loaded {
 
 pub struct MapView {
     focus_handle: FocusHandle,
-    lore: Entity<Lore>,
+    host: HostRef,
     map: Option<Loaded>,
     status: String,
     zoom: f32,
@@ -188,22 +188,31 @@ fn kind_of(p: &Place) -> &'static str {
         .unwrap_or("other")
 }
 
+/// Makes the panel for the app.
+pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| MapView::new(host, cx)))
+}
+
 impl MapView {
-    pub fn new(lore: Entity<Lore>, cx: &mut Context<Self>) -> Self {
-        let subs = vec![
-            cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| match ev {
-                LoreEvent::VaultOpened | LoreEvent::Reloaded => this.load(cx),
-                LoreEvent::NoteOpened => {
-                    this.deselected = false;
-                    this.show_current(cx);
-                    cx.notify()
-                }
-                _ => {}
+    pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
+        let me = cx.weak_entity();
+        let subs = vec![host.subscribe(
+            cx,
+            Box::new(move |ev, cx| {
+                let _ = me.update(cx, |this, cx| match ev {
+                    HostEvent::VaultOpened | HostEvent::Reloaded => this.load(cx),
+                    HostEvent::NoteOpened => {
+                        this.deselected = false;
+                        this.show_current(cx);
+                        cx.notify()
+                    }
+                    _ => {}
+                });
             }),
-        ];
+        )];
         let mut v = MapView {
             focus_handle: cx.focus_handle(),
-            lore,
+            host,
             map: None,
             status: String::new(),
             zoom: 0.25,
@@ -246,8 +255,7 @@ impl MapView {
             self.set_features(feats, cx);
             return;
         }
-        let lore = self.lore.read(cx);
-        let Some(vault) = lore.vault.as_ref() else {
+        let Some(vault) = self.host.vault(cx) else {
             self.map = None;
             return;
         };
@@ -327,7 +335,7 @@ impl MapView {
     }
 
     fn current_place(&self, cx: &App) -> Option<&Place> {
-        let cur = self.stand_in(self.lore.read(cx).current?, cx);
+        let cur = self.stand_in(self.host.current(cx)?, cx);
         self.map.as_ref()?.places.iter().find(|p| p.note == Some(cur))
     }
 
@@ -335,8 +343,7 @@ impl MapView {
     /// note its `location`, `inside` or `province` links to, so an event or a person shows where
     /// it happened or lives.
     pub(super) fn stand_in(&self, i: usize, cx: &App) -> usize {
-        let lore = self.lore.read(cx);
-        let Some(v) = lore.vault.as_ref() else { return i };
+        let Some(v) = self.host.vault(cx) else { return i };
         let placed = |k: usize| {
             let name = &v.notes[k].stem;
             !self.atlas.holding(name).is_empty()
@@ -505,7 +512,7 @@ impl Render for MapView {
         }
         self.clamp_pan();
         let theme = cx.theme().clone();
-        let current = self.lore.read(cx).current.filter(|_| !self.deselected);
+        let current = self.host.current(cx).filter(|_| !self.deselected);
         // What the map marks for it: the note, or the place it links to.
         let marked = current.map(|i| self.stand_in(i, cx));
         let zoom = self.zoom;
@@ -542,9 +549,9 @@ impl Render for MapView {
         });
         // The open note has a map of its own: a way in.
         let own_map = {
-            let lore = self.lore.read(cx);
-            lore.current
-                .and_then(|i| lore.vault.as_ref().map(|v| v.notes[i].stem.clone()))
+            self.host
+                .current(cx)
+                .and_then(|i| self.host.vault(cx).map(|v| v.notes[i].stem.clone()))
                 .and_then(|n| self.atlas.of_place(&n).map(|k| (k, n)))
                 .filter(|(k, _)| *k != self.at)
         };
@@ -836,7 +843,7 @@ impl Render for MapView {
                                 return;
                             }
                             this.deselected = false;
-                            this.lore.update(cx, |l, cx| l.open_note(i, cx));
+                            this.host.open_note(i, cx);
                         }))
                     }),
             );
@@ -1010,7 +1017,7 @@ impl Render for MapView {
                 cx.stop_propagation();
             }))
             .when(self.edit, |d| {
-                d.on_action(cx.listener(|this, _: &crate::Save, _, cx| this.save_map(cx)))
+                d.on_action(cx.listener(|this, _: &lorewright_plugin_ui::Save, _, cx| this.save_map(cx)))
             })
             .child(toolbar)
             .child(
@@ -1169,10 +1176,7 @@ impl Render for MapView {
                                 // A plain click remembers the spot, so Generate can make a place there.
                                 if let Some(at) = this.frac(e.position) {
                                     let at = round(at);
-                                    this.lore.update(cx, |l, cx| {
-                                        l.map_point = Some(at);
-                                        cx.notify();
-                                    });
+                                    this.host.set_map_point(Some(at), cx);
                                 }
                             }
                             cx.notify();
