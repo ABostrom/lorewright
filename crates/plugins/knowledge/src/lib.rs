@@ -409,7 +409,7 @@ impl Rule for BadTruth {
         "unknown truth"
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
-        let k = Knowledge::of(cx.vault);
+        let k = cx.shared(Knowledge::of);
         for c in &k.claims {
             if let Some(t) = &c.bad_truth {
                 out.push(Finding::new(
@@ -437,7 +437,7 @@ impl Rule for MixedStance {
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         let v = cx.vault;
-        let k = Knowledge::of(v);
+        let k = cx.shared(Knowledge::of);
         for ci in 0..k.claims.len() {
             for h in k.stances(ci).1 {
                 out.push(Finding::new(
@@ -465,7 +465,7 @@ impl Rule for UnknownClaim {
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         let v = cx.vault;
-        let k = Knowledge::of(v);
+        let k = cx.shared(Knowledge::of);
         for (h, field, target) in &k.dangling {
             out.push(Finding::new(
                 &v.notes[*h].rel,
