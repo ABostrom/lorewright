@@ -167,10 +167,7 @@ fn view_as_hides_and_retells() {
 fn checks_find_problems() {
     let (v, _root) = world("check");
     let schema = lorewright_core::Schema::default();
-    let cx = lorewright_core::check::Cx {
-        vault: &v,
-        schema: &schema,
-    };
+    let cx = lorewright_core::check::Cx::new(&v, &schema);
     let mut out = Vec::new();
     BadTruth.check(&cx, &mut out);
     MixedStance.check(&cx, &mut out);
