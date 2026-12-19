@@ -35,9 +35,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::note::{Note, links, scalar};
-use crate::query;
-use crate::vault::{Target, Vault};
+use lorewright_core::note::{Note, links, scalar};
+use lorewright_core::query;
+use lorewright_core::vault::{Target, Vault};
 
 #[derive(Debug, Default, Clone, Deserialize)]
 pub struct Wording {

@@ -304,9 +304,6 @@ enum Cmd {
         #[arg(long)]
         each: Option<String>,
     },
-    /// The titles a character's roles give them, worded by `.lorewright/roles.toml` for who they are
-    /// and what the role is of ("Reeve of Old Ashstead"). Without a note: every character with a role.
-    Titles { note: Option<String> },
     /// What the world map knows about a point ("x,y" fractions): the region, rivers, coast,
     /// mountains and settlements around it. What a generator made there reads as `{here.*}`.
     Here { at: String },
@@ -503,6 +500,7 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_publish::PUBLISH,
         &lorewright_lineage::LINEAGE,
         &lorewright_ties::TIES,
+        &lorewright_roles::ROLES,
         &lorewright_knowledge::KNOWLEDGE,
         &lorewright_timeline::TIMELINE,
         &lorewright_export::EXPORT,
@@ -969,29 +967,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
                     );
                 }
                 println!("seed {}. Nothing written: add --lock to write it.", req.seed);
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Titles { note } => {
-            let roles = lorewright_core::roles::Roles::load(&cx.root)?;
-            let mut out: Vec<(String, Vec<String>)> = Vec::new();
-            for n in &cx.vault.notes {
-                if let Some(want) = &note
-                    && !n.stem.eq_ignore_ascii_case(want.trim_matches(['[', ']']))
-                {
-                    continue;
-                }
-                let t = roles.titles(&cx.vault, n);
-                if !t.is_empty() {
-                    out.push((n.stem.clone(), t));
-                }
-            }
-            if cx.json {
-                println!("{}", serde_json::to_string(&out).map_err(|e| e.to_string())?);
-            } else {
-                for (n, t) in &out {
-                    println!("{n}: {}", t.join("; "));
-                }
             }
             Ok(ExitCode::SUCCESS)
         }
