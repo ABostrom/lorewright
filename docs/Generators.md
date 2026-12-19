@@ -29,7 +29,7 @@ Each field in `[fields]` has one picker:
 | `pick = [...]` | one value; `exclude = "{field}"` leaves out what another field holds |
 | `list = "name"`, `n = 2` | values from `.lorewright/lists/name.toml`. `list = "customs+customs-{culture}"` joins lists; a list whose name holds a placeholder that has no value is skipped |
 | `copy = "its.province"` | from the starting note (`its`), the map point (`here.region`), or a note this draft links to (`spouse.surname`). `one = true` takes one of many |
-| `query = '...'`, `field = "race"` | from the notes a query finds |
+| `query = '...'`, `field = "race"` | from the notes a query finds (never the draft itself; `not = ["{spouse}", "{friends}"]` leaves those out too) |
 | `group = "cultures"`, `of = ["{controlled_by}", "{continent}"]` | the first value that is, or belongs to, one of a list's `[groups]` names that group |
 | `names = "imperial"` | a name from a grammar; `kind = "family|person"` tries kinds in turn; `parts = { family = "{surname}" }` fixes parts |
 | `value = "..."` | exactly this (placeholders filled) |
