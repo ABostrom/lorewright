@@ -169,6 +169,18 @@ enum Cmd {
     },
     /// Counts by trait, status and folder.
     Stats,
+    /// The plugins built into this CLI that the vault has on (.lorewright/plugins.toml). Views
+    /// live in the app, so only plugins that work without it are listed.
+    Plugins {
+        /// Switch these on (plugin ids).
+        #[arg(long, value_delimiter = ',')]
+        on: Vec<String>,
+        /// Switch these off.
+        #[arg(long, value_delimiter = ',')]
+        off: Vec<String>,
+    },
+    /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
+    Rules,
     /// Bring generated parts up to date: the map at the top of each placed note, the World Map
     /// note, a report of where the map and notes disagree, then the vault's own steps
     /// (.lorewright/build.toml).
@@ -376,8 +388,15 @@ fn main() -> ExitCode {
     }
 }
 
+/// The plugins built into the CLI: the ones with no UI.
+fn plugins() -> lorewright_plugin::Plugins {
+    lorewright_plugin::Plugins::new(vec![&lorewright_lore_rules::LORE_RULES])
+}
+
 fn run(cli: Cli) -> Res<ExitCode> {
     let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
+    // The vault's switched-on plugins add their checker rules.
+    plugins().install_check_rules(&lorewright_plugin::Settings::load(&cli.root)?);
     let types = cli.root.join(".types");
     let schema = if types.is_dir() {
         Some(Schema::load(&types)?)
@@ -500,6 +519,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Missing { limit } => cmd_missing(&cx, limit),
         Cmd::Orphans { only } => cmd_orphans(&cx, &only),
         Cmd::Stats => cmd_stats(&cx),
+        Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
+        Cmd::Rules => cmd_rules(&cx),
         Cmd::Status => {
             let s = lorewright_core::git::status(&cx.root)?;
             if cx.json {
@@ -1453,13 +1474,10 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
         };
         *folders.entry(folder).or_default() += 1;
     }
-    let errors = cx.schema.as_ref().map(|s| {
-        check(&cx.vault, s)
-            .iter()
-            .filter(|(k, _)| !lorewright_core::check::WARNINGS.contains(k))
-            .map(|(_, v)| v.len())
-            .sum::<usize>()
-    });
+    let errors = cx
+        .schema
+        .as_ref()
+        .map(|s| lorewright_core::check::error_count(&check(&cx.vault, s)));
     if cx.json {
         println!(
             "{}",
@@ -1513,6 +1531,78 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
+    let all = plugins();
+    let mut settings = lorewright_plugin::Settings::load(&cx.root)?;
+    for (ids, state) in [(on, true), (off, false)] {
+        for id in ids {
+            let p = all.get(id).ok_or_else(|| format!("no plugin called '{id}'"))?;
+            settings.set(&p.info(), state);
+        }
+    }
+    if !(on.is_empty() && off.is_empty()) && !cx.dry_run {
+        settings.save(&cx.root)?;
+    }
+    let rows: Vec<_> = all
+        .all()
+        .iter()
+        .map(|p| (p.info(), settings.is_on(&p.info())))
+        .collect();
+    if cx.json {
+        let o: Vec<Json> = rows
+            .iter()
+            .map(|(i, on)| json!({"id": i.id, "name": i.name, "kind": i.kind.name(), "on": on, "about": i.about}))
+            .collect();
+        println!("{}", json!({"plugins": o}));
+    } else {
+        for (i, on) in &rows {
+            println!(
+                "{:<4} {:<14} {:<6} {}",
+                if *on { "on" } else { "off" },
+                i.id,
+                i.kind.name(),
+                i.about
+            );
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_rules(cx: &Ctx) -> Res<ExitCode> {
+    use lorewright_core::check::{Level, levels, rules, slug};
+    let set = levels(&cx.root)?;
+    let rows: Vec<_> = rules()
+        .iter()
+        .map(|r| {
+            let id = slug(r.kind());
+            let level = set.get(&id).copied().unwrap_or(r.default_level());
+            (id, r.kind(), level, set.contains_key(&slug(r.kind())))
+        })
+        .collect();
+    let name = |l: Level| match l {
+        Level::Off => "off",
+        Level::Warning => "warning",
+        Level::Error => "error",
+    };
+    if cx.json {
+        let o: Vec<Json> = rows
+            .iter()
+            .map(|(id, kind, l, set)| json!({"id": id, "kind": kind, "level": name(*l), "set_by_vault": set}))
+            .collect();
+        println!("{}", json!({"rules": o}));
+    } else {
+        for (id, _, l, set) in &rows {
+            println!(
+                "{:<26} {}{}",
+                id,
+                name(*l),
+                if *set { " (set in rules.toml)" } else { "" }
+            );
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
     let schema = cx
         .schema
@@ -1521,7 +1611,7 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
     let findings = check(&cx.vault, schema);
     let mut total = 0;
     let mut out = serde_json::Map::new();
-    for kind in lorewright_core::check::ORDER {
+    for kind in lorewright_core::check::order() {
         let items: Vec<_> = findings
             .get(kind)
             .into_iter()

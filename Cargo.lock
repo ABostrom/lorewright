@@ -4043,6 +4043,8 @@ dependencies = [
  "lorewright-build",
  "lorewright-core",
  "lorewright-gen",
+ "lorewright-lore-rules",
+ "lorewright-plugin",
  "lorewright-site",
  "serde_json",
 ]
@@ -4060,6 +4062,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-gen",
  "lorewright-graph",
+ "lorewright-lore-rules",
  "lorewright-plugin-ui",
  "lsp-types",
  "notify",
@@ -4124,9 +4127,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-lore-rules"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+]
+
+[[package]]
 name = "lorewright-plugin"
 version = "0.1.0"
 dependencies = [
+ "lorewright-core",
  "lorewright-gen",
  "serde",
  "toml 1.2.3+spec-1.1.0",

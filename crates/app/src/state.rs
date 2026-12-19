@@ -33,7 +33,7 @@ pub struct Lore {
     history: Vec<usize>,
     history_pos: usize,
     /// Checker findings per note path: (kind, message).
-    pub problems: BTreeMap<String, Vec<(&'static str, String)>>,
+    pub problems: BTreeMap<String, Vec<(&'static str, String, bool)>>,
     pub problem_count: usize,
     pub error: Option<String>,
     /// Every write is journalled here so it can be undone, even after a restart.
@@ -89,6 +89,7 @@ impl Lore {
                 self.history.clear();
                 self.history_pos = 0;
                 self.error = None;
+                crate::plugins::install_check_rules(root);
                 self.recheck();
                 crate::config::remember_vault(root);
                 crate::look::apply(&crate::look::load(root), cx);
@@ -127,7 +128,7 @@ impl Lore {
                 self.problems
                     .entry(f.rel.clone())
                     .or_default()
-                    .push((kind, f.message));
+                    .push((kind, f.message, f.warning));
             }
         }
     }

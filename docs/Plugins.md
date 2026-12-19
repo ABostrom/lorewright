@@ -37,11 +37,27 @@ A switched-off view loses its title-bar button and its Window menu entry, and it
    `trait_colour`.
 5. Add the crate to the workspace and to `with_views()` in `crates/app/src/plugins.rs`.
 
-## Rules and world packs
+## Checker rules
+
+The checker is a list of rules (`lorewright_core::check::Rule`), each reporting one kind of
+finding. The core keeps the structural ones that keep a vault sound: names, components, link
+targets, broken links and two-way links. A plugin adds more with `Plugin::check_rules`; the app
+and the CLI install the switched-on plugins' rules when a vault opens, and from then on every
+check runs them: the app's problem list, `lorewright check`, and the gate on every transaction.
+
+A rule has an id (its kind as a slug: `one-way link` is `one-way-link`) and a default level. A
+vault sets any rule to `off`, `warning` or `error` in `.lorewright/rules.toml`; `lorewright
+rules` lists them. Plugin rules start as warnings, so switching a pack on never blocks a save.
+
+`crates/plugins/lore-rules` is the first rule pack: an alias that is another note's name or
+another note's alias (`alias-clash`), and a frontmatter field that links a note to itself
+(`self-link`).
+
+## Generator rules and world packs
 
 `Plugin::add_rules` adds generators, validators and fixers to a generator run (see
-[Generators](Generators.md)). More hooks arrive with the plugins that need them: checker rules,
-types bundles, CLI commands and build steps.
+[Generators](Generators.md)). More hooks arrive with the plugins that need them: types bundles,
+CLI commands and build steps.
 
 ## Moving features out of the core
 
@@ -52,7 +68,8 @@ One at a time, each as its own change:
 | Graph | view | moved (the first plugin) |
 | Timeline | view | after the timeline rewrite lands; its `core::timeline` moves with it |
 | Lineage, knowledge, calendars | view | new: built as plugins from the start |
-| Checker rules, naming rules, map rules | rules | needs a checker hook |
+| Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
+| Naming rules, map rules | rules | with the generator pack and the map plugin |
 | Qualities, professions, class and ranks, the RPG template bundle | world | needs a types hook |
 | Build/cook, site export, exports, handouts | tool | needs CLI and build-step hooks |
 | Publish and pull (git) | tool + view | after the tool hooks |

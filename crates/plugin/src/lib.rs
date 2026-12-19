@@ -64,7 +64,15 @@ pub trait Plugin: Sync {
 
     /// Add generators, validators and fixers to a generator run.
     fn add_rules(&self, _rules: &mut Rules) {}
+
+    /// Rules for the vault checker. They run beside the core's, after every change, and a vault
+    /// sets how loud each is in `.lorewright/rules.toml`.
+    fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
+        Vec::new()
+    }
 }
+
+pub use lorewright_core::check::Rule as CheckRule;
 
 /// Where a vault keeps its plugin switches.
 pub fn settings_path(root: &Path) -> PathBuf {
@@ -147,6 +155,12 @@ impl Plugins {
         for p in self.enabled(settings) {
             p.add_rules(rules);
         }
+    }
+
+    /// Give the checker the switched-on plugins' rules (replacing any given before).
+    pub fn install_check_rules(&self, settings: &Settings) {
+        let rules = self.enabled(settings).flat_map(|p| p.check_rules()).collect();
+        lorewright_core::check::set_plugin_rules(rules);
     }
 
     /// Ids in `plugins.toml` that no compiled plugin has: worth a warning, likely a typo.

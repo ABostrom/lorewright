@@ -277,10 +277,7 @@ impl Workspace {
     /// take any switched-off plugin's panel off screen.
     fn use_plugin_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = match self.lore.read(cx).root() {
-            Some(root) => lorewright_plugin_ui::Settings::load(&root).unwrap_or_else(|e| {
-                log::warn!("plugins: {e}");
-                Default::default()
-            }),
+            Some(root) => plugins::settings(&root),
             None => Default::default(),
         };
         for id in plugins::all().unknown(&settings) {

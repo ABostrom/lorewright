@@ -18,7 +18,9 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `missing [--limit n]` | link targets with no note yet, most linked first |
 | `orphans [--only <path>]` | notes nothing links to |
 | `stats` | counts by trait, status, folder; checker errors |
-| `check [--summary] [--only <path>]` | the checker (same output as check_vault.py) |
+| `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
+| `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
+| `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`) |
 | `history`, `undo` | the journal |
 
 ### Queries
@@ -173,3 +175,13 @@ A building or district made by **Generate** inside a town that has a map is pinn
 | `fix <id>` / `fix <id>=<fixer>` | mend findings (first fixer unless one is named); `--dry-run` shows the diff |
 | `fix --all` | mend every finding that has a fixer |
 | `types-rust [--out fields.rs]` | typed field accessors for Rust code, from `.types/` |
+
+A vault sets how loud each rule is in `.lorewright/rules.toml`, by the id `rules` shows:
+
+```toml
+[rules]
+broken-link-body = "off"   # off, warning or error
+alias-clash = "error"
+```
+
+Errors block a change that would add more of them (unless `--force`); warnings never do.

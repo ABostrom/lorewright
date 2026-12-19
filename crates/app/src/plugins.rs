@@ -17,7 +17,22 @@ pub fn all() -> Plugins {
     for p in with_views() {
         list.push(p);
     }
+    list.push(&lorewright_lore_rules::LORE_RULES);
     Plugins::new(list)
+}
+
+/// The vault's plugin switches (`.lorewright/plugins.toml`); a file that won't read leaves every
+/// plugin at its default.
+pub fn settings(root: &std::path::Path) -> lorewright_plugin_ui::Settings {
+    lorewright_plugin_ui::Settings::load(root).unwrap_or_else(|e| {
+        log::warn!("plugins: {e}");
+        Default::default()
+    })
+}
+
+/// Give the checker the rules of the plugins this vault has on. Call before the first check.
+pub fn install_check_rules(root: &std::path::Path) {
+    all().install_check_rules(&settings(root));
 }
 
 /// The app's side of the plugin interface: a thin wrapper round [`Lore`].
