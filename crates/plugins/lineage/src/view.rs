@@ -47,6 +47,8 @@ enum Tab {
     Kin,
     /// Partners, kin and friends on rival sides.
     Tensions,
+    /// The current person's house (or the house that is open), generation by generation.
+    House,
 }
 
 /// How far the Kin list reaches, in parent, child and partner steps.
@@ -228,6 +230,7 @@ impl FamilyTree {
             ("tab-tree", "Tree", Tab::Tree),
             ("tab-kin", "Kin", Tab::Kin),
             ("tab-tensions", "Tensions", Tab::Tensions),
+            ("tab-house", "House", Tab::House),
         ] {
             let on = self.tab == tab;
             row = row.child(
@@ -309,6 +312,121 @@ impl FamilyTree {
         col.into_any_element()
     }
 
+    /// The house a note is about: itself when it is a house, else its `house`, else the first
+    /// house among its affiliations.
+    fn house_of(v: &Vault, c: usize) -> Option<usize> {
+        let is_house = |i: usize| v.notes[i].components.iter().any(|t| t == "house");
+        if is_house(c) {
+            return Some(c);
+        }
+        v.linked(c, "house")
+            .into_iter()
+            .chain(v.linked(c, "affiliation"))
+            .find(|&h| is_house(h))
+    }
+
+    /// A house's members, generation by generation: founders (no parent in the house) first,
+    /// each child a row below its lowest parent, and those who married in beside their partner.
+    fn house(&self, v: &Vault, c: usize, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let mut col = v_flex().gap_2().p_3();
+        let Some(h) = Self::house_of(v, c) else {
+            return col
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child("Not of a house: open a house, or someone with a house or a house among their affiliations."),
+                )
+                .into_any_element();
+        };
+        let members: Vec<usize> = lorewright_core::kin::Graph::build(v).members(h);
+        let inside: BTreeSet<usize> = members.iter().copied().collect();
+        let f = &self.family;
+        // Generation numbers, worked out by passes (a family is a few dozen people, not thousands).
+        let mut generation: BTreeMap<usize, usize> = BTreeMap::new();
+        for _ in 0..inside.len().max(1) {
+            let mut changed = false;
+            for &i in &inside {
+                let from_parents = f
+                    .parents(i)
+                    .iter()
+                    .filter(|p| inside.contains(p))
+                    .filter_map(|p| generation.get(p).map(|g| g + 1))
+                    .max();
+                let from_partner = f
+                    .partners(i)
+                    .iter()
+                    .filter_map(|p| generation.get(p).copied())
+                    .min();
+                let has_parent_inside = f.parents(i).iter().any(|p| inside.contains(p));
+                let g = match (from_parents, has_parent_inside) {
+                    (Some(g), _) => g,
+                    (None, true) => continue,
+                    (None, false) => from_partner.unwrap_or(0),
+                };
+                if generation.insert(i, g) != Some(g) {
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        col = col.child(
+            h_flex().gap_2().child(self.person(v, h, ("house", h), cx)).child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(format!("{} members", members.len())),
+            ),
+        );
+        if members.is_empty() {
+            return col
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child("No one names this house in their house or affiliation fields yet."),
+                )
+                .into_any_element();
+        }
+        let mut rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (&i, &g) in &generation {
+            rows.entry(g).or_default().push(i);
+        }
+        for list in rows.values_mut() {
+            list.sort_by_key(|&i| v.notes[i].stem.to_lowercase());
+        }
+        for (g, list) in rows {
+            col = col.child(Self::heading(&format!("Generation {}", g + 1), cx));
+            for i in list {
+                let parents: Vec<&str> = f
+                    .parents(i)
+                    .iter()
+                    .filter(|p| inside.contains(p))
+                    .map(|&p| v.notes[p].stem.as_str())
+                    .collect();
+                let note = if !parents.is_empty() {
+                    format!("child of {}", parents.join(" and "))
+                } else if f.partners(i).iter().any(|p| inside.contains(p)) {
+                    let p = f.partners(i).iter().find(|p| inside.contains(p)).unwrap();
+                    format!("married to {}", v.notes[*p].stem)
+                } else {
+                    String::new()
+                };
+                col = col.child(
+                    h_flex()
+                        .gap_2()
+                        .when(i == c, |d| d.font_weight(FontWeight::BOLD))
+                        .child(self.person(v, i, ("member", i), cx))
+                        .child(div().text_xs().text_color(theme.muted_foreground).child(note)),
+                );
+            }
+        }
+        col.into_any_element()
+    }
+
     /// Ties that pull against the sides people stand on: this person's first, then the vault's.
     fn tensions(&self, v: &Vault, c: usize, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
@@ -383,6 +501,7 @@ impl Render for FamilyTree {
         if self.tab != Tab::Tree {
             let body = match self.tab {
                 Tab::Kin => self.kin_list(v, c, cx),
+                Tab::House => self.house(v, c, cx),
                 _ => self.tensions(v, c, cx),
             };
             return v_flex()
