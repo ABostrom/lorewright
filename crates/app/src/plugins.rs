@@ -8,7 +8,7 @@ use crate::state::{Lore, LoreEvent};
 
 /// Plugins with views, in the order their buttons appear.
 pub fn with_views() -> Vec<&'static dyn UiPlugin> {
-    vec![&lorewright_graph::GRAPH]
+    vec![&lorewright_graph::GRAPH, &lorewright_lineage::LINEAGE]
 }
 
 /// Every plugin compiled in, views or not.

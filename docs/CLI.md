@@ -44,6 +44,18 @@ lorewright query --view "Old Imperials" --count
 The browser's columns, chips, default order and sentence wording per trait can be set in
 `.lorewright/browse.toml` (see `crates/core/src/browse.rs` for the keys).
 
+### Lineage (read-only)
+
+Family comes from `parents`, `children`, `spouse` (or `partners`), `friends` and `rivals`, written
+on either side. Siblings, cousins, in-laws and step-kin are worked out and marked as such.
+
+```
+lorewright kin "Brigid Morrant"                      # closest first; worked-out kin marked
+lorewright relation "Castor Paleley" "Brigid Morrant" # Brigid is Castor's stepmother (by marriage)
+lorewright --json relation A B                       # path, and the fields each step rests on
+lorewright tensions                                  # married or kin across a rivalry, rivals who are kin
+```
+
 ## Changing
 
 | Command | Notes |
