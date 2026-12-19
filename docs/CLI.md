@@ -83,6 +83,7 @@ The browser's columns, chips, default order and sentence wording per trait can b
 | `add` / `remove <note> <field> <items...>` | list fields |
 | `rename <note> <new name> [--alias]` | relinks every `[[link]]`, keeps display text and anchors |
 | `move <note> <folder>` | folder under docs/ |
+| `move-folder <from> <to>` | rename or move a folder (under docs/) and every note in it |
 | `new <traits> <name> [--in <folder>] [--set field=value ...]` | from the traits' templates; `;` splits list values |
 | `new <trait> <name> --from <note>` | in context: a character from a house gets `house` and `affiliation`; a settlement from a region gets `province` and its `continent`; a landmark from a city gets `inside`. The folder is where that kind of note already lives beside the source |
 | `retype <note> [--add t] [--drop t]` | adding a trait brings its empty fields |
@@ -116,6 +117,8 @@ One JSON object a line; the whole file is one change (one undo):
 - `world-map`: `docs/World Map.md`, a pin for every placed note (Obsidian's Leaflet plugin).
 - `map-report`: places on the map with no note, and notes whose `province` the map disagrees with.
 - `scripts`: the vault's own steps from `.lorewright/build.toml` (`[[step]] name = "..." run = "..."`).
+- Plugins' steps, such as `kin-pairs` (lineage: writes the missing side of one-way kin links).
+  `lorewright plugins` lists them.
 
 `--steps place-maps,world-map` runs only those, `--note "Lion's Rest"` redraws only that map, `--dry-run`
 writes nothing. The world map is found in `maps/*.json` (or `[map] data = ...` in `build.toml`).
@@ -146,9 +149,13 @@ and Save commits the file to that repository on `--branch` (default `master`).
 | `status` | Branch, remote, commits ahead/behind, and each changed file (`--json` too). |
 | `pull` | Fetch and bring in the remote's commits: fast-forward, or a merge (aborted, with nothing changed, if it can't merge cleanly). |
 | `publish -m "<message>" <files…>` | Commit exactly these files (new, changed or deleted) and push. Anything else that changed stays uncommitted. Pulls first if the remote moved on. Without files, pushes what is already committed. |
+| `sync [-m "<message>"] [--no-push] [<files…>]` | One safe round: move stale `.git/*.lock` files aside, fetch, pull if behind (keeping a safety ref under `refs/lorewright/before-sync/` first), commit only the files named, then push. It never force-pushes, and holds the push while the checker reports errors or the pull could not merge. Offline, it commits and waits. |
+| `sync --refs` | List the safety refs, newest first (`git reset --hard <ref>` goes back to one). |
 
 The remote is the one called `github`, else one on github.com, else the branch's upstream, else `origin`.
 It uses your own `git` and its sign-in. The app's **Publish** button (title bar) does the same.
+
+In the app, the Publish panel's **Sync automatically** pulls when the vault opens and runs a sync round every few minutes (`.lorewright/sync.toml`: `auto`, `every_minutes`, `commit`, `push`). A round commits only the notes saved in the app since the last one; edits made in other programs wait for Publish. **Sync now** runs a round at once.
 
 ## Map
 

@@ -82,6 +82,23 @@ pub trait Plugin: Sync {
     fn types(&self) -> Vec<&'static str> {
         Vec::new()
     }
+
+    /// Steps for `lorewright build`. They run after the core's map steps, in the same
+    /// transaction, so the checker sees every step's edits together before anything is written.
+    fn build_steps(&self) -> Vec<BuildStep> {
+        Vec::new()
+    }
+}
+
+/// A `lorewright build` step a plugin adds. `run` stages its edits in the build's transaction
+/// and returns lines to print. Keep steps mechanical: a build never invents lore.
+#[derive(Clone, Copy)]
+pub struct BuildStep {
+    /// Its name for `--steps`, like `kin-pairs`.
+    pub name: &'static str,
+    /// One line for `lorewright plugins`.
+    pub about: &'static str,
+    pub run: fn(&mut lorewright_core::ops::Ops) -> Result<Vec<String>, String>,
 }
 
 /// What a plugin's CLI command gets.

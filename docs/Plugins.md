@@ -74,7 +74,21 @@ transactions like every other change.
 a vault's own file for the same trait wins, so a vault can always reshape a plugin's trait. A vault
 with no `.types` folder isn't typed, and gets none. The knowledge plugin brings `claim` and
 `account` this way; a world pack (qualities, professions, ranks, a whole RPG template bundle) would
-bring its traits the same way. Build steps are the hook still to come.
+bring its traits the same way.
+
+## Build steps
+
+`Plugin::build_steps` adds steps to `lorewright build`. Each `BuildStep` has a name for
+`--steps`, a one-line `about` (`lorewright plugins` lists them), and a `run` that gets the build's
+`Ops`: its edits join the map steps' in one transaction, checked together and undone together.
+Steps are mechanical: a build never invents lore.
+
+The lineage plugin's `kin-pairs` is the first: where one note names a spouse, parent, child or
+friend who doesn't name it back, it writes the other side. A list gains the link; a single-value
+field (`spouse`) takes it only when empty, so a clash is left for the checker to report.
+
+`Cx::shared` lets a plugin's checker rules share work: a value built once per check (the knowledge
+plugin's model of every claim) and handed to each rule that asks for the same type.
 
 ## Moving features out of the core
 
@@ -93,5 +107,5 @@ One at a time, each as its own change:
 | Qualities, professions, class and ranks, the RPG template bundle | world | the types hook is ready (`Plugin::types`); the bundles themselves are still to make |
 | Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
 | Build/cook, site export, exports | tool | needs CLI and build-step hooks |
-| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app) |
+| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
 | Map | view | last: the biggest, and the multi-map work is in flight |

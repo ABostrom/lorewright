@@ -299,22 +299,48 @@ fn row_menu(lore: &Entity<Lore>, entry: &TreeEntry, menu: PopupMenu) -> PopupMen
     let id = entry.item().id.clone();
     if let Some(folder) = id.strip_prefix("d:") {
         let (lore, folder) = (lore.clone(), folder.to_string());
-        return menu.item(
-            PopupMenuItem::new("New note here…").on_click(move |_, window, cx| {
-                crate::switcher::open_new_in(lore.clone(), &folder, window, cx);
-            }),
-        );
+        let (l2, f2) = (lore.clone(), folder.clone());
+        return menu
+            .item(
+                PopupMenuItem::new("New note here…").on_click(move |_, window, cx| {
+                    crate::switcher::open_new_in(lore.clone(), &folder, window, cx);
+                }),
+            )
+            .item(
+                PopupMenuItem::new("Rename folder…").on_click(move |_, window, cx| {
+                    crate::note_actions::move_folder(l2.clone(), f2.clone(), window, cx);
+                }),
+            );
     }
     let Some(i) = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok()) else {
         return menu;
     };
     let open = move |lore: &Entity<Lore>, cx: &mut App| lore.update(cx, |l, cx| l.show_note(i, cx));
-    let (l1, l2, l3, l4) = (lore.clone(), lore.clone(), lore.clone(), lore.clone());
+    let (l1, l2, l3, l4, l5) = (
+        lore.clone(),
+        lore.clone(),
+        lore.clone(),
+        lore.clone(),
+        lore.clone(),
+    );
     menu.item(PopupMenuItem::new("Open").on_click(move |_, _, cx| open(&l1, cx)))
         .item(PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
             open(&l2, cx);
             crate::note_actions::rename(l2.clone(), window, cx);
         }))
+        .item(
+            PopupMenuItem::new("Move to folder…").on_click(move |_, window, cx| {
+                let rel = l5
+                    .read(cx)
+                    .vault
+                    .as_ref()
+                    .and_then(|v| v.notes.get(i))
+                    .map(|n| n.rel.clone());
+                if let Some(rel) = rel {
+                    crate::note_actions::move_note(l5.clone(), rel, window, cx);
+                }
+            }),
+        )
         .item(PopupMenuItem::new("Copy link").on_click(move |_, _, cx| {
             let stem = l3
                 .read(cx)

@@ -136,9 +136,26 @@ pub fn number_matches(test: &str, value: &str) -> bool {
     })
 }
 
-/// Whole-number sums: `"52 - 16"`, `"3 + 4 - 1"`. Anything else is `None`.
+/// Whole-number sums: `"52 - 16"`, `"3 + 4 - 1"`, with `min(a, b)` / `max(a, b)` terms whose
+/// blank arguments are skipped (`"min(40, ) - 16"` is 24: a missing spouse's age doesn't count).
+/// Anything else is `None`.
 pub fn eval_int(s: &str) -> Option<i64> {
-    let s = s.replace(' ', "");
+    let mut s = s.replace(' ', "");
+    let call = Regex::new(r"(min|max)\(([^()]*)\)").unwrap();
+    while let Some(c) = call.captures(&s) {
+        let args: Vec<i64> = c[2]
+            .split(',')
+            .filter(|a| !a.is_empty())
+            .map(eval_int)
+            .collect::<Option<Vec<i64>>>()?;
+        let v = if &c[1] == "min" {
+            args.iter().min()
+        } else {
+            args.iter().max()
+        }?;
+        let whole = c.get(0)?.range();
+        s.replace_range(whole, &v.to_string());
+    }
     if s.is_empty() {
         return None;
     }
@@ -202,5 +219,20 @@ pub(crate) fn weights_of(t: &T) -> Vec<(String, f64)> {
             .collect(),
         T::String(s) => vec![(s.clone(), 1.0)],
         _ => vec![],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sums_with_min_and_max() {
+        assert_eq!(eval_int("52 - 16"), Some(36));
+        assert_eq!(eval_int("min(40, 30) - 16"), Some(14));
+        assert_eq!(eval_int("min(40, ) - 16"), Some(24));
+        assert_eq!(eval_int("max(2, min(9, 5))"), Some(5));
+        assert_eq!(eval_int("min()"), None);
+        assert_eq!(eval_int("-5 + 2"), Some(-3));
     }
 }

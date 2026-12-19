@@ -33,7 +33,7 @@ Each field in `[fields]` has one picker:
 | `group = "cultures"`, `of = ["{controlled_by}", "{continent}"]` | the first value that is, or belongs to, one of a list's `[groups]` names that group |
 | `names = "imperial"` | a name from a grammar; `kind = "family|person"` tries kinds in turn; `parts = { family = "{surname}" }` fixes parts |
 | `value = "..."` | exactly this (placeholders filled) |
-| `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums of fields, with `min`/`max` |
+| `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums of fields and `min(a, b)` / `max(a, b)` (blank arguments skipped), capped by `min`/`max` keys |
 | `on = "{field}", cases = {...}` | a switch: the first case that matches decides, even if it picks nothing |
 
 Switch cases match exactly, with `a|b` for either, `*` globs, number tests (`>60`, `<16`, `20-30`,

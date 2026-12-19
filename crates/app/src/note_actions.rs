@@ -75,6 +75,80 @@ pub fn rename(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     );
 }
 
+/// Ask for a folder path, then run `act(ops, path)` as one change. For "Move to folder…" and
+/// "Rename folder…" in the Outliner. Folders are paths under docs/, `/` between parts.
+fn folder_dialog(
+    lore: Entity<Lore>,
+    // Title, hint and button.
+    (title, hint, ok): (&'static str, &'static str, &'static str),
+    start: String,
+    act: impl Fn(&mut lorewright_core::ops::Ops, &str) -> Result<(), String> + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let input = cx.new(|cx| InputState::new(window, cx).default_value(start.clone()));
+    let act = Rc::new(act);
+    let go = {
+        let input = input.clone();
+        move |window: &mut Window, cx: &mut App| {
+            let to = input.read(cx).value().trim().trim_matches('/').to_string();
+            if to == start {
+                window.close_dialog(cx);
+                return;
+            }
+            let act = act.clone();
+            let result = lore.update(cx, |l, cx| {
+                l.run(&format!("move to {to}"), |ops| act(ops, &to), cx)
+            });
+            match result {
+                Ok(msg) => {
+                    window.close_dialog(cx);
+                    window.push_notification(msg, cx);
+                }
+                Err(e) => window.push_notification(format!("Not moved: {e}"), cx),
+            }
+        }
+    };
+    text_dialog(title, hint, ok, input, Rc::new(go), window, cx);
+}
+
+/// Move note `rel` to another folder. Links are by name, so none change.
+pub fn move_note(lore: Entity<Lore>, rel: String, window: &mut Window, cx: &mut App) {
+    let folder = rel
+        .rsplit_once('/')
+        .map(|(f, _)| f.to_string())
+        .unwrap_or_default();
+    folder_dialog(
+        lore,
+        (
+            "Move to folder",
+            "A folder under docs/, parts split by /. A new folder is made if needed. Links don't change.",
+            "Move",
+        ),
+        folder,
+        move |ops, to| ops.move_to(&rel, to),
+        window,
+        cx,
+    );
+}
+
+/// Rename or move a folder: every note in it goes along.
+pub fn move_folder(lore: Entity<Lore>, folder: String, window: &mut Window, cx: &mut App) {
+    let from = folder.clone();
+    folder_dialog(
+        lore,
+        (
+            "Rename folder",
+            "Change the last part to rename it, or the path to move it. Every note inside goes along; links don't change.",
+            "Rename",
+        ),
+        folder,
+        move |ops, to| ops.move_folder(&from, to),
+        window,
+        cx,
+    );
+}
+
 /// Delete the current note, after asking. Links to it stay and show as unwritten; undo brings it back.
 pub fn delete(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     let Some((rel, stem)) = current(&lore, cx) else {
