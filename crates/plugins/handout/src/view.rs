@@ -3,6 +3,8 @@
 //! Export image and Open in browser. On any other note: make a handout from it, for a campaign.
 
 use gpui_kit::component::Disableable as _;
+use std::path::PathBuf;
+
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
@@ -76,12 +78,14 @@ impl HandoutView {
         };
         let h = Handout::read(v, i);
         let style = self.style_of(i, &h);
-        let html = page::html(v, &h, &style, self.title_of(i, &style));
+        let paper = page::paper(&root);
+        let html = page::html(v, &h, &style, self.title_of(i, &style), paper);
         let out = if open {
             std::env::temp_dir()
                 .join("lorewright-handouts")
                 .join(format!("{}.html", h.name.replace(['/', '\\', ':'], "_")))
         } else {
+            export::keep_out_of_git(&root);
             export::default_out(&root, &h.name, kind)
         };
         self.busy = true;
@@ -90,7 +94,7 @@ impl HandoutView {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let res = cx
-                .background_spawn(async move { export::write(&html, &out, kind) })
+                .background_spawn(async move { export::write(&html, &out, kind, paper) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
@@ -104,6 +108,55 @@ impl HandoutView {
                 {
                     cx.open_url(&file_url(&p));
                 }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Write every handout the open note links to (a session's), each in its own style, as PDFs.
+    fn export_linked(&mut self, cx: &mut Context<Self>) {
+        let host = self.host.clone();
+        let (Some(v), Some(i), Some(root)) = (host.vault(cx), host.current(cx), host.root(cx)) else {
+            return;
+        };
+        let paper = page::paper(&root);
+        let jobs: Vec<(String, PathBuf)> = crate::linked_handouts(v, i)
+            .into_iter()
+            .map(|k| {
+                let h = Handout::read(v, k);
+                let style = page::style_for(&h.format);
+                (
+                    page::html(v, &h, style, crate::titled(style), paper),
+                    export::default_out(&root, &h.name, Kind::Pdf),
+                )
+            })
+            .collect();
+        export::keep_out_of_git(&root);
+        let dir = root.join("exports").join("handouts");
+        self.busy = true;
+        self.status_on = Some(i);
+        self.status = format!("Writing {} PDFs…", jobs.len());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_spawn(async move {
+                    let mut errors = Vec::new();
+                    let n = jobs.len();
+                    for (html, out) in jobs {
+                        if let Err(e) = export::write(&html, &out, Kind::Pdf, paper) {
+                            errors.push(e);
+                        }
+                    }
+                    (n, errors)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.status = match res {
+                    (n, e) if e.is_empty() => format!("Wrote {n} PDFs to {}", dir.display()),
+                    (n, e) => format!("{} of {n} failed: {}", e.len(), e[0]),
+                };
                 cx.notify();
             });
         })
@@ -243,6 +296,30 @@ impl Render for HandoutView {
                         "{name} isn't a handout. Make one from it: a new handout note whose text is what the website shows of {name}, for you to trim, with reveals set to {name}."
                     )),
             );
+            let linked = crate::linked_handouts(v, i);
+            if !linked.is_empty() {
+                let names: Vec<String> = linked.iter().map(|&k| v.notes[k].stem.clone()).collect();
+                col = col.child(
+                    v_flex()
+                        .gap_1()
+                        .pb_2()
+                        .child(div().text_sm().text_color(theme.muted_foreground).child(format!(
+                            "{name} links to {} handout{}: {}.",
+                            names.len(),
+                            if names.len() == 1 { "" } else { "s" },
+                            names.join(", ")
+                        )))
+                        .child(h_flex().child(
+                            Button::new("ho-batch")
+                                .small()
+                                .primary()
+                                .label(format!("Export them all as PDFs ({})", names.len()))
+                                .disabled(self.busy)
+                                .tooltip("Each in its own style, to exports/handouts/: ready to print for the session")
+                                .on_click(cx.listener(|this, _, _, cx| this.export_linked(cx))),
+                        )),
+                );
+            }
             if campaigns.is_empty() {
                 col = col.child(
                     div()
@@ -409,7 +486,7 @@ impl Render for HandoutView {
         for (k, para) in paras.into_iter().enumerate() {
             // A last paragraph all in italics is the signature: on the right in a letter.
             let sign = k == last
-                && style == "letter"
+                && (style == "letter" || style == "aged")
                 && para.lines().all(|l| {
                     let t = l.trim();
                     t.len() > 2 && t.starts_with('*') && t.ends_with('*')
