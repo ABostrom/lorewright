@@ -22,6 +22,8 @@ pub enum LoreEvent {
     QueryChosen(usize),
     /// The saved queries changed.
     QueriesChanged,
+    /// A plugin was switched on or off for this vault.
+    PluginsChanged,
 }
 
 pub struct Lore {
@@ -119,6 +121,25 @@ impl Lore {
             }
         }
         cx.notify();
+    }
+
+    /// Switch a plugin on or off for this vault (`.lorewright/plugins.toml`), and bring its checks
+    /// and panels in line straight away.
+    pub fn set_plugin(&mut self, id: &str, on: bool, cx: &mut Context<Self>) -> Result<(), String> {
+        let root = self.root().ok_or("No vault open")?;
+        let all = crate::plugins::all();
+        let info = all
+            .get(id)
+            .ok_or_else(|| format!("no plugin called '{id}'"))?
+            .info();
+        let mut settings = lorewright_plugin_ui::Settings::load(&root)?;
+        settings.set(&info, on);
+        settings.save(&root)?;
+        crate::plugins::install_check_rules(&root);
+        self.recheck();
+        cx.emit(LoreEvent::PluginsChanged);
+        cx.notify();
+        Ok(())
     }
 
     pub fn root(&self) -> Option<PathBuf> {

@@ -196,7 +196,7 @@ impl Workspace {
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
                 // A saved query shows its results in the content browser, so make sure it's open,
                 // and opening a note brings the note panel back if it was closed.
-                if matches!(ev, LoreEvent::VaultOpened) {
+                if matches!(ev, LoreEvent::VaultOpened | LoreEvent::PluginsChanged) {
                     this.use_plugin_settings(window, cx);
                 }
                 let slot = match ev {

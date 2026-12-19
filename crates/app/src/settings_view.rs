@@ -4,7 +4,8 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -41,6 +42,8 @@ pub struct SettingsView {
     editor_font: Entity<InputState>,
     /// One hex box per highlighting colour, by role.
     colours: Vec<(&'static str, Entity<InputState>)>,
+    /// Why the last plugin switch didn't take, if it didn't.
+    plugin_note: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -160,6 +163,7 @@ impl SettingsView {
             accent,
             editor_font,
             colours,
+            plugin_note: None,
             _subs: subs,
         };
         v.reload(cx);
@@ -412,6 +416,51 @@ impl Render for SettingsView {
                     })
             }));
 
+        // Every plugin built in, switched for this vault. A change applies at once: panels come
+        // and go, and the checker's rules follow.
+        let plugin_rows = {
+            let root = self.lore.read(cx).root();
+            let settings = root.as_deref().map(crate::plugins::settings).unwrap_or_default();
+            let mut col = v_flex().gap_2();
+            for p in crate::plugins::all().all() {
+                let info = p.info();
+                let id = info.id;
+                col = col.child(
+                    h_flex()
+                        .gap_3()
+                        .items_start()
+                        .child(
+                            Switch::new(SharedString::from(format!("plugin-{id}")))
+                                .checked(settings.is_on(&info))
+                                .disabled(root.is_none())
+                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                                    let r = this.lore.update(cx, |l, cx| l.set_plugin(id, *on, cx));
+                                    this.plugin_note = r.err();
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            v_flex()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .child(format!("{} · {}", info.name, info.kind.name())),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(info.about),
+                                ),
+                        ),
+                );
+            }
+            if let Some(e) = &self.plugin_note {
+                col = col.child(div().text_xs().text_color(theme.danger).child(e.clone()));
+            }
+            col
+        };
+
         let channel = {
             let ch = crate::config::channel();
             h_flex().gap_2().children(
@@ -489,6 +538,11 @@ impl Render for SettingsView {
                     .text_color(theme.muted_foreground)
                     .child("Saved in this vault's .lorewright/look.toml, so the website looks the same."),
             )
+            .child(section("Plugins", heading.clone(), cx).child(plugin_rows).child(
+                div().text_xs().text_color(theme.muted_foreground).child(
+                    "Saved in this vault's .lorewright/plugins.toml. The CLI follows the same switches.",
+                ),
+            ))
             .child(section("Updates", heading, cx).child(channel))
     }
 }

@@ -25,6 +25,7 @@ graph = false
 ```
 
 A switched-off view loses its title-bar button and its Window menu entry, and its tab closes.
+In the app, Settings has a Plugins section with a switch for each one; a change applies at once.
 
 ## Writing a view plugin
 
