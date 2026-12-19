@@ -571,7 +571,8 @@ impl Render for GenView {
                         }),
                 );
             for (f, v) in &d.fields {
-                if f == "status" || v.is_empty() {
+                // `_` fields only steer the other picks and are never written: keep them out of sight.
+                if f == "status" || f.starts_with('_') || v.is_empty() {
                     continue;
                 }
                 card = card.child(
