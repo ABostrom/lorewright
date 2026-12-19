@@ -147,13 +147,33 @@ pub fn parse_changes(z: &str) -> Vec<Change> {
 
 /// What has changed, and how far this branch is from the remote's (without fetching).
 pub fn status(root: &Path) -> Result<Status, String> {
-    let branch = run(root, &["rev-parse", "--abbrev-ref", "HEAD"])?
+    // A repository with no commits yet still has a branch name (rev-parse can't name it).
+    let branch = run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .or_else(|_| run(root, &["symbolic-ref", "--short", "HEAD"]))?
         .trim()
         .to_string();
+    // Porcelain paths run from the repository's top; a vault in a sub-folder of one wants them
+    // from its own root (they go back to git as pathspecs, which run from there), and only its own.
+    let prefix = run(root, &["rev-parse", "--show-prefix"])?.trim().to_string();
     let changes = parse_changes(&run(
         root,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-    )?);
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--",
+            ".",
+        ],
+    )?)
+    .into_iter()
+    .filter_map(|c| {
+        Some(Change {
+            path: c.path.strip_prefix(prefix.as_str())?.to_string(),
+            ..c
+        })
+    })
+    .collect();
     let remote = publish_remote(root);
     let (mut ahead, mut behind) = (0, 0);
     if let Some((name, _)) = &remote {
@@ -202,8 +222,23 @@ pub fn pull(root: &Path) -> Result<String, String> {
     match run(root, &["merge", "--no-edit", &theirs]) {
         Ok(_) => Ok(format!("Merged {} change(s) from {name}.", s.behind)),
         Err(e) => {
+            // Name the files both sides changed, before the merge is undone.
+            let both: Vec<String> = run(root, &["diff", "--name-only", "--diff-filter=U"])
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_string)
+                .collect();
             let _ = run(root, &["merge", "--abort"]);
-            Err(format!("Couldn't merge cleanly, so nothing was changed. {e}"))
+            if both.is_empty() {
+                Err(format!("Couldn't merge cleanly, so nothing was changed. {e}"))
+            } else {
+                Err(format!(
+                    "{} changed both here and on {name}, so nothing was changed. Settle {} in git \
+                     (or GitHub Desktop) and sync again.",
+                    both.join(", "),
+                    if both.len() == 1 { "it" } else { "them" }
+                ))
+            }
         }
     }
 }
@@ -305,6 +340,29 @@ mod tests {
                 path: "old.md".into()
             }]
         );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_vault_in_a_sub_folder_sees_and_commits_its_own_files() {
+        let tmp = std::env::temp_dir().join(format!("lw-git-sub-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let (repo, vault) = (tmp.join("repo"), tmp.join("repo").join("lore"));
+        std::fs::create_dir_all(vault.join("docs")).unwrap();
+        sh(&repo, &["init", "-q", "-b", "main"]);
+        for (k, v) in [("user.name", "t"), ("user.email", "t@example.com")] {
+            sh(&repo, &["config", k, v]);
+        }
+        std::fs::write(repo.join("outside.txt"), "o").unwrap();
+        std::fs::write(vault.join("docs").join("A b.md"), "a").unwrap();
+        let s = status(&vault).unwrap();
+        // Paths from the vault's root, and nothing from outside it.
+        assert_eq!(s.changes.len(), 1);
+        assert_eq!(s.changes[0].path, "docs/A b.md");
+        commit(&vault, &["docs/A b.md".into()], "add").unwrap();
+        assert!(status(&vault).unwrap().changes.is_empty());
+        let top = status(&repo).unwrap();
+        assert_eq!(top.changes.len(), 1, "outside.txt stays uncommitted");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

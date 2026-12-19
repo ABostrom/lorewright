@@ -56,7 +56,7 @@ pub struct SyncView {
     note: String,
     /// Sync settings (`.lorewright/sync.toml`).
     settings: Settings,
-    /// Notes saved in the app since the last sync round: the only files sync commits.
+    /// Files the app wrote since the last sync round (saves, commands, undo): the only files sync commits.
     saved: BTreeSet<String>,
     /// The last sync round: when (seconds since the epoch) and what it did.
     last: Option<(u64, Report)>,
@@ -80,6 +80,8 @@ impl SyncView {
                         this.picked.clear();
                         this.seen.clear();
                         this.saved.clear();
+                        // Writes from before this vault opened aren't this vault's.
+                        let _ = this.host.take_written(cx);
                         this.last = None;
                         this.settings = this.root(cx).map(|r| Settings::load(&r)).unwrap_or_default();
                         // Pull on open: bring in what changed elsewhere before anything is edited.
@@ -89,13 +91,12 @@ impl SyncView {
                             this.refresh(false, cx);
                         }
                     }
-                    HostEvent::NoteSaved => {
-                        if let Some(p) = this.saved_path(cx) {
-                            this.saved.insert(p);
-                        }
+                    HostEvent::NoteSaved | HostEvent::Reloaded => {
+                        // Every file the app wrote (saves, commands like rename, undo), so a
+                        // rename's old and new paths go into one commit.
+                        this.saved.extend(this.host.take_written(cx));
                         this.refresh(false, cx);
                     }
-                    HostEvent::Reloaded => this.refresh(false, cx),
                     _ => {}
                 });
             }),
@@ -163,21 +164,13 @@ impl SyncView {
         self.host.root(cx)
     }
 
-    /// The current note's path from the vault's root (`docs/...`), for sync to commit.
-    fn saved_path(&self, cx: &App) -> Option<String> {
-        let v = self.host.vault(cx)?;
-        let i = self.host.current(cx)?;
-        let full = v.docs.join(&v.notes.get(i)?.rel);
-        let rel = full.strip_prefix(&v.root).ok()?;
-        Some(rel.to_string_lossy().replace('\\', "/"))
-    }
-
     /// Run one sync round off the UI thread: pull, commit the notes saved here, push.
     pub fn sync_round(&mut self, cx: &mut Context<Self>) {
         let Some(root) = self.root(cx) else { return };
         if self.busy.is_some() {
             return;
         }
+        self.saved.extend(self.host.take_written(cx));
         let round = Round {
             commit: if self.settings.commit {
                 self.saved.iter().cloned().collect()
@@ -187,6 +180,7 @@ impl SyncView {
             message: String::new(),
             push: self.settings.push,
         };
+        let sent = round.commit.clone();
         self.busy = Some("Syncing…");
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -202,7 +196,10 @@ impl SyncView {
                 match out {
                     Ok(rep) => {
                         if rep.committed > 0 {
-                            this.saved.clear();
+                            // Only what this round sent: files saved while it ran wait for the next.
+                            for f in &sent {
+                                this.saved.remove(f);
+                            }
                         }
                         if rep.pulled > 0 {
                             this.host.reload_from_disk(cx);
@@ -262,9 +259,12 @@ impl SyncView {
             let now: BTreeSet<String> = s.changes.iter().map(|c| c.path.clone()).collect();
             for c in &s.changes {
                 if self.seen.insert(c.path.clone()) {
-                    let recent = std::fs::metadata(root.join(&c.path))
-                        .and_then(|m| m.modified())
-                        .is_ok_and(|t| t >= self.opened);
+                    // A deleted file has no time to go by: one the app removed (a rename's old
+                    // name) starts ticked like its new name, so they publish together.
+                    let recent = self.saved.contains(&c.path)
+                        || std::fs::metadata(root.join(&c.path))
+                            .and_then(|m| m.modified())
+                            .is_ok_and(|t| t >= self.opened);
                     if recent {
                         self.picked.insert(c.path.clone());
                     }
@@ -483,7 +483,7 @@ impl Render for SyncView {
         );
         if auto {
             page = page.child(div().text_xs().text_color(theme.muted_foreground).child(
-                "Sync commits only the notes you save here. Edits made in other programs wait for Publish. It never force-pushes, and it holds a push while the checker finds errors.",
+                "Sync commits only what Lorewright writes: saves, renames, moves, undo. Edits made in other programs wait for Publish. It never force-pushes, and it holds a push while the checker finds errors.",
             ));
         }
 

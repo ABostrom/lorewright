@@ -53,6 +53,9 @@ pub struct Lore {
     pub journal: Option<Journal>,
     /// Text typed in the editor but not saved yet, so a command can save it first.
     pub pending: Option<(usize, String)>,
+    /// Files this app has written since sync last asked (paths from the vault's root): every
+    /// save, command and undo, so sync commits a rename's old and new paths together.
+    written: std::collections::BTreeSet<String>,
     /// Saved views, kept in the vault's `.lorewright/queries.toml`.
     pub queries: Vec<lorewright_core::views::View>,
     /// A query on its way from one view to another: (panel name, query).
@@ -90,6 +93,7 @@ impl Lore {
             error: None,
             journal: None,
             pending: None,
+            written: Default::default(),
             queries: Vec::new(),
             handoff: None,
             loaded_view: None,
@@ -294,7 +298,8 @@ impl Lore {
             return Ok(None);
         }
         let before = self.errors();
-        plan.commit(Gate::Warn, self.journal.as_ref())?;
+        let done = plan.commit(Gate::Warn, self.journal.as_ref())?;
+        self.note_written(&done.files);
         self.last_write = std::time::Instant::now();
         if let Some(v) = self.vault.as_mut() {
             v.reload(i)?;
@@ -312,12 +317,29 @@ impl Lore {
             return Err(TxError::Nothing);
         };
         let entry = journal.undo(vault)?;
+        let files: Vec<String> = entry.edits.iter().map(|e| e.rel.clone()).collect();
+        self.note_written(&files);
         self.last_write = std::time::Instant::now();
         let keep = self
             .current
             .map(|i| self.vault.as_ref().unwrap().notes[i].rel.clone());
         self.reload_from_disk(keep, cx);
         Ok(entry.label)
+    }
+
+    /// Remember files written through the journal (paths under docs/, or `../` beside it).
+    fn note_written(&mut self, files: &[String]) {
+        let Some(v) = self.vault.as_ref() else { return };
+        let found: Vec<String> = files
+            .iter()
+            .filter_map(|f| root_rel(&v.root, &v.docs, f))
+            .collect();
+        self.written.extend(found);
+    }
+
+    /// The files written since this was last asked, for sync to commit (and only those).
+    pub fn take_written(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.written).into_iter().collect()
     }
 
     /// The newest undo step's label, if there is one.
@@ -460,8 +482,10 @@ impl Lore {
             return Ok("No change".into());
         }
         let n = plan.edits.len();
-        plan.commit(gate, self.journal.as_ref())
+        let done = plan
+            .commit(gate, self.journal.as_ref())
             .map_err(|e| e.to_string())?;
+        self.note_written(&done.files);
         // Our own write: the file watcher shouldn't reload everything a second time.
         self.last_write = std::time::Instant::now();
         self.reload_from_disk(keep, cx);
@@ -631,5 +655,45 @@ mod tests {
         assert_eq!(super::unwrap_parens("((a == b))"), "a == b");
         assert_eq!(super::unwrap_parens("(a) && (b)"), "(a) && (b)");
         assert_eq!(super::unwrap_parens(""), "");
+    }
+}
+
+/// A journalled path (from docs/, maybe `../maps/x.json`) as a path from the vault's root, with
+/// `/` separators: `docs/A.md`, `maps/x.json`. None when it lands outside the vault.
+fn root_rel(root: &std::path::Path, docs: &std::path::Path, f: &str) -> Option<String> {
+    use std::path::{Component, PathBuf};
+    let tidy = |p: &std::path::Path| -> PathBuf {
+        let mut out = PathBuf::new();
+        for c in p.components() {
+            match c {
+                Component::ParentDir => {
+                    out.pop();
+                }
+                Component::CurDir => {}
+                c => out.push(c),
+            }
+        }
+        out
+    };
+    let full = tidy(&docs.join(f));
+    let rel = full.strip_prefix(tidy(root)).ok()?;
+    Some(rel.to_string_lossy().replace('\\', "/"))
+}
+
+#[cfg(test)]
+mod written_tests {
+    // Not `super::*`: that brings gpui's own `test` attribute.
+    use super::root_rel;
+    use std::path::Path;
+
+    #[test]
+    fn journal_paths_become_vault_paths() {
+        let (root, docs) = (Path::new("/v"), Path::new("/v/docs"));
+        assert_eq!(root_rel(root, docs, "R/A b.md").as_deref(), Some("docs/R/A b.md"));
+        assert_eq!(
+            root_rel(root, docs, "../maps/renascita.json").as_deref(),
+            Some("maps/renascita.json")
+        );
+        assert_eq!(root_rel(root, docs, "../../elsewhere.md"), None);
     }
 }
