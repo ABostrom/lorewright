@@ -472,9 +472,6 @@ impl BasePanel for ContentBrowser {
     fn panel_name(&self) -> &'static str {
         "ContentBrowser"
     }
-    fn closable(&self, _: &App) -> bool {
-        false
-    }
 }
 
 impl Panel for ContentBrowser {

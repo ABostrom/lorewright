@@ -123,9 +123,6 @@ impl BasePanel for Outliner {
     fn panel_name(&self) -> &'static str {
         "Outliner"
     }
-    fn closable(&self, _: &App) -> bool {
-        false
-    }
 }
 
 impl Panel for Outliner {

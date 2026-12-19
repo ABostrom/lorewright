@@ -30,8 +30,9 @@ pub struct NoteEditor {
     status: SharedString,
     loading: bool,
     names: crate::complete::Names,
-    /// Lower-case note name (and alias) -> its first trait, for colouring links.
-    targets: std::collections::HashMap<String, String>,
+    headings: crate::complete::Headings,
+    /// Lower-case note name (and alias) -> its traits, for colouring and checking links.
+    targets: std::collections::HashMap<String, Vec<String>>,
     decorations: Option<gpui_kit::component::input::TextDecorationCollection>,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
@@ -45,7 +46,11 @@ impl NoteEditor {
                 .line_number(false)
         });
         let names: crate::complete::Names = Default::default();
-        let provider = std::rc::Rc::new(crate::complete::LinkCompletions { names: names.clone() });
+        let headings: crate::complete::Headings = Default::default();
+        let provider = std::rc::Rc::new(crate::complete::LinkCompletions {
+            names: names.clone(),
+            headings: headings.clone(),
+        });
         editor.update(cx, |e, _| e.lsp_mut().completion_provider = Some(provider));
         let subs = vec![
             cx.subscribe_in(
@@ -84,6 +89,7 @@ impl NoteEditor {
             note: None,
             saved_text: String::new(),
             names,
+            headings,
             targets: Default::default(),
             decorations: None,
             status: "".into(),
@@ -114,95 +120,109 @@ impl NoteEditor {
                     .collect()
             })
             .unwrap_or_default();
+        let heads: std::collections::HashMap<String, Vec<String>> = lore
+            .vault
+            .as_ref()
+            .map(|v| {
+                let mut m = std::collections::HashMap::new();
+                for n in &v.notes {
+                    let h = crate::complete::headings_of(&n.body);
+                    if h.is_empty() {
+                        continue;
+                    }
+                    for a in n
+                        .field("aliases")
+                        .map(lorewright_core::fm::list_items)
+                        .unwrap_or_default()
+                    {
+                        m.entry(a.to_lowercase()).or_insert_with(|| h.clone());
+                    }
+                    m.insert(n.stem.to_lowercase(), h);
+                }
+                m
+            })
+            .unwrap_or_default();
+        *self.headings.borrow_mut() = heads;
         self.targets.clear();
         for (name, traits, aliases) in &list as &Vec<(String, String, Vec<String>)> {
-            let first = traits.as_str().split(", ").next().unwrap_or("").to_string();
+            let all: Vec<String> = traits
+                .split(", ")
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .collect();
             for a in aliases {
                 self.targets
                     .entry(a.to_lowercase())
-                    .or_insert_with(|| first.clone());
+                    .or_insert_with(|| all.clone());
             }
-            self.targets.insert(name.to_lowercase(), first);
+            self.targets.insert(name.to_lowercase(), all);
         }
         *self.names.borrow_mut() = list;
     }
 
-    /// Colour the Markdown: links by the kind of note they reach (red and wavy if it doesn't
-    /// exist yet), and frontmatter keys that none of the note's traits define.
+    /// Colour the Markdown by what it means (see `highlight`): links by the kind of note they
+    /// reach, missing notes, fields pointing at the wrong kind of note, values a field doesn't
+    /// allow, keys no trait defines, callouts, tags and comments.
     fn decorate(&mut self, cx: &mut Context<Self>) {
+        use crate::highlight::Mark;
+        use crate::look::colour;
         use gpui_kit::component::input::TextDecoration;
-        use gpui_kit::{FontStyle, HighlightStyle, UnderlineStyle, hsla};
-        static LINK: std::sync::LazyLock<regex::Regex> =
-            std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]|#^]*)[^\[\]]*\]\]").unwrap());
+        use gpui_kit::{FontStyle, FontWeight, HighlightStyle, UnderlineStyle};
         let text = self.text(cx);
-        let mut out = Vec::new();
-        for c in LINK.captures_iter(&text) {
-            let m = c.get(0).unwrap();
-            let target = c[1].trim();
-            let base = target
-                .rsplit('/')
-                .next()
-                .unwrap_or(target)
-                .trim_end_matches(".md")
-                .to_lowercase();
-            let style = if base.contains('.') && !base.ends_with(".md") {
-                continue; // an attachment
-            } else if let Some(t) = self.targets.get(&base) {
-                HighlightStyle {
-                    color: Some(trait_colour(t)),
-                    ..Default::default()
-                }
-            } else {
-                let red = hsla(0.0, 0.75, 0.62, 1.0);
-                HighlightStyle {
-                    color: Some(red),
-                    underline: Some(UnderlineStyle {
-                        thickness: gpui_kit::px(1.),
-                        color: Some(red),
-                        wavy: true,
-                    }),
-                    ..Default::default()
-                }
-            };
-            out.push(TextDecoration::new(m.range(), style));
-        }
-        // Frontmatter keys the note's traits don't define.
+        let muted = cx.theme().muted_foreground;
         let lore = self.lore.read(cx);
-        if let (Some(schema), Some(fm)) = (lore.schema.as_ref(), text.strip_prefix("---\n")) {
-            let comps = lorewright_core::note::Note::parse(String::new(), &text).components;
-            let common = [
-                "components",
-                "status",
-                "tags",
-                "aliases",
-                "created",
-                "updated",
-                "publish",
-                "cssclasses",
-            ];
-            let end = fm.find("\n---").unwrap_or(fm.len());
-            let mut pos = 4;
-            for line in fm[..end].split_inclusive('\n') {
-                if let Some((k, _)) = line.split_once(':')
-                    && !k.starts_with([' ', '-', '#'])
-                    && !k.is_empty()
-                    && !common.contains(&k)
-                    && !k.starts_with("aat-")
-                    && !comps.is_empty()
-                    && schema.field(&comps, k).is_none()
-                {
-                    out.push(TextDecoration::new(
-                        pos..pos + k.len(),
-                        HighlightStyle {
-                            color: Some(hsla(0.11, 0.8, 0.6, 1.0)),
-                            font_style: Some(FontStyle::Italic),
-                            ..Default::default()
-                        },
-                    ));
-                }
-                pos += line.len();
-            }
-        }
+        let marks = crate::highlight::marks(&text, lore.schema.as_ref(), &self.targets);
+        let wavy = |c: gpui_kit::Hsla| HighlightStyle {
+            color: Some(c),
+            underline: Some(UnderlineStyle {
+                thickness: gpui_kit::px(1.),
+                color: Some(c),
+                wavy: true,
+            }),
+            ..Default::default()
+        };
+        let plain = |c: gpui_kit::Hsla| HighlightStyle {
+            color: Some(c),
+            ..Default::default()
+        };
+        let out: Vec<TextDecoration> = marks
+            .into_iter()
+            .map(|(range, mark)| {
+                let style = match mark {
+                    Mark::Link(t) if t.is_empty() => plain(cx.theme().link),
+                    Mark::Link(t) => plain(trait_colour(&t)),
+                    Mark::Missing => wavy(colour("missing")),
+                    Mark::WrongKind | Mark::BadValue => wavy(colour("problem")),
+                    Mark::Alias => plain(muted),
+                    Mark::Embed => HighlightStyle {
+                        font_style: Some(FontStyle::Italic),
+                        ..Default::default()
+                    },
+                    Mark::Key(t) => HighlightStyle {
+                        color: Some(trait_colour(&t).opacity(0.85)),
+                        font_weight: Some(FontWeight::MEDIUM),
+                        ..Default::default()
+                    },
+                    Mark::UnknownKey => HighlightStyle {
+                        color: Some(colour("problem")),
+                        font_style: Some(FontStyle::Italic),
+                        ..Default::default()
+                    },
+                    Mark::Callout(_) => HighlightStyle {
+                        color: Some(colour("callout")),
+                        font_weight: Some(FontWeight::BOLD),
+                        ..Default::default()
+                    },
+                    Mark::Tag => plain(colour("tag")),
+                    Mark::Comment => HighlightStyle {
+                        color: Some(colour("comment")),
+                        font_style: Some(FontStyle::Italic),
+                        ..Default::default()
+                    },
+                };
+                TextDecoration::new(range, style)
+            })
+            .collect();
         match &self.decorations {
             Some(d) => d.set(out, cx),
             None => {
@@ -348,9 +368,6 @@ impl BasePanel for NoteEditor {
     fn panel_name(&self) -> &'static str {
         "NoteEditor"
     }
-    fn closable(&self, _: &App) -> bool {
-        false
-    }
 }
 
 impl Panel for NoteEditor {
@@ -465,18 +482,11 @@ impl Render for NoteEditor {
 
 /// A steady colour per trait, so places, people and groups read differently at a glance.
 pub(crate) fn trait_colour(t: &str) -> gpui_kit::Hsla {
-    let h = match t {
-        "settlement" | "region" | "continent" | "landmark" => 0.33,
-        "character" | "deity" => 0.58,
-        "faction" | "house" | "organisation" => 0.78,
-        "range" | "waterway" | "feature" => 0.45,
-        "event" | "era" | "chronicle" => 0.08,
-        _ => {
-            let n = t
-                .bytes()
-                .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-            (n % 360) as f32 / 360.0
-        }
-    };
-    gpui_kit::hsla(h, 0.55, 0.68, 1.0)
+    if let Some(role) = crate::look::role_of_trait(t) {
+        return crate::look::colour(role);
+    }
+    let n = t
+        .bytes()
+        .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    gpui_kit::hsla((n % 360) as f32 / 360.0, 0.55, 0.68, 1.0)
 }
