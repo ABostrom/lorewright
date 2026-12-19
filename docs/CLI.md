@@ -222,6 +222,13 @@ All take `--json`; `date set` and `dates migrate` take `--dry-run`.
 | `here x,y` | what the map says about a point |
 | `titles [note]` | characters' titles, worded from `role`, `role_of` and `.lorewright/roles.toml` |
 
+## Export
+
+`export <json|foundry> --out <dir> [--where <query>] [--view <name>] [--audience public|gm]` writes
+the chosen notes for another tool: `lore.json` for game engines and scripts, or Foundry VTT journal
+entries plus an `import.js` macro. `public` (the default) follows the wiki's hiding rules. See
+[Export.md](Export.md). From the export plugin.
+
 ## Checker fixes
 
 `check --json` gives every finding an `id` that stays the same while the finding does, and the
