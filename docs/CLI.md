@@ -59,7 +59,7 @@ are written is in [Knowledge.md](Knowledge.md).
 `Character && house == [[House Orien]] && age > 16`. A bare word is a trait test (`character`,
 `Settlement`) or a filled field (`province`). `Trait.field` tests both. Operators: `== != < <= > >=`,
 `contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers, enums
-in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`.
+in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`, `tags` (the `tags:` field plus `#tag` words in the body, without the `#`).
 
 ### Saved views
 
