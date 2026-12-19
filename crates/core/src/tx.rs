@@ -134,9 +134,7 @@ impl<'a> Tx<'a> {
         let (errors_before, errors_after) = match schema {
             Some(schema) if !edits.is_empty() => {
                 let mut next = self.vault.clone();
-                for e in &edits {
-                    next.put(&e.rel, e.after.as_deref());
-                }
+                next.put_many(edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
                 (count_errors(self.vault, schema), count_errors(&next, schema))
             }
             _ => (0, 0),
