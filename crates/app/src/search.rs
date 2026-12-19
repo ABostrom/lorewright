@@ -130,7 +130,7 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                             let hit = found_c.read(cx).hits.get(ix.row).cloned();
                             window.close_dialog(cx);
                             if let Some(h) = hit {
-                                lore_c.update(cx, |l, cx| l.open_note(h.note, cx));
+                                lore_c.update(cx, |l, cx| l.show_note(h.note, cx));
                             }
                         }),
                 )

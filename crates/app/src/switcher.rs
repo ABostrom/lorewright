@@ -209,7 +209,14 @@ fn make(lore: &Entity<Lore>, traits: Vec<String>, name: String, window: &mut Win
         )
     });
     let msg = match result {
-        Ok(msg) => msg,
+        Ok(msg) => {
+            lore.update(cx, |l, cx| {
+                if let Some(i) = l.current {
+                    l.edit_note(i, cx);
+                }
+            });
+            msg
+        }
         Err(e) => format!("Couldn't make {name}: {e}"),
     };
     window.push_notification(msg, cx);
@@ -353,7 +360,7 @@ fn open_with(lore: Entity<Lore>, new_first: bool, query: &str, window: &mut Wind
                             let row = sw_c.read(cx).row(ix.row);
                             window.close_dialog(cx);
                             match row {
-                                Row::Note(i) => lore_c.update(cx, |l, cx| l.open_note(i, cx)),
+                                Row::Note(i) => lore_c.update(cx, |l, cx| l.show_note(i, cx)),
                                 Row::Create(k) => {
                                     let made = sw_c.read(cx).create.get(k).cloned();
                                     if let Some((traits, name)) = made {

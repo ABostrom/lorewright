@@ -22,6 +22,9 @@ pub enum LoreEvent {
     QueryChosen(usize),
     /// The saved queries changed.
     QueriesChanged,
+    /// The user asked to see the current note (Ctrl K, search): bring the note panel to the front,
+    /// even if another tab (Map, Graph) is in front of it.
+    ShowNote { edit: bool },
 }
 
 pub struct Lore {
@@ -151,6 +154,18 @@ impl Lore {
         self.current = Some(i);
         cx.emit(LoreEvent::NoteOpened);
         cx.notify();
+    }
+
+    /// Open note `i` and bring the note panel to the front: for "go to this note" commands.
+    pub fn show_note(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.open_note(i, cx);
+        cx.emit(LoreEvent::ShowNote { edit: false });
+    }
+
+    /// `show_note`, ready to type in: for a note just made.
+    pub fn edit_note(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.open_note(i, cx);
+        cx.emit(LoreEvent::ShowNote { edit: true });
     }
 
     /// Open a link target (`Name`, `Folder/Name`, `Name#Heading`). Returns false if it isn't a note.
@@ -334,6 +349,8 @@ impl Lore {
         let n = plan.edits.len();
         plan.commit(gate, self.journal.as_ref())
             .map_err(|e| e.to_string())?;
+        // Our own write: the file watcher shouldn't reload everything a second time.
+        self.last_write = std::time::Instant::now();
         self.reload_from_disk(keep, cx);
         let first = log.first().cloned().unwrap_or_else(|| label.to_string());
         Ok(if n > 1 {
