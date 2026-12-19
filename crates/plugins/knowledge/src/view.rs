@@ -1,6 +1,7 @@
 //! The Claims panel: for the open note, every claim written in it (its truth, and who tells,
 //! believes or doubts it, marked lie / false belief / truth), then the claims elsewhere that the
-//! note's person or group holds. Click a name to go there.
+//! note's person or group holds. Click a name to go there. "See as" shows the note as one of its
+//! holders would tell it.
 
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -20,6 +21,8 @@ pub struct ClaimsView {
     focus_handle: FocusHandle,
     host: HostRef,
     knowledge: Option<Knowledge>,
+    /// Showing a note as this holder reads it: (note, holder).
+    see_as: Option<(usize, Holder)>,
     _subs: Vec<Subscription>,
 }
 
@@ -41,6 +44,7 @@ impl ClaimsView {
             focus_handle: cx.focus_handle(),
             host,
             knowledge: None,
+            see_as: None,
             _subs: subs,
         }
     }
@@ -118,6 +122,62 @@ impl Render for ClaimsView {
             return muted("Open a note to see its claims.".into());
         };
         let k = self.knowledge.get_or_insert_with(|| Knowledge::of(v));
+        if let Some((sn, h)) = &self.see_as
+            && *sn == n
+        {
+            let text = crate::render::view_as(v, k, h, n);
+            let mut page =
+                v_flex().gap_0p5().p_2().child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .pb_2()
+                        .child(
+                            div().flex_1().text_xs().text_color(theme.muted_foreground).child(
+                                format!("{} AS {} TELLS IT", v.notes[n].stem, h.name(v)).to_uppercase(),
+                            ),
+                        )
+                        .child(
+                            div()
+                                .id("see-as-close")
+                                .px_2()
+                                .rounded_md()
+                                .text_xs()
+                                .cursor_pointer()
+                                .bg(theme.secondary)
+                                .hover(|d| d.bg(theme.secondary_hover))
+                                .child("Back")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.see_as = None;
+                                    cx.notify()
+                                })),
+                        ),
+                );
+            // The frontmatter as plain `field: value` lines, without its fences or components.
+            let mut fm = false;
+            for (i, l) in text.lines().enumerate() {
+                if l == "---" && (i == 0 || fm) {
+                    fm = i == 0;
+                    continue;
+                }
+                if fm && l.starts_with("components:") {
+                    continue;
+                }
+                page = page.child(
+                    div()
+                        .text_sm()
+                        .min_h(px(14.))
+                        .when(l.starts_with('#'), |d| d.font_weight(FontWeight::SEMIBOLD))
+                        .child(l.to_string()),
+                );
+            }
+            return div()
+                .id("see-as-scroll")
+                .size_full()
+                .overflow_y_scroll()
+                .child(page)
+                .into_any_element();
+        }
         let on = k.on(n);
         let me = Holder::Note(n);
         let held: Vec<usize> = (0..k.claims.len())
@@ -155,6 +215,43 @@ impl Render for ClaimsView {
         };
 
         let mut list = v_flex().gap_3().p_2();
+        // Everyone with a stance on a claim here: each can be "seen as".
+        let mut holders: Vec<Holder> = Vec::new();
+        for &ci in &on {
+            for h in k.stances(ci).0.into_keys() {
+                if !holders.contains(&h) {
+                    holders.push(h);
+                }
+            }
+        }
+        if !holders.is_empty() {
+            let mut row = h_flex().flex_wrap().gap_1().items_center().child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .mr_1()
+                    .child("SEE AS"),
+            );
+            for (i, h) in holders.into_iter().enumerate() {
+                let label = h.name(v);
+                row = row.child(
+                    div()
+                        .id(("see-as", i))
+                        .px_2()
+                        .rounded_md()
+                        .text_xs()
+                        .cursor_pointer()
+                        .bg(theme.secondary)
+                        .hover(|d| d.bg(theme.secondary_hover))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.see_as = Some((n, h.clone()));
+                            cx.notify()
+                        })),
+                );
+            }
+            list = list.child(row);
+        }
         if !on.is_empty() {
             list = list.child(
                 div()

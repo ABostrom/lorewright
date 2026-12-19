@@ -107,7 +107,9 @@ Two holders believing opposite things is never a problem: that is how lore works
 
 The CLI commands are in [CLI.md](CLI.md#knowledge-the-knowledge-plugin). In the app, the Claims panel
 shows the open note's claims with each holder's case marked (red lie, amber false belief, green truth),
-then the claims elsewhere that the note's person or group holds.
+then the claims elsewhere that the note's person or group holds. Its **See as** row names everyone
+with a stance on a claim in the note: pick one to read the note as they would tell it (the same
+text as `lorewright view-as`), and **Back** to return.
 
-Still to come: a "See as" switch for the whole app, marks in the editor, a knowledge table, browser
+Still to come: "See as" for the whole app (every note and view at once), marks in the editor, a knowledge table, browser
 fields, and tracking what the players have learned.
