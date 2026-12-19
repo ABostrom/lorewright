@@ -1,0 +1,15 @@
+name = "region"
+body = ["Overview", "Geography", "Settlements", "History"]
+
+[fields]
+continent = { type = "link", to = ["continent"] }
+climate = { type = "text" }
+terrain = { type = "list<text>" }
+dominant_culture = { type = "text" }
+controlled_by = { type = "link", to = ["character", "faction", "house", "organisation"] }
+settlements = { type = "list<link>", to = ["settlement"] }
+features = { type = "list<link>", to = ["feature"], note = "forests, deserts, swamps... in this region" }
+
+# A child names its parent here; the parent's list is kept in step.
+[relations]
+continent = { inverse = "continent.provinces" }

@@ -1,0 +1,11 @@
+name = "era"
+body = ["Overview", "Themes", "Key Events", "Key Chronicles"]
+
+[fields]
+code = { type = "text" }
+date = { type = "text", note = "when it began, in the world's own dating" }
+end = { type = "text", note = "when it ended" }
+preceded_by = { type = "text" }
+followed_by = { type = "text" }
+defining_events = { type = "list<text>" }
+defining_chronicles = { type = "list<text>" }

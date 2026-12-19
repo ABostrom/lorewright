@@ -74,8 +74,10 @@ transactions like every other change.
 `include_str!("../types/claim.toml")`. They join the vault's own traits when the schema loads, and
 a vault's own file for the same trait wins, so a vault can always reshape a plugin's trait. A vault
 with no `.types` folder isn't typed, and gets none. The knowledge plugin brings `claim` and
-`account` this way; a world pack (qualities, professions, ranks, a whole RPG template bundle) would
-bring its traits the same way.
+`account` this way. A world pack (`Kind::World`) brings a whole set, and is the one exception to the
+rule above: switched on, it types a vault that has no `.types` folder. `crates/plugins/rpg-pack`
+is the first: `lorewright plugins --on rpg` and a plain folder of notes has places, people,
+factions, history and play to fill in.
 
 ## Build steps
 
@@ -116,7 +118,8 @@ One at a time, each as its own change:
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, and pinning made places on town maps). The engine stays in `lorewright-gen` and the CLI's `gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
-| Qualities, professions, class and ranks, the RPG template bundle | world | the types hook is ready (`Plugin::types`); the bundles themselves are still to make |
+| RPG template bundle | world | new, `crates/plugins/rpg-pack` (id `rpg`, off until a vault turns it on): 34 traits for a tabletop world, from Renascitur's with its names taken out. Turned on, it types a vault with no `.types` folder; a vault's own trait files still win |
+| Qualities, professions, class and ranks | world | the types hook is ready; these belong in a world's own pack (Renascitur's), not the engine |
 | Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
 | Site export | tool | stays in the core for now: `lorewright site` is how the web app and the Pages site are built, and its flags are richer than a plugin command's plain words |

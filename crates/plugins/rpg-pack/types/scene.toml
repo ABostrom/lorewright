@@ -1,0 +1,8 @@
+name = "scene"
+body = ["Setup", "Read Aloud", "Behind the Screen", "Outcomes"]
+
+[fields]
+campaign = { type = "text", note = "the campaign it belongs to, if any" }
+location = { type = "text", note = "where it happens" }
+npcs = { type = "list<text>", note = "characters the players meet" }
+factions = { type = "list<text>", note = "factions involved" }

@@ -1,0 +1,6 @@
+name = "item"
+body = ["Description", "Use"]
+
+[fields]
+rarity = { type = "text", default = "common" }
+origin = { type = "text" }

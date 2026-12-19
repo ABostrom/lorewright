@@ -1,0 +1,11 @@
+name = "range"
+body = ["Geography", "Inhabitants", "History"]
+
+[fields]
+continent = { type = "link", to = ["continent"] }
+kind = { type = "enum", values = ["range", "peak", "massif"], default = "range" }
+inhabited_by = { type = "list<link>", to = ["culture", "faction", "race"] }
+
+# A child names its parent here; the parent's list is kept in step.
+[relations]
+continent = { inverse = "continent.mountains" }

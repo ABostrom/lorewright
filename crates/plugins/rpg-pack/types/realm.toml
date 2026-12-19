@@ -1,0 +1,9 @@
+name = "realm"
+body = ["Overview", "Nature", "Inhabitants", "Connections", "History"]
+
+[fields]
+parent_realm = { type = "link", to = ["realm"], note = "the realm this one is part of, e.g. a plane of water inside the elemental planes" }
+nature = { type = "text", note = "what kind of plane it is, in your words" }
+ruled_by = { type = "text" }
+connected_to = { type = "list<link>", to = ["realm"], note = "realms you can reach from here" }
+inhabited_by = { type = "list<link>", to = ["culture", "faction", "race"] }

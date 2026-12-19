@@ -1,0 +1,9 @@
+name = "session"
+body = ["Goal", "Scenes", "Notes After Play"]
+
+[fields]
+campaign = { type = "text", note = "the campaign it belongs to" }
+session = { type = "text", default = "1" }
+played_on = { type = "text" }
+handouts = { type = "list<text>" }
+npcs = { type = "list<text>" }

@@ -1,0 +1,10 @@
+name = "handout"
+body = ["Behind the Screen"]
+
+[fields]
+campaign = { type = "text", note = "the campaign it belongs to" }
+format = { type = "enum", values = ["letter", "notice", "map", "journal", "contract"], open = true, default = "letter" }
+from = { type = "text", note = "who wrote or issued it in the world" }
+to = { type = "text", note = "who it is addressed to" }
+delivered = { type = "text", note = "when the players get it: session or moment" }
+reveals = { type = "list<text>", note = "notes whose lore it shows the players" }

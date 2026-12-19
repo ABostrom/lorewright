@@ -1,0 +1,12 @@
+name = "cosmic-force"
+body = ["Nature", "Manifestations", "Mortal Contact"]
+
+[fields]
+opposed_by = { type = "text" }
+related_forces = { type = "list<text>" }
+part_of = { type = "link", to = ["cosmic-force"], note = "the group of forces it belongs to" }
+members = { type = "list<link>", to = ["cosmic-force"], note = "for a group of forces: the forces in it" }
+
+# A child names its parent here; the parent's list is kept in step.
+[relations]
+part_of = { inverse = "cosmic-force.members" }
