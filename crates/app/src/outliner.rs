@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, HashSet};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::ListItem;
-use gpui_kit::component::tree::{TreeItem, TreeState, tree};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::tree::{TreeEntry, TreeItem, TreeState, tree};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -19,6 +20,8 @@ pub struct Outliner {
     filter: Entity<InputState>,
     /// The folders the user had open, kept when the tree is rebuilt (after any edit or reload).
     opened: Option<HashSet<SharedString>>,
+    /// The vault just opened: leave the tree at its top rather than scroll to the start note.
+    quiet: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -62,10 +65,11 @@ impl Outliner {
             cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| match ev {
                 LoreEvent::VaultOpened => {
                     this.opened = None;
+                    this.quiet = true;
                     this.rebuild(cx)
                 }
                 LoreEvent::Reloaded => this.rebuild(cx),
-                LoreEvent::NoteOpened => this.reveal_current(cx),
+                LoreEvent::NoteOpened => this.reveal_current(true, cx),
                 LoreEvent::QueriesChanged => cx.notify(),
                 _ => {}
             }),
@@ -81,6 +85,7 @@ impl Outliner {
             tree,
             filter,
             opened: None,
+            quiet: true,
             _subs: subs,
         };
         this.rebuild(cx);
@@ -108,13 +113,17 @@ impl Outliner {
     }
 
     /// Open the folders down to the current note, select it and scroll it into view, as VS Code does.
-    fn reveal_current(&mut self, cx: &mut Context<Self>) {
+    /// With `scroll` false (a rebuild) it only marks the note, leaving the folders and scroll alone.
+    fn reveal_current(&mut self, scroll: bool, cx: &mut Context<Self>) {
         let Some(i) = self.lore.read(cx).current else {
             return;
         };
         let id: SharedString = format!("n:{i}").into();
+        let scroll = scroll && !std::mem::take(&mut self.quiet);
         self.tree.update(cx, |t, cx| {
-            t.reveal_item(&id, ScrollStrategy::Nearest, cx);
+            if scroll {
+                t.reveal_item(&id, ScrollStrategy::Nearest, cx);
+            }
             if let Some(ix) = t.index_of(&id) {
                 t.set_selected_index(Some(ix), cx);
             }
@@ -155,7 +164,7 @@ impl Outliner {
             }
         };
         self.tree.update(cx, |t, cx| t.set_items(items, cx));
-        self.reveal_current(cx);
+        self.reveal_current(false, cx);
         cx.notify();
     }
 }
@@ -183,6 +192,7 @@ impl Panel for Outliner {
 impl Render for Outliner {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lore = self.lore.clone();
+        let lore_menu = self.lore.clone();
         let current = self.lore.read(cx).current;
         let queries = self.lore.read(cx).queries.clone();
         let loaded = self.lore.read(cx).loaded();
@@ -242,10 +252,8 @@ impl Render for Outliner {
             .child(saved)
             .child(Input::new(&self.filter).small().cleanable(true))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(tree(&self.tree, move |ix, entry, selected, _, cx| {
+                div().flex_1().min_h_0().child(
+                    tree(&self.tree, move |ix, entry, selected, _, cx| {
                         let item = entry.item();
                         let id = item.id.clone();
                         let is_dir = entry.is_folder();
@@ -278,7 +286,49 @@ impl Render for Outliner {
                             });
                         }
                         row
-                    })),
+                    })
+                    .context_menu(move |_, entry, menu, _, _| row_menu(&lore_menu, entry, menu)),
+                ),
             )
     }
+}
+
+/// Right-click on a row: what any file tree offers. A note: open, rename, delete, copy its link.
+/// A folder: make a note in it.
+fn row_menu(lore: &Entity<Lore>, entry: &TreeEntry, menu: PopupMenu) -> PopupMenu {
+    let id = entry.item().id.clone();
+    if let Some(folder) = id.strip_prefix("d:") {
+        let (lore, folder) = (lore.clone(), folder.to_string());
+        return menu.item(
+            PopupMenuItem::new("New note here…").on_click(move |_, window, cx| {
+                crate::switcher::open_new_in(lore.clone(), &folder, window, cx);
+            }),
+        );
+    }
+    let Some(i) = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok()) else {
+        return menu;
+    };
+    let open = move |lore: &Entity<Lore>, cx: &mut App| lore.update(cx, |l, cx| l.show_note(i, cx));
+    let (l1, l2, l3, l4) = (lore.clone(), lore.clone(), lore.clone(), lore.clone());
+    menu.item(PopupMenuItem::new("Open").on_click(move |_, _, cx| open(&l1, cx)))
+        .item(PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
+            open(&l2, cx);
+            crate::note_actions::rename(l2.clone(), window, cx);
+        }))
+        .item(PopupMenuItem::new("Copy link").on_click(move |_, _, cx| {
+            let stem = l3
+                .read(cx)
+                .vault
+                .as_ref()
+                .and_then(|v| v.notes.get(i))
+                .map(|n| n.stem.clone());
+            if let Some(stem) = stem {
+                cx.write_to_clipboard(ClipboardItem::new_string(format!("[[{stem}]]")));
+            }
+        }))
+        .separator()
+        .item(PopupMenuItem::new("Delete…").on_click(move |_, window, cx| {
+            open(&l4, cx);
+            crate::note_actions::delete(l4.clone(), window, cx);
+        }))
 }

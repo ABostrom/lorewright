@@ -17,6 +17,8 @@ pub struct Switcher {
     pub create: Vec<(Vec<String>, String)>,
     /// Ctrl N: the offers to make a note come first.
     new_first: bool,
+    /// The folder a note made here goes in (under docs/); empty for the vault's top.
+    folder: String,
 }
 
 /// What to offer to make from the query: `settlement: Ashford` makes a settlement; a bare name is
@@ -162,6 +164,7 @@ impl Switcher {
             results,
             create: Vec::new(),
             new_first: false,
+            folder: String::new(),
         }
     }
 
@@ -200,11 +203,18 @@ enum Row {
 }
 
 /// Make the note offered as `create[k]`, from its traits' templates, and open it.
-fn make(lore: &Entity<Lore>, traits: Vec<String>, name: String, window: &mut Window, cx: &mut App) {
+fn make(
+    lore: &Entity<Lore>,
+    traits: Vec<String>,
+    name: String,
+    folder: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let result = lore.update(cx, |l, cx| {
         l.run(
             &format!("new {name}"),
-            |ops| ops.create_from(&traits, &name, "", vec![], None).map(|_| ()),
+            |ops| ops.create_from(&traits, &name, &folder, vec![], None).map(|_| ()),
             cx,
         )
     });
@@ -224,26 +234,39 @@ fn make(lore: &Entity<Lore>, traits: Vec<String>, name: String, window: &mut Win
 
 /// Open the switcher over the window.
 pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
-    open_with(lore, false, "", window, cx);
+    open_with(lore, false, "", "", window, cx);
 }
 
 /// Ctrl N: the switcher, ready to make a note. Type its name (and `trait:` to choose its kind).
 pub fn open_new(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
-    open_with(lore, true, "", window, cx);
+    open_with(lore, true, "", "", window, cx);
 }
 
 /// A link to a note not written yet was followed: offer to create it, as Obsidian does on click.
 pub fn open_new_named(lore: Entity<Lore>, name: &str, window: &mut Window, cx: &mut App) {
-    open_with(lore, true, name, window, cx);
+    open_with(lore, true, name, "", window, cx);
 }
 
-fn open_with(lore: Entity<Lore>, new_first: bool, query: &str, window: &mut Window, cx: &mut App) {
+/// "New note here…" on a folder in the Outliner: the note is made in that folder.
+pub fn open_new_in(lore: Entity<Lore>, folder: &str, window: &mut Window, cx: &mut App) {
+    open_with(lore, true, "", folder, window, cx);
+}
+
+fn open_with(
+    lore: Entity<Lore>,
+    new_first: bool,
+    query: &str,
+    folder: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if lore.read(cx).vault.is_none() {
         return;
     }
     let sw = cx.new(|cx| {
         let mut s = Switcher::new(lore.clone(), window, cx);
         s.new_first = new_first;
+        s.folder = folder.to_string();
         if new_first {
             s.results.clear();
         }
@@ -363,8 +386,9 @@ fn open_with(lore: Entity<Lore>, new_first: bool, query: &str, window: &mut Wind
                                 Row::Note(i) => lore_c.update(cx, |l, cx| l.show_note(i, cx)),
                                 Row::Create(k) => {
                                     let made = sw_c.read(cx).create.get(k).cloned();
+                                    let folder = sw_c.read(cx).folder.clone();
                                     if let Some((traits, name)) = made {
-                                        make(&lore_c, traits, name, window, cx);
+                                        make(&lore_c, traits, name, folder, window, cx);
                                     }
                                 }
                                 Row::None => {}
