@@ -34,8 +34,23 @@ pub struct FamilyTree {
     up: usize,
     down: usize,
     size: Rc<Cell<Size<Pixels>>>,
+    tab: Tab,
     _subs: Vec<Subscription>,
 }
+
+/// What the panel shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    /// The tree around the current person.
+    Tree,
+    /// Everyone related to them, with what they are, then friends and rivals.
+    Kin,
+    /// Partners, kin and friends on rival sides.
+    Tensions,
+}
+
+/// How far the Kin list reaches, in parent, child and partner steps.
+const KIN_STEPS: usize = 5;
 
 impl FamilyTree {
     pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
@@ -61,6 +76,7 @@ impl FamilyTree {
             up: 2,
             down: 2,
             size: Rc::new(Cell::new(size(px(900.), px(600.)))),
+            tab: Tab::Tree,
             _subs: subs,
         }
     }
@@ -124,16 +140,8 @@ fn lay_out(f: &Family, v: &Vault, focus: usize, up: usize, down: usize) -> Layou
     // Up: the parents of the blood relatives in the row below, ordered over their children.
     for g in 1..=up as i32 {
         let below = &rows[&(1 - g)];
-        let blood: Vec<usize> = if g == 1 {
-            below
-                .iter()
-                .copied()
-                .filter(|&i| i == focus || !f.partners(focus).contains(&i))
-                .collect()
-        } else {
-            below.clone()
-        };
-        let mut row: Vec<usize> = blood
+        // Partners' parents come too: in-laws sit above the partner they belong to.
+        let mut row: Vec<usize> = below
             .iter()
             .flat_map(|&i| f.parents(i).iter().copied())
             .filter(|p| placed.insert(*p))
@@ -213,6 +221,145 @@ fn house_key(v: &Vault, i: usize) -> String {
         .unwrap_or_else(|| "character".into())
 }
 
+impl FamilyTree {
+    fn tabs(&self, cx: &Context<Self>) -> Div {
+        let mut row = h_flex().gap_1();
+        for (id, label, tab) in [
+            ("tab-tree", "Tree", Tab::Tree),
+            ("tab-kin", "Kin", Tab::Kin),
+            ("tab-tensions", "Tensions", Tab::Tensions),
+        ] {
+            let on = self.tab == tab;
+            row = row.child(
+                Button::new(id)
+                    .xsmall()
+                    .when(on, |b| b.primary())
+                    .when(!on, |b| b.ghost())
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.tab = tab;
+                        cx.notify();
+                    })),
+            );
+        }
+        row
+    }
+
+    /// A clickable name.
+    fn person(&self, v: &Vault, i: usize, id: (&'static str, usize), cx: &Context<Self>) -> Stateful<Div> {
+        let theme = cx.theme().clone();
+        div()
+            .id(id)
+            .text_sm()
+            .text_color(theme.link)
+            .cursor_pointer()
+            .hover(|d| d.underline())
+            .when(dead(v, i), |d| d.opacity(0.6))
+            .child(v.notes[i].stem.clone())
+            .on_click(cx.listener(move |this, _, _, cx| this.host.open_note(i, cx)))
+    }
+
+    fn heading(text: &str, cx: &App) -> Div {
+        div()
+            .pt_2()
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(text.to_uppercase())
+    }
+
+    /// Everyone related by blood or marriage, with what they are; then friends and rivals.
+    fn kin_list(&self, v: &Vault, c: usize, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let mut col = v_flex().gap_1().p_3();
+        let kin = self.family.kin_list(v, c, KIN_STEPS);
+        col = col.child(Self::heading("Family", cx));
+        if kin.is_empty() {
+            col = col.child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child("No family in the vault: add parents, children or a spouse to their fields."),
+            );
+        }
+        for (n, (k, word)) in kin.into_iter().enumerate() {
+            col = col.child(
+                h_flex()
+                    .gap_2()
+                    .child(self.person(v, k, ("kin", n), cx))
+                    .child(div().text_sm().text_color(theme.muted_foreground).child(word)),
+            );
+        }
+        for (field, title) in [("friends", "Friends"), ("rivals", "Rivals")] {
+            let mut people: Vec<usize> = v.linked(c, field);
+            for i in 0..v.notes.len() {
+                if i != c && !people.contains(&i) && v.linked(i, field).contains(&c) {
+                    people.push(i);
+                }
+            }
+            if people.is_empty() {
+                continue;
+            }
+            people.sort_by_key(|&i| v.notes[i].stem.to_lowercase());
+            col = col.child(Self::heading(title, cx));
+            let id = if field == "friends" { "friend" } else { "rival" };
+            for i in people {
+                col = col.child(self.person(v, i, (id, i), cx));
+            }
+        }
+        col.into_any_element()
+    }
+
+    /// Ties that pull against the sides people stand on: this person's first, then the vault's.
+    fn tensions(&self, v: &Vault, c: usize, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let all = lorewright_core::kin::Graph::build(v).tensions();
+        let me = &v.notes[c].stem;
+        let (mine, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| &t.a == me || &t.b == me);
+        let mut col = v_flex().gap_2().p_3();
+        let index = |name: &str| v.notes.iter().position(|n| n.stem == name);
+        let mut n = 0;
+        for (title, list) in [(format!("{me}'s"), mine), ("Across the vault".to_string(), rest)] {
+            if list.is_empty() {
+                continue;
+            }
+            col = col.child(Self::heading(&title, cx));
+            for t in list {
+                n += 1;
+                let mut row = h_flex().gap_2().items_center();
+                for (k, name) in [(0, &t.a), (1, &t.b)] {
+                    if k == 1 {
+                        row = row.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(format!("({})", t.tie)),
+                        );
+                    }
+                    row = match index(name) {
+                        Some(i) => row.child(self.person(v, i, ("tension", n * 2 + k), cx)),
+                        None => row.child(div().text_sm().child(name.clone())),
+                    };
+                }
+                col = col.child(
+                    v_flex().child(row).child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(t.why.clone()),
+                    ),
+                );
+            }
+        }
+        if n == 0 {
+            col =
+                col.child(div().text_sm().text_color(theme.muted_foreground).child(
+                    "No tensions: no partners, kin or friends stand on rival sides (rival_factions).",
+                ));
+        }
+        col.into_any_element()
+    }
+}
+
 impl Render for FamilyTree {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
@@ -231,6 +378,32 @@ impl Render for FamilyTree {
         };
         if self.family.len() != v.notes.len() {
             self.family = Family::of(v);
+        }
+        let tabs = self.tabs(cx);
+        if self.tab != Tab::Tree {
+            let body = match self.tab {
+                Tab::Kin => self.kin_list(v, c, cx),
+                _ => self.tensions(v, c, cx),
+            };
+            return v_flex()
+                .size_full()
+                .child(
+                    h_flex()
+                        .px_2()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .child(tabs),
+                )
+                .child(
+                    div()
+                        .id("lineage-list")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(body),
+                )
+                .into_any_element();
         }
         if !self.family.has_kin(c) {
             return muted(format!(
@@ -400,6 +573,7 @@ impl Render for FamilyTree {
             .py_1()
             .border_b_1()
             .border_color(theme.border)
+            .child(tabs)
             .child(stepper("up", "Generations up", self.up, true))
             .child(stepper("down", "down", self.down, false))
             .child(
