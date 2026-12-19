@@ -48,7 +48,8 @@ h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: 0.02em; }
 .note img { max-width: 100%; border-radius: 6px; }
 .note table { border-collapse: collapse; } .note td, .note th { border: 1px solid var(--line); padding: 4px 8px; }
 .note blockquote { border-left: 3px solid var(--line); margin-left: 0; padding-left: 14px; color: var(--muted); }
-.wl-missing { color: var(--missing); }
+.wl-missing { color: var(--missing); font-style: italic; border-bottom: 1px dotted currentColor; }
+.missing-page h1 { margin-bottom: 4px; }
 .callout { border: 1px solid var(--line); border-left: 4px solid var(--link); border-radius: 6px; padding: 8px 12px; margin: 12px 0; background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .callout-title { font-weight: 600; cursor: default; }
 .callout-warning, .callout-danger { border-left-color: #e0786a; }

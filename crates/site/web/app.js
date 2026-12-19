@@ -35,7 +35,8 @@ function field(n, key) {
 }
 function linkify(text) {
   return esc(text).replace(/\[\[([^\]]+?)\]\]/g, (_, inner) => {
-    const [t, shown] = inner.split("|");
+    const [t0, shown] = inner.split("|");
+    const t = t0.replace(/\\$/, "");
     const i = resolve(t.split("#")[0]);
     const label = esc(shown ?? t);
     return i == null ? `<span class="wl-missing">${label}</span>` : `<a href="${href(notes[i].n)}">${label}</a>`;
@@ -866,6 +867,23 @@ function sidebars() {
 }
 
 // ---------- routing ----------
+// A link to a note that isn't there (renamed, hidden from the public site, or not written yet).
+function showMissing(name) {
+  document.title = `${name} · ${site.title}`;
+  let close = search(name);
+  // Nothing for the whole name: try its longer words, longest first ("Lions Rst" -> "Lions").
+  for (const w of name.split(/\s+/).filter((w) => w.length > 3).sort((a, b) => b.length - a.length)) {
+    if (close.length) break;
+    close = search(w);
+  }
+  close = close.slice(0, 8);
+  $("#main").innerHTML = `<div class="note missing-page"><h1>${esc(name)}</h1>
+    <p class="muted">There is no page called “${esc(name)}” on this site. It may not be written yet, or it may have been renamed.</p>
+    ${close.length ? `<h3>Did you mean</h3><ul>${close.map((i) => `<li><a href="${href(notes[i].n)}">${esc(notes[i].n)}</a> <span class="muted">${esc(notes[i].t.join(", "))}</span></li>`).join("")}</ul>` : ""}
+    <p><a href="#/">Home</a> · <a href="#/browse">Browse everything</a></p></div>`;
+  $("#right").innerHTML = "";
+}
+
 function route() {
   const raw = location.hash.slice(1) || "/";
   const cut = raw.indexOf("?");
@@ -882,6 +900,7 @@ function route() {
   if (path === "/browse") return browse(params);
   if (path === "/map") return showMap(params.get("n") ? resolve(params.get("n")) : null, params.get("m") != null ? +params.get("m") : null);
   if (path === "/timeline") return showTimeline(params);
+  for (const p of ["/n/", "/e/", "/g/"]) if (path.startsWith(p) && path.length > p.length) return showMissing(path.slice(p.length));
   const home = resolve("index") ?? resolve("home") ?? resolve(site.title);
   if (home != null) return showNote(home);
   browse(params);
