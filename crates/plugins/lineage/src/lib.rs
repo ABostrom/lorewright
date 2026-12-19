@@ -35,6 +35,7 @@ impl Plugin for Lineage {
     fn build_steps(&self) -> Vec<BuildStep> {
         vec![BuildStep {
             name: "kin-pairs",
+            parts: &[],
             about: "write the other side of one-way kin links (spouse, parents and children, friends)",
             run: kin_pairs,
         }]
@@ -72,7 +73,10 @@ fn cmd_family(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 /// Kin go both ways: where one note names a spouse, parent, child or friend who doesn't name it
 /// back, add it to the other note. Only where that can't overwrite something: a list gains an
 /// item, an empty field is filled, a field already holding someone else is left for the checker.
-fn kin_pairs(ops: &mut lorewright_core::ops::Ops) -> Result<Vec<String>, String> {
+fn kin_pairs(
+    _: &lorewright_plugin::BuildCx,
+    ops: &mut lorewright_core::ops::Ops,
+) -> Result<Vec<String>, String> {
     use lorewright_core::check::{Cx, OneWayLink, Rule};
     use lorewright_core::kin::{CHILDREN, PARENTS, PARTNERS};
     let Some(schema) = ops.schema() else {
@@ -174,7 +178,12 @@ mod tests {
         let vault = Vault::open(&root).unwrap();
         let schema = Schema::load(&root.join(".types")).unwrap();
         let mut ops = Ops::new(&vault, Some(&schema), "test");
-        let lines = super::kin_pairs(&mut ops).unwrap();
+        let cx = lorewright_plugin::BuildCx {
+            steps: &[],
+            notes: &[],
+            dry_run: true,
+        };
+        let lines = super::kin_pairs(&cx, &mut ops).unwrap();
         assert_eq!(lines, ["kin-pairs: 3 links written back"]);
         let plan = ops.plan();
         let text = |rel: &str| {

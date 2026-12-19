@@ -5,9 +5,9 @@
 //! and redraws the moved notes' maps as one undoable change.
 //!
 //! The map data and drawing (`maps/*.json`, the place maps, the World Map note) are
-//! `lorewright-build`'s, shared with `lorewright build`; this crate is the view.
+//! `lorewright-build`'s; this crate is the view, and the `maps` step of `lorewright build`.
 
-use lorewright_plugin::{Info, Kind, Plugin};
+use lorewright_plugin::{BuildCx, BuildStep, Info, Kind, Plugin};
 
 #[cfg(feature = "ui")]
 pub mod view;
@@ -27,6 +27,28 @@ impl Plugin for MapPlugin {
             on_by_default: true,
         }
     }
+
+    fn build_steps(&self) -> Vec<BuildStep> {
+        vec![BuildStep {
+            name: "maps",
+            parts: &["place-maps", "world-map", "map-report"],
+            about: "the map at the top of each placed note, the World Map note, and where map and notes disagree",
+            run: maps,
+        }]
+    }
+}
+
+/// The map steps (`lorewright-build`'s), narrowed to the parts asked for and the notes named.
+fn maps(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<String>, String> {
+    let all = ["place-maps", "world-map", "map-report"];
+    let parts: Vec<&str> = if cx.wants("maps") {
+        all.to_vec()
+    } else {
+        all.into_iter().filter(|p| cx.steps.contains(p)).collect()
+    };
+    let vault = ops.vault();
+    let out = lorewright_build::maps(vault, ops.tx_mut(), cx.notes, cx.dry_run, &parts)?;
+    Ok(out.lines)
 }
 
 #[cfg(feature = "ui")]
