@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 const SCHEME: &str = "lorewright:";
+/// A link to a note that isn't written yet: drawn in italics, and still handed back on click.
+const NEW_SCHEME: &str = "lorewright-new:";
 const IMAGE: &str = "lorewright-file:";
 
 static EMBED: LazyLock<Regex> =
@@ -61,7 +63,7 @@ const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"];
 /// `[[Target|Shown]]` becomes a link the preview hands back to us; `%% comments %%` vanish;
 /// `![[image.png]]` becomes an image when `find` knows where the file is; callouts get a bold title.
 pub fn to_markdown(body: &str, find: impl Fn(&str) -> Option<String>) -> String {
-    to_markdown_with(body, &find, &|_| None)
+    to_markdown_with(body, &find, &|_| None, &|_| true)
 }
 
 /// The opening of a note (or of one of its sections), for showing it embedded in another.
@@ -117,6 +119,7 @@ pub fn to_markdown_with(
     body: &str,
     find: &dyn Fn(&str) -> Option<String>,
     note: &dyn Fn(&str) -> Option<(String, String)>,
+    exists: &dyn Fn(&str) -> bool,
 ) -> String {
     let s = COMMENT.replace_all(body, "");
     let s = CALLOUT.replace_all(&s, |c: &regex::Captures| {
@@ -165,7 +168,12 @@ pub fn to_markdown_with(
             .filter(|s| !s.is_empty())
             .unwrap_or(target);
         let shown = shown.replace('[', "\\[").replace(']', "\\]");
-        format!("[{shown}]({SCHEME}{})", encode(target))
+        let name = target.split('#').next().unwrap_or(target).trim();
+        if name.is_empty() || exists(name) {
+            format!("[{shown}]({SCHEME}{})", encode(target))
+        } else {
+            format!("*[{shown}]({NEW_SCHEME}{})*", encode(target))
+        }
     });
     s.into_owned()
 }
@@ -178,7 +186,9 @@ pub fn image_path(uri: &str) -> Option<std::path::PathBuf> {
 
 /// The note a preview link points at, if it is one of ours.
 pub fn target_of(url: &str) -> Option<String> {
-    url.strip_prefix(SCHEME).map(decode)
+    url.strip_prefix(SCHEME)
+        .or_else(|| url.strip_prefix(NEW_SCHEME))
+        .map(decode)
 }
 
 #[cfg(test)]
@@ -188,13 +198,28 @@ mod tests {
     #[test]
     fn note_embeds_quote_the_opening() {
         let body = "# Port Ardere\n- [[Ashen Plains]]\n\nA harbour of [[Ash]] and salt.\nMore of it.\n\n## Trade\nFish.\n";
-        let md = to_markdown_with("![[Port Ardere]]\n![[Port Ardere#Trade]]", &|_| None, &|n| {
-            (n == "Port Ardere").then(|| ("Port Ardere".to_string(), body.to_string()))
-        });
+        let md = to_markdown_with(
+            "![[Port Ardere]]\n![[Port Ardere#Trade]]",
+            &|_| None,
+            &|n| (n == "Port Ardere").then(|| ("Port Ardere".to_string(), body.to_string())),
+            &|_| true,
+        );
         assert_eq!(
             md,
             "> **[Port Ardere](lorewright:Port%20Ardere)**\n>\n> A harbour of [Ash](lorewright:Ash) and salt. More of it.\n> **[Port Ardere › Trade](lorewright:Port%20Ardere#Trade)**\n>\n> Fish."
         );
+    }
+
+    #[test]
+    fn missing_notes_are_marked() {
+        let md = to_markdown_with("[[Here]] and [[Nowhere|there]]", &|_| None, &|_| None, &|n| {
+            n == "Here"
+        });
+        assert_eq!(
+            md,
+            "[Here](lorewright:Here) and *[there](lorewright-new:Nowhere)*"
+        );
+        assert_eq!(target_of("lorewright-new:Nowhere").as_deref(), Some("Nowhere"));
     }
 
     #[test]
