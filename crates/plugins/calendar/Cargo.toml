@@ -1,0 +1,18 @@
+[package]
+name = "lorewright-calendar"
+description = "Lorewright plugin: the vault's own calendar (days, weeks, months, festivals, moons), date maths and a month view"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# The desktop panel.
+ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-timeline = { path = "../timeline", default-features = false }
+lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
+gpui-kit = { version = "1", optional = true }
+serde_json.workspace = true

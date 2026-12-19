@@ -96,7 +96,8 @@ event_traits = ["event"]
 people_traits = ["character"]
 ```
 
-The names above are examples only.
+The names above are examples only. Weekdays and moons go in the same file: see
+[Calendar.md](Calendar.md), which also has a whole example calendar.
 
 ## Using the strip
 

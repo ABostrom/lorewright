@@ -59,7 +59,7 @@ are written is in [Knowledge.md](Knowledge.md).
 `Character && house == [[House Orien]] && age > 16`. A bare word is a trait test (`character`,
 `Settlement`) or a filled field (`province`). `Trait.field` tests both. Operators: `== != < <= > >=`,
 `contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers, enums
-in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`.
+in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`, `tags` (the `tags:` field plus `#tag` words in the body, without the `#`).
 
 ### Saved views
 
@@ -210,6 +210,13 @@ Dates are read the way notes write them (see [Timeline.md](Timeline.md)): `11500
 | `dates migrate` | copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in world form; old keys stay |
 
 All take `--json`; `date set` and `dates migrate` take `--dry-run`.
+
+## Calendar
+
+`lorewright calendar` reads the calendar file: `calendar day <date>` (weekday, festivals, moons,
+what happened), `calendar month <year> <month>`, `calendar year <year>`,
+`calendar add <date> <n> days|weeks|months|years` and `calendar between <date> and <date>`.
+See [Calendar.md](Calendar.md).
 
 ## Handouts
 

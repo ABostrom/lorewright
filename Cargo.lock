@@ -4041,6 +4041,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "lorewright-build",
+ "lorewright-calendar",
  "lorewright-core",
  "lorewright-export",
  "lorewright-gen",
@@ -4064,6 +4065,7 @@ dependencies = [
  "dirs 6.0.0",
  "gpui-kit",
  "log",
+ "lorewright-calendar",
  "lorewright-core",
  "lorewright-export",
  "lorewright-generate",
@@ -4099,6 +4101,18 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-calendar"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
+ "lorewright-timeline",
+ "serde_json",
 ]
 
 [[package]]
