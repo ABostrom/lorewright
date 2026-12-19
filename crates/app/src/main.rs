@@ -57,7 +57,10 @@ actions!(
         DeleteNote,
         CommandPalette,
         SearchNotes,
-        OpenSettings
+        OpenSettings,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset
     ]
 );
 
@@ -545,6 +548,9 @@ impl Workspace {
             act("Back", "Alt Left", Box::new(Back)),
             act("Forward", "Alt Right", Box::new(Forward)),
             act("Settings", "Ctrl ,", Box::new(OpenSettings)),
+            act("Bigger text", "Ctrl =", Box::new(ZoomIn)),
+            act("Smaller text", "Ctrl -", Box::new(ZoomOut)),
+            act("Text size as set", "Ctrl 0", Box::new(ZoomReset)),
             act("Open vault", "Ctrl O", Box::new(OpenVault)),
             act("Quit", "Ctrl Q", Box::new(Quit)),
         ];
@@ -567,6 +573,26 @@ impl Workspace {
             });
         }
         out
+    }
+
+    /// Ctrl = / Ctrl - / Ctrl 0: text size up, down, or back to the vault's look, as in any
+    /// browser or editor. For this session; the size to keep is in Settings.
+    fn zoom(&mut self, step: f32, cx: &mut Context<Self>) {
+        use gpui_kit::component::Theme;
+        if step == 0. {
+            let look = self
+                .lore
+                .read(cx)
+                .root()
+                .map(|r| look::load(&r))
+                .unwrap_or_default();
+            look::apply(&look, cx);
+            return;
+        }
+        let theme = Theme::global_mut(cx);
+        let size = (f32::from(theme.font_size) + step).clamp(9., 28.);
+        theme.font_size = px(size);
+        cx.refresh_windows();
     }
 
     fn undo_change(&mut self, cx: &mut Context<Self>) {
@@ -832,6 +858,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.show_view(ViewKind::Settings, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(1., cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(-1., cx)))
+            .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(0., cx)))
             .child(top)
             .child(div().flex_1().min_h_0().child(main))
             .child(status)
@@ -867,6 +896,13 @@ fn main() {
                 KeyBinding::new("ctrl-shift-f", SearchNotes, None),
                 KeyBinding::new("ctrl-,", OpenSettings, None),
                 KeyBinding::new("cmd-,", OpenSettings, None),
+                KeyBinding::new("ctrl-=", ZoomIn, None),
+                KeyBinding::new("ctrl-+", ZoomIn, None),
+                KeyBinding::new("ctrl--", ZoomOut, None),
+                KeyBinding::new("ctrl-0", ZoomReset, None),
+                KeyBinding::new("cmd-=", ZoomIn, None),
+                KeyBinding::new("cmd--", ZoomOut, None),
+                KeyBinding::new("cmd-0", ZoomReset, None),
                 KeyBinding::new("cmd-shift-f", SearchNotes, None),
                 KeyBinding::new("cmd-shift-p", CommandPalette, None),
             ]);
