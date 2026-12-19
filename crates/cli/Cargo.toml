@@ -21,5 +21,6 @@ lorewright-lineage = { path = "../plugins/lineage" }
 lorewright-knowledge = { path = "../plugins/knowledge" }
 lorewright-export = { path = "../plugins/export" }
 lorewright-handout = { path = "../plugins/handout" }
+lorewright-calendar = { path = "../plugins/calendar" }
 clap.workspace = true
 serde_json.workspace = true
