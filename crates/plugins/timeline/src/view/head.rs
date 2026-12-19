@@ -106,6 +106,18 @@ impl TimelineView {
         let lo_u = self.left_u;
         let hi_u = self.left_u + strip_w as f64 / self.ppu;
         let mut ticks = 0;
+        // Where the present-day labels sit, so the tick labels under them step aside (a rough
+        // width: small text runs about 6.5 px a character).
+        let text_w = |t: &str| t.chars().count() as f32 * 6.5 + 8.;
+        let present: Vec<(f32, String)> = tl
+            .present
+            .iter()
+            .map(|p| (self.x_of(p.pos.u0), format!("{} · {}", p.label, p.pos.text)))
+            .collect();
+        let taken: Vec<(f32, f32)> = present
+            .iter()
+            .map(|(x, t)| (x - 2., x + 3. + text_w(t)))
+            .collect();
         for s in &tl.axis {
             let y0 = timeline_u_to_year(s, lo_u.max(s.u0));
             let y1 = timeline_u_to_year(s, hi_u.min(s.u1));
@@ -115,6 +127,9 @@ impl TimelineView {
             let mut y = (y0 / step).ceil() * step;
             while y <= y1 && ticks < 400 {
                 let x = self.x_of(s.u0 + (y - s.y0));
+                let label = tl.world(y);
+                let (a, b) = (x, x + text_w(&label));
+                let hidden = taken.iter().any(|&(l, r)| a < r && b > l);
                 scale = scale.child(
                     div()
                         .absolute()
@@ -126,7 +141,7 @@ impl TimelineView {
                         .pl_1()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child(tl.world(y)),
+                        .when(!hidden, |d| d.child(label)),
                 );
                 y += step;
                 ticks += 1;
@@ -166,7 +181,7 @@ impl TimelineView {
             }
         }
         // The present day.
-        for p in &tl.present {
+        for (p, (_, label)) in tl.present.iter().zip(present) {
             let x = self.x_of(p.pos.u0);
             wash = wash.child(
                 div()
@@ -183,8 +198,9 @@ impl TimelineView {
                     .left(px(LEFT + x + 3.))
                     .top_0()
                     .text_xs()
+                    .whitespace_nowrap()
                     .text_color(theme.primary)
-                    .child(format!("{} · {}", p.label, p.pos.text)),
+                    .child(label),
             );
         }
         Head { bands, scale, wash }

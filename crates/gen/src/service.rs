@@ -21,6 +21,17 @@ pub struct Entry {
     /// A pipeline's stages, in order: (id, can be switched off).
     #[serde(default)]
     pub stages: Vec<(String, bool)>,
+    /// The traits a starting note must have one of (`settlement`), or none when it can start
+    /// from anything (or from nothing).
+    #[serde(default)]
+    pub starts_from: Vec<String>,
+}
+
+impl Entry {
+    /// Whether a run can start from a note with these traits.
+    pub fn fits(&self, traits: &[String]) -> bool {
+        self.starts_from.is_empty() || self.starts_from.iter().any(|t| traits.contains(t))
+    }
 }
 
 pub struct Generators {
@@ -41,14 +52,36 @@ impl Generators {
     /// Pipelines first, then generator files.
     pub fn catalog(&self) -> Result<Vec<Entry>, String> {
         let g = Gens::load(&self.root)?;
+        let from =
+            |id: &str| -> Option<Vec<String>> { g.presets.get(id).map(|p| p.from.keys().cloned().collect()) };
         let mut out: Vec<Entry> = g
             .pipelines
             .values()
-            .map(|p| Entry {
-                id: p.id.clone(),
-                kind: "pipeline".into(),
-                description: p.description.clone(),
-                stages: p.stage.iter().map(|s| (s.id.clone(), s.optional)).collect(),
+            .map(|p| {
+                // What the stages that start from the open note accept; one that takes anything
+                // makes the whole pipeline take anything.
+                let mut starts: Vec<String> = Vec::new();
+                let mut any = false;
+                for s in p
+                    .stage
+                    .iter()
+                    .filter(|s| s.from.as_deref().is_none_or(|f| f == "start"))
+                {
+                    match from(&s.generator) {
+                        Some(f) if !f.is_empty() => starts.extend(f),
+                        _ if s.generator.is_empty() => {}
+                        _ => any = true,
+                    }
+                }
+                starts.sort();
+                starts.dedup();
+                Entry {
+                    id: p.id.clone(),
+                    kind: "pipeline".into(),
+                    description: p.description.clone(),
+                    stages: p.stage.iter().map(|s| (s.id.clone(), s.optional)).collect(),
+                    starts_from: if any { vec![] } else { starts },
+                }
             })
             .collect();
         out.extend(g.presets.values().map(|p| Entry {
@@ -56,6 +89,7 @@ impl Generators {
             kind: "generator".into(),
             description: p.description.clone(),
             stages: vec![],
+            starts_from: p.from.keys().cloned().collect(),
         }));
         Ok(out)
     }

@@ -244,13 +244,18 @@ fn lay_out(f: &Family, v: &Vault, focus: usize, up: usize, down: usize) -> Layou
     Layout { rows }
 }
 
+/// Dead by `living_status`, or because a death date is written.
 fn dead(v: &Vault, i: usize) -> bool {
-    v.notes[i]
-        .field("living_status")
+    let n = &v.notes[i];
+    n.field("living_status")
         .is_some_and(|s| matches!(scalar(s).trim(), "deceased" | "dead"))
+        || ["died", "death"]
+            .iter()
+            .any(|f| n.field(f).is_some_and(|s| !matches!(scalar(s).trim(), "" | "''")))
 }
 
-/// The colour a person's card is edged with: their house, so marriages across houses stand out.
+/// The colour a person's card is edged with: their house, else the first side in their
+/// `affiliation`, so marriages across houses and factions stand out.
 fn house_key(v: &Vault, i: usize) -> String {
     let n = &v.notes[i];
     n.field("house")
@@ -262,6 +267,11 @@ fn house_key(v: &Vault, i: usize) -> String {
                 .to_string()
         })
         .filter(|h| !h.is_empty() && h != "''")
+        .or_else(|| {
+            v.linked(i, "affiliation")
+                .first()
+                .map(|&a| v.notes[a].stem.clone())
+        })
         .unwrap_or_else(|| "character".into())
 }
 
@@ -570,8 +580,8 @@ impl FamilyTree {
         let mut col = v_flex().gap_1().p_3();
         let kin = self.family.kin_list(v, c, KIN_STEPS);
         col = col.child(self.adder(v, c, cx));
-        col = col.child(Self::heading("Family", cx));
         if kin.is_empty() {
+            col = col.child(Self::heading("Family", cx));
             col = col.child(
                 div()
                     .text_sm()
@@ -579,13 +589,28 @@ impl FamilyTree {
                     .child("No family in the vault: add parents, children or a spouse to their fields."),
             );
         }
-        for (n, (k, word)) in kin.into_iter().enumerate() {
-            col = col.child(
-                h_flex()
-                    .gap_2()
-                    .child(self.person(v, k, ("kin", n), cx))
-                    .child(div().text_sm().text_color(theme.muted_foreground).child(word)),
-            );
+        // Nearest first within each section, as `kin_list` gives them.
+        let mut n = 0;
+        for group in crate::kin::KIN_GROUPS {
+            let here: Vec<&(usize, String)> = kin
+                .iter()
+                .filter(|(_, w)| crate::kin::kin_group(w) == group)
+                .collect();
+            if here.is_empty() {
+                continue;
+            }
+            col = col.child(Self::heading(group, cx));
+            for (k, word) in here {
+                n += 1;
+                col = col.child(
+                    h_flex().gap_2().child(self.person(v, *k, ("kin", n), cx)).child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(word.clone()),
+                    ),
+                );
+            }
         }
         for (field, title) in [("friends", "Friends"), ("rivals", "Rivals")] {
             let mut people: Vec<usize> = v.linked(c, field);
@@ -728,10 +753,24 @@ impl FamilyTree {
         let all = lorewright_ties::graph::Graph::build(v).tensions();
         let me = &v.notes[c].stem;
         let (mine, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| &t.a == me || &t.b == me);
+        // Then ties that pull on anyone in this person's family.
+        let family: BTreeSet<&str> = self
+            .family
+            .kin_list(v, c, KIN_STEPS)
+            .into_iter()
+            .map(|(k, _)| v.notes[k].stem.as_str())
+            .collect();
+        let (kin, rest): (Vec<_>, Vec<_>) = rest
+            .into_iter()
+            .partition(|t| family.contains(t.a.as_str()) || family.contains(t.b.as_str()));
         let mut col = v_flex().gap_2().p_3();
         let index = |name: &str| v.notes.iter().position(|n| n.stem == name);
         let mut n = 0;
-        for (title, list) in [(format!("{me}'s"), mine), ("Across the vault".to_string(), rest)] {
+        for (title, list) in [
+            (format!("{me}'s"), mine),
+            (format!("In {me}'s family"), kin),
+            ("Across the vault".to_string(), rest),
+        ] {
             if list.is_empty() {
                 continue;
             }
@@ -910,16 +949,34 @@ impl Render for FamilyTree {
         .size_full();
 
         let card_w = (step - 10.).min(CARD_W);
+        // People on the tree tied to someone else on it across rival sides (the Tensions tab
+        // says why): their card says so.
+        let on_tree: BTreeSet<&str> = pos.keys().map(|&i| v.notes[i].stem.as_str()).collect();
+        let mut torn: BTreeSet<String> = BTreeSet::new();
+        for t in lorewright_ties::graph::Graph::build(v).tensions() {
+            if on_tree.contains(t.a.as_str()) && on_tree.contains(t.b.as_str()) {
+                torn.insert(t.a);
+                torn.insert(t.b);
+            }
+        }
+        let warn = theme.danger;
         let mut field = div().relative().size_full().child(wires);
         for (&i, &(x, y)) in &pos {
             let n = &v.notes[i];
             let is_focus = i == c;
+            let rival = torn.contains(&n.stem);
             let word = if is_focus {
-                None
+                rival.then(|| "rival side".to_string())
             } else {
-                self.family.relation(v, c, i).map(|w| self.family.marked(c, i, w))
+                self.family
+                    .relation(v, c, i)
+                    .map(|w| self.family.marked(c, i, w))
+                    .map(|w| if rival { format!("{w} · rival side") } else { w })
             };
+            let gone = dead(v, i);
             let edge = host.trait_colour(&house_key(v, i));
+            // Faded, not see-through: the lines behind a card mustn't show through it.
+            let edge = if gone { edge.opacity(0.45) } else { edge };
             field = field.child(
                 v_flex()
                     .id(("person", i))
@@ -936,7 +993,7 @@ impl Render for FamilyTree {
                     .border_l_4()
                     .border_color(edge)
                     .when(is_focus, |d| d.border_2().border_l_4().bg(theme.secondary_hover))
-                    .when(dead(v, i), |d| d.opacity(0.5))
+                    .when(gone, |d| d.text_color(theme.muted_foreground))
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.secondary_hover))
                     .child(
@@ -955,7 +1012,7 @@ impl Render for FamilyTree {
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis()
-                                .text_color(theme.muted_foreground)
+                                .text_color(if rival { warn } else { theme.muted_foreground })
                                 .child(w),
                         )
                     })
@@ -1007,7 +1064,7 @@ impl Render for FamilyTree {
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child("Edge colour: house · dimmed: dead"),
+                    .child("Edge: house or side · faded: dead · red: rival sides"),
             );
 
         v_flex()

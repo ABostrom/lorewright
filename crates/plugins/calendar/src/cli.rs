@@ -364,6 +364,12 @@ mod tests {
         );
         // A note dated to a year alone isn't put on its first day.
         assert!(!say(&v, &root, "month 2A 300 Thaw").contains("The Flood"));
+        // ...but it is listed under its year, and a note dated to the day is not.
+        let w = crate::World::load(&v).unwrap();
+        let year = |t: &str| w.year_of(&v.notes, t).unwrap().floor() as i64;
+        let names = |y: i64| -> Vec<String> { w.in_year(y).into_iter().map(|(_, n, _)| n).collect() };
+        assert_eq!(names(year("2A 300")), ["The Flood"]);
+        assert!(names(year("2A 310")).is_empty(), "the riot is dated to the day");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

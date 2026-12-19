@@ -1,10 +1,13 @@
 //! The Claims panel: for the open note, every claim written in it (its truth, and who tells,
 //! believes or doubts it, marked lie / false belief / truth), then the claims elsewhere that the
 //! note's person or group holds. Click a name to go there. "See as" shows the note as one of its
-//! holders would tell it. "Every claim" lists the whole vault's claims.
+//! holders would tell it. "Every claim" lists the whole vault's claims. "Add" writes a new claim,
+//! secret or open question into the open note as a callout, ready to fill in.
 
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::vault::Vault;
@@ -13,8 +16,8 @@ use lorewright_plugin_ui::{HostRef, MadeView};
 use crate::model::{Case, Holder, Knowledge, Truth};
 
 /// Makes the panel for the app.
-pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
-    MadeView::new(cx.new(|cx| ClaimsView::new(host, cx)))
+pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| ClaimsView::new(host, window, cx)))
 }
 
 pub struct ClaimsView {
@@ -25,11 +28,71 @@ pub struct ClaimsView {
     see_as: Option<(usize, Holder)>,
     /// Showing every claim in the vault, not just the open note's.
     all: bool,
+    /// What a new claim says, typed before picking what kind it is.
+    draft: Entity<InputState>,
+    /// How the last "Add" went.
+    said: String,
     _subs: Vec<Subscription>,
 }
 
+/// What "Add" writes: a claim that's false, a secret truth, or a question left open.
+#[derive(Clone, Copy)]
+enum NewClaim {
+    False,
+    Secret,
+    Open,
+}
+
+impl NewClaim {
+    /// The callout's head and its lines after the title.
+    fn callout(self) -> (&'static str, &'static str) {
+        match self {
+            NewClaim::False => ("claim", "> truth:: false\n"),
+            NewClaim::Secret => ("truth", ""),
+            NewClaim::Open => ("claim", "> truth:: open\n"),
+        }
+    }
+}
+
+/// A block id from a claim's first words: `The well is poisoned` -> `well-is-poisoned`,
+/// made unique within `body`.
+fn block_id(title: &str, body: &str) -> String {
+    let words: Vec<String> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .filter(|w| !matches!(w.as_str(), "the" | "a" | "an"))
+        .take(4)
+        .collect();
+    let base = if words.is_empty() {
+        "claim".to_string()
+    } else {
+        words.join("-")
+    };
+    let taken = |id: &str| body.contains(&format!("^{id}"));
+    let mut id = base.clone();
+    let mut n = 2;
+    while taken(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
+}
+
+/// `body` with the new callout at its end.
+fn with_claim(body: &str, kind: NewClaim, title: &str) -> String {
+    let (head, rest) = kind.callout();
+    let id = block_id(title, body);
+    let mut out = body.trim_end().to_string();
+    if !out.is_empty() {
+        out.push_str("\n\n");
+    }
+    out.push_str(&format!("> [!{head}] {title} ^{id}\n{rest}"));
+    out
+}
+
 impl ClaimsView {
-    pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
+    pub fn new(host: HostRef, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let me = cx.weak_entity();
         let subs = vec![host.subscribe(
             cx,
@@ -48,6 +111,8 @@ impl ClaimsView {
             knowledge: None,
             see_as: None,
             all: false,
+            draft: cx.new(|cx| InputState::new(window, cx).placeholder("What is claimed or kept secret")),
+            said: String::new(),
             _subs: subs,
         }
     }
@@ -98,6 +163,7 @@ fn truth_colour(t: Truth) -> Hsla {
 /// A small coloured word.
 fn chip(text: impl Into<SharedString>, colour: Hsla) -> Div {
     div()
+        .flex_none()
         .px_1p5()
         .rounded_sm()
         .text_xs()
@@ -137,14 +203,92 @@ impl Render for ClaimsView {
         } else {
             self.note_body(cx)
         };
+        let adding = !self.all && self.see_as.is_none() && self.host.current(cx).is_some();
+        let add = |id: &'static str, label: &'static str, tip: &'static str, kind: NewClaim| {
+            Button::new(id)
+                .xsmall()
+                .ghost()
+                .label(label)
+                .tooltip(tip)
+                .on_click(cx.listener(move |this, _, window, cx| this.add(kind, window, cx)))
+        };
+        let form = v_flex()
+            .gap_1()
+            .px_2()
+            .pt_2()
+            .child(Input::new(&self.draft).small())
+            .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(div().text_xs().text_color(theme.muted_foreground).child("Add as"))
+                    .child(add(
+                        "add-false",
+                        "Lie or rumour",
+                        "A claim that isn't true (truth:: false)",
+                        NewClaim::False,
+                    ))
+                    .child(add(
+                        "add-secret",
+                        "Secret",
+                        "A true thing only the GM knows ([!truth])",
+                        NewClaim::Secret,
+                    ))
+                    .child(add(
+                        "add-open",
+                        "Open question",
+                        "Not settled either way (truth:: open)",
+                        NewClaim::Open,
+                    )),
+            )
+            .when(!self.said.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(self.said.clone()),
+                )
+            });
         v_flex()
             .size_full()
             .child(tabs)
+            .when(adding, |d| d.child(form))
             .child(div().flex_1().min_h_0().child(body))
     }
 }
 
 impl ClaimsView {
+    /// Write the typed claim into the open note as a callout, through the journal (Undo takes it
+    /// back). Who tells or believes it is filled in on the note afterwards.
+    fn add(&mut self, kind: NewClaim, window: &mut Window, cx: &mut Context<Self>) {
+        let title = self.draft.read(cx).value().trim().to_string();
+        if title.is_empty() {
+            self.said = "Type what is claimed first, then pick what it is.".into();
+            cx.notify();
+            return;
+        }
+        let (Some(v), Some(n)) = (self.host.vault(cx), self.host.current(cx)) else {
+            return;
+        };
+        let name = v.notes[n].stem.clone();
+        let body = with_claim(&v.notes[n].body, kind, &title);
+        let done = self.host.run(
+            &format!("claims: add \"{title}\" to {name}"),
+            Box::new(move |ops: &mut lorewright_core::ops::Ops| ops.set_body(&name, &body)),
+            cx,
+        );
+        self.said = match done {
+            Ok(_) => "Added at the end of the note. Add who tells it there, e.g. \
+                      told_by:: [[Name]] (lie). Undo takes it back."
+                .into(),
+            Err(e) => format!("Not added: {e}"),
+        };
+        if self.said.starts_with("Added") {
+            self.draft.update(cx, |d, cx| d.set_value("", window, cx));
+        }
+        cx.notify();
+    }
+
     /// Every claim in the vault, note by note: its truth, whether it's secret, and how many hold
     /// it as a lie, a false belief or the truth. Click one to open its note.
     fn every_claim(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -401,13 +545,18 @@ impl ClaimsView {
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .child(div().flex_1().text_sm().font_weight(FontWeight::SEMIBOLD).child(
-                            if c.title.is_empty() {
-                                c.key(v)
-                            } else {
-                                c.title.clone()
-                            },
-                        ))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(if c.title.is_empty() {
+                                    c.key(v)
+                                } else {
+                                    c.title.clone()
+                                }),
+                        )
                         .when(c.secret(), |d| d.child(chip("secret", theme.muted_foreground)))
                         .child(chip(c.truth.word(), truth_colour(c.truth))),
                 )
@@ -495,5 +644,28 @@ impl ClaimsView {
             .overflow_y_scroll()
             .child(list)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NewClaim, block_id, with_claim};
+
+    #[test]
+    fn new_claims_get_their_own_ids() {
+        assert_eq!(block_id("The well is poisoned!", ""), "well-is-poisoned");
+        assert_eq!(
+            block_id("The well is poisoned", "x ^well-is-poisoned"),
+            "well-is-poisoned-2"
+        );
+        assert_eq!(block_id("??", ""), "claim");
+        assert_eq!(
+            with_claim("Text.\n", NewClaim::False, "She drowned"),
+            "Text.\n\n> [!claim] She drowned ^she-drowned\n> truth:: false\n"
+        );
+        assert_eq!(
+            with_claim("", NewClaim::Secret, "He lives"),
+            "> [!truth] He lives ^he-lives\n"
+        );
     }
 }
