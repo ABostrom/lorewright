@@ -34,7 +34,7 @@ Ties plugin (on unless a vault switches it off) and the `family` chart from Line
 |---|---|
 | `ties <note>` | every link out, every link in (by field), and worked-out kin |
 | `kin <note> [--up n] [--down n]` | parents, children and partners as a tree; siblings worked out |
-| `relation <a> <b>` | what a is to b ("first cousin once removed", "sibling's spouse") and the chain |
+| `relation <a> <b>` | what a is to b ("first cousin once removed", "brother-in-law", "husband's nephew") and the chain |
 | `path <a> <b> [--via f,g]` | the shortest chain of links either way; skips realm/continent/era and very wide notes unless `--via` |
 | `sides <faction> [<faction>]` | who stands with it (affiliation, house, parent factions); with two, who stands with both and kin across |
 | `tensions` | partners, kin and friends on rival sides, with the rivalry |

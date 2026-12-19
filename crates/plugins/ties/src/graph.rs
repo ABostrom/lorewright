@@ -13,6 +13,8 @@ use lorewright_core::note::links;
 use lorewright_core::query;
 use lorewright_core::vault::{Target, Vault};
 
+use crate::kin::{Family, Step};
+
 /// Fields that hold a person's parents, children and partners. The first of each is the one written.
 pub const PARENTS: [&str; 3] = ["parents", "father", "mother"];
 pub const CHILDREN: [&str; 1] = ["children"];
@@ -32,6 +34,8 @@ pub struct Graph<'v> {
     pub out: Vec<Vec<(String, usize)>>,
     /// note -> (field on the other note, the other note)
     pub inc: Vec<Vec<(String, usize)>>,
+    /// The kinship worked out from these links, made on first use.
+    family: std::sync::OnceLock<Family>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -55,8 +59,8 @@ pub struct Hop {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Relation {
-    /// What a is to b: "sibling", "grandparent", "first cousin once removed", "spouse",
-    /// "spouse's sibling" (a is b's spouse's sibling), "sibling's spouse"...
+    /// What a is to b: "sister", "grandparent", "first cousin once removed", "wife",
+    /// "brother-in-law", "stepson", "husband's nephew"...
     pub term: String,
     /// The shared ancestor the term is worked out from, if any.
     pub through: Option<String>,
@@ -96,7 +100,12 @@ impl<'v> Graph<'v> {
                 }
             }
         }
-        Graph { vault, out, inc }
+        Graph {
+            vault,
+            out,
+            inc,
+            family: std::sync::OnceLock::new(),
+        }
     }
 
     pub fn find(&self, name: &str) -> Option<usize> {
@@ -203,91 +212,41 @@ impl<'v> Graph<'v> {
         t
     }
 
-    /// Ancestors of `i` with their generation (1 = parent), nearest first, up to `depth`.
-    fn ancestors(&self, i: usize, depth: usize) -> BTreeMap<usize, (usize, Vec<usize>)> {
-        let mut seen: BTreeMap<usize, (usize, Vec<usize>)> = BTreeMap::new();
-        seen.insert(i, (0, vec![i]));
-        let mut q = VecDeque::from([i]);
-        while let Some(x) = q.pop_front() {
-            let (g, trail) = seen[&x].clone();
-            if g >= depth {
-                continue;
-            }
-            for p in self.parents(x) {
-                if let std::collections::btree_map::Entry::Vacant(e) = seen.entry(p) {
-                    let mut tr = trail.clone();
-                    tr.push(p);
-                    e.insert((g + 1, tr));
-                    q.push_back(p);
-                }
-            }
-        }
-        seen
+    /// The kinship worked out from the parent, child and partner links.
+    pub fn family(&self) -> &Family {
+        self.family.get_or_init(|| Family::from_graph(self))
     }
 
-    /// How `a` is related to `b` by blood or marriage ("a is b's ..."), if they are.
+    /// How `a` is related to `b` by blood or marriage ("a is b's ..."), if they are. The words are
+    /// the Family panel's: gendered where a's note says, half-kin, in-laws and step-kin named.
     pub fn relation(&self, a: usize, b: usize) -> Option<Relation> {
         if a == b {
             return None;
         }
-        if self.partners(a).contains(&b) {
-            return Some(Relation {
-                term: "spouse".into(),
-                through: None,
-                path: self.path(a, b, Some(&PARTNERS)).unwrap_or_default(),
-            });
-        }
-        if let Some(r) = self.blood(a, b) {
-            return Some(r);
-        }
-        // By marriage: a's partner is b's kin ("b's sibling's spouse"), or a is kin of b's partner
-        // ("b's spouse's sibling").
-        for p in self.partners(a) {
-            if let Some(r) = self.blood(p, b) {
-                let mut path = vec![self.hop(a, p, &PARTNERS)];
-                path.extend(r.path);
-                return Some(Relation {
-                    term: format!("{}'s spouse", r.term),
-                    through: r.through,
-                    path,
-                });
-            }
-        }
-        for p in self.partners(b) {
-            if let Some(r) = self.blood(a, p) {
-                let mut path = r.path;
-                path.push(self.hop(p, b, &PARTNERS));
-                return Some(Relation {
-                    term: format!("spouse's {}", r.term),
-                    through: r.through,
-                    path,
-                });
-            }
-        }
-        None
-    }
-
-    fn blood(&self, a: usize, b: usize) -> Option<Relation> {
-        let up_a = self.ancestors(a, 8);
-        let up_b = self.ancestors(b, 8);
-        let (common, ga, gb) = up_a
-            .iter()
-            .filter_map(|(x, (ga, _))| up_b.get(x).map(|(gb, _)| (*x, *ga, *gb)))
-            .min_by_key(|(_, ga, gb)| (ga + gb, *ga))?;
-        let term = kin_term(ga, gb);
-        let mut nodes = up_a[&common].1.clone();
-        let mut down = up_b[&common].1.clone();
-        down.pop();
-        down.reverse();
-        nodes.extend(down);
-        let path = nodes
-            .windows(2)
-            .map(|w| {
-                let up = self.parents(w[0]).contains(&w[1]);
-                self.hop(w[0], w[1], if up { &PARENTS } else { &CHILDREN })
+        let f = self.family();
+        let term = f.relation(self.vault, b, a)?;
+        let mut at = a;
+        let path = f
+            .path(a, b)?
+            .into_iter()
+            .map(|(step, next)| {
+                let fields: &[&str] = match step {
+                    Step::Parent => &PARENTS,
+                    Step::Child => &CHILDREN,
+                    Step::Partner => &PARTNERS,
+                };
+                let hop = self.hop(at, next, fields);
+                at = next;
+                hop
             })
             .collect();
-        let through = (ga > 0 && gb > 0).then(|| self.name(common));
+        // The shared ancestor, for blood kin and for kin of a partner.
+        let through = std::iter::once((a, b))
+            .chain(f.partners(a).iter().map(|&p| (p, b)))
+            .chain(f.partners(b).iter().map(|&p| (a, p)))
+            .find_map(|(x, y)| f.common_ancestor(x, y))
+            .filter(|&(_, up, down)| up > 0 && down > 0)
+            .map(|(c, _, _)| self.name(c));
         Some(Relation { term, through, path })
     }
 
@@ -433,60 +392,9 @@ impl<'v> Graph<'v> {
     }
 }
 
-/// "a is b's ___", from a's and b's distance to their nearest shared ancestor.
-pub fn kin_term(ga: usize, gb: usize) -> String {
-    fn greats(n: usize) -> String {
-        match n {
-            0 => String::new(),
-            1 => "great-".into(),
-            n => format!("{n}x great-"),
-        }
-    }
-    fn nth(n: usize) -> String {
-        match n {
-            1 => "first".into(),
-            2 => "second".into(),
-            3 => "third".into(),
-            n => format!("{n}th"),
-        }
-    }
-    match (ga, gb) {
-        (0, 1) => "parent".into(),
-        (0, 2) => "grandparent".into(),
-        (0, n) => format!("{}grandparent", greats(n - 2)),
-        (1, 0) => "child".into(),
-        (2, 0) => "grandchild".into(),
-        (n, 0) => format!("{}grandchild", greats(n - 2)),
-        (1, 1) => "sibling".into(),
-        (1, n) => format!("{}aunt or uncle", greats(n - 2).replace("great-", "grand-")),
-        (n, 1) => format!("{}niece or nephew", greats(n - 2).replace("great-", "grand-")),
-        (a, b) => {
-            let cousin = nth(a.min(b) - 1);
-            let removed = a.abs_diff(b);
-            match removed {
-                0 => format!("{cousin} cousin"),
-                1 => format!("{cousin} cousin once removed"),
-                2 => format!("{cousin} cousin twice removed"),
-                r => format!("{cousin} cousin {r} times removed"),
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn kin_terms() {
-        assert_eq!(kin_term(1, 1), "sibling");
-        assert_eq!(kin_term(0, 3), "great-grandparent");
-        assert_eq!(kin_term(2, 2), "first cousin");
-        assert_eq!(kin_term(2, 3), "first cousin once removed");
-        assert_eq!(kin_term(1, 2), "aunt or uncle");
-        assert_eq!(kin_term(2, 1), "niece or nephew");
-        assert_eq!(kin_term(3, 3), "second cousin");
-    }
 
     #[test]
     fn traces_kin_paths_and_tensions() {
@@ -524,9 +432,15 @@ mod tests {
         assert_eq!(r("Ann", "Bo").as_deref(), Some("sibling"));
         assert_eq!(r("Cy", "Di").as_deref(), Some("first cousin"));
         assert_eq!(r("Old", "Cy").as_deref(), Some("grandparent"));
-        assert_eq!(r("Vi", "Ann").as_deref(), Some("sibling's spouse"));
-        assert_eq!(r("Ann", "Vi").as_deref(), Some("spouse's sibling"));
-        assert_eq!(r("Bo", "Vi").as_deref(), Some("spouse"));
+        assert_eq!(r("Vi", "Ann").as_deref(), Some("sibling-in-law"));
+        assert_eq!(r("Ann", "Vi").as_deref(), Some("sibling-in-law"));
+        assert_eq!(r("Bo", "Cy").as_deref(), Some("aunt or uncle"));
+        assert_eq!(r("Cy", "Bo").as_deref(), Some("niece or nephew"));
+        assert_eq!(
+            g.relation(id("Cy"), id("Di")).unwrap().through.as_deref(),
+            Some("Old")
+        );
+        assert_eq!(r("Bo", "Vi").as_deref(), Some("partner"));
         assert!(
             g.ties(id("Cy"))
                 .iter()

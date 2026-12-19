@@ -41,7 +41,8 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                     .iter()
                     .filter_map(|h| {
                         let n = l.vault.as_ref()?.notes.get(h.note)?;
-                        let (stem, line, text) = (n.stem.clone(), h.line, h.text.clone());
+                        let (stem, line, text) =
+                            (n.stem.clone(), h.line, lorewright_core::search::readable(&h.text));
                         let marks = marks(&text, &f.query);
                         Some(
                             CommandItem::new()

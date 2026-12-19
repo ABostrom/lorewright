@@ -105,6 +105,78 @@ fn snippet(line: &str, at: usize) -> String {
     s
 }
 
+/// A snippet as words to read rather than markdown: links show their words (`[[A|b]]` is "b"),
+/// table cells are parted by " · ", and bold, italics, list marks and quote marks are dropped. For
+/// showing a hit; the hit's own text stays as written, for matching.
+pub fn readable(text: &str) -> String {
+    let mut s = text.trim().to_string();
+    // A table row: its cells, parted.
+    if s.trim_start_matches('…').trim_start().starts_with('|') || s.matches('|').count() >= 2 {
+        let cells: Vec<String> = split_cells(&s)
+            .into_iter()
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty() && !c.chars().all(|ch| matches!(ch, '-' | ':' | '…')))
+            .collect();
+        if !cells.is_empty() {
+            s = cells.join(" · ");
+        }
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s.as_str();
+    while let Some(open) = rest.find("[[") {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 2..];
+        match after.find("]]") {
+            Some(close) => {
+                let inner = &after[..close];
+                let shown = inner.split_once('|').map_or(inner, |(_, b)| b);
+                out.push_str(shown.split('#').next().unwrap_or(shown));
+                rest = &after[close + 2..];
+            }
+            None => {
+                out.push_str(after);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    let out = out.replace("**", "").replace("__", "");
+    let t = out.trim_start();
+    let t = t
+        .strip_prefix("> ")
+        .or_else(|| t.strip_prefix("- "))
+        .or_else(|| t.strip_prefix("* "))
+        .unwrap_or(t);
+    t.trim().to_string()
+}
+
+/// A table row's cells. A `|` inside `[[...]]` (display text) doesn't part cells.
+fn split_cells(row: &str) -> Vec<&str> {
+    let mut cells = Vec::new();
+    let (mut depth, mut start) = (0usize, 0usize);
+    let b = row.as_bytes();
+    let mut k = 0;
+    while k < b.len() {
+        if b[k..].starts_with(b"[[") {
+            depth += 1;
+            k += 2;
+            continue;
+        }
+        if b[k..].starts_with(b"]]") {
+            depth = depth.saturating_sub(1);
+            k += 2;
+            continue;
+        }
+        if b[k] == b'|' && depth == 0 && (k == 0 || b[k - 1] != b'\\') {
+            cells.push(&row[start..k]);
+            start = k + 1;
+        }
+        k += 1;
+    }
+    cells.push(&row[start..]);
+    cells
+}
+
 /// A place where a note is named in plain text but not linked: Obsidian's "unlinked mentions".
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mention {
@@ -274,6 +346,18 @@ mod tests {
             s.contains("needle") && s.starts_with('…') && s.ends_with('…'),
             "{s}"
         );
+    }
+
+    #[test]
+    fn readable_snippets() {
+        assert_eq!(readable("| [[Medani]] | ✓ | | ✓ |"), "Medani · ✓ · ✓");
+        assert_eq!(readable("|---|:--:|"), "|---|:--:|");
+        assert_eq!(
+            readable("- **Founded** by [[Unimus - First Emperor|Unimus]] of [[Pyrosia#Past]]"),
+            "Founded by Unimus of Pyrosia"
+        );
+        assert_eq!(readable("> said [[A]]"), "said A");
+        assert_eq!(readable("plain words"), "plain words");
     }
 
     #[test]
