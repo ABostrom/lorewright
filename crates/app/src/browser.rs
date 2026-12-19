@@ -98,6 +98,17 @@ impl ContentBrowser {
                         this.refresh(cx)
                     }
                     LoreEvent::QueryChosen(k) => this.load_view(*k, window, cx),
+                    // "Show in browser" from another view: its query becomes ours.
+                    LoreEvent::QueryHandedTo(p) if p == "ContentBrowser" => {
+                        if let Some(q) = this.lore.update(cx, |l, _| l.take_query("ContentBrowser")) {
+                            let state = lorewright_core::browse::State {
+                                query: q,
+                                mode: this.state.mode,
+                                ..Default::default()
+                            };
+                            this.set_state(state, window, cx);
+                        }
+                    }
                     _ => {}
                 }
                 cx.notify();

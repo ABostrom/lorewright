@@ -61,6 +61,24 @@ impl ContentBrowser {
                     .on_click(cx.listener(|this, _, _, cx| this.save_view(cx))),
             )
             .child(
+                Button::new("show-on-timeline")
+                    .ghost()
+                    .small()
+                    .label("Show on timeline")
+                    .tooltip("Draw only these notes on the Timeline")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let q = {
+                            let lore = this.lore.read(cx);
+                            let Some(vault) = lore.vault.as_ref() else { return };
+                            browse::to_query(
+                                &browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse),
+                                &this.state,
+                            )
+                        };
+                        this.lore.update(cx, |l, cx| l.hand_query("TimelineView", q, cx));
+                    })),
+            )
+            .child(
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)

@@ -86,6 +86,14 @@ impl Host for LoreHost {
         self.lore.read(cx).map_point
     }
 
+    fn hand_query(&self, panel: &str, query: String, cx: &mut App) {
+        self.lore.update(cx, |l, cx| l.hand_query(panel, query, cx));
+    }
+
+    fn take_query(&self, panel: &str, cx: &mut App) -> Option<String> {
+        self.lore.update(cx, |l, _| l.take_query(panel))
+    }
+
     fn heading_font(&self, cx: &App) -> gpui_kit::SharedString {
         crate::look::heading_font(cx)
     }
@@ -110,6 +118,7 @@ impl Host for LoreHost {
                     LoreEvent::NoteOpened => HostEvent::NoteOpened,
                     LoreEvent::NoteSaved => HostEvent::NoteSaved,
                     LoreEvent::Reloaded => HostEvent::Reloaded,
+                    LoreEvent::QueryHandedTo(_) => HostEvent::QueryHandedOver,
                     LoreEvent::QueryChosen(_)
                     | LoreEvent::QueriesChanged
                     | LoreEvent::PluginsChanged

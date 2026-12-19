@@ -52,6 +52,8 @@ impl Lanes {
 }
 
 const OTHER: &str = "Other";
+/// The panel's name, which other views hand queries to.
+pub const PANEL: &str = "TimelineView";
 
 fn lane_keys(m: &Mark, mode: Lanes) -> Vec<String> {
     match mode {
@@ -112,6 +114,8 @@ pub struct TimelineView {
     filter_error: Option<String>,
     hover: Option<(usize, Point<Pixels>)>,
     hover_ghost: Option<(usize, usize, Point<Pixels>)>,
+    /// A query handed over by another view ("Show on timeline"), applied at the next draw.
+    incoming: Option<String>,
     drag: Option<Drag>,
     pan: Option<Point<Pixels>>,
     panned: f32,
@@ -130,6 +134,11 @@ impl TimelineView {
             cx,
             Box::new(move |e, cx| {
                 let _ = me.update(cx, |this, cx| {
+                    if e == HostEvent::QueryHandedOver
+                        && let Some(q) = this.host.clone().take_query(PANEL, cx)
+                    {
+                        this.incoming = Some(q);
+                    }
                     if e.vault_changed() {
                         this.dirty = true;
                         if e == HostEvent::VaultOpened {
@@ -158,6 +167,7 @@ impl TimelineView {
             filter_error: None,
             hover: None,
             hover_ghost: None,
+            incoming: None,
             drag: None,
             pan: None,
             panned: 0.,
@@ -413,6 +423,10 @@ impl TimelineView {
                 }));
             self.query = Some(q);
         }
+        if let (Some(q), Some(input)) = (self.incoming.take(), self.query.clone()) {
+            self.filter = q.clone();
+            input.update(cx, |s, cx| s.set_value(q, window, cx));
+        }
         if self.name.is_none() {
             let n = cx.new(|cx| InputState::new(window, cx).placeholder("Name the new event"));
             self._subs
@@ -436,7 +450,7 @@ impl Focusable for TimelineView {
 
 impl BasePanel for TimelineView {
     fn panel_name(&self) -> &'static str {
-        "TimelineView"
+        PANEL
     }
 }
 
@@ -1187,6 +1201,19 @@ impl Render for TimelineView {
                     .min_w(px(200.))
                     .child(Input::new(self.query.as_ref().unwrap()).xsmall()),
             )
+            .when(!self.filter.trim().is_empty(), |d| {
+                d.child(
+                    Button::new("tl-to-browser")
+                        .xsmall()
+                        .ghost()
+                        .label("Show in browser")
+                        .tooltip("Open what the strip shows in the content browser")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let q = this.filter.clone();
+                            this.host.clone().hand_query("ContentBrowser", q, cx);
+                        })),
+                )
+            })
             .child(
                 div()
                     .text_xs()

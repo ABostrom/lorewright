@@ -27,6 +27,8 @@ pub enum HostEvent {
     NoteSaved,
     /// Files changed underneath (a command, undo, another program).
     Reloaded,
+    /// Another view handed a query over (see [`Host::take_query`]).
+    QueryHandedOver,
     /// Something a view is unlikely to care about (saved queries and the like).
     Other,
 }
@@ -68,6 +70,12 @@ pub trait Host: 'static {
     fn undo(&self, cx: &mut App) -> Result<String, String>;
     /// The point last clicked on the world map, as fractions of the image, if any.
     fn map_point(&self, cx: &App) -> Option<[f64; 2]>;
+    /// Show `query` in another view, by its panel name ("ContentBrowser" for the content
+    /// browser), and bring that view forward.
+    fn hand_query(&self, panel: &str, query: String, cx: &mut App);
+    /// The query another view handed to `panel`, if one is waiting (after
+    /// [`HostEvent::QueryHandedOver`]).
+    fn take_query(&self, panel: &str, cx: &mut App) -> Option<String>;
 }
 
 /// A change for [`Host::run`] to make.
