@@ -76,11 +76,9 @@ impl Peek {
 pub fn plain_links(text: &str) -> String {
     static LINK: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]|]*)(?:\|([^\[\]]*))?\]\]").unwrap());
-    LINK.replace_all(text, |c: &regex::Captures| {
-        match c.get(2) {
-            Some(shown) => shown.as_str().to_string(),
-            None => c[1].split('#').next().unwrap_or("").to_string(),
-        }
+    LINK.replace_all(text, |c: &regex::Captures| match c.get(2) {
+        Some(shown) => shown.as_str().to_string(),
+        None => c[1].split('#').next().unwrap_or("").to_string(),
     })
     .into_owned()
 }

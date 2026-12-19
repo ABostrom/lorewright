@@ -8,8 +8,8 @@ mod config;
 mod crashlog;
 mod details;
 mod editor;
-mod hover;
 mod highlight;
+mod hover;
 mod look;
 mod map_view;
 mod note_actions;
@@ -229,10 +229,12 @@ impl Workspace {
                     this.show_note_panel(window, cx);
                     // A new note opens ready to type in, as in any notes app.
                     if *edit {
-                        this.note_panel(cx).update(cx, |e, cx| e.ready_to_type(window, cx));
+                        this.note_panel(cx)
+                            .update(cx, |e, cx| e.ready_to_type(window, cx));
                     }
                     if let Some(line) = *line {
-                        this.note_panel(cx).update(cx, |e, cx| e.show_line(line, window, cx));
+                        this.note_panel(cx)
+                            .update(cx, |e, cx| e.show_line(line, window, cx));
                     }
                 }
                 if let LoreEvent::QueryHandedTo(panel) = ev
@@ -334,7 +336,8 @@ impl Workspace {
             self.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
         } else {
             let id = gpui_kit::component::dock::PanelId::from(panel.entity_id());
-            self.dock_area.update(cx, |area, cx| area.select_panel(id, window, cx));
+            self.dock_area
+                .update(cx, |area, cx| area.select_panel(id, window, cx));
         }
     }
 

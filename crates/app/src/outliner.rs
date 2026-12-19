@@ -11,6 +11,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use gpui_kit::component::WindowExt as _;
+
 use crate::state::{Lore, LoreEvent};
 
 pub struct Outliner {
@@ -280,6 +282,35 @@ impl Render for Outliner {
                                     .child(Icon::new(icon).small().text_color(cx.theme().muted_foreground))
                                     .child(item.label.clone()),
                             );
+                        // Drag a note or folder onto a folder (or onto a note, for that note's folder) to
+                        // move it there. Links don't change: notes link by name.
+                        let dragged = match note {
+                            Some(i) => lore
+                                .read(cx)
+                                .vault
+                                .as_ref()
+                                .and_then(|v| v.notes.get(i))
+                                .map(|n| Dragged::Note(n.rel.clone())),
+                            None => id.strip_prefix("d:").map(|f| Dragged::Folder(f.to_string())),
+                        };
+                        let into = match &dragged {
+                            Some(Dragged::Folder(f)) => Some(f.clone()),
+                            Some(Dragged::Note(rel)) => Some(
+                                rel.rsplit_once('/')
+                                    .map(|(f, _)| f.to_string())
+                                    .unwrap_or_default(),
+                            ),
+                            None => None,
+                        };
+                        if let Some(d) = dragged {
+                            row = row.on_drag(d, |d, _, _, cx| cx.new(|_| d.clone()));
+                        }
+                        if let Some(into) = into {
+                            let (lore, hover) = (lore.clone(), cx.theme().drop_target);
+                            row = row.drag_over::<Dragged>(move |s, _, _, _| s.bg(hover)).on_drop(
+                                move |d: &Dragged, window, cx| drop_into(&lore, d, &into, window, cx),
+                            );
+                        }
                         if let Some(i) = note {
                             // Ctrl click (Cmd on a Mac) opens it in a new tab, as in a browser.
                             row = row.on_click(move |ev, _, cx| {
@@ -295,6 +326,76 @@ impl Render for Outliner {
                     .context_menu(move |_, entry, menu, _, _| row_menu(&lore_menu, entry, menu)),
                 ),
             )
+    }
+}
+
+/// A row being dragged.
+#[derive(Clone)]
+enum Dragged {
+    Note(String),
+    Folder(String),
+}
+
+impl Render for Dragged {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (icon, path) = match self {
+            Dragged::Note(rel) => (IconName::File, rel.trim_end_matches(".md")),
+            Dragged::Folder(f) => (IconName::Folder, f.as_str()),
+        };
+        let name = path.rsplit('/').next().unwrap_or(path).to_string();
+        h_flex()
+            .gap_1p5()
+            .px_2()
+            .py_1()
+            .text_sm()
+            .bg(cx.theme().popover)
+            .border_1()
+            .border_color(cx.theme().border)
+            .rounded(cx.theme().radius)
+            .shadow_md()
+            .child(Icon::new(icon).small())
+            .child(name)
+    }
+}
+
+/// Move what was dropped into folder `into` ("" is the top of the vault).
+fn drop_into(lore: &Entity<Lore>, d: &Dragged, into: &str, window: &mut Window, cx: &mut App) {
+    let result = match d {
+        Dragged::Note(rel) => {
+            let here = rel.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
+            if here == into {
+                return;
+            }
+            let rel = rel.clone();
+            let to = into.to_string();
+            lore.update(cx, |l, cx| {
+                l.run(&format!("move to {to}"), |ops| ops.move_to(&rel, &to), cx)
+            })
+        }
+        Dragged::Folder(from) => {
+            let name = from.rsplit('/').next().unwrap_or(from);
+            let to = if into.is_empty() {
+                name.to_string()
+            } else {
+                format!("{into}/{name}")
+            };
+            // Into itself, or where it already is.
+            if to == *from || into == from.as_str() || into.starts_with(&format!("{from}/")) {
+                return;
+            }
+            let from = from.clone();
+            lore.update(cx, |l, cx| {
+                l.run(
+                    &format!("move {from} to {to}"),
+                    |ops| ops.move_folder(&from, &to),
+                    cx,
+                )
+            })
+        }
+    };
+    match result {
+        Ok(msg) => window.push_notification(msg, cx),
+        Err(e) => window.push_notification(format!("Not moved: {e}"), cx),
     }
 }
 
@@ -330,9 +431,10 @@ fn row_menu(lore: &Entity<Lore>, entry: &TreeEntry, menu: PopupMenu) -> PopupMen
     );
     let l6 = lore.clone();
     menu.item(PopupMenuItem::new("Open").on_click(move |_, _, cx| open(&l1, cx)))
-        .item(PopupMenuItem::new("Open in new tab").on_click(move |_, _, cx| {
-            l6.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)))
-        }))
+        .item(
+            PopupMenuItem::new("Open in new tab")
+                .on_click(move |_, _, cx| l6.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)))),
+        )
         .item(PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
             open(&l2, cx);
             crate::note_actions::rename(l2.clone(), window, cx);

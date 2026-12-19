@@ -58,12 +58,22 @@ impl NoteEditor {
     }
 
     /// Another note panel, showing note `note` (the main one shows whatever is current).
-    pub fn new_tab(lore: Entity<Lore>, note: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new_tab(
+        lore: Entity<Lore>,
+        note: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self::make(lore, note, true, window, cx)
     }
 
     /// A tab from a saved layout, on the note at `rel`: found now, or once the vault opens.
-    pub fn restored_tab(lore: Entity<Lore>, rel: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn restored_tab(
+        lore: Entity<Lore>,
+        rel: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let note = rel
             .as_ref()
             .and_then(|r| lore.read(cx).vault.as_ref()?.index_of(r));
@@ -210,10 +220,13 @@ impl NoteEditor {
     fn reload_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._autosave = None;
         self.saved_text = self.text(cx);
-        let found = self
-            .rel
-            .as_ref()
-            .and_then(|r| self.lore.read(cx).vault.as_ref()?.index_of(r));
+        // By path, or by name if it moved (names are unique across the vault).
+        let found = self.rel.as_ref().and_then(|r| {
+            let v = self.lore.read(cx).vault.as_ref()?;
+            let stem = r.rsplit('/').next().unwrap_or(r).trim_end_matches(".md");
+            v.index_of(r)
+                .or_else(|| v.notes.iter().position(|n| n.stem == stem))
+        });
         self.note = None;
         self.load_note(found, window, cx);
     }
@@ -775,7 +788,12 @@ pub fn tab_note(info: &gpui_kit::component::dock::PanelInfo) -> Option<String> {
 impl Panel for NoteEditor {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lore = self.lore.read(cx);
-        match lore.vault.as_ref().zip(self.note).and_then(|(v, i)| v.notes.get(i)) {
+        match lore
+            .vault
+            .as_ref()
+            .zip(self.note)
+            .and_then(|(v, i)| v.notes.get(i))
+        {
             Some(n) => {
                 let dirty = if self.dirty(cx) { " •" } else { "" };
                 format!("{}{dirty}", n.stem)
