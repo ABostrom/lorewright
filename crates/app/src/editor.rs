@@ -26,6 +26,8 @@ pub struct NoteEditor {
     lore: Entity<Lore>,
     editor: Entity<EditorState>,
     mode: Mode,
+    /// The mode to go back to on leaving a note that was opened to type in (a new note).
+    restore_mode: Option<Mode>,
     /// The note shown, and the text as it was last loaded or saved.
     note: Option<usize>,
     saved_text: String,
@@ -95,6 +97,7 @@ impl NoteEditor {
             lore,
             editor,
             mode: Mode::Preview,
+            restore_mode: None,
             note: None,
             saved_text: String::new(),
             names,
@@ -362,6 +365,7 @@ impl NoteEditor {
     pub fn ready_to_type(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.mode == Mode::Preview {
             self.set_mode(Mode::Split, window, cx);
+            self.restore_mode = Some(Mode::Preview);
         }
         let text = self.text(cx);
         let lines: Vec<&str> = text.lines().collect();
@@ -407,6 +411,11 @@ impl NoteEditor {
         self.save_now(cx);
         let lore = self.lore.read(cx);
         let current = lore.current;
+        if current != self.note
+            && let Some(m) = self.restore_mode.take()
+        {
+            self.mode = m;
+        }
         let text = current
             .and_then(|i| lore.path_of(i))
             .and_then(|p| std::fs::read(p).ok())
