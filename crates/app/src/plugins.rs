@@ -132,7 +132,9 @@ impl Host for LoreHost {
                     LoreEvent::QueryChosen(_)
                     | LoreEvent::QueriesChanged
                     | LoreEvent::PluginsChanged
-                    | LoreEvent::ShowNote { .. } => HostEvent::Other,
+                    | LoreEvent::ShowNote { .. }
+                    | LoreEvent::OpenTab(_)
+                    | LoreEvent::TabClosed => HostEvent::Other,
                 },
                 cx,
             )

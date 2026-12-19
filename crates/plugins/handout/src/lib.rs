@@ -4,6 +4,7 @@
 //! `lorewright handout` and `lorewright handouts`; the app gets the Handout panel ([`view`],
 //! behind the `ui` feature).
 
+pub mod excerpt;
 pub mod export;
 pub mod handout;
 pub mod page;
@@ -35,12 +36,12 @@ impl Plugin for HandoutPlugin {
         vec![
             Command {
                 name: "handout",
-                about: "handout <note> [--style S] [--title|--no-title] [--out FILE.pdf|.png|.html] [--check]: write a handout for the players",
+                about: "handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--check]: write a handout for the players",
                 run: run_handout,
             },
             Command {
                 name: "handouts",
-                about: "handouts: the vault's handout notes, with their campaign and style",
+                about: "handouts [--campaign C] [--from NOTE] [--export pdf|png|html]: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all",
                 run: run_list,
             },
         ]
@@ -60,9 +61,45 @@ impl lorewright_plugin_ui::UiPlugin for HandoutPlugin {
     }
 }
 
-/// Whether a style prints the note's name at the top unless told otherwise.
+/// Whether a style prints the note's name at the top unless told otherwise: notices, guides and
+/// plain pages do; letters and maps don't (their note's name is the GM's label, not written on them).
 pub fn titled(style: &str) -> bool {
-    style == "guide"
+    matches!(style, "notice" | "guide" | "plain")
+}
+
+/// The handout notes note `i` links to in its text, in order: a session plan's handouts.
+pub fn linked_handouts(vault: &Vault, i: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    for t in lorewright_core::note::links(&vault.notes[i].body) {
+        let t = t.split('#').next().unwrap_or(&t).trim().to_string();
+        if let Some(Target::Note(k)) = vault.resolve(&t)
+            && k != i
+            && is_handout(&vault.notes[k])
+            && !out.contains(&k)
+        {
+            out.push(k);
+        }
+    }
+    out
+}
+
+/// Write handout `i` in its own style, to its default place. The returned path is where it went.
+pub fn export_one(
+    vault: &Vault,
+    root: &std::path::Path,
+    i: usize,
+    kind: export::Kind,
+) -> Result<std::path::PathBuf, String> {
+    let h = Handout::read(vault, i);
+    let style = page::style_for(&h.format);
+    let html = page::html(vault, &h, style, titled(style), page::paper(root));
+    export::keep_out_of_git(root);
+    export::write(
+        &html,
+        &export::default_out(root, &h.name, kind),
+        kind,
+        page::paper(root),
+    )
 }
 
 /// The campaigns handouts can belong to: folders under `Story/` holding a note with the
@@ -127,11 +164,16 @@ fn run_handout(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let mut out = None;
     let mut kind = None;
     let mut check = false;
+    let mut paper = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--style" => style = Some(it.next().ok_or("--style needs a name")?.clone()),
             "--out" => out = Some(std::path::PathBuf::from(it.next().ok_or("--out needs a file")?)),
+            "--paper" => {
+                let p = it.next().ok_or("--paper needs A4 or Letter")?;
+                paper = Some(page::Paper::named(p).ok_or(format!("no paper '{p}': A4 or Letter"))?);
+            }
             "--title" => title = Some(true),
             "--no-title" => title = Some(false),
             "--pdf" => kind = Some(export::Kind::Pdf),
@@ -193,9 +235,19 @@ fn run_handout(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let kind = kind
         .or_else(|| out.as_deref().and_then(export::Kind::of))
         .unwrap_or(export::Kind::Pdf);
-    let out = out.unwrap_or_else(|| export::default_out(cx.root, &h.name, kind));
-    let html = page::html(cx.vault, &h, &style, title.unwrap_or_else(|| titled(&style)));
-    let written = export::write(&html, &out, kind)?;
+    let out = out.unwrap_or_else(|| {
+        export::keep_out_of_git(cx.root);
+        export::default_out(cx.root, &h.name, kind)
+    });
+    let paper = paper.unwrap_or_else(|| page::paper(cx.root));
+    let html = page::html(
+        cx.vault,
+        &h,
+        &style,
+        title.unwrap_or_else(|| titled(&style)),
+        paper,
+    );
+    let written = export::write(&html, &out, kind, paper)?;
     Ok(report(Some(&written)))
 }
 
@@ -208,41 +260,78 @@ pub fn some(names: &[String]) -> String {
     format!("{} and {} more", names[..SHOW].join(", "), names.len() - SHOW)
 }
 
-fn run_list(cx: &CommandCx, _: &[String]) -> Result<String, String> {
-    let rows: Vec<(String, String, String, String)> = cx
-        .vault
-        .notes
-        .iter()
-        .filter(|n| is_handout(n))
-        .map(|n| {
-            let f = |k: &str| {
-                n.field(k)
-                    .map(|v| lorewright_core::note::scalar(v).trim().to_string())
-                    .unwrap_or_default()
-            };
-            let format = f("format");
-            (
-                n.stem.clone(),
-                f("campaign"),
-                page::style_for(&format).to_string(),
-                format,
-            )
-        })
-        .collect();
+fn run_list(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let mut campaign = None;
+    let mut from = None;
+    let mut kind = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--campaign" => campaign = Some(it.next().ok_or("--campaign needs a name")?.clone()),
+            "--from" => from = Some(it.next().ok_or("--from needs a note")?.clone()),
+            "--export" => {
+                let k = it.next().ok_or("--export needs pdf, png or html")?;
+                kind = Some(
+                    export::Kind::of(std::path::Path::new(&format!("x.{k}")))
+                        .ok_or(format!("can't export as '{k}': pdf, png or html"))?,
+                );
+            }
+            s => return Err(format!("unknown argument {s}")),
+        }
+    }
+    let v = cx.vault;
+    let field = |i: usize, k: &str| {
+        v.notes[i]
+            .field(k)
+            .map(|x| lorewright_core::note::scalar(x).trim().to_string())
+            .unwrap_or_default()
+    };
+    let mut list: Vec<usize> = match &from {
+        Some(n) => linked_handouts(v, find(v, n)?),
+        None => (0..v.notes.len()).filter(|&i| is_handout(&v.notes[i])).collect(),
+    };
+    if let Some(c) = &campaign {
+        list.retain(|&i| field(i, "campaign").eq_ignore_ascii_case(c));
+    }
+    let mut rows = Vec::new();
+    for &i in &list {
+        let format = field(i, "format");
+        let style = page::style_for(&format);
+        let out = kind.map(|k| export_one(v, cx.root, i, k).map(|p| p.display().to_string()));
+        rows.push((v.notes[i].stem.clone(), field(i, "campaign"), format, style, out));
+    }
     if cx.json {
         return Ok(serde_json::Value::Array(
             rows.iter()
-                .map(|(n, c, s, f)| serde_json::json!({"note": n, "campaign": c, "style": s, "format": f}))
+                .map(|(n, c, f, s, o)| {
+                    let mut j = serde_json::json!({"note": n, "campaign": c, "format": f, "style": s});
+                    match o {
+                        Some(Ok(p)) => j["out"] = p.clone().into(),
+                        Some(Err(e)) => j["error"] = e.clone().into(),
+                        None => {}
+                    }
+                    j
+                })
                 .collect(),
         )
         .to_string());
     }
     if rows.is_empty() {
-        return Ok("No handout notes.".into());
+        return Ok(match from {
+            Some(n) => format!("{n} links to no handout notes."),
+            None => "No handout notes.".into(),
+        });
     }
     Ok(rows
         .iter()
-        .map(|(n, c, s, f)| format!("{n}  [{c}]  {f} -> {s}"))
+        .map(|(n, c, f, s, o)| {
+            let tail = match o {
+                Some(Ok(p)) => format!(" -> {p}"),
+                Some(Err(e)) => format!(" FAILED: {e}"),
+                None => String::new(),
+            };
+            format!("{n}  [{c}]  {f} -> {s}{tail}")
+        })
         .collect::<Vec<_>>()
         .join("\n"))
 }

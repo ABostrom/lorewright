@@ -13,8 +13,66 @@ pub const STYLES: &[(&str, &str)] = &[
     ("letter", "Parchment, no title, the signature on the right"),
     ("notice", "Parchment in a frame, a large title, centred"),
     ("guide", "Clean paper, headings and tables, any length"),
+    (
+        "aged",
+        "An old letter: stained, darkened parchment with scorched edges",
+    ),
+    (
+        "map",
+        "A picture filling the page, for a map or a sketch, with any words below it",
+    ),
     ("plain", "Black on white, for a cheap print"),
 ];
+
+/// A sheet of paper.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Paper {
+    pub name: &'static str,
+    pub w_mm: f32,
+    pub h_mm: f32,
+}
+
+pub const A4: Paper = Paper {
+    name: "A4",
+    w_mm: 210.0,
+    h_mm: 297.0,
+};
+pub const LETTER: Paper = Paper {
+    name: "Letter",
+    w_mm: 215.9,
+    h_mm: 279.4,
+};
+
+impl Paper {
+    /// A paper by name (`A4`, `Letter`), any case.
+    pub fn named(name: &str) -> Option<Paper> {
+        match name.trim().to_lowercase().as_str() {
+            "a4" => Some(A4),
+            "letter" | "us letter" => Some(LETTER),
+            _ => None,
+        }
+    }
+
+    /// The sheet in CSS pixels (96 to the inch), for a picture of one page.
+    pub fn px(self) -> (u32, u32) {
+        let px = |mm: f32| (mm / 25.4 * 96.0).round() as u32;
+        (px(self.w_mm), px(self.h_mm))
+    }
+}
+
+/// Where a vault keeps its handout settings: `.lorewright/handouts.toml`.
+pub fn settings_path(root: &Path) -> std::path::PathBuf {
+    root.join(".lorewright").join("handouts.toml")
+}
+
+/// The vault's paper: `paper = "Letter"` in `.lorewright/handouts.toml`, else A4.
+pub fn paper(root: &Path) -> Paper {
+    std::fs::read_to_string(settings_path(root))
+        .ok()
+        .and_then(|s| s.parse::<toml::Table>().ok())
+        .and_then(|t| t.get("paper").and_then(|v| v.as_str()).and_then(Paper::named))
+        .unwrap_or(A4)
+}
 
 const BASE: &str = include_str!("css/base.css");
 
@@ -23,6 +81,8 @@ fn style_css(style: &str) -> &'static str {
         "letter" => include_str!("css/letter.css"),
         "notice" => include_str!("css/notice.css"),
         "plain" => include_str!("css/plain.css"),
+        "aged" => include_str!("css/aged.css"),
+        "map" => include_str!("css/map.css"),
         _ => include_str!("css/guide.css"),
     }
 }
@@ -34,6 +94,7 @@ pub fn style_for(format: &str) -> &'static str {
     match f.as_str() {
         "letter" | "journal" | "diary" | "note" => "letter",
         "notice" | "contract" | "proclamation" | "wanted" | "poster" | "decree" => "notice",
+        "map" | "chart" | "sketch" | "drawing" => "map",
         _ => "guide",
     }
 }
@@ -66,11 +127,11 @@ pub fn styles(root: &Path) -> Vec<String> {
 }
 
 /// Links print as their words; pictures go inside the page.
-struct Paper<'a> {
+struct Inline<'a> {
     vault: &'a Vault,
 }
 
-impl Resolver for Paper<'_> {
+impl Resolver for Inline<'_> {
     fn note(&self, _: &str) -> Option<String> {
         None
     }
@@ -120,7 +181,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// The handout as a page. `style` is one of [`styles`]; `title` prints the note's name at the top.
-pub fn html(vault: &Vault, h: &Handout, style: &str, title: bool) -> String {
+pub fn html(vault: &Vault, h: &Handout, style: &str, title: bool, paper: Paper) -> String {
     let fonts: String = lorewright_site::look::FONTS
         .iter()
         .filter(|(p, _)| p.ends_with("Cinzel.ttf"))
@@ -132,18 +193,34 @@ pub fn html(vault: &Vault, h: &Handout, style: &str, title: bool) -> String {
         })
         .collect();
     let own = std::fs::read_to_string(vault_css_path(&vault.root, style)).unwrap_or_default();
-    let body = mark_signature(&to_html(&hard_breaks(&h.text), &Paper { vault }));
+    let mut body = mark_signature(&to_html(&hard_breaks(&h.text), &Inline { vault }));
+    // A map handout with no picture of its own gets the world map around what it reveals.
+    if style == "map" && !h.text.contains("![[") && !h.reveals.is_empty() {
+        let pic = match crate::excerpt::jpeg(vault, &h.reveals) {
+            Ok(bytes) => format!(
+                "<img class=\"excerpt\" src=\"{}\" alt=\"\">\n",
+                data_url("image/jpeg", &bytes)
+            ),
+            Err(e) => format!("<p class=\"excerpt-missing\">(No map: {})</p>\n", escape(&e)),
+        };
+        body = pic + &body;
+    }
     let head = if title {
         format!("<h1 class=\"handout-title\">{}</h1>\n", escape(&h.name))
     } else {
         String::new()
     };
+    let size = format!(
+        "@page {{ size: {w}mm {h}mm; margin: 0; }}\n:root {{ --page-w: {w}mm; --page-h: {h}mm; }}\n",
+        w = paper.w_mm,
+        h = paper.h_mm
+    );
     let class: String = style
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
     format!(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>\n{fonts}{BASE}\n{}\n{own}\n</style>\n</head>\n<body class=\"style-{class}\">\n<main class=\"sheet\">\n{head}{body}</main>\n</body>\n</html>\n",
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>\n{fonts}{size}{BASE}\n{}\n{own}\n</style>\n</head>\n<body class=\"style-{class}\">\n<main class=\"sheet\">\n{head}{body}</main>\n</body>\n</html>\n",
         escape(&h.name),
         style_css(style),
     )
@@ -211,5 +288,19 @@ mod tests {
         assert_eq!(style_for("Notice"), "notice");
         assert_eq!(style_for("player guide"), "guide");
         assert_eq!(style_for(""), "guide");
+        assert_eq!(style_for("map"), "map");
+    }
+
+    #[test]
+    fn papers() {
+        assert_eq!(Paper::named("letter"), Some(LETTER));
+        assert_eq!(A4.px(), (794, 1123));
+        assert_eq!(LETTER.px(), (816, 1056));
+        let root = std::env::temp_dir().join(format!("lw-paper-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".lorewright")).unwrap();
+        assert_eq!(paper(&root), A4);
+        std::fs::write(settings_path(&root), "paper = \"Letter\"\n").unwrap();
+        assert_eq!(paper(&root), LETTER);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
