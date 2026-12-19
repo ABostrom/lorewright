@@ -59,8 +59,9 @@ const PLACES: &[&str] = &[
 /// Fields a new note copies from the note it was made from, when both have them.
 const INHERIT: &[&str] = &["realm", "continent", "province", "race", "culture"];
 
+// The display part keeps a `\` before its `|`: `[[Name\|shown]]` is a link inside a table row.
 static LINK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^]*)([#^][^\[\]|]*)?(\|[^\[\]]*)?\]\]").unwrap());
+    LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^\\]*)([#^][^\[\]|\\]*)?(\\?\|[^\[\]]*)?\]\]").unwrap());
 
 impl<'a> Ops<'a> {
     pub fn new(vault: &'a Vault, schema: Option<&'a Schema>, label: impl Into<String>) -> Self {
@@ -440,8 +441,8 @@ impl<'a> Ops<'a> {
         let rel = self.resolve(name)?;
         let old_stem = Self::stem(&rel);
         let new_name = new_name.trim().trim_end_matches(".md");
-        if new_name.contains(['/', '\\', '[', ']', '|', '#', '^']) {
-            return Err(format!("'{new_name}' can't be a note name"));
+        if let Some(why) = crate::vault::name_problem(new_name) {
+            return Err(why);
         }
         if self
             .vault
@@ -637,8 +638,7 @@ impl<'a> Ops<'a> {
     /// Move a note to another folder (under docs/). Links are by name, so none change.
     pub fn move_to(&mut self, name: &str, folder: &str) -> Result<(), String> {
         let rel = self.resolve(name)?;
-        let folder = folder.trim().trim_matches('/').replace('\\', "/");
-        let folder = folder.strip_prefix("docs/").unwrap_or(&folder).to_string();
+        let folder = folder_arg(folder)?;
         let new_rel = if folder.is_empty() {
             format!("{}.md", Self::stem(&rel))
         } else {
@@ -658,11 +658,7 @@ impl<'a> Ops<'a> {
     /// Rename or move a folder (under docs/): every note in it, and in its subfolders, moves along.
     /// Links are by name, so none change. Other files in the folder stay where they are.
     pub fn move_folder(&mut self, from: &str, to: &str) -> Result<(), String> {
-        let clean = |f: &str| {
-            let f = f.trim().trim_matches('/').replace('\\', "/");
-            f.strip_prefix("docs/").unwrap_or(&f).to_string()
-        };
-        let (from, to) = (clean(from), clean(to));
+        let (from, to) = (folder_arg(from)?, folder_arg(to)?);
         if from.is_empty() {
             return Err("name the folder to move".into());
         }
@@ -770,13 +766,15 @@ impl<'a> Ops<'a> {
         fields: &[(String, Vec<String>)],
     ) -> Result<String, String> {
         let name = name.trim();
+        if let Some(why) = crate::vault::name_problem(name) {
+            return Err(why);
+        }
         if self.vault.resolve(name).is_some()
             || self.created.iter().any(|(n, _)| n.eq_ignore_ascii_case(name))
         {
             return Err(format!("a note called '{name}' already exists"));
         }
-        let folder = folder.trim().trim_matches('/').replace('\\', "/");
-        let folder = folder.strip_prefix("docs/").unwrap_or(&folder).to_string();
+        let folder = folder_arg(folder)?;
         let rel = if folder.is_empty() {
             format!("{name}.md")
         } else {
@@ -790,6 +788,19 @@ impl<'a> Ops<'a> {
             self.set(name, k, v)?;
         }
         Ok(rel)
+    }
+
+    /// Replace a note's body (everything after the frontmatter); the frontmatter stays as it is.
+    pub fn set_body(&mut self, name: &str, body: &str) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let text = self.text(&rel)?;
+        let new = match split_frontmatter(&text).0 {
+            Some(fm) => format!("---\n{fm}\n---\n{body}"),
+            None => body.to_string(),
+        };
+        self.put(&rel, new)?;
+        self.log.push(format!("{}: new text", Self::stem(&rel)));
+        Ok(())
     }
 
     /// Add or drop a trait. Adding brings the trait's empty fields; dropping keeps the values.
@@ -949,6 +960,31 @@ impl<'a> Ops<'a> {
     }
 }
 
+/// A folder under docs/ as given by a person or a script: `/` or `\\` between parts, an optional
+/// `docs/` in front. Refused if it would leave docs/ (`..`), name a hidden folder (`.obsidian`,
+/// `.git`, `.lorewright`), or hold characters no file name can.
+fn folder_arg(folder: &str) -> Result<String, String> {
+    let f = folder.trim().replace('\\', "/");
+    let f = f.trim_matches('/');
+    let f = f.strip_prefix("docs/").unwrap_or(f);
+    let mut parts = Vec::new();
+    for part in f.split('/').map(str::trim).filter(|p| !p.is_empty()) {
+        if part.starts_with('.') {
+            return Err(format!(
+                "'{folder}' isn't a folder notes can go in (it leaves docs/ or is hidden)"
+            ));
+        }
+        if let Some(why) = crate::vault::name_problem(part) {
+            return Err(format!(
+                "folder '{part}': {}",
+                why.replace("a note name", "a folder name")
+            ));
+        }
+        parts.push(part);
+    }
+    Ok(parts.join("/"))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1028,8 +1064,25 @@ mod tests {
     }
 
     #[test]
+    fn set_body_keeps_frontmatter() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests-fixture");
+        let vault = crate::Vault::open(&root).unwrap();
+        let mut ops = super::Ops::new(&vault, None, "t");
+        ops.set_body("Greyvale", "# Greyvale\n\nNew words.\n").unwrap();
+        let rel = ops.resolve("Greyvale").unwrap();
+        let text = ops.text(&rel).unwrap();
+        let old = &vault.notes[vault.index_of(&rel).unwrap()];
+        assert!(text.ends_with("---\n# Greyvale\n\nNew words.\n"), "{text}");
+        assert_eq!(crate::Note::parse(rel.clone(), &text).components, old.components);
+    }
+
+    #[test]
     fn rename_relinks_everything() {
         let root = fixture("rename");
+        let north = root.join("docs/Northreach.md");
+        let mut text = std::fs::read_to_string(&north).unwrap();
+        text.push_str("\n| x | [[Greyvale\\|the vale]] | ![[Greyvale#Borders]] |\n");
+        std::fs::write(&north, text).unwrap();
         let vault = Vault::open(&root).unwrap();
         let schema = Schema::load(&root.join(".types")).unwrap();
         let mut ops = Ops::new(&vault, Some(&schema), "rename");
@@ -1043,6 +1096,11 @@ mod tests {
         );
         let m = read(&root, "Millford.md");
         assert!(m.contains("[[Grey Vale]]") && !m.contains("[[Greyvale"), "{m}");
+        let n = read(&root, "Northreach.md");
+        assert!(
+            n.contains("| [[Grey Vale\\|the vale]] | ![[Grey Vale#Borders]] |"),
+            "{n}"
+        );
     }
 
     #[test]
@@ -1063,6 +1121,15 @@ mod tests {
         assert!(!root.join("maps/Greyvale.json").exists());
         let o = std::fs::read_to_string(root.join("maps/Grey Vale.json")).unwrap();
         assert!(o.contains("\"of\": \"Grey Vale\""), "{o}");
+    }
+
+    #[test]
+    fn folders_stay_inside_docs() {
+        assert_eq!(folder_arg("docs\\Places\\Towns/").unwrap(), "Places/Towns");
+        assert_eq!(folder_arg("  ").unwrap(), "");
+        for bad in ["../outside", "Places/../..", ".obsidian", "a/.git", "Time: Lost"] {
+            assert!(folder_arg(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

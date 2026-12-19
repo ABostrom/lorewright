@@ -11,5 +11,8 @@ ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 
 [dependencies]
 lorewright-plugin = { path = "../../plugin" }
+lorewright-core = { path = "../../core" }
+serde.workspace = true
+toml.workspace = true
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }

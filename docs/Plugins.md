@@ -96,15 +96,17 @@ One at a time, each as its own change:
 
 | Feature | Kind | State |
 |---|---|---|
+| Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin) |
 | Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |
-| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from `core::kin`, and a House tab listing a house by generation) (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
+| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from `core::kin`, and a House tab listing a house by generation; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws) (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Calendars | view | new: built as a plugin from the start |
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, and pinning made places on town maps). The engine stays in `lorewright-gen` and the CLI's `gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | Qualities, professions, class and ranks, the RPG template bundle | world | the types hook is ready (`Plugin::types`); the bundles themselves are still to make |
-| Build/cook, site export, exports, handouts | tool | needs CLI and build-step hooks |
-| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app) |
+| Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
+| Build/cook, site export, exports | tool | needs CLI and build-step hooks |
+| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
 | Map | view | last: the biggest, and the multi-map work is in flight |

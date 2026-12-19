@@ -14,6 +14,7 @@ pub fn with_views() -> Vec<&'static dyn UiPlugin> {
         &lorewright_knowledge::KNOWLEDGE,
         &lorewright_generate::GENERATE,
         &lorewright_timeline::TIMELINE,
+        &lorewright_handout::HANDOUT,
         &lorewright_publish::PUBLISH,
     ]
 }
@@ -25,6 +26,7 @@ pub fn all() -> Plugins {
         list.push(p);
     }
     list.push(&lorewright_lore_rules::LORE_RULES);
+    list.push(&lorewright_export::EXPORT);
     Plugins::new(list)
 }
 

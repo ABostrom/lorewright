@@ -2,7 +2,7 @@
 //! [`kin`] is the maths, with no UI; the app gets a Family tree panel ([`view`], behind the `ui`
 //! feature). The CLI's `kin`, `relation`, `ties` and `path` commands are the core's (`core::kin`).
 
-use lorewright_plugin::{BuildStep, Info, Kind, Plugin};
+use lorewright_plugin::{BuildStep, Command, CommandCx, Info, Kind, Plugin};
 
 pub mod kin;
 #[cfg(feature = "ui")]
@@ -24,6 +24,14 @@ impl Plugin for Lineage {
         }
     }
 
+    fn commands(&self) -> Vec<Command> {
+        vec![Command {
+            name: "family",
+            about: "<note> [--steps N]: a family chart as a ```mermaid block (Obsidian draws it)",
+            run: cmd_family,
+        }]
+    }
+
     fn build_steps(&self) -> Vec<BuildStep> {
         vec![BuildStep {
             name: "kin-pairs",
@@ -31,6 +39,34 @@ impl Plugin for Lineage {
             run: kin_pairs,
         }]
     }
+}
+
+fn cmd_family(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let usage = "usage: lorewright family <note> [--steps N]";
+    let mut steps = 3;
+    let mut name = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--steps" {
+            steps = it.next().and_then(|n| n.parse().ok()).ok_or(usage)?;
+        } else if name.is_none() {
+            name = Some(a);
+        } else {
+            return Err(usage.into());
+        }
+    }
+    let name = name.ok_or(usage)?;
+    let v = cx.vault;
+    let i = match v.resolve(name.trim_start_matches("[[").trim_end_matches("]]")) {
+        Some(lorewright_core::vault::Target::Note(i)) => i,
+        _ => return Err(format!("no note called '{name}'")),
+    };
+    let chart = kin::mermaid(&kin::Family::of(v), v, i, steps);
+    Ok(if cx.json {
+        serde_json::json!({ "mermaid": chart }).to_string()
+    } else {
+        format!("```mermaid\n{chart}```")
+    })
 }
 
 /// Kin go both ways: where one note names a spouse, parent, child or friend who doesn't name it

@@ -1,0 +1,19 @@
+[package]
+name = "lorewright-handout"
+description = "Lorewright plugin: player handouts from handout notes, as a printable page, PDF or image"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# The desktop panel.
+ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-site = { path = "../../site" }
+lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
+gpui-kit = { version = "1", optional = true }
+regex.workspace = true
+serde_json.workspace = true

@@ -4042,7 +4042,9 @@ dependencies = [
  "clap",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-export",
  "lorewright-gen",
+ "lorewright-handout",
  "lorewright-knowledge",
  "lorewright-lineage",
  "lorewright-lore-rules",
@@ -4064,8 +4066,10 @@ dependencies = [
  "log",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-export",
  "lorewright-generate",
  "lorewright-graph",
+ "lorewright-handout",
  "lorewright-knowledge",
  "lorewright-lineage",
  "lorewright-lore-rules",
@@ -4111,6 +4115,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-export"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-site",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-gen"
 version = "0.1.0"
 dependencies = [
@@ -4147,6 +4162,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-handout"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
+ "lorewright-site",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-knowledge"
 version = "0.1.0"
 dependencies = [
@@ -4165,6 +4193,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "serde_json",
 ]
 
 [[package]]
@@ -4199,8 +4228,11 @@ name = "lorewright-publish"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "lorewright-core",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "serde",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]

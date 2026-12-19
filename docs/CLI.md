@@ -36,6 +36,7 @@ Read-only, short answers that name the links they used (`--json` for agents).
 | `path <a> <b> [--via f,g]` | the shortest chain of links either way; skips realm/continent/era and very wide notes unless `--via` |
 | `sides <faction> [<faction>]` | who stands with it (affiliation, house, parent factions); with two, who stands with both and kin across |
 | `tensions` | partners, kin and friends on rival sides, with the rivalry |
+| `family <note> [--steps N]` | (lineage plugin) a family chart as a ```` ```mermaid ```` block to paste into a note: Obsidian draws it, couples joined at a dot, names linking to notes; `N` links out (3) |
 
 Kin comes from `parents`/`father`/`mother`, `children` and `spouse`/`partners`, read both ways.
 
@@ -149,9 +150,13 @@ and Save commits the file to that repository on `--branch` (default `master`).
 | `status` | Branch, remote, commits ahead/behind, and each changed file (`--json` too). |
 | `pull` | Fetch and bring in the remote's commits: fast-forward, or a merge (aborted, with nothing changed, if it can't merge cleanly). |
 | `publish -m "<message>" <files…>` | Commit exactly these files (new, changed or deleted) and push. Anything else that changed stays uncommitted. Pulls first if the remote moved on. Without files, pushes what is already committed. |
+| `sync [-m "<message>"] [--no-push] [<files…>]` | One safe round: move stale `.git/*.lock` files aside, fetch, pull if behind (keeping a safety ref under `refs/lorewright/before-sync/` first), commit only the files named, then push. It never force-pushes, and holds the push while the checker reports errors or the pull could not merge. Offline, it commits and waits. |
+| `sync --refs` | List the safety refs, newest first (`git reset --hard <ref>` goes back to one). |
 
 The remote is the one called `github`, else one on github.com, else the branch's upstream, else `origin`.
 It uses your own `git` and its sign-in. The app's **Publish** button (title bar) does the same.
+
+In the app, the Publish panel's **Sync automatically** pulls when the vault opens and runs a sync round every few minutes (`.lorewright/sync.toml`: `auto`, `every_minutes`, `commit`, `push`). A round commits only the notes saved in the app since the last one; edits made in other programs wait for Publish. **Sync now** runs a round at once.
 
 ## Map
 
@@ -204,6 +209,12 @@ Dates are read the way notes write them (see [Timeline.md](Timeline.md)): `11500
 
 All take `--json`; `date set` and `dates migrate` take `--dry-run`.
 
+## Handouts
+
+`lorewright handouts` lists the handout notes; `lorewright handout <note>` writes one for the
+players as a PDF (or `--out x.png`, `--html`), with the GM's parts kept off, and `--check` reports
+what it names that `reveals:` leaves out. Styles, exports and what prints: [Handouts.md](Handouts.md).
+
 ## Generators
 
 | Command | What |
@@ -217,6 +228,13 @@ All take `--json`; `date set` and `dates migrate` take `--dry-run`.
 | `gen <run> --each <trait>` | dry-run from every note of a trait, and list the gaps in the lore it hit |
 | `here x,y` | what the map says about a point |
 | `titles [note]` | characters' titles, worded from `role`, `role_of` and `.lorewright/roles.toml` |
+
+## Export
+
+`export <json|foundry> --out <dir> [--where <query>] [--view <name>] [--audience public|gm]` writes
+the chosen notes for another tool: `lore.json` for game engines and scripts, or Foundry VTT journal
+entries plus an `import.js` macro. `public` (the default) follows the wiki's hiding rules. See
+[Export.md](Export.md). From the export plugin.
 
 ## Checker fixes
 

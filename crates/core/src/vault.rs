@@ -201,6 +201,88 @@ impl Vault {
     }
 }
 
+/// Why `name` can't be a note's name, if it can't: it must work as a file name on Windows,
+/// macOS and Linux (the vault moves between them) and inside a `[[link]]`. Obsidian refuses the
+/// same characters.
+pub fn name_problem(name: &str) -> Option<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Some("a note needs a name".into());
+    }
+    let mut bad: Vec<String> = Vec::new();
+    for c in name.chars() {
+        let shown = if c.is_control() {
+            "a tab or control character".to_string()
+        } else if matches!(
+            c,
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '#' | '^' | '[' | ']'
+        ) {
+            c.to_string()
+        } else {
+            continue;
+        };
+        if !bad.contains(&shown) {
+            bad.push(shown);
+        }
+    }
+    if !bad.is_empty() {
+        return Some(format!(
+            "a note name can't hold {} (file names and links can't)",
+            bad.join(" ")
+        ));
+    }
+    if name.starts_with('.') {
+        return Some("a note name can't start with '.' (the file would be hidden)".into());
+    }
+    if name.ends_with('.') {
+        return Some("a note name can't end with '.' (Windows drops it)".into());
+    }
+    let base = name.split('.').next().unwrap_or(name).trim().to_ascii_uppercase();
+    let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((base.starts_with("COM") || base.starts_with("LPT"))
+            && base.len() == 4
+            && base.as_bytes()[3].is_ascii_digit());
+    if reserved {
+        return Some(format!("'{name}' is a name Windows keeps for itself"));
+    }
+    None
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::name_problem;
+
+    #[test]
+    fn names_that_work_as_files_and_links() {
+        for ok in [
+            "Lion's Rest",
+            "Unimus - First Emperor",
+            "Planar Connections – Ab Solara",
+            "Con Artist",
+            "COM",
+        ] {
+            assert_eq!(name_problem(ok), None, "{ok}");
+        }
+        for bad in [
+            "",
+            "Bad/Name",
+            "What?",
+            "Tab\tName",
+            "A|B",
+            "[[X]]",
+            "Name#1",
+            "Time: Lost",
+            "CON",
+            "com1",
+            "Nul.txt",
+            ".hidden",
+            "Trailing.",
+        ] {
+            assert!(name_problem(bad).is_some(), "{bad:?}");
+        }
+    }
+}
+
 /// The name in `names` nearest to `want`, for "did you mean" hints: the same letters and digits
 /// (ignoring case, spaces and punctuation), else at most a couple of letters off.
 pub fn closest<'a>(want: &str, names: impl IntoIterator<Item = &'a str>) -> Option<String> {

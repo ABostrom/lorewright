@@ -19,5 +19,7 @@ lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-publish = { path = "../plugins/publish" }
 lorewright-lineage = { path = "../plugins/lineage" }
 lorewright-knowledge = { path = "../plugins/knowledge" }
+lorewright-export = { path = "../plugins/export" }
+lorewright-handout = { path = "../plugins/handout" }
 clap.workspace = true
 serde_json.workspace = true
