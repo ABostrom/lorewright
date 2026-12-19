@@ -52,6 +52,9 @@ enum Cmd {
         /// Only findings whose path contains this text.
         #[arg(long, default_value = "")]
         only: String,
+        /// Time loading the vault and each rule, slowest first, instead of listing findings.
+        #[arg(long)]
+        profile: bool,
     },
     /// Read a note: its fields, or just some of them, or one section of its body.
     Get {
@@ -238,7 +241,12 @@ enum Cmd {
         limit: usize,
     },
     /// Undo the newest change. Refuses if a file it touched has changed since.
-    Undo,
+    Undo {
+        /// Drop the newest change from the undo list without writing anything (when its files
+        /// were edited since, so undoing it would overwrite that).
+        #[arg(long)]
+        forget: bool,
+    },
     /// Typed field access for Rust code that reads notes: writes a module with a function per field
     /// of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile
     /// where it is read. Prints it, or writes it to --out.
@@ -493,6 +501,7 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_export::EXPORT,
         &lorewright_handout::HANDOUT,
         &lorewright_calendar::CALENDAR,
+        &lorewright_map::MAP,
     ])
 }
 
@@ -529,7 +538,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         quiet: cli.quiet,
     };
     match cli.cmd {
-        Cmd::Check { summary, only } => cmd_check(&cx, summary, &only),
+        Cmd::Check { profile: true, .. } => cmd_check_profile(&cx),
+        Cmd::Check { summary, only, .. } => cmd_check(&cx, summary, &only),
         Cmd::Get {
             note,
             fields,
@@ -1112,8 +1122,20 @@ fn run(cli: Cli) -> Res<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Undo => {
+        Cmd::Undo { forget } => {
             let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
+            if forget {
+                return match journal.forget_newest().map_err(|e| e.to_string())? {
+                    Some(e) => {
+                        println!("forgot {}: {} (nothing written)", e.id, e.label);
+                        Ok(ExitCode::SUCCESS)
+                    }
+                    None => {
+                        eprintln!("nothing to forget");
+                        Ok(ExitCode::from(1))
+                    }
+                };
+            }
             match journal.undo(&cx.vault) {
                 Ok(e) => {
                     println!("undid {}: {} ({} file(s))", e.id, e.label, e.edits.len());
@@ -1121,6 +1143,11 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 }
                 Err(e) => {
                     eprintln!("nothing undone: {e}");
+                    if matches!(e, lorewright_core::tx::TxError::Conflict(_)) {
+                        eprintln!(
+                            "(it was edited since this change; `undo --forget` drops this step and keeps the file as it is)"
+                        );
+                    }
                     Ok(ExitCode::from(1))
                 }
             }
@@ -1945,6 +1972,42 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// `check --profile`: where a full check spends its time.
+fn cmd_check_profile(cx: &Ctx) -> Res<ExitCode> {
+    use std::time::Instant;
+    let t = Instant::now();
+    let vault = Vault::open(&cx.root).map_err(|e| e.to_string())?;
+    let load = t.elapsed();
+    let t = Instant::now();
+    let schema = Schema::load(&cx.root.join(".types"))?;
+    let types = t.elapsed();
+    let levels = check::levels(&cx.root).unwrap_or_default();
+    let t = Instant::now();
+    let (_, mut times) = check::run_timed(&check::rules(), &levels, &vault, &schema);
+    let total = t.elapsed();
+    times.sort_by_key(|t| std::cmp::Reverse(t.took));
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    if cx.json {
+        let parts: Vec<Json> = times
+            .iter()
+            .map(|t| json!({"part": t.part, "ms": ms(t.took), "found": t.found}))
+            .collect();
+        println!(
+            "{}",
+            json!({"notes": vault.notes.len(), "load_ms": ms(load), "types_ms": ms(types), "check_ms": ms(total), "parts": parts})
+        );
+    } else {
+        println!("{} notes", vault.notes.len());
+        println!("{:>9.1} ms  read the vault", ms(load));
+        println!("{:>9.1} ms  read .types", ms(types));
+        println!("{:>9.1} ms  check, of which:", ms(total));
+        for t in &times {
+            println!("{:>12.1} ms  {} ({} found)", ms(t.took), t.part, t.found);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_site(

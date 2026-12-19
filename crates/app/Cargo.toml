@@ -11,7 +11,6 @@ path = "src/main.rs"
 
 [dependencies]
 lorewright-core = { path = "../core" }
-lorewright-build = { path = "../build" }
 lorewright-plugin-ui = { path = "../plugin-ui" }
 lorewright-graph = { path = "../plugins/graph", features = ["ui"] }
 lorewright-handout = { path = "../plugins/handout", features = ["ui"] }
@@ -19,11 +18,11 @@ lorewright-calendar = { path = "../plugins/calendar", features = ["ui"] }
 lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-publish = { path = "../plugins/publish", features = ["ui"] }
 lorewright-lineage = { path = "../plugins/lineage", features = ["ui"] }
+lorewright-map = { path = "../plugins/map", features = ["ui"] }
 lorewright-knowledge = { path = "../plugins/knowledge", features = ["ui"] }
 lorewright-export = { path = "../plugins/export" }
 lorewright-generate = { path = "../plugins/generate", features = ["ui"] }
 lorewright-timeline = { path = "../plugins/timeline", features = ["ui"] }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
 gpui-kit = { version = "1", features = ["tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-yaml"] }
 anyhow = "1"
 log = "0.4"

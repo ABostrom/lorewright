@@ -147,9 +147,7 @@ impl<'a> Tx<'a> {
         let (errors_before, errors_after) = match schema {
             Some(schema) if !edits.is_empty() => {
                 let mut next = self.vault.clone();
-                for e in &edits {
-                    next.put(&e.rel, e.after.as_deref());
-                }
+                next.put_many(edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
                 (count_errors(self.vault, schema), count_errors(&next, schema))
             }
             _ => (0, 0),
@@ -423,6 +421,17 @@ impl Journal {
         std::fs::rename(tmp, path)
     }
 
+    /// Drop the newest entry without writing anything: for when its files have been edited
+    /// since (in another app, or by hand) and undoing it would overwrite that work. Older entries
+    /// stay undoable.
+    pub fn forget_newest(&self) -> std::io::Result<Option<Entry>> {
+        let Some(entry) = self.last() else {
+            return Ok(None);
+        };
+        std::fs::remove_file(self.path(entry.id))?;
+        Ok(Some(entry))
+    }
+
     /// Undo the newest entry: write each file back as it was. Refuses if a file has changed since.
     pub fn undo(&self, vault: &Vault) -> Result<Entry, TxError> {
         let Some(entry) = self.last() else {
@@ -485,6 +494,30 @@ mod tests {
         let vault = Vault::open(&root).unwrap();
         journal.undo(&vault).unwrap();
         assert_eq!(std::fs::read_to_string(root.join("docs/B.md")).unwrap(), "# B\n");
+    }
+
+    #[test]
+    fn forget_drops_a_step_edited_since() {
+        let (root, vault) = temp_vault("forget");
+        let journal = Journal::open(root.join("journal")).unwrap();
+        let mut tx = Tx::new(&vault, "first");
+        tx.write("C.md", "# C\n");
+        tx.plan(None).commit(Gate::Warn, Some(&journal)).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let mut tx = Tx::new(&vault, "second");
+        tx.write("B.md", "# B\nMore.\n");
+        tx.plan(None).commit(Gate::Warn, Some(&journal)).unwrap();
+        // Edited elsewhere: undo refuses, forget drops the step and writes nothing.
+        std::fs::write(root.join("docs/B.md"), "# B\nMine.\n").unwrap();
+        let vault = Vault::open(&root).unwrap();
+        assert!(matches!(journal.undo(&vault), Err(TxError::Conflict(_))));
+        assert_eq!(journal.forget_newest().unwrap().unwrap().label, "second");
+        assert_eq!(
+            std::fs::read_to_string(root.join("docs/B.md")).unwrap(),
+            "# B\nMine.\n"
+        );
+        assert_eq!(journal.undo(&vault).unwrap().label, "first");
+        assert!(!root.join("docs/C.md").exists());
     }
 
     #[test]

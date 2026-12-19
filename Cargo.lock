@@ -4049,6 +4049,7 @@ dependencies = [
  "lorewright-knowledge",
  "lorewright-lineage",
  "lorewright-lore-rules",
+ "lorewright-map",
  "lorewright-plugin",
  "lorewright-publish",
  "lorewright-site",
@@ -4063,9 +4064,7 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "gpui-kit",
- "image",
  "log",
- "lorewright-build",
  "lorewright-calendar",
  "lorewright-core",
  "lorewright-export",
@@ -4075,6 +4074,7 @@ dependencies = [
  "lorewright-knowledge",
  "lorewright-lineage",
  "lorewright-lore-rules",
+ "lorewright-map",
  "lorewright-plugin-ui",
  "lorewright-publish",
  "lorewright-timeline",
@@ -4219,6 +4219,19 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+]
+
+[[package]]
+name = "lorewright-map"
+version = "0.1.0"
+dependencies = [
+ "dirs 6.0.0",
+ "gpui-kit",
+ "image",
+ "lorewright-build",
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
 ]
 
 [[package]]

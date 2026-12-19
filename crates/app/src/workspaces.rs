@@ -122,7 +122,6 @@ pub struct Panels {
     pub outliner: PanelSlot,
     pub details: PanelSlot,
     pub browser: PanelSlot,
-    pub map: PanelSlot,
     pub settings: PanelSlot,
     /// Panels from the plugins the open vault has on, by panel name ("GraphView").
     pub plugins: Vec<(&'static str, PanelSlot)>,
@@ -131,13 +130,7 @@ pub struct Panels {
 impl Panels {
     /// In the order the Window menu lists them.
     pub fn all(&self) -> Vec<&PanelSlot> {
-        let mut all = vec![
-            &self.editor,
-            &self.outliner,
-            &self.details,
-            &self.browser,
-            &self.map,
-        ];
+        let mut all = vec![&self.editor, &self.outliner, &self.details, &self.browser];
         all.extend(self.plugins.iter().map(|(_, s)| s));
         all.push(&self.settings);
         all
@@ -198,8 +191,9 @@ pub fn apply_built_in(
             "Everything" => (
                 DockLayout::v_split().child(
                     tabs(
-                        &[&p.editor, &p.map]
+                        &[&p.editor]
                             .into_iter()
+                            .chain(p.plugin("MapView"))
                             .chain(p.plugin("TimelineView"))
                             .collect::<Vec<_>>(),
                         cx,
@@ -227,7 +221,8 @@ pub fn apply_built_in(
                 [true, true, true],
             ),
             "Map" => (
-                one(&p.map, cx),
+                // With the map plugin off, the note takes the middle.
+                one(p.plugin("MapView").unwrap_or(&p.editor), cx),
                 one(&p.outliner, cx),
                 DockLayout::v_split()
                     .child(tabs(&[&p.editor], cx), None)
