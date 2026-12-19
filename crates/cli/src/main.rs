@@ -488,6 +488,9 @@ fn run(cli: Cli) -> Res<ExitCode> {
             let (note, field, rest) = split_args(&args, where_.is_some(), "field")?;
             change(&cx, &format!("set {field}"), |ops| {
                 for n in targets(ops, note.as_deref(), where_.as_deref())? {
+                    if !cx.force {
+                        ops.check_field(&n, &field)?;
+                    }
                     ops.set(&n, &field, &rest)?;
                 }
                 Ok(())
@@ -497,6 +500,9 @@ fn run(cli: Cli) -> Res<ExitCode> {
             let (note, field, rest) = split_args(&args, where_.is_some(), "field")?;
             change(&cx, &format!("add to {field}"), |ops| {
                 for n in targets(ops, note.as_deref(), where_.as_deref())? {
+                    if !cx.force {
+                        ops.check_field(&n, &field)?;
+                    }
                     ops.add(&n, &field, &rest)?;
                 }
                 Ok(())
@@ -1235,7 +1241,10 @@ fn find<'c>(cx: &'c Ctx, name: &str) -> Res<&'c Note> {
                         .map(|a| list_items(a).iter().any(|x| x.to_lowercase() == lower))
                         .unwrap_or(false)
                 })
-                .ok_or_else(|| format!("no note called '{t}'"))
+                .ok_or_else(|| match cx.vault.suggest(&t) {
+                    Some(s) => format!("no note called '{t}' (did you mean '{s}'?)"),
+                    None => format!("no note called '{t}'"),
+                })
         }
     }
 }

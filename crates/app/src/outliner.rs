@@ -1,6 +1,6 @@
 //! Left panel: the vault's folders and notes, with a filter box.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -17,6 +17,8 @@ pub struct Outliner {
     lore: Entity<Lore>,
     tree: Entity<TreeState>,
     filter: Entity<InputState>,
+    /// The folders the user had open, kept when the tree is rebuilt (after any edit or reload).
+    opened: Option<HashSet<SharedString>>,
     _subs: Vec<Subscription>,
 }
 
@@ -26,7 +28,8 @@ struct Dir {
     notes: Vec<(String, usize)>,
 }
 
-fn build(dir: &Dir, path: &str, depth: usize) -> Vec<TreeItem> {
+/// `open`: the folders to show open, by id; `None` (the first build) opens the top level only.
+fn build(dir: &Dir, path: &str, depth: usize, open: Option<&HashSet<SharedString>>) -> Vec<TreeItem> {
     let mut out = Vec::new();
     for (name, sub) in &dir.dirs {
         let p = if path.is_empty() {
@@ -34,11 +37,14 @@ fn build(dir: &Dir, path: &str, depth: usize) -> Vec<TreeItem> {
         } else {
             format!("{path}/{name}")
         };
-        out.push(
-            TreeItem::new(format!("d:{p}"), name.clone())
-                .expanded(depth == 0)
-                .children(build(sub, &p, depth + 1)),
-        );
+        let id: SharedString = format!("d:{p}").into();
+        let expanded = open.map_or(depth == 0, |o| o.contains(&id));
+        out.push(TreeItem::new(id, name.clone()).expanded(expanded).children(build(
+            sub,
+            &p,
+            depth + 1,
+            open,
+        )));
     }
     let mut notes = dir.notes.clone();
     notes.sort_by_key(|(s, _)| s.to_lowercase());
@@ -54,7 +60,12 @@ impl Outliner {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter notes…"));
         let subs = vec![
             cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| match ev {
-                LoreEvent::VaultOpened | LoreEvent::Reloaded => this.rebuild(cx),
+                LoreEvent::VaultOpened => {
+                    this.opened = None;
+                    this.rebuild(cx)
+                }
+                LoreEvent::Reloaded => this.rebuild(cx),
+                LoreEvent::NoteOpened => this.reveal_current(cx),
                 LoreEvent::QueriesChanged => cx.notify(),
                 _ => {}
             }),
@@ -69,13 +80,49 @@ impl Outliner {
             lore,
             tree,
             filter,
+            opened: None,
             _subs: subs,
         };
         this.rebuild(cx);
         this
     }
 
+    /// Remember which folders are open now, unless the list shows filter hits rather than folders.
+    fn note_open_folders(&mut self, cx: &App) {
+        let t = self.tree.read(cx);
+        let mut open = HashSet::new();
+        let mut any_folder = false;
+        let mut ix = 0;
+        while let Some(e) = t.entry(ix) {
+            if e.is_folder() {
+                any_folder = true;
+                if e.is_expanded() {
+                    open.insert(e.item().id.clone());
+                }
+            }
+            ix += 1;
+        }
+        if any_folder {
+            self.opened = Some(open);
+        }
+    }
+
+    /// Open the folders down to the current note, select it and scroll it into view, as VS Code does.
+    fn reveal_current(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.lore.read(cx).current else {
+            return;
+        };
+        let id: SharedString = format!("n:{i}").into();
+        self.tree.update(cx, |t, cx| {
+            t.reveal_item(&id, ScrollStrategy::Nearest, cx);
+            if let Some(ix) = t.index_of(&id) {
+                t.set_selected_index(Some(ix), cx);
+            }
+        });
+    }
+
     fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.note_open_folders(cx);
         let query = self.filter.read(cx).value().to_lowercase();
         let lore = self.lore.read(cx);
         let items = match &lore.vault {
@@ -104,10 +151,11 @@ impl Outliner {
                     }
                     d.notes.push((n.stem.clone(), i));
                 }
-                build(&root, "", 0)
+                build(&root, "", 0, self.opened.as_ref())
             }
         };
         self.tree.update(cx, |t, cx| t.set_items(items, cx));
+        self.reveal_current(cx);
         cx.notify();
     }
 }

@@ -46,7 +46,18 @@ pub struct Pipeline {
 #[derive(Debug, Default, Clone, Deserialize)]
 pub struct Stage {
     pub id: String,
+    /// The generator each draft comes from. A `ties` stage has none.
+    #[serde(default)]
     pub generator: String,
+    /// Instead of making notes, tie together ones made earlier: `ties = "rivals"`, `among =
+    /// "households"`, `n = [0, 2]` sets two households' heads as rivals of each other. Both ends get
+    /// the field (or `back` on the second end, for ties that read differently each way).
+    #[serde(default)]
+    pub ties: Option<String>,
+    #[serde(default)]
+    pub among: Option<String>,
+    #[serde(default)]
+    pub back: Option<String>,
     /// A stage id, or `start` (the note the run starts from). Default: `start`.
     #[serde(default)]
     pub from: Option<String>,
@@ -205,6 +216,10 @@ pub fn run(reg: &Registry, world: &mut dyn Stager, req: &Request) -> Result<Outc
         if st.optional && req.off.contains(&st.id) {
             continue;
         }
+        if let Some(field) = &st.ties {
+            tie(world, req, st, field, &mut made)?;
+            continue;
+        }
         // Each starting draft (or the run's own start) gets its own children. A child's key is its
         // path (`village.0/households.2`), so rerolling or resizing one branch leaves the others be.
         let parents: Vec<(Option<String>, String)> = match st.from.as_deref() {
@@ -290,6 +305,60 @@ pub fn run(reg: &Registry, world: &mut dyn Stager, req: &Request) -> Result<Outc
         drafts: made,
         conflicts,
     })
+}
+
+/// A `ties` stage: pairs of earlier drafts, linked both ways. The pairs follow the run's seed, so a
+/// reroll of `<stage>` (its key) draws new pairs.
+fn tie(
+    world: &mut dyn Stager,
+    req: &Request,
+    st: &Stage,
+    field: &str,
+    made: &mut [Made],
+) -> Result<(), String> {
+    let among = st.among.as_deref().unwrap_or("");
+    let pool: Vec<usize> = (0..made.len()).filter(|&i| made[i].stage == among).collect();
+    if pool.len() < 2 {
+        return Ok(());
+    }
+    let mut rng = Rng::new(seed_for(req, &st.id));
+    let n = crate::count(st.n.as_ref(), &mut rng);
+    let back = st.back.as_deref().unwrap_or(field);
+    let mut done: Vec<(usize, usize)> = Vec::new();
+    let mut tries = 0;
+    while done.len() < n && tries < 50 {
+        tries += 1;
+        let a = pool[(rng.unit() * pool.len() as f64) as usize % pool.len()];
+        let b = pool[(rng.unit() * pool.len() as f64) as usize % pool.len()];
+        let key = (a.min(b), a.max(b));
+        // Two already tied (friends, kin) aren't made rivals as well.
+        let linked = made[a]
+            .draft
+            .fields
+            .iter()
+            .any(|(_, v)| v.iter().any(|x| x == &format!("[[{}]]", made[b].staged_as)))
+            || made[b]
+                .draft
+                .fields
+                .iter()
+                .any(|(_, v)| v.iter().any(|x| x == &format!("[[{}]]", made[a].staged_as)));
+        if a == b || done.contains(&key) || linked {
+            continue;
+        }
+        done.push(key);
+        let (na, nb) = (made[a].staged_as.clone(), made[b].staged_as.clone());
+        world.link(&na, field, &format!("[[{nb}]]"))?;
+        world.link(&nb, back, &format!("[[{na}]]"))?;
+        for (i, f, other) in [(a, field, &nb), (b, back, &na)] {
+            let mut v = made[i].draft.get(f).cloned().unwrap_or_default();
+            let item = format!("[[{other}]]");
+            if !v.contains(&item) {
+                v.push(item);
+            }
+            made[i].draft.put(f, v);
+        }
+    }
+    Ok(())
 }
 
 /// Reroll one draft: a new seed, and its hand-given name dropped.

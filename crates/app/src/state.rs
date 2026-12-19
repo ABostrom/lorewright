@@ -24,6 +24,9 @@ pub enum LoreEvent {
     QueriesChanged,
     /// A plugin was switched on or off for this vault.
     PluginsChanged,
+    /// The user asked to see the current note (Ctrl K, search): bring the note panel to the front,
+    /// even if another tab (Map, Graph) is in front of it.
+    ShowNote { edit: bool },
 }
 
 pub struct Lore {
@@ -177,6 +180,18 @@ impl Lore {
         cx.notify();
     }
 
+    /// Open note `i` and bring the note panel to the front: for "go to this note" commands.
+    pub fn show_note(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.open_note(i, cx);
+        cx.emit(LoreEvent::ShowNote { edit: false });
+    }
+
+    /// `show_note`, ready to type in: for a note just made.
+    pub fn edit_note(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.open_note(i, cx);
+        cx.emit(LoreEvent::ShowNote { edit: true });
+    }
+
     /// Open a link target (`Name`, `Folder/Name`, `Name#Heading`). Returns false if it isn't a note.
     pub fn follow(&mut self, target: &str, cx: &mut Context<Self>) -> bool {
         let target = target.split(['#', '^', '|']).next().unwrap_or(target).trim();
@@ -259,11 +274,45 @@ impl Lore {
         let Some(root) = self.root() else { return };
         match Vault::open(&root) {
             Ok(v) => {
-                self.current = keep
+                // Back and forward survive the reload: carry the history over by path, dropping
+                // notes that are gone. Indexes shift when notes come and go, so never reuse one.
+                let rel_of = |i: usize| {
+                    self.vault
+                        .as_ref()
+                        .and_then(|o| o.notes.get(i))
+                        .map(|n| n.rel.clone())
+                };
+                let mut history = Vec::new();
+                let mut pos = 0;
+                for (k, &i) in self.history.iter().enumerate() {
+                    if let Some(j) = rel_of(i).and_then(|r| v.index_of(&r))
+                        && history.last() != Some(&j)
+                    {
+                        history.push(j);
+                    }
+                    if k + 1 == self.history_pos {
+                        pos = history.len();
+                    }
+                }
+                let here = keep
                     .and_then(|rel| v.index_of(&rel))
-                    .or(self.current.filter(|&i| i < v.notes.len()));
-                self.history = self.current.into_iter().collect();
-                self.history_pos = self.history.len();
+                    .or_else(|| pos.checked_sub(1).and_then(|p| history.get(p).copied()))
+                    .or_else(|| {
+                        v.notes
+                            .iter()
+                            .position(|n| n.rel.eq_ignore_ascii_case("index.md"))
+                    });
+                if let Some(h) = here
+                    && (pos == 0 || history.get(pos - 1) != Some(&h))
+                {
+                    // A note made or renamed by the command: it becomes the newest step.
+                    history.truncate(pos);
+                    history.push(h);
+                    pos = history.len();
+                }
+                self.current = here;
+                self.history = history;
+                self.history_pos = pos;
                 self.vault = Some(v);
                 if let Ok(s) = Schema::load(&root.join(".types")) {
                     self.schema = Some(s);
@@ -292,6 +341,18 @@ impl Lore {
         f: impl FnOnce(&mut Ops) -> Result<(), String>,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
+        self.run_gated(label, Gate::Block, f, cx)
+    }
+
+    /// `run`, choosing what happens when the change would add checker errors: `Gate::Warn` writes
+    /// anyway (for a change the user has already been warned about, like deleting a linked note).
+    pub fn run_gated(
+        &mut self,
+        label: &str,
+        gate: Gate,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+        cx: &mut Context<Self>,
+    ) -> Result<String, String> {
         if let Some((i, text)) = self.pending.take() {
             self.save(i, &text, cx).map_err(|e| e.to_string())?;
         }
@@ -310,8 +371,10 @@ impl Lore {
             return Ok("No change".into());
         }
         let n = plan.edits.len();
-        plan.commit(Gate::Block, self.journal.as_ref())
+        plan.commit(gate, self.journal.as_ref())
             .map_err(|e| e.to_string())?;
+        // Our own write: the file watcher shouldn't reload everything a second time.
+        self.last_write = std::time::Instant::now();
         self.reload_from_disk(keep, cx);
         let first = log.first().cloned().unwrap_or_else(|| label.to_string());
         Ok(if n > 1 {

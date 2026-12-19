@@ -1,4 +1,5 @@
-//! Ctrl K: jump to any note by name, alias or trait.
+//! Ctrl K: jump to any note by name, alias or trait. When nothing has the name typed, it offers to
+//! make the note (as Obsidian and Notion do); Ctrl N opens it ready to make one.
 
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
@@ -12,6 +13,67 @@ pub struct Switcher {
     pub state: Entity<CommandState>,
     lore: Entity<Lore>,
     pub results: Vec<usize>,
+    /// Notes it offers to make from what was typed: (traits, name).
+    pub create: Vec<(Vec<String>, String)>,
+    /// Ctrl N: the offers to make a note come first.
+    new_first: bool,
+}
+
+/// What to offer to make from the query: `settlement: Ashford` makes a settlement; a bare name is
+/// offered as the vault's three most used kinds. Nothing when the name is taken or no kind fits.
+pub fn create_options(lore: &Lore, query: &str) -> Vec<(Vec<String>, String)> {
+    let (Some(vault), Some(schema)) = (lore.vault.as_ref(), lore.schema.as_ref()) else {
+        return Vec::new();
+    };
+    let mut asked = Vec::new();
+    let mut words = Vec::new();
+    for tok in query.split_whitespace() {
+        match tok.strip_prefix("trait:").or_else(|| tok.strip_suffix(':')) {
+            Some(t) if !t.is_empty() => asked.push(t.to_lowercase()),
+            Some(_) => {}
+            None => words.push(tok),
+        }
+    }
+    let name = words.join(" ");
+    let name = name.trim().trim_end_matches(".md");
+    if name.is_empty() || name.contains(['/', '\\', '[', ']', '|', '#', '^']) || vault.resolve(name).is_some()
+    {
+        return Vec::new();
+    }
+    if !asked.is_empty() {
+        let mut traits = Vec::new();
+        for a in &asked {
+            let hit = if schema.traits.contains_key(a) {
+                Some(a.clone())
+            } else {
+                let mut starts = schema.traits.keys().filter(|k| k.starts_with(a.as_str()));
+                match (starts.next(), starts.next()) {
+                    (Some(k), None) => Some(k.clone()),
+                    _ => None,
+                }
+            };
+            match hit {
+                Some(t) => traits.push(t),
+                None => return Vec::new(),
+            }
+        }
+        return vec![(traits, name.to_string())];
+    }
+    let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
+    for n in &vault.notes {
+        if let Some(c) = n.components.first()
+            && schema.traits.contains_key(c)
+        {
+            *counts.entry(c.as_str()).or_default() += 1;
+        }
+    }
+    let mut kinds: Vec<(&str, usize)> = counts.into_iter().collect();
+    kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    kinds
+        .into_iter()
+        .take(3)
+        .map(|(k, _)| (vec![k.to_string()], name.to_string()))
+        .collect()
 }
 
 /// Lower is better; None means no match.
@@ -94,21 +156,102 @@ impl Switcher {
     pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = cx.new(|cx| CommandState::new(window, cx));
         let results = rank(lore.read(cx), "");
-        Switcher { state, lore, results }
+        Switcher {
+            state,
+            lore,
+            results,
+            create: Vec::new(),
+            new_first: false,
+        }
     }
 
     pub fn requery(&mut self, q: &str, cx: &mut Context<Self>) {
-        self.results = rank(self.lore.read(cx), q);
+        let lore = self.lore.read(cx);
+        self.results = rank(lore, q);
+        self.create = create_options(lore, q);
         cx.notify();
     }
+
+    /// What row `row` of the list is.
+    fn row(&self, row: usize) -> Row {
+        let (r, c) = (self.results.len(), self.create.len());
+        if self.new_first {
+            if row < c {
+                Row::Create(row)
+            } else if row - c < r {
+                Row::Note(self.results[row - c])
+            } else {
+                Row::None
+            }
+        } else if row < r {
+            Row::Note(self.results[row])
+        } else if row - r < c {
+            Row::Create(row - r)
+        } else {
+            Row::None
+        }
+    }
+}
+
+enum Row {
+    Note(usize),
+    Create(usize),
+    None,
+}
+
+/// Make the note offered as `create[k]`, from its traits' templates, and open it.
+fn make(lore: &Entity<Lore>, traits: Vec<String>, name: String, window: &mut Window, cx: &mut App) {
+    let result = lore.update(cx, |l, cx| {
+        l.run(
+            &format!("new {name}"),
+            |ops| ops.create_from(&traits, &name, "", vec![], None).map(|_| ()),
+            cx,
+        )
+    });
+    let msg = match result {
+        Ok(msg) => {
+            lore.update(cx, |l, cx| {
+                if let Some(i) = l.current {
+                    l.edit_note(i, cx);
+                }
+            });
+            msg
+        }
+        Err(e) => format!("Couldn't make {name}: {e}"),
+    };
+    window.push_notification(msg, cx);
 }
 
 /// Open the switcher over the window.
 pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
+    open_with(lore, false, "", window, cx);
+}
+
+/// Ctrl N: the switcher, ready to make a note. Type its name (and `trait:` to choose its kind).
+pub fn open_new(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
+    open_with(lore, true, "", window, cx);
+}
+
+/// A link to a note not written yet was followed: offer to create it, as Obsidian does on click.
+pub fn open_new_named(lore: Entity<Lore>, name: &str, window: &mut Window, cx: &mut App) {
+    open_with(lore, true, name, window, cx);
+}
+
+fn open_with(lore: Entity<Lore>, new_first: bool, query: &str, window: &mut Window, cx: &mut App) {
     if lore.read(cx).vault.is_none() {
         return;
     }
-    let sw = cx.new(|cx| Switcher::new(lore.clone(), window, cx));
+    let sw = cx.new(|cx| {
+        let mut s = Switcher::new(lore.clone(), window, cx);
+        s.new_first = new_first;
+        if new_first {
+            s.results.clear();
+        }
+        if !query.is_empty() {
+            s.requery(query, cx);
+        }
+        s
+    });
     let state = sw.read(cx).state.clone();
     let focus_state = state.clone();
     window.open_dialog(cx, move |dialog, _, _| {
@@ -121,9 +264,38 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
             .w(px(640.))
             .content(move |content, _, cx| {
                 let results = sw.read(cx).results.clone();
+                let create = sw.read(cx).create.clone();
+                let new_first = sw.read(cx).new_first;
                 let l = lore.read(cx);
                 let vault = l.vault.as_ref();
-                let items: Vec<CommandItem> = results
+                let create_items: Vec<CommandItem> = create
+                    .iter()
+                    .map(|(traits, name)| {
+                        let label = format!("Create “{name}”");
+                        let kind = traits.join(", ");
+                        CommandItem::new().label(label.clone()).child(move |_, cx| {
+                            h_flex()
+                                .w_full()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_color(cx.theme().primary)
+                                        .child(label.clone()),
+                                )
+                                .child(div().text_xs().text_color(cx.theme().primary).child(kind.clone()))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_right()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child("new note"),
+                                )
+                        })
+                    })
+                    .collect();
+                let note_items: Vec<CommandItem> = results
                     .iter()
                     .map(|&i| {
                         let (stem, traits, folder) = vault
@@ -160,6 +332,16 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                         })
                     })
                     .collect();
+                let items: Vec<CommandItem> = if new_first {
+                    create_items.into_iter().chain(note_items).collect()
+                } else {
+                    note_items.into_iter().chain(create_items).collect()
+                };
+                let placeholder = if new_first {
+                    "New note: its name, and its kind first if you like (character: Tessa Orien)"
+                } else {
+                    "Go to a note…  (type trait: to filter, e.g. settlement: rest)"
+                };
                 let sw_q = sw.clone();
                 let sw_c = sw.clone();
                 let lore_c = lore.clone();
@@ -167,7 +349,7 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                     Command::new(&state)
                         .bordered(false)
                         .filterable(false)
-                        .placeholder("Go to a note…  (type trait: to filter, e.g. settlement: rest)")
+                        .placeholder(placeholder)
                         .items(items)
                         .max_h(px(460.))
                         .on_query(move |q, _, cx| {
@@ -175,13 +357,27 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                             sw_q.update(cx, |s, cx| s.requery(&q, cx));
                         })
                         .on_confirm(move |ix, window, cx| {
-                            if let Some(&i) = sw_c.read(cx).results.get(ix.row) {
-                                lore_c.update(cx, |l, cx| l.open_note(i, cx));
-                            }
+                            let row = sw_c.read(cx).row(ix.row);
                             window.close_dialog(cx);
+                            match row {
+                                Row::Note(i) => lore_c.update(cx, |l, cx| l.show_note(i, cx)),
+                                Row::Create(k) => {
+                                    let made = sw_c.read(cx).create.get(k).cloned();
+                                    if let Some((traits, name)) = made {
+                                        make(&lore_c, traits, name, window, cx);
+                                    }
+                                }
+                                Row::None => {}
+                            }
                         }),
                 )
             })
     });
-    focus_state.update(cx, |s, cx| s.focus(window, cx));
+    let query = query.to_string();
+    focus_state.update(cx, |s, cx| {
+        if !query.is_empty() {
+            s.set_query(query, window, cx);
+        }
+        s.focus(window, cx);
+    });
 }

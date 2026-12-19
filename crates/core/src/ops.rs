@@ -116,7 +116,12 @@ impl<'a> Ops<'a> {
             } else {
                 match self.vault.resolve(&target) {
                     Some(Target::Note(i)) => self.vault.notes[i].rel.clone(),
-                    _ => return Err(format!("no note called '{target}'")),
+                    _ => {
+                        return Err(match self.vault.suggest(&target) {
+                            Some(s) => format!("no note called '{target}' (did you mean '{s}'?)"),
+                            None => format!("no note called '{target}'"),
+                        });
+                    }
                 }
             };
         while let Some((_, to)) = self.moved.iter().find(|(from, _)| *from == rel) {
@@ -533,6 +538,50 @@ impl<'a> Ops<'a> {
             }
         }
         changed
+    }
+
+    /// Refuse a field the note's traits don't have, unless the note has it already: a typo like
+    /// `provnce` would otherwise quietly add a new field. Says which field was probably meant.
+    pub fn check_field(&self, name: &str, field: &str) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        if self.schema.is_none()
+            || note.field(field).is_some()
+            || field.starts_with('_')
+            || matches!(
+                field,
+                "components" | "status" | "tags" | "aliases" | "created" | "updated" | "publish"
+            )
+        {
+            return Ok(());
+        }
+        let skeleton = self.skeleton(&note.components, "x").unwrap_or_default();
+        let known: Vec<String> = split_frontmatter(&skeleton)
+            .0
+            .unwrap_or("")
+            .lines()
+            .filter(|l| !l.starts_with([' ', '-', '#']))
+            .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim().to_string()))
+            .collect();
+        if known.iter().any(|k| k == field) {
+            return Ok(());
+        }
+        let hint = crate::vault::closest(field, known.iter().map(String::as_str))
+            .map(|k| format!(" Did you mean '{k}'?"))
+            .unwrap_or_default();
+        Err(format!(
+            "{}'s traits ({}) have no field '{field}'.{hint} (--force adds it anyway)",
+            note.stem,
+            note.components.join(", ")
+        ))
+    }
+
+    /// Delete a note. Links to it stay as they are and show as unwritten; `undo` brings it back.
+    pub fn delete(&mut self, name: &str) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        self.tx.delete(&rel);
+        self.log.push(format!("deleted {}", Self::stem(&rel)));
+        Ok(())
     }
 
     /// Move a note to another folder (under docs/). Links are by name, so none change.
