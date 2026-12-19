@@ -14,6 +14,7 @@ lorewright-core = { path = "../core" }
 lorewright-plugin-ui = { path = "../plugin-ui" }
 lorewright-graph = { path = "../plugins/graph", features = ["ui"] }
 lorewright-handout = { path = "../plugins/handout", features = ["ui"] }
+lorewright-calendar = { path = "../plugins/calendar", features = ["ui"] }
 lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-publish = { path = "../plugins/publish", features = ["ui"] }
 lorewright-lineage = { path = "../plugins/lineage", features = ["ui"] }

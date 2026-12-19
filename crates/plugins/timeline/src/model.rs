@@ -62,6 +62,18 @@ pub struct Festival {
     pub day: u32,
 }
 
+/// A moon: how long it takes to wax and wane, and a day it was full to count from.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Moon {
+    pub name: String,
+    /// Days from one full moon to the next.
+    pub cycle: f64,
+    /// A date it was full, written like any date (`1A 12 Thaw 3`). Without one, it is full on the
+    /// first day of year 0.
+    pub full: String,
+}
+
 /// Which fields hold what. Every list has a sensible default; a vault can override any of them.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -144,8 +156,12 @@ pub struct Calendar {
     #[serde(rename = "month")]
     pub months: Vec<Month>,
     pub weekdays: Vec<String>,
+    /// The weekday of the first day of year 0 on the absolute count (the first weekday if unset).
+    pub first_weekday: String,
     #[serde(rename = "festival")]
     pub festivals: Vec<Festival>,
+    #[serde(rename = "moon")]
+    pub moons: Vec<Moon>,
     /// The present day, as a date. Campaign notes can set their own with a `present` field.
     pub present: String,
     pub fields: Fields,
@@ -164,7 +180,8 @@ impl Calendar {
         }
     }
 
-    fn year_days(&self) -> u32 {
+    /// Days in a year: the months' days added up (1 without months).
+    pub fn year_days(&self) -> u32 {
         self.months.iter().map(|m| m.days).sum::<u32>().max(1)
     }
 
@@ -174,7 +191,8 @@ impl Calendar {
         (before + day.saturating_sub(1)) as f64 / self.year_days() as f64
     }
 
-    fn month_named(&self, s: &str) -> Option<usize> {
+    /// A month by name, any case.
+    pub fn month_named(&self, s: &str) -> Option<usize> {
         self.months.iter().position(|m| m.name.eq_ignore_ascii_case(s))
     }
 }
