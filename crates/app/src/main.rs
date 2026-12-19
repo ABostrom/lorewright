@@ -12,8 +12,10 @@ mod gen_view;
 mod highlight;
 mod look;
 mod map_view;
+mod note_actions;
 mod outliner;
 mod plugins;
+mod search;
 mod settings_view;
 mod state;
 mod switcher;
@@ -49,7 +51,13 @@ actions!(
         Back,
         Forward,
         UndoChange,
-        Quit
+        Quit,
+        NewNote,
+        RenameNote,
+        DeleteNote,
+        CommandPalette,
+        SearchNotes,
+        OpenSettings
     ]
 );
 
@@ -192,6 +200,14 @@ impl Workspace {
                 // and opening a note brings the note panel back if it was closed.
                 if matches!(ev, LoreEvent::VaultOpened) {
                     this.use_plugin_settings(window, cx);
+                }
+                if let LoreEvent::ShowNote { edit } = ev {
+                    let slot = this.panels.editor.clone();
+                    this.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
+                    // A new note opens ready to type in, as in any notes app.
+                    if *edit {
+                        this.editor.update(cx, |e, cx| e.ready_to_type(window, cx));
+                    }
                 }
                 let slot = match ev {
                     LoreEvent::QueryChosen(_) => Some(this.panels.browser.clone()),
@@ -501,6 +517,58 @@ impl Workspace {
     }
 
     /// Undo the last saved change to the vault (from the journal, so it survives restarts).
+    /// The command palette's list: every workspace action with its keys, then every view.
+    fn palette_entries(&self, cx: &mut Context<Self>) -> Vec<note_actions::PaletteEntry> {
+        use note_actions::PaletteEntry;
+        let focus = self.focus_handle.clone();
+        // The palette sits outside the workspace, so an action is handed back to it.
+        let act = |label: &str, keys: &'static str, action: Box<dyn Action>| {
+            let focus = focus.clone();
+            PaletteEntry {
+                label: label.to_string().into(),
+                keys,
+                run: Rc::new(move |window: &mut Window, cx: &mut App| {
+                    window.focus(&focus, cx);
+                    window.dispatch_action(action.boxed_clone(), cx);
+                }),
+            }
+        };
+        let mut out = vec![
+            act("Go to note", "Ctrl K", Box::new(OpenSwitcher)),
+            act("Search inside notes", "Ctrl Shift F", Box::new(SearchNotes)),
+            act("New note", "Ctrl N", Box::new(NewNote)),
+            act("Rename this note", "F2", Box::new(RenameNote)),
+            act("Delete this note", "", Box::new(DeleteNote)),
+            act("Save", "Ctrl S", Box::new(Save)),
+            act("Preview, Split or Markdown", "Ctrl E", Box::new(CycleMode)),
+            act("Undo last change", "Ctrl Alt Z", Box::new(UndoChange)),
+            act("Back", "Alt Left", Box::new(Back)),
+            act("Forward", "Alt Right", Box::new(Forward)),
+            act("Settings", "Ctrl ,", Box::new(OpenSettings)),
+            act("Open vault", "Ctrl O", Box::new(OpenVault)),
+            act("Quit", "Ctrl Q", Box::new(Quit)),
+        ];
+        let mut views: Vec<(String, ViewKind)> = vec![("Map".into(), ViewKind::Map)];
+        for (panel, slot) in &self.panels.plugins {
+            views.push((slot.title.to_string(), ViewKind::Plugin(panel)));
+        }
+        views.push(("Timeline".into(), ViewKind::Timeline));
+        views.push(("Generate".into(), ViewKind::Generate));
+        views.push(("Publish and Pull".into(), ViewKind::Sync));
+        let this = cx.entity().downgrade();
+        for (title, kind) in views {
+            let this = this.clone();
+            out.push(PaletteEntry {
+                label: format!("Open {title}").into(),
+                keys: "",
+                run: Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let _ = this.update(cx, |w, cx| w.show_view(kind, window, cx));
+                }),
+            });
+        }
+        out
+    }
+
     fn undo_change(&mut self, cx: &mut Context<Self>) {
         self.editor.update(cx, |e, cx| e.save_now(cx));
         let result = self.lore.update(cx, |l, cx| l.undo(cx));
@@ -740,6 +808,30 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &UndoChange, _, cx| this.undo_change(cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.lore.update(cx, |l, cx| l.back(cx))))
             .on_action(cx.listener(|this, _: &Forward, _, cx| this.lore.update(cx, |l, cx| l.forward(cx))))
+            .on_action(
+                cx.listener(|this, _: &NewNote, window, cx| {
+                    switcher::open_new(this.lore.clone(), window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &RenameNote, window, cx| {
+                this.editor.update(cx, |e, cx| e.save_now(cx));
+                note_actions::rename(this.lore.clone(), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DeleteNote, window, cx| {
+                this.editor.update(cx, |e, cx| e.save_now(cx));
+                note_actions::delete(this.lore.clone(), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
+                this.editor.update(cx, |e, cx| e.save_now(cx));
+                search::open(this.lore.clone(), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CommandPalette, window, cx| {
+                let entries = this.palette_entries(cx);
+                note_actions::palette(entries, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.show_view(ViewKind::Settings, window, cx)
+            }))
             .child(top)
             .child(div().flex_1().min_h_0().child(main))
             .child(status)
@@ -768,6 +860,15 @@ fn main() {
                 KeyBinding::new("alt-left", Back, None),
                 KeyBinding::new("alt-right", Forward, None),
                 KeyBinding::new("ctrl-q", Quit, None),
+                KeyBinding::new("ctrl-n", NewNote, None),
+                KeyBinding::new("cmd-n", NewNote, None),
+                KeyBinding::new("f2", RenameNote, None),
+                KeyBinding::new("ctrl-shift-p", CommandPalette, None),
+                KeyBinding::new("ctrl-shift-f", SearchNotes, None),
+                KeyBinding::new("ctrl-,", OpenSettings, None),
+                KeyBinding::new("cmd-,", OpenSettings, None),
+                KeyBinding::new("cmd-shift-f", SearchNotes, None),
+                KeyBinding::new("cmd-shift-p", CommandPalette, None),
             ]);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_window_closed(|cx, _| {
