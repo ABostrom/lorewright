@@ -4052,6 +4052,7 @@ dependencies = [
  "lorewright-map",
  "lorewright-plugin",
  "lorewright-publish",
+ "lorewright-roles",
  "lorewright-rpg-pack",
  "lorewright-site",
  "lorewright-ties",
@@ -4079,6 +4080,7 @@ dependencies = [
  "lorewright-map",
  "lorewright-plugin-ui",
  "lorewright-publish",
+ "lorewright-roles",
  "lorewright-rpg-pack",
  "lorewright-ties",
  "lorewright-timeline",
@@ -4268,6 +4270,17 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-roles"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
  "toml 1.2.3+spec-1.1.0",
 ]
 

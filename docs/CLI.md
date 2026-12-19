@@ -248,7 +248,7 @@ what it names that `reveals:` leaves out. Styles, exports and what prints: [Hand
 | `gen <run> --at x,y` | start at a map point: the run knows the region, rivers and towns there |
 | `gen <run> --each <trait>` | dry-run from every note of a trait, and list the gaps in the lore it hit |
 | `here x,y` | what the map says about a point |
-| `titles [note]` | characters' titles, worded from `role`, `role_of` and `.lorewright/roles.toml` |
+| `titles [note]` | (roles plugin) characters' titles, worded from `role`, `role_of` and `.lorewright/roles.toml` |
 
 ## Export
 

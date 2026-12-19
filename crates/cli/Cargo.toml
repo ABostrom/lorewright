@@ -19,6 +19,7 @@ lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-publish = { path = "../plugins/publish" }
 lorewright-lineage = { path = "../plugins/lineage" }
 lorewright-ties = { path = "../plugins/ties" }
+lorewright-roles = { path = "../plugins/roles" }
 lorewright-map = { path = "../plugins/map" }
 lorewright-rpg-pack = { path = "../plugins/rpg-pack" }
 lorewright-knowledge = { path = "../plugins/knowledge" }

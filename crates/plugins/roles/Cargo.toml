@@ -1,0 +1,13 @@
+[package]
+name = "lorewright-roles"
+description = "Lorewright plugin: characters' titles worded from role, role_of and .lorewright/roles.toml"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true

@@ -1,0 +1,63 @@
+//! Roles and their titles: a character's neutral `role` (`head`, `ruler`, `priest`) and `role_of`,
+//! worded for who they are and what the role is of by the vault's `.lorewright/roles.toml`
+//! ("Reeve of Old Ashstead"). [`wording`] is the maths; the plugin adds the CLI's `titles`.
+
+use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
+
+pub mod wording;
+
+pub use wording::Roles;
+
+pub struct RolesPlugin;
+
+/// The plugin, for the app's and the CLI's lists.
+pub static ROLES: RolesPlugin = RolesPlugin;
+
+impl Plugin for RolesPlugin {
+    fn info(&self) -> Info {
+        Info {
+            id: "roles",
+            name: "Roles",
+            about: "Characters' titles, worded from their role, what it's of and .lorewright/roles.toml",
+            kind: Kind::Tool,
+            on_by_default: true,
+        }
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        vec![Command {
+            name: "titles",
+            about: "[note]: characters' titles (\"Reeve of Old Ashstead\"); without a note, every character with a role",
+            run: cmd_titles,
+        }]
+    }
+}
+
+fn cmd_titles(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let note = match args {
+        [] => None,
+        [n] => Some(n.trim_matches(['[', ']'])),
+        _ => return Err("usage: lorewright titles [note]".into()),
+    };
+    let roles = Roles::load(cx.root)?;
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for n in &cx.vault.notes {
+        if let Some(want) = note
+            && !n.stem.eq_ignore_ascii_case(want)
+        {
+            continue;
+        }
+        let t = roles.titles(cx.vault, n);
+        if !t.is_empty() {
+            out.push((n.stem.clone(), t));
+        }
+    }
+    Ok(if cx.json {
+        serde_json::to_string(&out).map_err(|e| e.to_string())?
+    } else {
+        out.iter()
+            .map(|(n, t)| format!("{n}: {}", t.join("; ")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+}
