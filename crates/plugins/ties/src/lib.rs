@@ -10,6 +10,7 @@ use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
 use serde_json::{Value as Json, json};
 
 pub mod graph;
+pub mod kin;
 
 pub use graph::Graph;
 

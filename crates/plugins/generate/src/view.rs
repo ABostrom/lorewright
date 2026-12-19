@@ -326,25 +326,44 @@ impl Render for GenView {
             };
             let on = running.as_deref() == Some(id.as_str());
             let mut said = e.description.clone();
-            if !ok {
-                let from: Vec<String> = e.starts_from.iter().map(|t| a_an(t)).collect();
-                said = format!("Starts from {}: open one first. {said}", from.join(" or "));
-            } else if e.kind == "pipeline" && !e.stages.is_empty() {
+            if e.kind == "pipeline" && !e.stages.is_empty() {
                 let stages: Vec<&str> = e.stages.iter().map(|(s, _)| s.as_str()).collect();
                 said = format!("{said} (makes: {})", stages.join(", "));
             }
+            if !ok {
+                let from: Vec<String> = e.starts_from.iter().map(|t| a_an(t)).collect();
+                said = format!("Starts from {}: open one first. {said}", from.join(" or "));
+            }
+            // A generator named like a pipeline (village, and the village pipeline that also
+            // makes its people) says it makes the one thing alone.
+            let twin =
+                e.kind != "pipeline" && self.catalog.iter().any(|o| o.kind == "pipeline" && o.id == e.id);
+            let label = if twin {
+                format!("{} alone", e.id)
+            } else {
+                e.id.clone()
+            };
             h_flex()
                 .gap_3()
                 .items_center()
                 .child(
-                    Button::new(("gen", k))
-                        .small()
-                        .map(|b| if on { b.primary() } else { b.outline() })
-                        .disabled(!ok)
-                        .label(e.id.clone())
-                        .on_click(cx.listener(move |this, _, _, cx| this.start(&id, cx))),
+                    // One width for every button, so the descriptions line up in a column.
+                    h_flex().w(px(130.)).flex_shrink_0().child(
+                        Button::new(("gen", k))
+                            .small()
+                            .map(|b| if on { b.primary() } else { b.outline() })
+                            .disabled(!ok)
+                            .label(label)
+                            .on_click(cx.listener(move |this, _, _, cx| this.start(&id, cx))),
+                    ),
                 )
-                .child(div().text_xs().text_color(theme.muted_foreground).child(said))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(said),
+                )
         };
         if !fit.is_empty() {
             let mut list = v_flex().gap_1();
