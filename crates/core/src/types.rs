@@ -86,13 +86,27 @@ pub fn world_pack() -> bool {
 }
 
 /// Add the plugins' traits the vault doesn't define itself.
-fn add_bundled(traits: &mut BTreeMap<String, Trait>) -> Result<(), String> {
+/// A plugin text named `_common` brings fields every note may have (as a vault's `_common.toml`
+/// does); the vault's own win.
+fn add_bundled(
+    traits: &mut BTreeMap<String, Trait>,
+    common: &mut BTreeMap<String, Field>,
+) -> Result<(), String> {
     for text in BUNDLED.read().unwrap_or_else(|e| e.into_inner()).iter() {
         let t: Trait = toml::from_str(text).map_err(|e| format!("a plugin's trait: {e}"))?;
+        if t.name == COMMON {
+            for (k, f) in t.fields {
+                common.entry(k).or_insert(f);
+            }
+            continue;
+        }
         traits.entry(t.name.clone()).or_insert(t);
     }
     Ok(())
 }
+
+/// The name a plugin gives its common fields.
+pub const COMMON: &str = "_common";
 
 impl Schema {
     /// The vault's `.types` folder, and the plugins' traits. A vault with no `.types` folder has
@@ -101,11 +115,9 @@ impl Schema {
     pub fn load(dir: &Path) -> Result<Self, String> {
         let mut traits = BTreeMap::new();
         if !dir.is_dir() && world_pack() {
-            add_bundled(&mut traits)?;
-            return Ok(Schema {
-                traits,
-                common: BTreeMap::new(),
-            });
+            let mut common = BTreeMap::new();
+            add_bundled(&mut traits, &mut common)?;
+            return Ok(Schema { traits, common });
         }
         let mut entries: Vec<_> = std::fs::read_dir(dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -120,12 +132,12 @@ impl Schema {
             let t: Trait = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
             traits.insert(t.name.clone(), t);
         }
-        add_bundled(&mut traits)?;
-        let common = std::fs::read_to_string(dir.join("_common.toml"))
+        let mut common = std::fs::read_to_string(dir.join("_common.toml"))
             .ok()
             .and_then(|t| toml::from_str::<Common>(&t).ok())
             .map(|c| c.fields)
             .unwrap_or_default();
+        add_bundled(&mut traits, &mut common)?;
         Ok(Schema { traits, common })
     }
 

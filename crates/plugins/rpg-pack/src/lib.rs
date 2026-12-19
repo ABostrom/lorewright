@@ -27,6 +27,7 @@ impl Plugin for RpgPack {
 
     fn types(&self) -> Vec<&'static str> {
         vec![
+            include_str!("../types/_common.toml"),
             include_str!("../types/artifact.toml"),
             include_str!("../types/campaign.toml"),
             include_str!("../types/celestial.toml"),
@@ -77,7 +78,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let schema = lorewright_core::Schema::load(&dir).unwrap();
         lorewright_core::types::set_bundled(Vec::new());
-        assert_eq!(schema.traits.len(), RPG_PACK.types().len());
+        // Every text is a trait, except the common fields.
+        assert_eq!(schema.traits.len(), RPG_PACK.types().len() - 1);
+        assert!(schema.common.contains_key("status"));
+        assert!(!schema.traits.contains_key(lorewright_core::types::COMMON));
         // Every link field points at traits the pack has, and every inverse names a real field.
         for t in schema.traits.values() {
             for (name, f) in &t.fields {
