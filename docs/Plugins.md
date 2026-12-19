@@ -77,7 +77,8 @@ One at a time, each as its own change:
 | Graph | view | moved (the first plugin) |
 | Timeline | view | after the timeline rewrite lands; its `core::timeline` moves with it |
 | Lineage | view | new, `crates/plugins/lineage`: the Family tree panel (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
-| Knowledge, calendars | view | new: built as plugins from the start |
+| Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
+| Calendars | view | new: built as a plugin from the start |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | Qualities, professions, class and ranks, the RPG template bundle | world | needs a types hook |

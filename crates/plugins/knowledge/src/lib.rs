@@ -1,0 +1,480 @@
+//! The knowledge plugin: what is true, what each person or group claims, and whether they believe
+//! it. [`model`] reads claims and stances from the notes and works out the cases (lie, false
+//! belief, accidental truth...). The CLI gets `claims`, `lies`, `believes`, `who-knows` and
+//! `view-as`; the checker gets the knowledge rules; the app gets a Claims panel ([`view`], behind
+//! the `ui` feature).
+
+use lorewright_core::check::{Cx, Finding, Level, Rule};
+use lorewright_core::vault::{Target, Vault};
+use lorewright_plugin::{CheckRule, Command, CommandCx, Info, Kind, Plugin};
+use serde_json::{Value, json};
+
+pub mod model;
+pub mod render;
+#[cfg(feature = "ui")]
+pub mod view;
+
+use model::{Case, Claim, Holder, Knowledge, Stance};
+
+pub struct KnowledgePlugin;
+
+/// The plugin, for the app's and the CLI's lists.
+pub static KNOWLEDGE: KnowledgePlugin = KnowledgePlugin;
+
+impl Plugin for KnowledgePlugin {
+    fn info(&self) -> Info {
+        Info {
+            id: "knowledge",
+            name: "Knowledge",
+            about: "Claims, truth and who believes what: lies and false beliefs worked out",
+            kind: Kind::Tool,
+            on_by_default: true,
+        }
+    }
+
+    fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
+        vec![&BadTruth, &MixedStance, &UnknownClaim]
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        vec![
+            Command {
+                name: "claims",
+                about: "<note>: its claims, their truth, and who tells, believes or doubts them",
+                run: cmd_claims,
+            },
+            Command {
+                name: "lies",
+                about: "[--by <holder>]: lies, who tells them and who believes them",
+                run: cmd_lies,
+            },
+            Command {
+                name: "believes",
+                about: "<holder> [--false]: what a holder believes, with their groups' common beliefs",
+                run: cmd_believes,
+            },
+            Command {
+                name: "who-knows",
+                about: "<Note#^id>: every holder's stance on one claim",
+                run: cmd_who_knows,
+            },
+            Command {
+                name: "view-as",
+                about: "<holder> <note>: the note as that holder would read it",
+                run: cmd_view_as,
+            },
+        ]
+    }
+}
+
+#[cfg(feature = "ui")]
+impl lorewright_plugin_ui::UiPlugin for KnowledgePlugin {
+    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
+        vec![lorewright_plugin_ui::ViewSpec {
+            panel: "ClaimsView",
+            label: "Claims",
+            tooltip: "The open note's claims: what is true, and who lies or is fooled",
+            home: lorewright_plugin_ui::DockPlacement::Right,
+            make: view::make,
+        }]
+    }
+}
+
+fn note(v: &Vault, name: &str) -> Result<usize, String> {
+    match v.resolve(model::split_target(name).0) {
+        Some(Target::Note(i)) => Ok(i),
+        _ => Err(format!("no note called '{name}'")),
+    }
+}
+
+fn holder(v: &Vault, name: &str) -> Holder {
+    match v.resolve(name) {
+        Some(Target::Note(i)) => Holder::Note(i),
+        _ => Holder::Name(name.to_string()),
+    }
+}
+
+/// `--flag value` taken out of the words, if given.
+fn take_opt(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
+    match args.iter().position(|a| a == flag) {
+        None => Ok(None),
+        Some(i) if i + 1 < args.len() => {
+            let v = args.remove(i + 1);
+            args.remove(i);
+            Ok(Some(v))
+        }
+        Some(_) => Err(format!("{flag} needs a value")),
+    }
+}
+
+fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
+    let had = args.iter().any(|a| a == flag);
+    args.retain(|a| a != flag);
+    had
+}
+
+/// One claim as JSON, with every written stance and the case it makes.
+fn claim_json(v: &Vault, k: &Knowledge, ci: usize) -> Value {
+    let c = &k.claims[ci];
+    let (stances, clashes) = k.stances(ci);
+    let holders: Vec<Value> = stances
+        .iter()
+        .map(|(h, s)| json!({"holder": h.name(v), "stance": s.words(), "case": Case::of(c.truth, *s).word()}))
+        .collect();
+    let mut o = json!({
+        "claim": c.key(v),
+        "title": c.title,
+        "truth": c.truth.word(),
+        "holders": holders,
+        "note": v.notes[c.note].rel,
+    });
+    if c.secret() {
+        o["secret"] = json!(true);
+    }
+    if !c.text.is_empty() {
+        o["text"] = json!(c.text);
+    }
+    if !clashes.is_empty() {
+        o["mixed"] = json!(clashes.iter().map(|h| h.name(v)).collect::<Vec<_>>());
+    }
+    o
+}
+
+/// One claim as a few lines of text.
+fn claim_text(v: &Vault, k: &Knowledge, ci: usize) -> String {
+    let c = &k.claims[ci];
+    let secret = if c.secret() { ", secret" } else { "" };
+    let mut out = format!(
+        "{} [{}{secret}]: {}\n",
+        c.key(v),
+        c.truth.word(),
+        title_or_text(c)
+    );
+    let (stances, mixed) = k.stances(ci);
+    for (h, s) in stances {
+        if mixed.contains(&h) {
+            out.push_str(&format!(
+                "  {}: mixed (believes it and knows it false)\n",
+                h.name(v)
+            ));
+            continue;
+        }
+        out.push_str(&format!(
+            "  {}: {} -> {}\n",
+            h.name(v),
+            s.words(),
+            Case::of(c.truth, s).word()
+        ));
+    }
+    out
+}
+
+fn title_or_text(c: &Claim) -> String {
+    if !c.title.is_empty() {
+        return c.title.clone();
+    }
+    let first = c.text.lines().next().unwrap_or("");
+    let mut s: String = first.chars().take(80).collect();
+    if first.chars().count() > 80 {
+        s.push('…');
+    }
+    s
+}
+
+fn cmd_claims(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let [name] = args else {
+        return Err("usage: lorewright claims <note>".into());
+    };
+    let v = cx.vault;
+    let n = note(v, name)?;
+    let k = Knowledge::of(v);
+    let on = k.on(n);
+    // Claims elsewhere that this note's own fields take a stance on.
+    let held: Vec<usize> = (0..k.claims.len())
+        .filter(|&c| k.claims[c].note != n && k.stances(c).0.contains_key(&Holder::Note(n)))
+        .collect();
+    if cx.json {
+        let about: Vec<Value> = on.iter().map(|&c| claim_json(v, &k, c)).collect();
+        let held: Vec<Value> = held
+            .iter()
+            .map(|&c| {
+                let s = k.stances(c).0[&Holder::Note(n)];
+                json!({"claim": k.claims[c].key(v), "stance": s.words(), "case": Case::of(k.claims[c].truth, s).word()})
+            })
+            .collect();
+        return Ok(json!({"note": v.notes[n].stem, "claims": about, "holds": held}).to_string());
+    }
+    let mut out = String::new();
+    for c in &on {
+        out.push_str(&claim_text(v, &k, *c));
+    }
+    if !held.is_empty() {
+        out.push_str(&format!("{} holds:\n", v.notes[n].stem));
+        for c in held {
+            let s = k.stances(c).0[&Holder::Note(n)];
+            out.push_str(&format!(
+                "  {}: {} -> {}\n",
+                k.claims[c].key(v),
+                s.words(),
+                Case::of(k.claims[c].truth, s).word()
+            ));
+        }
+    }
+    if out.is_empty() {
+        out = format!(
+            "{} has no claims, and holds none (plain text is true)\n",
+            v.notes[n].stem
+        );
+    }
+    Ok(out)
+}
+
+fn cmd_lies(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let mut args = args.to_vec();
+    let by = take_opt(&mut args, "--by")?;
+    if !args.is_empty() {
+        return Err("usage: lorewright lies [--by <holder>]".into());
+    }
+    let v = cx.vault;
+    let k = Knowledge::of(v);
+    let by = by.map(|b| holder(v, &b));
+    let mut rows = Vec::new();
+    for (ci, c) in k.claims.iter().enumerate() {
+        let (stances, mixed) = k.stances(ci);
+        let liars: Vec<&Holder> = stances
+            .iter()
+            .filter(|(h, s)| Case::of(c.truth, **s) == Case::Lie && by.as_ref().is_none_or(|b| b == *h))
+            .map(|(h, _)| h)
+            .collect();
+        if liars.is_empty() {
+            continue;
+        }
+        let fooled: Vec<String> = stances
+            .iter()
+            .filter(|(h, s)| Case::of(c.truth, **s).is_false_held() && !mixed.contains(h))
+            .map(|(h, _)| h.name(v))
+            .collect();
+        rows.push((
+            c.key(v),
+            liars.iter().map(|h| h.name(v)).collect::<Vec<_>>(),
+            fooled,
+            title_or_text(c),
+        ));
+    }
+    if cx.json {
+        let rows: Vec<Value> = rows
+            .into_iter()
+            .map(|(claim, told_by, believed_by, title)| {
+                json!({"claim": claim, "title": title, "told_by": told_by, "believed_by": believed_by})
+            })
+            .collect();
+        return Ok(json!(rows).to_string());
+    }
+    if rows.is_empty() {
+        return Ok("no lies found\n".into());
+    }
+    let mut out = String::new();
+    for (claim, told, fooled, title) in rows {
+        out.push_str(&format!("{claim}: {title}\n  told by {}\n", told.join(", ")));
+        if !fooled.is_empty() {
+            out.push_str(&format!("  believed by {}\n", fooled.join(", ")));
+        }
+    }
+    Ok(out)
+}
+
+fn cmd_believes(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let mut args = args.to_vec();
+    let only_false = take_flag(&mut args, "--false");
+    let [name] = &args[..] else {
+        return Err("usage: lorewright believes <holder> [--false]".into());
+    };
+    let v = cx.vault;
+    let k = Knowledge::of(v);
+    let h = holder(v, name);
+    let mut rows = Vec::new();
+    for (ci, s, via) in k.world_view(v, &h) {
+        let c = &k.claims[ci];
+        let case = Case::of(c.truth, s);
+        let holds = matches!(s.belief, model::Belief::Believes)
+            || (s.tells && !s.deceive && s.belief != model::Belief::KnowsFalse);
+        if !holds || (only_false && !case.is_false_held()) {
+            continue;
+        }
+        rows.push((ci, s, via, case));
+    }
+    if cx.json {
+        let rows: Vec<Value> = rows
+            .iter()
+            .map(|(ci, s, via, case)| {
+                let c = &k.claims[*ci];
+                let mut o = json!({"claim": c.key(v), "title": title_or_text(c), "truth": c.truth.word(), "stance": s.words(), "case": case.word()});
+                if let Some(g) = via {
+                    o["via"] = json!(v.notes[*g].stem);
+                }
+                o
+            })
+            .collect();
+        return Ok(json!({"holder": h.name(v), "believes": rows}).to_string());
+    }
+    if rows.is_empty() {
+        let what = if only_false {
+            "nothing false"
+        } else {
+            "nothing beyond the plain truth"
+        };
+        return Ok(format!("{} believes {what} in the vault\n", h.name(v)));
+    }
+    let mut out = String::new();
+    for (ci, _, via, case) in rows {
+        let c = &k.claims[ci];
+        let via = via
+            .map(|g| format!(", as {} teaches", v.notes[g].stem))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "{} ({}{via}): {}\n",
+            c.key(v),
+            case.word(),
+            title_or_text(c)
+        ));
+    }
+    Ok(out)
+}
+
+fn cmd_who_knows(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let [name] = args else {
+        return Err("usage: lorewright who-knows <Note#^id>".into());
+    };
+    let v = cx.vault;
+    let k = Knowledge::of(v);
+    let ci = k.find(v, name).ok_or_else(|| {
+        format!("no claim '{name}' (claims are named Note#^block-id, or by a claim note's name)")
+    })?;
+    if cx.json {
+        return Ok(claim_json(v, &k, ci).to_string());
+    }
+    let mut out = claim_text(v, &k, ci);
+    // Members who hold it through a group, so a GM sees how far it reaches.
+    let (own, _) = k.stances(ci);
+    let mut inherited = Vec::new();
+    for i in 0..v.notes.len() {
+        let h = Holder::Note(i);
+        if own.contains_key(&h) {
+            continue;
+        }
+        if let (s, Some(g)) = k.stance_of(v, &h, ci) {
+            inherited.push(format!(
+                "  {}: {} (as {} teaches)",
+                v.notes[i].stem,
+                Case::of(k.claims[ci].truth, s).word(),
+                v.notes[g].stem
+            ));
+        }
+    }
+    if !inherited.is_empty() {
+        out.push_str("Through their groups:\n");
+        out.push_str(&inherited.join("\n"));
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+fn cmd_view_as(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let [who, name] = args else {
+        return Err("usage: lorewright view-as <holder> <note>".into());
+    };
+    let v = cx.vault;
+    let n = note(v, name)?;
+    let k = Knowledge::of(v);
+    let h = holder(v, who);
+    let text = render::view_as(v, &k, &h, n);
+    if cx.json {
+        return Ok(json!({"holder": h.name(v), "note": v.notes[n].stem, "text": text}).to_string());
+    }
+    Ok(text)
+}
+
+/// A `truth::` value that isn't true, false, partly or open.
+pub struct BadTruth;
+
+impl Rule for BadTruth {
+    fn kind(&self) -> &'static str {
+        "unknown truth"
+    }
+    fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let k = Knowledge::of(cx.vault);
+        for c in &k.claims {
+            if let Some(t) = &c.bad_truth {
+                out.push(Finding::new(
+                    &cx.vault.notes[c.note].rel,
+                    format!(
+                        "{}: truth '{t}' is not true, false, partly or open",
+                        c.key(cx.vault)
+                    ),
+                ));
+            }
+        }
+    }
+}
+
+/// One holder written as both believing a claim and knowing it false. Two holders believing
+/// opposite things is never a problem: that's how lore works.
+pub struct MixedStance;
+
+impl Rule for MixedStance {
+    fn kind(&self) -> &'static str {
+        "mixed stance"
+    }
+    fn default_level(&self) -> Level {
+        Level::Warning
+    }
+    fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let v = cx.vault;
+        let k = Knowledge::of(v);
+        for ci in 0..k.claims.len() {
+            for h in k.stances(ci).1 {
+                out.push(Finding::new(
+                    &v.notes[k.claims[ci].note].rel,
+                    format!(
+                        "{}: {} both believes it and knows it false",
+                        k.claims[ci].key(v),
+                        h.name(v)
+                    ),
+                ));
+            }
+        }
+    }
+}
+
+/// `tells:` / `believes:`... on a holder pointing at a claim that isn't there.
+pub struct UnknownClaim;
+
+impl Rule for UnknownClaim {
+    fn kind(&self) -> &'static str {
+        "unknown claim"
+    }
+    fn default_level(&self) -> Level {
+        Level::Warning
+    }
+    fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let v = cx.vault;
+        let k = Knowledge::of(v);
+        for (h, field, target) in &k.dangling {
+            out.push(Finding::new(
+                &v.notes[*h].rel,
+                format!(
+                    "{field}: [[{target}]] is not a claim (a [!claim] callout with that ^id, or a claim note)"
+                ),
+            ));
+        }
+    }
+}
+
+/// The stance a holder takes on a claim, worked out, for views.
+pub fn case_for(v: &Vault, k: &Knowledge, h: &Holder, ci: usize) -> (Case, Stance, Option<usize>) {
+    let (s, via) = k.stance_of(v, h, ci);
+    (Case::of(k.claims[ci].truth, s), s, via)
+}
+
+#[cfg(test)]
+mod tests;

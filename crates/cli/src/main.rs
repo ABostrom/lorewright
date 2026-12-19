@@ -423,6 +423,7 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_lore_rules::LORE_RULES,
         &lorewright_publish::PUBLISH,
         &lorewright_lineage::LINEAGE,
+        &lorewright_knowledge::KNOWLEDGE,
     ])
 }
 

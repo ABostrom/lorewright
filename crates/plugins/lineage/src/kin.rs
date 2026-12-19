@@ -8,7 +8,7 @@ use lorewright_core::note::scalar;
 use lorewright_core::vault::Vault;
 
 /// Fields that name a person's parents.
-pub const PARENTS: &[&str] = &["parents"];
+pub const PARENTS: &[&str] = &["parents", "father", "mother"];
 /// Fields that name a person's children.
 pub const CHILDREN: &[&str] = &["children"];
 /// Fields that name a person's partners.

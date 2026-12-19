@@ -18,6 +18,7 @@ lorewright-graph = { path = "../plugins/graph", features = ["ui"] }
 lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-publish = { path = "../plugins/publish", features = ["ui"] }
 lorewright-lineage = { path = "../plugins/lineage", features = ["ui"] }
+lorewright-knowledge = { path = "../plugins/knowledge", features = ["ui"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 gpui-kit = { version = "1", features = ["tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-yaml"] }
 anyhow = "1"

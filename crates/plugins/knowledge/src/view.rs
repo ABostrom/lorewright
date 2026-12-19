@@ -1,0 +1,276 @@
+//! The Claims panel: for the open note, every claim written in it (its truth, and who tells,
+//! believes or doubts it, marked lie / false belief / truth), then the claims elsewhere that the
+//! note's person or group holds. Click a name to go there.
+
+use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use lorewright_core::vault::Vault;
+use lorewright_plugin_ui::{HostRef, MadeView};
+
+use crate::model::{Case, Holder, Knowledge, Truth};
+
+/// Makes the panel for the app.
+pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| ClaimsView::new(host, cx)))
+}
+
+pub struct ClaimsView {
+    focus_handle: FocusHandle,
+    host: HostRef,
+    knowledge: Option<Knowledge>,
+    _subs: Vec<Subscription>,
+}
+
+impl ClaimsView {
+    pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
+        let me = cx.weak_entity();
+        let subs = vec![host.subscribe(
+            cx,
+            Box::new(move |ev, cx| {
+                let _ = me.update(cx, |this, cx| {
+                    if ev.vault_changed() {
+                        this.knowledge = None;
+                    }
+                    cx.notify()
+                });
+            }),
+        )];
+        ClaimsView {
+            focus_handle: cx.focus_handle(),
+            host,
+            knowledge: None,
+            _subs: subs,
+        }
+    }
+}
+
+impl EventEmitter<PanelEvent> for ClaimsView {}
+
+impl Focusable for ClaimsView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl BasePanel for ClaimsView {
+    fn panel_name(&self) -> &'static str {
+        "ClaimsView"
+    }
+}
+
+impl Panel for ClaimsView {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        "Claims"
+    }
+}
+
+/// The mark each case gets: red for a lie, amber for a false belief, green for the truth.
+fn case_colour(c: Case) -> Hsla {
+    match c {
+        Case::Lie => rgb(0xE0584C).into(),
+        Case::FalseBelief => rgb(0xE3A33A).into(),
+        Case::Truth | Case::SeesThrough => rgb(0x74B86A).into(),
+        Case::AccidentalTruth | Case::DeceptiveTruth => rgb(0x9DBF5A).into(),
+        Case::Doubted => rgb(0xA393C8).into(),
+        Case::Partly => rgb(0xC9B45A).into(),
+        Case::Account | Case::Unaware => rgb(0x9A8F84).into(),
+    }
+}
+
+fn truth_colour(t: Truth) -> Hsla {
+    match t {
+        Truth::True => rgb(0x74B86A).into(),
+        Truth::False => rgb(0xE0584C).into(),
+        Truth::Partly => rgb(0xC9B45A).into(),
+        Truth::Open => rgb(0x9A8F84).into(),
+    }
+}
+
+/// A small coloured word.
+fn chip(text: impl Into<SharedString>, colour: Hsla) -> Div {
+    div()
+        .px_1p5()
+        .rounded_sm()
+        .text_xs()
+        .text_color(colour)
+        .border_1()
+        .border_color(colour.opacity(0.6))
+        .bg(colour.opacity(0.12))
+        .child(text.into())
+}
+
+impl Render for ClaimsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let host = self.host.clone();
+        let muted = |text: String| {
+            div()
+                .size_full()
+                .p_3()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(text)
+                .into_any_element()
+        };
+        let (Some(v), Some(n)) = (host.vault(cx), host.current(cx)) else {
+            return muted("Open a note to see its claims.".into());
+        };
+        let k = self.knowledge.get_or_insert_with(|| Knowledge::of(v));
+        let on = k.on(n);
+        let me = Holder::Note(n);
+        let held: Vec<usize> = (0..k.claims.len())
+            .filter(|&c| k.claims[c].note != n && k.stance_of(v, &me, c).0 != crate::model::Stance::UNAWARE)
+            .collect();
+        if on.is_empty() && held.is_empty() {
+            return muted(format!(
+                "{} has no claims. Plain text is true: mark lies, false beliefs and secrets with \
+                 [!claim] and [!truth] callouts.",
+                v.notes[n].stem
+            ));
+        }
+
+        let name_link = |v: &Vault, h: &Holder, id: (&'static str, usize)| {
+            let label = h.name(v);
+            match h {
+                Holder::Note(i) => {
+                    let i = *i;
+                    div()
+                        .id(id)
+                        .text_sm()
+                        .text_color(theme.link)
+                        .cursor_pointer()
+                        .hover(|d| d.underline())
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| this.host.open_note(i, cx)))
+                        .into_any_element()
+                }
+                Holder::Name(_) => div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(label)
+                    .into_any_element(),
+            }
+        };
+
+        let mut list = v_flex().gap_3().p_2();
+        if !on.is_empty() {
+            list = list.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child("CLAIMS HERE"),
+            );
+        }
+        let mut row_id = 0usize;
+        for ci in on {
+            let c = &k.claims[ci];
+            let (stances, mixed) = k.stances(ci);
+            let mut card = v_flex()
+                .gap_1()
+                .p_2()
+                .rounded_md()
+                .bg(theme.secondary)
+                .border_1()
+                .border_color(theme.border)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(div().flex_1().text_sm().font_weight(FontWeight::SEMIBOLD).child(
+                            if c.title.is_empty() {
+                                c.key(v)
+                            } else {
+                                c.title.clone()
+                            },
+                        ))
+                        .when(c.secret(), |d| d.child(chip("secret", theme.muted_foreground)))
+                        .child(chip(c.truth.word(), truth_colour(c.truth))),
+                )
+                .when(!c.text.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(c.text.clone()),
+                    )
+                });
+            for (h, s) in stances {
+                row_id += 1;
+                let (word, colour) = if mixed.contains(&h) {
+                    ("mixed".to_string(), theme.danger)
+                } else {
+                    let case = Case::of(c.truth, s);
+                    (case.word().to_string(), case_colour(case))
+                };
+                card = card.child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(name_link(v, &h, ("holder", row_id)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(s.words()),
+                        )
+                        .child(chip(word, colour)),
+                );
+            }
+            list = list.child(card);
+        }
+        if !held.is_empty() {
+            list = list.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(format!("{} HOLDS", v.notes[n].stem.to_uppercase())),
+            );
+            for ci in held {
+                let c = &k.claims[ci];
+                let (s, via) = k.stance_of(v, &me, ci);
+                let case = Case::of(c.truth, s);
+                let note = c.note;
+                row_id += 1;
+                let via = via
+                    .map(|g| format!(" · as {} teaches", v.notes[g].stem))
+                    .unwrap_or_default();
+                list = list.child(
+                    v_flex()
+                        .id(("held", row_id))
+                        .gap_0p5()
+                        .p_2()
+                        .rounded_md()
+                        .bg(theme.secondary)
+                        .cursor_pointer()
+                        .hover(|d| d.bg(theme.secondary_hover))
+                        .on_click(cx.listener(move |this, _, _, cx| this.host.open_note(note, cx)))
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(div().flex_1().text_sm().child(if c.title.is_empty() {
+                                    c.key(v)
+                                } else {
+                                    c.title.clone()
+                                }))
+                                .child(chip(case.word(), case_colour(case))),
+                        )
+                        .child(div().text_xs().text_color(theme.muted_foreground).child(format!(
+                            "{} · {}{via}",
+                            v.notes[note].stem,
+                            s.words()
+                        ))),
+                );
+            }
+        }
+        div()
+            .id("claims-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .child(list)
+            .into_any_element()
+    }
+}

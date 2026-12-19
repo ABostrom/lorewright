@@ -11,6 +11,7 @@ pub fn with_views() -> Vec<&'static dyn UiPlugin> {
     vec![
         &lorewright_graph::GRAPH,
         &lorewright_lineage::LINEAGE,
+        &lorewright_knowledge::KNOWLEDGE,
         &lorewright_publish::PUBLISH,
     ]
 }

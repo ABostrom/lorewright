@@ -38,6 +38,19 @@ Read-only, short answers that name the links they used (`--json` for agents).
 
 Kin comes from `parents`/`father`/`mother`, `children` and `spouse`/`partners`, read both ways.
 
+### Knowledge (the knowledge plugin)
+
+Who tells, believes or doubts what, and whether it is so. Read-only; `--json` for agents. How claims
+are written is in [Knowledge.md](Knowledge.md).
+
+| Command | What you get |
+|---|---|
+| `claims <note>` | the claims written in a note, their truth, and each holder's stance and case (lie, false belief, truth...); then the claims elsewhere that the note's person or group holds |
+| `lies [--by <holder>]` | every lie: who tells it, who has been fooled by it |
+| `believes <holder> [--false]` | what a person or group believes, including what their faction, race or culture teaches them (`--false`: only the false ones) |
+| `who-knows <Note#^id>` | every stance on one claim, then who holds it through their groups |
+| `view-as <holder> <note>` | the note as that holder would read it: claims they hold as plain text, secrets and claims they've never heard left out, accounts they believe told their way |
+
 ### Queries
 
 `Character && house == [[House Orien]] && age > 16`. A bare word is a trait test (`character`,

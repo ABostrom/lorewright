@@ -1,0 +1,17 @@
+[package]
+name = "lorewright-knowledge"
+description = "Lorewright plugin: claims, truth and who believes what; lies and false beliefs worked out"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# The desktop panel. Without it the crate is the model, the checks and the CLI commands.
+ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
+gpui-kit = { version = "1", optional = true }
+serde_json.workspace = true
