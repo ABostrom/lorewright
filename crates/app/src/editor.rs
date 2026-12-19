@@ -39,6 +39,9 @@ pub struct NoteEditor {
     /// Lower-case note name (and alias) -> its traits, for colouring and checking links.
     targets: std::collections::HashMap<String, Vec<String>>,
     decorations: Option<gpui_kit::component::input::TextDecorationCollection>,
+    /// A heading to show once the next note loads (from a `[[Note#Heading]]` link).
+    jump: Option<String>,
+    preview_scroll: ScrollHandle,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -105,6 +108,8 @@ impl NoteEditor {
             fields,
             targets: Default::default(),
             decorations: None,
+            jump: None,
+            preview_scroll: ScrollHandle::new(),
             status: "".into(),
             loading: false,
             _autosave: None,
@@ -343,11 +348,18 @@ impl NoteEditor {
     }
 
     /// Open the note named by the link under the cursor, if there is one.
-    fn follow_at_cursor(&mut self, cx: &mut Context<Self>) {
+    fn follow_at_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.text(cx);
         let at = self.editor.read(cx).cursor();
-        if let Some(target) = link_at(&text, at) {
+        if let Some((target, heading)) = link_at(&text, at) {
             self.save_now(cx);
+            if target.is_empty() {
+                if let Some(h) = heading {
+                    self.jump_to_heading(&h, window, cx);
+                }
+                return;
+            }
+            self.jump = heading;
             self.lore.update(cx, |l, cx| l.follow(&target, cx));
         }
     }
@@ -428,7 +440,39 @@ impl NoteEditor {
         self.editor.update(cx, |e, cx| e.set_value(text, window, cx));
         self.loading = false;
         self.decorate(cx);
+        self.preview_scroll.set_offset(point(px(0.), px(0.)));
+        // Following a link in the preview drops the clicked text, and focus with it; keep the
+        // keyboard (Ctrl K and the rest) working by giving it to the note.
+        if window.focused(cx).is_none() {
+            self.focus_handle.focus(window, cx);
+        }
+        if let Some(h) = self.jump.take() {
+            self.jump_to_heading(&h, window, cx);
+        }
         cx.notify();
+    }
+
+    /// Show a heading of the open note: the cursor on it in the Markdown, and the preview scrolled
+    /// to about where it is (once the preview has been laid out).
+    fn jump_to_heading(&mut self, heading: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.text(cx);
+        let want = heading.trim().to_lowercase();
+        let Some(h) = crate::complete::outline(&text)
+            .into_iter()
+            .find(|h| h.text.to_lowercase() == want)
+        else {
+            return;
+        };
+        if self.mode != Mode::Preview {
+            self.put_cursor_on_line(h.line, window, cx);
+        }
+        // The preview has no line positions, so go by how far through the body's text the heading
+        // is (long paragraphs take more room than short lines, so bytes beat line counts).
+        let body = lorewright_core::note::split_frontmatter(&text).1;
+        let body_start = text.len() - body.len();
+        let at: usize = text.lines().take(h.line).map(|l| l.len() + 1).sum();
+        let fraction = at.saturating_sub(body_start) as f32 / body.len().max(1) as f32;
+        scroll_preview_when_laid_out(self.preview_scroll.clone(), fraction, 20, window);
     }
 
     /// The file changed underneath (undo): show the new text without saving the old one over it.
@@ -496,31 +540,51 @@ impl NoteEditor {
                     _ => None,
                 }
             },
+            &|t| lore_r.vault.as_ref().is_none_or(|v| v.resolve(t).is_some()),
         );
         let lore = self.lore.clone();
-        div().id("preview-scroll").size_full().overflow_y_scroll().child(
-            div().px_6().py_4().max_w(px(860.)).child(
-                TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), source)
-                    .selectable(true)
-                    .image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
-                        Some(p) => ImageSource::from(p),
-                        None => ImageSource::from(uri.to_string()),
-                    })
-                    .on_link_click(move |url, _, window, cx| {
-                        if let Some(target) = wikilinks::target_of(url) {
-                            let found = lore.update(cx, |l, cx| l.follow(&target, cx));
-                            // A note not written yet: offer to create it, as Obsidian does.
-                            if !found {
-                                let name = target.split(['#', '^', '|']).next().unwrap_or("");
-                                let name = name.rsplit('/').next().unwrap_or(name).trim();
-                                crate::switcher::open_new_named(lore.clone(), name, window, cx);
+        let me = cx.entity().downgrade();
+        div()
+            .id("preview-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.preview_scroll)
+            .child(
+                div().px_6().py_4().max_w(px(860.)).child(
+                    TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), source)
+                        .selectable(true)
+                        .image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
+                            Some(p) => ImageSource::from(p),
+                            None => ImageSource::from(uri.to_string()),
+                        })
+                        .on_link_click(move |url, _, window, cx| {
+                            if let Some(target) = wikilinks::target_of(url) {
+                                // The clicked text goes away with the note; keep the keyboard here.
+                                let _ = me.update(cx, |e, cx| e.focus_handle.focus(window, cx));
+                                if let Some((name, h)) = target.split_once('#') {
+                                    // `[[#Heading]]` is in this note; `[[Note#Heading]]` once it opens.
+                                    let here = name.trim().is_empty();
+                                    let _ = me.update(cx, |e, cx| {
+                                        if here {
+                                            e.jump_to_heading(h, window, cx)
+                                        } else {
+                                            e.jump = Some(h.to_string())
+                                        }
+                                    });
+                                }
+                                let found = lore.update(cx, |l, cx| l.follow(&target, cx));
+                                // A note not written yet: offer to create it, as Obsidian does.
+                                if !found && !target.starts_with('#') {
+                                    let name = target.split(['#', '^', '|']).next().unwrap_or("");
+                                    let name = name.rsplit('/').next().unwrap_or(name).trim();
+                                    crate::switcher::open_new_named(lore.clone(), name, window, cx);
+                                }
+                            } else {
+                                cx.open_url(url);
                             }
-                        } else {
-                            cx.open_url(url);
-                        }
-                    }),
-            ),
-        )
+                        }),
+                ),
+            )
     }
 }
 
@@ -639,9 +703,9 @@ impl Render for NoteEditor {
             let me = me.clone();
             div()
                 .size_full()
-                .on_mouse_up(MouseButton::Left, move |ev: &MouseUpEvent, _, cx| {
+                .on_mouse_up(MouseButton::Left, move |ev: &MouseUpEvent, window, cx| {
                     if ev.modifiers.secondary(cx) {
-                        let _ = me.update(cx, |this, cx| this.follow_at_cursor(cx));
+                        let _ = me.update(cx, |this, cx| this.follow_at_cursor(window, cx));
                     }
                 })
                 .child(Editor::new(&self.editor).bordered(false).h_full())
@@ -659,6 +723,7 @@ impl Render for NoteEditor {
 
         v_flex()
             .size_full()
+            .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &GoToHeading, window, cx| this.go_to_heading(window, cx)))
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(content))
@@ -676,8 +741,25 @@ pub(crate) fn trait_colour(t: &str) -> gpui_kit::Hsla {
     gpui_kit::hsla((n % 360) as f32 / 360.0, 0.55, 0.68, 1.0)
 }
 
-/// The target of the `[[link]]` that covers byte `at`, if any.
-fn link_at(text: &str, at: usize) -> Option<String> {
+/// Scroll the preview to `fraction` of its height once it has a height (waiting up to `tries`
+/// frames for the new note's layout).
+fn scroll_preview_when_laid_out(scroll: ScrollHandle, fraction: f32, tries: u8, window: &mut Window) {
+    window.on_next_frame(move |window, _| {
+        let max = scroll.max_offset().y;
+        if max > px(0.) {
+            // The whole height is what can be scrolled plus what shows.
+            let content = max + scroll.bounds().size.height;
+            scroll.set_offset(point(px(0.), -(content * fraction).min(max)));
+            window.refresh();
+        } else if tries > 0 {
+            scroll_preview_when_laid_out(scroll, fraction, tries - 1, window);
+            window.refresh();
+        }
+    });
+}
+
+/// The note (empty for this one) and heading of the `[[link]]` that covers byte `at`, if any.
+fn link_at(text: &str, at: usize) -> Option<(String, Option<String>)> {
     static LINK: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]]+)\]\]").unwrap());
     LINK.captures_iter(text)
@@ -685,8 +767,15 @@ fn link_at(text: &str, at: usize) -> Option<String> {
             let m = c.get(0).unwrap();
             m.start() <= at && at <= m.end()
         })
-        .map(|c| c[1].split(['|', '#']).next().unwrap_or("").trim().to_string())
-        .filter(|t| !t.is_empty())
+        .map(|c| {
+            let inner = c[1].split('|').next().unwrap_or("");
+            let (name, heading) = match inner.split_once('#') {
+                Some((n, h)) => (n, Some(h.trim().to_string())),
+                None => (inner, None),
+            };
+            (name.trim().to_string(), heading.filter(|h| !h.is_empty()))
+        })
+        .filter(|(n, h)| !n.is_empty() || h.is_some())
 }
 
 #[cfg(test)]
@@ -694,7 +783,14 @@ mod tests {
     #[test]
     fn link_under_cursor() {
         let t = "see [[Ember Peaks#Top|the peaks]] and more";
-        assert_eq!(super::link_at(t, 8).as_deref(), Some("Ember Peaks"));
+        assert_eq!(
+            super::link_at(t, 8),
+            Some(("Ember Peaks".into(), Some("Top".into())))
+        );
+        assert_eq!(
+            super::link_at("[[#Here]]", 3),
+            Some((String::new(), Some("Here".into())))
+        );
         assert_eq!(super::link_at(t, 2), None);
         assert_eq!(super::link_at(t, 40), None);
     }
