@@ -103,7 +103,7 @@ impl Default for Look {
     }
 }
 
-fn file(root: &Path) -> PathBuf {
+pub fn file(root: &Path) -> PathBuf {
     root.join(".lorewright").join("look.toml")
 }
 

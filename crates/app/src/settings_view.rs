@@ -61,8 +61,17 @@ impl SettingsView {
             .collect();
         let mut subs = vec![
             cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| {
-                if matches!(ev, LoreEvent::VaultOpened) {
-                    this.reload(cx);
+                match ev {
+                    LoreEvent::VaultOpened => this.reload(cx),
+                    // The look file can change outside the app (a pull, another copy): follow it.
+                    LoreEvent::Reloaded => {
+                        let before = this.look.clone();
+                        this.reload(cx);
+                        if this.look != before {
+                            look::apply(&this.look, cx);
+                        }
+                    }
+                    _ => {}
                 }
             }),
             cx.subscribe(&font, |this: &mut Self, s, ev: &InputEvent, cx| {
@@ -110,6 +119,38 @@ impl SettingsView {
                 }),
             );
         }
+        // Follow look.toml when something else changes it (a pull, another copy of the app).
+        cx.spawn(async move |this, cx| {
+            // Outer None: not looked yet. Inner None: no look file.
+            let mut seen: Option<Option<std::time::SystemTime>> = None;
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(2))
+                    .await;
+                let alive = this.update(cx, |v: &mut SettingsView, cx| {
+                    let Some(root) = v.lore.read(cx).root() else {
+                        return;
+                    };
+                    let now = std::fs::metadata(look::file(&root))
+                        .and_then(|m| m.modified())
+                        .ok();
+                    let changed = seen.is_some_and(|s| s != now);
+                    seen = Some(now);
+                    if changed {
+                        let on_disk = look::load(&root);
+                        if on_disk != v.look {
+                            v.look = on_disk;
+                            look::apply(&v.look, cx);
+                            cx.notify();
+                        }
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         let mut v = SettingsView {
             focus_handle: cx.focus_handle(),
             lore,
