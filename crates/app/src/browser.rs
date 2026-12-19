@@ -12,9 +12,12 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::browse::{self, Kind, Mode, Output, Part, State};
-use lorewright_core::views::View;
 
 use crate::state::{Lore, LoreEvent};
+
+mod details;
+mod results;
+mod views;
 
 const NAME_W: f32 = 220.;
 const COL_W: f32 = 150.;
@@ -240,300 +243,6 @@ impl ContentBrowser {
             !t.trim().is_empty() && browse::parse_ranges(&t).is_err()
         })
     }
-
-    // ---- saved views ----
-
-    fn query_text(&self, cx: &App) -> String {
-        let lore = self.lore.read(cx);
-        lore.vault
-            .as_ref()
-            .map(|v| {
-                let ctx = browse::Ctx::new(&v.notes, lore.schema.as_ref(), &lore.browse);
-                browse::to_query(&ctx, &self.state)
-            })
-            .unwrap_or_default()
-    }
-
-    /// A name for the current view, read off the sentence: "Deceased characters of the Firebrand
-    /// Empire".
-    fn suggested_name(&self) -> String {
-        // The order isn't part of the name: "…, by importance, highest first" is left off.
-        let s: String = self
-            .out
-            .as_ref()
-            .map(|o| {
-                o.sentence
-                    .iter()
-                    .filter(|p| !p.text.starts_with(", by "))
-                    .map(|p| p.text.as_str())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let s = s.trim().trim_start_matches("Showing ").trim_end_matches('.');
-        let mut c = s.chars();
-        c.next()
-            .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "My view".into())
-    }
-
-    /// One click: the current view goes into Saved views, named from its sentence. Rename after.
-    fn save_view(&mut self, cx: &mut Context<Self>) {
-        let view = View {
-            name: self.suggested_name(),
-            query: self.query_text(cx),
-            state: Some(self.saved_state()),
-        };
-        self.lore.update(cx, |l, cx| l.add_view(view, cx));
-        cx.notify();
-    }
-
-    /// The state as it is kept in a view: which note is selected or which dropdown is open don't
-    /// belong to it.
-    fn saved_state(&self) -> State {
-        self.state.clone()
-    }
-
-    /// Whether the browser has moved away from the view it loaded.
-    fn view_changed(&self, cx: &App) -> bool {
-        let lore = self.lore.read(cx);
-        lore.loaded()
-            .and_then(|k| lore.queries.get(k))
-            .is_some_and(|v| match &v.state {
-                Some(s) => s != &self.state,
-                None => v.query != self.state.query,
-            })
-    }
-
-    fn start_rename(&mut self, k: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = self.lore.read(cx).queries.get(k).map(|v| v.name.clone()) else {
-            return;
-        };
-        self.name.update(cx, |i, cx| i.set_value(text, window, cx));
-        self.name.update(cx, |i, cx| i.focus(window, cx));
-        self.naming = Some(Naming::Rename(k));
-        cx.notify();
-    }
-
-    fn finish_naming(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Naming::Rename(k)) = self.naming.take() else {
-            return;
-        };
-        let name = self.name.read(cx).value().to_string();
-        self.lore.update(cx, |l, cx| l.rename_view(k, &name, cx));
-        cx.notify();
-    }
-
-    fn load_view(&mut self, k: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(v) = self.lore.read(cx).queries.get(k).cloned() else {
-            return;
-        };
-        self.lore.update(cx, |l, _| l.loaded_view = Some(v.name.clone()));
-        self.boxes.clear();
-        self.open = None;
-        self.naming = None;
-        let state = v.state.unwrap_or_else(|| State {
-            query: v.query.clone(),
-            ..State::default()
-        });
-        self.set_state(state, window, cx);
-    }
-
-    fn update_view(&mut self, k: usize, cx: &mut Context<Self>) {
-        let query = self.query_text(cx);
-        let state = self.saved_state();
-        self.lore.update(cx, |l, cx| l.update_view(k, query, state, cx));
-        cx.notify();
-    }
-
-    fn clone_view(&mut self, k: usize, cx: &mut Context<Self>) {
-        self.lore.update(cx, |l, cx| l.clone_view(k, cx));
-        cx.notify();
-    }
-
-    fn delete_view(&mut self, k: usize, cx: &mut Context<Self>) {
-        self.naming = None;
-        self.lore.update(cx, |l, cx| l.delete_view(k, cx));
-        cx.notify();
-    }
-
-    fn undo_delete(&mut self, cx: &mut Context<Self>) {
-        self.lore.update(cx, |l, cx| l.undo_delete_view(cx));
-        cx.notify();
-    }
-
-    // ---- results ----
-
-    /// Click selects (Details shows it); double-click opens the note.
-    fn pick(&mut self, i: usize, e: &ClickEvent, cx: &mut Context<Self>) {
-        if e.click_count() >= 2 {
-            self.lore.update(cx, |l, cx| l.open_note(i, cx));
-        } else {
-            self.selected = Some(i);
-            cx.notify();
-        }
-    }
-
-    fn render_tile(&mut self, i: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pic = self.thumb(i, cx);
-        let theme = cx.theme().clone();
-        let lore = self.lore.read(cx);
-        let (Some(vault), current) = (lore.vault.as_ref(), lore.current) else {
-            return div().into_any_element();
-        };
-        let n = &vault.notes[i];
-        let monogram: String = n
-            .stem
-            .split_whitespace()
-            .filter_map(|w| w.chars().next())
-            .filter(|c| c.is_alphanumeric())
-            .take(2)
-            .collect();
-        let picture = match pic {
-            Some(p) => img(p).size_full().object_fit(ObjectFit::Cover).into_any_element(),
-            None => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_2xl()
-                .text_color(theme.muted_foreground)
-                .bg(theme.secondary)
-                .child(monogram)
-                .into_any_element(),
-        };
-        let stem = n.stem.clone();
-        v_flex()
-            .id(("tile", i))
-            .w(px(TILE_W))
-            .flex_shrink_0()
-            .rounded_md()
-            .overflow_hidden()
-            .border_1()
-            .border_color(if self.selected == Some(i) || current == Some(i) {
-                theme.primary
-            } else {
-                theme.border
-            })
-            .cursor_pointer()
-            .hover(|d| d.bg(theme.secondary_hover))
-            .child(div().w_full().h(px(96.)).child(picture))
-            .child(div().px_1p5().py_1().text_xs().truncate().child(stem))
-            .on_click(cx.listener(move |this, e, _, cx| this.pick(i, e, cx)))
-            .into_any_element()
-    }
-
-    fn render_row(&mut self, i: usize, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let lore = self.lore.read(cx);
-        let (Some(vault), Some(out)) = (lore.vault.as_ref(), self.out.as_ref()) else {
-            return div().into_any_element();
-        };
-        let n = &vault.notes[i];
-        let mut row = h_flex()
-            .id(("row", i))
-            .px_2()
-            .py_0p5()
-            .text_sm()
-            .cursor_pointer()
-            .when(self.selected == Some(i), |d| {
-                d.bg(theme.accent).text_color(theme.accent_foreground)
-            })
-            .hover(|d| d.bg(theme.secondary_hover))
-            .child(
-                div()
-                    .w(px(NAME_W))
-                    .flex_shrink_0()
-                    .truncate()
-                    .child(n.stem.clone()),
-            );
-        for c in &out.columns {
-            row = row.child(
-                div()
-                    .w(px(COL_W))
-                    .flex_shrink_0()
-                    .truncate()
-                    .pr_1()
-                    .child(browse::cell(n, &c.field)),
-            );
-        }
-        row.on_click(cx.listener(move |this, e, _, cx| this.pick(i, e, cx)))
-            .into_any_element()
-    }
-
-    // ---- pictures and details ----
-
-    fn thumb(&mut self, i: usize, cx: &App) -> Option<PathBuf> {
-        use std::sync::LazyLock;
-        static EMBED: LazyLock<regex::Regex> = LazyLock::new(|| {
-            regex::Regex::new(r"(?i)!\[\[([^\[\]|#]+\.(?:png|jpe?g|webp|gif))(?:\|[^\]]*)?\]\]").unwrap()
-        });
-        if let Some(t) = self.thumbs.get(&i) {
-            return t.clone();
-        }
-        let lore = self.lore.read(cx);
-        let found = lore.vault.as_ref().and_then(|v| {
-            let n = &v.notes[i];
-            // The note's own first picture, else its place-map picture.
-            EMBED
-                .captures_iter(&n.body)
-                .map(|c| c[1].trim().to_string())
-                .find(|f| !f.ends_with(" map.jpg"))
-                .and_then(|f| v.attachment(&f).map(|p| p.to_path_buf()))
-                .or_else(|| {
-                    v.attachment(&format!("{} map.jpg", n.stem))
-                        .map(|p| p.to_path_buf())
-                })
-        });
-        self.thumbs.insert(i, found.clone());
-        found
-    }
-}
-
-/// The note's opening lines: the first paragraph of plain text, skipping headings, callouts
-/// (where secrets live), pictures and generated blocks.
-fn opening(body: &str) -> String {
-    let mut out = Vec::new();
-    let mut in_block = false;
-    for line in body.lines() {
-        let t = line.trim();
-        if t.starts_with("%%") {
-            in_block = !(t.len() > 2 && t.ends_with("%%") && t != "%%") && !in_block;
-            continue;
-        }
-        if in_block {
-            continue;
-        }
-        if t.is_empty() {
-            if !out.is_empty() {
-                break;
-            }
-            continue;
-        }
-        if t.starts_with('#')
-            || t.starts_with('>')
-            || t.starts_with("![[")
-            || t.starts_with('|')
-            || t.starts_with("---")
-        {
-            if !out.is_empty() {
-                break;
-            }
-            continue;
-        }
-        out.push(t.to_string());
-    }
-    let text = out.join(" ");
-    let text = regex::Regex::new(r"\[\[([^\]|]*\|)?([^\]]*)\]\]")
-        .unwrap()
-        .replace_all(&text, "$2")
-        .replace("**", "")
-        .replace('*', "");
-    if text.chars().count() > 360 {
-        format!("{}…", text.chars().take(360).collect::<String>())
-    } else {
-        text
-    }
 }
 
 impl EventEmitter<PanelEvent> for ContentBrowser {}
@@ -554,6 +263,16 @@ impl Panel for ContentBrowser {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         "Content Browser"
     }
+}
+
+/// Words that open something: the sentence's fields and the details' values.
+fn link_style(d: Stateful<Div>, theme: &gpui_kit::component::Theme) -> Stateful<Div> {
+    let c = theme.primary;
+    d.text_color(c)
+        .cursor_pointer()
+        .border_b_1()
+        .border_color(c.opacity(0.4))
+        .hover(move |d| d.border_color(c))
 }
 
 fn chip(
@@ -614,127 +333,15 @@ impl Render for ContentBrowser {
             .map(|f| (f.clone(), self.field_box(f, window, cx)))
             .collect();
         let tiles = self.state.mode == Mode::Grid;
-        let selected_pic = self.selected.and_then(|i| self.thumb(i, cx));
         let box_err: HashMap<String, bool> =
             boxes.keys().map(|f| (f.clone(), self.box_error(f, cx))).collect();
-        let changed = self.view_changed(cx);
+
+        let left = self.render_left(cx);
+        let details = self.render_details(cx);
 
         let lore = self.lore.read(cx);
-        let loaded = lore.loaded();
         let vault = lore.vault.as_ref().unwrap();
         let theme = cx.theme().clone();
-
-        // ---- left: ways in and saved views ----
-        let mut traits: Vec<String> = vault
-            .notes
-            .iter()
-            .flat_map(|n| n.components.iter().cloned())
-            .collect();
-        traits.sort();
-        traits.dedup();
-        let way = |id: ElementId, text: String, on: bool| {
-            div()
-                .id(id)
-                .px_2()
-                .py_0p5()
-                .rounded_sm()
-                .text_sm()
-                .truncate()
-                .cursor_pointer()
-                .when(on, |d| d.bg(theme.accent).text_color(theme.accent_foreground))
-                .hover(|d| d.bg(theme.secondary_hover))
-                .child(text)
-        };
-        let heading = |t: &str| {
-            div()
-                .px_2()
-                .pt_2()
-                .pb_0p5()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(t.to_string())
-        };
-        let mut left = v_flex().gap_0p5().child(heading("WAYS IN")).child(
-            way(
-                ElementId::from(SharedString::from("way-all")),
-                "All notes".into(),
-                self.state.traits.is_empty(),
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.pick_trait(None, cx))),
-        );
-        for t in traits {
-            let on = self.state.traits.len() == 1 && self.state.traits[0] == t;
-            let key = t.clone();
-            left = left.child(
-                way(
-                    ElementId::from(SharedString::from(format!("way-{t}"))),
-                    browse::label(&t),
-                    on,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.pick_trait(Some(key.clone()), cx))),
-            );
-        }
-        left = left.child(heading("SAVED VIEWS"));
-        if lore.queries.is_empty() {
-            left = left.child(
-                div()
-                    .px_2()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child("None yet. Narrow, then Save view."),
-            );
-        }
-        for (k, v) in lore.queries.iter().enumerate() {
-            let on = loaded == Some(k);
-            // A loaded view the browser has moved away from reads "Name •", and Update lights up.
-            let shown = if on && changed {
-                format!("{} •", v.name)
-            } else {
-                v.name.clone()
-            };
-            let mut row = v_flex().child(
-                way(ElementId::from(("view", k)), shown, on)
-                    .on_click(cx.listener(move |this, _, window, cx| this.load_view(k, window, cx))),
-            );
-            if on {
-                let act = |id: &'static str, label: &'static str| {
-                    Button::new((id, k)).ghost().xsmall().label(label)
-                };
-                let upd = Button::new(("v-upd", k)).xsmall().label("Update");
-                let upd = if changed { upd.primary() } else { upd.ghost() };
-                row = row.child(
-                    h_flex()
-                        .pl_2()
-                        .gap_0p5()
-                        .flex_wrap()
-                        .child(
-                            upd.tooltip("Write the current view over this one")
-                                .on_click(cx.listener(move |this, _, _, cx| this.update_view(k, cx))),
-                        )
-                        .child(act("v-ren", "Rename").on_click(
-                            cx.listener(move |this, _, window, cx| this.start_rename(k, window, cx)),
-                        ))
-                        .child(
-                            act("v-cln", "Clone")
-                                .on_click(cx.listener(move |this, _, _, cx| this.clone_view(k, cx))),
-                        )
-                        .child(
-                            act("v-del", "Delete")
-                                .on_click(cx.listener(move |this, _, _, cx| this.delete_view(k, cx))),
-                        ),
-                );
-            }
-            left = left.child(row);
-        }
-        if let Some((_, v)) = &lore.deleted_view {
-            left = left.child(
-                Button::new("undo-delete")
-                    .ghost()
-                    .xsmall()
-                    .label(format!("Undo delete of “{}”", v.name))
-                    .on_click(cx.listener(|this, _, _, cx| this.undo_delete(cx))),
-            );
-        }
 
         // ---- centre: toolbar, sentence, options, chips, results ----
         let toolbar = h_flex()
@@ -787,13 +394,7 @@ impl Render for ContentBrowser {
                     .child(format!("{} notes", out.results.len())),
             );
 
-        let link_style = |d: Stateful<Div>| {
-            d.text_color(theme.primary)
-                .cursor_pointer()
-                .border_b_1()
-                .border_color(theme.primary.opacity(0.4))
-                .hover(|d| d.border_color(theme.primary))
-        };
+        let link_style = |d: Stateful<Div>| link_style(d, &theme);
         let mut sentence = h_flex().flex_wrap().px_2().py_1().text_sm();
         for (k, Part { text, field }) in out.sentence.iter().cloned().enumerate() {
             sentence = match field {
@@ -1174,133 +775,16 @@ impl Render for ContentBrowser {
             .into_any_element()
         };
 
-        // ---- right: details and more like this ----
-        let details = self.selected.filter(|&i| i < vault.notes.len()).map(|i| {
-            let n = &vault.notes[i];
-            let bcx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
-            let like = browse::more_like(&bcx, i, 8);
-            let mut d = v_flex().gap_1().p_2();
-            if let Some(p) = selected_pic.clone() {
-                d = d.child(
-                    img(p)
-                        .w_full()
-                        .h(px(140.))
-                        .object_fit(ObjectFit::Cover)
-                        .rounded_md(),
-                );
-            }
-            d = d.child(div().text_lg().child(n.stem.clone())).child(
-                div().text_xs().text_color(theme.primary).child(
-                    n.components
-                        .iter()
-                        .map(|c| browse::label(c))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ),
-            );
-            for (k, c) in out.columns.iter().enumerate() {
-                let vals = browse::cell_values(n, &c.field);
-                if vals.is_empty() {
-                    continue;
-                }
-                let mut line = h_flex().flex_wrap().gap_1().text_xs().child(
-                    div()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("{}:", c.label)),
-                );
-                for (vi, v) in vals.into_iter().enumerate() {
-                    if matches!(c.kind, Kind::Link | Kind::Enum) {
-                        let (field, value) = (c.field.clone(), v.clone());
-                        line = line.child(link_style(div().id(("dv", k * 100 + vi)).child(v)).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.state.add(&field, &value);
-                                this.refresh(cx);
-                            }),
-                        ));
-                    } else {
-                        line = line.child(div().child(v));
-                    }
-                }
-                d = d.child(line);
-            }
-            let open = opening(&n.body);
-            if !open.is_empty() {
-                d = d.child(div().text_sm().text_color(theme.foreground).child(open));
-            }
-            d = d.child(Button::new("open-note").small().label("Open note").on_click(
-                cx.listener(move |this, _, _, cx| this.lore.update(cx, |l, cx| l.open_note(i, cx))),
-            ));
-            if !like.is_empty() {
-                d = d.child(
-                    div()
-                        .pt_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("MORE LIKE THIS"),
-                );
-                for (j, shared) in like {
-                    let o = &vault.notes[j];
-                    let why = shared
-                        .iter()
-                        .map(|s| format!("same {}", browse::label(s).to_lowercase()))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    d = d.child(
-                        v_flex()
-                            .id(("like", j))
-                            .px_1()
-                            .py_0p5()
-                            .rounded_sm()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.secondary_hover))
-                            .child(div().text_sm().truncate().child(o.stem.clone()))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .truncate()
-                                    .child(why),
-                            )
-                            .on_click(cx.listener(move |this, e, _, cx| this.pick(j, e, cx))),
-                    );
-                }
-                let me = n.clone();
-                d = d.child(
-                    Button::new("narrow-like")
-                        .ghost()
-                        .xsmall()
-                        .label("Show everything like this")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            // Narrow to the selected note's trait and its link and enum values.
-                            let mut s = State {
-                                traits: me.components.first().cloned().into_iter().collect(),
-                                mode: this.state.mode,
-                                ..State::default()
-                            };
-                            let cols: Vec<(String, Kind)> = this
-                                .out
-                                .as_ref()
-                                .map(|o| o.columns.iter().map(|c| (c.field.clone(), c.kind)).collect())
-                                .unwrap_or_default();
-                            for (f, k) in cols {
-                                if matches!(k, Kind::Link) {
-                                    for v in browse::cell_values(&me, &f) {
-                                        s.add(&f, &v);
-                                    }
-                                }
-                            }
-                            this.state = s;
-                            this.boxes.clear();
-                            this.refresh(cx);
-                        })),
-                );
-            }
-            d
-        });
-
         h_flex()
             .size_full()
             .items_start()
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                // Keys typed into the search, query or range boxes stay theirs.
+                if this.focus_handle.is_focused(window) {
+                    this.on_key(e, cx);
+                }
+            }))
             .child(
                 div()
                     .id("ways-in")
@@ -1318,6 +802,8 @@ impl Render for ContentBrowser {
                     .flex_1()
                     .h_full()
                     .min_w_0()
+                    // A wide table must not draw over the Details column.
+                    .overflow_hidden()
                     .child(toolbar)
                     .children(naming_row)
                     .children(query_row)
