@@ -4166,12 +4166,15 @@ name = "lorewright-handout"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "image",
+ "lorewright-build",
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-site",
  "regex",
  "serde_json",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
