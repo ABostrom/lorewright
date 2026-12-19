@@ -160,6 +160,28 @@ pub struct List {
     /// Weights by value (default 1).
     #[serde(default)]
     pub weights: BTreeMap<String, f64>,
+    /// Named groups of notes or values, for the `group` picker (`Imperial = ["Firebrand Empire"]`).
+    #[serde(default)]
+    pub groups: BTreeMap<String, Vec<String>>,
+}
+
+impl List {
+    /// The group `value` names or belongs to, if any.
+    pub fn group_of(&self, value: &str) -> Option<String> {
+        let v = links(value)
+            .first()
+            .cloned()
+            .unwrap_or_else(|| value.trim().to_string());
+        if v.is_empty() {
+            return None;
+        }
+        self.groups
+            .iter()
+            .find(|(g, members)| {
+                g.eq_ignore_ascii_case(&v) || members.iter().any(|m| m.eq_ignore_ascii_case(&v))
+            })
+            .map(|(g, _)| g.clone())
+    }
 }
 
 impl List {
@@ -422,6 +444,11 @@ impl Gens {
                         out.push(format!("{k}: no list called '{one}'"));
                     }
                 }
+            }
+            if let Some(l) = v.get("group").and_then(T::as_str)
+                && !self.lists.contains_key(&l.to_lowercase())
+            {
+                out.push(format!("{k}: no list called '{l}'"));
             }
             if let Some(q) = v.get("query").and_then(T::as_str)
                 && let Err(e) = query::parse(&strip_vars(q))
@@ -875,8 +902,14 @@ impl<'g, 'w> Generator<'g, 'w> {
             Picked::Ask | Picked::Blank => true,
         };
         if empty && let Some(g) = p.get("gap").and_then(T::as_str) {
+            // A gap that names something still missing is a knock-on of an earlier gap, which
+            // already said so: only report holes whose every name is known.
+            let whole = Regex::new(r"\{[^{}]+\}")
+                .unwrap()
+                .find_iter(g)
+                .all(|m| !self.fill_with(m.as_str(), d, src, true).trim().is_empty());
             let g = self.fill_with(g, d, src, true);
-            if !self.gaps.contains(&g) {
+            if whole && !self.gaps.contains(&g) {
                 self.gaps.push(g);
             }
         }
@@ -1033,6 +1066,28 @@ impl<'g, 'w> Generator<'g, 'w> {
             }
             let n = count(p.get("n"), &mut self.rng);
             return Ok(Picked::Values(self.several(&opts, n, &[])));
+        }
+        // `group = "cultures", of = ["{controlled_by}", "{continent}"]`: the first of these values
+        // that is, or belongs to, one of the list's groups names the group.
+        if let Some(l) = p.get("group").and_then(T::as_str) {
+            let list = self
+                .gens
+                .lists
+                .get(&l.to_lowercase())
+                .ok_or_else(|| format!("no list called '{l}'"))?;
+            let of: Vec<String> = match p.get("of") {
+                Some(T::Array(a)) => a.iter().filter_map(T::as_str).map(str::to_string).collect(),
+                Some(T::String(s)) => vec![s.clone()],
+                _ => Vec::new(),
+            };
+            for o in of {
+                for v in self.values_of(&o, d, src) {
+                    if let Some(g) = list.group_of(&v) {
+                        return Ok(Picked::Values(vec![g]));
+                    }
+                }
+            }
+            return Ok(Picked::Blank);
         }
         if let Some(t) = p.get("pick") {
             let opts = weights_of(t);
