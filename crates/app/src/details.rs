@@ -193,24 +193,39 @@ impl Details {
 }
 
 /// One clickable link to another note.
+/// A link in the panel. One to a note not written yet is shown in italics; clicking it offers to
+/// make the note, as a `kind` note when the field says what it links to.
 fn link_chip(
     id: impl Into<ElementId>,
     target: String,
     shown: String,
+    kind: Option<String>,
     lore: &Entity<Lore>,
     cx: &App,
 ) -> AnyElement {
+    let name = target.split('#').next().unwrap_or(&target).trim().to_string();
+    let exists = lore
+        .read(cx)
+        .vault
+        .as_ref()
+        .is_none_or(|v| v.resolve(&name).is_some());
     let lore = lore.clone();
     div()
         .id(id.into())
         .text_color(cx.theme().link)
+        .when(!exists, |d| d.italic().opacity(0.75))
         .cursor_pointer()
         .hover(|s| s.underline())
         .child(shown)
-        .on_click(move |_, _, cx| {
-            lore.update(cx, |l, cx| {
-                l.follow(&target, cx);
-            });
+        .on_click(move |_, window, cx| {
+            if !lore.update(cx, |l, cx| l.follow(&target, cx)) {
+                let stem = name.rsplit('/').next().unwrap_or(&name).to_string();
+                let query = match &kind {
+                    Some(k) => format!("{k}: {stem}"),
+                    None => stem,
+                };
+                crate::switcher::open_new_named(lore.clone(), &query, window, cx);
+            }
         })
         .into_any_element()
 }
@@ -218,6 +233,15 @@ fn link_chip(
 /// A field value: its links become chips, anything else is plain text.
 fn value_view(key: &str, raw: &str, lore: &Entity<Lore>, cx: &App) -> AnyElement {
     let link_re = regex_link();
+    // What kind of note this field links to, when it names just one (for making a missing one).
+    let kind = {
+        let l = lore.read(cx);
+        l.current
+            .zip(l.vault.as_ref())
+            .and_then(|(i, v)| l.schema.as_ref()?.field(&v.notes[i].components, key))
+            .filter(|f| f.to.len() == 1)
+            .map(|f| f.to[0].clone())
+    };
     let mut parts: Vec<AnyElement> = Vec::new();
     for (n, line) in raw.lines().enumerate() {
         let line = line.trim().trim_start_matches("- ").trim();
@@ -236,6 +260,7 @@ fn value_view(key: &str, raw: &str, lore: &Entity<Lore>, cx: &App) -> AnyElement
                 SharedString::from(format!("f-{key}-{n}-{m}")),
                 target,
                 shown,
+                kind.clone(),
                 lore,
                 cx,
             ));
@@ -490,6 +515,7 @@ impl Render for Details {
                 SharedString::from(format!("bl-{j}")),
                 n.rel.trim_end_matches(".md").to_string(),
                 n.stem.clone(),
+                None,
                 &lore_e,
                 cx,
             ));
@@ -505,6 +531,7 @@ impl Render for Details {
                     SharedString::from(format!("um-{k}")),
                     n.rel.trim_end_matches(".md").to_string(),
                     n.stem.clone(),
+                    None,
                     &lore_e,
                     cx,
                 );
