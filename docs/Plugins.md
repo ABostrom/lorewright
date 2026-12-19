@@ -54,6 +54,14 @@ rules` lists them. Plugin rules start as warnings, so switching a pack on never 
 another note's alias (`alias-clash`), and a frontmatter field that links a note to itself
 (`self-link`).
 
+## CLI commands
+
+`Plugin::commands` adds `lorewright <name> ...` commands without touching the CLI's own code:
+each `Command` has a name, a one-line `about`, and a `run` that gets the vault and the words after
+the name and returns what to print (JSON when `--json` was given). `lorewright plugins` lists
+them. They are read-only for now; one that changes notes should go through the core's
+transactions like every other change.
+
 ## Generator rules and world packs
 
 `Plugin::add_rules` adds generators, validators and fixers to a generator run (see
@@ -68,7 +76,8 @@ One at a time, each as its own change:
 |---|---|---|
 | Graph | view | moved (the first plugin) |
 | Timeline | view | after the timeline rewrite lands; its `core::timeline` moves with it |
-| Lineage, knowledge, calendars | view | new: built as plugins from the start |
+| Lineage | view | new, `crates/plugins/lineage`: Family tree panel, `kin` and `relation` commands |
+| Knowledge, calendars | view | new: built as plugins from the start |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | Qualities, professions, class and ranks, the RPG template bundle | world | needs a types hook |

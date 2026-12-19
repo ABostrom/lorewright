@@ -4043,6 +4043,7 @@ dependencies = [
  "lorewright-build",
  "lorewright-core",
  "lorewright-gen",
+ "lorewright-lineage",
  "lorewright-lore-rules",
  "lorewright-plugin",
  "lorewright-publish",
@@ -4063,6 +4064,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-gen",
  "lorewright-graph",
+ "lorewright-lineage",
  "lorewright-lore-rules",
  "lorewright-plugin-ui",
  "lorewright-publish",
@@ -4126,6 +4128,17 @@ dependencies = [
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+]
+
+[[package]]
+name = "lorewright-lineage"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
+ "serde_json",
 ]
 
 [[package]]

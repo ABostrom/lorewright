@@ -20,7 +20,9 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `stats` | counts by trait, status, folder; checker errors |
 | `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
 | `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
-| `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`) |
+| `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`), and the commands they add |
+| `kin <note>` | (lineage) parents, partners, children, then siblings, grandparents and grandchildren worked out |
+| `relation <a> <b>` | (lineage) what b is to a ("uncle Esk's wife", "first cousin once removed") and the chain of family between them |
 | `history`, `undo` | the journal |
 
 ### Queries

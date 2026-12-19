@@ -70,6 +70,31 @@ pub trait Plugin: Sync {
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
         Vec::new()
     }
+
+    /// Commands for the `lorewright` CLI (`lorewright kin <note>`). Read-only for now: a command
+    /// that changes notes should go through the core's transactions like every other.
+    fn commands(&self) -> Vec<Command> {
+        Vec::new()
+    }
+}
+
+/// What a plugin's CLI command gets.
+pub struct CommandCx<'a> {
+    pub root: &'a Path,
+    pub vault: &'a lorewright_core::Vault,
+    pub schema: Option<&'a lorewright_core::Schema>,
+    /// `--json` was given: print JSON.
+    pub json: bool,
+}
+
+/// A CLI command a plugin adds. `run` gets the words after the command's name and returns what to
+/// print; an error is printed as one and exits non-zero.
+#[derive(Clone, Copy)]
+pub struct Command {
+    pub name: &'static str,
+    /// One line for `lorewright plugins`: what it does and its arguments.
+    pub about: &'static str,
+    pub run: fn(&CommandCx, &[String]) -> Result<String, String>,
 }
 
 pub use lorewright_core::check::Rule as CheckRule;
@@ -161,6 +186,13 @@ impl Plugins {
     pub fn install_check_rules(&self, settings: &Settings) {
         let rules = self.enabled(settings).flat_map(|p| p.check_rules()).collect();
         lorewright_core::check::set_plugin_rules(rules);
+    }
+
+    /// A switched-on plugin's command by name.
+    pub fn command(&self, settings: &Settings, name: &str) -> Option<Command> {
+        self.enabled(settings)
+            .flat_map(|p| p.commands())
+            .find(|c| c.name == name)
     }
 
     /// Ids in `plugins.toml` that no compiled plugin has: worth a warning, likely a typo.

@@ -181,6 +181,9 @@ enum Cmd {
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
     Rules,
+    /// A command a plugin adds (`lorewright plugins` lists them).
+    #[command(external_subcommand)]
+    Plugin(Vec<String>),
     /// Bring generated parts up to date: the map at the top of each placed note, the World Map
     /// note, a report of where the map and notes disagree, then the vault's own steps
     /// (.lorewright/build.toml).
@@ -393,6 +396,7 @@ fn plugins() -> lorewright_plugin::Plugins {
     lorewright_plugin::Plugins::new(vec![
         &lorewright_lore_rules::LORE_RULES,
         &lorewright_publish::PUBLISH,
+        &lorewright_lineage::LINEAGE,
     ])
 }
 
@@ -537,6 +541,24 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Stats => cmd_stats(&cx),
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
         Cmd::Rules => cmd_rules(&cx),
+        Cmd::Plugin(words) => {
+            let (name, args) = words.split_first().ok_or("no command given")?;
+            let settings = lorewright_plugin::Settings::load(&cx.root)?;
+            let command = plugins()
+                .command(&settings, name)
+                .ok_or_else(|| format!("no command '{name}' (lorewright --help, lorewright plugins)"))?;
+            let pcx = lorewright_plugin::CommandCx {
+                root: &cx.root,
+                vault: &cx.vault,
+                schema: cx.schema.as_ref(),
+                json: cx.json,
+            };
+            let out = (command.run)(&pcx, args)?;
+            if !out.is_empty() {
+                println!("{}", out.trim_end());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::Status => {
             need(&cx.root, "publish")?;
             let s = lorewright_publish::git::status(&cx.root)?;
@@ -1586,6 +1608,11 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
                 i.kind.name(),
                 i.about
             );
+        }
+        for p in all.enabled(&settings) {
+            for c in p.commands() {
+                println!("     lorewright {:<10} {}", c.name, c.about);
+            }
         }
     }
     Ok(ExitCode::SUCCESS)
