@@ -12,6 +12,8 @@ use gpui_kit::*;
 use crate::state::{Lore, LoreEvent};
 use crate::wikilinks;
 
+actions!(note_editor, [GoToHeading]);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Preview,
@@ -41,6 +43,10 @@ pub struct NoteEditor {
 
 impl NoteEditor {
     pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-shift-o", GoToHeading, None),
+            KeyBinding::new("cmd-shift-o", GoToHeading, None),
+        ]);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language("markdown")
@@ -260,6 +266,79 @@ impl NoteEditor {
         }
     }
 
+    /// Ctrl+Shift+O: pick one of the note's headings and put the cursor on it.
+    fn go_to_heading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::WindowExt as _;
+        use gpui_kit::component::command::{Command, CommandItem, CommandState};
+        let heads = crate::complete::outline(&self.text(cx));
+        if self.note.is_none() || heads.is_empty() {
+            return;
+        }
+        let state = cx.new(|cx| CommandState::new(window, cx));
+        let focus = state.clone();
+        let me = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let heads = heads.clone();
+            let state = state.clone();
+            let me = me.clone();
+            dialog
+                .close_button(false)
+                .p_0()
+                .w(px(520.))
+                .content(move |content, _, cx| {
+                    let muted = cx.theme().muted_foreground;
+                    let items: Vec<CommandItem> = heads
+                        .iter()
+                        .map(|h| {
+                            let (text, level) = (h.text.clone(), h.level);
+                            CommandItem::new().label(text.clone()).child(move |_, _| {
+                                h_flex()
+                                    .pl(px(14. * (level.saturating_sub(1)) as f32))
+                                    .gap_2()
+                                    .child(div().text_xs().text_color(muted).child("#".repeat(level)))
+                                    .child(text.clone())
+                            })
+                        })
+                        .collect();
+                    let heads = heads.clone();
+                    let me = me.clone();
+                    content.child(
+                        Command::new(&state)
+                            .bordered(false)
+                            .placeholder("Go to a heading…")
+                            .items(items)
+                            .max_h(px(420.))
+                            .on_confirm(move |ix, window, cx| {
+                                if let Some(h) = heads.get(ix.row) {
+                                    let line = h.line;
+                                    let _ =
+                                        me.update(cx, |this, cx| this.put_cursor_on_line(line, window, cx));
+                                }
+                                window.close_dialog(cx);
+                            }),
+                    )
+                })
+        });
+        focus.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// Show the Markdown (beside the preview, if that was all that showed) with the cursor on `line`.
+    fn put_cursor_on_line(&mut self, line: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::Preview {
+            self.set_mode(Mode::Split, window, cx);
+        }
+        self.editor.update(cx, |e, cx| {
+            e.set_cursor_position(
+                lsp_types::Position {
+                    line: line as u32,
+                    character: 0,
+                },
+                window,
+                cx,
+            )
+        });
+    }
+
     /// Open the note named by the link under the cursor, if there is one.
     fn follow_at_cursor(&mut self, cx: &mut Context<Self>) {
         let text = self.text(cx);
@@ -362,13 +441,25 @@ impl NoteEditor {
         let text = self.text(cx);
         let body = lorewright_core::note::split_frontmatter(&text).1;
         let lore_r = self.lore.read(cx);
-        let source = wikilinks::to_markdown(body, |t| {
-            lore_r
-                .vault
-                .as_ref()?
-                .attachment(t)
-                .map(|p| p.to_string_lossy().into_owned())
-        });
+        let source = wikilinks::to_markdown_with(
+            body,
+            &|t| {
+                lore_r
+                    .vault
+                    .as_ref()?
+                    .attachment(t)
+                    .map(|p| p.to_string_lossy().into_owned())
+            },
+            &|t| {
+                let v = lore_r.vault.as_ref()?;
+                match v.resolve(t)? {
+                    lorewright_core::vault::Target::Note(i) => {
+                        Some((v.notes[i].stem.clone(), v.notes[i].body.clone()))
+                    }
+                    _ => None,
+                }
+            },
+        );
         let lore = self.lore.clone();
         div().id("preview-scroll").size_full().overflow_y_scroll().child(
             div().px_6().py_4().max_w(px(860.)).child(
@@ -465,6 +556,14 @@ impl Render for NoteEditor {
                     .child(self.status.clone()),
             )
             .child(
+                Button::new("headings")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Menu)
+                    .tooltip("Go to a heading (Ctrl+Shift+O)")
+                    .on_click(cx.listener(|this, _, window, cx| this.go_to_heading(window, cx))),
+            )
+            .child(
                 ButtonGroup::new("mode")
                     .outline()
                     .xsmall()
@@ -519,6 +618,7 @@ impl Render for NoteEditor {
 
         v_flex()
             .size_full()
+            .on_action(cx.listener(|this, _: &GoToHeading, window, cx| this.go_to_heading(window, cx)))
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(content))
     }

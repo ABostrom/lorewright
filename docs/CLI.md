@@ -21,6 +21,21 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `check [--summary] [--only <path>]` | the checker (same output as check_vault.py) |
 | `history`, `undo` | the journal |
 
+### Tracing ties
+
+Read-only, short answers that name the links they used (`--json` for agents).
+
+| Command | What you get |
+|---|---|
+| `ties <note>` | every link out, every link in (by field), and worked-out kin |
+| `kin <note> [--up n] [--down n]` | parents, children and partners as a tree; siblings worked out |
+| `relation <a> <b>` | what a is to b ("first cousin once removed", "sibling's spouse") and the chain |
+| `path <a> <b> [--via f,g]` | the shortest chain of links either way; skips realm/continent/era and very wide notes unless `--via` |
+| `sides <faction> [<faction>]` | who stands with it (affiliation, house, parent factions); with two, who stands with both and kin across |
+| `tensions` | partners, kin and friends on rival sides, with the rivalry |
+
+Kin comes from `parents`/`father`/`mother`, `children` and `spouse`/`partners`, read both ways.
+
 ### Queries
 
 `Character && house == [[House Orien]] && age > 16`. A bare word is a trait test (`character`,
