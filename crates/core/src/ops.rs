@@ -803,6 +803,37 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
+    /// Write part of a note's text: the section under `heading` (everything to the next heading of
+    /// the same or a higher level, sub-sections included), or the whole body with `None`.
+    /// `Replace` swaps that part for `text`, `Append` adds `text` at its end. A heading the note
+    /// lacks is added at the end of the body, one level below the note's first heading (`##`).
+    pub fn write_text(
+        &mut self,
+        name: &str,
+        heading: Option<&str>,
+        text: &str,
+        mode: Write,
+    ) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        let body = section_edit(&note.body, heading, text, mode);
+        self.set_body(&rel, &body)?;
+        if let Some(h) = heading {
+            self.log.pop();
+            let verb = if mode == Write::Append {
+                "added to"
+            } else {
+                "wrote"
+            };
+            self.log.push(format!(
+                "{}: {verb} {}",
+                Self::stem(&rel),
+                h.trim().trim_start_matches('#').trim()
+            ));
+        }
+        Ok(())
+    }
+
     /// Add or drop a trait. Adding brings the trait's empty fields; dropping keeps the values.
     pub fn retype(&mut self, name: &str, add: &[String], drop: &[String]) -> Result<(), String> {
         let rel = self.resolve(name)?;
@@ -864,6 +895,25 @@ impl<'a> Ops<'a> {
             }
         }
         self.create(traits, name, &folder, &fields)
+    }
+
+    /// Where notes whose first trait is `trait_` mostly live (by [`Ops::kind_folder`]); empty when
+    /// the vault has none yet.
+    pub fn usual_folder(&self, trait_: &str) -> String {
+        let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+        for n in self
+            .vault
+            .notes
+            .iter()
+            .filter(|n| n.components.first().is_some_and(|c| c == trait_))
+        {
+            *counts.entry(self.kind_folder(&n.rel)).or_default() += 1;
+        }
+        counts
+            .into_iter()
+            .max_by_key(|(_, c)| *c)
+            .map(|(d, _)| d)
+            .unwrap_or_default()
     }
 
     /// The folder a note's kind lives in: its own folder, or one up for a folder note (`Cities/X/X.md`).
@@ -985,8 +1035,123 @@ fn folder_arg(folder: &str) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
+/// How [`Ops::write_text`] treats what is already there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Write {
+    Replace,
+    Append,
+}
+
+/// A body's headings: (level, text, first line, line count of the section).
+pub fn headings(body: &str) -> Vec<(usize, String, usize, usize)> {
+    let lines: Vec<&str> = body.lines().collect();
+    let mut out: Vec<(usize, String, usize, usize)> = Vec::new();
+    let mut fence = false;
+    for (i, l) in lines.iter().enumerate() {
+        if l.trim_start().starts_with("```") {
+            fence = !fence;
+        }
+        if fence {
+            continue;
+        }
+        let level = l.chars().take_while(|&c| c == '#').count();
+        if (1..=6).contains(&level) && l[level..].starts_with(' ') {
+            out.push((level, l[level..].trim().to_string(), i, 0));
+        }
+    }
+    for k in 0..out.len() {
+        let end = out[k + 1..]
+            .iter()
+            .find(|h| h.0 <= out[k].0)
+            .map(|h| h.2)
+            .unwrap_or(lines.len());
+        out[k].3 = end - out[k].2;
+    }
+    out
+}
+
+/// `body` with one section (or all of it) replaced or added to. See [`Ops::write_text`].
+pub fn section_edit(body: &str, heading: Option<&str>, text: &str, mode: Write) -> String {
+    let text = text.trim_matches('\n');
+    let Some(h) = heading else {
+        return match mode {
+            Write::Replace => format!("{text}\n"),
+            Write::Append => format!("{}\n\n{text}\n", body.trim_end()),
+        };
+    };
+    let want = h.trim().trim_start_matches('#').trim();
+    let lines: Vec<&str> = body.lines().collect();
+    let all = headings(body);
+    let Some(&(_, _, at, len)) = all.iter().find(|x| x.1.eq_ignore_ascii_case(want)) else {
+        let level = all
+            .iter()
+            .map(|x| x.0)
+            .min()
+            .map_or(2, |l| if l == 1 { 2 } else { l });
+        let trimmed = body.trim_end();
+        let sep = if trimmed.is_empty() { "" } else { "\n\n" };
+        return format!("{trimmed}{sep}{} {want}\n{text}\n", "#".repeat(level));
+    };
+    // The section's own lines, without the blank lines that close it.
+    let mut end = at + len;
+    while end > at + 1 && lines[end - 1].trim().is_empty() {
+        end -= 1;
+    }
+    let mut out: Vec<String> = lines[..=at].iter().map(|l| l.to_string()).collect();
+    if mode == Write::Append {
+        out.extend(lines[at + 1..end].iter().map(|l| l.to_string()));
+        // A new paragraph after a paragraph; a list item straight after the list.
+        let item = |l: &str| {
+            ["- ", "* ", "+ ", "| "]
+                .iter()
+                .any(|p| l.trim_start().starts_with(p))
+        };
+        if end > at + 1 && !(item(lines[end - 1]) && item(text)) {
+            out.push(String::new());
+        }
+    }
+    out.push(text.to_string());
+    let rest = &lines[at + len..];
+    if !rest.is_empty() {
+        out.push(String::new());
+        out.extend(rest.iter().map(|l| l.to_string()));
+    }
+    let mut s = out.join("\n");
+    s.push('\n');
+    s
+}
+
 #[cfg(test)]
 mod tests {
+    use super::{Write, section_edit};
+
+    #[test]
+    fn sections_written() {
+        let body = "# Kheros\n\n## Title\n- Overseer\n\n## Description\nOld words.\n\n### Youth\nYoung.\n\n## Notes\nEnd.\n";
+        let r = section_edit(body, Some("Description"), "New words.", Write::Replace);
+        assert_eq!(
+            r,
+            "# Kheros\n\n## Title\n- Overseer\n\n## Description\nNew words.\n\n## Notes\nEnd.\n"
+        );
+        let a = section_edit(body, Some("title"), "- Reeve\n", Write::Append);
+        assert!(
+            a.contains("## Title\n- Overseer\n- Reeve\n\n## Description"),
+            "{a}"
+        );
+        let p = section_edit(body, Some("## Notes"), "More.", Write::Append);
+        assert!(p.ends_with("## Notes\nEnd.\n\nMore.\n"), "{p}");
+        let n = section_edit(body, Some("Allies"), "None yet.", Write::Replace);
+        assert!(n.ends_with("End.\n\n## Allies\nNone yet.\n"), "{n}");
+        assert_eq!(
+            section_edit("", Some("Allies"), "x", Write::Replace),
+            "## Allies\nx\n"
+        );
+        assert_eq!(section_edit(body, None, "All new.", Write::Replace), "All new.\n");
+        // A heading inside a code fence is not a section.
+        let f = "## A\n```\n## B\n```\n";
+        assert!(section_edit(f, Some("B"), "x", Write::Replace).ends_with("```\n\n## B\nx\n"));
+    }
+
     #[test]
     fn new_from_context_links_back() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests-fixture");

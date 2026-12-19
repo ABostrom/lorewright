@@ -190,6 +190,10 @@ pub fn apply(look: &Look, cx: &mut App) {
     };
     Theme::change(mode, None, cx);
     let theme = Theme::global_mut(cx);
+    // Toasts at the bottom right, above the status bar: at the top right they covered the note's
+    // Preview/Split/Markdown switch and the Details tab.
+    theme.notification.placement = Anchor::BottomRight;
+    theme.notification.margins.bottom = px(40.);
     if !look.font.trim().is_empty() {
         theme.font_family = look.font.trim().to_string().into();
     }

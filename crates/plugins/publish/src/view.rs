@@ -257,6 +257,8 @@ impl SyncView {
     fn take_status(&mut self, s: Result<Status, String>, root: &std::path::Path, cx: &mut Context<Self>) {
         if let Ok(s) = &s {
             let now: BTreeSet<String> = s.changes.iter().map(|c| c.path.clone()).collect();
+            let docs = self.host.vault(cx).map(|v| v.docs.clone());
+            let mut lorewright_wrote: Option<BTreeSet<String>> = None;
             for c in &s.changes {
                 if self.seen.insert(c.path.clone()) {
                     // A deleted file has no time to go by: one the app removed (a rename's old
@@ -264,7 +266,12 @@ impl SyncView {
                     let recent = self.saved.contains(&c.path)
                         || std::fs::metadata(root.join(&c.path))
                             .and_then(|m| m.modified())
-                            .is_ok_and(|t| t >= self.opened);
+                            .is_ok_and(|t| t >= self.opened)
+                        // Changed through Lorewright before the app opened (the CLI, say), and
+                        // still as Lorewright left it.
+                        || lorewright_wrote
+                            .get_or_insert_with(|| still_as_written(root, docs.as_deref()))
+                            .contains(&c.path);
                     if recent {
                         self.picked.insert(c.path.clone());
                     }
@@ -614,8 +621,43 @@ impl Render for SyncView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child("Files you changed since opening the vault start ticked. Unticked files stay as they are, uncommitted."),
+                .child("Files changed since opening the vault, or by Lorewright from anywhere (its command line too), start ticked. Unticked files stay as they are, uncommitted."),
         )
         .child(v_flex().gap_px().children(rows))
     }
+}
+
+/// Files (paths from the repo root, `/`-separated) whose newest change in Lorewright's undo journal
+/// is still what is on disk: changes Lorewright made, wherever they were made from.
+fn still_as_written(root: &std::path::Path, docs: Option<&std::path::Path>) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let (Some(docs), Ok(journal)) = (docs, lorewright_core::Journal::for_vault(root)) else {
+        return out;
+    };
+    let mut newest: std::collections::BTreeMap<String, Option<String>> = Default::default();
+    for e in journal.entries() {
+        for ed in e.edits {
+            newest.insert(ed.rel, ed.after);
+        }
+    }
+    for (rel, after) in newest {
+        let abs = docs.join(&rel);
+        let now = std::fs::read_to_string(&abs).ok();
+        if now != after {
+            continue;
+        }
+        let Ok(full) = abs.canonicalize().or_else(|_| {
+            abs.parent()
+                .and_then(|p| p.canonicalize().ok())
+                .map(|p| p.join(abs.file_name().unwrap_or_default()))
+                .ok_or(())
+        }) else {
+            continue;
+        };
+        let base = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        if let Ok(r) = full.strip_prefix(&base) {
+            out.insert(r.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    out
 }

@@ -14,7 +14,7 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `get <note> [--fields a,b] [--section "History"] [--body]` | fields, a few fields, or one section |
 | `outline <note>` | headings with line counts |
 | `context <note>` | fields, headings, links out, unwritten links, linked from: one call |
-| `query '<expr>' [--select a,b] [--count] [--limit n]` | matching notes, with chosen fields |
+| `query '<expr>' [--select a,b] [--count] [--limit n]` | matching notes, with chosen fields (`name`, `path`, `traits`, `tags`, `links` work too). `field == ''` finds notes with no value, `field != ''` notes with one |
 | `missing [--limit n]` | link targets with no note yet, most linked first |
 | `orphans [--only <path>]` | notes nothing links to |
 | `mentions <note> [--link] [--limit N]` | notes that name it (or an alias) in plain text without a link; `--link` links them all |
@@ -87,9 +87,10 @@ The browser's columns, chips, default order and sentence wording per trait can b
 | `rename <note> <new name> [--alias]` | relinks every `[[link]]`, keeps display text and anchors |
 | `move <note> <folder>` | folder under docs/ |
 | `move-folder <from> <to>` | rename or move a folder (under docs/) and every note in it |
-| `new <traits> <name> [--in <folder>] [--set field=value ...]` | from the traits' templates; `;` splits list values |
+| `new <traits> <name> [--in <folder>] [--set a=1 b=2 ...]` | from the traits' templates; `;` splits list values. Without `--in` (or `--from`), it goes where notes of its first trait mostly live, and says so |
 | `new <trait> <name> --from <note>` | in context: a character from a house gets `house` and `affiliation`; a settlement from a region gets `province` and its `continent`; a landmark from a city gets `inside`. The folder is where that kind of note already lives beside the source |
 | `retype <note> [--add t] [--drop t]` | adding a trait brings its empty fields |
+| `write <note> --section <heading> [--append] [text or -]` | a section's text (sub-sections included); `--append` adds to its end. A missing section is added at the end. `--whole` writes the entire body. Text from stdin when `-` or left out |
 | `apply <plan.jsonl or ->` | many steps as one change (below) |
 
 `set`, `add`, `remove`, `move` and `retype` take `--where '<query>'` instead of a note to act on every
@@ -109,7 +110,11 @@ One JSON object a line; the whole file is one change (one undo):
 {"op":"rename","note":"Ashwick","to":"Ashwick Ford","alias":true}
 {"op":"move","note":"Ashwick Ford","folder":"Places/Pyrosia"}
 {"op":"retype","note":"Ashwick Ford","add":["landmark"]}
+{"op":"write","note":"Ashwick Ford","section":"History","text":"Built where the old ford was."}
 ```
+
+`lorewright apply --help` lists every op and its keys. A plugin's command takes `--help` too
+(`lorewright kin --help`), and `lorewright --help` lists them under the built-in ones.
 
 ## Building
 

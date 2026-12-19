@@ -660,9 +660,15 @@ impl NoteEditor {
     fn reload_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._autosave = None;
         self.saved_text = self.text(cx);
+        let shown = self.saved_text.clone();
         self.note = None;
         self.load_current(window, cx);
-        self.status = "Reloaded".into();
+        // Say so only when what's shown changed: most reloads are other notes' writes.
+        self.status = if self.text(cx) != shown {
+            "Reloaded: changed on disk".into()
+        } else {
+            "".into()
+        };
     }
 
     pub fn set_status(&mut self, s: impl Into<SharedString>, cx: &mut Context<Self>) {
