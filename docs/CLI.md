@@ -59,7 +59,7 @@ are written is in [Knowledge.md](Knowledge.md).
 `Character && house == [[House Orien]] && age > 16`. A bare word is a trait test (`character`,
 `Settlement`) or a filled field (`province`). `Trait.field` tests both. Operators: `== != < <= > >=`,
 `contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers, enums
-in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`.
+in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`, `tags` (the `tags:` field plus `#tag` words in the body, without the `#`).
 
 ### Saved views
 
@@ -112,7 +112,8 @@ One JSON object a line; the whole file is one change (one undo):
 
 ## Building
 
-`lorewright build` brings generated parts up to date, as one undoable change:
+`lorewright build` brings generated parts up to date, as one undoable change. Its steps come from
+plugins (`lorewright plugins` lists them); the map plugin's `maps` step has three parts:
 
 - `place-maps`: a crop of the world map at the top of every placed note (`images/maps/places/<Note> map.jpg`
   and a `%% map: start %%` block under the frontmatter).

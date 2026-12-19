@@ -15,6 +15,13 @@ use gpui_kit::component::WindowExt as _;
 
 use crate::state::{Lore, LoreEvent};
 
+actions!(outliner, [OpenSelected]);
+
+/// Space in the list opens what's selected, as Enter does (the list's arrows come with it).
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("space", OpenSelected, Some("Tree"))]);
+}
+
 pub struct Outliner {
     focus_handle: FocusHandle,
     lore: Entity<Lore>,
@@ -92,6 +99,30 @@ impl Outliner {
         };
         this.rebuild(cx);
         this
+    }
+
+    /// Coming to the panel from the keyboard (F6): into the list, on the open note, so the
+    /// arrows work straight away.
+    pub fn focus_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tree.update(cx, |t, cx| t.focus(window, cx));
+        if self.tree.read(cx).selected_index().is_none() {
+            self.reveal_current(true, cx);
+        }
+    }
+
+    /// Enter (or Space) on a row: open the note, or open or close the folder.
+    fn open_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.tree.read(cx).selected_item().map(|i| i.id.clone()) else {
+            return;
+        };
+        if let Some(i) = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok()) {
+            self.lore.update(cx, |l, cx| l.open_note(i, cx));
+        } else {
+            window.dispatch_action(
+                Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
+                cx,
+            );
+        }
     }
 
     /// Remember which folders are open now, unless the list shows filter hits rather than folders.
@@ -249,6 +280,8 @@ impl Render for Outliner {
         }
         v_flex()
             .size_full()
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &OpenSelected, window, cx| this.open_selected(window, cx)))
             .gap_1()
             .p_1()
             .child(saved)

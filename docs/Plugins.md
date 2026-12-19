@@ -79,10 +79,15 @@ bring its traits the same way.
 
 ## Build steps
 
-`Plugin::build_steps` adds steps to `lorewright build`. Each `BuildStep` has a name for
-`--steps`, a one-line `about` (`lorewright plugins` lists them), and a `run` that gets the build's
-`Ops`: its edits join the map steps' in one transaction, checked together and undone together.
-Steps are mechanical: a build never invents lore.
+`Plugin::build_steps` adds steps to `lorewright build`. Every step is a plugin's: the build itself
+only runs them in order, in one transaction, then the vault's own `scripts`. Each `BuildStep` has
+a name for `--steps`, any `parts` that `--steps` may name instead (the map step's `place-maps`,
+`world-map`, `map-report`), a one-line `about` (`lorewright plugins` lists them), and a `run` that
+gets a `BuildCx` (the steps asked for, the `--note` names, `--dry-run`) and the build's `Ops`. Their
+edits are checked together and undone together. Steps are mechanical: a build never invents lore.
+
+The map plugin's `maps` step is the map work that used to be built in (`lorewright-build` still
+does the drawing; the app's map Save calls it too). With the map plugin off, a build draws no maps.
 
 The lineage plugin's `kin-pairs` is the first: where one note names a spouse, parent, child or
 friend who doesn't name it back, it writes the other side. A list gains the link; a single-value

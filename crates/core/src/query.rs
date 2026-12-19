@@ -313,6 +313,7 @@ pub fn values(note: &Note, field: &str) -> Vec<String> {
         "traits" | "components" => note.components.clone(),
         "body" => vec![note.body.clone()],
         "links" => links(&note.body),
+        "tags" | "tag" => note.tags(),
         _ => note
             .meta
             .iter()

@@ -6,14 +6,14 @@ version.workspace = true
 license.workspace = true
 
 [features]
-# The desktop panel. Without it the crate is only the plugin's entry, for the CLI's list.
-ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:lorewright-build", "dep:image", "dep:dirs"]
+# The desktop panel. Without it the crate is the plugin's entry and the build's map step.
+ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:image", "dep:dirs"]
 
 [dependencies]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
-lorewright-build = { path = "../../build", optional = true }
+lorewright-build = { path = "../../build" }
 gpui-kit = { version = "1", optional = true }
 image = { version = "0.25", default-features = false, features = ["jpeg"], optional = true }
 dirs = { workspace = true, optional = true }

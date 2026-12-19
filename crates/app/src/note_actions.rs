@@ -311,7 +311,7 @@ fn text_dialog(
 /// One entry in the command palette: its name, its keys, and what choosing it does.
 pub struct PaletteEntry {
     pub label: SharedString,
-    pub keys: &'static str,
+    pub keys: SharedString,
     pub run: Go,
 }
 
@@ -331,13 +331,13 @@ pub fn palette(entries: Vec<PaletteEntry>, window: &mut Window, cx: &mut App) {
                 let items: Vec<CommandItem> = entries
                     .iter()
                     .map(|e| {
-                        let (label, keys) = (e.label.clone(), e.keys);
+                        let (label, keys) = (e.label.clone(), e.keys.clone());
                         CommandItem::new().label(label.clone()).child(move |_, cx| {
                             h_flex().w_full().justify_between().child(label.clone()).child(
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(keys),
+                                    .child(keys.clone()),
                             )
                         })
                     })
