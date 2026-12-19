@@ -84,16 +84,41 @@ pub fn plain_links(text: &str) -> String {
 }
 
 /// The card, as a tooltip view.
-pub struct PeekCard(Peek);
+///
+/// A window tooltip is drawn at the pointer and moves with it, so the card would slide about (and
+/// jump above the line near the window's foot) while the pointer crossed a link. The card instead
+/// stays where the pointer first touched the link, just below that line: the tooltip itself is
+/// empty, and the card is anchored to the window there.
+pub struct PeekCard {
+    peek: Peek,
+    at: Option<Point<Pixels>>,
+}
+
+/// How far below the pointer the card starts: clear of the line the link is on.
+const BELOW: f32 = 16.;
 
 impl PeekCard {
     pub fn view(peek: Peek, cx: &mut App) -> AnyView {
-        cx.new(|_| PeekCard(peek)).into()
+        cx.new(|_| PeekCard { peek, at: None }).into()
     }
 }
 
 impl Render for PeekCard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let at = *self.at.get_or_insert_with(|| window.mouse_position());
+        // Tooltips are drawn last, over everything, so the card needs no `deferred`.
+        div().size_0().child(
+            anchored()
+                .position_mode(AnchoredPositionMode::Window)
+                .position(point(at.x - px(8.), at.y + px(BELOW)))
+                .snap_to_window_with_margin(px(8.))
+                .child(self.card(cx)),
+        )
+    }
+}
+
+impl PeekCard {
+    fn card(&self, cx: &App) -> Div {
         let theme = cx.theme();
         v_flex()
             .w(px(380.))
@@ -105,18 +130,18 @@ impl Render for PeekCard {
             .border_color(theme.border)
             .rounded(theme.radius)
             .shadow_lg()
-            .child(div().font_semibold().child(self.0.title.clone()))
+            .child(div().font_semibold().child(self.peek.title.clone()))
             .child(
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(self.0.about.clone()),
+                    .child(self.peek.about.clone()),
             )
             .child(
                 div()
                     .pt_1()
                     .text_sm()
-                    .child(TextView::markdown("peek", self.0.excerpt.clone())),
+                    .child(TextView::markdown("peek", self.peek.excerpt.clone())),
             )
     }
 }

@@ -100,10 +100,7 @@ impl ContentBrowser {
         self.boxes.clear();
         self.open = None;
         self.naming = None;
-        let state = v.state.unwrap_or_else(|| State {
-            query: v.query.clone(),
-            ..State::default()
-        });
+        let state = v.state.unwrap_or_else(|| self.read_query(&v.query, cx));
         self.set_state(state, window, cx);
     }
 
@@ -137,13 +134,14 @@ impl ContentBrowser {
         let loaded = lore.loaded();
         let vault = lore.vault.as_ref().expect("render checks for a vault");
         let theme = cx.theme().clone();
-        let mut traits: Vec<String> = vault
-            .notes
-            .iter()
-            .flat_map(|n| n.components.iter().cloned())
-            .collect();
-        traits.sort();
-        traits.dedup();
+        // Every trait with how many notes have it: a note counts under each of its traits.
+        let mut traits: std::collections::BTreeMap<String, usize> = Default::default();
+        for n in &vault.notes {
+            for c in &n.components {
+                *traits.entry(c.clone()).or_default() += 1;
+            }
+        }
+        let all = vault.notes.len();
         let way = |id: ElementId, text: String, on: bool| {
             div()
                 .id(id)
@@ -156,6 +154,26 @@ impl ContentBrowser {
                 .when(on, |d| d.bg(theme.accent).text_color(theme.accent_foreground))
                 .hover(|d| d.bg(theme.secondary_hover))
                 .child(text)
+        };
+        let counted = |id: ElementId, text: String, n: usize, on: bool| {
+            div()
+                .id(id)
+                .flex()
+                .gap_1()
+                .px_2()
+                .py_0p5()
+                .rounded_sm()
+                .text_sm()
+                .cursor_pointer()
+                .when(on, |d| d.bg(theme.accent).text_color(theme.accent_foreground))
+                .hover(|d| d.bg(theme.secondary_hover))
+                .child(div().flex_1().min_w_0().truncate().child(text))
+                .child(
+                    div()
+                        .text_xs()
+                        .when(!on, |d| d.text_color(theme.muted_foreground))
+                        .child(n.to_string()),
+                )
         };
         // Section headings fold their section away on a click: the tag list can run to hundreds.
         let folded = self.folded.clone();
@@ -178,28 +196,32 @@ impl ContentBrowser {
                     cx.notify();
                 }))
         };
-        let mut left = v_flex().gap_0p5().child(heading("WAYS IN"));
+        let mut left = v_flex().gap_0p5().child(heading("TRAITS"));
         let mut ways = v_flex().gap_0p5().child(
-            way(
+            counted(
                 ElementId::from(SharedString::from("way-all")),
                 "All notes".into(),
+                all,
                 self.state.traits.is_empty(),
             )
-            .on_click(cx.listener(|this, _, _, cx| this.pick_trait(None, cx))),
+            .on_click(cx.listener(|this, _, window, cx| this.pick_trait(None, window, cx))),
         );
-        for t in traits {
-            let on = self.state.traits.len() == 1 && self.state.traits[0] == t;
+        for (t, n) in traits {
+            let on = self.state.traits.len() == 1 && self.state.traits[0].eq_ignore_ascii_case(&t);
             let key = t.clone();
             ways = ways.child(
-                way(
+                counted(
                     ElementId::from(SharedString::from(format!("way-{t}"))),
                     browse::label(&t),
+                    n,
                     on,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.pick_trait(Some(key.clone()), cx))),
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.pick_trait(Some(key.clone()), window, cx)),
+                ),
             );
         }
-        if !folded.contains("WAYS IN") {
+        if !folded.contains("TRAITS") {
             left = left.child(ways);
         }
         left = left.child(heading("SAVED VIEWS"));
