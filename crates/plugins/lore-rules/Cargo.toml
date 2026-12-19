@@ -1,0 +1,10 @@
+[package]
+name = "lorewright-lore-rules"
+description = "Lorewright plugin: checker rules for a lore vault beyond the core's (alias clashes, self links)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }

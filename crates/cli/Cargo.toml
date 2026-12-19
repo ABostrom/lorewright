@@ -13,5 +13,10 @@ lorewright-core = { path = "../core" }
 lorewright-build = { path = "../build" }
 lorewright-site = { path = "../site" }
 lorewright-gen = { path = "../gen" }
+lorewright-plugin = { path = "../plugin" }
+lorewright-lore-rules = { path = "../plugins/lore-rules" }
+lorewright-publish = { path = "../plugins/publish" }
+lorewright-lineage = { path = "../plugins/lineage" }
+lorewright-knowledge = { path = "../plugins/knowledge" }
 clap.workspace = true
 serde_json.workspace = true

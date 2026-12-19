@@ -22,6 +22,8 @@ pub enum LoreEvent {
     QueryChosen(usize),
     /// The saved queries changed.
     QueriesChanged,
+    /// A plugin was switched on or off for this vault.
+    PluginsChanged,
     /// The user asked to see the current note (Ctrl K, search): bring the note panel to the front,
     /// even if another tab (Map, Graph) is in front of it.
     ShowNote { edit: bool },
@@ -36,7 +38,7 @@ pub struct Lore {
     history: Vec<usize>,
     history_pos: usize,
     /// Checker findings per note path: (kind, message).
-    pub problems: BTreeMap<String, Vec<(&'static str, String)>>,
+    pub problems: BTreeMap<String, Vec<(&'static str, String, bool)>>,
     pub problem_count: usize,
     pub error: Option<String>,
     /// Every write is journalled here so it can be undone, even after a restart.
@@ -88,6 +90,8 @@ impl Lore {
     pub fn open_vault(&mut self, root: &Path, cx: &mut Context<Self>) {
         match Vault::open(root) {
             Ok(vault) => {
+                // Plugins first: they bring traits the schema loads, and checker rules.
+                crate::plugins::install(root);
                 let schema = Schema::load(&root.join(".types")).ok();
                 self.vault = Some(vault);
                 self.schema = schema;
@@ -123,6 +127,26 @@ impl Lore {
         cx.notify();
     }
 
+    /// Switch a plugin on or off for this vault (`.lorewright/plugins.toml`), and bring its checks
+    /// and panels in line straight away.
+    pub fn set_plugin(&mut self, id: &str, on: bool, cx: &mut Context<Self>) -> Result<(), String> {
+        let root = self.root().ok_or("No vault open")?;
+        let all = crate::plugins::all();
+        let info = all
+            .get(id)
+            .ok_or_else(|| format!("no plugin called '{id}'"))?
+            .info();
+        let mut settings = lorewright_plugin_ui::Settings::load(&root)?;
+        settings.set(&info, on);
+        settings.save(&root)?;
+        crate::plugins::install(&root);
+        self.schema = Schema::load(&root.join(".types")).ok();
+        self.recheck();
+        cx.emit(LoreEvent::PluginsChanged);
+        cx.notify();
+        Ok(())
+    }
+
     pub fn root(&self) -> Option<PathBuf> {
         self.vault.as_ref().map(|v| v.root.clone())
     }
@@ -139,7 +163,7 @@ impl Lore {
                 self.problems
                     .entry(f.rel.clone())
                     .or_default()
-                    .push((kind, f.message));
+                    .push((kind, f.message, f.warning));
             }
         }
     }

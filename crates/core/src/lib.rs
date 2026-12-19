@@ -3,7 +3,6 @@
 pub mod browse;
 pub mod check;
 pub mod fm;
-pub mod git;
 pub mod kin;
 pub mod note;
 pub mod ops;

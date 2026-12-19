@@ -1,0 +1,13 @@
+# Brought by the knowledge plugin. A vault's own .types/account.toml wins over this one.
+# Another telling of a note: who tells it, the fields that read differently, the sections retold
+# (as headings matching the true note's). False unless it says otherwise.
+name = "account"
+body = []
+
+[fields]
+about = { type = "link", note = "the note it tells differently" }
+truth = { type = "enum", values = ["true", "false", "partly", "open"] }
+told_by = { type = "list<link>", note = "who tells it; add (lie), (deceives)... after a name" }
+believed_by = { type = "list<link>" }
+doubted_by = { type = "list<link>" }
+known_false_by = { type = "list<link>" }

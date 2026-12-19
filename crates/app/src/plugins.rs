@@ -8,7 +8,13 @@ use crate::state::{Lore, LoreEvent};
 
 /// Plugins with views, in the order their buttons appear.
 pub fn with_views() -> Vec<&'static dyn UiPlugin> {
-    vec![&lorewright_graph::GRAPH]
+    vec![
+        &lorewright_graph::GRAPH,
+        &lorewright_lineage::LINEAGE,
+        &lorewright_knowledge::KNOWLEDGE,
+        &lorewright_generate::GENERATE,
+        &lorewright_publish::PUBLISH,
+    ]
 }
 
 /// Every plugin compiled in, views or not.
@@ -17,7 +23,22 @@ pub fn all() -> Plugins {
     for p in with_views() {
         list.push(p);
     }
+    list.push(&lorewright_lore_rules::LORE_RULES);
     Plugins::new(list)
+}
+
+/// The vault's plugin switches (`.lorewright/plugins.toml`); a file that won't read leaves every
+/// plugin at its default.
+pub fn settings(root: &std::path::Path) -> lorewright_plugin_ui::Settings {
+    lorewright_plugin_ui::Settings::load(root).unwrap_or_else(|e| {
+        log::warn!("plugins: {e}");
+        Default::default()
+    })
+}
+
+/// Give the checker the rules of the plugins this vault has on. Call before the first check.
+pub fn install(root: &std::path::Path) {
+    all().install(&settings(root));
 }
 
 /// The app's side of the plugin interface: a thin wrapper round [`Lore`].
@@ -34,6 +55,32 @@ impl LoreHost {
 impl Host for LoreHost {
     fn vault<'a>(&self, cx: &'a App) -> Option<&'a Vault> {
         self.lore.read(cx).vault.as_ref()
+    }
+
+    fn root(&self, cx: &App) -> Option<std::path::PathBuf> {
+        self.lore.read(cx).root()
+    }
+
+    fn reload_from_disk(&self, cx: &mut App) {
+        self.lore.update(cx, |l, cx| {
+            // Stay on the same note even if files were added or removed around it.
+            let keep = l
+                .current
+                .and_then(|i| l.vault.as_ref().map(|v| v.notes[i].rel.clone()));
+            l.reload_from_disk(keep, cx)
+        });
+    }
+
+    fn run(&self, label: &str, f: lorewright_plugin_ui::Change<'_>, cx: &mut App) -> Result<String, String> {
+        self.lore.update(cx, |l, cx| l.run(label, f, cx))
+    }
+
+    fn map_point(&self, cx: &App) -> Option<[f64; 2]> {
+        self.lore.read(cx).map_point
+    }
+
+    fn heading_font(&self, cx: &App) -> gpui_kit::SharedString {
+        crate::look::heading_font(cx)
     }
 
     fn schema<'a>(&self, cx: &'a App) -> Option<&'a Schema> {
@@ -56,9 +103,10 @@ impl Host for LoreHost {
                     LoreEvent::NoteOpened => HostEvent::NoteOpened,
                     LoreEvent::NoteSaved => HostEvent::NoteSaved,
                     LoreEvent::Reloaded => HostEvent::Reloaded,
-                    LoreEvent::QueryChosen(_) | LoreEvent::QueriesChanged | LoreEvent::ShowNote { .. } => {
-                        HostEvent::Other
-                    }
+                    LoreEvent::QueryChosen(_)
+                    | LoreEvent::QueriesChanged
+                    | LoreEvent::PluginsChanged
+                    | LoreEvent::ShowNote { .. } => HostEvent::Other,
                 },
                 cx,
             )

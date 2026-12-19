@@ -11,14 +11,34 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_core::git::{self, Status};
+use lorewright_plugin_ui::{HostEvent, HostRef, IconName, MadeView, StatusButton};
 
-use crate::look;
-use crate::state::{Lore, LoreEvent};
+use crate::git::{self, Status};
+
+/// Makes the panel for the app, with its Publish button for the title bar.
+pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
+    let view = cx.new(|cx| SyncView::new(host, window, cx));
+    MadeView::new(view.clone()).with_status(&view, |v, _| {
+        let (files, ahead, behind) = v.summary()?;
+        let mut label = String::from("Publish");
+        if files + ahead > 0 {
+            label = format!("Publish ({})", files.max(ahead));
+        }
+        if behind > 0 {
+            label.push_str(&format!(" · {behind} to pull"));
+        }
+        Some(StatusButton {
+            label: label.into(),
+            icon: Some(IconName::Github),
+            tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
+            loud: behind > 0,
+        })
+    })
+}
 
 pub struct SyncView {
     focus_handle: FocusHandle,
-    lore: Entity<Lore>,
+    host: HostRef,
     status: Option<Result<Status, String>>,
     /// Files ticked to publish.
     picked: BTreeSet<String>,
@@ -35,22 +55,26 @@ pub struct SyncView {
 }
 
 impl SyncView {
-    pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(host: HostRef, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let message = cx.new(|cx| InputState::new(window, cx).placeholder("What changed (optional)"));
         let url =
             cx.new(|cx| InputState::new(window, cx).placeholder("https://github.com/you/your-vault.git"));
-        let subs = vec![
-            cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| match ev {
-                LoreEvent::VaultOpened => {
-                    this.opened = SystemTime::now();
-                    this.picked.clear();
-                    this.seen.clear();
-                    this.refresh(false, cx);
-                }
-                LoreEvent::NoteSaved | LoreEvent::Reloaded => this.refresh(false, cx),
-                _ => {}
+        let me = cx.weak_entity();
+        let subs = vec![host.subscribe(
+            cx,
+            Box::new(move |ev, cx| {
+                let _ = me.update(cx, |this, cx| match ev {
+                    HostEvent::VaultOpened => {
+                        this.opened = SystemTime::now();
+                        this.picked.clear();
+                        this.seen.clear();
+                        this.refresh(false, cx);
+                    }
+                    HostEvent::NoteSaved | HostEvent::Reloaded => this.refresh(false, cx),
+                    _ => {}
+                });
             }),
-        ];
+        )];
         // Look again now and then, and fetch so "behind" stays true.
         let poll = cx.spawn(async move |this, cx| {
             loop {
@@ -62,7 +86,7 @@ impl SyncView {
         });
         let mut v = SyncView {
             focus_handle: cx.focus_handle(),
-            lore,
+            host,
             status: None,
             picked: BTreeSet::new(),
             seen: BTreeSet::new(),
@@ -87,7 +111,7 @@ impl SyncView {
     }
 
     fn root(&self, cx: &App) -> Option<PathBuf> {
-        self.lore.read(cx).root()
+        self.host.root(cx)
     }
 
     /// Read git's status again, off the UI thread; with `fetch`, ask the remote first.
@@ -159,7 +183,7 @@ impl SyncView {
                 this.take_status(st.0, &st.1, cx);
                 // Pulled files changed on disk: show them.
                 if pulled {
-                    this.lore.update(cx, |l, cx| l.reload_from_disk(None, cx));
+                    this.host.reload_from_disk(cx);
                 }
             });
         })
@@ -237,7 +261,7 @@ impl Panel for SyncView {
 impl Render for SyncView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let heading = look::heading_font(cx);
+        let heading = self.host.heading_font(cx);
         let busy = self.busy;
         let mut page = v_flex()
             .id("sync")

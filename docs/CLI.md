@@ -18,7 +18,9 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `missing [--limit n]` | link targets with no note yet, most linked first |
 | `orphans [--only <path>]` | notes nothing links to |
 | `stats` | counts by trait, status, folder; checker errors |
-| `check [--summary] [--only <path>]` | the checker (same output as check_vault.py) |
+| `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
+| `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
+| `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`), and the commands they add |
 | `history`, `undo` | the journal |
 
 ### Tracing ties
@@ -35,6 +37,19 @@ Read-only, short answers that name the links they used (`--json` for agents).
 | `tensions` | partners, kin and friends on rival sides, with the rivalry |
 
 Kin comes from `parents`/`father`/`mother`, `children` and `spouse`/`partners`, read both ways.
+
+### Knowledge (the knowledge plugin)
+
+Who tells, believes or doubts what, and whether it is so. Read-only; `--json` for agents. How claims
+are written is in [Knowledge.md](Knowledge.md).
+
+| Command | What you get |
+|---|---|
+| `claims <note>` | the claims written in a note, their truth, and each holder's stance and case (lie, false belief, truth...); then the claims elsewhere that the note's person or group holds |
+| `lies [--by <holder>]` | every lie: who tells it, who has been fooled by it |
+| `believes <holder> [--false]` | what a person or group believes, including what their faction, race or culture teaches them (`--false`: only the false ones) |
+| `who-knows <Note#^id>` | every stance on one claim, then who holds it through their groups |
+| `view-as <holder> <note>` | the note as that holder would read it: claims they hold as plain text, secrets and claims they've never heard left out, accounts they believe told their way |
 
 ### Queries
 
@@ -207,3 +222,13 @@ All take `--json`; `date set` and `dates migrate` take `--dry-run`.
 | `fix <id>` / `fix <id>=<fixer>` | mend findings (first fixer unless one is named); `--dry-run` shows the diff |
 | `fix --all` | mend every finding that has a fixer |
 | `types-rust [--out fields.rs]` | typed field accessors for Rust code, from `.types/` |
+
+A vault sets how loud each rule is in `.lorewright/rules.toml`, by the id `rules` shows:
+
+```toml
+[rules]
+broken-link-body = "off"   # off, warning or error
+alias-clash = "error"
+```
+
+Errors block a change that would add more of them (unless `--force`); warnings never do.

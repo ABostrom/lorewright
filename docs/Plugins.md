@@ -25,6 +25,7 @@ graph = false
 ```
 
 A switched-off view loses its title-bar button and its Window menu entry, and its tab closes.
+In the app, Settings has a Plugins section with a switch for each one; a change applies at once.
 
 ## Writing a view plugin
 
@@ -32,16 +33,48 @@ A switched-off view loses its title-bar button and its Window menu entry, and it
 2. Put the logic with no UI in `lib.rs`: it takes a `&Vault` (or notes) and returns data.
 3. Implement `Plugin` (its `Info`) and, under `ui`, `UiPlugin::views()` returning one `ViewSpec`
    per panel. The panel name in a `ViewSpec` is how saved layouts find it: never rename it.
-4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `schema`,
-   `current`, `open_note`, `subscribe` (vault opened, note opened or saved, files reloaded) and
-   `trait_colour`.
+4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
+   `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
+   saved, files reloaded), `trait_colour`, `heading_font`, `map_point` (the last point clicked on
+   the world map) and `run` (make a change as one checked, undoable transaction). `MadeView::with_status` gives a
+   view a title-bar status button instead of a plain one (Publish (3) · 1 to pull).
 5. Add the crate to the workspace and to `with_views()` in `crates/app/src/plugins.rs`.
 
-## Rules and world packs
+## Checker rules
+
+The checker is a list of rules (`lorewright_core::check::Rule`), each reporting one kind of
+finding. The core keeps the structural ones that keep a vault sound: names, components, link
+targets, broken links and two-way links. A plugin adds more with `Plugin::check_rules`; the app
+and the CLI install the switched-on plugins' rules when a vault opens, and from then on every
+check runs them: the app's problem list, `lorewright check`, and the gate on every transaction.
+
+A rule has an id (its kind as a slug: `one-way link` is `one-way-link`) and a default level. A
+vault sets any rule to `off`, `warning` or `error` in `.lorewright/rules.toml`; `lorewright
+rules` lists them. Plugin rules start as warnings, so switching a pack on never blocks a save.
+
+`crates/plugins/lore-rules` is the first rule pack: an alias that is another note's name or
+another note's alias (`alias-clash`), and a frontmatter field that links a note to itself
+(`self-link`).
+
+## CLI commands
+
+`Plugin::commands` adds `lorewright <name> ...` commands without touching the CLI's own code:
+each `Command` has a name, a one-line `about`, and a `run` that gets the vault and the words after
+the name and returns what to print (JSON when `--json` was given). `lorewright plugins` lists
+them. They are read-only for now; one that changes notes should go through the core's
+transactions like every other change.
+
+## Generator rules and world packs
 
 `Plugin::add_rules` adds generators, validators and fixers to a generator run (see
-[Generators](Generators.md)). More hooks arrive with the plugins that need them: checker rules,
-types bundles, CLI commands and build steps.
+[Generators](Generators.md)).
+
+`Plugin::types` brings traits: each item is the text of a `.types` file, usually
+`include_str!("../types/claim.toml")`. They join the vault's own traits when the schema loads, and
+a vault's own file for the same trait wins, so a vault can always reshape a plugin's trait. A vault
+with no `.types` folder isn't typed, and gets none. The knowledge plugin brings `claim` and
+`account` this way; a world pack (qualities, professions, ranks, a whole RPG template bundle) would
+bring its traits the same way. Build steps are the hook still to come.
 
 ## Moving features out of the core
 
@@ -51,9 +84,13 @@ One at a time, each as its own change:
 |---|---|---|
 | Graph | view | moved (the first plugin) |
 | Timeline | view | after the timeline rewrite lands; its `core::timeline` moves with it |
-| Lineage, knowledge, calendars | view | new: built as plugins from the start |
-| Checker rules, naming rules, map rules | rules | needs a checker hook |
-| Qualities, professions, class and ranks, the RPG template bundle | world | needs a types hook |
+| Lineage | view | new, `crates/plugins/lineage`: the Family tree panel (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
+| Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
+| Calendars | view | new: built as a plugin from the start |
+| Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, and pinning made places on town maps). The engine stays in `lorewright-gen` and the CLI's `gen` |
+| Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
+| Naming rules, map rules | rules | with the generator pack and the map plugin |
+| Qualities, professions, class and ranks, the RPG template bundle | world | the types hook is ready (`Plugin::types`); the bundles themselves are still to make |
 | Build/cook, site export, exports, handouts | tool | needs CLI and build-step hooks |
-| Publish and pull (git) | tool + view | after the tool hooks |
+| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app) |
 | Map | view | last: the biggest, and the multi-map work is in flight |

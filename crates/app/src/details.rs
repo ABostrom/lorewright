@@ -428,8 +428,8 @@ impl Render for Details {
         // Problems.
         if let Some(list) = lore.problems.get(&note.rel) {
             body = body.child(section("Problems", cx));
-            for (kind, msg) in list {
-                let color = if lorewright_core::check::WARNINGS.contains(kind) {
+            for (kind, msg, warning) in list {
+                let color = if *warning {
                     cx.theme().warning
                 } else {
                     cx.theme().danger

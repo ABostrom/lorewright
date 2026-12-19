@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::check::{WARNINGS, check};
+use crate::check::{check, error_count};
 use crate::types::Schema;
 use crate::vault::Vault;
 
@@ -149,11 +149,7 @@ impl<'a> Tx<'a> {
 }
 
 fn count_errors(vault: &Vault, schema: &Schema) -> usize {
-    check(vault, schema)
-        .iter()
-        .filter(|(k, _)| !WARNINGS.contains(k))
-        .map(|(_, v)| v.len())
-        .sum()
+    error_count(&check(vault, schema))
 }
 
 /// A worked-out transaction: look at it, then commit it or drop it.

@@ -1,0 +1,418 @@
+//! The Family tree panel: the current character with their ancestors above and descendants below,
+//! partners beside them and siblings to the left. Each card says what that person is to the one in
+//! the middle ("grandmother", "first cousin"); the dead are dimmed; click a card to walk there.
+
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use lorewright_core::note::scalar;
+use lorewright_core::vault::Vault;
+use lorewright_plugin_ui::{HostRef, MadeView};
+
+use crate::kin::Family;
+
+const CARD_W: f32 = 132.;
+const CARD_H: f32 = 44.;
+const ROW_GAP: f32 = 46.;
+const MAX_STEPS: usize = 5;
+
+/// Makes the panel for the app.
+pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| FamilyTree::new(host, cx)))
+}
+
+pub struct FamilyTree {
+    focus_handle: FocusHandle,
+    host: HostRef,
+    family: Family,
+    up: usize,
+    down: usize,
+    size: Rc<Cell<Size<Pixels>>>,
+    _subs: Vec<Subscription>,
+}
+
+impl FamilyTree {
+    pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
+        let me = cx.weak_entity();
+        let watch = host.clone();
+        let subs = vec![host.subscribe(
+            cx,
+            Box::new(move |ev, cx| {
+                let watch = watch.clone();
+                let _ = me.update(cx, |this, cx| {
+                    if ev.vault_changed() {
+                        this.family = watch.vault(cx).map(Family::of).unwrap_or_default();
+                    }
+                    cx.notify()
+                });
+            }),
+        )];
+        let family = host.vault(cx).map(Family::of).unwrap_or_default();
+        FamilyTree {
+            focus_handle: cx.focus_handle(),
+            host,
+            family,
+            up: 2,
+            down: 2,
+            size: Rc::new(Cell::new(size(px(900.), px(600.)))),
+            _subs: subs,
+        }
+    }
+}
+
+impl EventEmitter<PanelEvent> for FamilyTree {}
+
+impl Focusable for FamilyTree {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl BasePanel for FamilyTree {
+    fn panel_name(&self) -> &'static str {
+        "FamilyTree"
+    }
+}
+
+impl Panel for FamilyTree {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        "Family"
+    }
+}
+
+/// From, to, and whether it joins partners (else a parent to a child).
+type Line = ((f32, f32), (f32, f32), bool);
+
+/// The people on screen, row by row (generation offset from the person in the middle).
+struct Layout {
+    rows: BTreeMap<i32, Vec<usize>>,
+}
+
+/// Mean position of some people in a row already laid out, for ordering the next row.
+fn mean_pos(row: &[usize], people: impl Iterator<Item = usize>) -> f32 {
+    let (mut sum, mut n) = (0., 0.);
+    for p in people {
+        if let Some(x) = row.iter().position(|&q| q == p) {
+            sum += x as f32;
+            n += 1.;
+        }
+    }
+    if n > 0. { sum / n } else { f32::MAX }
+}
+
+fn lay_out(f: &Family, v: &Vault, focus: usize, up: usize, down: usize) -> Layout {
+    let name = |i: usize| v.notes[i].stem.to_lowercase();
+    let mut placed: BTreeSet<usize> = BTreeSet::new();
+    let mut rows: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
+
+    // The middle: siblings, then the person, then their partners.
+    let (full, half) = f.siblings(focus);
+    let mut sibs: Vec<usize> = full.into_iter().chain(half).collect();
+    sibs.sort_by_key(|&i| name(i));
+    let mut partners: Vec<usize> = f.partners(focus).iter().copied().collect();
+    partners.sort_by_key(|&i| name(i));
+    let middle: Vec<usize> = sibs.into_iter().chain([focus]).chain(partners).collect();
+    placed.extend(&middle);
+    rows.insert(0, middle);
+
+    // Up: the parents of the blood relatives in the row below, ordered over their children.
+    for g in 1..=up as i32 {
+        let below = &rows[&(1 - g)];
+        let blood: Vec<usize> = if g == 1 {
+            below
+                .iter()
+                .copied()
+                .filter(|&i| i == focus || !f.partners(focus).contains(&i))
+                .collect()
+        } else {
+            below.clone()
+        };
+        let mut row: Vec<usize> = blood
+            .iter()
+            .flat_map(|&i| f.parents(i).iter().copied())
+            .filter(|p| placed.insert(*p))
+            .collect();
+        if row.is_empty() {
+            break;
+        }
+        row.sort_by(|&a, &b| {
+            let pa = mean_pos(below, f.children(a).iter().copied());
+            let pb = mean_pos(below, f.children(b).iter().copied());
+            pa.total_cmp(&pb).then(name(a).cmp(&name(b)))
+        });
+        rows.insert(-g, row);
+    }
+
+    // Down: the children of the row above (the person and their partners first), each followed
+    // by their own partners.
+    for g in 1..=down as i32 {
+        let above = rows[&(g - 1)].clone();
+        let parents: Vec<usize> = if g == 1 {
+            above
+                .iter()
+                .copied()
+                .filter(|&i| i == focus || f.partners(focus).contains(&i))
+                .collect()
+        } else {
+            above.clone()
+        };
+        let mut kids: Vec<usize> = parents
+            .iter()
+            .flat_map(|&i| f.children(i).iter().copied())
+            .filter(|c| placed.insert(*c))
+            .collect();
+        if kids.is_empty() {
+            break;
+        }
+        kids.sort_by(|&a, &b| {
+            let pa = mean_pos(&above, f.parents(a).iter().copied());
+            let pb = mean_pos(&above, f.parents(b).iter().copied());
+            pa.total_cmp(&pb).then(name(a).cmp(&name(b)))
+        });
+        let mut row = Vec::new();
+        for k in kids {
+            row.push(k);
+            let mut ps: Vec<usize> = f
+                .partners(k)
+                .iter()
+                .copied()
+                .filter(|p| placed.insert(*p))
+                .collect();
+            ps.sort_by_key(|&i| name(i));
+            row.extend(ps);
+        }
+        rows.insert(g, row);
+    }
+    Layout { rows }
+}
+
+fn dead(v: &Vault, i: usize) -> bool {
+    v.notes[i]
+        .field("living_status")
+        .is_some_and(|s| matches!(scalar(s).trim(), "deceased" | "dead"))
+}
+
+/// The colour a person's card is edged with: their house, so marriages across houses stand out.
+fn house_key(v: &Vault, i: usize) -> String {
+    let n = &v.notes[i];
+    n.field("house")
+        .map(|h| {
+            scalar(h)
+                .trim()
+                .trim_start_matches("[[")
+                .trim_end_matches("]]")
+                .to_string()
+        })
+        .filter(|h| !h.is_empty() && h != "''")
+        .unwrap_or_else(|| "character".into())
+}
+
+impl Render for FamilyTree {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let host = self.host.clone();
+        let muted = |text: String| {
+            div()
+                .size_full()
+                .p_3()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(text)
+                .into_any_element()
+        };
+        let (Some(v), Some(c)) = (host.vault(cx), host.current(cx)) else {
+            return muted("Open a character to see their family.".into());
+        };
+        if self.family.len() != v.notes.len() {
+            self.family = Family::of(v);
+        }
+        if !self.family.has_kin(c) {
+            return muted(format!(
+                "{} has no family in the vault yet: add parents, children or a spouse to their fields.",
+                v.notes[c].stem
+            ));
+        }
+
+        let layout = lay_out(&self.family, v, c, self.up, self.down);
+        let area = self.size.get();
+        let (w, h) = (f32::from(area.width).max(200.), f32::from(area.height).max(200.));
+        let widest = layout.rows.values().map(Vec::len).max().unwrap_or(1) as f32;
+        // Shrink the gap between cards (and then the cards' spacing) to fit the widest row.
+        let step = ((w - 16.) / widest).clamp(CARD_W * 0.6, CARD_W + 24.);
+        let top_row = *layout.rows.keys().next().unwrap_or(&0);
+        let rows_n = layout.rows.len() as f32;
+        let row_h = CARD_H + ROW_GAP;
+        let y0 = ((h - rows_n * row_h + ROW_GAP) / 2.).max(8.);
+        let mut pos: BTreeMap<usize, (f32, f32)> = BTreeMap::new();
+        for (g, row) in &layout.rows {
+            let width = row.len() as f32 * step;
+            let x0 = (w - width) / 2. + step / 2.;
+            let y = y0 + (g - top_row) as f32 * row_h;
+            for (k, &i) in row.iter().enumerate() {
+                pos.insert(i, (x0 + k as f32 * step, y));
+            }
+        }
+
+        // Lines: a parent's bottom to a child's top, with an elbow; partners joined side by side.
+        let mut lines: Vec<Line> = Vec::new();
+        for (&i, &(x, y)) in &pos {
+            for c2 in self.family.children(i) {
+                if let Some(&(cx2, cy)) = pos.get(c2) {
+                    lines.push(((x, y + CARD_H), (cx2, cy), false));
+                }
+            }
+            for p in self.family.partners(i) {
+                if let Some(&(px2, py)) = pos.get(p)
+                    && i < *p
+                    && (py - y).abs() < 1.
+                {
+                    lines.push(((x, y + CARD_H / 2.), (px2, py + CARD_H / 2.), true));
+                }
+            }
+        }
+        let line_colour = theme.muted_foreground.opacity(0.55);
+        let partner_colour = theme.muted_foreground.opacity(0.9);
+        let size_cell = self.size.clone();
+        let wires = canvas(
+            move |bounds, window, _| {
+                if size_cell.get() != bounds.size {
+                    size_cell.set(bounds.size);
+                    window.on_next_frame(|w, _| w.refresh());
+                }
+                lines
+            },
+            move |bounds, lines, window, _| {
+                let at = |p: (f32, f32)| bounds.origin + point(px(p.0), px(p.1));
+                for (a, b, partner) in lines {
+                    let mut pb = PathBuilder::stroke(px(if partner { 2. } else { 1.2 }));
+                    pb.move_to(at(a));
+                    if partner {
+                        pb.line_to(at(b));
+                    } else {
+                        let mid = a.1 + (b.1 - a.1) / 2.;
+                        pb.line_to(at((a.0, mid)));
+                        pb.line_to(at((b.0, mid)));
+                        pb.line_to(at(b));
+                    }
+                    if let Ok(path) = pb.build() {
+                        window.paint_path(path, if partner { partner_colour } else { line_colour });
+                    }
+                }
+            },
+        )
+        .absolute()
+        .size_full();
+
+        let card_w = (step - 10.).min(CARD_W);
+        let mut field = div().relative().size_full().child(wires);
+        for (&i, &(x, y)) in &pos {
+            let n = &v.notes[i];
+            let is_focus = i == c;
+            let word = if is_focus {
+                None
+            } else {
+                self.family.relation(v, c, i)
+            };
+            let edge = host.trait_colour(&house_key(v, i));
+            field = field.child(
+                v_flex()
+                    .id(("person", i))
+                    .absolute()
+                    .left(px(x - card_w / 2.))
+                    .top(px(y))
+                    .w(px(card_w))
+                    .h(px(CARD_H))
+                    .px_2()
+                    .justify_center()
+                    .rounded_md()
+                    .bg(theme.secondary)
+                    .border_1()
+                    .border_l_4()
+                    .border_color(edge)
+                    .when(is_focus, |d| d.border_2().border_l_4().bg(theme.secondary_hover))
+                    .when(dead(v, i), |d| d.opacity(0.5))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.secondary_hover))
+                    .child(
+                        div()
+                            .text_sm()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .when(is_focus, |d| d.font_weight(FontWeight::BOLD))
+                            .child(n.stem.clone()),
+                    )
+                    .when_some(word, |d, w| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .text_color(theme.muted_foreground)
+                                .child(w),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.host.open_note(i, cx))),
+            );
+        }
+
+        let stepper = |id: &'static str, label: &'static str, value: usize, up: bool| {
+            h_flex()
+                .gap_1()
+                .items_center()
+                .child(div().text_xs().text_color(theme.muted_foreground).child(label))
+                .child(
+                    Button::new(SharedString::from(format!("{id}-less")))
+                        .ghost()
+                        .xsmall()
+                        .label("−")
+                        .disabled(value == 0)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let v = if up { &mut this.up } else { &mut this.down };
+                            *v = v.saturating_sub(1);
+                            cx.notify();
+                        })),
+                )
+                .child(div().text_xs().child(value.to_string()))
+                .child(
+                    Button::new(SharedString::from(format!("{id}-more")))
+                        .ghost()
+                        .xsmall()
+                        .label("+")
+                        .disabled(value >= MAX_STEPS)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let v = if up { &mut this.up } else { &mut this.down };
+                            *v = (*v + 1).min(MAX_STEPS);
+                            cx.notify();
+                        })),
+                )
+        };
+        let bar = h_flex()
+            .gap_4()
+            .px_2()
+            .py_1()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(stepper("up", "Generations up", self.up, true))
+            .child(stepper("down", "down", self.down, false))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child("Edge colour: house · dimmed: dead"),
+            );
+
+        v_flex()
+            .size_full()
+            .child(bar)
+            .child(div().flex_1().min_h_0().overflow_hidden().child(field))
+            .into_any_element()
+    }
+}

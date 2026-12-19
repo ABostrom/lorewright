@@ -64,7 +64,46 @@ pub trait Plugin: Sync {
 
     /// Add generators, validators and fixers to a generator run.
     fn add_rules(&self, _rules: &mut Rules) {}
+
+    /// Rules for the vault checker. They run beside the core's, after every change, and a vault
+    /// sets how loud each is in `.lorewright/rules.toml`.
+    fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
+        Vec::new()
+    }
+
+    /// Commands for the `lorewright` CLI (`lorewright kin <note>`). Read-only for now: a command
+    /// that changes notes should go through the core's transactions like every other.
+    fn commands(&self) -> Vec<Command> {
+        Vec::new()
+    }
+
+    /// Traits the plugin brings, each the text of a `.types` file (`include_str!` it). A vault's
+    /// own file for the same trait wins.
+    fn types(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
 }
+
+/// What a plugin's CLI command gets.
+pub struct CommandCx<'a> {
+    pub root: &'a Path,
+    pub vault: &'a lorewright_core::Vault,
+    pub schema: Option<&'a lorewright_core::Schema>,
+    /// `--json` was given: print JSON.
+    pub json: bool,
+}
+
+/// A CLI command a plugin adds. `run` gets the words after the command's name and returns what to
+/// print; an error is printed as one and exits non-zero.
+#[derive(Clone, Copy)]
+pub struct Command {
+    pub name: &'static str,
+    /// One line for `lorewright plugins`: what it does and its arguments.
+    pub about: &'static str,
+    pub run: fn(&CommandCx, &[String]) -> Result<String, String>,
+}
+
+pub use lorewright_core::check::Rule as CheckRule;
 
 /// Where a vault keeps its plugin switches.
 pub fn settings_path(root: &Path) -> PathBuf {
@@ -147,6 +186,32 @@ impl Plugins {
         for p in self.enabled(settings) {
             p.add_rules(rules);
         }
+    }
+
+    /// Give the checker the switched-on plugins' rules (replacing any given before).
+    pub fn install_check_rules(&self, settings: &Settings) {
+        let rules = self.enabled(settings).flat_map(|p| p.check_rules()).collect();
+        lorewright_core::check::set_plugin_rules(rules);
+    }
+
+    /// Hand the switched-on plugins' traits to the core's schema loading.
+    pub fn install_types(&self, settings: &Settings) {
+        let texts = self.enabled(settings).flat_map(|p| p.types()).collect();
+        lorewright_core::types::set_bundled(texts);
+    }
+
+    /// Everything the switched-on plugins add to the core: checker rules and traits. Call it
+    /// before loading the schema.
+    pub fn install(&self, settings: &Settings) {
+        self.install_check_rules(settings);
+        self.install_types(settings);
+    }
+
+    /// A switched-on plugin's command by name.
+    pub fn command(&self, settings: &Settings, name: &str) -> Option<Command> {
+        self.enabled(settings)
+            .flat_map(|p| p.commands())
+            .find(|c| c.name == name)
     }
 
     /// Ids in `plugins.toml` that no compiled plugin has: worth a warning, likely a typo.
