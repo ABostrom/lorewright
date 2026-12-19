@@ -133,7 +133,7 @@ pub fn delete(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
 }
 
 /// What a dialog's button does.
-type Go = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type Go = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A small dialog with one text box: Enter or the button runs `go`.
 fn text_dialog(
@@ -182,30 +182,21 @@ fn text_dialog(
     });
 }
 
-/// One entry in the command palette.
+/// One entry in the command palette: its name, its keys, and what choosing it does.
 pub struct PaletteEntry {
-    pub label: &'static str,
+    pub label: SharedString,
     pub keys: &'static str,
-    pub action: Box<dyn Action>,
-}
-
-pub fn entry(label: &'static str, keys: &'static str, action: impl Action) -> PaletteEntry {
-    PaletteEntry {
-        label,
-        keys,
-        action: Box::new(action),
-    }
+    pub run: Go,
 }
 
 /// Ctrl Shift P: every action by name, with its keys. Choosing one runs it on the workspace.
-pub fn palette(entries: Vec<PaletteEntry>, workspace: FocusHandle, window: &mut Window, cx: &mut App) {
+pub fn palette(entries: Vec<PaletteEntry>, window: &mut Window, cx: &mut App) {
     let state = cx.new(|cx| CommandState::new(window, cx));
     let focus_state = state.clone();
     let entries = Rc::new(entries);
     window.open_dialog(cx, move |dialog, _, _| {
         let entries = entries.clone();
         let state = state.clone();
-        let workspace = workspace.clone();
         dialog
             .close_button(false)
             .p_0()
@@ -214,9 +205,9 @@ pub fn palette(entries: Vec<PaletteEntry>, workspace: FocusHandle, window: &mut 
                 let items: Vec<CommandItem> = entries
                     .iter()
                     .map(|e| {
-                        let (label, keys) = (e.label, e.keys);
-                        CommandItem::new().label(label).child(move |_, cx| {
-                            h_flex().w_full().justify_between().child(label).child(
+                        let (label, keys) = (e.label.clone(), e.keys);
+                        CommandItem::new().label(label.clone()).child(move |_, cx| {
+                            h_flex().w_full().justify_between().child(label.clone()).child(
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
@@ -226,7 +217,6 @@ pub fn palette(entries: Vec<PaletteEntry>, workspace: FocusHandle, window: &mut 
                     })
                     .collect();
                 let entries = entries.clone();
-                let workspace = workspace.clone();
                 content.child(
                     Command::new(&state)
                         .bordered(false)
@@ -236,9 +226,7 @@ pub fn palette(entries: Vec<PaletteEntry>, workspace: FocusHandle, window: &mut 
                         .on_confirm(move |ix, window, cx| {
                             window.close_dialog(cx);
                             if let Some(e) = entries.get(ix.row) {
-                                // The dialog isn't inside the workspace, so hand the action back to it.
-                                window.focus(&workspace, cx);
-                                window.dispatch_action(e.action.boxed_clone(), cx);
+                                (e.run)(window, cx);
                             }
                         }),
                 )

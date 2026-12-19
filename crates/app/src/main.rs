@@ -56,7 +56,8 @@ actions!(
         RenameNote,
         DeleteNote,
         CommandPalette,
-        SearchNotes
+        SearchNotes,
+        OpenSettings
     ]
 );
 
@@ -508,6 +509,58 @@ impl Workspace {
     }
 
     /// Undo the last saved change to the vault (from the journal, so it survives restarts).
+    /// The command palette's list: every workspace action with its keys, then every view.
+    fn palette_entries(&self, cx: &mut Context<Self>) -> Vec<note_actions::PaletteEntry> {
+        use note_actions::PaletteEntry;
+        let focus = self.focus_handle.clone();
+        // The palette sits outside the workspace, so an action is handed back to it.
+        let act = |label: &str, keys: &'static str, action: Box<dyn Action>| {
+            let focus = focus.clone();
+            PaletteEntry {
+                label: label.to_string().into(),
+                keys,
+                run: Rc::new(move |window: &mut Window, cx: &mut App| {
+                    window.focus(&focus, cx);
+                    window.dispatch_action(action.boxed_clone(), cx);
+                }),
+            }
+        };
+        let mut out = vec![
+            act("Go to note", "Ctrl K", Box::new(OpenSwitcher)),
+            act("Search inside notes", "Ctrl Shift F", Box::new(SearchNotes)),
+            act("New note", "Ctrl N", Box::new(NewNote)),
+            act("Rename this note", "F2", Box::new(RenameNote)),
+            act("Delete this note", "", Box::new(DeleteNote)),
+            act("Save", "Ctrl S", Box::new(Save)),
+            act("Preview, Split or Markdown", "Ctrl E", Box::new(CycleMode)),
+            act("Undo last change", "Ctrl Alt Z", Box::new(UndoChange)),
+            act("Back", "Alt Left", Box::new(Back)),
+            act("Forward", "Alt Right", Box::new(Forward)),
+            act("Settings", "Ctrl ,", Box::new(OpenSettings)),
+            act("Open vault", "Ctrl O", Box::new(OpenVault)),
+            act("Quit", "Ctrl Q", Box::new(Quit)),
+        ];
+        let mut views: Vec<(String, ViewKind)> = vec![("Map".into(), ViewKind::Map)];
+        for (panel, slot) in &self.panels.plugins {
+            views.push((slot.title.to_string(), ViewKind::Plugin(panel)));
+        }
+        views.push(("Timeline".into(), ViewKind::Timeline));
+        views.push(("Generate".into(), ViewKind::Generate));
+        views.push(("Publish and Pull".into(), ViewKind::Sync));
+        let this = cx.entity().downgrade();
+        for (title, kind) in views {
+            let this = this.clone();
+            out.push(PaletteEntry {
+                label: format!("Open {title}").into(),
+                keys: "",
+                run: Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let _ = this.update(cx, |w, cx| w.show_view(kind, window, cx));
+                }),
+            });
+        }
+        out
+    }
+
     fn undo_change(&mut self, cx: &mut Context<Self>) {
         self.editor.update(cx, |e, cx| e.save_now(cx));
         let result = self.lore.update(cx, |l, cx| l.undo(cx));
@@ -765,31 +818,16 @@ impl Render for Workspace {
                 search::open(this.lore.clone(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &CommandPalette, window, cx| {
-                note_actions::palette(palette_entries(), this.focus_handle.clone(), window, cx)
+                let entries = this.palette_entries(cx);
+                note_actions::palette(entries, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.show_view(ViewKind::Settings, window, cx)
             }))
             .child(top)
             .child(div().flex_1().min_h_0().child(main))
             .child(status)
     }
-}
-
-/// The command palette's list: every workspace action, with its keys.
-fn palette_entries() -> Vec<note_actions::PaletteEntry> {
-    use note_actions::entry as e;
-    vec![
-        e("Go to note", "Ctrl K", OpenSwitcher),
-        e("Search inside notes", "Ctrl Shift F", SearchNotes),
-        e("New note", "Ctrl N", NewNote),
-        e("Rename this note", "F2", RenameNote),
-        e("Delete this note", "", DeleteNote),
-        e("Save", "Ctrl S", Save),
-        e("Preview, Split or Markdown", "Ctrl E", CycleMode),
-        e("Undo last change", "Ctrl Alt Z", UndoChange),
-        e("Back", "Alt Left", Back),
-        e("Forward", "Alt Right", Forward),
-        e("Open vault", "Ctrl O", OpenVault),
-        e("Quit", "Ctrl Q", Quit),
-    ]
 }
 
 fn main() {
@@ -819,6 +857,8 @@ fn main() {
                 KeyBinding::new("f2", RenameNote, None),
                 KeyBinding::new("ctrl-shift-p", CommandPalette, None),
                 KeyBinding::new("ctrl-shift-f", SearchNotes, None),
+                KeyBinding::new("ctrl-,", OpenSettings, None),
+                KeyBinding::new("cmd-,", OpenSettings, None),
                 KeyBinding::new("cmd-shift-f", SearchNotes, None),
                 KeyBinding::new("cmd-shift-p", CommandPalette, None),
             ]);
