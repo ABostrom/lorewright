@@ -102,7 +102,10 @@ impl Schema {
         let mut traits = BTreeMap::new();
         if !dir.is_dir() && world_pack() {
             add_bundled(&mut traits)?;
-            return Ok(Schema { traits });
+            return Ok(Schema {
+                traits,
+                common: BTreeMap::new(),
+            });
         }
         let mut entries: Vec<_> = std::fs::read_dir(dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?

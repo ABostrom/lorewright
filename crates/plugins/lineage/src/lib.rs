@@ -126,7 +126,10 @@ fn kin_pairs(
     Ok(vec![if n == 0 {
         "kin-pairs: every kin link goes both ways".into()
     } else {
-        format!("kin-pairs: {n} link{} written back", if n == 1 { "" } else { "s" })
+        format!(
+            "kin-pairs: {n} link{} written back",
+            if n == 1 { "" } else { "s" }
+        )
     }])
 }
 
