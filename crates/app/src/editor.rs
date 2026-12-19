@@ -463,14 +463,21 @@ impl NoteEditor {
         else {
             return;
         };
+        self.show_line(h.line, window, cx);
+    }
+
+    /// Show line `line` (0-based, frontmatter included) of the open note: the cursor on it in the
+    /// Markdown, and the preview scrolled to about where it is. Used for headings and search hits.
+    pub fn show_line(&mut self, line: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.text(cx);
         if self.mode != Mode::Preview {
-            self.put_cursor_on_line(h.line, window, cx);
+            self.put_cursor_on_line(line, window, cx);
         }
-        // The preview has no line positions, so go by how far through the body's text the heading
+        // The preview has no line positions, so go by how far through the body's text the line
         // is (long paragraphs take more room than short lines, so bytes beat line counts).
         let body = lorewright_core::note::split_frontmatter(&text).1;
         let body_start = text.len() - body.len();
-        let at: usize = text.lines().take(h.line).map(|l| l.len() + 1).sum();
+        let at: usize = text.lines().take(line).map(|l| l.len() + 1).sum();
         let fraction = at.saturating_sub(body_start) as f32 / body.len().max(1) as f32;
         scroll_preview_when_laid_out(self.preview_scroll.clone(), fraction, 20, window);
     }

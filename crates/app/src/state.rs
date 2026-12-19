@@ -26,7 +26,8 @@ pub enum LoreEvent {
     PluginsChanged,
     /// The user asked to see the current note (Ctrl K, search): bring the note panel to the front,
     /// even if another tab (Map, Graph) is in front of it.
-    ShowNote { edit: bool },
+    /// `line` (0-based, in the file) is where to look: a search hit.
+    ShowNote { edit: bool, line: Option<usize> },
     /// A view handed a query to another view ("Show on timeline", "Show in browser"): bring
     /// that panel forward; it picks the query up with [`Lore::take_query`].
     QueryHandedTo(String),
@@ -189,13 +190,28 @@ impl Lore {
     /// Open note `i` and bring the note panel to the front: for "go to this note" commands.
     pub fn show_note(&mut self, i: usize, cx: &mut Context<Self>) {
         self.open_note(i, cx);
-        cx.emit(LoreEvent::ShowNote { edit: false });
+        cx.emit(LoreEvent::ShowNote {
+            edit: false,
+            line: None,
+        });
+    }
+
+    /// `show_note`, with the editor at `line` (0-based, frontmatter included): a search hit.
+    pub fn show_note_at(&mut self, i: usize, line: usize, cx: &mut Context<Self>) {
+        self.open_note(i, cx);
+        cx.emit(LoreEvent::ShowNote {
+            edit: false,
+            line: Some(line),
+        });
     }
 
     /// `show_note`, ready to type in: for a note just made.
     pub fn edit_note(&mut self, i: usize, cx: &mut Context<Self>) {
         self.open_note(i, cx);
-        cx.emit(LoreEvent::ShowNote { edit: true });
+        cx.emit(LoreEvent::ShowNote {
+            edit: true,
+            line: None,
+        });
     }
 
     /// Open a link target (`Name`, `Folder/Name`, `Name#Heading`). Returns false if it isn't a note.
