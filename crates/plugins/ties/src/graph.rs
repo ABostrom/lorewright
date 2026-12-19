@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::Serialize;
 
-use crate::note::links;
-use crate::query;
-use crate::vault::{Target, Vault};
+use lorewright_core::note::links;
+use lorewright_core::query;
+use lorewright_core::vault::{Target, Vault};
 
 /// Fields that hold a person's parents, children and partners. The first of each is the one written.
 pub const PARENTS: [&str; 3] = ["parents", "father", "mother"];

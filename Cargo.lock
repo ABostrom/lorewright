@@ -4054,6 +4054,7 @@ dependencies = [
  "lorewright-publish",
  "lorewright-rpg-pack",
  "lorewright-site",
+ "lorewright-ties",
  "lorewright-timeline",
  "serde_json",
 ]
@@ -4079,6 +4080,7 @@ dependencies = [
  "lorewright-plugin-ui",
  "lorewright-publish",
  "lorewright-rpg-pack",
+ "lorewright-ties",
  "lorewright-timeline",
  "lsp-types",
  "notify",
@@ -4213,6 +4215,7 @@ dependencies = [
  "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "lorewright-ties",
  "serde_json",
 ]
 
@@ -4287,6 +4290,16 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-ties"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

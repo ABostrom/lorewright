@@ -27,7 +27,8 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 
 ### Tracing ties
 
-Read-only, short answers that name the links they used (`--json` for agents).
+Read-only, short answers that name the links they used (`--json` for agents). These come from the
+Ties plugin (on unless a vault switches it off) and the `family` chart from Lineage.
 
 | Command | What you get |
 |---|---|

@@ -1,4 +1,4 @@
-//! The Family panel's kinship: the core's family links ([`lorewright_core::kin::Graph`]: which
+//! The Family panel's kinship: the core's family links ([`lorewright_ties::graph::Graph`]: which
 //! fields hold parents, children and partners, read either side of a pair) held as sets for fast
 //! walking, plus the gendered words the panel shows ("stepdaughter", "great-aunt"). Everything
 //! beyond the stored links (siblings, cousins, how two people are related) is worked out.
@@ -46,14 +46,14 @@ impl Family {
             partners: vec![BTreeSet::new(); n],
             secret: BTreeSet::new(),
         };
-        let g = lorewright_core::kin::Graph::build(v);
+        let g = lorewright_ties::graph::Graph::build(v);
         for i in 0..n {
             f.parents[i].extend(g.parents(i));
             f.children[i].extend(g.children(i));
             f.partners[i].extend(g.partners(i));
         }
         // Secret ties from the knowledge plugin's model: true, but kept from most eyes.
-        use lorewright_core::kin::{CHILDREN, PARENTS, PARTNERS};
+        use lorewright_ties::graph::{CHILDREN, PARENTS, PARTNERS};
         let fields: Vec<&str> = PARENTS
             .iter()
             .chain(&CHILDREN)

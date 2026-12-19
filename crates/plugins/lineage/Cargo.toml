@@ -13,6 +13,7 @@ ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-knowledge = { path = "../knowledge" }
+lorewright-ties = { path = "../ties" }
 serde_json.workspace = true
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }
