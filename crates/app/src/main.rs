@@ -205,12 +205,15 @@ impl Workspace {
                 if matches!(ev, LoreEvent::VaultOpened | LoreEvent::PluginsChanged) {
                     this.use_plugin_settings(window, cx);
                 }
-                if let LoreEvent::ShowNote { edit } = ev {
+                if let LoreEvent::ShowNote { edit, line } = ev {
                     let slot = this.panels.editor.clone();
                     this.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
                     // A new note opens ready to type in, as in any notes app.
                     if *edit {
                         this.editor.update(cx, |e, cx| e.ready_to_type(window, cx));
+                    }
+                    if let Some(line) = *line {
+                        this.editor.update(cx, |e, cx| e.show_line(line, window, cx));
                     }
                 }
                 if let LoreEvent::QueryHandedTo(panel) = ev

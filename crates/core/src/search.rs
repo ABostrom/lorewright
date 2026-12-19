@@ -25,12 +25,12 @@ pub fn terms(query: &str) -> Vec<String> {
         if let Some(r) = rest.strip_prefix('"') {
             let (phrase, after) = r.split_once('"').unwrap_or((r, ""));
             if !phrase.trim().is_empty() {
-                out.push(phrase.trim().to_lowercase());
+                out.push(fold(phrase.trim()).0);
             }
             rest = after.trim_start();
         } else {
             let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            out.push(rest[..end].to_lowercase());
+            out.push(fold(&rest[..end]).0);
             rest = rest[end..].trim_start();
         }
     }
@@ -49,9 +49,9 @@ pub fn search(vault: &Vault, query: &str, limit: usize) -> Vec<Hit> {
             continue;
         };
         for (k, line) in text.lines().enumerate() {
-            let low = line.to_lowercase();
+            let (low, from) = fold(line);
             if terms.iter().all(|t| low.contains(t.as_str())) {
-                let at = low.find(terms[0].as_str()).unwrap_or(0);
+                let at = low.find(terms[0].as_str()).map_or(0, |b| from[b]);
                 hits.push(Hit {
                     note: i,
                     line: k + 1,
@@ -64,6 +64,24 @@ pub fn search(vault: &Vault, query: &str, limit: usize) -> Vec<Hit> {
         }
     }
     hits
+}
+
+/// `s` lowercased without apostrophes, so "doesnt" finds "doesn't" and "lions" finds "Lion's";
+/// with, for each byte of the result, the byte in `s` it came from.
+fn fold(s: &str) -> (String, Vec<usize>) {
+    let mut out = String::with_capacity(s.len());
+    let mut from = Vec::with_capacity(s.len());
+    for (b, c) in s.char_indices() {
+        if matches!(c, '\'' | '’' | '‘' | 'ʼ') {
+            continue;
+        }
+        for l in c.to_lowercase() {
+            let before = out.len();
+            out.push(l);
+            from.extend(std::iter::repeat_n(b, out.len() - before));
+        }
+    }
+    (out, from)
 }
 
 /// `line` trimmed and cut to about WIDTH characters, keeping byte offset `at` in view.
@@ -211,6 +229,15 @@ mod tests {
             Some("| [[Unimus\\|Old Lion]] | x |")
         );
         assert_eq!(link_in_line("[[Vialux]] only", "Vialux", "Vialux"), None);
+    }
+
+    #[test]
+    fn apostrophes_dont_count() {
+        assert_eq!(fold("Lion’s Rest").0, "lions rest");
+        let (f, from) = fold("Kamran's DOESN'T");
+        assert_eq!(f, "kamrans doesnt");
+        assert_eq!(from[f.find("doesnt").unwrap()], "Kamran's ".len());
+        assert_eq!(terms("doesn't \"Lion's Rest\""), vec!["doesnt", "lions rest"]);
     }
 
     #[test]
