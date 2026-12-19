@@ -1,0 +1,206 @@
+//! Small helpers the pickers share: switch-case matching, number tests, weights, ordering.
+
+use std::collections::BTreeSet;
+
+use regex::Regex;
+use toml::Value as T;
+
+use crate::*;
+
+pub(crate) fn title_case(s: &str) -> String {
+    s.split_whitespace()
+        .map(|w| {
+            let mut c = w.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Pickers in an order where each comes after the fields it reads (`{age}`, `on = "{profession}"`),
+/// otherwise as written. A loop is left as it is.
+pub(crate) fn in_order(pickers: Vec<(String, T)>) -> Vec<(String, T)> {
+    // `{age}`, `{age:last}`, `{origin.continent}`: the field each reads first.
+    let re = Regex::new(r"\{([A-Za-z_][A-Za-z0-9_]*)[.:}]").unwrap();
+    let names: BTreeSet<String> = pickers.iter().map(|(k, _)| k.clone()).collect();
+    let deps: Vec<BTreeSet<String>> = pickers
+        .iter()
+        .map(|(k, v)| {
+            re.captures_iter(&v.to_string())
+                .map(|c| c[1].to_string())
+                .filter(|n| n != k && names.contains(n))
+                .collect()
+        })
+        .collect();
+    let mut done: BTreeSet<String> = BTreeSet::new();
+    let mut out = Vec::new();
+    let mut left: Vec<usize> = (0..pickers.len()).collect();
+    while !left.is_empty() {
+        let ready = left
+            .iter()
+            .position(|&i| deps[i].iter().all(|d| done.contains(d)))
+            .unwrap_or(0);
+        let i = left.remove(ready);
+        done.insert(pickers[i].0.clone());
+        out.push(pickers[i].clone());
+    }
+    out
+}
+
+/// The case a value picks: an exact match (`"miner"`, or one of `"smith|mason"`, case ignored), then
+/// a number test (`">60"`, `"<16"`, `"20-30"`, `">20 <30"`, commas for any of), then `_`.
+pub(crate) fn pick_case<'c>(cases: &'c toml::Table, vals: &[String]) -> Option<&'c T> {
+    let norm = |s: &str| s.trim().to_lowercase();
+    for (k, v) in cases {
+        if k == "_" || is_number_test(k) {
+            continue;
+        }
+        if k.split('|')
+            .any(|alt| vals.iter().any(|x| glob(&norm(alt), &norm(x))))
+        {
+            return Some(v);
+        }
+    }
+    for (k, v) in cases {
+        if k != "_" && is_number_test(k) && vals.iter().any(|x| number_matches(k, x)) {
+            return Some(v);
+        }
+    }
+    cases.get("_")
+}
+
+/// `*` matches any run of characters; without one, the whole value must match.
+pub(crate) fn glob(pat: &str, v: &str) -> bool {
+    if !pat.contains('*') {
+        return pat == v;
+    }
+    let re = format!(
+        "^{}$",
+        pat.split('*').map(regex::escape).collect::<Vec<_>>().join(".*")
+    );
+    Regex::new(&re).is_ok_and(|r| r.is_match(v))
+}
+
+pub(crate) fn is_number_test(k: &str) -> bool {
+    let k = k.trim();
+    k.starts_with('<')
+        || k.starts_with('>')
+        || Regex::new(r"^-?\d+(\.\d+)?\s*-\s*-?\d+(\.\d+)?$")
+            .unwrap()
+            .is_match(k)
+}
+
+/// `>60`, `>=60`, `<16`, `20-30`, `>20 <30`; commas mean any of.
+pub fn number_matches(test: &str, value: &str) -> bool {
+    let Ok(x) = value.trim().parse::<f64>() else {
+        return false;
+    };
+    test.split(',').any(|alt| {
+        let alt = alt.trim();
+        if alt.is_empty() {
+            return false;
+        }
+        if let Some((a, b)) = alt
+            .split_once('-')
+            .filter(|(a, _)| !a.trim().is_empty() && !a.contains(['<', '>']))
+            && let (Ok(a), Ok(b)) = (a.trim().parse::<f64>(), b.trim().parse::<f64>())
+        {
+            return x >= a && x <= b;
+        }
+        alt.split_whitespace().all(|t| {
+            let (op, n) = if let Some(n) = t.strip_prefix(">=") {
+                (">=", n)
+            } else if let Some(n) = t.strip_prefix("<=") {
+                ("<=", n)
+            } else if let Some(n) = t.strip_prefix('>') {
+                (">", n)
+            } else if let Some(n) = t.strip_prefix('<') {
+                ("<", n)
+            } else {
+                ("=", t)
+            };
+            let Ok(n) = n.trim().parse::<f64>() else {
+                return false;
+            };
+            match op {
+                ">=" => x >= n,
+                "<=" => x <= n,
+                ">" => x > n,
+                "<" => x < n,
+                _ => x == n,
+            }
+        })
+    })
+}
+
+/// Whole-number sums: `"52 - 16"`, `"3 + 4 - 1"`. Anything else is `None`.
+pub fn eval_int(s: &str) -> Option<i64> {
+    let s = s.replace(' ', "");
+    if s.is_empty() {
+        return None;
+    }
+    let mut total = 0i64;
+    let mut sign = 1i64;
+    let mut num = String::new();
+    let mut first = true;
+    for ch in s.chars() {
+        match ch {
+            '0'..='9' => num.push(ch),
+            '+' | '-' => {
+                if num.is_empty() {
+                    if first && ch == '-' {
+                        sign = -sign;
+                        first = false;
+                        continue;
+                    }
+                    return None;
+                }
+                total += sign * num.parse::<i64>().ok()?;
+                num.clear();
+                sign = if ch == '-' { -1 } else { 1 };
+            }
+            _ => return None,
+        }
+        first = false;
+    }
+    if num.is_empty() {
+        return None;
+    }
+    Some(total + sign * num.parse::<i64>().ok()?)
+}
+
+pub(crate) fn num(v: &T) -> Option<f64> {
+    v.as_float().or_else(|| v.as_integer().map(|i| i as f64))
+}
+
+/// `n = 2` or `n = [2, 4]` (inclusive). Default 1.
+pub(crate) fn count(v: Option<&T>, rng: &mut Rng) -> usize {
+    match v {
+        Some(T::Integer(i)) => (*i).max(0) as usize,
+        Some(T::Array(a)) if a.len() == 2 => {
+            let lo = a[0].as_integer().unwrap_or(1).max(0) as usize;
+            let hi = a[1].as_integer().unwrap_or(lo as i64).max(lo as i64) as usize;
+            lo + rng.below(hi - lo + 1)
+        }
+        _ => 1,
+    }
+}
+
+/// Options from a list (`["a", "b"]`, each weight 1) or a table of weights (`{ a = 3, b = 1 }`).
+pub(crate) fn weights_of(t: &T) -> Vec<(String, f64)> {
+    match t {
+        T::Array(a) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(|s| (s.to_string(), 1.0)))
+            .collect(),
+        T::Table(m) => m
+            .iter()
+            .map(|(k, v)| (k.clone(), num(v).unwrap_or(1.0)))
+            .collect(),
+        T::String(s) => vec![(s.clone(), 1.0)],
+        _ => vec![],
+    }
+}
