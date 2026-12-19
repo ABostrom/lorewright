@@ -213,8 +213,15 @@ impl Workspace {
                         this.editor.update(cx, |e, cx| e.ready_to_type(window, cx));
                     }
                 }
+                if let LoreEvent::QueryHandedTo(panel) = ev
+                    && panel != "ContentBrowser"
+                    && let Some(slot) = this.panels.plugin(panel).cloned()
+                {
+                    this.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
+                }
                 let slot = match ev {
                     LoreEvent::QueryChosen(_) => Some(this.panels.browser.clone()),
+                    LoreEvent::QueryHandedTo(p) if p == "ContentBrowser" => Some(this.panels.browser.clone()),
                     LoreEvent::NoteOpened => Some(this.panels.editor.clone()),
                     _ => None,
                 };

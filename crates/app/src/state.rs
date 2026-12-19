@@ -27,6 +27,9 @@ pub enum LoreEvent {
     /// The user asked to see the current note (Ctrl K, search): bring the note panel to the front,
     /// even if another tab (Map, Graph) is in front of it.
     ShowNote { edit: bool },
+    /// A view handed a query to another view ("Show on timeline", "Show in browser"): bring
+    /// that panel forward; it picks the query up with [`Lore::take_query`].
+    QueryHandedTo(String),
 }
 
 pub struct Lore {
@@ -47,6 +50,8 @@ pub struct Lore {
     pub pending: Option<(usize, String)>,
     /// Saved views, kept in the vault's `.lorewright/queries.toml`.
     pub queries: Vec<lorewright_core::views::View>,
+    /// A query on its way from one view to another: (panel name, query).
+    pub handoff: Option<(String, String)>,
     /// The saved view the content browser last loaded or saved, by name, so Update knows what to
     /// write over and both the Outliner and the browser can mark it.
     pub loaded_view: Option<String>,
@@ -78,6 +83,7 @@ impl Lore {
             journal: None,
             pending: None,
             queries: Vec::new(),
+            handoff: None,
             loaded_view: None,
             deleted_view: None,
             browse: Default::default(),
@@ -494,7 +500,53 @@ impl Lore {
         }
     }
 
+    /// Show `query` in the view whose panel is `panel` (the content browser is "ContentBrowser").
+    pub fn hand_query(&mut self, panel: &str, query: String, cx: &mut Context<Self>) {
+        self.handoff = Some((panel.to_string(), unwrap_parens(query.trim()).to_string()));
+        cx.emit(LoreEvent::QueryHandedTo(panel.to_string()));
+    }
+
+    /// The query handed to `panel`, if one is waiting for it.
+    pub fn take_query(&mut self, panel: &str) -> Option<String> {
+        match &self.handoff {
+            Some((p, _)) if p == panel => self.handoff.take().map(|(_, q)| q),
+            _ => None,
+        }
+    }
+
     pub fn choose_query(&mut self, k: usize, cx: &mut Context<Self>) {
         cx.emit(LoreEvent::QueryChosen(k));
+    }
+}
+
+/// `(a && b)` -> `a && b`, so a query passed back and forth doesn't gain brackets each time.
+fn unwrap_parens(q: &str) -> &str {
+    let mut q = q;
+    while q.starts_with('(') && q.ends_with(')') {
+        // Only when the first bracket closes at the very end.
+        let mut depth = 0;
+        let closes_at_end = q.char_indices().all(|(i, c)| {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            depth > 0 || i == q.len() - 1
+        });
+        if !closes_at_end {
+            break;
+        }
+        q = q[1..q.len() - 1].trim();
+    }
+    q
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn unwrap_parens() {
+        assert_eq!(super::unwrap_parens("((a == b))"), "a == b");
+        assert_eq!(super::unwrap_parens("(a) && (b)"), "(a) && (b)");
+        assert_eq!(super::unwrap_parens(""), "");
     }
 }

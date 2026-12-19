@@ -104,7 +104,9 @@ The names above are examples only.
   **Fit** shows everything.
 - **Lanes**: by `timelines` tag (a note shows in each of its tags' lanes), by kind, by place, by
   group, or one lane. Click a lane's name to fold it; ▲ ▼ move it.
-- **Narrow** with a query (the content browser's syntax) to draw only the notes it matches.
+- **Narrow** with a query (the content browser's syntax) to draw only the notes it matches. The
+  content browser's **Show on timeline** hands its current narrowing to the strip, and the strip's
+  **Show in browser** hands its query back.
 - An event with `part_of` (a battle inside a war) hides inside its parent until the parent's bar is
   wide enough, then opens out beneath it (`↳`). A parent with hidden events shows `+N`.
 - **Hover** a mark for its date, how sure it is, its age, place, other tellers and tags. **Click**
