@@ -14,6 +14,9 @@ pub struct Family {
     parents: Vec<BTreeSet<usize>>,
     children: Vec<BTreeSet<usize>>,
     partners: Vec<BTreeSet<usize>>,
+    /// Ties known only from a secret truth (`parents:: [[X]]` in a `[!truth]` callout), as
+    /// (lower, higher) note pairs. They count like any other tie, and are marked secret.
+    secret: BTreeSet<(usize, usize)>,
 }
 
 /// How one person is related to the next, on a [`Family::path`].
@@ -41,6 +44,7 @@ impl Family {
             parents: vec![BTreeSet::new(); n],
             children: vec![BTreeSet::new(); n],
             partners: vec![BTreeSet::new(); n],
+            secret: BTreeSet::new(),
         };
         let g = lorewright_core::kin::Graph::build(v);
         for i in 0..n {
@@ -48,7 +52,52 @@ impl Family {
             f.children[i].extend(g.children(i));
             f.partners[i].extend(g.partners(i));
         }
+        // Secret ties from the knowledge plugin's model: true, but kept from most eyes.
+        use lorewright_core::kin::{CHILDREN, PARENTS, PARTNERS};
+        let fields: Vec<&str> = PARENTS
+            .iter()
+            .chain(&CHILDREN)
+            .chain(&PARTNERS)
+            .copied()
+            .collect();
+        let k = lorewright_knowledge::model::Knowledge::of(v);
+        for (i, field, j) in k.secret_links(v, &fields) {
+            let f_ = field.as_str();
+            let known = if PARENTS.contains(&f_) {
+                !f.parents[i].insert(j) | !f.children[j].insert(i)
+            } else if CHILDREN.contains(&f_) {
+                !f.children[i].insert(j) | !f.parents[j].insert(i)
+            } else {
+                !f.partners[i].insert(j) | !f.partners[j].insert(i)
+            };
+            // A tie the open fields already state isn't a secret.
+            if !known {
+                f.secret.insert((i.min(j), i.max(j)));
+            }
+        }
         f
+    }
+
+    /// Is the tie between these two (a parent, child or partner link) a secret one?
+    pub fn is_secret(&self, a: usize, b: usize) -> bool {
+        self.secret.contains(&(a.min(b), a.max(b)))
+    }
+
+    /// Does the nearest way from `a` to `b` go through a secret tie? Their kinship is then itself
+    /// a secret.
+    pub fn secret_between(&self, a: usize, b: usize) -> bool {
+        if self.secret.is_empty() {
+            return false;
+        }
+        let Some(path) = self.path(a, b) else {
+            return false;
+        };
+        let mut at = a;
+        path.iter().any(|&(_, next)| {
+            let s = self.is_secret(at, next);
+            at = next;
+            s
+        })
     }
 
     /// How many notes it was worked out for.
@@ -267,10 +316,19 @@ impl Family {
         let mut out: Vec<(usize, usize, String)> = dist
             .into_iter()
             .filter(|&(k, _)| k != i)
-            .filter_map(|(k, d)| self.relation(v, i, k).map(|w| (d, k, w)))
+            .filter_map(|(k, d)| self.relation(v, i, k).map(|w| (d, k, self.marked(i, k, w))))
             .collect();
         out.sort_by(|a, b| a.0.cmp(&b.0).then(stem(v, a.1).cmp(stem(v, b.1))));
         out.into_iter().map(|(_, k, w)| (k, w)).collect()
+    }
+
+    /// `word`, with "(secret)" after it when the kinship runs through a secret tie.
+    pub fn marked(&self, a: usize, b: usize, word: String) -> String {
+        if self.secret_between(a, b) {
+            format!("{word} (secret)")
+        } else {
+            word
+        }
     }
 
     /// The parents through which a person reaches the generation `up` above (for half kin).
@@ -284,7 +342,8 @@ impl Family {
 
 /// A family chart in Mermaid, which Obsidian draws inside a ```` ```mermaid ```` block: everyone
 /// within `steps` parent, child or partner links of `i`, couples joined at a small dot their
-/// children hang from. Each name is a link to its note in Obsidian.
+/// children hang from. Secret ties (from `[!truth]` callouts) are dotted and labelled. Each name
+/// is a link to its note in Obsidian.
 pub fn mermaid(f: &Family, v: &Vault, i: usize, steps: usize) -> String {
     // Who's in it: a walk of `steps` links out.
     let mut depth: BTreeMap<usize, usize> = BTreeMap::from([(i, 0)]);
@@ -322,17 +381,30 @@ pub fn mermaid(f: &Family, v: &Vault, i: usize, steps: usize) -> String {
             .copied()
             .filter(|p| depth.contains_key(p))
             .collect();
-        if let [a, b] = ps[..] {
+        let open = ps.iter().all(|&p| !f.is_secret(p, c));
+        if let ([a, b], true) = (&ps[..], open) {
+            let (a, b) = (*a, *b);
             couples.insert((a.min(b), a.max(b)));
             lines.push(format!("    u{}_{} --> n{c}", a.min(b), a.max(b)));
         } else {
             for p in ps {
-                lines.push(format!("    n{p} --> n{c}"));
+                // A secret parent: a dotted, labelled line.
+                lines.push(if f.is_secret(p, c) {
+                    format!("    n{p} -. secret .-> n{c}")
+                } else {
+                    format!("    n{p} --> n{c}")
+                });
             }
         }
     }
     for &(a, b) in &couples {
-        let tie = if f.partners[a].contains(&b) { "---" } else { "-.-" };
+        let tie = if f.is_secret(a, b) {
+            "-. secret .-"
+        } else if f.partners[a].contains(&b) {
+            "---"
+        } else {
+            "-.-"
+        };
         out.push_str(&format!(
             "    u{a}_{b}(( ))\n    n{a} {tie} u{a}_{b}\n    n{b} {tie} u{a}_{b}\n"
         ));
@@ -542,6 +614,28 @@ mod tests {
         );
         assert!(m.contains(&format!("n{dara}[")), "{m}");
         assert!(m.contains("internal-link"), "{m}");
+
+        // A secret: Cato is Kai's father, written only in a [!truth] callout on Kai.
+        std::fs::write(
+            root.join("Kai.md"),
+            "---\ncomponents: [character]\ngender: male\nspouse: \"[[Dara]]\"\n---\n\
+             > [!truth] His real father\n> parents:: [[Cato]]\n",
+        )
+        .unwrap();
+        let v = Vault::open(&root).unwrap();
+        let f = Family::of(&v);
+        let (kai, cato, gil, dara) = (ix("Kai"), ix("Cato"), ix("Gil"), ix("Dara"));
+        assert!(f.parents(kai).contains(&cato));
+        assert!(f.is_secret(kai, cato));
+        assert!(!f.is_secret(kai, dara), "the marriage is open");
+        assert_eq!(f.marked(kai, cato, "father".into()), "father (secret)");
+        assert!(
+            f.secret_between(kai, gil),
+            "Gil is Kai's half-brother through the secret"
+        );
+        assert!(!f.secret_between(kai, dara));
+        let m = mermaid(&f, &v, kai, 1);
+        assert!(m.contains(&format!("n{cato} -. secret .-> n{kai}")), "{m}");
         let _ = std::fs::remove_dir_all(root);
     }
 }
