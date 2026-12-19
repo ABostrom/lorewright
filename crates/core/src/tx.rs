@@ -235,6 +235,17 @@ impl Plan {
             }
             done.push(e);
         }
+        // A folder left with nothing in it (its notes moved or deleted) goes too, as it would in
+        // any file manager's move. Only truly empty folders, and never docs/ itself.
+        for e in self.edits.iter().filter(|e| e.after.is_none()) {
+            let mut dir = self.docs.join(&e.rel).parent().map(Path::to_path_buf);
+            while let Some(d) = dir {
+                if d == self.docs || !d.starts_with(&self.docs) || std::fs::remove_dir(&d).is_err() {
+                    break;
+                }
+                dir = d.parent().map(Path::to_path_buf);
+            }
+        }
         if let Some(j) = journal {
             j.record(&self.label, &self.edits)?;
         }

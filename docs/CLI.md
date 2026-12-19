@@ -83,6 +83,7 @@ The browser's columns, chips, default order and sentence wording per trait can b
 | `add` / `remove <note> <field> <items...>` | list fields |
 | `rename <note> <new name> [--alias]` | relinks every `[[link]]`, keeps display text and anchors |
 | `move <note> <folder>` | folder under docs/ |
+| `move-folder <from> <to>` | rename or move a folder (under docs/) and every note in it |
 | `new <traits> <name> [--in <folder>] [--set field=value ...]` | from the traits' templates; `;` splits list values |
 | `new <trait> <name> --from <note>` | in context: a character from a house gets `house` and `affiliation`; a settlement from a region gets `province` and its `continent`; a landmark from a city gets `inside`. The folder is where that kind of note already lives beside the source |
 | `retype <note> [--add t] [--drop t]` | adding a trait brings its empty fields |
@@ -116,6 +117,8 @@ One JSON object a line; the whole file is one change (one undo):
 - `world-map`: `docs/World Map.md`, a pin for every placed note (Obsidian's Leaflet plugin).
 - `map-report`: places on the map with no note, and notes whose `province` the map disagrees with.
 - `scripts`: the vault's own steps from `.lorewright/build.toml` (`[[step]] name = "..." run = "..."`).
+- Plugins' steps, such as `kin-pairs` (lineage: writes the missing side of one-way kin links).
+  `lorewright plugins` lists them.
 
 `--steps place-maps,world-map` runs only those, `--note "Lion's Rest"` redraws only that map, `--dry-run`
 writes nothing. The world map is found in `maps/*.json` (or `[map] data = ...` in `build.toml`).

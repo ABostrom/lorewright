@@ -2,7 +2,7 @@
 //! [`kin`] is the maths, with no UI; the app gets a Family tree panel ([`view`], behind the `ui`
 //! feature). The CLI's `kin`, `relation`, `ties` and `path` commands are the core's (`core::kin`).
 
-use lorewright_plugin::{Info, Kind, Plugin};
+use lorewright_plugin::{BuildStep, Info, Kind, Plugin};
 
 pub mod kin;
 #[cfg(feature = "ui")]
@@ -23,6 +23,71 @@ impl Plugin for Lineage {
             on_by_default: true,
         }
     }
+
+    fn build_steps(&self) -> Vec<BuildStep> {
+        vec![BuildStep {
+            name: "kin-pairs",
+            about: "write the other side of one-way kin links (spouse, parents and children, friends)",
+            run: kin_pairs,
+        }]
+    }
+}
+
+/// Kin go both ways: where one note names a spouse, parent, child or friend who doesn't name it
+/// back, add it to the other note. Only where that can't overwrite something: a list gains an
+/// item, an empty field is filled, a field already holding someone else is left for the checker.
+fn kin_pairs(ops: &mut lorewright_core::ops::Ops) -> Result<Vec<String>, String> {
+    use lorewright_core::check::{Cx, OneWayLink, Rule};
+    use lorewright_core::kin::{CHILDREN, PARENTS, PARTNERS};
+    let Some(schema) = ops.schema() else {
+        return Ok(vec!["kin-pairs: no .types/ folder, skipped".into()]);
+    };
+    let kin =
+        |f: &str| PARENTS.contains(&f) || CHILDREN.contains(&f) || PARTNERS.contains(&f) || f == "friends";
+    let mut found = Vec::new();
+    OneWayLink.check(&Cx::new(ops.vault(), schema), &mut found);
+    // A list gains the link; a single-value field (spouse) takes it only when it's empty.
+    // Answers whether to add (true) or set (false), or None for no room.
+    let vault = ops.vault();
+    let how = |fix: &lorewright_core::check::Fix| {
+        let n = &vault.notes[vault.index_of(&fix.rel)?];
+        if schema
+            .field(&n.components, &fix.field)
+            .is_some_and(|f| f.kind.starts_with("list"))
+        {
+            return Some(true);
+        }
+        n.field(&fix.field)
+            .is_none_or(|v| matches!(v.trim(), "" | "''" | "[]"))
+            .then_some(false)
+    };
+    // Both notes of a one-way pair can report it: write each link once.
+    let mut todo = std::collections::BTreeMap::new();
+    for f in &found {
+        let fix = f
+            .fixes
+            .iter()
+            .find(|x| matches!(x.name, "list-it" | "link-back") && kin(&x.field));
+        if let Some(fix) = fix
+            && let Some(add) = how(fix)
+        {
+            todo.insert((fix.rel.clone(), fix.field.clone(), fix.value.clone()), add);
+        }
+    }
+    let n = todo.len();
+    for ((rel, field, value), add) in &todo {
+        let v = std::slice::from_ref(value);
+        if *add {
+            ops.add(rel, field, v)?;
+        } else {
+            ops.set(rel, field, v)?;
+        }
+    }
+    Ok(vec![if n == 0 {
+        "kin-pairs: every kin link goes both ways".into()
+    } else {
+        format!("kin-pairs: {n} links written back")
+    }])
 }
 
 #[cfg(feature = "ui")]
@@ -35,5 +100,58 @@ impl lorewright_plugin_ui::UiPlugin for Lineage {
             home: lorewright_plugin_ui::DockPlacement::Center,
             make: view::make,
         }]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lorewright_core::{Schema, Vault, ops::Ops};
+
+    #[test]
+    fn kin_pairs_writes_the_other_side_once() {
+        let root = std::env::temp_dir().join(format!("lw-kin-pairs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".types")).unwrap();
+        std::fs::write(
+            root.join(".types/character.toml"),
+            "name = \"character\"\n[fields]\nspouse = { type = \"link\", to = [\"character\"] }\n\
+             parents = { type = \"list<link>\", to = [\"character\"] }\n\
+             children = { type = \"list<link>\", to = [\"character\"] }\n\
+             [relations]\nspouse = { inverse = \"character.spouse\" }\n\
+             parents = { inverse = \"character.children\" }\n",
+        )
+        .unwrap();
+        let note = |name: &str, fm: &str| {
+            std::fs::write(
+                root.join(format!("{name}.md")),
+                format!("---\ncomponents: [character]\n{fm}\n---\n"),
+            )
+            .unwrap()
+        };
+        note("Aldo", "spouse: \"[[Bea]]\"");
+        note("Bea", "spouse: ''");
+        note("Cy", "parents:\n  - \"[[Aldo]]\"\n  - \"[[Bea]]\"");
+        // Dee already has a spouse: Eli's claim on her is left for the checker.
+        note("Dee", "spouse: \"[[Fay]]\"");
+        note("Eli", "spouse: \"[[Dee]]\"");
+        note("Fay", "spouse: \"[[Dee]]\"");
+        let vault = Vault::open(&root).unwrap();
+        let schema = Schema::load(&root.join(".types")).unwrap();
+        let mut ops = Ops::new(&vault, Some(&schema), "test");
+        let lines = super::kin_pairs(&mut ops).unwrap();
+        assert_eq!(lines, ["kin-pairs: 3 links written back"]);
+        let plan = ops.plan();
+        let text = |rel: &str| {
+            plan.edits
+                .iter()
+                .find(|e| e.rel == rel)
+                .map(|e| e.after.clone().unwrap_or_default())
+                .unwrap_or_default()
+        };
+        assert!(text("Bea.md").contains("spouse: \"[[Aldo]]\""));
+        assert!(text("Aldo.md").contains("[[Cy]]"));
+        assert!(text("Bea.md").contains("[[Cy]]"));
+        assert!(!plan.edits.iter().any(|e| e.rel == "Dee.md"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

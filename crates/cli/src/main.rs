@@ -128,6 +128,8 @@ enum Cmd {
         #[arg(long = "where")]
         where_: Option<String>,
     },
+    /// Rename or move a folder (under docs/) with every note in it. `move-folder Places World/Places`
+    MoveFolder { from: String, to: String },
     /// Make a note from its traits' templates. `new settlement "Ashford" --in Places --set province=Greyvale`
     New {
         /// Comma-separated traits; the first decides the template's body.
@@ -199,7 +201,8 @@ enum Cmd {
     /// note, a report of where the map and notes disagree, then the vault's own steps
     /// (.lorewright/build.toml).
     Build {
-        /// Only these steps (place-maps, world-map, map-report, scripts).
+        /// Only these steps (place-maps, world-map, map-report, scripts, and plugins' steps such as
+        /// kin-pairs: `lorewright plugins` lists them).
         #[arg(long, value_delimiter = ',')]
         steps: Vec<String>,
         /// Only redraw these notes' maps.
@@ -586,6 +589,9 @@ fn run(cli: Cli) -> Res<ExitCode> {
             alias,
         } => change(&cx, &format!("rename {note} to {new_name}"), |ops| {
             ops.rename(&note, &new_name, alias)
+        }),
+        Cmd::MoveFolder { from, to } => change(&cx, &format!("move folder {from} to {to}"), |ops| {
+            ops.move_folder(&from, &to)
         }),
         Cmd::Move { args, where_ } => {
             let (note, folder, _) = split_args(&args, where_.is_some(), "folder")?;
@@ -1759,12 +1765,24 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
 
 fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     let want: Vec<&str> = steps.iter().map(String::as_str).collect();
-    let mut tx = lorewright_core::Tx::new(&cx.vault, "build");
-    let out = lorewright_build::maps(&cx.vault, &mut tx, notes, cx.dry_run, &want)?;
+    let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "build");
+    let out = lorewright_build::maps(&cx.vault, ops.tx_mut(), notes, cx.dry_run, &want)?;
     for l in &out.lines {
         println!("{l}");
     }
-    let plan = tx.plan(cx.schema.as_ref());
+    // Plugins' steps, in the same transaction. Asking for a step by name runs it even when
+    // `--note` narrows the map steps.
+    let settings = lorewright_plugin::Settings::load(&cx.root)?;
+    for p in plugins().enabled(&settings) {
+        for s in p.build_steps() {
+            if want.is_empty() || want.contains(&s.name) {
+                for l in (s.run)(&mut ops)? {
+                    println!("{l}");
+                }
+            }
+        }
+    }
+    let plan = ops.plan();
     let files: Vec<String> = plan.edits.iter().map(|e| e.rel.clone()).collect();
     if plan.is_empty() {
         println!("notes: up to date");
@@ -1820,6 +1838,9 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         for p in all.enabled(&settings) {
             for c in p.commands() {
                 println!("     lorewright {:<10} {}", c.name, c.about);
+            }
+            for s in p.build_steps() {
+                println!("     build step {:<10} {}", s.name, s.about);
             }
         }
     }
