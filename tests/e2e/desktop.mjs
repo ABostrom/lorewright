@@ -69,18 +69,27 @@ function close(a, b) {
 }
 
 function findIn(words, phrase, below, right, before) {
+  // Compare with the spaces taken out: OCR sometimes runs two words together ("Editmap").
   const norm = (t) => t.toLowerCase().replace(/[^\w']/g, "");
-  const want = phrase.split(/\s+/).map(norm);
+  const want = norm(phrase);
   words = words.filter((w) => norm(w.t));
   for (let i = 0; i < words.length; i++) {
-    const run = words.slice(i, i + want.length);
-    if (run.length === want.length && run.every((w, k) => close(norm(w.t), want[k])) && run[0].y >= below && run[0].x >= right && run[0].x < before) {
-      const last = run[run.length - 1];
-      return { x: Math.round((run[0].x + last.x + last.w) / 2), y: Math.round(run[0].y + run[0].h / 2), left: Math.round(run[0].x) };
+    const first = words[i];
+    if (first.y < below || first.x < right || first.x >= before) continue;
+    let text = "";
+    for (let j = i; j < words.length && text.length < want.length; j++) {
+      // Only words on the same line belong to one phrase.
+      if (Math.abs(words[j].y - first.y) > first.h) break;
+      text += norm(words[j].t);
+      if (text.length >= want.length - 1 && close(text, want)) {
+        const last = words[j];
+        return { x: Math.round((first.x + last.x + last.w) / 2), y: Math.round(first.y + first.h / 2), left: Math.round(first.x) };
+      }
     }
   }
   return null;
 }
+
 async function waitFor(phrase, ms = 15000, opts = {}) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
