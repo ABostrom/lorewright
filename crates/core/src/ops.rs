@@ -83,6 +83,11 @@ impl<'a> Ops<'a> {
         self.schema
     }
 
+    /// The transaction underneath, for steps that write whole files (the build's map steps).
+    pub fn tx_mut(&mut self) -> &mut Tx<'a> {
+        &mut self.tx
+    }
+
     /// Notes created in this transaction: (name, path).
     pub fn created(&self) -> &[(String, String)] {
         &self.created
