@@ -500,6 +500,7 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_timeline::TIMELINE,
         &lorewright_export::EXPORT,
         &lorewright_handout::HANDOUT,
+        &lorewright_calendar::CALENDAR,
         &lorewright_map::MAP,
     ])
 }

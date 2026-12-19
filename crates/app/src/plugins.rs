@@ -16,6 +16,7 @@ pub fn with_views() -> Vec<&'static dyn UiPlugin> {
         &lorewright_generate::GENERATE,
         &lorewright_timeline::TIMELINE,
         &lorewright_handout::HANDOUT,
+        &lorewright_calendar::CALENDAR,
         &lorewright_publish::PUBLISH,
     ]
 }
