@@ -63,7 +63,7 @@ fn cmd_family(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         Some(lorewright_core::vault::Target::Note(i)) => i,
         _ => return Err(format!("no note called '{name}'")),
     };
-    let chart = kin::mermaid(&kin::Family::of(v), v, i, steps);
+    let chart = kin::mermaid(&kin::family(v), v, i, steps);
     Ok(if cx.json {
         serde_json::json!({ "mermaid": chart }).to_string()
     } else {

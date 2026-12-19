@@ -97,7 +97,7 @@ impl FamilyTree {
                 let watch = watch.clone();
                 let _ = me.update(cx, |this, cx| {
                     if ev.vault_changed() {
-                        this.family = watch.vault(cx).map(Family::of).unwrap_or_default();
+                        this.family = watch.vault(cx).map(crate::kin::family).unwrap_or_default();
                     }
                     cx.notify()
                 });
@@ -109,7 +109,7 @@ impl FamilyTree {
                 cx.notify()
             }
         }));
-        let family = host.vault(cx).map(Family::of).unwrap_or_default();
+        let family = host.vault(cx).map(crate::kin::family).unwrap_or_default();
         FamilyTree {
             focus_handle: cx.focus_handle(),
             host,
@@ -308,7 +308,7 @@ impl FamilyTree {
                     .on_click(cx.listener(|this, _, _, cx| {
                         let host = this.host.clone();
                         if let (Some(v), Some(n)) = (host.vault(cx), host.current(cx)) {
-                            let chart = crate::kin::mermaid(&Family::of(v), v, n, MERMAID_STEPS);
+                            let chart = crate::kin::mermaid(&crate::kin::family(v), v, n, MERMAID_STEPS);
                             cx.write_to_clipboard(ClipboardItem::new_string(format!(
                                 "```mermaid\n{chart}```\n"
                             )));
@@ -829,7 +829,7 @@ impl Render for FamilyTree {
             return muted("Open a character to see their family.".into());
         };
         if self.family.len() != v.notes.len() {
-            self.family = Family::of(v);
+            self.family = crate::kin::family(v);
         }
         let tabs = self.tabs(cx);
         if self.tab != Tab::Tree {

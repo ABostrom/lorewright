@@ -396,9 +396,10 @@ impl Details {
             Control::Choice(values) => {
                 let now = raw.map(scalar_text).unwrap_or_default();
                 let (values, k, me) = (values.clone(), key.to_string(), cx.entity().downgrade());
-                Button::new(id("choice"))
+                let button = Button::new(id("choice"))
                     .outline()
                     .xsmall()
+                    .dropdown_caret(true)
                     .label(if now.is_empty() {
                         "Choose…".to_string()
                     } else {
@@ -419,8 +420,9 @@ impl Details {
                             .item(PopupMenuItem::new("None").on_click(move |_, _, cx| {
                                 let _ = me2.update(cx, |this, cx| this.set_field(&k2, vec![], cx));
                             }))
-                    })
-                    .into_any_element()
+                    });
+                // As wide as its words, like the other values, not stretched across the column.
+                h_flex().child(button).into_any_element()
             }
             Control::Link(kinds) | Control::Links(kinds) => {
                 let many = matches!(control, Control::Links(_));
@@ -464,8 +466,8 @@ impl Details {
                 }
                 let label = match (many, items.is_empty()) {
                     (true, _) => "+ add",
-                    (false, true) => "Choose…",
-                    (false, false) => "Change…",
+                    (false, true) => "+ choose",
+                    (false, false) => "change",
                 };
                 let (k, kinds) = (key.to_string(), kinds.clone());
                 col.child(
@@ -797,7 +799,7 @@ impl Render for Details {
                     &lore_e,
                     cx,
                 );
-                let snippet = m.hit.text.clone();
+                let snippet = lorewright_core::search::readable(&m.hit.text);
                 body = body.child(
                     v_flex()
                         .gap_0p5()
@@ -821,11 +823,7 @@ impl Render for Details {
             }
         }
 
-        div()
-            .id("details")
-            .size_full()
-            .overflow_y_scroll()
-            .child(body.pb_16())
+        div().id("details").size_full().overflow_y_scroll().child(body)
     }
 }
 

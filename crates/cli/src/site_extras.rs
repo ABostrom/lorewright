@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 /// The extras hook for `lorewright site`, and the handout pages it links to (written into `out`).
 pub fn extras(vault: &Vault, out: &Path, public: bool) -> Result<lorewright_site::Extras, String> {
-    let family = lorewright_lineage::kin::Family::of(vault);
+    let family = lorewright_lineage::kin::family(vault);
     let knowledge = (!public).then(|| lorewright_knowledge::model::Knowledge::of(vault));
     let mut handouts = std::collections::HashSet::new();
     if !public {
