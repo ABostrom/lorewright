@@ -12,7 +12,9 @@ mod editor;
 mod highlight;
 mod hover;
 mod look;
+mod new_note;
 mod note_actions;
+mod note_picker;
 mod outliner;
 mod plugins;
 mod search;
@@ -50,6 +52,7 @@ actions!(
         OpenVault,
         NewTab,
         CloseTab,
+        QuickNewNote,
         NextPanel,
         PreviousPanel,
         CycleMode,
@@ -1051,11 +1054,13 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &UndoChange, window, cx| this.undo_change(window, cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.lore.update(cx, |l, cx| l.back(cx))))
             .on_action(cx.listener(|this, _: &Forward, _, cx| this.lore.update(cx, |l, cx| l.forward(cx))))
-            .on_action(
-                cx.listener(|this, _: &NewNote, window, cx| {
-                    switcher::open_new(this.lore.clone(), window, cx)
-                }),
-            )
+            .on_action(cx.listener(|this, _: &QuickNewNote, window, cx| {
+                switcher::open_new(this.lore.clone(), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &NewNote, window, cx| {
+                this.save_notes(cx);
+                new_note::open(this.lore.clone(), None, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &RenameNote, window, cx| {
                 this.save_notes(cx);
                 note_actions::rename(this.lore.clone(), window, cx)
