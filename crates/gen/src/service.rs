@@ -111,6 +111,16 @@ impl Generators {
         }
         for p in g.pipelines.values() {
             for st in &p.stage {
+                if st.ties.is_some() {
+                    match st.among.as_deref() {
+                        Some(a) if p.stage.iter().any(|x| x.id == a) => {}
+                        _ => out.push(format!(
+                            "pipelines/{}: ties stage '{}' needs `among` naming a stage",
+                            p.id, st.id
+                        )),
+                    }
+                    continue;
+                }
                 let known = g.presets.contains_key(&st.generator)
                     || schema.is_some_and(|s| s.traits.contains_key(&st.generator));
                 if !known {
