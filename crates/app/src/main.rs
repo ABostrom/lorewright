@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod browser;
+mod commands;
 mod complete;
 mod config;
 mod crashlog;
@@ -49,6 +50,8 @@ actions!(
         OpenVault,
         NewTab,
         CloseTab,
+        NextPanel,
+        PreviousPanel,
         CycleMode,
         Back,
         Forward,
@@ -93,6 +96,7 @@ pub struct Workspace {
     dock_area: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     editor: Entity<NoteEditor>,
+    outliner: Entity<outliner::Outliner>,
     /// Extra note tabs, besides the main note panel.
     tabs: Rc<RefCell<Vec<WeakEntity<NoteEditor>>>>,
     panels: workspaces::Panels,
@@ -296,6 +300,7 @@ impl Workspace {
             dock_area,
             _skin: skin,
             editor,
+            outliner,
             tabs,
             panels,
             plugin_views,
@@ -335,6 +340,56 @@ impl Workspace {
             let id = gpui_kit::component::dock::PanelId::from(panel.entity_id());
             self.dock_area
                 .update(cx, |area, cx| area.select_panel(id, window, cx));
+        }
+    }
+
+    /// F6 / Shift F6: move the keyboard to the next (or previous) panel that is showing, in
+    /// reading order: Outliner, the note, Details, the content browser, then the rest.
+    fn cycle_focus(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let note = self.note_panel(cx);
+        let area = self.dock_area.read(cx);
+        let mut handles: Vec<FocusHandle> = Vec::new();
+        let mut order = self.panels.all();
+        // Reading order: the Outliner on the left comes before the note.
+        if let Some(i) = order.iter().position(|s| std::ptr::eq(*s, &self.panels.outliner)) {
+            let o = order.remove(i);
+            order.insert(0, o);
+        }
+        for slot in order {
+            if !slot.is_shown(area, cx) {
+                continue;
+            }
+            // Closed side docks keep their panels but don't show them.
+            if slot
+                .placement(area, cx)
+                .is_some_and(|p| p != DockPlacement::Center && !area.is_dock_open(p))
+            {
+                continue;
+            }
+            if std::ptr::eq(slot, &self.panels.editor) {
+                handles.push(note.focus_handle(cx));
+            } else {
+                handles.push(slot.view.focus_handle(cx));
+            }
+        }
+        if handles.is_empty() {
+            return;
+        }
+        let at = handles.iter().position(|h| h.contains_focused(window, cx));
+        let n = handles.len() as isize;
+        let next = match at {
+            Some(i) => (i as isize + step).rem_euclid(n),
+            None if step > 0 => 0,
+            None => n - 1,
+        };
+        let target = handles[next as usize].clone();
+        // The Outliner's list and the note's text take the keyboard themselves.
+        if target == self.outliner.focus_handle(cx) {
+            self.outliner.update(cx, |o, cx| o.focus_list(window, cx));
+        } else if target == note.focus_handle(cx) {
+            note.update(cx, |e, cx| e.focus_here(window, cx));
+        } else {
+            window.focus(&target, cx);
         }
     }
 
@@ -632,47 +687,80 @@ impl Workspace {
         use note_actions::PaletteEntry;
         let focus = self.focus_handle.clone();
         // The palette sits outside the workspace, so an action is handed back to it.
-        let act = |label: &str, keys: &'static str, action: Box<dyn Action>| {
+        let act = |label: &str, keys: String, action: Box<dyn Action>| {
             let focus = focus.clone();
             PaletteEntry {
                 label: label.to_string().into(),
-                keys,
+                keys: keys.into(),
                 run: Rc::new(move |window: &mut Window, cx: &mut App| {
                     window.focus(&focus, cx);
                     window.dispatch_action(action.boxed_clone(), cx);
                 }),
             }
         };
-        let mut out = vec![
-            act("Go to note", "Ctrl K", Box::new(OpenSwitcher)),
-            act("Search inside notes", "Ctrl Shift F", Box::new(SearchNotes)),
-            act("New note", "Ctrl N", Box::new(NewNote)),
-            act("Open this note in a new tab", "Ctrl T", Box::new(NewTab)),
-            act("Close this note tab", "Ctrl W", Box::new(CloseTab)),
-            act("Rename this note", "F2", Box::new(RenameNote)),
-            act("Delete this note", "", Box::new(DeleteNote)),
-            act("Save", "Ctrl S", Box::new(Save)),
-            act("Preview, Split or Markdown", "Ctrl E", Box::new(CycleMode)),
-            act("Undo last change", "Ctrl Alt Z", Box::new(UndoChange)),
-            act("Back", "Alt Left", Box::new(Back)),
-            act("Forward", "Alt Right", Box::new(Forward)),
-            act("Settings", "Ctrl ,", Box::new(OpenSettings)),
-            act("Bigger text", "Ctrl =", Box::new(ZoomIn)),
-            act("Smaller text", "Ctrl -", Box::new(ZoomOut)),
-            act("Text size as set", "Ctrl 0", Box::new(ZoomReset)),
-            act("Open vault", "Ctrl O", Box::new(OpenVault)),
-            act("Quit", "Ctrl Q", Box::new(Quit)),
-        ];
+        let user = config::keys();
+        let mut out: Vec<PaletteEntry> = commands::COMMANDS
+            .iter()
+            .map(|c| {
+                let keys = commands::keys_of(c, &user)
+                    .first()
+                    .map(|k| commands::shown(k))
+                    .unwrap_or_default();
+                act(c.label, keys, (c.action)())
+            })
+            .collect();
+        // Panels and workspaces, as in the Window menu.
+        let this = cx.entity().downgrade();
+        let area = self.dock_area.read(cx);
+        for (ix, p) in self.panels.all().iter().enumerate() {
+            // Plugin views have their own "Open" entries below.
+            if self.panels.plugins.iter().any(|(_, s)| std::ptr::eq(s, *p)) {
+                continue;
+            }
+            let this = this.clone();
+            let verb = if p.is_shown(area, cx) { "Hide" } else { "Show" };
+            out.push(PaletteEntry {
+                label: format!("{verb} the {} panel", p.title).into(),
+                keys: "".into(),
+                run: Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let _ = this.update(cx, |w, cx| w.toggle_panel(ix, window, cx));
+                }),
+            });
+        }
+        let names: Vec<String> = workspaces::BUILT_IN
+            .iter()
+            .map(|(n, _)| n.to_string())
+            .chain(self.saved.saved.keys().cloned())
+            .collect();
+        for name in names {
+            let this = this.clone();
+            out.push(PaletteEntry {
+                label: format!("Workspace: {name}").into(),
+                keys: "".into(),
+                run: Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let _ = this.update(cx, |w, cx| w.use_workspace(&name, window, cx));
+                }),
+            });
+        }
+        {
+            let this = this.clone();
+            out.push(PaletteEntry {
+                label: "Save workspace as…".into(),
+                keys: "".into(),
+                run: Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let _ = this.update(cx, |w, cx| w.save_workspace_dialog(window, cx));
+                }),
+            });
+        }
         let mut views: Vec<(String, ViewKind)> = Vec::new();
         for (panel, slot) in &self.panels.plugins {
             views.push((slot.title.to_string(), ViewKind::Plugin(panel)));
         }
-        let this = cx.entity().downgrade();
         for (title, kind) in views {
             let this = this.clone();
             out.push(PaletteEntry {
                 label: format!("Open {title}").into(),
-                keys: "",
+                keys: "".into(),
                 run: Rc::new(move |window: &mut Window, cx: &mut App| {
                     let _ = this.update(cx, |w, cx| w.show_view(kind, window, cx));
                 }),
@@ -949,6 +1037,13 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_tab(window, cx)))
+            .on_action(cx.listener(|this, _: &NextPanel, window, cx| this.cycle_focus(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PreviousPanel, window, cx| this.cycle_focus(-1, window, cx)))
+            // From the palette (focus is on the workspace): the note panel in use does it.
+            .on_action(cx.listener(|this, _: &editor::GoToHeading, window, cx| {
+                this.note_panel(cx)
+                    .update(cx, |e, cx| e.go_to_heading(window, cx))
+            }))
             .on_action(cx.listener(|this, _: &Save, _, cx| this.save_notes(cx)))
             .on_action(cx.listener(|this, _: &CycleMode, window, cx| {
                 this.note_panel(cx).update(cx, |e, cx| e.cycle_mode(window, cx))
@@ -999,39 +1094,9 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             look::init(cx);
-            cx.bind_keys([
-                KeyBinding::new("ctrl-k", OpenSwitcher, None),
-                KeyBinding::new("cmd-k", OpenSwitcher, None),
-                KeyBinding::new("ctrl-p", OpenSwitcher, None),
-                KeyBinding::new("ctrl-o", OpenVault, None),
-                KeyBinding::new("ctrl-t", NewTab, None),
-                KeyBinding::new("cmd-t", NewTab, None),
-                KeyBinding::new("ctrl-w", CloseTab, None),
-                KeyBinding::new("cmd-w", CloseTab, None),
-                KeyBinding::new("ctrl-s", Save, None),
-                KeyBinding::new("cmd-s", Save, None),
-                KeyBinding::new("ctrl-e", CycleMode, None),
-                KeyBinding::new("ctrl-alt-z", UndoChange, None),
-                KeyBinding::new("alt-left", Back, None),
-                KeyBinding::new("alt-right", Forward, None),
-                KeyBinding::new("ctrl-q", Quit, None),
-                KeyBinding::new("ctrl-n", NewNote, None),
-                KeyBinding::new("cmd-n", NewNote, None),
-                KeyBinding::new("f2", RenameNote, None),
-                KeyBinding::new("ctrl-shift-p", CommandPalette, None),
-                KeyBinding::new("ctrl-shift-f", SearchNotes, None),
-                KeyBinding::new("ctrl-,", OpenSettings, None),
-                KeyBinding::new("cmd-,", OpenSettings, None),
-                KeyBinding::new("ctrl-=", ZoomIn, None),
-                KeyBinding::new("ctrl-+", ZoomIn, None),
-                KeyBinding::new("ctrl--", ZoomOut, None),
-                KeyBinding::new("ctrl-0", ZoomReset, None),
-                KeyBinding::new("cmd-=", ZoomIn, None),
-                KeyBinding::new("cmd--", ZoomOut, None),
-                KeyBinding::new("cmd-0", ZoomReset, None),
-                KeyBinding::new("cmd-shift-f", SearchNotes, None),
-                KeyBinding::new("cmd-shift-p", CommandPalette, None),
-            ]);
+            // Every command's keys, the user's own where set (Settings, Keyboard shortcuts).
+            outliner::bind_keys(cx);
+            commands::bind(&config::keys(), cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {

@@ -44,6 +44,9 @@ pub struct SettingsView {
     colours: Vec<(&'static str, Entity<InputState>)>,
     /// Why the last plugin switch didn't take, if it didn't.
     plugin_note: Option<String>,
+    /// One box per command for its keyboard shortcut, and what went wrong with the last change.
+    keys: Vec<(&'static str, Entity<InputState>)>,
+    key_note: Option<(&'static str, String)>,
     _subs: Vec<Subscription>,
 }
 
@@ -55,7 +58,7 @@ impl SettingsView {
         let editor_font = cx.new(|cx| InputState::new(window, cx).placeholder("Any installed font"));
         let colours: Vec<(&'static str, Entity<InputState>)> = look::ROLES
             .iter()
-            .map(|(role, _, default)| {
+            .map(|(role, _, default, _)| {
                 (
                     *role,
                     cx.new(|cx| InputState::new(window, cx).placeholder(*default)),
@@ -122,6 +125,26 @@ impl SettingsView {
                 }),
             );
         }
+        let keys: Vec<(&'static str, Entity<InputState>)> = crate::commands::COMMANDS
+            .iter()
+            .map(|c| {
+                (
+                    c.id,
+                    cx.new(|cx| InputState::new(window, cx).placeholder("No keys")),
+                )
+            })
+            .collect();
+        for (id, input) in &keys {
+            let id = *id;
+            subs.push(
+                cx.subscribe(input, move |this: &mut Self, s, ev: &InputEvent, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        let typed = s.read(cx).value().to_string();
+                        this.set_keys(id, &typed, cx);
+                    }
+                }),
+            );
+        }
         // Follow look.toml when something else changes it (a pull, another copy of the app).
         cx.spawn(async move |this, cx| {
             // Outer None: not looked yet. Inner None: no look file.
@@ -164,6 +187,8 @@ impl SettingsView {
             editor_font,
             colours,
             plugin_note: None,
+            keys,
+            key_note: None,
             _subs: subs,
         };
         v.reload(cx);
@@ -185,6 +210,44 @@ impl SettingsView {
         {
             log::warn!("look not saved: {e}");
         }
+        cx.notify();
+    }
+
+    /// Give command `id` the keys typed for it (`Ctrl K or Ctrl P`; empty for none). Refused, with
+    /// a note, if they don't read as keys or another command has them.
+    fn set_keys(&mut self, id: &'static str, typed: &str, cx: &mut Context<Self>) {
+        use crate::commands;
+        let Some(cmd) = commands::COMMANDS.iter().find(|c| c.id == id) else {
+            return;
+        };
+        let user = crate::config::keys();
+        let old = commands::keys_of(cmd, &user);
+        let new = match commands::parse_list(typed) {
+            Ok(k) => k,
+            Err(e) => {
+                self.key_note = Some((id, e));
+                cx.notify();
+                return;
+            }
+        };
+        if commands::shown_list(&new) == commands::shown_list(&old) {
+            self.key_note = None;
+            cx.notify();
+            return;
+        }
+        if let Some(other) = new.iter().find_map(|k| commands::taken_by(k, id, &user)) {
+            self.key_note = Some((
+                id,
+                format!("Already used by “{}”: change that one first", other.label),
+            ));
+            cx.notify();
+            return;
+        }
+        let default: Vec<String> = cmd.keys.iter().map(|k| k.to_string()).collect();
+        let back_to_default = commands::shown_list(&new) == commands::shown_list(&default);
+        crate::config::set_keys(id, (!back_to_default).then(|| new.clone()));
+        commands::rebind(cmd, &old, &new, cx);
+        self.key_note = None;
         cx.notify();
     }
 
@@ -239,7 +302,18 @@ impl Render for SettingsView {
             self.colours
                 .iter()
                 .map(|(role, input)| (input, self.look.colours.get(*role).cloned().unwrap_or_default())),
-        ) {
+        )
+        .chain({
+            let user = crate::config::keys();
+            self.keys.iter().map(move |(id, input)| {
+                let keys = crate::commands::COMMANDS
+                    .iter()
+                    .find(|c| c.id == *id)
+                    .map(|c| crate::commands::shown_list(&crate::commands::keys_of(c, &user)))
+                    .unwrap_or_default();
+                (input, keys)
+            })
+        }) {
             if !input.read(cx).focus_handle(cx).is_focused(window) && input.read(cx).value() != value {
                 input.update(cx, |s, cx| s.set_value(value, window, cx));
             }
@@ -387,11 +461,11 @@ impl Render for SettingsView {
         let colours = v_flex()
             .gap_1()
             .children(self.colours.iter().enumerate().map(|(k, (role, input))| {
-                let (_, label, _) = look::ROLES
+                let (_, label, ..) = look::ROLES
                     .iter()
-                    .find(|(r, _, _)| r == role)
+                    .find(|(r, ..)| r == role)
                     .copied()
-                    .unwrap_or(("", "", ""));
+                    .unwrap_or(("", "", "", ""));
                 let chosen = look.colours.contains_key(*role);
                 let role_s = role.to_string();
                 h_flex()
@@ -415,6 +489,54 @@ impl Render for SettingsView {
                         )
                     })
             }));
+
+        // Keyboard shortcuts: one row per command. Saved for this computer, not the vault.
+        let shortcuts = {
+            let user = crate::config::keys();
+            v_flex()
+                .gap_1()
+                .children(self.keys.iter().enumerate().map(|(k, (id, input))| {
+                    let id = *id;
+                    let cmd = crate::commands::COMMANDS.iter().find(|c| c.id == id);
+                    let label = cmd.map(|c| c.label).unwrap_or(id);
+                    let changed = user.contains_key(id);
+                    let note = self
+                        .key_note
+                        .as_ref()
+                        .filter(|(n, _)| *n == id)
+                        .map(|(_, m)| m.clone());
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(div().w(px(240.)).text_sm().child(label))
+                        .child(div().w(px(200.)).child(Input::new(input).xsmall()))
+                        .when(changed, |d| {
+                            d.child(
+                                Button::new(("keys-reset", k))
+                                    .ghost()
+                                    .xsmall()
+                                    .label("Default")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let default = crate::commands::COMMANDS
+                                            .iter()
+                                            .find(|c| c.id == id)
+                                            .map(|c| {
+                                                c.keys
+                                                    .iter()
+                                                    .map(|k| crate::commands::shown(k))
+                                                    .collect::<Vec<_>>()
+                                                    .join(" or ")
+                                            })
+                                            .unwrap_or_default();
+                                        this.set_keys(id, &default, cx);
+                                    })),
+                            )
+                        })
+                        .when_some(note, |d, m| {
+                            d.child(div().text_xs().text_color(theme.danger).child(m))
+                        })
+                }))
+        };
 
         // Every plugin built in, switched for this vault. A change applies at once: panels come
         // and go, and the checker's rules follow.
@@ -541,6 +663,11 @@ impl Render for SettingsView {
             .child(section("Plugins", heading.clone(), cx).child(plugin_rows).child(
                 div().text_xs().text_color(theme.muted_foreground).child(
                     "Saved in this vault's .lorewright/plugins.toml. The CLI follows the same switches.",
+                ),
+            ))
+            .child(section("Keyboard shortcuts", heading.clone(), cx).child(shortcuts).child(
+                div().text_xs().text_color(theme.muted_foreground).child(
+                    "Type keys like Ctrl Shift K and press Enter. Several: Ctrl K or Ctrl P. Empty: none. Saved for this computer, in the app's config.",
                 ),
             ))
             .child(section("Updates", heading, cx).child(channel))
