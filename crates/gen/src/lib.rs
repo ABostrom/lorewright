@@ -552,7 +552,7 @@ impl Draft {
         self.get(field).is_some_and(|v| !v.is_empty())
     }
 
-    fn put(&mut self, field: &str, values: Vec<String>) {
+    pub(crate) fn put(&mut self, field: &str, values: Vec<String>) {
         if let Some(slot) = self.fields.iter_mut().find(|(k, _)| k == field) {
             slot.1 = values;
         } else {
@@ -1813,7 +1813,7 @@ name = { value = "Old Ves" }
         );
         w(
             ".lorewright/pipelines/hamlet.toml",
-            "[[stage]]\nid = \"village\"\ngenerator = \"village\"\n[[stage]]\nid = \"folk\"\ngenerator = \"npc\"\nfrom = \"village\"\nn = 2\noptional = true\n",
+            "[[stage]]\nid = \"village\"\ngenerator = \"village\"\n[[stage]]\nid = \"folk\"\ngenerator = \"npc\"\nfrom = \"village\"\nn = 2\noptional = true\n[[stage]]\nid = \"feud\"\nties = \"rivals\"\namong = \"folk\"\nn = 1\n",
         );
         let v = lorewright_core::vault::Vault::open(&root).unwrap();
         let s = Schema::load(&root.join(".types")).unwrap();
@@ -1840,6 +1840,16 @@ name = { value = "Old Ves" }
             assert_eq!(m.draft.get("location").unwrap(), &vec![format!("[[{village}]]")]);
         }
         assert_eq!(go(&req), a, "same request, same drafts");
+        // The ties stage made the two folk rivals, both ways.
+        let (f0, f1) = (&a.drafts[1], &a.drafts[2]);
+        assert_eq!(
+            f0.draft.get("rivals"),
+            Some(&vec![format!("[[{}]]", f1.staged_as)])
+        );
+        assert_eq!(
+            f1.draft.get("rivals"),
+            Some(&vec![format!("[[{}]]", f0.staged_as)])
+        );
         // Reroll one person: the rest stay.
         let mut r = req.clone();
         let mut changed = false;
@@ -1847,7 +1857,13 @@ name = { value = "Old Ves" }
             r = pipeline::reroll(&r, "village.0/folk.1");
             let b = go(&r);
             assert_eq!(b.drafts[0], a.drafts[0]);
-            assert_eq!(b.drafts[1], a.drafts[1]);
+            // folk.0 stays itself; only its tie to the rerolled folk.1 follows the new name.
+            let same = |m: &pipeline::Made| {
+                let mut d = m.draft.clone();
+                d.fields.retain(|(k, _)| k != "rivals");
+                d
+            };
+            assert_eq!(same(&b.drafts[1]), same(&a.drafts[1]));
             changed |= b.drafts[2] != a.drafts[2];
         }
         assert!(changed, "a reroll changes the draft");

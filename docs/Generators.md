@@ -106,6 +106,19 @@ A stage can also have `chance = 0.25` (only sometimes, per parent), `when = { fi
 is = "smith|miller" }` (only for parents whose field matches; `not` for the reverse) and
 `link_back = "leadership"` (add each new note to that list on its parent).
 
+A stage can tie earlier drafts together instead of making notes:
+
+```toml
+[[stage]]
+id = "feuds"
+ties = "rivals"        # the field set on both ends (`back = "..."` for the second end, if it differs)
+among = "households"   # pairs drawn from this stage's drafts
+n = [0, 2]
+optional = true
+```
+
+Pairs already linked some other way (friends, kin) are skipped.
+
 Every draft has a key that is its path: `village.0/folk.2`. Pins, rerolls and kept conflicts hang on
 the key, and each draft's seed comes from (run seed, key), so rerolling one villager, or switching a
 stage off, leaves every other draft as it was. A request with the same seed always gives the same
