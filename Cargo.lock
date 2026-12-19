@@ -4043,7 +4043,6 @@ dependencies = [
  "lorewright-build",
  "lorewright-core",
  "lorewright-gen",
- "lorewright-lineage",
  "lorewright-site",
  "serde_json",
 ]

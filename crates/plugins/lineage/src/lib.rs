@@ -1,13 +1,16 @@
 //! The lineage plugin: who is kin to whom, how two people are related, family trees, and the
 //! tensions kinship makes when it crosses a rivalry.
 //!
-//! Kinship is read from the people's own fields: `parents`, `children`, `spouse` (or `partners`),
-//! `friends` and `rivals`. A tie written on either side counts both ways, so a parent who lists a
-//! child and a child who lists nobody still make one family. Everything else (siblings, cousins,
-//! in-laws, step-kin) is worked out and never stored, and says so.
+//! Kinship is read from the people's own fields: `parents` (or `father`, `mother`), `children`,
+//! `spouse` (or `partners`), `friends` and `rivals`. A tie written on either side counts both
+//! ways, so a parent who lists a child and a child who lists nobody still make one family.
+//! Everything else (siblings, cousins, in-laws, step-kin) is worked out and never stored, and
+//! says so.
 //!
-//! The maths is here with no UI, so the CLI can answer "how is Duo related to Tertia?" in a line;
-//! the desktop panel is in [`view`] behind the `ui` feature.
+//! The maths is here with no UI; the desktop panel is in [`view`] behind the `ui` feature. The
+//! CLI's tracing commands (`kin`, `relation`, `path`, `tensions`) use `lorewright_core::kin`,
+//! which walks every frontmatter link; this crate adds what a picture needs: gendered words,
+//! in-laws and step-kin by name, and the tree's rows.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -64,6 +67,8 @@ pub enum Tie {
 /// The fields each tie is read from.
 pub const FIELDS: &[(&str, Tie)] = &[
     ("parents", Tie::Parent),
+    ("father", Tie::Parent),
+    ("mother", Tie::Parent),
     ("children", Tie::Child),
     ("spouse", Tie::Partner),
     ("partners", Tie::Partner),

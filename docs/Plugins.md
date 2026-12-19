@@ -51,7 +51,7 @@ One at a time, each as its own change:
 |---|---|---|
 | Graph | view | moved (the first plugin) |
 | Timeline | view | after the timeline rewrite lands; its `core::timeline` moves with it |
-| Lineage | view | built as a plugin (`crates/plugins/lineage`): tree, kin, tensions; CLI `kin`, `relation`, `tensions` |
+| Lineage | view | built as a plugin (`crates/plugins/lineage`): tree, kin, tensions (the CLI's tracing is `core::kin`) |
 | Knowledge, calendars | view | new: built as plugins from the start |
 | Checker rules, naming rules, map rules | rules | needs a checker hook |
 | Qualities, professions, class and ranks, the RPG template bundle | world | needs a types hook |

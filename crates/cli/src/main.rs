@@ -167,12 +167,6 @@ enum Cmd {
         #[arg(long, default_value = "")]
         only: String,
     },
-    /// A person's kin, closest first: stated ties, then worked-out blood, in-laws, friends, rivals.
-    Kin { note: String },
-    /// How the second person is related to the first, with the path and the fields it rests on.
-    Relation { a: String, b: String },
-    /// Love and kinship across rivalries: married to, or kin of, someone on a rival side.
-    Tensions,
     /// Counts by trait, status and folder.
     Stats,
     /// Bring generated parts up to date: the map at the top of each placed note, the World Map
@@ -531,9 +525,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
         } => cmd_site(&cx, &out, public, title, repo, branch),
         Cmd::Missing { limit } => cmd_missing(&cx, limit),
         Cmd::Orphans { only } => cmd_orphans(&cx, &only),
-        Cmd::Kin { note } => cmd_kin(&cx, &note),
-        Cmd::Relation { a, b } => cmd_relation(&cx, &a, &b),
-        Cmd::Tensions => cmd_tensions(&cx),
         Cmd::Stats => cmd_stats(&cx),
         Cmd::Status => {
             let s = lorewright_core::git::status(&cx.root)?;
@@ -1466,102 +1457,6 @@ fn cmd_orphans(cx: &Ctx, only: &str) -> Res<ExitCode> {
         }
         if !cx.quiet {
             println!("{} orphans", v.len());
-        }
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-// ---- lineage (the lineage plugin's maths; read-only) ----
-
-fn index_of(cx: &Ctx, name: &str) -> Res<usize> {
-    let n = find(cx, name)?;
-    Ok(cx.vault.index_of(&n.rel).expect("found notes are in the vault"))
-}
-
-fn cmd_kin(cx: &Ctx, name: &str) -> Res<ExitCode> {
-    use lorewright_lineage::Kin;
-    let i = index_of(cx, name)?;
-    let k = Kin::of(&cx.vault);
-    let list = k.kin_of(&cx.vault, i);
-    let stem = |j: usize| cx.vault.notes[j].stem.clone();
-    if cx.json {
-        let o: Vec<Json> = list
-            .iter()
-            .map(|e| {
-                json!({"name": stem(e.who), "is": e.words, "group": e.group.name(), "worked_out": e.worked_out,
-                       "from": k.sources(&cx.vault, i, e.who)})
-            })
-            .collect();
-        println!("{}", Json::Array(o));
-    } else if list.is_empty() {
-        println!(
-            "no kin recorded for {} (parents, children, spouse, friends, rivals)",
-            stem(i)
-        );
-    } else {
-        for e in &list {
-            let mark = if e.worked_out { "  (worked out)" } else { "" };
-            println!("{}: {}{mark}", stem(e.who), e.words);
-        }
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn cmd_relation(cx: &Ctx, a: &str, b: &str) -> Res<ExitCode> {
-    use lorewright_lineage::Kin;
-    let (ia, ib) = (index_of(cx, a)?, index_of(cx, b)?);
-    let k = Kin::of(&cx.vault);
-    let stem = |j: usize| cx.vault.notes[j].stem.clone();
-    let Some(r) = k.relation(&cx.vault, ia, ib) else {
-        if cx.json {
-            println!("null");
-        } else {
-            println!("{} and {} aren't connected by family or ties", stem(ia), stem(ib));
-        }
-        return Ok(ExitCode::from(1));
-    };
-    // Each step, and the fields it was written in.
-    let steps: Vec<Json> = r
-        .path
-        .windows(2)
-        .map(|w| json!({"from": stem(w[0]), "to": stem(w[1]), "is": k.step_word(&cx.vault, w[0], w[1]), "fields": k.sources(&cx.vault, w[0], w[1])}))
-        .collect();
-    if cx.json {
-        println!(
-            "{}",
-            json!({"a": stem(ia), "b": stem(ib), "is": r.words, "by": r.how.name(), "worked_out": r.worked_out,
-                   "path": r.path.iter().map(|&j| stem(j)).collect::<Vec<_>>(), "steps": steps})
-        );
-    } else {
-        println!("{} is {}'s {} (by {})", stem(ib), stem(ia), r.words, r.how.name());
-        if !cx.quiet {
-            println!(
-                "  via {}",
-                r.path.iter().map(|&j| stem(j)).collect::<Vec<_>>().join(" > ")
-            );
-        }
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn cmd_tensions(cx: &Ctx) -> Res<ExitCode> {
-    use lorewright_lineage::{Kin, tensions};
-    let k = Kin::of(&cx.vault);
-    let list = tensions(&cx.vault, &k);
-    let stem = |j: usize| cx.vault.notes[j].stem.clone();
-    if cx.json {
-        let o: Vec<Json> = list
-            .iter()
-            .map(|t| json!({"people": t.people.iter().map(|&j| stem(j)).collect::<Vec<_>>(),
-                            "factions": t.factions.iter().map(|&j| stem(j)).collect::<Vec<_>>(), "why": t.why}))
-            .collect();
-        println!("{}", Json::Array(o));
-    } else {
-        for t in &list {
-            println!("{}", t.why);
-        }
-        if !cx.quiet {
-            println!("{} tensions", list.len());
         }
     }
     Ok(ExitCode::SUCCESS)
