@@ -52,6 +52,9 @@ enum Cmd {
         /// Only findings whose path contains this text.
         #[arg(long, default_value = "")]
         only: String,
+        /// Time loading the vault and each rule, slowest first, instead of listing findings.
+        #[arg(long)]
+        profile: bool,
     },
     /// Read a note: its fields, or just some of them, or one section of its body.
     Get {
@@ -533,7 +536,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         quiet: cli.quiet,
     };
     match cli.cmd {
-        Cmd::Check { summary, only } => cmd_check(&cx, summary, &only),
+        Cmd::Check { profile: true, .. } => cmd_check_profile(&cx),
+        Cmd::Check { summary, only, .. } => cmd_check(&cx, summary, &only),
         Cmd::Get {
             note,
             fields,
@@ -1966,6 +1970,42 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// `check --profile`: where a full check spends its time.
+fn cmd_check_profile(cx: &Ctx) -> Res<ExitCode> {
+    use std::time::Instant;
+    let t = Instant::now();
+    let vault = Vault::open(&cx.root).map_err(|e| e.to_string())?;
+    let load = t.elapsed();
+    let t = Instant::now();
+    let schema = Schema::load(&cx.root.join(".types"))?;
+    let types = t.elapsed();
+    let levels = check::levels(&cx.root).unwrap_or_default();
+    let t = Instant::now();
+    let (_, mut times) = check::run_timed(&check::rules(), &levels, &vault, &schema);
+    let total = t.elapsed();
+    times.sort_by_key(|t| std::cmp::Reverse(t.took));
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    if cx.json {
+        let parts: Vec<Json> = times
+            .iter()
+            .map(|t| json!({"part": t.part, "ms": ms(t.took), "found": t.found}))
+            .collect();
+        println!(
+            "{}",
+            json!({"notes": vault.notes.len(), "load_ms": ms(load), "types_ms": ms(types), "check_ms": ms(total), "parts": parts})
+        );
+    } else {
+        println!("{} notes", vault.notes.len());
+        println!("{:>9.1} ms  read the vault", ms(load));
+        println!("{:>9.1} ms  read .types", ms(types));
+        println!("{:>9.1} ms  check, of which:", ms(total));
+        for t in &times {
+            println!("{:>12.1} ms  {} ({} found)", ms(t.took), t.part, t.found);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_site(

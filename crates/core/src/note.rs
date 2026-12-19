@@ -6,8 +6,6 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Za-z_][\w -]*?):(.*)$").unwrap());
-static LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"!?\[\[([^\[\]|#^]*)(?:[#^][^\[\]|]*)?(?:\|[^\[\]]*)?\]\]").unwrap());
 
 #[derive(Debug, Clone)]
 pub struct Note {
@@ -131,12 +129,32 @@ pub fn parse_components(raw: &str) -> Vec<String> {
 }
 
 /// Link targets in a piece of text: `[[Target]]`, `[[Target|text]]`, `[[Target#h]]`, `![[embed]]`.
+///
+/// A plain scan rather than a regex: every checker rule reads links, often on several threads
+/// at once, and a shared regex makes them queue for its cache.
 pub fn links(text: &str) -> Vec<String> {
-    LINK.captures_iter(text)
-        // `[[Name\|shown]]` is how a link with display text is written inside a table row.
-        .map(|c| c[1].trim().trim_end_matches('\\').trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect()
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(off) = text[i..].find("[[") {
+        let start = i + off + 2;
+        // The link runs to the first bracket; it must be `]]` with no `[` or `]` inside.
+        match b[start..].iter().position(|&c| c == b'[' || c == b']') {
+            Some(p) if b[start + p] == b']' && b.get(start + p + 1) == Some(&b']') => {
+                let inner = &text[start..start + p];
+                let target = inner.split(['|', '#', '^']).next().unwrap_or("");
+                // `[[Name\|shown]]` is how a link with display text is written inside a table row.
+                let t = target.trim().trim_end_matches('\\').trim();
+                if !t.is_empty() {
+                    out.push(t.to_string());
+                }
+                i = start + p + 2;
+            }
+            Some(_) => i = i + off + 1,
+            None => break,
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -164,5 +182,30 @@ mod tests {
             vec!["region", "feature"]
         );
         assert_eq!(parse_components("character"), vec!["character"]);
+    }
+}
+
+#[cfg(test)]
+mod scan {
+    /// The scanner finds what the old link regex found (checked across a whole vault when it
+    /// replaced it), including the odd cases.
+    #[test]
+    fn scan_matches_the_old_regex() {
+        let re = regex::Regex::new(r"!?\[\[([^\[\]|#^]*)(?:[#^][^\[\]|]*)?(?:\|[^\[\]]*)?\]\]").unwrap();
+        for s in [
+            "[[[x]]",
+            "[[a|b]] [[c#d|e]] ![[f.png]] [[g^h]]",
+            "[[ ]] [[x",
+            "]] [[y]]]",
+            "[[a[b]] [[c]]",
+            "| [[U\\|Old]] |",
+        ] {
+            let old: Vec<String> = re
+                .captures_iter(s)
+                .map(|c| c[1].trim().trim_end_matches('\\').trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            assert_eq!(old, super::links(s), "{s}");
+        }
     }
 }
