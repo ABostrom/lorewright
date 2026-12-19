@@ -56,6 +56,25 @@ pub struct Stage {
     /// Can be switched off when the run starts.
     #[serde(default)]
     pub optional: bool,
+    /// The odds each one is made at all (`0.7`): a household has a spouse seven times in ten.
+    #[serde(default)]
+    pub chance: Option<f64>,
+    /// Only for starting notes whose field matches: `when = { field = "profession", is = "smith|miller" }`
+    /// (`is` takes the same tests as a `switch` case: `">40"`, `"20-30"`...). `not = true` flips it.
+    #[serde(default)]
+    pub when: Option<When>,
+    /// After each is made, add it to this list on the note it started from (`leadership`), so the
+    /// link runs both ways even where the vault keeps no two-way rule for it.
+    #[serde(default)]
+    pub link_back: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct When {
+    pub field: String,
+    pub is: String,
+    #[serde(default)]
+    pub not: bool,
 }
 
 /// A generator run, as it travels between the app, the host and the plugin (JSON).
@@ -79,6 +98,10 @@ pub struct Request {
     /// Conflict ids accepted as they are.
     #[serde(default)]
     pub keep: Vec<String>,
+    /// A point on the world map to make it at. The first stage's drafts read their surroundings
+    /// (`{here.*}`), and locking in places them there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
@@ -110,12 +133,34 @@ pub struct Outcome {
 pub trait Stager: World {
     /// Stage a draft as a note under `name`; returns its path.
     fn stage(&mut self, d: &Draft, name: &str) -> Result<String, String>;
+    /// Add `item` to the list `field` on the note called `on`.
+    fn link(&mut self, on: &str, field: &str, item: &str) -> Result<(), String>;
+}
+
+/// Whether the note called `name` passes a stage's `when`.
+fn passes(world: &dyn World, name: &str, w: &When) -> bool {
+    let Ok(rel) = world.resolve(name) else {
+        return false;
+    };
+    let Ok(n) = world.note(&rel) else { return false };
+    let vals: Vec<String> = lorewright_core::query::values(&n, &w.field)
+        .iter()
+        .map(|v| {
+            let v = lorewright_core::note::scalar(v).to_string();
+            lorewright_core::note::links(&v).first().cloned().unwrap_or(v)
+        })
+        .filter(|v| !v.trim().is_empty())
+        .collect();
+    let mut t = toml::Table::new();
+    t.insert(w.is.clone(), T::Boolean(true));
+    crate::pick_case(&t, &vals).is_some() != w.not
 }
 
 /// Stands in for a name that hasn't been picked, so the draft can still be staged and linked to.
 pub fn stand_in(d: &Draft, key: &str) -> String {
     let t = d.traits.first().map(String::as_str).unwrap_or("note");
-    format!("Unnamed {t} {key}")
+    // A key is a path (`village.0/folk.2`): no slashes in a file name.
+    format!("Unnamed {t} {}", key.replace('/', " "))
 }
 
 fn mix(seed: u64, key: &str) -> u64 {
@@ -178,10 +223,22 @@ pub fn run(reg: &Registry, world: &mut dyn Stager, req: &Request) -> Result<Outc
             }
         };
         for (parent, prefix) in &parents {
+            if let (Some(w), Some(p)) = (&st.when, parent)
+                && !passes(&*world, p, w)
+            {
+                continue;
+            }
             let mut count_rng = Rng::new(mix(req.seed, &format!("{prefix}{}#n", st.id)));
             let n = crate::count(st.n.as_ref(), &mut count_rng);
             for i in 0..n {
                 let key = format!("{prefix}{}.{i}", st.id);
+                // A pin on the key makes it whatever the odds said.
+                if let Some(c) = st.chance
+                    && !req.pins.contains_key(&key)
+                    && Rng::new(mix(seed_for(req, &key), "chance")).unit() >= c
+                {
+                    continue;
+                }
                 let pins = req.pins.get(&key);
                 let set: Fields = pins
                     .map(|p| {
@@ -198,6 +255,11 @@ pub fn run(reg: &Registry, world: &mut dyn Stager, req: &Request) -> Result<Outc
                     set,
                     name,
                     folder: None,
+                    at: if parent == &req.from && prefix.is_empty() {
+                        req.at
+                    } else {
+                        None
+                    },
                 };
                 let d = reg
                     .generator(&st.generator)
@@ -209,6 +271,11 @@ pub fn run(reg: &Registry, world: &mut dyn Stager, req: &Request) -> Result<Outc
                     d.name.clone()
                 };
                 world.stage(&d, &staged_as).map_err(|e| format!("{key}: {e}"))?;
+                if let (Some(f), Some(p)) = (&st.link_back, parent) {
+                    world
+                        .link(p, f, &format!("[[{staged_as}]]"))
+                        .map_err(|e| format!("{key}: {e}"))?;
+                }
                 made.push(Made {
                     key,
                     stage: st.id.clone(),

@@ -17,8 +17,69 @@ a house), so what it makes belongs there. From the CLI: `lorewright gen` (see CL
 | `.lorewright/names/<name>.toml` | a name grammar: parts, patterns per kind, rules (`forbid`, `min`, `max`) |
 | `.types/<trait>.toml` | `gen = { ... }` on a field: how that field is picked whenever that trait is generated |
 
-Pickers are documented at the top of `crates/gen/src/lib.rs`. Generators make data only (fields,
-links, names): never prose.
+Generators make data only (fields, links, names): never prose.
+
+## Pickers
+
+Each field in `[fields]` has one picker:
+
+| Picker | What it gives |
+|---|---|
+| `table = { a = 3, b = 1 }` | one value, weighted |
+| `pick = [...]` | one value; `exclude = "{field}"` leaves out what another field holds |
+| `list = "name"`, `n = 2` | values from `.lorewright/lists/name.toml`. `list = "customs+customs-{culture}"` joins lists; a list whose name holds a placeholder that has no value is skipped |
+| `copy = "its.province"` | from the starting note (`its`), the map point (`here.region`), or a note this draft links to (`spouse.surname`). `one = true` takes one of many |
+| `query = '...'`, `field = "race"` | from the notes a query finds |
+| `names = "imperial"` | a name from a grammar; `kind = "family|person"` tries kinds in turn; `parts = { family = "{surname}" }` fixes parts |
+| `value = "..."` | exactly this (placeholders filled) |
+| `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums of fields, with `min`/`max` |
+| `on = "{field}", cases = {...}` | a switch: the first case that matches decides, even if it picks nothing |
+
+Switch cases match exactly, with `a|b` for either, `*` globs, number tests (`>60`, `<16`, `20-30`,
+`>20 <30`, commas for any of) and `_` for anything else.
+
+Any picker also takes:
+
+- `chance = 0.3`: only sometimes;
+- `else = { ... }`: a picker to use when this one gives nothing (no case matched, or chance failed);
+- `gap = "no surnames for {culture}"`: recorded when this picker comes up empty. Gaps are shown beside
+  the draft ("Gaps in the lore") and by `gen ... --each`: they are the lore's to-do list.
+
+Placeholders: `{field}`, `{field:first}` / `{field:last}` (a word of it), `{it}` (the starting note),
+`{its.path}`, `{here.key}`, `{field.sub}` (a field of the note a link points to, even one still in the
+draft). Fields are picked in the order their placeholders need, whatever order they're written in.
+A field whose name starts with `_` steers other picks and is never written to the note.
+
+Preset options: `context = false` skips the trait's built-in `[from]` context; `folder = "same"` files
+the note beside its starting note, or `folder = "Places/{continent}/Locations"` builds a path.
+
+## Names
+
+A grammar in `.lorewright/names/` has `[parts]`, `[patterns]` keyed by `kind` or `kind.subtype`
+(`person.female`, `building.smithy`), and `[rules]` (`forbid` regexes, `min`, `max`). `for = [...]`
+makes it answer to other names too (the cultures, factions or regions that use it), so a picker can
+ask for `names = "{culture}"`. `given = [...]` lists parts that come from `parts` overrides.
+`[lookup.<part>]` maps a value to a part (a profession to a trade surname): unknown values fall back
+to the part's own list. A name too like one already in the vault is rerolled; a grammar that runs
+dry leaves the name for you to give, with a gap.
+
+## Where on the map
+
+Started at a map point (the app's **Make it at the map point**, or `gen --at x,y`), a run knows the
+ground there, as `here.*`:
+
+| Key | What |
+|---|---|
+| `here.region` / `here.near_region` | the region drawn around the point, or the one most nearby places belong to |
+| `here.river`, `here.rivers`, `here.water` | rivers and lakes within reach |
+| `here.range` | mountains near enough to see (`here.kinds` says `mountains` or `foothills`) |
+| `here.settlement`, `here.settlements` | towns close by |
+| `here.kinds` | the kinds of feature the point sits in, plus `river`, `coast`, `lake`, `estuary` |
+| `here.on_water` | `yes` if the point is in the sea, read from the painted map |
+| `here.x`, `here.y` | the point |
+
+Locking in puts the first draft on the world map at that point. `lorewright here x,y` prints the
+facts for a point.
 
 ## Pipelines
 
@@ -39,6 +100,10 @@ n = [2, 4]                # two to four per village
 optional = true           # can be switched off
 ```
 
+A stage can also have `chance = 0.25` (only sometimes, per parent), `when = { field = "profession",
+is = "smith|miller" }` (only for parents whose field matches; `not` for the reverse) and
+`link_back = "leadership"` (add each new note to that list on its parent).
+
 Every draft has a key that is its path: `village.0/folk.2`. Pins, rerolls and kept conflicts hang on
 the key, and each draft's seed comes from (run seed, key), so rerolling one villager, or switching a
 stage off, leaves every other draft as it was. A request with the same seed always gives the same
@@ -53,9 +118,27 @@ After every change the draft is validated. Built-in rules:
 | `unnamed` | a draft has no name (locking in is refused) | `reroll` |
 | `name-echo` | a name given by hand sounds too like one in the vault | `reroll`, `keep` |
 | `ask` | a generator left fields for you to fill in | `keep` |
+| `on-water` | a place drafted at a point in the sea | `keep` |
+| `age-order` | a child older than a parent allows | `reroll`, `keep` |
 
 The vault check also runs on the staged notes: new errors are shown before you lock in. Two-way
 links (a village's province listing it) are kept by core, not by each generator.
+
+## Roles and titles
+
+`role` on a character is a neutral key (`head`, `ruler`, `priest`) and `role_of` the place or group
+it is held over. `.lorewright/roles.toml` turns that into words:
+
+```toml
+[head]
+word = "Headman"
+female = "Headwoman"
+[head.Thraysian.settlement]
+word = "Kadkhuda"
+```
+
+The most specific entry wins: culture, then the trait of what the role is `of`. A Thraysian
+settlement's head reads "Kadkhuda of Deh-e Zarin". `lorewright titles [note]` prints them.
 
 ## Extending, in Rust
 

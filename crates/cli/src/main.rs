@@ -258,10 +258,34 @@ enum Cmd {
         /// Write the drafts as notes, in one transaction.
         #[arg(long)]
         lock: bool,
+        /// Make it at a point on the world map ("x,y" fractions): it reads its surroundings there,
+        /// and locking in places it on the map.
+        #[arg(long)]
+        at: Option<String>,
+        /// Dry-run it from every note with this trait and list the gaps in the lore it ran into.
+        #[arg(long)]
+        each: Option<String>,
     },
+    /// The titles a character's roles give them, worded by `.lorewright/roles.toml` for who they are
+    /// and what the role is of ("Reeve of Old Ashstead"). Without a note: every character with a role.
+    Titles { note: Option<String> },
+    /// What the world map knows about a point ("x,y" fractions): the region, rivers, coast,
+    /// mountains and settlements around it. What a generator made there reads as `{here.*}`.
+    Here { at: String },
     /// Follow the painted map from one point to another (map fractions "x,y"), along pixels like
-    /// those at the two ends: prints the corners as JSON, ready for maps/renascita.json.
-    Trace { from: String, to: String },
+    /// those at the two ends: prints the corners as JSON, ready for the map file.
+    Trace {
+        from: String,
+        to: String,
+        /// The place whose map to follow (default: the world map).
+        #[arg(long)]
+        map: Option<String>,
+    },
+    /// The vault's maps: the world map, and maps of single places (a city, a district).
+    Maps {
+        #[command(subcommand)]
+        action: MapCmd,
+    },
     /// What has changed in the vault's git repository, and how far it is from the remote.
     Status,
     /// Bring in what changed on the remote (fast-forward, or merge).
@@ -272,6 +296,41 @@ enum Cmd {
         #[arg(short, long, default_value = "Edits in Lorewright")]
         message: String,
         files: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum MapCmd {
+    /// Every map, nested under the map it sits in, with how many places each has.
+    List,
+    /// Give a place a map of its own from a picture: copies it to images/maps/ and starts
+    /// maps/<place>.json (same format as the world map, keyed by note name).
+    New { place: String, picture: PathBuf },
+    /// Put a note on a place's map as a point: at "x,y" (map fractions), or on a free spot of dry
+    /// land near the middle (or near --near "x,y").
+    Place {
+        /// The place whose map it goes on.
+        map: String,
+        name: String,
+        #[arg(long)]
+        at: Option<String>,
+        #[arg(long)]
+        near: Option<String>,
+    },
+    /// Which maps a note is on, and where.
+    Find { name: String },
+    /// Smart region fill: the outline of the painted region around "x,y" (map fractions), as an
+    /// area's corners. With --save NAME it is written to the map as NAME's area.
+    Fill {
+        at: String,
+        /// The place whose map to fill on (default: the world map).
+        #[arg(long)]
+        map: Option<String>,
+        /// How far the fill spreads into different colours (default 30).
+        #[arg(long, default_value_t = 30.)]
+        spread: f64,
+        #[arg(long)]
+        save: Option<String>,
     },
 }
 
@@ -540,6 +599,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
             request,
             save,
             lock,
+            at,
+            each,
         } => {
             let g = lorewright_gen::Generators::new(&cx.root);
             match run.as_deref() {
@@ -587,6 +648,9 @@ fn run(cli: Cli) -> Res<ExitCode> {
             if let Some(s) = seed {
                 req.seed = s;
             }
+            if let Some(a) = &at {
+                req.at = Some(point(a)?);
+            }
             for o in off {
                 if !req.off.contains(&o) {
                     req.off.push(o);
@@ -619,6 +683,44 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 std::fs::write(p, serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;
             }
+            if let Some(t) = &each {
+                // Every gap, with the notes that ran into it.
+                let mut gaps: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+                let starts: Vec<String> = cx
+                    .vault
+                    .notes
+                    .iter()
+                    .filter(|n| n.components.iter().any(|c| c == t))
+                    .map(|n| n.stem.clone())
+                    .collect();
+                for s in &starts {
+                    let mut r = req.clone();
+                    r.from = Some(s.clone());
+                    let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "gen gaps");
+                    match g.run(&mut ops, &r) {
+                        Ok(out) => {
+                            for m in &out.drafts {
+                                for gap in &m.draft.gaps {
+                                    let e = gaps.entry(gap.clone()).or_default();
+                                    if !e.contains(s) {
+                                        e.push(s.clone());
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => gaps.entry(format!("can't run: {e}")).or_default().push(s.clone()),
+                    }
+                }
+                if cx.json {
+                    println!("{}", serde_json::to_string(&gaps).map_err(|e| e.to_string())?);
+                } else {
+                    for (gap, from) in &gaps {
+                        println!("{gap}  ({})", from.join(", "));
+                    }
+                    println!("{} gap(s) from {} {t} note(s)", gaps.len(), starts.len());
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
             if lock {
                 let label = format!("gen {}", req.run);
                 let gen_ref = &g;
@@ -636,6 +738,11 @@ fn run(cli: Cli) -> Res<ExitCode> {
                             .collect::<Vec<_>>()
                             .join(", ")
                     ));
+                    if !cx.dry_run
+                        && let Some(placed) = gen_ref.place(req_ref, &out)?
+                    {
+                        ops.log.push(format!("placed {placed} on the map"));
+                    }
                     Ok(())
                 });
             }
@@ -666,6 +773,12 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 for c in &out.conflicts {
                     println!("! {}  {}  (fix: {})", c.id, c.message, c.fixers.join(", "));
                 }
+                let mut gaps: Vec<&String> = out.drafts.iter().flat_map(|m| &m.draft.gaps).collect();
+                gaps.sort();
+                gaps.dedup();
+                for g in gaps {
+                    println!("? gap: {g}");
+                }
                 if plan.errors_after > plan.errors_before {
                     println!(
                         "! vault check: {} new error(s) once written",
@@ -676,23 +789,51 @@ fn run(cli: Cli) -> Res<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Trace { from, to } => {
-            let pt = |s: &str| -> Result<[f64; 2], String> {
-                let v: Vec<f64> = s.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-                (v.len() == 2)
-                    .then(|| [v[0], v[1]])
-                    .ok_or(format!("expected x,y: {s}"))
-            };
-            let (a, b) = (pt(&from)?, pt(&to)?);
-            let map: serde_json::Value = serde_json::from_str(
-                &std::fs::read_to_string(cx.root.join("maps/renascita.json")).map_err(|e| e.to_string())?,
-            )
-            .map_err(|e| e.to_string())?;
-            let image = cx.root.join("maps").join(
-                map["image"]
-                    .as_str()
-                    .unwrap_or("../images/maps/renascita-map.jpg"),
-            );
+        Cmd::Titles { note } => {
+            let roles = lorewright_core::roles::Roles::load(&cx.root)?;
+            let mut out: Vec<(String, Vec<String>)> = Vec::new();
+            for n in &cx.vault.notes {
+                if let Some(want) = &note
+                    && !n.stem.eq_ignore_ascii_case(want.trim_matches(['[', ']']))
+                {
+                    continue;
+                }
+                let t = roles.titles(&cx.vault, n);
+                if !t.is_empty() {
+                    out.push((n.stem.clone(), t));
+                }
+            }
+            if cx.json {
+                println!("{}", serde_json::to_string(&out).map_err(|e| e.to_string())?);
+            } else {
+                for (n, t) in &out {
+                    println!("{n}: {}", t.join("; "));
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Here { at } => {
+            let at = point(&at)?;
+            let files = lorewright_build::Config::load(&cx.root)?
+                .map_files(&cx.root)
+                .ok_or("this vault has no world map")?;
+            let map = lorewright_build::map::load(&files.data)?;
+            let ops = Ops::new(&cx.vault, cx.schema.as_ref(), "here");
+            let img = lorewright_build::trace::open(&files.image).ok();
+            let h = lorewright_gen::here::here_with(&ops, &map, img.as_ref(), at);
+            if cx.json {
+                println!("{}", serde_json::to_string(&h.facts).map_err(|e| e.to_string())?);
+            } else {
+                for (k, v) in &h.facts {
+                    println!("{k}: {}", v.join("; "));
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Maps { action } => cmd_maps(&cx, action),
+        Cmd::Trace { from, to, map } => {
+            let (a, b) = (xy(&from)?, xy(&to)?);
+            let image = pick_map(&cx, map.as_deref())?.image;
             let img = lorewright_build::trace::open(&image)?;
             let pts: Vec<[f64; 2]> = lorewright_build::trace::trace(&img, a, b)
                 .into_iter()
@@ -1509,6 +1650,186 @@ fn view_query(cx: &Ctx, name: &str) -> Res<String> {
         .ok_or_else(|| format!("no saved view called {name:?} (see `lorewright views list`)"))
 }
 
+/// "x,y" as map fractions.
+fn xy(s: &str) -> Res<[f64; 2]> {
+    let v: Vec<f64> = s.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    (v.len() == 2 && v.iter().all(|c| (0.0..=1.0).contains(c)))
+        .then(|| [v[0], v[1]])
+        .ok_or(format!("expected x,y as fractions of the map (0 to 1): {s}"))
+}
+
+/// The map of `place`, or the world map.
+fn pick_map(cx: &Ctx, place: Option<&str>) -> Res<lorewright_build::atlas::MapInfo> {
+    let atlas = lorewright_build::atlas::Atlas::load(&cx.root);
+    let i = match place {
+        Some(p) => atlas.of_place(p).ok_or(format!("{p} has no map of its own"))?,
+        None => 0,
+    };
+    atlas.maps.get(i).cloned().ok_or("this vault has no map".into())
+}
+
+fn cmd_maps(cx: &Ctx, action: MapCmd) -> Res<ExitCode> {
+    use lorewright_build::{atlas, fill, map};
+    let rel = |p: &std::path::Path| {
+        p.strip_prefix(&cx.root)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    match action {
+        MapCmd::List => {
+            let a = atlas::Atlas::load(&cx.root);
+            if cx.json {
+                let out: Vec<Json> = a
+                    .maps
+                    .iter()
+                    .map(|m| {
+                        json!({"name": m.name, "of": m.of, "data": rel(&m.data), "image": rel(&m.image),
+                               "parent": m.parent.map(|p| a.maps[p].name.clone()), "places": m.names.len()})
+                    })
+                    .collect();
+                println!("{}", Json::Array(out));
+            } else {
+                fn show(a: &atlas::Atlas, i: usize, depth: usize, rel: &dyn Fn(&std::path::Path) -> String) {
+                    let m = &a.maps[i];
+                    println!(
+                        "{}{}  ({} places, {})",
+                        "  ".repeat(depth),
+                        m.name,
+                        m.names.len(),
+                        rel(&m.data)
+                    );
+                    for c in a.children(i) {
+                        show(a, c, depth + 1, rel);
+                    }
+                }
+                if !a.maps.is_empty() {
+                    show(&a, 0, 0, &rel);
+                }
+            }
+        }
+        MapCmd::New { place, picture } => {
+            if !matches!(
+                cx.vault.resolve(&place),
+                Some(lorewright_core::vault::Target::Note(_))
+            ) {
+                return Err(format!("no note called {place}: make the note first"));
+            }
+            if cx.dry_run {
+                println!(
+                    "would copy {} and write {}",
+                    picture.display(),
+                    rel(&atlas::file_for(&cx.root, &place))
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            let data = atlas::create(&cx.root, &place, &picture)?;
+            println!("{place} has a map: {}", rel(&data));
+        }
+        MapCmd::Place {
+            map: of,
+            name,
+            at,
+            near,
+        } => {
+            let m = pick_map(cx, Some(&of))?;
+            let at = match at {
+                Some(a) => {
+                    let a = xy(&a)?;
+                    let mut feats = map::load(&m.data)?;
+                    if let Some(f) = feats.get(&name) {
+                        return Err(format!("{name} is already on {of}'s map, at {:?}", f.label_at()));
+                    }
+                    feats.insert(name.clone(), map::Feature::Point { at: a });
+                    if !cx.dry_run {
+                        map::save(&m.data, &feats)?;
+                    }
+                    a
+                }
+                None if cx.dry_run => {
+                    let feats = map::load(&m.data)?;
+                    let img = lorewright_build::trace::open(&m.image).ok();
+                    let near = near.as_deref().map(xy).transpose()?.unwrap_or([0.5, 0.5]);
+                    atlas::free_spot(&feats, img.as_ref(), near, 0.04)
+                }
+                None => {
+                    let near = near.as_deref().map(xy).transpose()?;
+                    atlas::place_new(&cx.root, &of, &name, near)?
+                }
+            };
+            println!(
+                "{name} on {of}'s map at {:.4},{:.4}{}",
+                at[0],
+                at[1],
+                if cx.dry_run { " (dry run)" } else { "" }
+            );
+        }
+        MapCmd::Find { name } => {
+            let a = atlas::Atlas::load(&cx.root);
+            let mut out = Vec::new();
+            for i in a.holding(&name) {
+                let feats = map::load(&a.maps[i].data)?;
+                if let Some(f) = feats.get(&name) {
+                    let at = f.label_at();
+                    out.push(json!({"map": a.maps[i].name, "at": [at[0], at[1]]}));
+                    if !cx.json {
+                        println!("{}: {:.4},{:.4}", a.maps[i].name, at[0], at[1]);
+                    }
+                }
+            }
+            if let Some(i) = a.of_place(&name)
+                && !cx.json
+            {
+                println!("has its own map: {}", rel(&a.maps[i].data));
+            }
+            if cx.json {
+                println!(
+                    "{}",
+                    json!({"on": out, "own_map": a.of_place(&name).map(|i| rel(&a.maps[i].data))})
+                );
+            } else if out.is_empty() && a.of_place(&name).is_none() {
+                println!("{name} is on no map");
+            }
+        }
+        MapCmd::Fill {
+            at,
+            map: of,
+            spread,
+            save,
+        } => {
+            let m = pick_map(cx, of.as_deref())?;
+            let img = lorewright_build::trace::open(&m.image)?;
+            let f = fill::fill(&img, xy(&at)?, spread, 0.35)?;
+            if let Some(name) = save {
+                let mut feats = map::load(&m.data)?;
+                let label = feats.get(&name).and_then(|f| match f {
+                    map::Feature::Area { label, .. } | map::Feature::Line { label, .. } => *label,
+                    _ => None,
+                });
+                feats.insert(
+                    name.clone(),
+                    map::Feature::Area {
+                        parts: vec![f.corners.clone()],
+                        label,
+                    },
+                );
+                if !cx.dry_run {
+                    map::save(&m.data, &feats)?;
+                }
+                println!(
+                    "{name}: {} corners, {:.1}% of the map{}",
+                    f.corners.len(),
+                    f.share * 100.,
+                    if cx.dry_run { " (dry run)" } else { "" }
+                );
+            } else {
+                println!("{}", serde_json::to_string(&f.corners).unwrap());
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_views(cx: &Ctx, action: ViewCmd) -> Res<ExitCode> {
     use lorewright_core::browse;
     use lorewright_core::views::{self, View};
@@ -1606,4 +1927,15 @@ fn cmd_views(cx: &Ctx, action: ViewCmd) -> Res<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// "x,y" map fractions.
+fn point(s: &str) -> Result<[f64; 2], String> {
+    let (x, y) = s.split_once(',').ok_or(format!("a point is \"x,y\": {s}"))?;
+    let f = |v: &str| {
+        v.trim()
+            .parse::<f64>()
+            .map_err(|_| format!("a point is \"x,y\": {s}"))
+    };
+    Ok([f(x)?, f(y)?])
 }

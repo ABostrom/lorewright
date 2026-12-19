@@ -129,7 +129,7 @@ function showNote(i) {
   const fields = parseFm(n.fm).filter(([k]) => k !== "components" && !k.startsWith("aat-") && k !== "timelines");
   const shown = fields.filter(([, v]) => items(v).length);
   $("#right").innerHTML = `<div class="side">
-    <h4>DETAILS</h4><div class="fields">${shown.map(([k, v]) => `<span class="k">${esc(k)}</span><span>${items(v).map(linkify).join("<br>")}</span>`).join("")}</div>
+    <h4>DETAILS</h4><div class="fields">${shown.map(([k, v]) => `<span class="k">${esc(k)}</span><span>${items(v).map((x) => `<div>${linkify(x)}</div>`).join("")}</span>`).join("")}</div>
     <h4>LINKED FROM (${backlinks[i].length})</h4>${backlinks[i].map((j) => `<a href="${href(notes[j].n)}">${esc(notes[j].n)}</a>`).join("")}
     <h4>PATH</h4><span class="muted">${esc(n.p)}</span></div>`;
   document.querySelectorAll(".tree a.on").forEach((a) => a.classList.remove("on"));
@@ -263,7 +263,7 @@ function brender() {
     $("#bres").querySelectorAll("[data-open]").forEach((a) => (a.onclick = () => { bopen = bopen === a.dataset.open ? null : a.dataset.open; brender(); }));
   }
   $("#bres").querySelectorAll("[data-i]").forEach((el) => {
-    el.onclick = () => { bsel = +el.dataset.i; brender(); };
+    el.onclick = () => { bsel = +el.dataset.i; brender(); if (narrow.matches) sidebars.open("right"); };
     el.ondblclick = () => { location.hash = href(notes[+el.dataset.i].n); };
   });
   bdetails(out);
@@ -343,7 +343,7 @@ function showMap(focus) {
   const KINDS = [["settlement", "Settlements"], ["landmark", "Landmarks"], ["region", "Regions"], ["continent", "Continents"], ["feature", "Forests, deserts…"], ["range", "Mountains"], ["waterway", "Rivers and seas"], ["other", "Other"], ["unwritten", "No note yet"]];
   const hidden = new Set(JSON.parse(localStorage.getItem("lw.mapHidden") || "[]"));
   const counts = {}; for (const p of pins) counts[p.kind] = (counts[p.kind] || 0) + 1;
-  const keyHtml = () => `<div class="maphead">Key</div>` + KINDS.filter(([k]) => counts[k]).map(([k, label]) =>
+  const keyHtml = () => `<div class="maphead" title="Show or hide the key">Key ▾</div>` + KINDS.filter(([k]) => counts[k]).map(([k, label]) =>
     `<button class="keyrow ${hidden.has(k) ? "off" : ""}" data-kind="${k}" aria-pressed="${!hidden.has(k)}"><i style="background:${placeColour[k] || "#5a5a5a"};${["settlement", "landmark", "other", "unwritten"].includes(k) ? "" : "border-radius:2px"}"></i><span>${label}</span><b>${counts[k]}</b></button>`).join("");
   const draw = () => {
     const w = W * zoom, h = H * zoom;
@@ -354,7 +354,13 @@ function showMap(focus) {
     $("#zoomv").textContent = Math.round(zoom * 100) + "%";
   };
   $("#main").innerHTML = `<div class="tools"><button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span></div><div class="mapbox"><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div><div class="mapkey" id="mapkey">${keyHtml()}</div></div>`;
+  if (narrow.matches && localStorage.getItem("lw.mapKey") !== "open") $("#mapkey").classList.add("shut");
   $("#mapkey").onclick = (e) => {
+    if (e.target.closest(".maphead")) {
+      const shut = $("#mapkey").classList.toggle("shut");
+      if (narrow.matches) localStorage.setItem("lw.mapKey", shut ? "shut" : "open");
+      return;
+    }
     const b = e.target.closest("[data-kind]"); if (!b) return;
     const k = b.dataset.kind; hidden.has(k) ? hidden.delete(k) : hidden.add(k);
     localStorage.setItem("lw.mapHidden", JSON.stringify([...hidden]));
@@ -379,15 +385,32 @@ function showMap(focus) {
     const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
     rezoom(zoom * Math.pow(e.ctrlKey ? 1.01 : 1.0015, -d), ...local(e));
   }, { passive: false });
-  // Drag to pan. A drag that moved more than a few pixels doesn't also follow a pin's link.
-  let drag = null, moved = 0;
+  // Drag to pan (mouse or one finger); two fingers pinch to zoom. A drag that moved more than a few
+  // pixels doesn't also follow a pin's link.
+  let drag = null, moved = 0, pinch = null;
+  const touches = new Map();
+  const spread = () => { const [a, b] = [...touches.values()]; return [Math.hypot(a[0] - b[0], a[1] - b[1]), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
   wrap.addEventListener("pointerdown", (e) => {
     // Left, middle or right button: drag to pan.
     if (e.button > 2) return;
     if (e.button === 1) e.preventDefault();
+    if (e.pointerType === "touch") {
+      touches.set(e.pointerId, local(e));
+      if (touches.size === 2) { const [d, x, y] = spread(); pinch = { d, z: zoom, x, y }; drag = null; moved = 99; return; }
+    }
     drag = [e.clientX, e.clientY]; moved = 0; wrap.classList.add("grabbing");
   });
   wrap.addEventListener("pointermove", (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, local(e));
+    if (pinch && touches.size === 2) {
+      if (!wrap.hasPointerCapture(e.pointerId)) wrap.setPointerCapture(e.pointerId);
+      const [d, x, y] = spread();
+      // Zoom about the fingers' midpoint, and follow it as it moves.
+      rezoom(pinch.z * (d / Math.max(pinch.d, 1)), pinch.x, pinch.y);
+      wrap.scrollLeft -= x - pinch.x; wrap.scrollTop -= y - pinch.y;
+      pinch.x = x; pinch.y = y; pinch.z = zoom; pinch.d = d;
+      return;
+    }
     if (!drag) return;
     const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
     moved += Math.abs(dx) + Math.abs(dy); drag = [e.clientX, e.clientY];
@@ -396,7 +419,11 @@ function showMap(focus) {
       wrap.scrollLeft -= dx; wrap.scrollTop -= dy;
     }
   });
-  const stop = () => { drag = null; wrap.classList.remove("grabbing"); };
+  const stop = (e) => {
+    touches.delete(e.pointerId);
+    if (touches.size < 2) pinch = null;
+    drag = null; wrap.classList.remove("grabbing");
+  };
   wrap.addEventListener("pointerup", stop);
   wrap.addEventListener("pointercancel", stop);
   wrap.addEventListener("click", (e) => { if (moved > 4) { e.preventDefault(); e.stopPropagation(); } }, true);
@@ -420,6 +447,12 @@ function showMap(focus) {
   });
   draw();
   const f = pins.find((p) => p.i === focus && focus != null);
+  // On a phone the whole map is a better start than one corner of it.
+  if (!f && narrow.matches && !showMap.seen) {
+    // Fill the height and start in the middle: a tall phone shows a strip of the world to pan along.
+    showMap.seen = true; zoom = Math.max(wrap.clientWidth / W, wrap.clientHeight / H); draw();
+    wrap.scrollLeft = (W * zoom - wrap.clientWidth) / 2; wrap.scrollTop = 0;
+  }
   if (f) { wrap.scrollLeft = f.at[0] * W * zoom - wrap.clientWidth / 2; wrap.scrollTop = f.at[1] * H * zoom - wrap.clientHeight / 2; }
 }
 
@@ -523,7 +556,11 @@ async function edit(i) {
   catch (e) { $("#main").innerHTML = `<p style="color:var(--missing)">Couldn't load the note: ${esc(e.message)}</p>`; return; }
   const text = b64decode(file.content);
   $("#main").innerHTML = `<div class="tools"><strong>${esc(n.n)}</strong><input id="msg" value="edit(${esc(n.n)}): from Lorewright web"><button id="save">Save to GitHub</button><a class="chip" href="${href(n.n)}">Cancel</a></div>
-    <div class="editor"><textarea id="src" spellcheck="true"></textarea><div class="note" id="pv"></div></div>`;
+    <div class="editor"><div class="flip"><a class="chip on" data-flip="write">Write</a><a class="chip" data-flip="preview">Preview</a></div><textarea id="src" spellcheck="true"></textarea><div class="note" id="pv"></div></div>`;
+  document.querySelectorAll("[data-flip]").forEach((a) => (a.onclick = () => {
+    $(".editor").classList.toggle("preview", a.dataset.flip === "preview");
+    document.querySelectorAll("[data-flip]").forEach((b) => b.classList.toggle("on", b === a));
+  }));
   const src = $("#src"); src.value = text;
   const preview = () => {
     const body = src.value.replace(/^---\n[\s\S]*?\n---\n?/, "");
@@ -551,6 +588,50 @@ function toast(msg, undo) {
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), undo ? 8000 : 4000);
 }
 
+// ---------- sidebars ----------
+// Wide screens: each sidebar sits beside the page and can be hidden (remembered). Narrow screens
+// (phones, portrait, thin windows): they slide in over the page and close again when you pick
+// something.
+const narrow = window.matchMedia("(max-width: 900px)");
+function sidebars() {
+  const body = document.body, left = $("#tleft"), right = $("#tright"), scrim = $("#scrim");
+  const hidden = (side) => localStorage.getItem("lw.hide." + side) === "1";
+  const sync = () => {
+    const wide = !narrow.matches, empty = !$("#right").childElementCount;
+    if (empty) body.classList.remove("open-right");
+    body.classList.toggle("hide-left", wide && hidden("left"));
+    body.classList.toggle("hide-right", wide && hidden("right"));
+    if (wide) body.classList.remove("open-left", "open-right");
+    scrim.hidden = !(body.classList.contains("open-left") || body.classList.contains("open-right"));
+    left.setAttribute("aria-pressed", String(wide ? !hidden("left") : body.classList.contains("open-left")));
+    right.setAttribute("aria-pressed", String(!empty && (wide ? !hidden("right") : body.classList.contains("open-right"))));
+    right.disabled = empty;
+  };
+  const toggle = (side) => {
+    if (narrow.matches) {
+      const open = !body.classList.contains("open-" + side);
+      body.classList.remove("open-left", "open-right");
+      body.classList.toggle("open-" + side, open);
+    } else localStorage.setItem("lw.hide." + side, hidden(side) ? "0" : "1");
+    sync();
+  };
+  sidebars.close = () => { body.classList.remove("open-left", "open-right"); sync(); };
+  sidebars.open = (side) => { if (narrow.matches) { body.classList.remove("open-left", "open-right"); body.classList.add("open-" + side); } sync(); };
+  left.onclick = () => toggle("left");
+  right.onclick = () => toggle("right");
+  scrim.onclick = sidebars.close;
+  // Picking a note in a drawer closes it.
+  $("#left").addEventListener("click", (e) => { if (narrow.matches && e.target.closest("a[href]")) sidebars.close(); });
+  $("#right").addEventListener("click", (e) => { if (narrow.matches && e.target.closest("a[href]")) sidebars.close(); });
+  new MutationObserver(sync).observe($("#right"), { childList: true });
+  narrow.addEventListener("change", sync);
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); toggle(e.altKey ? "right" : "left"); }
+    else if (e.key === "Escape" && narrow.matches && !scrim.hidden) sidebars.close();
+  });
+  sync();
+}
+
 // ---------- routing ----------
 function route() {
   const raw = location.hash.slice(1) || "/";
@@ -559,6 +640,9 @@ function route() {
   const qs = cut < 0 ? "" : raw.slice(cut + 1);
   const params = new URLSearchParams(qs || "");
   const named = (prefix) => resolve(path.slice(prefix.length));
+  if (narrow.matches) sidebars.close();
+  // The map, the graph and the editor fill the page; everything else scrolls.
+  $("#main").classList.toggle("fill", ["/map", "/e/", "/g/"].some((p) => path === p || (p.endsWith("/") && path.startsWith(p))));
   if (path.startsWith("/n/") && named("/n/") != null) return showNote(named("/n/"));
   if (path.startsWith("/e/") && named("/e/") != null) return edit(named("/e/"));
   if (path.startsWith("/g/") && named("/g/") != null) return showGraph(named("/g/"));
@@ -591,6 +675,9 @@ async function main() {
   savedViews();
   $("#filter").oninput = (e) => tree(e.target.value.trim().toLowerCase());
   $("#settings").onclick = setup;
+  sidebars();
+  const hint = () => ($("#find").placeholder = narrow.matches ? "Go to note…" : "Go to note…  (Ctrl K)");
+  narrow.addEventListener("change", hint); hint();
   setupFind();
   window.addEventListener("hashchange", route);
   route();
