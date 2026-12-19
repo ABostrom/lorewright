@@ -86,10 +86,15 @@ function search(q) {
   const m = /^([a-z\-]+):\s*(.*)$/.exec(q);
   if (m) { want = m[1]; q = m[2]; }
   const hits = [];
+  // Punctuation and spacing don't count, so "lions rest" finds Lion's Rest (as on the desktop).
+  const squash = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const sq = squash(q);
   notes.forEach((n, i) => {
-    if (want && !n.t.includes(want)) return;
-    const name = n.n.toLowerCase();
-    let score = name.startsWith(q) ? 0 : name.includes(q) ? 1 : n.aliases.some((a) => a.toLowerCase().includes(q)) ? 2 : -1;
+    if (want && !n.t.some((t) => t.startsWith(want))) return;
+    const name = n.n.toLowerCase(), sn = squash(n.n);
+    let score = name.startsWith(q) ? 0 : name.includes(q) ? 1
+      : sq && sn.startsWith(sq) ? 1 : sq && sn.includes(sq) ? 2
+      : n.aliases.some((a) => a.toLowerCase().includes(q) || (sq && squash(a).includes(sq))) ? 3 : -1;
     if (score >= 0) hits.push([score, n.n.length, i]);
   });
   return hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 30).map((h) => h[2]);
