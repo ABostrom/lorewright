@@ -19,6 +19,7 @@ lorewright-publish = { path = "../plugins/publish", features = ["ui"] }
 lorewright-lineage = { path = "../plugins/lineage", features = ["ui"] }
 lorewright-knowledge = { path = "../plugins/knowledge", features = ["ui"] }
 lorewright-generate = { path = "../plugins/generate", features = ["ui"] }
+lorewright-timeline = { path = "../plugins/timeline", features = ["ui"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 gpui-kit = { version = "1", features = ["tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-yaml"] }
 anyhow = "1"

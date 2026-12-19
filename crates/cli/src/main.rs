@@ -463,6 +463,7 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_publish::PUBLISH,
         &lorewright_lineage::LINEAGE,
         &lorewright_knowledge::KNOWLEDGE,
+        &lorewright_timeline::TIMELINE,
     ])
 }
 
@@ -981,13 +982,29 @@ fn run(cli: Cli) -> Res<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Timeline { where_, from, to } => {
+            need(&cx.root, "timeline")?;
             timeline::cmd_timeline(&cx, where_.as_deref(), from.as_deref(), to.as_deref())
         }
-        Cmd::When { note } => timeline::cmd_when(&cx, &note),
-        Cmd::Between { a, b, where_ } => timeline::cmd_between(&cx, &a, &b, where_.as_deref()),
-        Cmd::Alive { date, where_ } => timeline::cmd_alive(&cx, &date, where_.as_deref()),
-        Cmd::Date { action } => timeline::cmd_date(&cx, action),
-        Cmd::Dates { action } => timeline::cmd_dates(&cx, action),
+        Cmd::When { note } => {
+            need(&cx.root, "timeline")?;
+            timeline::cmd_when(&cx, &note)
+        }
+        Cmd::Between { a, b, where_ } => {
+            need(&cx.root, "timeline")?;
+            timeline::cmd_between(&cx, &a, &b, where_.as_deref())
+        }
+        Cmd::Alive { date, where_ } => {
+            need(&cx.root, "timeline")?;
+            timeline::cmd_alive(&cx, &date, where_.as_deref())
+        }
+        Cmd::Date { action } => {
+            need(&cx.root, "timeline")?;
+            timeline::cmd_date(&cx, action)
+        }
+        Cmd::Dates { action } => {
+            need(&cx.root, "timeline")?;
+            timeline::cmd_dates(&cx, action)
+        }
         Cmd::Pull => {
             println!("{}", {
                 need(&cx.root, "publish")?;

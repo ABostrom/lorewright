@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 use lorewright_core::query;
-use lorewright_core::timeline::{self, Calendar, How, Mark, Timeline};
+use lorewright_timeline::{self as timeline, Calendar, How, Mark, Timeline};
 use serde_json::{Value as Json, json};
 
 use crate::{Ctx, Res, change};

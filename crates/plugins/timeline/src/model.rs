@@ -14,8 +14,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::fm::list_items;
-use crate::note::{Note, links, scalar};
+use lorewright_core::fm::list_items;
+use lorewright_core::note::{Note, links, scalar};
 
 /// Where a vault keeps its calendar, from the repo root.
 pub const CALENDAR: &str = ".lorewright/calendar.toml";

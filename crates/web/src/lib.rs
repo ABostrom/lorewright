@@ -166,7 +166,7 @@ pub fn render(body: &str) -> String {
 /// does. `calendar` is the vault's calendar file (TOML text), or empty.
 #[wasm_bindgen]
 pub fn timeline(calendar: &str) -> Result<String, JsError> {
-    use lorewright_core::timeline::{Calendar, Timeline};
+    use lorewright_timeline::{Calendar, Timeline};
     let cal = if calendar.trim().is_empty() {
         Calendar::default()
     } else {

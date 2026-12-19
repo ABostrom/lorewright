@@ -4049,6 +4049,7 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-publish",
  "lorewright-site",
+ "lorewright-timeline",
  "serde_json",
 ]
 
@@ -4070,6 +4071,7 @@ dependencies = [
  "lorewright-lore-rules",
  "lorewright-plugin-ui",
  "lorewright-publish",
+ "lorewright-timeline",
  "lsp-types",
  "notify",
  "regex",
@@ -4206,10 +4208,23 @@ name = "lorewright-site"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-timeline",
  "pulldown-cmark",
  "regex",
  "serde",
  "serde_json",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-timeline"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
+ "serde",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -4219,6 +4234,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-site",
+ "lorewright-timeline",
  "serde_json",
  "wasm-bindgen",
 ]
