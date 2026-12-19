@@ -260,7 +260,20 @@ enum Cmd {
         /// Write the drafts as notes, in one transaction.
         #[arg(long)]
         lock: bool,
+        /// Make it at a point on the world map ("x,y" fractions): it reads its surroundings there,
+        /// and locking in places it on the map.
+        #[arg(long)]
+        at: Option<String>,
+        /// Dry-run it from every note with this trait and list the gaps in the lore it ran into.
+        #[arg(long)]
+        each: Option<String>,
     },
+    /// The titles a character's roles give them, worded by `.lorewright/roles.toml` for who they are
+    /// and what the role is of ("Reeve of Old Ashstead"). Without a note: every character with a role.
+    Titles { note: Option<String> },
+    /// What the world map knows about a point ("x,y" fractions): the region, rivers, coast,
+    /// mountains and settlements around it. What a generator made there reads as `{here.*}`.
+    Here { at: String },
     /// Follow the painted map from one point to another (map fractions "x,y"), along pixels like
     /// those at the two ends: prints the corners as JSON, ready for maps/renascita.json.
     Trace { from: String, to: String },
@@ -579,6 +592,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
             request,
             save,
             lock,
+            at,
+            each,
         } => {
             let g = lorewright_gen::Generators::new(&cx.root);
             match run.as_deref() {
@@ -626,6 +641,9 @@ fn run(cli: Cli) -> Res<ExitCode> {
             if let Some(s) = seed {
                 req.seed = s;
             }
+            if let Some(a) = &at {
+                req.at = Some(point(a)?);
+            }
             for o in off {
                 if !req.off.contains(&o) {
                     req.off.push(o);
@@ -658,6 +676,44 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 std::fs::write(p, serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;
             }
+            if let Some(t) = &each {
+                // Every gap, with the notes that ran into it.
+                let mut gaps: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+                let starts: Vec<String> = cx
+                    .vault
+                    .notes
+                    .iter()
+                    .filter(|n| n.components.iter().any(|c| c == t))
+                    .map(|n| n.stem.clone())
+                    .collect();
+                for s in &starts {
+                    let mut r = req.clone();
+                    r.from = Some(s.clone());
+                    let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "gen gaps");
+                    match g.run(&mut ops, &r) {
+                        Ok(out) => {
+                            for m in &out.drafts {
+                                for gap in &m.draft.gaps {
+                                    let e = gaps.entry(gap.clone()).or_default();
+                                    if !e.contains(s) {
+                                        e.push(s.clone());
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => gaps.entry(format!("can't run: {e}")).or_default().push(s.clone()),
+                    }
+                }
+                if cx.json {
+                    println!("{}", serde_json::to_string(&gaps).map_err(|e| e.to_string())?);
+                } else {
+                    for (gap, from) in &gaps {
+                        println!("{gap}  ({})", from.join(", "));
+                    }
+                    println!("{} gap(s) from {} {t} note(s)", gaps.len(), starts.len());
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
             if lock {
                 let label = format!("gen {}", req.run);
                 let gen_ref = &g;
@@ -675,6 +731,11 @@ fn run(cli: Cli) -> Res<ExitCode> {
                             .collect::<Vec<_>>()
                             .join(", ")
                     ));
+                    if !cx.dry_run
+                        && let Some(placed) = gen_ref.place(req_ref, &out)?
+                    {
+                        ops.log.push(format!("placed {placed} on the map"));
+                    }
                     Ok(())
                 });
             }
@@ -705,6 +766,12 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 for c in &out.conflicts {
                     println!("! {}  {}  (fix: {})", c.id, c.message, c.fixers.join(", "));
                 }
+                let mut gaps: Vec<&String> = out.drafts.iter().flat_map(|m| &m.draft.gaps).collect();
+                gaps.sort();
+                gaps.dedup();
+                for g in gaps {
+                    println!("? gap: {g}");
+                }
                 if plan.errors_after > plan.errors_before {
                     println!(
                         "! vault check: {} new error(s) once written",
@@ -712,6 +779,47 @@ fn run(cli: Cli) -> Res<ExitCode> {
                     );
                 }
                 println!("seed {}. Nothing written: add --lock to write it.", req.seed);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Titles { note } => {
+            let roles = lorewright_core::roles::Roles::load(&cx.root)?;
+            let mut out: Vec<(String, Vec<String>)> = Vec::new();
+            for n in &cx.vault.notes {
+                if let Some(want) = &note
+                    && !n.stem.eq_ignore_ascii_case(want.trim_matches(['[', ']']))
+                {
+                    continue;
+                }
+                let t = roles.titles(&cx.vault, n);
+                if !t.is_empty() {
+                    out.push((n.stem.clone(), t));
+                }
+            }
+            if cx.json {
+                println!("{}", serde_json::to_string(&out).map_err(|e| e.to_string())?);
+            } else {
+                for (n, t) in &out {
+                    println!("{n}: {}", t.join("; "));
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Here { at } => {
+            let at = point(&at)?;
+            let files = lorewright_build::Config::load(&cx.root)?
+                .map_files(&cx.root)
+                .ok_or("this vault has no world map")?;
+            let map = lorewright_build::map::load(&files.data)?;
+            let ops = Ops::new(&cx.vault, cx.schema.as_ref(), "here");
+            let img = lorewright_build::trace::open(&files.image).ok();
+            let h = lorewright_gen::here::here_with(&ops, &map, img.as_ref(), at);
+            if cx.json {
+                println!("{}", serde_json::to_string(&h.facts).map_err(|e| e.to_string())?);
+            } else {
+                for (k, v) in &h.facts {
+                    println!("{k}: {}", v.join("; "));
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1653,4 +1761,15 @@ fn cmd_views(cx: &Ctx, action: ViewCmd) -> Res<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// "x,y" map fractions.
+fn point(s: &str) -> Result<[f64; 2], String> {
+    let (x, y) = s.split_once(',').ok_or(format!("a point is \"x,y\": {s}"))?;
+    let f = |v: &str| {
+        v.trim()
+            .parse::<f64>()
+            .map_err(|_| format!("a point is \"x,y\": {s}"))
+    };
+    Ok([f(x)?, f(y)?])
 }

@@ -109,7 +109,9 @@ impl<'a> Ops<'a> {
         let mut rel =
             if let Some((_, rel)) = self.created.iter().find(|(n, _)| n.eq_ignore_ascii_case(&target)) {
                 rel.clone()
-            } else if target.ends_with(".md") && self.vault.index_of(&target).is_some() {
+            } else if target.ends_with(".md")
+                && (self.created.iter().any(|(_, r)| *r == target) || self.vault.index_of(&target).is_some())
+            {
                 target.clone()
             } else {
                 match self.vault.resolve(&target) {

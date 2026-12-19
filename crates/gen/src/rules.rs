@@ -51,8 +51,14 @@ impl Registry {
         Registry {
             gens,
             generators: BTreeMap::new(),
-            validators: vec![Box::new(Unnamed), Box::new(NameEcho), Box::new(LeftToFill)],
-            fixers: vec![Box::new(Unnamed), Box::new(NameEcho)],
+            validators: vec![
+                Box::new(Unnamed),
+                Box::new(NameEcho),
+                Box::new(LeftToFill),
+                Box::new(OnWater),
+                Box::new(AgeOrder),
+            ],
+            fixers: vec![Box::new(Unnamed), Box::new(NameEcho), Box::new(AgeOrder)],
         }
     }
 
@@ -214,5 +220,97 @@ impl Validator for LeftToFill {
                 ))
             })
             .collect()
+    }
+}
+
+/// A place made at a point the painted map shows as open water.
+pub struct OnWater;
+
+impl Validator for OnWater {
+    fn id(&self) -> &'static str {
+        "on-water"
+    }
+    fn check(&self, _: &dyn World, _: &Request, made: &[Made]) -> Vec<Conflict> {
+        made.iter()
+            .filter(|m| m.draft.here.contains_key("here.on_water"))
+            .map(|m| {
+                let who = if m.draft.name.is_empty() {
+                    m.key.clone()
+                } else {
+                    m.draft.name.clone()
+                };
+                conflict(
+                    "on-water",
+                    &m.key,
+                    format!("{who} sits on open water: pick a point on land"),
+                    &["keep"],
+                )
+            })
+            .collect()
+    }
+}
+
+/// A child no younger than a parent made in the same run (an age given by hand, usually), or a
+/// parent too young to have had them.
+pub struct AgeOrder;
+
+/// The youngest a parent can be at a child's birth.
+pub const PARENT_AGE: i64 = 14;
+
+impl Validator for AgeOrder {
+    fn id(&self) -> &'static str {
+        "age-order"
+    }
+    fn check(&self, _: &dyn World, _: &Request, made: &[Made]) -> Vec<Conflict> {
+        let age = |m: &Made| -> Option<i64> { m.draft.get("age")?.first()?.trim().parse::<i64>().ok() };
+        let by_name = |n: &str| -> Option<&Made> {
+            let n = crate::links(n).first().cloned().unwrap_or_else(|| n.to_string());
+            made.iter().find(|m| m.staged_as.eq_ignore_ascii_case(&n))
+        };
+        let mut out = Vec::new();
+        for child in made {
+            let Some(ca) = age(child) else { continue };
+            for p in child.draft.get("parents").into_iter().flatten() {
+                let Some(parent) = by_name(p) else { continue };
+                let Some(pa) = age(parent) else { continue };
+                if pa - ca < PARENT_AGE {
+                    let name = |m: &Made| {
+                        if m.draft.name.is_empty() {
+                            m.key.clone()
+                        } else {
+                            m.draft.name.clone()
+                        }
+                    };
+                    out.push(conflict(
+                        "age-order",
+                        &child.key,
+                        format!(
+                            "{} is {ca} but their parent {} is only {pa}",
+                            name(child),
+                            name(parent)
+                        ),
+                        &["reroll", "keep"],
+                    ));
+                }
+            }
+        }
+        out
+    }
+}
+
+impl Fixer for AgeOrder {
+    fn rule(&self) -> &'static str {
+        "age-order"
+    }
+    fn fixers(&self) -> &'static [&'static str] {
+        &["reroll"]
+    }
+    fn fix(&self, req: &Request, key: &str, _: &str) -> Result<Request, String> {
+        // Drop a hand-given age on the child and reroll it.
+        let mut r = reroll(req, key);
+        if let Some(p) = r.pins.get_mut(key) {
+            p.remove("age");
+        }
+        Ok(r)
     }
 }

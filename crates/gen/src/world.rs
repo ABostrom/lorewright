@@ -19,9 +19,16 @@ pub trait World {
     fn home_of(&self, trait_: &str) -> String;
     /// Every note name and alias, lower-cased, staged ones included.
     fn existing_names(&self) -> Vec<String>;
+    /// The vault's root folder, where its map and settings are.
+    fn root(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 impl World for Ops<'_> {
+    fn root(&self) -> Option<std::path::PathBuf> {
+        Some(self.vault().root.clone())
+    }
     fn schema(&self) -> Option<&Schema> {
         Ops::schema(self)
     }
@@ -70,6 +77,16 @@ impl World for Ops<'_> {
 
 impl crate::pipeline::Stager for Ops<'_> {
     fn stage(&mut self, d: &crate::Draft, name: &str) -> Result<String, String> {
-        self.create(&d.traits, name, &d.folder, &d.fields)
+        // `_field`s are the generator's own working: they steer later picks but are never written.
+        let fields: lorewright_core::ops::Fields = d
+            .fields
+            .iter()
+            .filter(|(k, _)| !k.starts_with('_'))
+            .cloned()
+            .collect();
+        self.create(&d.traits, name, &d.folder, &fields)
+    }
+    fn link(&mut self, on: &str, field: &str, item: &str) -> Result<(), String> {
+        self.add(on, field, &[item.to_string()])
     }
 }
