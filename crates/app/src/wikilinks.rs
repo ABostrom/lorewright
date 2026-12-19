@@ -161,7 +161,12 @@ pub fn to_markdown_with(
         format!("*[embedded: {target}]*")
     });
     let s = LINK.replace_all(&s, |c: &regex::Captures| {
-        let target = c.get(1).map_or("", |m| m.as_str()).trim();
+        let target = c
+            .get(1)
+            .map_or("", |m| m.as_str())
+            .trim()
+            .trim_end_matches('\\')
+            .trim(); // `[[A\|b]]` in tables
         let shown = c
             .get(2)
             .map(|m| m.as_str().trim())

@@ -17,6 +17,7 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `query '<expr>' [--select a,b] [--count] [--limit n]` | matching notes, with chosen fields |
 | `missing [--limit n]` | link targets with no note yet, most linked first |
 | `orphans [--only <path>]` | notes nothing links to |
+| `mentions <note> [--link] [--limit N]` | notes that name it (or an alias) in plain text without a link; `--link` links them all |
 | `stats` | counts by trait, status, folder; checker errors |
 | `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
 | `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
