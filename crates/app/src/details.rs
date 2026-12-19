@@ -213,9 +213,17 @@ fn value_view(key: &str, raw: &str, lore: &Entity<Lore>, cx: &App) -> AnyElement
             ));
         }
         if !found {
-            let text = line.trim_matches(|c| c == '\'' || c == '"').to_string();
-            if !text.is_empty() && text != "[]" {
-                parts.push(div().child(text).into_any_element());
+            // An inline list (`[language, solaran]`) shows one item per line, without brackets.
+            let items = if line.starts_with('[') && !line.starts_with("[[") {
+                list_items(line)
+            } else {
+                vec![line.to_string()]
+            };
+            for item in items {
+                let text = item.trim_matches(|c| c == '\'' || c == '"').to_string();
+                if !text.is_empty() && text != "[]" {
+                    parts.push(div().child(text).into_any_element());
+                }
             }
         }
     }
