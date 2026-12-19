@@ -608,6 +608,31 @@ fn note_fields(n: &lorewright_core::Note) -> Vec<(String, String)> {
 }
 
 impl Knowledge {
+    /// Links that are true but kept secret: each `field:: [[Note]]` line, for one of `fields`,
+    /// inside a `[!truth]` (or a true, secret `[!claim]`) callout. (The note it's written in, the
+    /// field, the note it links.) The lineage plugin reads secret parents and partners this way.
+    pub fn secret_links(&self, v: &Vault, fields: &[&str]) -> Vec<(usize, String, usize)> {
+        let mut out = Vec::new();
+        for c in &self.claims {
+            if !matches!(c.form, Form::Truth | Form::Claim) || c.truth != Truth::True || !c.secret() {
+                continue;
+            }
+            for (k, val) in &c.fields {
+                if !fields.contains(&k.as_str()) {
+                    continue;
+                }
+                for (t, _) in linked_items(val) {
+                    if let Some(Target::Note(j)) = v.resolve(split_target(&t).0)
+                        && j != c.note
+                    {
+                        out.push((c.note, k.clone(), j));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn of(v: &Vault) -> Self {
         let mut claims = Vec::new();
         for (i, n) in v.notes.iter().enumerate() {
