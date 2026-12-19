@@ -473,6 +473,7 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_lineage::LINEAGE,
         &lorewright_knowledge::KNOWLEDGE,
         &lorewright_timeline::TIMELINE,
+        &lorewright_handout::HANDOUT,
     ])
 }
 

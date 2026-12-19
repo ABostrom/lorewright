@@ -1,0 +1,19 @@
+/* A notice nailed to a post: parchment in a double frame, everything centred. */
+.sheet {
+  padding: 30mm 26mm;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 50%, #f1e2bf 40%, #d8bd8a 85%, #c4a26a 100%);
+  box-shadow: inset 0 0 60px rgba(90, 60, 20, 0.35);
+}
+.sheet::before {
+  content: "";
+  position: absolute;
+  inset: 11mm;
+  border: 4px double rgba(70, 45, 20, 0.65);
+  pointer-events: none;
+}
+.sheet h1, .sheet h2 { text-transform: uppercase; letter-spacing: 0.06em; }
+.sheet h1 { font-size: 30pt; }
+.sheet h2 { font-size: 20pt; }
+.sheet ul, .sheet ol { display: inline-block; text-align: left; }
+.sheet table { text-align: left; }
