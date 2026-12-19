@@ -3,9 +3,6 @@
 //! change it (reroll a piece, name it by hand, switch stages off, apply a conflict's fixer), and
 //! lock it in as one change. The CLI's `gen` command is the engine's own.
 
-use std::path::Path;
-
-use lorewright_build::atlas::{Atlas, place_new};
 use lorewright_plugin::{Info, Kind, Plugin};
 
 #[cfg(feature = "ui")]
@@ -39,23 +36,4 @@ impl lorewright_plugin_ui::UiPlugin for Generate {
             make: view::make,
         }]
     }
-}
-
-/// Pin each named place on the own map of the first place it sits in that has one (a building
-/// made inside a town goes on the town's map). Gives "name (map)" for each one placed.
-pub fn place_on_own_maps(root: &Path, made: &[(String, Vec<String>)]) -> Vec<String> {
-    let atlas = Atlas::load(root);
-    let mut out = Vec::new();
-    for (name, parents) in made {
-        let Some(map_of) = parents.iter().find(|p| atlas.of_place(p).is_some()) else {
-            continue;
-        };
-        if !atlas.holding(name).is_empty() {
-            continue;
-        }
-        if place_new(root, map_of, name, None).is_ok() {
-            out.push(format!("{name} ({map_of})"));
-        }
-    }
-    out
 }

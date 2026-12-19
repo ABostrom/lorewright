@@ -254,6 +254,21 @@ pub fn name_problem(name: &str) -> Option<String> {
             bad.join(" ")
         ));
     }
+    // The checker asks for straight quotes in names, and `Lion’s Rest` would sit beside
+    // `Lion's Rest` as a second note for the same place.
+    if name.contains(['’', '‘', 'ʼ']) {
+        let straight: String = name
+            .chars()
+            .map(|c| {
+                if matches!(c, '’' | '‘' | 'ʼ') {
+                    '\''
+                } else {
+                    c
+                }
+            })
+            .collect();
+        return Some(format!("use a straight apostrophe in note names: {straight}"));
+    }
     if name.starts_with('.') {
         return Some("a note name can't start with '.' (the file would be hidden)".into());
     }
@@ -300,6 +315,7 @@ mod name_tests {
             "Nul.txt",
             ".hidden",
             "Trailing.",
+            "Lion’s Rest",
         ] {
             assert!(name_problem(bad).is_some(), "{bad:?}");
         }
