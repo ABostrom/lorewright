@@ -4294,6 +4294,7 @@ dependencies = [
 name = "lorewright-web"
 version = "0.1.0"
 dependencies = [
+ "lorewright-calendar",
  "lorewright-core",
  "lorewright-site",
  "lorewright-timeline",

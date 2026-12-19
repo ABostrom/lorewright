@@ -121,8 +121,6 @@ fn visible(v: &Vault, audience: Audience, i: usize) -> bool {
 }
 
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
-static TRUTH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*>\s*\[!truth\]").unwrap());
-static OPEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)secret::\s*(false|no)\b").unwrap());
 static BLANKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[ \t]*(\n[ \t]*)+\n").unwrap());
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]]+?)\]\]").unwrap());
 
@@ -132,33 +130,9 @@ pub fn clean_body(md: &str, audience: Audience) -> String {
     if audience == Audience::Gm {
         return md.trim().to_string();
     }
-    let md = render::strip_secrets(&md);
-    // `[!truth]` callouts are secrets unless they say `secret:: false`.
-    let lines: Vec<&str> = md.split('\n').collect();
-    let mut out = Vec::with_capacity(lines.len());
-    let mut i = 0;
-    while i < lines.len() {
-        if TRUTH.is_match(lines[i]) {
-            let mut j = i + 1;
-            while j < lines.len() && lines[j].trim_start().starts_with('>') {
-                j += 1;
-            }
-            if lines[i..j].iter().any(|l| OPEN.is_match(l)) {
-                // Kept, without the marker line that kept it.
-                out.extend(lines[i..j].iter().filter(|l| {
-                    !l.trim_start()
-                        .trim_start_matches('>')
-                        .trim_start()
-                        .starts_with("secret::")
-                }));
-            }
-            i = j;
-            continue;
-        }
-        out.push(lines[i]);
-        i += 1;
-    }
-    out.join("\n").trim().to_string()
+    // The site's rule, so the two never drift: Behind the screen, secret `[!truth]` callouts and
+    // the stance lines of claims and accounts all go.
+    render::strip_secrets(&md).trim().to_string()
 }
 
 /// `Target#heading|text` split into the target and the words shown.
