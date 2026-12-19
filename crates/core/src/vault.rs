@@ -137,20 +137,43 @@ impl Vault {
     /// Replace, add (`Some`) or remove (`None`) the note at `rel` in memory only. Used to see what the
     /// vault would look like after a transaction, before anything is written.
     pub fn put(&mut self, rel: &str, text: Option<&str>) {
-        // Transactions can carry other files (a map's json); only notes are notes.
-        if !rel.ends_with(".md") {
-            return;
-        }
-        let existing = self.index_of(rel);
-        match (existing, text) {
-            (Some(i), Some(t)) => self.notes[i] = Note::parse(rel.to_string(), &t.replace("\r\n", "\n")),
-            (None, Some(t)) => self
-                .notes
-                .push(Note::parse(rel.to_string(), &t.replace("\r\n", "\n"))),
-            (Some(i), None) => {
-                self.notes.remove(i);
+        self.put_many([(rel, text)]);
+    }
+
+    /// [`put`](Self::put) for many notes at once: the name index is rebuilt once, not per note,
+    /// so a bulk edit of a thousand notes stays linear.
+    pub fn put_many<'t>(&mut self, edits: impl IntoIterator<Item = (&'t str, Option<&'t str>)>) {
+        let mut at: HashMap<String, usize> = self
+            .notes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.rel.clone(), i))
+            .collect();
+        let mut gone = BTreeSet::new();
+        for (rel, text) in edits {
+            // Transactions can carry other files (a map's json); only notes are notes.
+            if !rel.ends_with(".md") {
+                continue;
             }
-            (None, None) => {}
+            match (at.get(rel).copied(), text) {
+                (Some(i), Some(t)) => {
+                    self.notes[i] = Note::parse(rel.to_string(), &t.replace("\r\n", "\n"));
+                    gone.remove(&i);
+                }
+                (None, Some(t)) => {
+                    at.insert(rel.to_string(), self.notes.len());
+                    self.notes
+                        .push(Note::parse(rel.to_string(), &t.replace("\r\n", "\n")));
+                }
+                (Some(i), None) => {
+                    gone.insert(i);
+                    at.remove(rel);
+                }
+                (None, None) => {}
+            }
+        }
+        for i in gone.into_iter().rev() {
+            self.notes.remove(i);
         }
         self.by_stem.clear();
         for (i, n) in self.notes.iter().enumerate() {

@@ -166,6 +166,11 @@ impl Lore {
         self.vault.as_ref().map(|v| v.root.clone())
     }
 
+    /// Errors (not warnings) in the last check.
+    pub fn errors(&self) -> usize {
+        self.problems.values().flatten().filter(|p| !p.2).count()
+    }
+
     pub fn recheck(&mut self) {
         self.problems.clear();
         self.problem_count = 0;
@@ -281,20 +286,24 @@ impl Lore {
         let rel = vault.notes[i].rel.clone();
         let mut tx = Tx::new(vault, format!("edit {}", vault.notes[i].stem));
         tx.write(&rel, text);
-        let plan = tx.plan(self.schema.as_ref());
+        // Typing never blocks a save (Gate::Warn), so the plan skips its before-and-after check:
+        // the error count from the last check is the "before", and one check after the write
+        // gives the "after" and refreshes the problems list. One check per save, not three.
+        let plan = tx.plan(None);
         if plan.is_empty() {
             return Ok(None);
         }
-        let done = plan.commit(Gate::Warn, self.journal.as_ref())?;
+        let before = self.errors();
+        plan.commit(Gate::Warn, self.journal.as_ref())?;
         self.last_write = std::time::Instant::now();
         if let Some(v) = self.vault.as_mut() {
             v.reload(i)?;
         }
         self.recheck();
+        let after = self.errors();
         cx.emit(LoreEvent::NoteSaved);
         cx.notify();
-        Ok((done.errors_after > done.errors_before)
-            .then(|| format!("{} new problem(s)", done.errors_after - done.errors_before)))
+        Ok((after > before).then(|| format!("{} new problem(s)", after - before)))
     }
 
     /// Undo the newest journalled change. Returns what was undone.

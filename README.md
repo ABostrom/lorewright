@@ -45,6 +45,10 @@ Settings live in the app's own folder (`%APPDATA%\Lorewright`); `.obsidian` is n
 - `lorewright site`: the vault as a website with a browser app (`lorewright-site`, and
   `lorewright-web`, the core as WebAssembly: `scripts/build-web.sh`). `--public` keeps a wiki's
   hiding rules.
+- Plugins (`crates/plugins/*`, switched per vault in `.lorewright/plugins.toml`): Graph, Timeline,
+  Lineage (family trees), Knowledge (claims, lies, beliefs), Generate, Publish and Sync (git),
+  Handouts, Export (JSON, Foundry VTT) and lore rules. See [docs/Plugins.md](docs/Plugins.md).
+- Speed: a full check of 10,000 notes takes about 30 ms; see [docs/Performance.md](docs/Performance.md).
 
 ## Develop
 

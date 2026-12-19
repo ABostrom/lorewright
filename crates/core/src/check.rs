@@ -243,26 +243,111 @@ pub fn run(
     vault: &Vault,
     schema: &Schema,
 ) -> Findings {
+    run_timed(rules, levels, vault, schema).0
+}
+
+/// How long one part of a check took.
+#[derive(Debug, Clone)]
+pub struct Timing {
+    /// A rule's kind, or `setup` for building the shared context.
+    pub part: &'static str,
+    pub took: std::time::Duration,
+    pub found: usize,
+}
+
+/// [`run`], timing the setup and each rule (`check --profile`).
+pub fn run_timed(
+    rules: &[&'static dyn Rule],
+    levels: &BTreeMap<String, Level>,
+    vault: &Vault,
+    schema: &Schema,
+) -> (Findings, Vec<Timing>) {
+    let start = std::time::Instant::now();
     let cx = Cx::new(vault, schema);
+    let mut times = vec![Timing {
+        part: "setup",
+        took: start.elapsed(),
+        found: 0,
+    }];
+    let active: Vec<(&'static dyn Rule, Level)> = rules
+        .iter()
+        .map(|&r| {
+            (
+                r,
+                levels.get(&slug(r.kind())).copied().unwrap_or(r.default_level()),
+            )
+        })
+        .filter(|(_, level)| *level != Level::Off)
+        .collect();
+    let results = run_rules(&active, &cx);
     let mut out: Findings = BTreeMap::new();
-    for r in rules {
-        let level = levels.get(&slug(r.kind())).copied().unwrap_or(r.default_level());
-        if level == Level::Off {
-            continue;
-        }
-        let mut found = Vec::new();
-        r.check(&cx, &mut found);
+    for ((r, level), (mut found, took)) in active.iter().zip(results) {
+        times.push(Timing {
+            part: r.kind(),
+            took,
+            found: found.len(),
+        });
         if found.is_empty() {
             continue;
         }
         for f in &mut found {
-            f.warning = level == Level::Warning;
+            f.warning = *level == Level::Warning;
         }
         let list = out.entry(r.kind()).or_default();
         list.extend(found);
         list.sort();
     }
-    out
+    (out, times)
+}
+
+type RuleResult = (Vec<Finding>, std::time::Duration);
+
+fn run_one(r: &dyn Rule, cx: &Cx) -> RuleResult {
+    let start = std::time::Instant::now();
+    let mut found = Vec::new();
+    r.check(cx, &mut found);
+    (found, start.elapsed())
+}
+
+/// Each rule's findings, in the rules' order. Rules only read the vault, so on the desktop they
+/// run side by side; the web build has no threads and runs them one after another.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_rules(active: &[(&'static dyn Rule, Level)], cx: &Cx) -> Vec<RuleResult> {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let workers = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(active.len());
+    if workers <= 1 {
+        return active.iter().map(|(r, _)| run_one(*r, cx)).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let slots: Vec<Mutex<Option<RuleResult>>> = active.iter().map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((r, _)) = active.get(i) else { break };
+                    let result = run_one(*r, cx);
+                    *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+                }
+            });
+        }
+    });
+    slots
+        .into_iter()
+        .map(|m| {
+            m.into_inner()
+                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn run_rules(active: &[(&'static dyn Rule, Level)], cx: &Cx) -> Vec<RuleResult> {
+    active.iter().map(|(r, _)| run_one(*r, cx)).collect()
 }
 
 /// Errors only: what a transaction counts.

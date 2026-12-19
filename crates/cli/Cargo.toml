@@ -18,6 +18,7 @@ lorewright-plugin = { path = "../plugin" }
 lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-publish = { path = "../plugins/publish" }
 lorewright-lineage = { path = "../plugins/lineage" }
+lorewright-map = { path = "../plugins/map" }
 lorewright-knowledge = { path = "../plugins/knowledge" }
 lorewright-export = { path = "../plugins/export" }
 lorewright-handout = { path = "../plugins/handout" }
