@@ -20,9 +20,15 @@ nav a { color: var(--fg); }
 .search { position: relative; flex: 1; max-width: 460px; margin-left: auto; }
 .search input { width: 100%; }
 #found { position: absolute; top: 36px; left: 0; right: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; z-index: 10; max-height: 60vh; overflow: auto; }
-#found a { display: flex; justify-content: space-between; padding: 5px 10px; color: var(--fg); }
+#found a { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 10px; color: var(--fg); }
+#found a .muted { font-size: 12px; white-space: nowrap; }
 #found a.on, #found a:hover { background: var(--hover); text-decoration: none; }
-#body { flex: 1; display: flex; min-height: 0; position: relative; }
+#body { flex: 1; display: flex; min-height: 0; position: relative; overflow: hidden; }
+svg.graph { width: 100%; max-height: calc(100dvh - 150px); }
+.glist { columns: 220px; column-gap: 24px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 4px; }
+.glist section { break-inside: avoid; margin-bottom: 10px; }
+.glist h4 { margin: 10px 0 4px; font-size: 13px; }
+.glist a { display: block; padding: 1px 0; }
 #left { width: 270px; border-right: 1px solid var(--line); overflow: auto; padding: 8px; flex-shrink: 0; }
 #left input { width: 100%; margin-bottom: 8px; }
 #right { width: 300px; border-left: 1px solid var(--line); overflow: auto; padding: 12px; flex-shrink: 0; }
@@ -141,7 +147,10 @@ body.hide-left #left, body.hide-right #right { display: none; }
   /* 16px stops iOS zooming into a box when it gets focus. */
   input, textarea, select { font-size: 16px; }
   #found { top: 40px; max-height: 70dvh; }
+  #found { position: fixed; left: 8px; right: 8px; top: auto; margin-top: 4px; }
   #found a { padding: 10px 12px; }
+  svg.graph { max-height: 55dvh; }
+  .glist a { padding: 6px 0; }
   main { padding: 14px 14px calc(24px + env(safe-area-inset-bottom)); }
   main.fill { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
   h1 { font-size: 24px; overflow-wrap: anywhere; }

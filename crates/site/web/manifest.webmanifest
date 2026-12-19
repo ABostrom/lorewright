@@ -1,0 +1,13 @@
+{
+  "name": "{{TITLE}}",
+  "short_name": "{{TITLE}}",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#141110",
+  "theme_color": "#0E0C0B",
+  "icons": [
+    { "src": "icon-128.png", "sizes": "128x128", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
