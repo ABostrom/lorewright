@@ -131,6 +131,8 @@ struct Site<'a> {
     browse: lorewright_core::browse::Config,
     views: Vec<lorewright_core::views::View>,
     types: Vec<String>,
+    /// The vault's calendar file (TOML text, empty when there is none), for the timeline.
+    calendar: String,
 }
 
 pub struct Summary {
@@ -308,6 +310,8 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
                     .filter_map(|p| std::fs::read_to_string(p).ok())
                     .collect()
             })
+            .unwrap_or_default(),
+        calendar: std::fs::read_to_string(vault.root.join(lorewright_core::timeline::CALENDAR))
             .unwrap_or_default(),
     };
     let json = serde_json::to_string(&site).map_err(|e| e.to_string())?;

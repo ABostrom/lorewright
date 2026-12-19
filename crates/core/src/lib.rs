@@ -10,6 +10,7 @@ pub mod ops;
 pub mod query;
 pub mod roles;
 pub mod search;
+pub mod timeline;
 pub mod tx;
 pub mod typed;
 pub mod types;
