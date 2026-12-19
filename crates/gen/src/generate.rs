@@ -553,7 +553,24 @@ impl<'g, 'w> Generator<'g, 'w> {
                         }
                     }
                 }
-                None => opts = notes.iter().map(|n| (format!("[[{}]]", n.stem), 1.0)).collect(),
+                None => {
+                    // Never the draft itself, nor anyone `not` names (`not = ["{spouse}", "{friends}"]`:
+                    // a rival who isn't already a friend or a wife).
+                    let mut skip: Vec<String> = vec![query::norm(&d.name)];
+                    let nots: Vec<String> = match p.get("not") {
+                        Some(T::Array(a)) => a.iter().filter_map(T::as_str).map(str::to_string).collect(),
+                        Some(T::String(s)) => vec![s.clone()],
+                        _ => Vec::new(),
+                    };
+                    for x in nots {
+                        skip.extend(self.values_of(&x, d, src).iter().map(|v| query::norm(v)));
+                    }
+                    opts = notes
+                        .iter()
+                        .filter(|n| !skip.contains(&query::norm(&n.stem)))
+                        .map(|n| (format!("[[{}]]", n.stem), 1.0))
+                        .collect()
+                }
             }
             let n = count(p.get("n"), &mut self.rng);
             return Ok(Picked::Values(self.several(&opts, n, &[])));
