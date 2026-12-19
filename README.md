@@ -18,6 +18,10 @@ Download `Lorewright-windows-x64.zip` from the **Latest build** release, unzip i
 - **Right, Details:** the note's traits, fields (links clickable), checker problems and what links to it.
 - **Bottom, Content Browser:** click traits to narrow the list (they combine), search by name.
 - **Ctrl K** (or Ctrl P): jump to any note by name or alias. `settlement: rest` filters by trait.
+  When nothing has the name you typed, it offers to create the note (`settlement: Ashford` makes a
+  settlement). **Ctrl N** opens it ready to create one.
+- **F2** renames the current note (links everywhere and its places on the maps follow). Delete is in
+  the command palette, **Ctrl Shift P**, which lists every action with its keys.
 - **Undo last change** (Ctrl Alt Z): every save is journalled outside the vault, so changes can be
   undone even after a restart. `lorewright history` and `lorewright undo` use the same journal
   (on Windows the command line tool ships as `lorewright-cli.exe`).
