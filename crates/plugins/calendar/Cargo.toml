@@ -1,0 +1,21 @@
+[package]
+name = "lorewright-calendar"
+description = "Lorewright plugin: the vault's own calendar (days, weeks, months, festivals, moons), date maths and a month view"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+default = ["plugin"]
+# The CLI command and the app's entry. The web build leaves it out and uses the model alone.
+plugin = ["dep:lorewright-plugin"]
+# The desktop panel.
+ui = ["plugin", "dep:gpui-kit", "dep:lorewright-plugin-ui"]
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin", optional = true }
+lorewright-timeline = { path = "../timeline", default-features = false }
+lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
+gpui-kit = { version = "1", optional = true }
+serde_json.workspace = true

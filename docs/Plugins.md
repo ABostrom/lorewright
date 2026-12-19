@@ -35,9 +35,10 @@ In the app, Settings has a Plugins section with a switch for each one; a change 
    per panel. The panel name in a `ViewSpec` is how saved layouts find it: never rename it.
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
-   saved, files reloaded), `trait_colour`, `heading_font`, `map_point` (the last point clicked on
+   saved, files reloaded), `trait_colour`, `heading_font`, `map_point` / `set_map_point` (the last point clicked on
    the world map) and `run` (make a change as one checked, undoable transaction). `MadeView::with_status` gives a
-   view a title-bar status button instead of a plain one (Publish (3) · 1 to pull).
+   view a title-bar status button instead of a plain one (Publish (3) · 1 to pull). A view that
+   saves on Ctrl S answers `lorewright_plugin_ui::Save`, the same action the editor saves with.
 5. Add the crate to the workspace and to `with_views()` in `crates/app/src/plugins.rs`.
 
 ## Checker rules
@@ -73,15 +74,22 @@ transactions like every other change.
 `include_str!("../types/claim.toml")`. They join the vault's own traits when the schema loads, and
 a vault's own file for the same trait wins, so a vault can always reshape a plugin's trait. A vault
 with no `.types` folder isn't typed, and gets none. The knowledge plugin brings `claim` and
-`account` this way; a world pack (qualities, professions, ranks, a whole RPG template bundle) would
-bring its traits the same way.
+`account` this way. A world pack (`Kind::World`) brings a whole set, and is the one exception to the
+rule above: switched on, it types a vault that has no `.types` folder. `crates/plugins/rpg-pack`
+is the first: `lorewright plugins --on rpg` and a plain folder of notes has places, people,
+factions, history and play to fill in.
 
 ## Build steps
 
-`Plugin::build_steps` adds steps to `lorewright build`. Each `BuildStep` has a name for
-`--steps`, a one-line `about` (`lorewright plugins` lists them), and a `run` that gets the build's
-`Ops`: its edits join the map steps' in one transaction, checked together and undone together.
-Steps are mechanical: a build never invents lore.
+`Plugin::build_steps` adds steps to `lorewright build`. Every step is a plugin's: the build itself
+only runs them in order, in one transaction, then the vault's own `scripts`. Each `BuildStep` has
+a name for `--steps`, any `parts` that `--steps` may name instead (the map step's `place-maps`,
+`world-map`, `map-report`), a one-line `about` (`lorewright plugins` lists them), and a `run` that
+gets a `BuildCx` (the steps asked for, the `--note` names, `--dry-run`) and the build's `Ops`. Their
+edits are checked together and undone together. Steps are mechanical: a build never invents lore.
+
+The map plugin's `maps` step is the map work that used to be built in (`lorewright-build` still
+does the drawing; the app's map Save calls it too). With the map plugin off, a build draws no maps.
 
 The lineage plugin's `kin-pairs` is the first: where one note names a spouse, parent, child or
 friend who doesn't name it back, it writes the other side. A list gains the link; a single-value
@@ -92,6 +100,11 @@ plugin's model of every claim) and handed to each rule that asks for the same ty
 
 ## Moving features out of the core
 
+What stays in the core: notes and the vault, types, queries, transactions and the journal, the
+structural checker rules, kinship maths (`core::kin`, which the CLI's tracing commands share), the
+editor, outliner, details and content browser, the plugin host, and `lorewright site`. Everything
+else is a plugin a vault can switch off.
+
 One at a time, each as its own change:
 
 | Feature | Kind | State |
@@ -99,14 +112,16 @@ One at a time, each as its own change:
 | Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin) |
 | Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |
-| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from `core::kin`, and a House tab listing a house by generation; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws) (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
+| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from `core::kin`, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws) (the CLI's `kin`, `relation`, `ties`, `path` are `core::kin`, which could move here next) |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
-| Calendars | view | new: built as a plugin from the start |
+| Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the timeline's calendar file. See [Calendar](Calendar.md) |
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, and pinning made places on town maps). The engine stays in `lorewright-gen` and the CLI's `gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
-| Qualities, professions, class and ranks, the RPG template bundle | world | the types hook is ready (`Plugin::types`); the bundles themselves are still to make |
+| RPG template bundle | world | new, `crates/plugins/rpg-pack` (id `rpg`, off until a vault turns it on): 34 traits for a tabletop world, from Renascitur's with its names taken out. Turned on, it types a vault with no `.types` folder; a vault's own trait files still win |
+| Qualities, professions, class and ranks | world | the types hook is ready; these belong in a world's own pack (Renascitur's), not the engine |
 | Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
-| Build/cook, site export, exports | tool | needs CLI and build-step hooks |
+| Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
+| Site export | tool | stays in the core for now: `lorewright site` is how the web app and the Pages site are built, and its flags are richer than a plugin command's plain words |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
-| Map | view | last: the biggest, and the multi-map work is in flight |
+| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step; the drawing itself stays in `lorewright-build`, which the app no longer depends on. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |

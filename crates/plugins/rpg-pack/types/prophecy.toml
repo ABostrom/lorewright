@@ -1,0 +1,9 @@
+name = "prophecy"
+body = ["The Text / Vision", "Interpretation", "Status"]
+
+[fields]
+kind = { type = "enum", values = ["prophecy", "omen", "dream", "portent"], default = "prophecy" }
+attributed_to = { type = "text" }
+era = { type = "text" }
+foretold_in = { type = "text" }
+fulfilled_by = { type = "list<text>" }

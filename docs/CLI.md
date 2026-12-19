@@ -59,7 +59,7 @@ are written is in [Knowledge.md](Knowledge.md).
 `Character && house == [[House Orien]] && age > 16`. A bare word is a trait test (`character`,
 `Settlement`) or a filled field (`province`). `Trait.field` tests both. Operators: `== != < <= > >=`,
 `contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers, enums
-in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`.
+in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`, `tags` (the `tags:` field plus `#tag` words in the body, without the `#`).
 
 ### Saved views
 
@@ -112,7 +112,8 @@ One JSON object a line; the whole file is one change (one undo):
 
 ## Building
 
-`lorewright build` brings generated parts up to date, as one undoable change:
+`lorewright build` brings generated parts up to date, as one undoable change. Its steps come from
+plugins (`lorewright plugins` lists them); the map plugin's `maps` step has three parts:
 
 - `place-maps`: a crop of the world map at the top of every placed note (`images/maps/places/<Note> map.jpg`
   and a `%% map: start %%` block under the frontmatter).
@@ -135,11 +136,22 @@ lorewright site --out site --public --repo owner/name        # the public wiki
 Writes a static website: the browser app (`index.html`, `app.js`), `vault.json` with every note's
 fields and HTML, the world map and the pictures notes embed. Open it from any static host (GitHub
 Pages, `python -m http.server`). The app has Go to note (Ctrl K), the content browser with trait
-facets, queries (the same query language, run by the core as WebAssembly) and saved views, the map,
-the timeline and each note's graph.
+facets, queries (the same query language, run by the core as WebAssembly) and saved views, the map
+(city maps inside the world map; a note that isn't placed shows at the place its `location`,
+`inside` or `province` names), the timeline (narrowed by a query; the content browser's Show on
+timeline hands its query over, Show in browser hands it back), the calendar when the calendar file
+has months (see [Calendar.md](Calendar.md)), each note's graph and family, and link previews on
+hover (with a mouse).
+
+A site for yourself (without `--public`) also shows each note's claims (who tells, believes or
+doubts them, and which are lies) and gives a handout note a Print handout button: the handout as
+the players get it, in its style (see [Handouts.md](Handouts.md)), to print from the browser.
 
 `--public` keeps the wiki's hiding rules: nothing under `Story/`, no note with `publish: false`, and
-no callout titled "Behind the screen". Map places for hidden notes are left off too.
+no callout titled "Behind the screen". It also cuts what the knowledge plugin marks as the GM's: a
+`[!truth]` callout unless it says `secret:: false`, and the `key:: value` lines of `[!claim]` and
+`[!account]` callouts (the claim's words stay, who lies about it doesn't). Claims and handouts
+aren't on it at all, and map places, family and links to hidden notes are left off too.
 
 With `--repo`, notes get an Edit button: the reader sets a GitHub token once (kept in their browser)
 and Save commits the file to that repository on `--branch` (default `master`).
@@ -209,6 +221,13 @@ Dates are read the way notes write them (see [Timeline.md](Timeline.md)): `11500
 | `dates migrate` | copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in world form; old keys stay |
 
 All take `--json`; `date set` and `dates migrate` take `--dry-run`.
+
+## Calendar
+
+`lorewright calendar` reads the calendar file: `calendar day <date>` (weekday, festivals, moons,
+what happened), `calendar month <year> <month>`, `calendar year <year>`,
+`calendar add <date> <n> days|weeks|months|years` and `calendar between <date> and <date>`.
+See [Calendar.md](Calendar.md).
 
 ## Handouts
 

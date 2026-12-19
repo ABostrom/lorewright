@@ -1,0 +1,8 @@
+name = "tradition"
+body = ["Description", "Significance"]
+
+[fields]
+culture = { type = "text" }
+society = { type = "link", to = ["culture", "faction"], note = "the faction that practises it" }
+realm = { type = "link", to = ["realm"] }
+era = { type = "text" }

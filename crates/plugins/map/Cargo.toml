@@ -1,0 +1,19 @@
+[package]
+name = "lorewright-map"
+description = "Lorewright plugin: the maps as a view (pins, nested maps of places) and light map editing"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# The desktop panel. Without it the crate is the plugin's entry and the build's map step.
+ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:image", "dep:dirs"]
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
+lorewright-build = { path = "../../build" }
+gpui-kit = { version = "1", optional = true }
+image = { version = "0.25", default-features = false, features = ["jpeg"], optional = true }
+dirs = { workspace = true, optional = true }

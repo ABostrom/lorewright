@@ -1,0 +1,14 @@
+name = "faction"
+body = ["Origins", "Beliefs / Agenda", "Structure", "Notable Figures", "History", "Adventure Hooks"]
+
+[fields]
+scale = { type = "enum", values = ["nation", "order", "cult", "guild", "tribe", "religion"] }
+continent = { type = "link", to = ["continent"] }
+realm = { type = "link", to = ["realm"] }
+era_founded = { type = "text" }
+era_dissolved = { type = "text" }
+alignment = { type = "text" }
+leadership = { type = "list<link>", to = ["character"] }
+seats_of_power = { type = "list<link>", to = ["landmark", "settlement"] }
+allied_factions = { type = "list<link>", to = ["faction", "house", "organisation"] }
+rival_factions = { type = "list<link>", to = ["cosmic-force", "deity", "faction", "house", "organisation"] }

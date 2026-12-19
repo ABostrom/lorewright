@@ -1,0 +1,8 @@
+name = "myth"
+body = ["The Myth", "Cultural Meaning", "Sources"]
+
+[fields]
+era = { type = "text" }
+cultures_of_origin = { type = "list<text>" }
+related_events = { type = "list<text>" }
+chronicled_in = { type = "list<text>" }

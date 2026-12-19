@@ -12,7 +12,10 @@ use std::sync::Arc;
 pub use gpui_kit::component::IconName;
 pub use gpui_kit::component::dock::DockPlacement;
 use gpui_kit::component::dock::{BasePanelView, DockArea, Panel, panel_handle};
-use gpui_kit::{App, Context, Entity, Hsla, SharedString, Subscription, Window};
+use gpui_kit::{App, Context, Entity, Hsla, SharedString, Subscription, Window, actions};
+
+// The app's own actions that a view may also answer, so a key press reaches whichever has focus.
+actions!(lorewright, [Save]);
 use lorewright_core::{Schema, Vault};
 pub use lorewright_plugin::{Info, Kind, Plugin, Plugins, Settings};
 
@@ -70,6 +73,9 @@ pub trait Host: 'static {
     fn undo(&self, cx: &mut App) -> Result<String, String>;
     /// The point last clicked on the world map, as fractions of the image, if any.
     fn map_point(&self, cx: &App) -> Option<[f64; 2]>;
+    /// Remember a clicked point on the world map (the map view does, so Generate can make a
+    /// place there).
+    fn set_map_point(&self, at: Option<[f64; 2]>, cx: &mut App);
     /// Show `query` in another view, by its panel name ("ContentBrowser" for the content
     /// browser), and bring that view forward.
     fn hand_query(&self, panel: &str, query: String, cx: &mut App);

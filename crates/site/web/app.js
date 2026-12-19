@@ -128,6 +128,7 @@ function showNote(i) {
   $("#main").innerHTML = `<div class="note">
     <div style="display:flex;align-items:center;gap:10px"><h1>${esc(n.n)}</h1>
       <span style="margin-left:auto"></span>
+      ${noteLinks(i)}
       <a class="chip" href="#/g/${encodeURIComponent(n.n)}">Graph</a>
       ${editable ? `<a class="chip" href="#/e/${encodeURIComponent(n.n)}">Edit</a>` : ""}</div>
     <div class="traits">${n.t.map((t) => `<a class="chip" href="#/browse?t=${t}" style="border-color:${colour(t)}">${esc(t)}</a>`).join("")}</div>
@@ -136,12 +137,40 @@ function showNote(i) {
   const shown = fields.filter(([, v]) => items(v).length);
   $("#right").innerHTML = `<div class="side">
     <h4>DETAILS</h4><div class="fields">${shown.map(([k, v]) => `<span class="k">${esc(k)}</span><span>${items(v).map((x) => `<div>${linkify(x)}</div>`).join("")}</span>`).join("")}</div>
+    ${familyHtml(n)}${claimsHtml(n)}
     <h4>LINKED FROM (${backlinks[i].length})</h4>${backlinks[i].map((j) => `<a href="${href(notes[j].n)}">${esc(notes[j].n)}</a>`).join("")}
     <h4>PATH</h4><span class="muted">${esc(n.p)}</span></div>`;
   document.querySelectorAll(".tree a.on").forEach((a) => a.classList.remove("on"));
   const a = document.querySelector(`.tree a[data-i="${i}"]`);
   if (a) { a.classList.add("on"); a.scrollIntoView({ block: "nearest" }); }
   $("#main").scrollTop = 0;
+}
+
+// What else there is to see of a note: its place on a map (or the place it stands at), its day
+// on the calendar, and on a GM site its handout as the players get it.
+function noteLinks(i) {
+  const out = [];
+  const at = mapPlace(i);
+  if (at != null) out.push(`<a class="chip" href="#/map?n=${encodeURIComponent(notes[i].n)}" title="${at === i ? "On the map" : "Shown at " + esc(notes[at].n)}">Map</a>`);
+  const day = calendarDay(i);
+  if (day) out.push(`<a class="chip" href="#/calendar?y=${day[0]}&m=${day[1]}" title="Its day on the calendar">Calendar</a>`);
+  if (notes[i].x && notes[i].x.handout) out.push(`<a class="chip" href="${esc(notes[i].x.handout)}" target="_blank" rel="noopener" title="The handout as the players get it: print it from the page that opens">Print handout</a>`);
+  return out.join("");
+}
+// Family: who they are to this note, nearest first, from the lineage plugin (built with the site).
+function familyHtml(n) {
+  const fam = n.x && n.x.fam;
+  if (!fam || !fam.length) return "";
+  return `<h4>FAMILY</h4><div class="fields">${fam.map(([j, word]) => `<span class="k">${esc(word)}</span><span><a href="${href(notes[j].n)}">${esc(notes[j].n)}</a></span>`).join("")}</div>`;
+}
+// Claims, only on a GM site (the public one never carries them): each claim's truth and who
+// tells, believes or doubts it, with the case that makes (a lie, a false belief...).
+function claimsHtml(n) {
+  const claims = n.x && n.x.claims;
+  if (!claims || !claims.length) return "";
+  const who = (name) => { const j = resolve(name); return j == null ? esc(name) : `<a href="${href(notes[j].n)}">${esc(name)}</a>`; };
+  return `<h4>CLAIMS (${claims.length})</h4>` + claims.map((c) => `<div class="claim"><div><b>${esc(c.title || c.claim)}</b> <span class="muted">${esc(c.truth)}${c.secret ? " · secret" : ""}</span></div>
+    ${c.holders.map((h) => `<div class="muted">${who(h.holder)}: ${esc(h.stance)} <i>(${esc(h.case)})</i></div>`).join("")}</div>`).join("");
 }
 
 // ---------- content browser ----------
@@ -182,7 +211,7 @@ function browse(params) {
     <div style="flex:1;min-width:0">
       <div class="tools"><input id="bname" placeholder="Search names…" value="${esc(bstate.search)}">
         <button class="ghost" id="bmode"></button><button class="ghost" id="bshowq">Show as query</button>
-        <button class="ghost" id="bsave">Save view</button><span class="muted" id="bcount"></span></div>
+        <button class="ghost" id="bsave">Save view</button><button class="ghost" id="btl" title="Draw just these notes on the timeline">Show on timeline</button><span class="muted" id="bcount"></span></div>
       <div id="bq" hidden><code id="bqtext" class="muted"></code>
         <input id="bqin" placeholder="Add a query: character && age > 16" value="${esc(bstate.query)}" style="width:100%;margin-top:6px"><p id="bqerr" class="err"></p></div>
       <p id="bsent" class="sentence"></p><div id="bopts" class="chips"></div><div id="bchips" class="chips"></div>
@@ -196,6 +225,7 @@ function browse(params) {
   $("#bmode").onclick = () => { bstate.mode = bstate.mode === "grid" ? "table" : "grid"; localStorage.setItem("lw.tiles", bstate.mode === "grid" ? "1" : "0"); brender(); };
   $("#bshowq").onclick = () => { $("#bq").hidden = !$("#bq").hidden; $("#bshowq").textContent = $("#bq").hidden ? "Show as query" : "Hide query"; };
   if (bstate.query) $("#bq").hidden = false;
+  $("#btl").onclick = () => { const q = brun().query; location.hash = "#/timeline" + (q ? "?q=" + encodeURIComponent(q) : ""); };
   $("#bsave").onclick = () => {
     const text = [...$("#bsent").childNodes].map((n) => n.textContent).join("").replace(/^Showing /, "").replace(/\.$/, "").replace(/, by .*$/, "");
     // One click: saved under a name read off the sentence; Rename is beside it.
@@ -347,10 +377,27 @@ const allMaps = () => site.maps || (site.map ? [site.map] : []);
 const mapOf = (name) => allMaps().findIndex((m) => m.of && m.of.toLowerCase() === String(name).toLowerCase());
 const mapTrail = (k) => { const out = []; for (let at = k; at != null && !out.includes(at); at = allMaps()[at].parent) out.unshift(at); return out; };
 const mapHref = (k, n) => `#/map?m=${k}${n != null ? "&n=" + encodeURIComponent(notes[n].n) : ""}`;
+// Every note placed on some map.
+let placedSet = null;
+const placed = () => (placedSet ??= new Set(allMaps().flatMap((m) => Object.keys(m.features).map(resolve)).filter((i) => i != null)));
+// Where a note shows on the map: itself when placed, else the first placed note its `location`,
+// `inside` or `province` names (a person at their town, an event at its city), as in the app.
+const STAND_IN = ["location", "inside", "province"];
+function mapPlace(i) {
+  if (placed().has(i)) return i;
+  for (const f of STAND_IN) {
+    const v = field(notes[i], f);
+    if (!v) continue;
+    for (const t of items(v)) { const j = resolve(t.replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0]); if (j != null && placed().has(j)) return j; }
+  }
+  return null;
+}
 function showMap(focus, which) {
   $("#right").innerHTML = "";
   const maps = allMaps();
   if (!maps.length) { $("#main").innerHTML = `<p class="muted">This vault has no map.</p>`; return; }
+  const asked = focus;
+  if (focus != null) focus = mapPlace(focus) ?? focus;
   // Which map: the one asked for, else the most detailed one the note is on, else the world.
   let k = which != null && maps[which] ? which : 0;
   if (which == null && focus != null) {
@@ -389,7 +436,8 @@ function showMap(focus, which) {
   const into = own > 0 && own !== k ? `<a class="chip on" href="${mapHref(own)}">Open ${esc(maps[own].name)}'s map</a>` : "";
   const here = maps.map((mm, j) => j).filter((j) => maps[j].parent === k);
   const inside = here.length ? `<span class="muted">Maps here:</span> ${here.map((j) => `<a href="${mapHref(j)}">${esc(maps[j].name)}</a>`).join(", ")}` : "";
-  $("#main").innerHTML = `<div class="tools">${crumbs ? `<span class="crumbs">${crumbs}</span>` : ""}${into}<button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span>${inside}</div><div class="mapbox"><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div><div class="mapkey" id="mapkey">${keyHtml()}</div></div>`;
+  const standIn = asked != null && focus !== asked ? `<span class="muted">${esc(notes[asked].n)} isn't on the map: shown at</span> <a href="${href(notes[focus].n)}">${esc(notes[focus].n)}</a>` : "";
+  $("#main").innerHTML = `<div class="tools">${crumbs ? `<span class="crumbs">${crumbs}</span>` : ""}${into}${standIn}<button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span>${inside}</div><div class="mapbox"><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div><div class="mapkey" id="mapkey">${keyHtml()}</div></div>`;
   if (narrow.matches && localStorage.getItem("lw.mapKey") !== "open") $("#mapkey").classList.add("shut");
   $("#mapkey").onclick = (e) => {
     if (e.target.closest(".maphead")) {
@@ -551,6 +599,14 @@ function showTimeline(params) {
   let tl;
   try { tl = JSON.parse(wasm.timeline(site.calendar || "")); } catch (e) { console.warn(e); return showTimelineList(params); }
   $("#right").innerHTML = "";
+  // Narrowed by a query (the content browser's syntax), as the app's strip is: the browser's
+  // "Show on timeline" hands its query here, and "Show in browser" hands it back.
+  const q = (params.get("q") || "").trim();
+  let qerr = "";
+  if (q) {
+    try { const keep = new Set(wasm.query(q)); tl.marks = tl.marks.filter((m) => keep.has(m.note)); }
+    catch (e) { qerr = String(e.message || e); }
+  }
   const mode = params.get("lanes") || "tag";
   const OTHER = "Other";
   const keysOf = (m) => {
@@ -565,10 +621,13 @@ function showTimeline(params) {
   const names = [...lanes.keys()].sort((a, b) => (a === OTHER) - (b === OTHER) || lanes.get(b).length - lanes.get(a).length || a.localeCompare(b));
   const modes = [["tag", "Tag"], ["kind", "Kind"], ["place", "Place"], ["group", "Group"], ["one", "One lane"]];
   const loose = tl.loose.map((l) => `<a class="chip" href="${href(l.name)}" title="${esc(l.reason)}">${esc(l.name)}</a>`).join("");
-  $("#main").innerHTML = `<div class="tools">Lanes ${modes.map(([k, l]) => `<a class="chip ${k === mode ? "on" : ""}" href="#/timeline?lanes=${k}">${l}</a>`).join("")}
+  const qs = q ? "&q=" + encodeURIComponent(q) : "";
+  $("#main").innerHTML = `<div class="tools">Lanes ${modes.map(([k, l]) => `<a class="chip ${k === mode ? "on" : ""}" href="#/timeline?lanes=${k}${qs}">${l}</a>`).join("")}
     <a class="chip" href="#/timeline?lanes=${mode}&list=1">As a list</a> <span class="muted">${tl.marks.length} on the strip · wheel zooms, drag pans</span></div>
+    <div class="tools"><input id="tlq" placeholder="Narrow with a query: event && place == Pyrosia" value="${esc(q)}">${q ? `<a class="chip" href="#/browse?q=${encodeURIComponent(q)}">Show in browser</a><a class="chip" href="#/timeline?lanes=${mode}">Clear</a>` : ""}${qerr ? `<span class="err">${esc(qerr)}</span>` : ""}</div>
     <div id="tl" class="tl"><svg id="tl-svg"></svg><div id="tl-tip" class="tl-tip" hidden></div></div>
     ${loose ? `<div class="tools"><span class="muted">Not placed yet:</span> ${loose}</div>` : ""}`;
+  $("#tlq").onchange = (e) => { const v = e.target.value.trim(); location.hash = `#/timeline?lanes=${mode}${v ? "&q=" + encodeURIComponent(v) : ""}`; };
   if (params.get("list")) return showTimelineList(params);
   const wrap = $("#tl"), svg = $("#tl-svg"), tip = $("#tl-tip");
   const LEFT = 140, BAND = 28, SCALE = 20, ROW = 20, PAD = 6;
@@ -707,6 +766,50 @@ function showTimeline(params) {
   window.onmousemove = (e) => { if (!drag) return; const dx = e.clientX - drag.x; drag.moved += Math.abs(dx); drag.x = e.clientX; tlView.left -= dx / tlView.ppu; draw(); };
   window.onmouseup = () => { const d = drag; drag = null; if (d && d.moved > 4) { const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); wrap.removeEventListener("click", stop, true); }; wrap.addEventListener("click", stop, true); } };
   window.onresize = () => $("#tl") && draw();
+}
+
+// ---------- calendar ----------
+// The world's own calendar (the calendar plugin's model, as WebAssembly): a month of weekdays,
+// festivals, moon phases and the notes dated to each day, or a year of months. Only when the
+// vault's calendar file has months.
+const hasCalendar = () => !!(wasm && wasm.calendar && /\[\[month\]\]/.test(site.calendar || ""));
+function calendarDay(i) {
+  if (!hasCalendar()) return null;
+  try { return wasm.calendar_day_of(site.calendar, i) || null; } catch (e) { return null; }
+}
+function showCalendar(params) {
+  $("#right").innerHTML = "";
+  if (!hasCalendar()) {
+    $("#main").innerHTML = `<div class="note"><h1>Calendar</h1><p class="muted">This world's calendar has no months yet.</p></div>`;
+    return;
+  }
+  const year = params.get("y") != null ? +params.get("y") : undefined;
+  const month = params.get("m") != null ? +params.get("m") : undefined;
+  const whole = params.get("view") === "year";
+  let c;
+  try { c = JSON.parse(wasm.calendar(site.calendar, year, month, whole)); } catch (e) { $("#main").innerHTML = `<p class="err">The calendar file has a problem: ${esc(e.message || e)}</p>`; return; }
+  const link = (y, m, view) => `#/calendar?y=${y}${m != null ? "&m=" + m : ""}${view ? "&view=" + view : ""}`;
+  const today = `<a class="chip" href="${link(c.start[0], c.start[1])}">Start</a>`;
+  if (whole) {
+    $("#main").innerHTML = `<div class="tools"><a class="chip" href="${link(c.year - 1, null, "year")}" aria-label="The year before">‹</a><b class="cal-title">${esc(c.year_text)}</b><a class="chip" href="${link(c.year + 1, null, "year")}" aria-label="The year after">›</a>
+      <span style="margin-left:auto"></span>${today}<a class="chip" href="${link(c.year, month ?? 0)}">Month</a><a class="chip on">Year</a></div>
+      <p class="muted">${c.year_days} days in a year. Pick a month to open it.</p>
+      <div class="cal-year">${c.months.map((m, k) => `<a class="cal-mo ${m.today ? "today" : ""}" href="${link(c.year, k)}"><div><b>${esc(m.name)}</b><span class="muted">${m.days} days</span></div>
+        ${m.festivals.map((f) => `<div class="cal-fest">${f.day} ${esc(f.name)}</div>`).join("")}${m.dated ? `<div class="cal-dated">${m.dated} dated note${m.dated === 1 ? "" : "s"}</div>` : ""}</a>`).join("")}</div>`;
+    return;
+  }
+  const n = c.months.length;
+  const step = (by) => { const k = c.year * n + c.month + by; return link(Math.floor(k / n), ((k % n) + n) % n); };
+  const cols = c.weekdays.length || 10;
+  const one = c.days.length && c.days[0].moons.length === 1;
+  const cells = Array(c.weekdays.length ? c.lead : 0).fill(`<div class="cal-day empty"></div>`).concat(c.days.map((d) => `<div class="cal-day ${d.today ? "today" : ""}">
+      <div class="cal-num"><b>${d.day}</b><span class="cal-moons">${d.moons.filter((m) => one || m.phase === "new" || m.phase === "full").map((m) => `<span title="${esc(m.moon + ": " + m.phase)}">${esc(m.glyph)}</span>`).join("")}</span></div>
+      ${d.festivals.map((f) => `<div class="cal-fest">${esc(f)}</div>`).join("")}
+      ${d.notes.map((j) => `<a href="${href(notes[j].n)}">${esc(notes[j].n)}</a>`).join("")}</div>`));
+  $("#main").innerHTML = `<div class="tools"><a class="chip" href="${step(-1)}" aria-label="The month before">‹</a><b class="cal-title">${esc(c.name)} · ${esc(c.year_text)}</b><a class="chip" href="${step(1)}" aria-label="The month after">›</a>
+    <span style="margin-left:auto"></span>${today}<a class="chip on">Month</a><a class="chip" href="${link(c.year, c.month, "year")}">Year</a></div>
+    <div class="cal-grid" style="--cols:${cols}">${c.weekdays.map((w) => `<div class="cal-wd">${esc(w)}</div>`).join("")}${cells.join("")}</div>
+    ${c.days[0] ? c.days[0].moons.map((m) => `<p class="muted">${esc(m.moon)}: ${esc(m.phase)} on the 1st</p>`).join("") : ""}`;
 }
 
 // ---------- graph ----------
@@ -866,6 +969,36 @@ function sidebars() {
   sync();
 }
 
+// ---------- link previews ----------
+// Hover a link to a note (with a mouse) for a card: its kind, its folder and its opening lines,
+// as in the app. Touch screens don't get it: a tap opens the note.
+function setupPeek() {
+  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  const card = document.createElement("div"); card.id = "peek"; card.hidden = true; document.body.append(card);
+  const text = (n) => {
+    if (n._peek == null) { const d = document.createElement("div"); d.innerHTML = n.h; d.querySelectorAll("h1,h2,h3,h4,table,.callout-title").forEach((x) => x.remove()); const t = d.textContent.replace(/\s+/g, " ").trim(); n._peek = t.length > 240 ? t.slice(0, 240).replace(/\s\S*$/, "") + "…" : t; }
+    return n._peek;
+  };
+  let timer = null, over = null;
+  document.addEventListener("mouseover", (e) => {
+    const a = e.target.closest('a[href^="#/n/"]');
+    if (a === over) return;
+    over = a; clearTimeout(timer); card.hidden = true;
+    if (!a || !a.closest("#main .note, #right, .cal-grid, .glist")) return;
+    const i = resolve(decodeURIComponent(a.getAttribute("href").slice(4)));
+    if (i == null) return;
+    timer = setTimeout(() => {
+      const n = notes[i], folder = n.p.split("/").slice(0, -1).join(" › ");
+      card.innerHTML = `<h4>${esc(n.n)}</h4><div class="muted">${esc(n.t.join(", ") || "note")}${folder ? " · " + esc(folder) : ""}</div>${text(n) ? `<p>${esc(text(n))}</p>` : ""}`;
+      card.hidden = false;
+      const r = a.getBoundingClientRect(), w = card.offsetWidth, h = card.offsetHeight;
+      card.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+      card.style.top = (r.bottom + h + 12 < innerHeight ? r.bottom + 6 : Math.max(8, r.top - h - 6)) + "px";
+    }, 350);
+  });
+  window.addEventListener("hashchange", () => { clearTimeout(timer); card.hidden = true; over = null; });
+}
+
 // ---------- routing ----------
 // A link to a note that isn't there (renamed, hidden from the public site, or not written yet).
 function showMissing(name) {
@@ -900,6 +1033,7 @@ function route() {
   if (path === "/browse") return browse(params);
   if (path === "/map") return showMap(params.get("n") ? resolve(params.get("n")) : null, params.get("m") != null ? +params.get("m") : null);
   if (path === "/timeline") return showTimeline(params);
+  if (path === "/calendar") return showCalendar(params);
   for (const p of ["/n/", "/e/", "/g/"]) if (path.startsWith(p) && path.length > p.length) return showMissing(path.slice(p.length));
   const home = resolve("index") ?? resolve("home") ?? resolve(site.title);
   if (home != null) return showNote(home);
@@ -925,12 +1059,14 @@ async function main() {
   } catch (e) { console.info("Lorewright: running without WebAssembly", e); }
   tree("");
   savedViews();
+  $("#navcal").hidden = !hasCalendar();
   $("#filter").oninput = (e) => tree(e.target.value.trim().toLowerCase());
   $("#settings").onclick = setup;
   sidebars();
   const hint = () => ($("#find").placeholder = narrow.matches ? "Go to note…" : "Go to note…  (Ctrl K)");
   narrow.addEventListener("change", hint); hint();
   setupFind();
+  setupPeek();
   window.addEventListener("hashchange", route);
   route();
 }

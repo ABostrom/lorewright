@@ -1,0 +1,30 @@
+name = "settlement"
+body = ["Overview", "Inhabitants", "Notable Locations", "History"]
+
+[fields]
+realm = { type = "link", to = ["realm"], note = "only for a place on another plane than the main world" }
+continent = { type = "link", to = ["continent"] }
+province = { type = "link", to = ["region"] }
+size = { type = "enum", values = ["hamlet", "village", "town", "city", "great-city", "hold"] }
+climate = { type = "text" }
+terrain = { type = "text" }
+controlled_by = { type = "link", to = ["character", "faction", "house", "organisation"], note = "the faction that rules it" }
+enclave_of = { type = "link", to = ["faction"], note = "a sovereign state inside another, like Monaco: the state around it" }
+society = { type = "link", to = ["culture", "faction"], note = "the society it belongs to, if different" }
+leadership = { type = "list<link>", to = ["character"], note = "characters who rule it: mayor, thane, governor" }
+overseer = { type = "link", to = ["character"], note = "an overlord's overseer, where it has one" }
+houses = { type = "list<link>", to = ["house"], note = "great houses with a seat here" }
+populated_by = { type = "list<link>", to = ["culture", "race"] }
+defenses = { type = "text" }
+economy = { type = "text" }
+population = { type = "text" }
+founded_era = { type = "text" }
+surnames = { type = "text", note = "how its common folk take a family name (family, trade, place, father or none); blank: their culture's way" }
+customs = { type = "list<text>" }
+taboos = { type = "list<text>" }
+magic = { type = "list<text>", note = "how magic touches daily life here" }
+
+# A child names its parent here; the parent's list is kept in step.
+[relations]
+province = { inverse = "region.settlements" }
+continent = { inverse = "continent.cities" }

@@ -11,6 +11,9 @@ struct Config {
     /// "latest" (every build from main) or "stable" (tagged releases only).
     #[serde(default)]
     update_channel: Option<String>,
+    /// Keyboard shortcuts the user changed: command id -> keys (an empty list switches it off).
+    #[serde(default)]
+    keys: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 fn config_file() -> Option<PathBuf> {
@@ -89,4 +92,19 @@ pub fn save_layout(state: &gpui_kit::component::dock::DockAreaState) {
         let _ = std::fs::create_dir_all(path.parent().unwrap());
         let _ = std::fs::write(path, text);
     }
+}
+
+/// The user's own keyboard shortcuts, by command id.
+pub fn keys() -> std::collections::BTreeMap<String, Vec<String>> {
+    load().keys
+}
+
+/// Set a command's keys (`None` puts the defaults back).
+pub fn set_keys(id: &str, keys: Option<Vec<String>>) {
+    let mut c = load();
+    match keys {
+        Some(k) => c.keys.insert(id.to_string(), k),
+        None => c.keys.remove(id),
+    };
+    store(&c);
 }

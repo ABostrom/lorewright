@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod site_extras;
 mod timeline;
 
 use clap::{Parser, Subcommand};
@@ -204,8 +205,8 @@ enum Cmd {
     /// note, a report of where the map and notes disagree, then the vault's own steps
     /// (.lorewright/build.toml).
     Build {
-        /// Only these steps (place-maps, world-map, map-report, scripts, and plugins' steps such as
-        /// kin-pairs: `lorewright plugins` lists them).
+        /// Only these steps: maps (or its parts place-maps, world-map, map-report), scripts, and
+        /// other plugins' steps such as kin-pairs (`lorewright plugins` lists them).
         #[arg(long, value_delimiter = ',')]
         steps: Vec<String>,
         /// Only redraw these notes' maps.
@@ -493,6 +494,8 @@ fn main() -> ExitCode {
 /// The plugins built into the CLI: the ones with no UI.
 fn plugins() -> lorewright_plugin::Plugins {
     lorewright_plugin::Plugins::new(vec![
+        // First, so its map steps run first in `lorewright build`.
+        &lorewright_map::MAP,
         &lorewright_lore_rules::LORE_RULES,
         &lorewright_publish::PUBLISH,
         &lorewright_lineage::LINEAGE,
@@ -500,6 +503,8 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_timeline::TIMELINE,
         &lorewright_export::EXPORT,
         &lorewright_handout::HANDOUT,
+        &lorewright_calendar::CALENDAR,
+        &lorewright_rpg_pack::RPG_PACK,
     ])
 }
 
@@ -521,7 +526,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     // The vault's switched-on plugins add their checker rules and traits.
     plugins().install(&lorewright_plugin::Settings::load(&cli.root)?);
     let types = cli.root.join(".types");
-    let schema = if types.is_dir() {
+    let schema = if types.is_dir() || lorewright_core::types::world_pack() {
         Some(Schema::load(&types)?)
     } else {
         None
@@ -1794,17 +1799,17 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
 fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     let want: Vec<&str> = steps.iter().map(String::as_str).collect();
     let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "build");
-    let out = lorewright_build::maps(&cx.vault, ops.tx_mut(), notes, cx.dry_run, &want)?;
-    for l in &out.lines {
-        println!("{l}");
-    }
-    // Plugins' steps, in the same transaction. Asking for a step by name runs it even when
-    // `--note` narrows the map steps.
+    // Every step is a plugin's (the map plugin draws the maps), in one transaction.
+    let bcx = lorewright_plugin::BuildCx {
+        steps: &want,
+        notes,
+        dry_run: cx.dry_run,
+    };
     let settings = lorewright_plugin::Settings::load(&cx.root)?;
     for p in plugins().enabled(&settings) {
         for s in p.build_steps() {
-            if want.is_empty() || want.contains(&s.name) {
-                for l in (s.run)(&mut ops)? {
+            if bcx.runs(&s) {
+                for l in (s.run)(&bcx, &mut ops)? {
                     println!("{l}");
                 }
             }
@@ -1868,7 +1873,12 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
                 println!("     lorewright {:<10} {}", c.name, c.about);
             }
             for s in p.build_steps() {
-                println!("     build step {:<10} {}", s.name, s.about);
+                let parts = if s.parts.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", s.parts.join(", "))
+                };
+                println!("     build step {:<10} {}{parts}", s.name, s.about);
             }
         }
     }
@@ -2052,6 +2062,7 @@ fn cmd_site(
         thumbnail: Some(Box::new(|from, to, max| {
             lorewright_build::preview(from, to, max).map(|_| ())
         })),
+        extras: Some(site_extras::extras(&cx.vault, out, public)?),
     };
     let s = lorewright_site::export(&cx.vault, out, &opts, maps)?;
     if cx.json {

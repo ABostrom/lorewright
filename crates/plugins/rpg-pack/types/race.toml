@@ -1,0 +1,8 @@
+name = "race"
+body = ["Origins", "Appearance", "Culture", "Abilities", "Notes"]
+
+[fields]
+lineage = { type = "text" }
+origin-plane = { type = "link", to = ["realm"] }
+spoken-language = { type = "list<text>" }
+related-cultures = { type = "list<text>" }

@@ -1,0 +1,9 @@
+name = "deity"
+body = ["Description", "Domain", "Worship", "History"]
+
+[fields]
+pantheon = { type = "text", note = "the family of gods it belongs to" }
+domain = { type = "list<text>" }
+residence = { type = "text" }
+era_of_emergence = { type = "text" }
+worshipped_by = { type = "list<text>" }

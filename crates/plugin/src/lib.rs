@@ -21,7 +21,8 @@ use std::path::{Path, PathBuf};
 
 use lorewright_gen::rules::Registry as Rules;
 
-/// What sort of thing a plugin adds. Only used to group plugins in lists.
+/// What sort of thing a plugin adds. Groups plugins in lists; a `World` plugin's traits also type
+/// a vault that has no `.types` folder of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// A panel: map, graph, timeline, lineage...
@@ -96,9 +97,34 @@ pub trait Plugin: Sync {
 pub struct BuildStep {
     /// Its name for `--steps`, like `kin-pairs`.
     pub name: &'static str,
+    /// Smaller steps inside it that `--steps` can also name (the map step's `place-maps`,
+    /// `world-map`, `map-report`); `BuildCx::wants` says which were asked for.
+    pub parts: &'static [&'static str],
     /// One line for `lorewright plugins`.
     pub about: &'static str,
-    pub run: fn(&mut lorewright_core::ops::Ops) -> Result<Vec<String>, String>,
+    pub run: fn(&BuildCx, &mut lorewright_core::ops::Ops) -> Result<Vec<String>, String>,
+}
+
+/// What a build step is told about the run.
+pub struct BuildCx<'a> {
+    /// `--steps`: the steps asked for; empty for all of them.
+    pub steps: &'a [&'a str],
+    /// `--note`: only these notes, for steps that can narrow (the map step redraws only them).
+    pub notes: &'a [String],
+    /// `--dry-run`: stage edits but write no other files (pictures and the like).
+    pub dry_run: bool,
+}
+
+impl BuildCx<'_> {
+    /// Was this step or part asked for (or every step)?
+    pub fn wants(&self, name: &str) -> bool {
+        self.steps.is_empty() || self.steps.contains(&name)
+    }
+
+    /// Does the run include this step: asked for by name or by one of its parts?
+    pub fn runs(&self, step: &BuildStep) -> bool {
+        self.wants(step.name) || step.parts.iter().any(|p| self.steps.contains(p))
+    }
 }
 
 /// What a plugin's CLI command gets.
@@ -215,6 +241,12 @@ impl Plugins {
     pub fn install_types(&self, settings: &Settings) {
         let texts = self.enabled(settings).flat_map(|p| p.types()).collect();
         lorewright_core::types::set_bundled(texts);
+        // A world pack types even a vault with no `.types` of its own; other plugins' traits
+        // (the knowledge plugin's claim) only join a vault that is typed already.
+        let world = self
+            .enabled(settings)
+            .any(|p| p.info().kind == Kind::World && !p.types().is_empty());
+        lorewright_core::types::set_world_pack(world);
     }
 
     /// Everything the switched-on plugins add to the core: checker rules and traits. Call it

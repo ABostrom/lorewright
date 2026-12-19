@@ -15,6 +15,13 @@ use gpui_kit::component::WindowExt as _;
 
 use crate::state::{Lore, LoreEvent};
 
+actions!(outliner, [OpenSelected]);
+
+/// Space in the list opens what's selected, as Enter does (the list's arrows come with it).
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("space", OpenSelected, Some("Tree"))]);
+}
+
 pub struct Outliner {
     focus_handle: FocusHandle,
     lore: Entity<Lore>,
@@ -92,6 +99,30 @@ impl Outliner {
         };
         this.rebuild(cx);
         this
+    }
+
+    /// Coming to the panel from the keyboard (F6): into the list, on the open note, so the
+    /// arrows work straight away.
+    pub fn focus_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tree.update(cx, |t, cx| t.focus(window, cx));
+        if self.tree.read(cx).selected_index().is_none() {
+            self.reveal_current(true, cx);
+        }
+    }
+
+    /// Enter (or Space) on a row: open the note, or open or close the folder.
+    fn open_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.tree.read(cx).selected_item().map(|i| i.id.clone()) else {
+            return;
+        };
+        if let Some(i) = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok()) {
+            self.lore.update(cx, |l, cx| l.open_note(i, cx));
+        } else {
+            window.dispatch_action(
+                Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
+                cx,
+            );
+        }
     }
 
     /// Remember which folders are open now, unless the list shows filter hits rather than folders.
@@ -249,82 +280,106 @@ impl Render for Outliner {
         }
         v_flex()
             .size_full()
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &OpenSelected, window, cx| this.open_selected(window, cx)))
             .gap_1()
             .p_1()
             .child(saved)
             .child(Input::new(&self.filter).small().cleanable(true))
             .child(
-                div().flex_1().min_h_0().child(
-                    tree(&self.tree, move |ix, entry, selected, _, cx| {
-                        let item = entry.item();
-                        let id = item.id.clone();
-                        let is_dir = entry.is_folder();
-                        let icon = if is_dir {
-                            if entry.is_expanded() {
-                                IconName::FolderOpen
-                            } else {
-                                IconName::Folder
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    // Enter on a note picked with the arrow keys opens it (the tree only folds
+                    // folders on Enter), as in any file explorer.
+                    .on_key_down({
+                        let (tree_s, lore) = (self.tree.clone(), self.lore.clone());
+                        move |ev, _, cx| {
+                            if ev.keystroke.key != "enter" || ev.keystroke.modifiers.modified() {
+                                return;
                             }
-                        } else {
-                            IconName::File
-                        };
-                        let note = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok());
-                        let is_current = note.is_some() && note == current;
-                        let lore = lore.clone();
-                        let mut row = ListItem::new(ix)
-                            .selected(selected || is_current)
-                            .py_0p5()
-                            .pl(px(12.) * entry.depth() + px(6.))
-                            .child(
-                                h_flex()
-                                    .gap_1p5()
-                                    .text_sm()
-                                    .child(Icon::new(icon).small().text_color(cx.theme().muted_foreground))
-                                    .child(item.label.clone()),
-                            );
-                        // Drag a note or folder onto a folder (or onto a note, for that note's folder) to
-                        // move it there. Links don't change: notes link by name.
-                        let dragged = match note {
-                            Some(i) => lore
+                            let note = tree_s
                                 .read(cx)
-                                .vault
-                                .as_ref()
-                                .and_then(|v| v.notes.get(i))
-                                .map(|n| Dragged::Note(n.rel.clone())),
-                            None => id.strip_prefix("d:").map(|f| Dragged::Folder(f.to_string())),
-                        };
-                        let into = match &dragged {
-                            Some(Dragged::Folder(f)) => Some(f.clone()),
-                            Some(Dragged::Note(rel)) => Some(
-                                rel.rsplit_once('/')
-                                    .map(|(f, _)| f.to_string())
-                                    .unwrap_or_default(),
-                            ),
-                            None => None,
-                        };
-                        if let Some(d) = dragged {
-                            row = row.on_drag(d, |d, _, _, cx| cx.new(|_| d.clone()));
+                                .selected_entry()
+                                .and_then(|e| e.item().id.strip_prefix("n:")?.parse::<usize>().ok());
+                            if let Some(i) = note {
+                                lore.update(cx, |l, cx| l.open_note(i, cx));
+                            }
                         }
-                        if let Some(into) = into {
-                            let (lore, hover) = (lore.clone(), cx.theme().drop_target);
-                            row = row.drag_over::<Dragged>(move |s, _, _, _| s.bg(hover)).on_drop(
-                                move |d: &Dragged, window, cx| drop_into(&lore, d, &into, window, cx),
-                            );
-                        }
-                        if let Some(i) = note {
-                            // Ctrl click (Cmd on a Mac) opens it in a new tab, as in a browser.
-                            row = row.on_click(move |ev, _, cx| {
-                                if ev.modifiers().secondary(cx) {
-                                    lore.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)));
-                                } else {
-                                    lore.update(cx, |l, cx| l.open_note(i, cx));
-                                }
-                            });
-                        }
-                        row
                     })
-                    .context_menu(move |_, entry, menu, _, _| row_menu(&lore_menu, entry, menu)),
-                ),
+                    .child(
+                        tree(&self.tree, move |ix, entry, selected, _, cx| {
+                            let item = entry.item();
+                            let id = item.id.clone();
+                            let is_dir = entry.is_folder();
+                            let icon = if is_dir {
+                                if entry.is_expanded() {
+                                    IconName::FolderOpen
+                                } else {
+                                    IconName::Folder
+                                }
+                            } else {
+                                IconName::File
+                            };
+                            let note = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok());
+                            let is_current = note.is_some() && note == current;
+                            let lore = lore.clone();
+                            let mut row = ListItem::new(ix)
+                                .selected(selected || is_current)
+                                .py_0p5()
+                                .pl(px(12.) * entry.depth() + px(6.))
+                                .child(
+                                    h_flex()
+                                        .gap_1p5()
+                                        .text_sm()
+                                        .child(
+                                            Icon::new(icon).small().text_color(cx.theme().muted_foreground),
+                                        )
+                                        .child(item.label.clone()),
+                                );
+                            // Drag a note or folder onto a folder (or onto a note, for that note's folder) to
+                            // move it there. Links don't change: notes link by name.
+                            let dragged = match note {
+                                Some(i) => lore
+                                    .read(cx)
+                                    .vault
+                                    .as_ref()
+                                    .and_then(|v| v.notes.get(i))
+                                    .map(|n| Dragged::Note(n.rel.clone())),
+                                None => id.strip_prefix("d:").map(|f| Dragged::Folder(f.to_string())),
+                            };
+                            let into = match &dragged {
+                                Some(Dragged::Folder(f)) => Some(f.clone()),
+                                Some(Dragged::Note(rel)) => Some(
+                                    rel.rsplit_once('/')
+                                        .map(|(f, _)| f.to_string())
+                                        .unwrap_or_default(),
+                                ),
+                                None => None,
+                            };
+                            if let Some(d) = dragged {
+                                row = row.on_drag(d, |d, _, _, cx| cx.new(|_| d.clone()));
+                            }
+                            if let Some(into) = into {
+                                let (lore, hover) = (lore.clone(), cx.theme().drop_target);
+                                row = row.drag_over::<Dragged>(move |s, _, _, _| s.bg(hover)).on_drop(
+                                    move |d: &Dragged, window, cx| drop_into(&lore, d, &into, window, cx),
+                                );
+                            }
+                            if let Some(i) = note {
+                                // Ctrl click (Cmd on a Mac) opens it in a new tab, as in a browser.
+                                row = row.on_click(move |ev, _, cx| {
+                                    if ev.modifiers().secondary(cx) {
+                                        lore.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)));
+                                    } else {
+                                        lore.update(cx, |l, cx| l.open_note(i, cx));
+                                    }
+                                });
+                            }
+                            row
+                        })
+                        .context_menu(move |_, entry, menu, _, _| row_menu(&lore_menu, entry, menu)),
+                    ),
             )
     }
 }

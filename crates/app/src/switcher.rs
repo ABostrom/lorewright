@@ -19,7 +19,14 @@ pub struct Switcher {
     new_first: bool,
     /// The folder a note made here goes in (under docs/); empty for the vault's top.
     folder: String,
+    /// Picking for selected text: the note chosen or made is handed here instead of opened.
+    on_pick: Option<OnPick>,
+    /// Text that becomes the body of a note made here (the selection being moved out).
+    body: Option<String>,
 }
+
+/// Called with the name of the note picked or made, when the switcher works for the editor.
+pub type OnPick = std::rc::Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
 /// What to offer to make from the query: `settlement: Ashford` makes a settlement; a bare name is
 /// offered as the vault's three most used kinds. Nothing when the name is taken or no kind fits.
@@ -165,6 +172,8 @@ impl Switcher {
             create: Vec::new(),
             new_first: false,
             folder: String::new(),
+            on_pick: None,
+            body: None,
         }
     }
 
@@ -202,34 +211,71 @@ enum Row {
     None,
 }
 
-/// Make the note offered as `create[k]`, from its traits' templates, and open it.
+/// Make the note offered as `create[k]`, from its traits' templates, and open it when `open`.
+/// With `body`, that text goes in below the note's title. Says whether the note was made.
+#[allow(clippy::too_many_arguments)]
 fn make(
     lore: &Entity<Lore>,
     traits: Vec<String>,
     name: String,
     folder: String,
+    body: Option<String>,
+    open: bool,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> bool {
+    let body = body.filter(|b| !b.trim().is_empty());
     let result = lore.update(cx, |l, cx| {
-        l.run(
-            &format!("new {name}"),
-            |ops| ops.create_from(&traits, &name, &folder, vec![], None).map(|_| ()),
-            cx,
-        )
-    });
-    let msg = match result {
-        Ok(msg) => {
-            lore.update(cx, |l, cx| {
-                if let Some(i) = l.current {
-                    l.edit_note(i, cx);
-                }
-            });
-            msg
+        let f = |ops: &mut lorewright_core::ops::Ops| {
+            let rel = ops.create_from(&traits, &name, &folder, vec![], None)?;
+            if let Some(text) = &body {
+                let note = ops.note(&rel)?;
+                ops.set_body(&name, &with_text(&note.body, text))?;
+            }
+            Ok(())
+        };
+        let label = format!("new {name}");
+        if open {
+            l.run(&label, f, cx)
+        } else {
+            l.run_in_place(&label, f, cx)
         }
-        Err(e) => format!("Couldn't make {name}: {e}"),
+    });
+    let (msg, made) = match result {
+        Ok(msg) => {
+            if open {
+                lore.update(cx, |l, cx| {
+                    if let Some(i) = l.current {
+                        l.edit_note(i, cx);
+                    }
+                });
+            }
+            (msg, true)
+        }
+        Err(e) => (format!("Couldn't make {name}: {e}"), false),
     };
     window.push_notification(msg, cx);
+    made
+}
+
+/// A template's body with `text` put in under its `# Title` line (or at the top when it has none).
+fn with_text(skeleton: &str, text: &str) -> String {
+    let text = text.trim_matches('\n');
+    let lead = skeleton.len() - skeleton.trim_start_matches('\n').len();
+    let rest = &skeleton[lead..];
+    if rest.starts_with("# ") {
+        let (title, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        format!(
+            "{}{title}\n\n{text}\n\n{}",
+            &skeleton[..lead],
+            after.trim_start_matches('\n')
+        )
+    } else {
+        format!("{}{text}\n\n{rest}", &skeleton[..lead])
+    }
+    .trim_end_matches('\n')
+    .to_string()
+        + "\n"
 }
 
 /// Open the switcher over the window.
@@ -252,11 +298,38 @@ pub fn open_new_in(lore: Entity<Lore>, folder: &str, window: &mut Window, cx: &m
     open_with(lore, true, "", folder, window, cx);
 }
 
+/// Selected text in the editor: pick a note to link it to, or make one. `name` starts the search;
+/// `body`, when set, is moved into a note made here. `on_pick` gets the chosen note's name.
+pub fn open_for_selection(
+    lore: Entity<Lore>,
+    name: &str,
+    body: Option<String>,
+    on_pick: OnPick,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_full(lore, true, name, "", Some(on_pick), body, window, cx);
+}
+
 fn open_with(
     lore: Entity<Lore>,
     new_first: bool,
     query: &str,
     folder: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_full(lore, new_first, query, folder, None, None, window, cx);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_full(
+    lore: Entity<Lore>,
+    new_first: bool,
+    query: &str,
+    folder: &str,
+    on_pick: Option<OnPick>,
+    body: Option<String>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -267,6 +340,8 @@ fn open_with(
         let mut s = Switcher::new(lore.clone(), window, cx);
         s.new_first = new_first;
         s.folder = folder.to_string();
+        s.on_pick = on_pick;
+        s.body = body;
         if new_first {
             s.results.clear();
         }
@@ -360,7 +435,10 @@ fn open_with(
                 } else {
                     note_items.into_iter().chain(create_items).collect()
                 };
-                let placeholder = if new_first {
+                let picking = sw.read(cx).on_pick.is_some();
+                let placeholder = if picking {
+                    "Link the selection to a note, or make one (character: Tessa Orien)"
+                } else if new_first {
                     "New note: its name, and its kind first if you like (character: Tessa Orien)"
                 } else {
                     "Go to a note…  (type trait: to filter, e.g. settlement: rest)"
@@ -381,14 +459,38 @@ fn open_with(
                         })
                         .on_confirm(move |ix, window, cx| {
                             let row = sw_c.read(cx).row(ix.row);
+                            let (on_pick, body) = {
+                                let s = sw_c.read(cx);
+                                (s.on_pick.clone(), s.body.clone())
+                            };
                             window.close_dialog(cx);
                             match row {
-                                Row::Note(i) => lore_c.update(cx, |l, cx| l.show_note(i, cx)),
+                                Row::Note(i) => match &on_pick {
+                                    Some(pick) => {
+                                        let stem = lore_c
+                                            .read(cx)
+                                            .vault
+                                            .as_ref()
+                                            .and_then(|v| v.notes.get(i))
+                                            .map(|n| n.stem.clone());
+                                        if let Some(stem) = stem {
+                                            pick(&stem, window, cx);
+                                        }
+                                    }
+                                    None => lore_c.update(cx, |l, cx| l.show_note(i, cx)),
+                                },
                                 Row::Create(k) => {
                                     let made = sw_c.read(cx).create.get(k).cloned();
                                     let folder = sw_c.read(cx).folder.clone();
                                     if let Some((traits, name)) = made {
-                                        make(&lore_c, traits, name, folder, window, cx);
+                                        // Picking for the editor, the note is made but not opened:
+                                        // the editor the text came from stays in front.
+                                        let open = on_pick.is_none();
+                                        if make(&lore_c, traits, name.clone(), folder, body, open, window, cx)
+                                            && let Some(pick) = &on_pick
+                                        {
+                                            pick(&name, window, cx);
+                                        }
                                     }
                                 }
                                 Row::None => {}

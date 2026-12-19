@@ -1,0 +1,5 @@
+name = "essay"
+body = []
+
+[fields]
+topic = { type = "text" }
