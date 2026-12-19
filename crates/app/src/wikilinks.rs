@@ -67,10 +67,10 @@ pub fn to_markdown(body: &str, find: impl Fn(&str) -> Option<String>) -> String 
 /// The opening of a note (or of one of its sections), for showing it embedded in another.
 pub fn excerpt(body: &str, heading: Option<&str>) -> String {
     let body = COMMENT.replace_all(body, "");
-    let mut lines = body.lines().peekable();
+    let mut lines = body.lines();
     if let Some(h) = heading {
         let want = h.trim().to_lowercase();
-        while let Some(l) = lines.next() {
+        for l in lines.by_ref() {
             let t = l.trim_start();
             let text = t
                 .trim_start_matches('#')
