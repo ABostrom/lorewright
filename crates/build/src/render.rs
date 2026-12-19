@@ -295,3 +295,76 @@ pub fn place(
     }
     img
 }
+
+/// A clean crop of the map for players: around the places in `names`, with only those named on
+/// it (a dot for a point, the name for anything else) and nothing else marked. `size` is the
+/// longer side of the picture in pixels. Names not on the map are skipped; with none on it, `None`.
+pub fn excerpt(
+    names: &[&str],
+    feats: &BTreeMap<String, Feature>,
+    base: &RgbaImage,
+    size: u32,
+) -> Option<RgbaImage> {
+    let on: Vec<&str> = names.iter().copied().filter(|n| feats.contains_key(*n)).collect();
+    if on.is_empty() {
+        return None;
+    }
+    let font = FontRef::try_from_slice(FONT).expect("bundled font");
+    let (w, h) = (base.width() as f64, base.height() as f64);
+    let (mut x0, mut y0, mut x1, mut y1) = (1.0f64, 1.0f64, 0.0f64, 0.0f64);
+    for n in &on {
+        let (a, b, c, d) = feats[*n].bbox();
+        (x0, y0, x1, y1) = (x0.min(a), y0.min(b), x1.max(c), y1.max(d));
+    }
+    // Room around the places, and never closer than a tenth of the world across.
+    let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let side = ((x1 - x0) * w).max((y1 - y0) * h) * 1.5;
+    let side = side.max(0.1 * w).min(w.min(h));
+    let (sw, sh) = (side / w, side / h);
+    let l = (cx - sw / 2.0).clamp(0.0, 1.0 - sw);
+    let t = (cy - sh / 2.0).clamp(0.0, 1.0 - sh);
+    let crop = imageops::crop_imm(
+        base,
+        (l * w).round() as u32,
+        (t * h).round() as u32,
+        (side.round() as u32).max(1),
+        (side.round() as u32).max(1),
+    )
+    .to_image();
+    let mut img = Blend(imageops::resize(
+        &crop,
+        size,
+        size,
+        imageops::FilterType::Lanczos3,
+    ));
+    let o = size as f64;
+    let xy = |p: Pt| (((p[0] - l) / sw * o) as f32, ((p[1] - t) / sh * o) as f32);
+    let ink = Rgba([40, 26, 12, 255]);
+    let scale = size as f32 / 1000.0;
+    for n in &on {
+        let f = &feats[*n];
+        let (x, y) = xy(f.label_at());
+        let text_size_px = 32.0 * scale;
+        let (tw, th) = text_size(PxScale::from(text_size_px), &font, n);
+        let at = if let Feature::Point { at } = f {
+            let (px_, py_) = xy(*at);
+            let r = (7.0 * scale) as i32;
+            draw_filled_circle_mut(
+                &mut img,
+                (px_ as i32, py_ as i32),
+                r + 2,
+                Rgba([250, 244, 228, 255]),
+            );
+            draw_filled_circle_mut(&mut img, (px_ as i32, py_ as i32), r, ink);
+            (px_ + 12.0 * scale, py_ - th as f32 / 2.0)
+        } else {
+            (x - tw as f32 / 2.0, y - th as f32 / 2.0)
+        };
+        let at = (
+            at.0.clamp(2.0, o as f32 - tw as f32 - 2.0),
+            at.1.clamp(2.0, o as f32 - th as f32 - 2.0),
+        );
+        label(&mut img, (at.0 as i32, at.1 as i32), n, text_size_px, ink, &font);
+    }
+    Some(img.0)
+}

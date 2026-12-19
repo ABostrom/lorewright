@@ -31,6 +31,10 @@ pub enum LoreEvent {
     /// A view handed a query to another view ("Show on timeline", "Show in browser"): bring
     /// that panel forward; it picks the query up with [`Lore::take_query`].
     QueryHandedTo(String),
+    /// Open note `i` in a new note tab, beside the one in use.
+    OpenTab(usize),
+    /// The note panel in use was closed.
+    TabClosed,
 }
 
 pub struct Lore {
@@ -66,6 +70,9 @@ pub struct Lore {
     pub last_write: std::time::Instant,
     /// The last spot clicked on the world map (fractions of the image), for making things there.
     pub map_point: Option<[f64; 2]>,
+    /// The note panel in use (the last one clicked or typed in), when there are several; `None`
+    /// means the main one. Opening a note shows it there.
+    pub active_editor: Option<gpui_kit::WeakEntity<crate::editor::NoteEditor>>,
 }
 
 impl EventEmitter<LoreEvent> for Lore {}
@@ -91,6 +98,7 @@ impl Lore {
             watcher: None,
             last_write: std::time::Instant::now(),
             map_point: None,
+            active_editor: None,
         }
     }
 
@@ -223,6 +231,18 @@ impl Lore {
         match vault.resolve(target) {
             Some(Target::Note(i)) => {
                 self.open_note(i, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Open a link target in a new tab. Returns false if it isn't a note.
+    pub fn follow_in_tab(&mut self, target: &str, cx: &mut Context<Self>) -> bool {
+        let target = target.split(['#', '^', '|']).next().unwrap_or(target).trim();
+        match self.vault.as_ref().and_then(|v| v.resolve(target)) {
+            Some(Target::Note(i)) => {
+                cx.emit(LoreEvent::OpenTab(i));
                 true
             }
             _ => false,
