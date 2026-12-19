@@ -1,5 +1,10 @@
-//! The world map as a view: every placed note as a pin on the map image. Click a pin to open the
+//! The maps as a view: every placed note as a pin on the map image. Click a pin to open the
 //! note; opening a note that is on the map brings it into view and outlines it.
+//!
+//! A vault has a world map and can have maps of single places (a city, a district), nested by
+//! where each place sits. The view shows one at a time: a breadcrumb goes back up, a place with a
+//! map of its own wears a ring (double-click it to go in), and opening a note that sits on another
+//! map moves the view there.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,13 +13,21 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use lorewright_build::atlas::Atlas;
 use lorewright_build::map::Feature;
 use lorewright_core::vault::Target;
 
 use crate::state::{Lore, LoreEvent};
+
+mod edit;
+mod nav;
+mod panels;
+
+use edit::round;
+pub use nav::place_on_own_maps;
 
 /// Largest side of the picture the view draws. The full map can be bigger than a GPU texture allows.
 const PREVIEW: u32 = 4096;
@@ -34,6 +47,9 @@ struct Loaded {
     image: PathBuf,
     size: (f32, f32),
     places: Vec<Place>,
+    /// The names in the file when it was read: a name in the file now that isn't here was added
+    /// since (by a generator, the CLI), and saving keeps it.
+    known: BTreeSet<String>,
 }
 
 pub struct MapView {
@@ -78,6 +94,17 @@ pub struct MapView {
     tracing: bool,
     /// The open note's place is let go of on the map (double-click or Esc in edit mode).
     deselected: bool,
+    /// Every map in the vault, and which one is showing.
+    atlas: Atlas,
+    at: usize,
+    /// The showing map's data file, so a reload (which may find new maps) keeps showing it.
+    at_data: Option<PathBuf>,
+    /// Smart region fill: the next click fills the painted region there as this place's area.
+    filling: Option<String>,
+    /// How far a fill spreads into different colours.
+    spread: f64,
+    /// Fit the map to the view once the view has a size (a newly opened map).
+    fit_pending: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -159,59 +186,6 @@ fn kind_of(p: &Place) -> &'static str {
         .unwrap_or("other")
 }
 
-/// Move a place, one corner of it, or (with `label`) only its name, by `d` (map fractions).
-fn shift(f: &mut Feature, d: [f64; 2], vertex: Option<(usize, usize)>, label: bool) {
-    let mv = |p: &mut [f64; 2]| {
-        p[0] = (p[0] + d[0]).clamp(0., 1.);
-        p[1] = (p[1] + d[1]).clamp(0., 1.);
-    };
-    let middle = f.label_at();
-    match f {
-        Feature::Point { at } => mv(at),
-        Feature::Line { parts, label: l } | Feature::Area { parts, label: l } => match vertex {
-            _ if label => mv(l.get_or_insert(middle)),
-            Some((part, k)) => {
-                // Move every corner sitting on this one too, so branches stay joined.
-                if let Some(old) = parts.get(part).and_then(|pp| pp.get(k)).copied() {
-                    parts.iter_mut().flatten().filter(|p| **p == old).for_each(mv)
-                }
-            }
-            None => {
-                parts.iter_mut().flatten().for_each(mv);
-                if let Some(l) = l {
-                    mv(l)
-                }
-            }
-        },
-    }
-}
-
-/// Put a line's or area's name back in its middle.
-fn reset_label(f: &mut Feature) -> bool {
-    match f {
-        Feature::Line { label, .. } | Feature::Area { label, .. } => label.take().is_some(),
-        Feature::Point { .. } => false,
-    }
-}
-
-/// Round to four places, as the map file keeps them.
-fn round(p: [f64; 2]) -> [f64; 2] {
-    let r = |v: f64| (v * 10000.).round() / 10000.;
-    [r(p[0]), r(p[1])]
-}
-
-fn round_all(f: &mut Feature) {
-    match f {
-        Feature::Point { at } => *at = round(*at),
-        Feature::Line { parts, label } | Feature::Area { parts, label } => {
-            parts.iter_mut().flatten().for_each(|p| *p = round(*p));
-            if let Some(l) = label {
-                *l = round(*l)
-            }
-        }
-    }
-}
-
 impl MapView {
     pub fn new(lore: Entity<Lore>, cx: &mut Context<Self>) -> Self {
         let subs = vec![
@@ -251,6 +225,12 @@ impl MapView {
             pixels: None,
             tracing: false,
             deselected: false,
+            atlas: Atlas::default(),
+            at: 0,
+            at_data: None,
+            filling: None,
+            spread: 30.,
+            fit_pending: false,
             _subs: subs,
         };
         v.load(cx);
@@ -270,13 +250,22 @@ impl MapView {
             return;
         };
         let root = vault.root.clone();
-        let config = lorewright_build::Config::load(&root).unwrap_or_default();
-        let Some(files) = config.map_files(&root) else {
+        let atlas = Atlas::load(&root);
+        if atlas.maps.is_empty() {
             self.map = None;
+            self.atlas = atlas;
             self.status = "This vault has no map (maps/*.json with \"features\").".into();
             cx.notify();
             return;
-        };
+        }
+        self.at = self
+            .at_data
+            .as_ref()
+            .and_then(|d| atlas.maps.iter().position(|m| &m.data == d))
+            .unwrap_or(0);
+        let files = atlas.maps[self.at].clone();
+        self.at_data = Some(files.data.clone());
+        self.atlas = atlas;
         let features = match lorewright_build::map::load(&files.data) {
             Ok(f) => f,
             Err(e) => {
@@ -304,6 +293,7 @@ impl MapView {
             })
             .collect();
         self.status = format!("{} places", places.len());
+        let known: BTreeSet<String> = places.iter().map(|p| p.name.clone()).collect();
         let image = files.image.clone();
         let full = files.image.clone();
         let data = files.data.clone();
@@ -318,7 +308,12 @@ impl MapView {
                             image: full,
                             size,
                             places,
+                            known,
                         });
+                        if v.zoom == 0. {
+                            v.zoom = 0.25;
+                            v.fit_pending = true;
+                        }
                         v.show_current(cx);
                     }
                     Err(e) => v.status = e,
@@ -364,12 +359,6 @@ impl MapView {
         let (vw, vh) = self.view_size();
         self.pan = point(px(vw / 2. - at[0] as f32 * w), px(vh / 2. - at[1] as f32 * h));
         self.clamp_pan();
-    }
-
-    fn show_current(&mut self, cx: &App) {
-        if let Some(at) = self.current_place(cx).map(|p| p.feature.label_at()) {
-            self.centre_on(at);
-        }
     }
 
     /// Zoom to `z`, keeping the map point under `anchor` (a position in the view) where it is.
@@ -420,502 +409,6 @@ impl MapView {
             (f32::from(l.x) / w).clamp(0., 1.) as f64,
             (f32::from(l.y) / h).clamp(0., 1.) as f64,
         ]))
-    }
-
-    /// While adding a branch, pull a click onto the shape it joins: onto a corner, or onto a
-    /// side (remembering to add a corner there). Within a few pixels only.
-    fn snap(&mut self, at: [f64; 2]) -> [f64; 2] {
-        let Some((w, h)) = self.content() else { return at };
-        let Some(d) = &self.drawing else { return at };
-        if !d.branch {
-            return at;
-        }
-        let Some(Feature::Line { parts, .. } | Feature::Area { parts, .. }) = self
-            .map
-            .as_ref()
-            .and_then(|m| m.places.iter().find(|p| p.name == d.name))
-            .map(|p| &p.feature)
-        else {
-            return at;
-        };
-        let closed = d.shape == Shape::Area;
-        let px_d = |a: [f64; 2], b: [f64; 2]| {
-            (((a[0] - b[0]) * w as f64).powi(2) + ((a[1] - b[1]) * h as f64).powi(2)).sqrt()
-        };
-        let mut best: Option<Snap> = None;
-        let mut offer = |dist: f64, pt: [f64; 2], side: Option<(usize, usize)>| {
-            if dist <= 10. && best.is_none_or(|(b, _, _)| dist < b) {
-                best = Some((dist, pt, side));
-            }
-        };
-        for (pi, pp) in parts.iter().enumerate() {
-            for q in pp {
-                offer(px_d(*q, at) - 2., *q, None);
-            }
-            let n = pp.len();
-            let sides = if closed && n > 2 { n } else { n.saturating_sub(1) };
-            for k in 0..sides {
-                let (a, b) = (pp[k], pp[(k + 1) % n]);
-                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                let len = dx * dx + dy * dy;
-                if len == 0. {
-                    continue;
-                }
-                let t = (((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / len).clamp(0., 1.);
-                let q = round([a[0] + t * dx, a[1] + t * dy]);
-                if q != a && q != b {
-                    offer(px_d(q, at), q, Some((pi, k)));
-                }
-            }
-        }
-        let Some((_, pt, side)) = best else { return at };
-        if let (Some((part, after)), Some(d)) = (side, self.drawing.as_mut()) {
-            d.joins.push((part, after, pt));
-        }
-        pt
-    }
-
-    /// Draw on to `at` along the painted map (a river's channel, a road), off the UI thread.
-    fn trace_to(&mut self, at: [f64; 2], cx: &mut Context<Self>) {
-        let Some(from) = self.drawing.as_ref().and_then(|d| d.pts.last().copied()) else {
-            return;
-        };
-        let Some(path) = self.map.as_ref().map(|m| m.image.clone()) else {
-            return;
-        };
-        if self.tracing {
-            return;
-        }
-        self.tracing = true;
-        let have = self.pixels.clone();
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let r = cx
-                .background_spawn(async move {
-                    let img = match have {
-                        Some(i) => i,
-                        None => std::sync::Arc::new(lorewright_build::trace::open(&path)?),
-                    };
-                    let pts = lorewright_build::trace::trace(&img, from, at);
-                    Ok::<_, String>((img, pts))
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.tracing = false;
-                match r {
-                    Ok((img, pts)) => {
-                        this.pixels = Some(img);
-                        if let Some(d) = this.drawing.as_mut()
-                            && d.pts.last() == Some(&from)
-                        {
-                            // Keep the clicked end exact (it may sit on a joined corner).
-                            let n = pts.len();
-                            d.pts
-                                .extend(pts.into_iter().skip(1).take(n.saturating_sub(2)).map(round));
-                            d.pts.push(at);
-                            d.stops.push(d.pts.len());
-                        }
-                    }
-                    Err(e) => this.note = e,
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn features(&self) -> BTreeMap<String, Feature> {
-        self.map
-            .as_ref()
-            .map(|m| {
-                m.places
-                    .iter()
-                    .map(|p| (p.name.clone(), p.feature.clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// Replace every place, linking each to its note.
-    fn set_features(&mut self, feats: BTreeMap<String, Feature>, cx: &mut Context<Self>) {
-        let lore = self.lore.read(cx);
-        let Some(vault) = lore.vault.as_ref() else { return };
-        let places: Vec<Place> = feats
-            .into_iter()
-            .map(|(name, feature)| {
-                let note = match vault.resolve(&name) {
-                    Some(Target::Note(i)) => Some(i),
-                    _ => None,
-                };
-                let traits = note
-                    .map(|i| vault.notes[i].components.clone())
-                    .unwrap_or_default();
-                Place {
-                    name,
-                    feature,
-                    note,
-                    traits,
-                }
-            })
-            .collect();
-        if let Some(m) = self.map.as_mut() {
-            m.places = places;
-        }
-        self.picked = None;
-        cx.notify();
-    }
-
-    /// Note down the map as it is, so the next change can be undone.
-    fn checkpoint(&mut self) {
-        let snap = self.features();
-        self.undo.push(snap);
-        self.redo.clear();
-    }
-
-    fn restore(&mut self, to: BTreeMap<String, Feature>, cx: &mut Context<Self>) {
-        let now = self.features();
-        for name in now.keys().chain(to.keys()) {
-            if now.get(name) != to.get(name) {
-                self.changed.insert(name.clone());
-            }
-        }
-        self.set_features(to, cx);
-    }
-
-    fn undo_edit(&mut self, cx: &mut Context<Self>) {
-        if let Some(prev) = self.undo.pop() {
-            self.redo.push(self.features());
-            self.restore(prev, cx);
-        }
-    }
-
-    fn redo_edit(&mut self, cx: &mut Context<Self>) {
-        if let Some(next) = self.redo.pop() {
-            self.undo.push(self.features());
-            self.restore(next, cx);
-        }
-    }
-
-    /// The current note's name and traits, and its place on the map if it has one.
-    fn current_note(&self, cx: &App) -> Option<(String, Vec<String>, Option<usize>)> {
-        if self.deselected {
-            return None;
-        }
-        let lore = self.lore.read(cx);
-        let i = lore.current?;
-        let n = &lore.vault.as_ref()?.notes[i];
-        let place = self.map.as_ref()?.places.iter().position(|p| p.note == Some(i));
-        Some((n.stem.clone(), n.components.clone(), place))
-    }
-
-    fn start_drawing(&mut self, name: String, shape: Shape, branch: bool, cx: &mut Context<Self>) {
-        // Drawing on from a picked end corner starts there.
-        let from = self.picked.and_then(|(place, part, k)| {
-            let p = self.map.as_ref()?.places.get(place)?;
-            let Feature::Line { parts, .. } = &p.feature else {
-                return None;
-            };
-            let pp = parts.get(part)?;
-            (branch && p.name == name && (k == 0 || k + 1 == pp.len())).then(|| pp[k])
-        });
-        self.drawing = Some(Drawing {
-            name,
-            shape,
-            stops: from.iter().map(|_| 1).collect(),
-            pts: from.into_iter().collect(),
-            branch,
-            joins: Vec::new(),
-        });
-        self.picked = None;
-        cx.notify();
-    }
-
-    /// Finish the shape being drawn and put it on the map (replacing any shape it had).
-    fn finish_drawing(&mut self, cx: &mut Context<Self>) {
-        let Some(d) = self.drawing.take() else { return };
-        let need = match d.shape {
-            Shape::Point => 1,
-            Shape::Line => 2,
-            Shape::Area => 3,
-        };
-        if d.pts.len() < need {
-            cx.notify();
-            return;
-        }
-        if d.branch {
-            self.checkpoint();
-            let mut feats = self.features();
-            let is_line = d.shape == Shape::Line;
-            if let Some(Feature::Line { parts, .. } | Feature::Area { parts, .. }) = feats.get_mut(&d.name) {
-                // A line drawn on from one of its ends simply grows longer.
-                let start = d.pts[0];
-                if is_line && let Some(pp) = parts.iter_mut().find(|pp| pp.last() == Some(&start)) {
-                    pp.extend_from_slice(&d.pts[1..]);
-                    self.changed.insert(d.name);
-                    self.set_features(feats, cx);
-                    return;
-                }
-                if is_line && let Some(pp) = parts.iter_mut().find(|pp| pp.first() == Some(&start)) {
-                    pp.splice(0..0, d.pts[1..].iter().rev().copied());
-                    self.changed.insert(d.name);
-                    self.set_features(feats, cx);
-                    return;
-                }
-                // Later sides first, so earlier insert positions stay right.
-                let mut joins = d.joins.clone();
-                joins.sort_by_key(|j| std::cmp::Reverse((j.0, j.1)));
-                for (part, after, at) in joins {
-                    if let Some(pp) = parts.get_mut(part) {
-                        pp.insert(after + 1, at);
-                    }
-                }
-                parts.push(d.pts);
-            }
-            self.changed.insert(d.name);
-            self.set_features(feats, cx);
-            return;
-        }
-        let feature = match d.shape {
-            Shape::Point => Feature::Point { at: d.pts[0] },
-            Shape::Line => Feature::Line {
-                parts: vec![d.pts],
-                label: None,
-            },
-            Shape::Area => Feature::Area {
-                parts: vec![d.pts],
-                label: None,
-            },
-        };
-        self.checkpoint();
-        let mut feats = self.features();
-        feats.insert(d.name.clone(), feature);
-        self.changed.insert(d.name);
-        self.set_features(feats, cx);
-    }
-
-    fn remove_place(&mut self, place: usize, cx: &mut Context<Self>) {
-        let Some(name) = self
-            .map
-            .as_ref()
-            .and_then(|m| m.places.get(place))
-            .map(|p| p.name.clone())
-        else {
-            return;
-        };
-        self.checkpoint();
-        let mut feats = self.features();
-        feats.remove(&name);
-        self.changed.insert(name);
-        self.set_features(feats, cx);
-    }
-
-    /// Put a line's or area's name back in its middle.
-    fn centre_label(&mut self, place: usize, cx: &mut Context<Self>) {
-        let before = self.features();
-        if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place))
-            && reset_label(&mut p.feature)
-        {
-            self.changed.insert(p.name.clone());
-            self.undo.push(before);
-            self.redo.clear();
-            cx.notify();
-        }
-    }
-
-    /// Remove the picked corner, keeping a line at two corners and an area at three.
-    fn remove_corner(&mut self, cx: &mut Context<Self>) {
-        let Some((place, part, k)) = self.picked else {
-            return;
-        };
-        // A line keeps two corners and an area three; below that, a branch goes altogether
-        // (unless it is the only one).
-        let (keep, branches) = self
-            .map
-            .as_ref()
-            .and_then(|m| m.places.get(place))
-            .map(|p| match &p.feature {
-                Feature::Line { parts, .. } => (parts.get(part).is_some_and(|pp| pp.len() > 2), parts.len()),
-                Feature::Area { parts, .. } => (parts.get(part).is_some_and(|pp| pp.len() > 3), parts.len()),
-                Feature::Point { .. } => (false, 0),
-            })
-            .unwrap_or((false, 0));
-        if !keep {
-            if branches > 1 {
-                self.remove_part(place, part, cx);
-            }
-            return;
-        }
-        self.checkpoint();
-        if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place)) {
-            if let Feature::Line { parts, .. } | Feature::Area { parts, .. } = &mut p.feature {
-                parts[part].remove(k);
-            }
-            self.changed.insert(p.name.clone());
-        }
-        self.picked = None;
-        cx.notify();
-    }
-
-    /// Remove one branch (or piece) of a line or area, keeping at least one.
-    fn remove_part(&mut self, place: usize, part: usize, cx: &mut Context<Self>) {
-        let ok = self.map.as_ref().and_then(|m| m.places.get(place)).is_some_and(|p| {
-            matches!(&p.feature, Feature::Line { parts, .. } | Feature::Area { parts, .. } if parts.len() > 1 && part < parts.len())
-        });
-        if !ok {
-            return;
-        }
-        self.checkpoint();
-        if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place)) {
-            if let Feature::Line { parts, .. } | Feature::Area { parts, .. } = &mut p.feature {
-                parts.remove(part);
-            }
-            self.changed.insert(p.name.clone());
-        }
-        self.picked = None;
-        cx.notify();
-    }
-
-    /// Start dragging a place, or a corner of it.
-    fn grab(
-        &mut self,
-        place: usize,
-        vertex: Option<(usize, usize)>,
-        label: bool,
-        at: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        self.grab = Some(Grab {
-            place,
-            vertex,
-            label,
-            last: at,
-            before: Some(self.features()),
-        });
-        self.dragged = 0.;
-        self.picked = vertex.map(|(part, k)| (place, part, k));
-        cx.notify();
-    }
-
-    /// Insert a corner at the middle of a side and start dragging it.
-    fn split(
-        &mut self,
-        place: usize,
-        part: usize,
-        after: usize,
-        at: [f64; 2],
-        pos: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let before = self.features();
-        if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place)) {
-            if let Feature::Line { parts, .. } | Feature::Area { parts, .. } = &mut p.feature {
-                parts[part].insert(after + 1, at);
-            }
-            self.changed.insert(p.name.clone());
-        }
-        self.undo.push(before);
-        self.redo.clear();
-        self.grab = Some(Grab {
-            place,
-            vertex: Some((part, after + 1)),
-            label: false,
-            last: pos,
-            before: None,
-        });
-        self.dragged = 0.;
-        self.picked = Some((place, part, after + 1));
-        cx.notify();
-    }
-
-    fn drag_grab(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some((w, h)) = self.content() else { return };
-        let Some(g) = self.grab.as_mut() else { return };
-        let d = pos - g.last;
-        g.last = pos;
-        self.dragged += f32::from(d.x).abs() + f32::from(d.y).abs();
-        if self.dragged <= 3. {
-            return;
-        }
-        if let Some(before) = g.before.take() {
-            self.undo.push(before);
-            self.redo.clear();
-        }
-        let (place, vertex, label) = (g.place, g.vertex, g.label);
-        let delta = [(f32::from(d.x) / w) as f64, (f32::from(d.y) / h) as f64];
-        if let Some(p) = self.map.as_mut().and_then(|m| m.places.get_mut(place)) {
-            shift(&mut p.feature, delta, vertex, label);
-            self.changed.insert(p.name.clone());
-        }
-        cx.notify();
-    }
-
-    fn drop_grab(&mut self, cx: &mut Context<Self>) {
-        if self.grab.take().is_some() {
-            if let Some(m) = self.map.as_mut() {
-                for p in &mut m.places {
-                    if self.changed.contains(&p.name) {
-                        round_all(&mut p.feature);
-                    }
-                }
-            }
-            cx.notify();
-        }
-    }
-
-    /// Write the map file, then redraw the moved notes' maps and the World Map note.
-    pub fn save_map(&mut self, cx: &mut Context<Self>) {
-        if self.changed.is_empty() {
-            return;
-        }
-        let Some(data) = self.map.as_ref().map(|m| m.data.clone()) else {
-            return;
-        };
-        let feats = self.features();
-        if let Err(e) = lorewright_build::map::save(&data, &feats) {
-            self.status = format!("Couldn't save the map: {e}");
-            cx.notify();
-            return;
-        }
-        let names: Vec<String> = std::mem::take(&mut self.changed).into_iter().collect();
-        let count = names.len();
-        let Some(root) = self.lore.read(cx).root() else {
-            return;
-        };
-        self.note = format!("Saved {count} place(s); redrawing their maps…");
-        cx.notify();
-        // Redrawing cuts pictures from the full map: do it off the UI thread, on a fresh read of the vault.
-        cx.spawn(async move |this, cx| {
-            let done = cx
-                .background_spawn(async move {
-                    let vault = lorewright_core::Vault::open(&root).map_err(|e| e.to_string())?;
-                    let schema = lorewright_core::Schema::load(&root.join(".types")).ok();
-                    let mut tx = lorewright_core::Tx::new(&vault, format!("map: {}", names.join(", ")));
-                    lorewright_build::maps(&vault, &mut tx, &names, false, &["place-maps", "world-map"])?;
-                    let plan = tx.plan(schema.as_ref());
-                    let n = plan.edits.len();
-                    if n > 0 {
-                        let journal = lorewright_core::Journal::for_vault(&root).ok();
-                        plan.commit(lorewright_core::Gate::Warn, journal.as_ref())
-                            .map_err(|e| e.to_string())?;
-                    }
-                    Ok::<usize, String>(n)
-                })
-                .await;
-            let _ = this.update(cx, |v: &mut MapView, cx| {
-                v.note = match done {
-                    Ok(n) => format!("Saved {count} place(s); {n} note(s) redrawn"),
-                    Err(e) => format!("Saved the map, but redrawing failed: {e}"),
-                };
-                let keep = {
-                    let lore = v.lore.read(cx);
-                    lore.current
-                        .and_then(|i| lore.vault.as_ref().map(|vv| vv.notes[i].rel.clone()))
-                };
-                v.lore.update(cx, |l, cx| l.reload_from_disk(keep, cx));
-                cx.notify();
-            });
-        })
-        .detach();
     }
 }
 
@@ -970,6 +463,11 @@ impl Render for MapView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // When the view changes size, keep the same part of the map in the middle.
         let size = self.view.get().size;
+        if self.fit_pending && self.map.is_some() && size.width > px(0.) {
+            self.fit_pending = false;
+            self.fit(cx);
+            self.show_current(cx);
+        }
         if size != self.laid_out {
             if self.laid_out.width > px(0.) && self.laid_out.height > px(0.) {
                 self.pan += point(
@@ -983,11 +481,82 @@ impl Render for MapView {
         let theme = cx.theme().clone();
         let current = self.lore.read(cx).current.filter(|_| !self.deselected);
         let zoom = self.zoom;
+        // Where this map sits: world › city › district. Each step goes back up.
+        let trail = self.atlas.trail(self.at);
+        let crumbs = (self.atlas.maps.len() > 1).then(|| {
+            let n = trail.len();
+            h_flex()
+                .gap_0p5()
+                .items_center()
+                .pr_2()
+                .children(trail.iter().enumerate().map(|(k, &i)| {
+                    let last = k + 1 == n;
+                    let name = self.atlas.maps[i].name.clone();
+                    h_flex()
+                        .gap_0p5()
+                        .items_center()
+                        .when(k > 0, |d| {
+                            d.child(div().text_xs().text_color(theme.muted_foreground).child("›"))
+                        })
+                        .child(
+                            Button::new(("crumb", k))
+                                .xsmall()
+                                .map(|b| if last { b.outline() } else { b.ghost() })
+                                .label(name)
+                                .tooltip(if last {
+                                    "The map showing"
+                                } else {
+                                    "Go back to this map"
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| this.open_map(i, cx))),
+                        )
+                }))
+        });
+        // The open note has a map of its own: a way in.
+        let own_map = {
+            let lore = self.lore.read(cx);
+            lore.current
+                .and_then(|i| lore.vault.as_ref().map(|v| v.notes[i].stem.clone()))
+                .and_then(|n| self.atlas.of_place(&n).map(|k| (k, n)))
+                .filter(|(k, _)| *k != self.at)
+        };
+        let inside: Vec<(usize, String)> = self
+            .atlas
+            .children(self.at)
+            .into_iter()
+            .map(|k| (k, self.atlas.maps[k].name.clone()))
+            .collect();
         let toolbar = h_flex()
             .gap_1()
             .p_1()
             .border_b_1()
             .border_color(theme.border)
+            .children(crumbs)
+            .when_some(own_map, |bar, (k, name)| {
+                bar.child(
+                    Button::new("own-map")
+                        .xsmall()
+                        .primary()
+                        .label(format!("Open {name}'s map"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_map(k, cx))),
+                )
+            })
+            .when(!inside.is_empty() && self.atlas.maps.len() > 1, |bar| {
+                bar.child(
+                    Button::new("maps-inside")
+                        .ghost()
+                        .xsmall()
+                        .label(format!("Maps here ({})", inside.len()))
+                        .tooltip(
+                            inside
+                                .iter()
+                                .map(|(_, n)| n.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                                + ": double-click a ringed place to go in",
+                        ),
+                )
+            })
             .child(
                 Button::new("zoom-out")
                     .ghost()
@@ -1038,6 +607,7 @@ impl Render for MapView {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.edit = !this.edit;
                         this.drawing = None;
+                        this.filling = None;
                         this.picked = None;
                         cx.notify();
                     })),
@@ -1056,218 +626,7 @@ impl Render for MapView {
             });
 
         // The map-editing toolbox: floats over the map while editing.
-        let toolbox = self.edit.then(|| {
-                let here = self.current_note(cx);
-                let mut bar = v_flex()
-                    .id("toolbox")
-                    .absolute()
-                    .left(px(10.))
-                    .top(px(10.))
-                    .w(px(220.))
-                    .p_2()
-                    .gap_1()
-                    .rounded(theme.radius)
-                    .bg(theme.popover.opacity(0.94))
-                    .border_1()
-                    .border_color(theme.border)
-                    .text_xs()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_scroll(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .font_family(crate::look::heading_font(cx))
-                            .text_color(theme.muted_foreground)
-                            .child("TOOLS"),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .child(
-                                Button::new("map-undo")
-                                    .ghost()
-                                    .xsmall()
-                                    .label("Undo")
-                                    .disabled(self.undo.is_empty())
-                                    .on_click(cx.listener(|this, _, _, cx| this.undo_edit(cx))),
-                            )
-                            .child(
-                                Button::new("map-redo")
-                                    .ghost()
-                                    .xsmall()
-                                    .label("Redo")
-                                    .disabled(self.redo.is_empty())
-                                    .on_click(cx.listener(|this, _, _, cx| this.redo_edit(cx))),
-                            )
-                            .child(
-                                Button::new("map-save")
-                                    .xsmall()
-                                    .primary()
-                                    .label(if self.changed.is_empty() {
-                                        "Saved".to_string()
-                                    } else {
-                                        format!("Save ({})", self.changed.len())
-                                    })
-                                    .disabled(self.changed.is_empty())
-                                    .on_click(cx.listener(|this, _, _, cx| this.save_map(cx))),
-                            ),
-                    );
-                if let Some(d) = &self.drawing {
-                    let hint = match d.shape {
-                        Shape::Point => format!("Click where {} goes", d.name),
-                        _ if d.branch => format!(
-                            "Adding a branch to {}: start on the line to join it (clicks near it snap on), Enter or double-click to finish, Backspace to undo a corner, Esc to stop ({} so far)",
-                            d.name,
-                            d.pts.len()
-                        ),
-                        _ => format!(
-                            "Drawing {} as {}: {}, Enter or double-click to finish, Backspace to undo a click, Esc to stop ({} so far)",
-                            d.name,
-                            d.shape.label(),
-                            if self.follow {
-                                "click along it on the map and the line follows the painting between clicks"
-                            } else {
-                                "click each corner"
-                            },
-                            d.pts.len()
-                        ),
-                    };
-                    if d.shape != Shape::Point {
-                        bar = bar.child(
-                            Button::new("follow")
-                                .xsmall()
-                                .map(|b| if self.follow { b.primary() } else { b.outline() })
-                                .label(if self.tracing { "Following the map…" } else { "Follow the map" })
-                                .tooltip("Between clicks, the line follows the painted map (a river's channel, a road)")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.follow = !this.follow;
-                                    cx.notify();
-                                })),
-                        );
-                    }
-                    bar = bar.child(div().text_xs().text_color(theme.primary).child(hint));
-                } else if let Some((name, traits, place)) = here {
-                    let shape = Shape::for_traits(&traits);
-                    match place {
-                        None => {
-                            for (k, sh) in [Shape::Point, Shape::Line, Shape::Area].into_iter().enumerate() {
-                                let n = name.clone();
-                                bar = bar.child(
-                                    Button::new(("place-as", k))
-                                        .xsmall()
-                                        .map(|b| if sh == shape { b.primary() } else { b.ghost() })
-                                        .label(if k == 0 {
-                                            format!("Place {name} as {}", sh.label())
-                                        } else {
-                                            format!("as {}", sh.label())
-                                        })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.start_drawing(n.clone(), sh, false, cx)
-                                        })),
-                                );
-                            }
-                        }
-                        Some(i) => {
-                            let kind = self
-                                .map
-                                .as_ref()
-                                .map(|m| match m.places[i].feature {
-                                    Feature::Point { .. } => Shape::Point,
-                                    Feature::Line { .. } => Shape::Line,
-                                    Feature::Area { .. } => Shape::Area,
-                                })
-                                .unwrap_or(shape);
-                            let moved = self.map.as_ref().is_some_and(|m| {
-                                matches!(
-                                    m.places[i].feature,
-                                    Feature::Line { label: Some(_), .. } | Feature::Area { label: Some(_), .. }
-                                )
-                            });
-                            // What the picked corner allows: (is it an end of a line, how many branches).
-                            let corner = self.picked.filter(|c| c.0 == i).and_then(|(_, part, k)| {
-                                match &self.map.as_ref()?.places[i].feature {
-                                    Feature::Line { parts, .. } => {
-                                        let n = parts.get(part)?.len();
-                                        Some((part, k == 0 || k + 1 == n, parts.len()))
-                                    }
-                                    Feature::Area { parts, .. } => Some((part, false, parts.len())),
-                                    Feature::Point { .. } => None,
-                                }
-                            });
-                            let n = name.clone();
-                            bar = bar
-                                .when_some(corner, |b, (part, end, branches)| {
-                                    let n = name.clone();
-                                    b.child(
-                                        Button::new("del-corner")
-                                            .ghost()
-                                            .xsmall()
-                                            .label("Delete corner")
-                                            .on_click(cx.listener(|this, _, _, cx| this.remove_corner(cx))),
-                                    )
-                                    .when(end, |b| {
-                                        b.child(
-                                            Button::new("continue")
-                                                .ghost()
-                                                .xsmall()
-                                                .label("Draw on from here")
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.start_drawing(n.clone(), Shape::Line, true, cx)
-                                                })),
-                                        )
-                                    })
-                                    .when(branches > 1, |b| {
-                                        b.child(
-                                            Button::new("del-branch")
-                                                .ghost()
-                                                .xsmall()
-                                                .label(if kind == Shape::Line { "Remove this branch" } else { "Remove this piece" })
-                                                .on_click(cx.listener(move |this, _, _, cx| this.remove_part(i, part, cx))),
-                                        )
-                                    })
-                                })
-                                .when(moved, |b| {
-                                    b.child(
-                                        Button::new("centre-label")
-                                            .ghost()
-                                            .xsmall()
-                                            .label("Centre the name")
-                                            .on_click(cx.listener(move |this, _, _, cx| this.centre_label(i, cx))),
-                                    )
-                                })
-                                .when(kind != Shape::Point, |b| {
-                                    let n = name.clone();
-                                    b.child(
-                                        Button::new("branch")
-                                            .ghost()
-                                            .xsmall()
-                                            .label(if kind == Shape::Line { "Add a branch" } else { "Add another piece" })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.start_drawing(n.clone(), kind, true, cx)
-                                            })),
-                                    )
-                                })
-                                .child(
-                                    Button::new("redraw")
-                                        .ghost()
-                                        .xsmall()
-                                        .label(format!("Redraw {name}"))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.start_drawing(n.clone(), kind, false, cx)
-                                        })),
-                                )
-                                .child(
-                                    Button::new("unplace")
-                                        .ghost()
-                                        .xsmall()
-                                        .label("Take off the map")
-                                        .on_click(cx.listener(move |this, _, _, cx| this.remove_place(i, cx))),
-                                );
-                        }
-                    }
-                }
-                bar
-        });
+        let toolbox = self.edit.then(|| self.toolbox(cx));
 
         let Some(m) = &self.map else {
             return v_flex().size_full().child(toolbar).child(
@@ -1373,6 +732,7 @@ impl Render for MapView {
                 7.
             };
             let note = p.note;
+            let inner = self.atlas.of_place(&p.name).filter(|&k| k != self.at);
             let show_name = on || (self.labels && (is_point && zoom >= 0.35 || zoom >= 0.6));
             layer = layer.child(
                 h_flex()
@@ -1388,6 +748,16 @@ impl Render for MapView {
                             .size(px(size))
                             .flex_shrink_0()
                             .rounded(if is_point { px(size) } else { px(1.) })
+                            // A place with a map of its own wears a ring.
+                            .when(inner.is_some(), |d| {
+                                d.shadow(vec![BoxShadow {
+                                    color: accent,
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(0.),
+                                    spread_radius: px(3.),
+                                    inset: false,
+                                }])
+                            })
                             .bg(colour)
                             .border_1()
                             .border_color(if on {
@@ -1426,8 +796,15 @@ impl Render for MapView {
                         )
                     })
                     .when_some(note, |d, i| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
+                        d.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                             if this.dragged > 4. {
+                                return;
+                            }
+                            // Double-click a place with a map of its own to go in.
+                            if e.click_count() >= 2
+                                && let Some(k) = inner
+                            {
+                                this.open_map(k, cx);
                                 return;
                             }
                             this.deselected = false;
@@ -1530,81 +907,11 @@ impl Render for MapView {
             }
         }
 
-        // The key: each kind's pin, how many there are, and a click to show or hide them.
-        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-        for p in &m.places {
-            *counts.entry(kind_of(p)).or_default() += 1;
-        }
-        let legend = v_flex()
-            .id("legend")
-            .absolute()
-            .min_w(px(190.))
-            .left(px(10.))
-            .bottom(px(10.))
-            .p_2()
-            .gap_0p5()
-            .rounded(theme.radius)
-            .bg(theme.popover.opacity(0.92))
-            .border_1()
-            .border_color(theme.border)
-            .text_xs()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_scroll(|_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .font_family(crate::look::heading_font(cx))
-                    .text_color(theme.muted_foreground)
-                    .pb_1()
-                    .child("KEY"),
-            )
-            .children(
-                KINDS
-                    .iter()
-                    .filter(|(k, _)| counts.contains_key(k))
-                    .enumerate()
-                    .map(|(n, (k, label))| {
-                        let k: &'static str = k;
-                        let off = self.hidden.contains(k);
-                        let traits = vec![k.to_string()];
-                        let [r, g, b] = lorewright_build::render::colour(&traits);
-                        let colour: Hsla = rgb((r as u32) << 16 | (g as u32) << 8 | b as u32).into();
-                        let round = matches!(k, "settlement" | "landmark" | "other" | "unwritten");
-                        h_flex()
-                            .id(("key", n))
-                            .gap_2()
-                            .items_center()
-                            .px_1()
-                            .rounded_sm()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.list_hover))
-                            .when(off, |d| d.opacity(0.45))
-                            .child(
-                                div()
-                                    .size(px(9.))
-                                    .flex_shrink_0()
-                                    .rounded(if round { px(9.) } else { px(1.) })
-                                    .bg(colour)
-                                    .border_1()
-                                    .border_color(gpui_kit::black().opacity(0.7)),
-                            )
-                            .child(div().flex_1().child(*label))
-                            .child(
-                                div()
-                                    .text_color(theme.muted_foreground)
-                                    .child(counts.get(k).copied().unwrap_or(0).to_string()),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.hidden.remove(k) {
-                                    this.hidden.insert(k);
-                                }
-                                cx.notify();
-                            }))
-                    }),
-            );
+        let legend = self.legend(cx);
 
         let view = self.view.clone();
         let dragging = self.drag.is_some();
-        let drawing = self.drawing.is_some();
+        let drawing = self.drawing.is_some() || self.filling.is_some();
         v_flex()
             .size_full()
             .track_focus(&self.focus_handle)
@@ -1635,6 +942,7 @@ impl Render for MapView {
                                 this.deselected = true;
                             }
                             this.drawing = None;
+                            this.filling = None;
                             this.picked = None;
                             cx.notify();
                             true
@@ -1796,6 +1104,12 @@ impl Render for MapView {
                             this.drag = None;
                             if this.grab.is_some() {
                                 this.drop_grab(cx);
+                                return;
+                            }
+                            if this.filling.is_some() && this.dragged <= 4. {
+                                if let Some(at) = this.frac(e.position) {
+                                    this.fill_at(at, cx);
+                                }
                                 return;
                             }
                             if this.drawing.is_some() && this.dragged <= 4. {

@@ -30,6 +30,7 @@ Each field in `[fields]` has one picker:
 | `list = "name"`, `n = 2` | values from `.lorewright/lists/name.toml`. `list = "customs+customs-{culture}"` joins lists; a list whose name holds a placeholder that has no value is skipped |
 | `copy = "its.province"` | from the starting note (`its`), the map point (`here.region`), or a note this draft links to (`spouse.surname`). `one = true` takes one of many |
 | `query = '...'`, `field = "race"` | from the notes a query finds |
+| `group = "cultures"`, `of = ["{controlled_by}", "{continent}"]` | the first value that is, or belongs to, one of a list's `[groups]` names that group |
 | `names = "imperial"` | a name from a grammar; `kind = "family|person"` tries kinds in turn; `parts = { family = "{surname}" }` fixes parts |
 | `value = "..."` | exactly this (placeholders filled) |
 | `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums of fields, with `min`/`max` |
@@ -43,7 +44,8 @@ Any picker also takes:
 - `chance = 0.3`: only sometimes;
 - `else = { ... }`: a picker to use when this one gives nothing (no case matched, or chance failed);
 - `gap = "no surnames for {culture}"`: recorded when this picker comes up empty. Gaps are shown beside
-  the draft ("Gaps in the lore") and by `gen ... --each`: they are the lore's to-do list.
+  the draft ("Gaps in the lore") and by `gen ... --each`: they are the lore's to-do list. A gap that
+  names something itself still missing is left out: the earlier gap already says so.
 
 Placeholders: `{field}`, `{field:first}` / `{field:last}` (a word of it), `{it}` (the starting note),
 `{its.path}`, `{here.key}`, `{field.sub}` (a field of the note a link points to, even one still in the
@@ -104,6 +106,19 @@ A stage can also have `chance = 0.25` (only sometimes, per parent), `when = { fi
 is = "smith|miller" }` (only for parents whose field matches; `not` for the reverse) and
 `link_back = "leadership"` (add each new note to that list on its parent).
 
+A stage can tie earlier drafts together instead of making notes:
+
+```toml
+[[stage]]
+id = "feuds"
+ties = "rivals"        # the field set on both ends (`back = "..."` for the second end, if it differs)
+among = "households"   # pairs drawn from this stage's drafts
+n = [0, 2]
+optional = true
+```
+
+Pairs already linked some other way (friends, kin) are skipped.
+
 Every draft has a key that is its path: `village.0/folk.2`. Pins, rerolls and kept conflicts hang on
 the key, and each draft's seed comes from (run seed, key), so rerolling one villager, or switching a
 stage off, leaves every other draft as it was. A request with the same seed always gives the same
@@ -139,6 +154,12 @@ word = "Kadkhuda"
 
 The most specific entry wins: culture, then the trait of what the role is `of`. A Thraysian
 settlement's head reads "Kadkhuda of Deh-e Zarin". `lorewright titles [note]` prints them.
+
+A person with no `culture:` takes it from what the role is of, walking up its `parent_faction`,
+`controlled_by`, `enclave_of` and `province`. `[cultures]` in roles.toml names which notes count as a
+culture (`Imperial = ["Firebrand Empire"]`), and a note's own name works as a key too
+(`[ruler."Velkhar Dominion"]`). A link's display text names the place: `role_of: "[[Khadiyat-e
+Zinnarat|Zinnarat]]"` reads "Khadi of Zinnarat".
 
 ## Extending, in Rust
 

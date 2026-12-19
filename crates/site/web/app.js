@@ -86,10 +86,15 @@ function search(q) {
   const m = /^([a-z\-]+):\s*(.*)$/.exec(q);
   if (m) { want = m[1]; q = m[2]; }
   const hits = [];
+  // Punctuation and spacing don't count, so "lions rest" finds Lion's Rest (as on the desktop).
+  const squash = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const sq = squash(q);
   notes.forEach((n, i) => {
-    if (want && !n.t.includes(want)) return;
-    const name = n.n.toLowerCase();
-    let score = name.startsWith(q) ? 0 : name.includes(q) ? 1 : n.aliases.some((a) => a.toLowerCase().includes(q)) ? 2 : -1;
+    if (want && !n.t.some((t) => t.startsWith(want))) return;
+    const name = n.n.toLowerCase(), sn = squash(n.n);
+    let score = name.startsWith(q) ? 0 : name.includes(q) ? 1
+      : sq && sn.startsWith(sq) ? 1 : sq && sn.includes(sq) ? 2
+      : n.aliases.some((a) => a.toLowerCase().includes(q) || (sq && squash(a).includes(sq))) ? 3 : -1;
     if (score >= 0) hits.push([score, n.n.length, i]);
   });
   return hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 30).map((h) => h[2]);
@@ -99,7 +104,7 @@ function setupFind() {
   let sel = 0, list = [];
   const draw = () => {
     box.hidden = !list.length;
-    box.innerHTML = list.map((i, k) => `<a class="${k === sel ? "on" : ""}" href="${href(notes[i].n)}">${esc(notes[i].n)}<span class="muted">${esc(notes[i].t.join(", "))}</span></a>`).join("");
+    box.innerHTML = list.map((i, k) => `<a class="${k === sel ? "on" : ""}" href="${href(notes[i].n)}"><span>${esc(notes[i].n)}</span><span class="muted">${esc(notes[i].t.join(", "))}</span></a>`).join("");
   };
   input.oninput = () => { sel = 0; list = input.value.trim() ? search(input.value) : []; draw(); };
   input.onkeydown = (e) => {
@@ -129,7 +134,7 @@ function showNote(i) {
   const fields = parseFm(n.fm).filter(([k]) => k !== "components" && !k.startsWith("aat-") && k !== "timelines");
   const shown = fields.filter(([, v]) => items(v).length);
   $("#right").innerHTML = `<div class="side">
-    <h4>DETAILS</h4><div class="fields">${shown.map(([k, v]) => `<span class="k">${esc(k)}</span><span>${items(v).map(linkify).join("<br>")}</span>`).join("")}</div>
+    <h4>DETAILS</h4><div class="fields">${shown.map(([k, v]) => `<span class="k">${esc(k)}</span><span>${items(v).map((x) => `<div>${linkify(x)}</div>`).join("")}</span>`).join("")}</div>
     <h4>LINKED FROM (${backlinks[i].length})</h4>${backlinks[i].map((j) => `<a href="${href(notes[j].n)}">${esc(notes[j].n)}</a>`).join("")}
     <h4>PATH</h4><span class="muted">${esc(n.p)}</span></div>`;
   document.querySelectorAll(".tree a.on").forEach((a) => a.classList.remove("on"));
@@ -191,13 +196,14 @@ function browse(params) {
   $("#bshowq").onclick = () => { $("#bq").hidden = !$("#bq").hidden; $("#bshowq").textContent = $("#bq").hidden ? "Show as query" : "Hide query"; };
   if (bstate.query) $("#bq").hidden = false;
   $("#bsave").onclick = () => {
-    const text = [...$("#bsent").childNodes].map((n) => n.textContent).join("").replace(/^Showing /, "").replace(/\.$/, "");
-    const name = prompt("Name this view", text.charAt(0).toUpperCase() + text.slice(1));
-    if (!name) return;
+    const text = [...$("#bsent").childNodes].map((n) => n.textContent).join("").replace(/^Showing /, "").replace(/\.$/, "").replace(/, by .*$/, "");
+    // One click: saved under a name read off the sentence; Rename is beside it.
     const views = webViews();
+    const name = freeName(views, (text.charAt(0).toUpperCase() + text.slice(1)).trim() || "My view");
     views.push({ name, query: brun().query, state: JSON.parse(JSON.stringify(bstate)) });
     localStorage.setItem("lw.views", JSON.stringify(views));
     savedViews(); brender();
+    toast(`Saved “${name}”.`);
   };
   brender();
 }
@@ -263,7 +269,7 @@ function brender() {
     $("#bres").querySelectorAll("[data-open]").forEach((a) => (a.onclick = () => { bopen = bopen === a.dataset.open ? null : a.dataset.open; brender(); }));
   }
   $("#bres").querySelectorAll("[data-i]").forEach((el) => {
-    el.onclick = () => { bsel = +el.dataset.i; brender(); };
+    el.onclick = () => { bsel = +el.dataset.i; brender(); if (narrow.matches) sidebars.open("right"); };
     el.ondblclick = () => { location.hash = href(notes[+el.dataset.i].n); };
   });
   bdetails(out);
@@ -287,13 +293,21 @@ function bdetails(out) {
   $("#right").querySelectorAll("[data-nf]").forEach((a) => (a.onclick = () => { badd(a.dataset.nf, a.dataset.nv); brender(); }));
   $("#right").querySelectorAll("[data-like]").forEach((a) => (a.onclick = () => { bsel = +a.dataset.like; brender(); }));
 }
-// Saved views: the vault's own (read only here) and the ones saved in this browser.
+// A view name not yet used: "name", else "name 2", "name 3"...
+function freeName(views, name) {
+  const used = new Set([...views, ...(site.views || [])].map((v) => v.name));
+  if (!used.has(name)) return name;
+  for (let k = 2; ; k++) if (!used.has(`${name} ${k}`)) return `${name} ${k}`;
+}
+// Saved views: the vault's own (read only here, Clone makes an editable copy) and the ones saved
+// in this browser.
 function bviews() {
   const el = $("#bviews");
   if (!el) return;
   const mine = webViews(), vault = site.views || [];
   el.innerHTML = (vault.length || mine.length) ? [
-    ...vault.map((v, k) => `<a class="f" data-vv="${k}" title="${esc(v.query)}">${esc(v.name)}</a>`),
+    ...vault.map((v, k) => `<div class="f"><a data-vv="${k}" title="${esc(v.query)}">${esc(v.name)}</a>
+      <span class="acts"><a data-vcl="${k}" title="Copy into your own views to change it">Clone</a></span></div>`),
     ...mine.map((v, k) => `<div class="f"><a data-mv="${k}" title="${esc(v.query || v.q || "")}">${esc(v.name)}</a>
       <span class="acts"><a data-upd="${k}" title="Write the current view over this one">Update</a> <a data-ren="${k}">Rename</a> <a data-cln="${k}">Clone</a> <a data-del="${k}">×</a></span></div>`),
   ].join("") : `<span class="muted">None yet. Narrow, then Save view.</span>`;
@@ -302,8 +316,9 @@ function bviews() {
   el.querySelectorAll("[data-mv]").forEach((a) => (a.onclick = () => load(mine[+a.dataset.mv])));
   const save = () => { localStorage.setItem("lw.views", JSON.stringify(mine)); savedViews(); bviews(); };
   el.querySelectorAll("[data-upd]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.upd]; v.state = JSON.parse(JSON.stringify(bstate)); v.query = brun().query; save(); toast(`Updated “${v.name}”.`); }));
-  el.querySelectorAll("[data-ren]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.ren]; const n = prompt("Rename view", v.name); if (n) { v.name = n; save(); } }));
-  el.querySelectorAll("[data-cln]").forEach((a) => (a.onclick = () => { const k = +a.dataset.cln; mine.splice(k + 1, 0, { ...JSON.parse(JSON.stringify(mine[k])), name: mine[k].name + " copy" }); save(); }));
+  el.querySelectorAll("[data-ren]").forEach((a) => (a.onclick = () => { const v = mine[+a.dataset.ren]; const n = prompt("Rename view", v.name); if (n && n.trim() && n.trim() !== v.name) { v.name = freeName(mine, n.trim()); save(); } }));
+  el.querySelectorAll("[data-cln]").forEach((a) => (a.onclick = () => { const k = +a.dataset.cln; mine.splice(k + 1, 0, { ...JSON.parse(JSON.stringify(mine[k])), name: freeName(mine, mine[k].name + " copy") }); save(); }));
+  el.querySelectorAll("[data-vcl]").forEach((a) => (a.onclick = () => { const v = vault[+a.dataset.vcl]; mine.push({ ...JSON.parse(JSON.stringify(v)), name: freeName(mine, v.name + " copy") }); save(); }));
   el.querySelectorAll("[data-del]").forEach((a) => (a.onclick = () => {
     const k = +a.dataset.del, gone = mine.splice(k, 1)[0]; save();
     toast(`Deleted “${gone.name}”.`, () => { mine.splice(k, 0, gone); save(); });
@@ -325,10 +340,23 @@ function browseBasic(params) {
 
 // ---------- map ----------
 let zoom = 0.25;
-function showMap(focus) {
+// The vault's maps: the world map first, then maps of single places (a city, a district), each
+// sitting inside the map that has its place on it.
+const allMaps = () => site.maps || (site.map ? [site.map] : []);
+const mapOf = (name) => allMaps().findIndex((m) => m.of && m.of.toLowerCase() === String(name).toLowerCase());
+const mapTrail = (k) => { const out = []; for (let at = k; at != null && !out.includes(at); at = allMaps()[at].parent) out.unshift(at); return out; };
+const mapHref = (k, n) => `#/map?m=${k}${n != null ? "&n=" + encodeURIComponent(notes[n].n) : ""}`;
+function showMap(focus, which) {
   $("#right").innerHTML = "";
-  const m = site.map;
-  if (!m) { $("#main").innerHTML = `<p class="muted">This vault has no map.</p>`; return; }
+  const maps = allMaps();
+  if (!maps.length) { $("#main").innerHTML = `<p class="muted">This vault has no map.</p>`; return; }
+  // Which map: the one asked for, else the most detailed one the note is on, else the world.
+  let k = which != null && maps[which] ? which : 0;
+  if (which == null && focus != null) {
+    const on = maps.map((mm, j) => j).filter((j) => Object.keys(maps[j].features).some((nm) => resolve(nm) === focus));
+    if (on.length) k = on.sort((a, b) => mapTrail(b).length - mapTrail(a).length)[0];
+  }
+  const m = maps[k];
   const [W, H] = m.size;
   const placeColour = { settlement: "#8a3b12", landmark: "#5b3a8a", region: "#2f6b2f", continent: "#1f4e79", range: "#6b5b45", waterway: "#1d6fa5", feature: "#3f7d3f" };
   const pins = Object.entries(m.features).map(([name, f]) => {
@@ -337,24 +365,37 @@ function showMap(focus) {
     const i = resolve(name);
     const t = i == null ? [] : notes[i].t;
     const kind = i == null ? "unwritten" : t.find((x) => placeColour[x]) || "other";
-    return { name, at, i, kind, point: f.kind === "point", c: placeColour[kind] || "#5a5a5a", rank: f.kind === "point" ? 2 : f.kind === "line" ? 1 : 0 };
+    const inner = mapOf(name);
+    return { name, at, i, kind, inner: inner > 0 && inner !== k ? inner : null, point: f.kind === "point", c: placeColour[kind] || "#5a5a5a", rank: f.kind === "point" ? 2 : f.kind === "line" ? 1 : 0 };
   }).sort((a, b) => a.rank - b.rank);
   // The key: each kind's pin and count; click one to show or hide it.
   const KINDS = [["settlement", "Settlements"], ["landmark", "Landmarks"], ["region", "Regions"], ["continent", "Continents"], ["feature", "Forests, deserts…"], ["range", "Mountains"], ["waterway", "Rivers and seas"], ["other", "Other"], ["unwritten", "No note yet"]];
   const hidden = new Set(JSON.parse(localStorage.getItem("lw.mapHidden") || "[]"));
   const counts = {}; for (const p of pins) counts[p.kind] = (counts[p.kind] || 0) + 1;
-  const keyHtml = () => `<div class="maphead">Key</div>` + KINDS.filter(([k]) => counts[k]).map(([k, label]) =>
+  const keyHtml = () => `<div class="maphead" title="Show or hide the key">Key ▾</div>` + KINDS.filter(([k]) => counts[k]).map(([k, label]) =>
     `<button class="keyrow ${hidden.has(k) ? "off" : ""}" data-kind="${k}" aria-pressed="${!hidden.has(k)}"><i style="background:${placeColour[k] || "#5a5a5a"};${["settlement", "landmark", "other", "unwritten"].includes(k) ? "" : "border-radius:2px"}"></i><span>${label}</span><b>${counts[k]}</b></button>`).join("");
   const draw = () => {
     const w = W * zoom, h = H * zoom;
     const label = (p) => p.i === focus || (p.point ? zoom >= 0.35 : zoom >= 0.6);
     $("#mapin").style.width = w + "px";
     $("#mapin").innerHTML = `<img src="${m.image}" width="${w}" height="${h}" alt="">` + pins.filter((p) => !hidden.has(p.kind) || (p.i === focus && p.i != null)).map((p) =>
-      `<a class="pin ${p.i === focus && p.i != null ? "on" : ""}" style="left:${p.at[0] * w}px;top:${p.at[1] * h}px" ${p.i != null ? `href="${href(notes[p.i].n)}"` : ""} title="${esc(p.name)}"><i style="background:${p.c};${p.point ? "" : "border-radius:2px"}"></i>${label(p) ? `<span>${esc(p.name)}</span>` : ""}</a>`).join("");
+      `<a class="pin ${p.i === focus && p.i != null ? "on" : ""} ${p.inner != null ? "ring" : ""}" ${p.inner != null ? `data-inner="${p.inner}"` : ""} style="left:${p.at[0] * w}px;top:${p.at[1] * h}px" ${p.i != null ? `href="${href(notes[p.i].n)}"` : ""} title="${esc(p.name)}"><i style="background:${p.c};${p.point ? "" : "border-radius:2px"}"></i>${label(p) ? `<span>${esc(p.name)}</span>` : ""}</a>`).join("");
     $("#zoomv").textContent = Math.round(zoom * 100) + "%";
   };
-  $("#main").innerHTML = `<div class="tools"><button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span></div><div class="mapbox"><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div><div class="mapkey" id="mapkey">${keyHtml()}</div></div>`;
+  // Where this map sits (world › city › district), and the way into the open note's own map.
+  const crumbs = maps.length > 1 ? mapTrail(k).map((j) => j === k ? `<b>${esc(maps[j].name)}</b>` : `<a href="${mapHref(j)}">${esc(maps[j].name)}</a>`).join(" › ") : "";
+  const own = focus != null ? mapOf(notes[focus].n) : -1;
+  const into = own > 0 && own !== k ? `<a class="chip on" href="${mapHref(own)}">Open ${esc(maps[own].name)}'s map</a>` : "";
+  const here = maps.map((mm, j) => j).filter((j) => maps[j].parent === k);
+  const inside = here.length ? `<span class="muted">Maps here:</span> ${here.map((j) => `<a href="${mapHref(j)}">${esc(maps[j].name)}</a>`).join(", ")}` : "";
+  $("#main").innerHTML = `<div class="tools">${crumbs ? `<span class="crumbs">${crumbs}</span>` : ""}${into}<button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span>${inside}</div><div class="mapbox"><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div><div class="mapkey" id="mapkey">${keyHtml()}</div></div>`;
+  if (narrow.matches && localStorage.getItem("lw.mapKey") !== "open") $("#mapkey").classList.add("shut");
   $("#mapkey").onclick = (e) => {
+    if (e.target.closest(".maphead")) {
+      const shut = $("#mapkey").classList.toggle("shut");
+      if (narrow.matches) localStorage.setItem("lw.mapKey", shut ? "shut" : "open");
+      return;
+    }
     const b = e.target.closest("[data-kind]"); if (!b) return;
     const k = b.dataset.kind; hidden.has(k) ? hidden.delete(k) : hidden.add(k);
     localStorage.setItem("lw.mapHidden", JSON.stringify([...hidden]));
@@ -379,15 +420,32 @@ function showMap(focus) {
     const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
     rezoom(zoom * Math.pow(e.ctrlKey ? 1.01 : 1.0015, -d), ...local(e));
   }, { passive: false });
-  // Drag to pan. A drag that moved more than a few pixels doesn't also follow a pin's link.
-  let drag = null, moved = 0;
+  // Drag to pan (mouse or one finger); two fingers pinch to zoom. A drag that moved more than a few
+  // pixels doesn't also follow a pin's link.
+  let drag = null, moved = 0, pinch = null;
+  const touches = new Map();
+  const spread = () => { const [a, b] = [...touches.values()]; return [Math.hypot(a[0] - b[0], a[1] - b[1]), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
   wrap.addEventListener("pointerdown", (e) => {
     // Left, middle or right button: drag to pan.
     if (e.button > 2) return;
     if (e.button === 1) e.preventDefault();
+    if (e.pointerType === "touch") {
+      touches.set(e.pointerId, local(e));
+      if (touches.size === 2) { const [d, x, y] = spread(); pinch = { d, z: zoom, x, y }; drag = null; moved = 99; return; }
+    }
     drag = [e.clientX, e.clientY]; moved = 0; wrap.classList.add("grabbing");
   });
   wrap.addEventListener("pointermove", (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, local(e));
+    if (pinch && touches.size === 2) {
+      if (!wrap.hasPointerCapture(e.pointerId)) wrap.setPointerCapture(e.pointerId);
+      const [d, x, y] = spread();
+      // Zoom about the fingers' midpoint, and follow it as it moves.
+      rezoom(pinch.z * (d / Math.max(pinch.d, 1)), pinch.x, pinch.y);
+      wrap.scrollLeft -= x - pinch.x; wrap.scrollTop -= y - pinch.y;
+      pinch.x = x; pinch.y = y; pinch.z = zoom; pinch.d = d;
+      return;
+    }
     if (!drag) return;
     const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
     moved += Math.abs(dx) + Math.abs(dy); drag = [e.clientX, e.clientY];
@@ -396,14 +454,24 @@ function showMap(focus) {
       wrap.scrollLeft -= dx; wrap.scrollTop -= dy;
     }
   });
-  const stop = () => { drag = null; wrap.classList.remove("grabbing"); };
+  const stop = (e) => {
+    touches.delete(e.pointerId);
+    if (touches.size < 2) pinch = null;
+    drag = null; wrap.classList.remove("grabbing");
+  };
   wrap.addEventListener("pointerup", stop);
   wrap.addEventListener("pointercancel", stop);
   wrap.addEventListener("click", (e) => { if (moved > 4) { e.preventDefault(); e.stopPropagation(); } }, true);
   wrap.addEventListener("dragstart", (e) => e.preventDefault());
   // Right-drag pans, so the browser's menu stays out of the map.
   wrap.addEventListener("contextmenu", (e) => e.preventDefault());
-  wrap.addEventListener("dblclick", (e) => { e.preventDefault(); rezoom(zoom * 2, ...local(e)); });
+  // Double-click a ringed place to go into its own map; anywhere else zooms in.
+  wrap.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    const pin = e.target.closest("[data-inner]");
+    if (pin) { location.hash = mapHref(+pin.dataset.inner); return; }
+    rezoom(zoom * 2, ...local(e));
+  });
   // Keys: + and − zoom, 0 fits, arrows pan.
   wrap.tabIndex = 0;
   wrap.addEventListener("keydown", (e) => {
@@ -420,6 +488,15 @@ function showMap(focus) {
   });
   draw();
   const f = pins.find((p) => p.i === focus && focus != null);
+  // On a phone the whole map is a better start than one corner of it.
+  if (!f && narrow.matches && !showMap.seen) {
+    // Fill the height and start in the middle: a tall phone shows a strip of the world to pan along.
+    showMap.seen = true; zoom = Math.max(wrap.clientWidth / W, wrap.clientHeight / H); draw();
+    wrap.scrollLeft = (W * zoom - wrap.clientWidth) / 2; wrap.scrollTop = 0;
+  }
+  // A map just switched to starts fitted to the view.
+  if (showMap.last !== undefined && showMap.last !== k && !f) fit();
+  showMap.last = k;
   if (f) { wrap.scrollLeft = f.at[0] * W * zoom - wrap.clientWidth / 2; wrap.scrollTop = f.at[1] * H * zoom - wrap.clientHeight / 2; }
 }
 
@@ -650,7 +727,13 @@ function showGraph(c) {
   for (const p of nodes) svg += `<line x1="${W / 2}" y1="${H / 2}" x2="${p.x}" y2="${p.y}" stroke="#55555f"/>`;
   for (const p of nodes) svg += `<a href="${href(notes[p.j].n)}"><circle cx="${p.x}" cy="${p.y}" r="5" fill="${colour(first(p.j))}"/><text x="${p.x + (p.left ? -9 : 9)}" y="${p.y + 4}" text-anchor="${p.left ? "end" : "start"}">${esc(notes[p.j].n)}</text></a>`;
   svg += `<circle cx="${W / 2}" cy="${H / 2}" r="9" fill="${colour(first(c))}" stroke="#fff" stroke-width="2"/><text x="${W / 2 + 14}" y="${H / 2 + 5}" style="font-size:16px;font-weight:700">${esc(notes[c].n)}</text>`;
-  $("#main").innerHTML = `<div class="tools"><a class="chip" href="${href(notes[c].n)}">Back to the note</a><span class="muted">${near.length} linked</span></div><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:calc(100vh - 150px)">${svg}</svg>`;
+  $("#main").innerHTML = `<div class="tools"><a class="chip" href="${href(notes[c].n)}">Back to the note</a><span class="muted">${near.length} linked</span></div><svg class="graph" viewBox="0 0 ${W} ${H}">${svg}</svg>` + groupedLinks(near);
+}
+// The graph's neighbours as a list by trait: readable however many there are, and on a phone.
+function groupedLinks(near) {
+  const groups = new Map();
+  for (const j of near) { const t = notes[j].t[0] || "note"; if (!groups.has(t)) groups.set(t, []); groups.get(t).push(j); }
+  return `<div class="glist">` + [...groups].map(([t, list]) => `<section><h4 style="color:${colour(t)}">${esc(label(t))} <span class="muted">${list.length}</span></h4>${list.map((j) => `<a href="${href(notes[j].n)}">${esc(notes[j].n)}</a>`).join("")}</section>`).join("") + `</div>`;
 }
 function showNoteSide(i) {
   $("#right").innerHTML = `<div class="side"><h4>TRAITS</h4>${notes[i].t.map((t) => `<span style="color:${colour(t)}">${esc(t)}</span>`).join("<br>")}</div>`;
@@ -689,7 +772,11 @@ async function edit(i) {
   catch (e) { $("#main").innerHTML = `<p style="color:var(--missing)">Couldn't load the note: ${esc(e.message)}</p>`; return; }
   const text = b64decode(file.content);
   $("#main").innerHTML = `<div class="tools"><strong>${esc(n.n)}</strong><input id="msg" value="edit(${esc(n.n)}): from Lorewright web"><button id="save">Save to GitHub</button><a class="chip" href="${href(n.n)}">Cancel</a></div>
-    <div class="editor"><textarea id="src" spellcheck="true"></textarea><div class="note" id="pv"></div></div>`;
+    <div class="editor"><div class="flip"><a class="chip on" data-flip="write">Write</a><a class="chip" data-flip="preview">Preview</a></div><textarea id="src" spellcheck="true"></textarea><div class="note" id="pv"></div></div>`;
+  document.querySelectorAll("[data-flip]").forEach((a) => (a.onclick = () => {
+    $(".editor").classList.toggle("preview", a.dataset.flip === "preview");
+    document.querySelectorAll("[data-flip]").forEach((b) => b.classList.toggle("on", b === a));
+  }));
   const src = $("#src"); src.value = text;
   const preview = () => {
     const body = src.value.replace(/^---\n[\s\S]*?\n---\n?/, "");
@@ -717,6 +804,67 @@ function toast(msg, undo) {
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), undo ? 8000 : 4000);
 }
 
+// ---------- sidebars ----------
+// Wide screens: each sidebar sits beside the page and can be hidden (remembered). Narrow screens
+// (phones, portrait, thin windows): they slide in over the page and close again when you pick
+// something.
+const narrow = window.matchMedia("(max-width: 900px)");
+function sidebars() {
+  const body = document.body, left = $("#tleft"), right = $("#tright"), scrim = $("#scrim");
+  const hidden = (side) => localStorage.getItem("lw.hide." + side) === "1";
+  const sync = () => {
+    const wide = !narrow.matches, empty = !$("#right").childElementCount;
+    if (empty) body.classList.remove("open-right");
+    body.classList.toggle("hide-left", wide && hidden("left"));
+    body.classList.toggle("hide-right", wide && hidden("right"));
+    if (wide) body.classList.remove("open-left", "open-right");
+    scrim.hidden = !(body.classList.contains("open-left") || body.classList.contains("open-right"));
+    left.setAttribute("aria-pressed", String(wide ? !hidden("left") : body.classList.contains("open-left")));
+    right.setAttribute("aria-pressed", String(!empty && (wide ? !hidden("right") : body.classList.contains("open-right"))));
+    right.disabled = empty;
+  };
+  const toggle = (side) => {
+    if (narrow.matches) {
+      const open = !body.classList.contains("open-" + side);
+      body.classList.remove("open-left", "open-right");
+      body.classList.toggle("open-" + side, open);
+    } else localStorage.setItem("lw.hide." + side, hidden(side) ? "0" : "1");
+    sync();
+  };
+  sidebars.close = () => { body.classList.remove("open-left", "open-right"); sync(); };
+  sidebars.open = (side) => { if (narrow.matches) { body.classList.remove("open-left", "open-right"); body.classList.add("open-" + side); } sync(); };
+  left.onclick = () => toggle("left");
+  right.onclick = () => toggle("right");
+  scrim.onclick = sidebars.close;
+  // Picking a note in a drawer closes it.
+  $("#left").addEventListener("click", (e) => { if (narrow.matches && e.target.closest("a[href]")) sidebars.close(); });
+  $("#right").addEventListener("click", (e) => { if (narrow.matches && e.target.closest("a[href]")) sidebars.close(); });
+  new MutationObserver(sync).observe($("#right"), { childList: true });
+  // Swipe in from a screen edge to open that side; swipe it back out to close it.
+  let swipe = null;
+  document.addEventListener("touchstart", (e) => {
+    if (!narrow.matches || e.touches.length !== 1 || e.target.closest(".mapwrap, textarea, .bres, .facets")) { swipe = null; return; }
+    const t = e.touches[0];
+    swipe = { x: t.clientX, y: t.clientY, edge: t.clientX < 24 ? "left" : t.clientX > innerWidth - 24 ? "right" : null };
+  }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (!swipe) return;
+    const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    const across = Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy);
+    if (across && swipe.edge === "left" && dx > 0) sidebars.open("left");
+    else if (across && swipe.edge === "right" && dx < 0 && $("#right").childElementCount) sidebars.open("right");
+    else if (across && body.classList.contains("open-left") && dx < 0) sidebars.close();
+    else if (across && body.classList.contains("open-right") && dx > 0) sidebars.close();
+    swipe = null;
+  }, { passive: true });
+  narrow.addEventListener("change", sync);
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); toggle(e.altKey ? "right" : "left"); }
+    else if (e.key === "Escape" && narrow.matches && !scrim.hidden) sidebars.close();
+  });
+  sync();
+}
+
 // ---------- routing ----------
 function route() {
   const raw = location.hash.slice(1) || "/";
@@ -725,11 +873,14 @@ function route() {
   const qs = cut < 0 ? "" : raw.slice(cut + 1);
   const params = new URLSearchParams(qs || "");
   const named = (prefix) => resolve(path.slice(prefix.length));
+  if (narrow.matches) sidebars.close();
+  // The map and the editor fill the page; everything else scrolls.
+  $("#main").classList.toggle("fill", ["/map", "/e/"].some((p) => path === p || (p.endsWith("/") && path.startsWith(p))));
   if (path.startsWith("/n/") && named("/n/") != null) return showNote(named("/n/"));
   if (path.startsWith("/e/") && named("/e/") != null) return edit(named("/e/"));
   if (path.startsWith("/g/") && named("/g/") != null) return showGraph(named("/g/"));
   if (path === "/browse") return browse(params);
-  if (path === "/map") return showMap(params.get("n") ? resolve(params.get("n")) : null);
+  if (path === "/map") return showMap(params.get("n") ? resolve(params.get("n")) : null, params.get("m") != null ? +params.get("m") : null);
   if (path === "/timeline") return showTimeline(params);
   const home = resolve("index") ?? resolve("home") ?? resolve(site.title);
   if (home != null) return showNote(home);
@@ -757,6 +908,9 @@ async function main() {
   savedViews();
   $("#filter").oninput = (e) => tree(e.target.value.trim().toLowerCase());
   $("#settings").onclick = setup;
+  sidebars();
+  const hint = () => ($("#find").placeholder = narrow.matches ? "Go to note…" : "Go to note…  (Ctrl K)");
+  narrow.addEventListener("change", hint); hint();
   setupFind();
   window.addEventListener("hashchange", route);
   route();

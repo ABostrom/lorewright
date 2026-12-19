@@ -116,7 +116,12 @@ impl<'a> Ops<'a> {
             } else {
                 match self.vault.resolve(&target) {
                     Some(Target::Note(i)) => self.vault.notes[i].rel.clone(),
-                    _ => return Err(format!("no note called '{target}'")),
+                    _ => {
+                        return Err(match self.vault.suggest(&target) {
+                            Some(s) => format!("no note called '{target}' (did you mean '{s}'?)"),
+                            None => format!("no note called '{target}'"),
+                        });
+                    }
                 }
             };
         while let Some((_, to)) = self.moved.iter().find(|(from, _)| *from == rel) {
@@ -478,9 +483,121 @@ impl<'a> Ops<'a> {
         self.tx.delete(&rel);
         self.tx.write(&new_rel, text);
         self.moved.push((rel, new_rel.clone()));
+        let maps = self.rename_on_maps(&old_stem, new_name);
         self.log.push(format!(
-            "renamed {old_stem} -> {new_name} ({touched} notes relinked)"
+            "renamed {old_stem} -> {new_name} ({touched} notes relinked{})",
+            if maps > 0 {
+                format!(", {maps} maps")
+            } else {
+                String::new()
+            }
         ));
+        Ok(())
+    }
+
+    /// Carry a renamed note's places on the vault's maps (`maps/*.json`, keyed by note name) over to
+    /// the new name, and a map of its own (`maps/<Old>.json`, `"of": "Old"`) with it. The files are
+    /// edited as text so their layout, and so their diffs, stay as they were.
+    fn rename_on_maps(&mut self, old: &str, new: &str) -> usize {
+        let dir = self.vault.root.join("maps");
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return 0;
+        };
+        // Paths in the transaction are relative to docs/; the maps sit beside it.
+        let up = if self.vault.docs == self.vault.root {
+            ""
+        } else {
+            "../"
+        };
+        let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
+        let (qo, qn) = (q(old), q(new));
+        let mut files: Vec<String> = entries
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|f| f.ends_with(".json"))
+            .collect();
+        files.sort();
+        let own = crate::map_file_name(old);
+        let mut changed = 0;
+        for f in files {
+            let rel = format!("{up}maps/{f}");
+            let Some(text) = self.tx.read(&rel) else { continue };
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+                continue;
+            };
+            let Some(feats) = v.get("features").and_then(|f| f.as_object()) else {
+                continue;
+            };
+            let mut out = text.clone();
+            if feats.contains_key(old) && !feats.contains_key(new) {
+                // The place's key: the only `"Old": {` or `"Old":{` that opens an object.
+                let re = regex::Regex::new(&format!(r#"(?m)^(\s*){}(\s*:\s*\{{)"#, regex::escape(&qo)))
+                    .expect("escaped");
+                out = re
+                    .replace(&out, |c: &regex::Captures| format!("{}{qn}{}", &c[1], &c[2]))
+                    .into_owned();
+            }
+            if v.get("of").and_then(|s| s.as_str()) == Some(old) {
+                let re =
+                    regex::Regex::new(&format!(r#""of"(\s*:\s*){}"#, regex::escape(&qo))).expect("escaped");
+                out = re
+                    .replace(&out, |c: &regex::Captures| format!("\"of\"{}{qn}", &c[1]))
+                    .into_owned();
+            }
+            let renamed = f == own && !dir.join(crate::map_file_name(new)).exists();
+            if renamed {
+                self.tx.delete(&rel);
+                self.tx
+                    .write(&format!("{up}maps/{}", crate::map_file_name(new)), out);
+                changed += 1;
+            } else if out != text {
+                self.tx.write(&rel, out);
+                changed += 1;
+            }
+        }
+        changed
+    }
+
+    /// Refuse a field the note's traits don't have, unless the note has it already: a typo like
+    /// `provnce` would otherwise quietly add a new field. Says which field was probably meant.
+    pub fn check_field(&self, name: &str, field: &str) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        let note = self.note(&rel)?;
+        if self.schema.is_none()
+            || note.field(field).is_some()
+            || field.starts_with('_')
+            || matches!(
+                field,
+                "components" | "status" | "tags" | "aliases" | "created" | "updated" | "publish"
+            )
+        {
+            return Ok(());
+        }
+        let skeleton = self.skeleton(&note.components, "x").unwrap_or_default();
+        let known: Vec<String> = split_frontmatter(&skeleton)
+            .0
+            .unwrap_or("")
+            .lines()
+            .filter(|l| !l.starts_with([' ', '-', '#']))
+            .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim().to_string()))
+            .collect();
+        if known.iter().any(|k| k == field) {
+            return Ok(());
+        }
+        let hint = crate::vault::closest(field, known.iter().map(String::as_str))
+            .map(|k| format!(" Did you mean '{k}'?"))
+            .unwrap_or_default();
+        Err(format!(
+            "{}'s traits ({}) have no field '{field}'.{hint} (--force adds it anyway)",
+            note.stem,
+            note.components.join(", ")
+        ))
+    }
+
+    /// Delete a note. Links to it stay as they are and show as unwritten; `undo` brings it back.
+    pub fn delete(&mut self, name: &str) -> Result<(), String> {
+        let rel = self.resolve(name)?;
+        self.tx.delete(&rel);
+        self.log.push(format!("deleted {}", Self::stem(&rel)));
         Ok(())
     }
 
@@ -846,5 +963,25 @@ mod tests {
         );
         let m = read(&root, "Millford.md");
         assert!(m.contains("[[Grey Vale]]") && !m.contains("[[Greyvale"), "{m}");
+    }
+
+    #[test]
+    fn rename_carries_map_places() {
+        let root = fixture("rename-maps");
+        std::fs::create_dir_all(root.join("maps")).unwrap();
+        let world = "{\n  \"features\": {\n    \"Greyvale\": {\n      \"kind\": \"point\",\n      \"at\": [0.1, 0.2]\n    },\n    \"Millford\": {\n      \"kind\": \"point\",\n      \"at\": [0.3, 0.4]\n    }\n  }\n}\n";
+        std::fs::write(root.join("maps/world.json"), world).unwrap();
+        let own = "{\n  \"of\": \"Greyvale\",\n  \"features\": {}\n}\n";
+        std::fs::write(root.join("maps/Greyvale.json"), own).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let schema = Schema::load(&root.join(".types")).unwrap();
+        let mut ops = Ops::new(&vault, Some(&schema), "rename");
+        ops.rename("Greyvale", "Grey Vale", false).unwrap();
+        ops.plan().commit(Gate::Block, None).unwrap();
+        let w = std::fs::read_to_string(root.join("maps/world.json")).unwrap();
+        assert_eq!(w, world.replace("\"Greyvale\"", "\"Grey Vale\""));
+        assert!(!root.join("maps/Greyvale.json").exists());
+        let o = std::fs::read_to_string(root.join("maps/Grey Vale.json")).unwrap();
+        assert!(o.contains("\"of\": \"Grey Vale\""), "{o}");
     }
 }

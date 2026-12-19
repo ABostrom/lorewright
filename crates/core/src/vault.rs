@@ -137,6 +137,10 @@ impl Vault {
     /// Replace, add (`Some`) or remove (`None`) the note at `rel` in memory only. Used to see what the
     /// vault would look like after a transaction, before anything is written.
     pub fn put(&mut self, rel: &str, text: Option<&str>) {
+        // Transactions can carry other files (a map's json); only notes are notes.
+        if !rel.ends_with(".md") {
+            return;
+        }
         let existing = self.index_of(rel);
         match (existing, text) {
             (Some(i), Some(t)) => self.notes[i] = Note::parse(rel.to_string(), &t.replace("\r\n", "\n")),
@@ -194,5 +198,75 @@ impl Vault {
             }
         }
         out
+    }
+}
+
+/// The name in `names` nearest to `want`, for "did you mean" hints: the same letters and digits
+/// (ignoring case, spaces and punctuation), else at most a couple of letters off.
+pub fn closest<'a>(want: &str, names: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let squash = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let w = squash(want);
+    if w.is_empty() {
+        return None;
+    }
+    let mut best: Option<(usize, &str)> = None;
+    for n in names {
+        let d = if squash(n) == w {
+            0
+        } else {
+            edit_distance(&squash(n), &w)
+        };
+        if best.is_none_or(|(b, _)| d < b) {
+            best = Some((d, n));
+        }
+    }
+    let allowed = (w.chars().count() / 4).clamp(1, 3);
+    best.filter(|(d, _)| *d <= allowed).map(|(_, n)| n.to_string())
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > 3 {
+        return usize::MAX;
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let sub = prev[j] + usize::from(ca != cb);
+            cur.push(sub.min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+impl Vault {
+    /// The note name nearest to `name`, for "did you mean" hints.
+    pub fn suggest(&self, name: &str) -> Option<String> {
+        closest(name, self.notes.iter().map(|n| n.stem.as_str()))
+    }
+}
+
+#[cfg(test)]
+mod closest_tests {
+    use super::closest;
+
+    #[test]
+    fn did_you_mean() {
+        let names = ["Lion's Rest", "Leonford", "Kheros Medani"];
+        assert_eq!(closest("lions rest", names).as_deref(), Some("Lion's Rest"));
+        assert_eq!(closest("Kheros Medan", names).as_deref(), Some("Kheros Medani"));
+        assert_eq!(closest("Zzzz", names), None);
+        assert_eq!(
+            closest("provnce", ["province", "continent"]).as_deref(),
+            Some("province")
+        );
     }
 }

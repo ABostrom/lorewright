@@ -4,10 +4,12 @@ pub mod browse;
 pub mod check;
 pub mod fm;
 pub mod git;
+pub mod kin;
 pub mod note;
 pub mod ops;
 pub mod query;
 pub mod roles;
+pub mod search;
 pub mod timeline;
 pub mod tx;
 pub mod typed;
@@ -20,3 +22,13 @@ pub use note::Note;
 pub use tx::{Gate, Journal, Tx};
 pub use types::Schema;
 pub use vault::Vault;
+
+/// The file name a map of the place `name` is kept under in `maps/`: `Lion's Rest.json`, with the
+/// characters a file name can't hold turned into `-`.
+pub fn map_file_name(name: &str) -> String {
+    let safe: String = name
+        .chars()
+        .map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c })
+        .collect();
+    format!("{safe}.json")
+}

@@ -22,6 +22,9 @@ pub enum LoreEvent {
     QueryChosen(usize),
     /// The saved queries changed.
     QueriesChanged,
+    /// The user asked to see the current note (Ctrl K, search): bring the note panel to the front,
+    /// even if another tab (Map, Graph) is in front of it.
+    ShowNote { edit: bool },
 }
 
 pub struct Lore {
@@ -42,6 +45,11 @@ pub struct Lore {
     pub pending: Option<(usize, String)>,
     /// Saved views, kept in the vault's `.lorewright/queries.toml`.
     pub queries: Vec<lorewright_core::views::View>,
+    /// The saved view the content browser last loaded or saved, by name, so Update knows what to
+    /// write over and both the Outliner and the browser can mark it.
+    pub loaded_view: Option<String>,
+    /// The last deleted view and where it was, so it can be put back.
+    pub deleted_view: Option<(usize, lorewright_core::views::View)>,
     /// The vault's content browser settings (`.lorewright/browse.toml`).
     pub browse: lorewright_core::browse::Config,
     /// Watches the vault for edits made by other programs (the CLI, git, an AI).
@@ -68,6 +76,8 @@ impl Lore {
             journal: None,
             pending: None,
             queries: Vec::new(),
+            loaded_view: None,
+            deleted_view: None,
             browse: Default::default(),
             watcher: None,
             last_write: std::time::Instant::now(),
@@ -83,6 +93,8 @@ impl Lore {
                 self.schema = schema;
                 self.journal = Journal::for_vault(root).ok();
                 self.queries = lorewright_core::views::load(root);
+                self.loaded_view = None;
+                self.deleted_view = None;
                 self.browse = lorewright_core::browse::Config::load(root);
                 self.watcher = crate::watch::Watch::start(root);
                 self.current = None;
@@ -142,6 +154,18 @@ impl Lore {
         self.current = Some(i);
         cx.emit(LoreEvent::NoteOpened);
         cx.notify();
+    }
+
+    /// Open note `i` and bring the note panel to the front: for "go to this note" commands.
+    pub fn show_note(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.open_note(i, cx);
+        cx.emit(LoreEvent::ShowNote { edit: false });
+    }
+
+    /// `show_note`, ready to type in: for a note just made.
+    pub fn edit_note(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.open_note(i, cx);
+        cx.emit(LoreEvent::ShowNote { edit: true });
     }
 
     /// Open a link target (`Name`, `Folder/Name`, `Name#Heading`). Returns false if it isn't a note.
@@ -226,14 +250,55 @@ impl Lore {
         let Some(root) = self.root() else { return };
         match Vault::open(&root) {
             Ok(v) => {
-                self.current = keep
+                // Back and forward survive the reload: carry the history over by path, dropping
+                // notes that are gone. Indexes shift when notes come and go, so never reuse one.
+                let rel_of = |i: usize| {
+                    self.vault
+                        .as_ref()
+                        .and_then(|o| o.notes.get(i))
+                        .map(|n| n.rel.clone())
+                };
+                let mut history = Vec::new();
+                let mut pos = 0;
+                for (k, &i) in self.history.iter().enumerate() {
+                    if let Some(j) = rel_of(i).and_then(|r| v.index_of(&r))
+                        && history.last() != Some(&j)
+                    {
+                        history.push(j);
+                    }
+                    if k + 1 == self.history_pos {
+                        pos = history.len();
+                    }
+                }
+                let here = keep
                     .and_then(|rel| v.index_of(&rel))
-                    .or(self.current.filter(|&i| i < v.notes.len()));
-                self.history = self.current.into_iter().collect();
-                self.history_pos = self.history.len();
+                    .or_else(|| pos.checked_sub(1).and_then(|p| history.get(p).copied()))
+                    .or_else(|| {
+                        v.notes
+                            .iter()
+                            .position(|n| n.rel.eq_ignore_ascii_case("index.md"))
+                    });
+                if let Some(h) = here
+                    && (pos == 0 || history.get(pos - 1) != Some(&h))
+                {
+                    // A note made or renamed by the command: it becomes the newest step.
+                    history.truncate(pos);
+                    history.push(h);
+                    pos = history.len();
+                }
+                self.current = here;
+                self.history = history;
+                self.history_pos = pos;
                 self.vault = Some(v);
                 if let Ok(s) = Schema::load(&root.join(".types")) {
                     self.schema = Some(s);
+                }
+                // Views saved from the CLI or another program show up too.
+                self.queries = lorewright_core::views::load(&root);
+                if let Some(name) = &self.loaded_view
+                    && !self.queries.iter().any(|v| &v.name == name)
+                {
+                    self.loaded_view = None;
                 }
             }
             Err(e) => self.error = Some(e.to_string()),
@@ -249,6 +314,18 @@ impl Lore {
     pub fn run(
         &mut self,
         label: &str,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+        cx: &mut Context<Self>,
+    ) -> Result<String, String> {
+        self.run_gated(label, Gate::Block, f, cx)
+    }
+
+    /// `run`, choosing what happens when the change would add checker errors: `Gate::Warn` writes
+    /// anyway (for a change the user has already been warned about, like deleting a linked note).
+    pub fn run_gated(
+        &mut self,
+        label: &str,
+        gate: Gate,
         f: impl FnOnce(&mut Ops) -> Result<(), String>,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
@@ -270,8 +347,10 @@ impl Lore {
             return Ok("No change".into());
         }
         let n = plan.edits.len();
-        plan.commit(Gate::Block, self.journal.as_ref())
+        plan.commit(gate, self.journal.as_ref())
             .map_err(|e| e.to_string())?;
+        // Our own write: the file watcher shouldn't reload everything a second time.
+        self.last_write = std::time::Instant::now();
         self.reload_from_disk(keep, cx);
         let first = log.first().cloned().unwrap_or_else(|| label.to_string());
         Ok(if n > 1 {
@@ -302,8 +381,93 @@ impl Lore {
         {
             log::warn!("couldn't save views: {e}");
         }
+        self.last_write = std::time::Instant::now();
         cx.emit(LoreEvent::QueriesChanged);
         cx.notify();
+    }
+
+    // ---- saved views: one place for the browser and the Outliner to change them ----
+
+    pub fn view_index(&self, name: &str) -> Option<usize> {
+        self.queries.iter().position(|v| v.name == name)
+    }
+
+    /// The view the browser is on, if it still exists.
+    pub fn loaded(&self) -> Option<usize> {
+        self.loaded_view.as_deref().and_then(|n| self.view_index(n))
+    }
+
+    /// Save a new view under a free name close to `name`; it becomes the loaded one.
+    pub fn add_view(&mut self, mut view: lorewright_core::views::View, cx: &mut Context<Self>) {
+        view.name = lorewright_core::views::free_name(&self.queries, view.name.trim());
+        self.loaded_view = Some(view.name.clone());
+        self.queries.push(view);
+        self.save_queries(cx);
+    }
+
+    pub fn rename_view(&mut self, k: usize, name: &str, cx: &mut Context<Self>) {
+        let name = name.trim();
+        if name.is_empty() || k >= self.queries.len() {
+            return;
+        }
+        let others: Vec<_> = self
+            .queries
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != k)
+            .map(|(_, v)| v.clone())
+            .collect();
+        let name = lorewright_core::views::free_name(&others, name);
+        if self.loaded_view.as_deref() == Some(self.queries[k].name.as_str()) {
+            self.loaded_view = Some(name.clone());
+        }
+        self.queries[k].name = name;
+        self.save_queries(cx);
+    }
+
+    /// Write `query` and `state` over view `k`.
+    pub fn update_view(
+        &mut self,
+        k: usize,
+        query: String,
+        state: lorewright_core::browse::State,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(v) = self.queries.get_mut(k) {
+            v.query = query;
+            v.state = Some(state);
+            self.save_queries(cx);
+        }
+    }
+
+    /// A copy just below the original, named "<name> copy"; the copy becomes the loaded one.
+    pub fn clone_view(&mut self, k: usize, cx: &mut Context<Self>) {
+        if let Some(mut v) = self.queries.get(k).cloned() {
+            v.name = lorewright_core::views::free_name(&self.queries, &format!("{} copy", v.name));
+            self.loaded_view = Some(v.name.clone());
+            self.queries.insert(k + 1, v);
+            self.save_queries(cx);
+        }
+    }
+
+    pub fn delete_view(&mut self, k: usize, cx: &mut Context<Self>) {
+        if k >= self.queries.len() {
+            return;
+        }
+        let v = self.queries.remove(k);
+        if self.loaded_view.as_deref() == Some(v.name.as_str()) {
+            self.loaded_view = None;
+        }
+        self.deleted_view = Some((k, v));
+        self.save_queries(cx);
+    }
+
+    pub fn undo_delete_view(&mut self, cx: &mut Context<Self>) {
+        if let Some((k, mut v)) = self.deleted_view.take() {
+            v.name = lorewright_core::views::free_name(&self.queries, &v.name);
+            self.queries.insert(k.min(self.queries.len()), v);
+            self.save_queries(cx);
+        }
     }
 
     pub fn choose_query(&mut self, k: usize, cx: &mut Context<Self>) {

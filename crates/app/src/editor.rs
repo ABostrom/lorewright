@@ -12,6 +12,8 @@ use gpui_kit::*;
 use crate::state::{Lore, LoreEvent};
 use crate::wikilinks;
 
+actions!(note_editor, [GoToHeading]);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Preview,
@@ -24,14 +26,18 @@ pub struct NoteEditor {
     lore: Entity<Lore>,
     editor: Entity<EditorState>,
     mode: Mode,
+    /// The mode to go back to on leaving a note that was opened to type in (a new note).
+    restore_mode: Option<Mode>,
     /// The note shown, and the text as it was last loaded or saved.
     note: Option<usize>,
     saved_text: String,
     status: SharedString,
     loading: bool,
     names: crate::complete::Names,
-    /// Lower-case note name (and alias) -> its first trait, for colouring links.
-    targets: std::collections::HashMap<String, String>,
+    headings: crate::complete::Headings,
+    fields: crate::complete::Fields,
+    /// Lower-case note name (and alias) -> its traits, for colouring and checking links.
+    targets: std::collections::HashMap<String, Vec<String>>,
     decorations: Option<gpui_kit::component::input::TextDecorationCollection>,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
@@ -39,13 +45,23 @@ pub struct NoteEditor {
 
 impl NoteEditor {
     pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-shift-o", GoToHeading, None),
+            KeyBinding::new("cmd-shift-o", GoToHeading, None),
+        ]);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language("markdown")
                 .line_number(false)
         });
         let names: crate::complete::Names = Default::default();
-        let provider = std::rc::Rc::new(crate::complete::LinkCompletions { names: names.clone() });
+        let headings: crate::complete::Headings = Default::default();
+        let fields: crate::complete::Fields = Default::default();
+        let provider = std::rc::Rc::new(crate::complete::LinkCompletions {
+            names: names.clone(),
+            headings: headings.clone(),
+            fields: fields.clone(),
+        });
         editor.update(cx, |e, _| e.lsp_mut().completion_provider = Some(provider));
         let subs = vec![
             cx.subscribe_in(
@@ -81,9 +97,12 @@ impl NoteEditor {
             lore,
             editor,
             mode: Mode::Preview,
+            restore_mode: None,
             note: None,
             saved_text: String::new(),
             names,
+            headings,
+            fields,
             targets: Default::default(),
             decorations: None,
             status: "".into(),
@@ -114,95 +133,131 @@ impl NoteEditor {
                     .collect()
             })
             .unwrap_or_default();
+        let heads: std::collections::HashMap<String, Vec<String>> = lore
+            .vault
+            .as_ref()
+            .map(|v| {
+                let mut m = std::collections::HashMap::new();
+                for n in &v.notes {
+                    let h = crate::complete::headings_of(&n.body);
+                    if h.is_empty() {
+                        continue;
+                    }
+                    for a in n
+                        .field("aliases")
+                        .map(lorewright_core::fm::list_items)
+                        .unwrap_or_default()
+                    {
+                        m.entry(a.to_lowercase()).or_insert_with(|| h.clone());
+                    }
+                    m.insert(n.stem.to_lowercase(), h);
+                }
+                m
+            })
+            .unwrap_or_default();
+        *self.headings.borrow_mut() = heads;
+        *self.fields.borrow_mut() = lore
+            .schema
+            .as_ref()
+            .map(|s| {
+                s.traits
+                    .iter()
+                    .map(|(name, t)| {
+                        let fields = t
+                            .fields
+                            .iter()
+                            .map(|(f, def)| crate::complete::FieldInfo {
+                                name: f.clone(),
+                                kind: def.kind.clone(),
+                                to: def.to.clone(),
+                                values: def.values.clone(),
+                            })
+                            .collect();
+                        (name.clone(), fields)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         self.targets.clear();
         for (name, traits, aliases) in &list as &Vec<(String, String, Vec<String>)> {
-            let first = traits.as_str().split(", ").next().unwrap_or("").to_string();
+            let all: Vec<String> = traits
+                .split(", ")
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+                .collect();
             for a in aliases {
                 self.targets
                     .entry(a.to_lowercase())
-                    .or_insert_with(|| first.clone());
+                    .or_insert_with(|| all.clone());
             }
-            self.targets.insert(name.to_lowercase(), first);
+            self.targets.insert(name.to_lowercase(), all);
         }
         *self.names.borrow_mut() = list;
     }
 
-    /// Colour the Markdown: links by the kind of note they reach (red and wavy if it doesn't
-    /// exist yet), and frontmatter keys that none of the note's traits define.
+    /// Colour the Markdown by what it means (see `highlight`): links by the kind of note they
+    /// reach, missing notes, fields pointing at the wrong kind of note, values a field doesn't
+    /// allow, keys no trait defines, callouts, tags and comments.
     fn decorate(&mut self, cx: &mut Context<Self>) {
+        use crate::highlight::Mark;
+        use crate::look::colour;
         use gpui_kit::component::input::TextDecoration;
-        use gpui_kit::{FontStyle, HighlightStyle, UnderlineStyle, hsla};
-        static LINK: std::sync::LazyLock<regex::Regex> =
-            std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]|#^]*)[^\[\]]*\]\]").unwrap());
+        use gpui_kit::{FontStyle, FontWeight, HighlightStyle, UnderlineStyle};
         let text = self.text(cx);
-        let mut out = Vec::new();
-        for c in LINK.captures_iter(&text) {
-            let m = c.get(0).unwrap();
-            let target = c[1].trim();
-            let base = target
-                .rsplit('/')
-                .next()
-                .unwrap_or(target)
-                .trim_end_matches(".md")
-                .to_lowercase();
-            let style = if base.contains('.') && !base.ends_with(".md") {
-                continue; // an attachment
-            } else if let Some(t) = self.targets.get(&base) {
-                HighlightStyle {
-                    color: Some(trait_colour(t)),
-                    ..Default::default()
-                }
-            } else {
-                let red = hsla(0.0, 0.75, 0.62, 1.0);
-                HighlightStyle {
-                    color: Some(red),
-                    underline: Some(UnderlineStyle {
-                        thickness: gpui_kit::px(1.),
-                        color: Some(red),
-                        wavy: true,
-                    }),
-                    ..Default::default()
-                }
-            };
-            out.push(TextDecoration::new(m.range(), style));
-        }
-        // Frontmatter keys the note's traits don't define.
+        let muted = cx.theme().muted_foreground;
         let lore = self.lore.read(cx);
-        if let (Some(schema), Some(fm)) = (lore.schema.as_ref(), text.strip_prefix("---\n")) {
-            let comps = lorewright_core::note::Note::parse(String::new(), &text).components;
-            let common = [
-                "components",
-                "status",
-                "tags",
-                "aliases",
-                "created",
-                "updated",
-                "publish",
-                "cssclasses",
-            ];
-            let end = fm.find("\n---").unwrap_or(fm.len());
-            let mut pos = 4;
-            for line in fm[..end].split_inclusive('\n') {
-                if let Some((k, _)) = line.split_once(':')
-                    && !k.starts_with([' ', '-', '#'])
-                    && !k.is_empty()
-                    && !common.contains(&k)
-                    && !k.starts_with("aat-")
-                    && !comps.is_empty()
-                    && schema.field(&comps, k).is_none()
-                {
-                    out.push(TextDecoration::new(
-                        pos..pos + k.len(),
-                        HighlightStyle {
-                            color: Some(hsla(0.11, 0.8, 0.6, 1.0)),
-                            font_style: Some(FontStyle::Italic),
-                            ..Default::default()
-                        },
-                    ));
-                }
-                pos += line.len();
-            }
-        }
+        let marks = crate::highlight::marks(&text, lore.schema.as_ref(), &self.targets);
+        let wavy = |c: gpui_kit::Hsla| HighlightStyle {
+            color: Some(c),
+            underline: Some(UnderlineStyle {
+                thickness: gpui_kit::px(1.),
+                color: Some(c),
+                wavy: true,
+            }),
+            ..Default::default()
+        };
+        let plain = |c: gpui_kit::Hsla| HighlightStyle {
+            color: Some(c),
+            ..Default::default()
+        };
+        let out: Vec<TextDecoration> = marks
+            .into_iter()
+            .map(|(range, mark)| {
+                let style = match mark {
+                    Mark::Link(t) if t.is_empty() => plain(cx.theme().link),
+                    Mark::Link(t) => plain(trait_colour(&t)),
+                    Mark::Missing => wavy(colour("missing")),
+                    Mark::WrongKind | Mark::BadValue => wavy(colour("problem")),
+                    Mark::Alias => plain(muted),
+                    Mark::Embed => HighlightStyle {
+                        font_style: Some(FontStyle::Italic),
+                        ..Default::default()
+                    },
+                    Mark::Key(t) => HighlightStyle {
+                        color: Some(trait_colour(&t).opacity(0.85)),
+                        font_weight: Some(FontWeight::MEDIUM),
+                        ..Default::default()
+                    },
+                    Mark::UnknownKey => HighlightStyle {
+                        color: Some(colour("problem")),
+                        font_style: Some(FontStyle::Italic),
+                        ..Default::default()
+                    },
+                    Mark::Callout(_) => HighlightStyle {
+                        color: Some(colour("callout")),
+                        font_weight: Some(FontWeight::BOLD),
+                        ..Default::default()
+                    },
+                    Mark::Tag => plain(colour("tag")),
+                    Mark::Comment => HighlightStyle {
+                        color: Some(colour("comment")),
+                        font_style: Some(FontStyle::Italic),
+                        ..Default::default()
+                    },
+                };
+                TextDecoration::new(range, style)
+            })
+            .collect();
         match &self.decorations {
             Some(d) => d.set(out, cx),
             None => {
@@ -214,12 +269,124 @@ impl NoteEditor {
         }
     }
 
+    /// Ctrl+Shift+O: pick one of the note's headings and put the cursor on it.
+    fn go_to_heading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::WindowExt as _;
+        use gpui_kit::component::command::{Command, CommandItem, CommandState};
+        let heads = crate::complete::outline(&self.text(cx));
+        if self.note.is_none() || heads.is_empty() {
+            return;
+        }
+        let state = cx.new(|cx| CommandState::new(window, cx));
+        let focus = state.clone();
+        let me = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let heads = heads.clone();
+            let state = state.clone();
+            let me = me.clone();
+            dialog
+                .close_button(false)
+                .p_0()
+                .w(px(520.))
+                .content(move |content, _, cx| {
+                    let muted = cx.theme().muted_foreground;
+                    let items: Vec<CommandItem> = heads
+                        .iter()
+                        .map(|h| {
+                            let (text, level) = (h.text.clone(), h.level);
+                            CommandItem::new().label(text.clone()).child(move |_, _| {
+                                h_flex()
+                                    .pl(px(14. * (level.saturating_sub(1)) as f32))
+                                    .gap_2()
+                                    .child(div().text_xs().text_color(muted).child("#".repeat(level)))
+                                    .child(text.clone())
+                            })
+                        })
+                        .collect();
+                    let heads = heads.clone();
+                    let me = me.clone();
+                    content.child(
+                        Command::new(&state)
+                            .bordered(false)
+                            .placeholder("Go to a heading…")
+                            .items(items)
+                            .max_h(px(420.))
+                            .on_confirm(move |ix, window, cx| {
+                                if let Some(h) = heads.get(ix.row) {
+                                    let line = h.line;
+                                    let _ =
+                                        me.update(cx, |this, cx| this.put_cursor_on_line(line, window, cx));
+                                }
+                                window.close_dialog(cx);
+                            }),
+                    )
+                })
+        });
+        focus.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// Show the Markdown (beside the preview, if that was all that showed) with the cursor on `line`.
+    fn put_cursor_on_line(&mut self, line: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::Preview {
+            self.set_mode(Mode::Split, window, cx);
+        }
+        self.editor.update(cx, |e, cx| {
+            e.set_cursor_position(
+                lsp_types::Position {
+                    line: line as u32,
+                    character: 0,
+                },
+                window,
+                cx,
+            )
+        });
+    }
+
+    /// Open the note named by the link under the cursor, if there is one.
+    fn follow_at_cursor(&mut self, cx: &mut Context<Self>) {
+        let text = self.text(cx);
+        let at = self.editor.read(cx).cursor();
+        if let Some(target) = link_at(&text, at) {
+            self.save_now(cx);
+            self.lore.update(cx, |l, cx| l.follow(&target, cx));
+        }
+    }
+
     pub fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         self.mode = mode;
         if mode != Mode::Preview {
             self.editor.read(cx).focus_handle(cx).focus(window, cx);
         }
         cx.notify();
+    }
+
+    /// A note just made: show its text (Split, unless already editing) with the cursor on the line
+    /// under its title, past the frontmatter, so typing goes into the body.
+    pub fn ready_to_type(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::Preview {
+            self.set_mode(Mode::Split, window, cx);
+            self.restore_mode = Some(Mode::Preview);
+        }
+        let text = self.text(cx);
+        let lines: Vec<&str> = text.lines().collect();
+        let body = match lines.first() {
+            Some(l) if l.trim() == "---" => lines
+                .iter()
+                .skip(1)
+                .position(|l| l.trim() == "---")
+                .map_or(0, |k| k + 2),
+            _ => 0,
+        };
+        let line = lines
+            .iter()
+            .enumerate()
+            .skip(body)
+            .find(|(_, l)| l.starts_with("# "))
+            .map_or(lines.len(), |(k, _)| k + 1)
+            .min(lines.len().saturating_sub(1));
+        let at = gpui_kit::component::input::Position::new(line as u32, 0);
+        self.editor
+            .update(cx, |e, cx| e.set_cursor_position(at, window, cx));
     }
 
     pub fn cycle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -244,6 +411,11 @@ impl NoteEditor {
         self.save_now(cx);
         let lore = self.lore.read(cx);
         let current = lore.current;
+        if current != self.note
+            && let Some(m) = self.restore_mode.take()
+        {
+            self.mode = m;
+        }
         let text = current
             .and_then(|i| lore.path_of(i))
             .and_then(|p| std::fs::read(p).ok())
@@ -306,13 +478,25 @@ impl NoteEditor {
         let text = self.text(cx);
         let body = lorewright_core::note::split_frontmatter(&text).1;
         let lore_r = self.lore.read(cx);
-        let source = wikilinks::to_markdown(body, |t| {
-            lore_r
-                .vault
-                .as_ref()?
-                .attachment(t)
-                .map(|p| p.to_string_lossy().into_owned())
-        });
+        let source = wikilinks::to_markdown_with(
+            body,
+            &|t| {
+                lore_r
+                    .vault
+                    .as_ref()?
+                    .attachment(t)
+                    .map(|p| p.to_string_lossy().into_owned())
+            },
+            &|t| {
+                let v = lore_r.vault.as_ref()?;
+                match v.resolve(t)? {
+                    lorewright_core::vault::Target::Note(i) => {
+                        Some((v.notes[i].stem.clone(), v.notes[i].body.clone()))
+                    }
+                    _ => None,
+                }
+            },
+        );
         let lore = self.lore.clone();
         div().id("preview-scroll").size_full().overflow_y_scroll().child(
             div().px_6().py_4().max_w(px(860.)).child(
@@ -322,11 +506,15 @@ impl NoteEditor {
                         Some(p) => ImageSource::from(p),
                         None => ImageSource::from(uri.to_string()),
                     })
-                    .on_link_click(move |url, _, _, cx| {
+                    .on_link_click(move |url, _, window, cx| {
                         if let Some(target) = wikilinks::target_of(url) {
-                            lore.update(cx, |l, cx| {
-                                l.follow(&target, cx);
-                            });
+                            let found = lore.update(cx, |l, cx| l.follow(&target, cx));
+                            // A note not written yet: offer to create it, as Obsidian does.
+                            if !found {
+                                let name = target.split(['#', '^', '|']).next().unwrap_or("");
+                                let name = name.rsplit('/').next().unwrap_or(name).trim();
+                                crate::switcher::open_new_named(lore.clone(), name, window, cx);
+                            }
                         } else {
                             cx.open_url(url);
                         }
@@ -347,9 +535,6 @@ impl Focusable for NoteEditor {
 impl BasePanel for NoteEditor {
     fn panel_name(&self) -> &'static str {
         "NoteEditor"
-    }
-    fn closable(&self, _: &App) -> bool {
-        false
     }
 }
 
@@ -412,6 +597,14 @@ impl Render for NoteEditor {
                     .child(self.status.clone()),
             )
             .child(
+                Button::new("headings")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Menu)
+                    .tooltip("Go to a heading (Ctrl+Shift+O)")
+                    .on_click(cx.listener(|this, _, window, cx| this.go_to_heading(window, cx))),
+            )
+            .child(
                 ButtonGroup::new("mode")
                     .outline()
                     .xsmall()
@@ -440,9 +633,17 @@ impl Render for NoteEditor {
                     })),
             );
 
+        // Ctrl+click (Cmd+click on a Mac) on a link in the Markdown opens the note it names.
+        let me = cx.entity().downgrade();
         let source = || {
+            let me = me.clone();
             div()
                 .size_full()
+                .on_mouse_up(MouseButton::Left, move |ev: &MouseUpEvent, _, cx| {
+                    if ev.modifiers.secondary(cx) {
+                        let _ = me.update(cx, |this, cx| this.follow_at_cursor(cx));
+                    }
+                })
                 .child(Editor::new(&self.editor).bordered(false).h_full())
         };
         let content = match mode {
@@ -458,6 +659,7 @@ impl Render for NoteEditor {
 
         v_flex()
             .size_full()
+            .on_action(cx.listener(|this, _: &GoToHeading, window, cx| this.go_to_heading(window, cx)))
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(content))
     }
@@ -465,18 +667,35 @@ impl Render for NoteEditor {
 
 /// A steady colour per trait, so places, people and groups read differently at a glance.
 pub(crate) fn trait_colour(t: &str) -> gpui_kit::Hsla {
-    let h = match t {
-        "settlement" | "region" | "continent" | "landmark" => 0.33,
-        "character" | "deity" => 0.58,
-        "faction" | "house" | "organisation" => 0.78,
-        "range" | "waterway" | "feature" => 0.45,
-        "event" | "era" | "chronicle" => 0.08,
-        _ => {
-            let n = t
-                .bytes()
-                .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-            (n % 360) as f32 / 360.0
-        }
-    };
-    gpui_kit::hsla(h, 0.55, 0.68, 1.0)
+    if let Some(role) = crate::look::role_of_trait(t) {
+        return crate::look::colour(role);
+    }
+    let n = t
+        .bytes()
+        .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    gpui_kit::hsla((n % 360) as f32 / 360.0, 0.55, 0.68, 1.0)
+}
+
+/// The target of the `[[link]]` that covers byte `at`, if any.
+fn link_at(text: &str, at: usize) -> Option<String> {
+    static LINK: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]]+)\]\]").unwrap());
+    LINK.captures_iter(text)
+        .find(|c| {
+            let m = c.get(0).unwrap();
+            m.start() <= at && at <= m.end()
+        })
+        .map(|c| c[1].split(['|', '#']).next().unwrap_or("").trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn link_under_cursor() {
+        let t = "see [[Ember Peaks#Top|the peaks]] and more";
+        assert_eq!(super::link_at(t, 8).as_deref(), Some("Ember Peaks"));
+        assert_eq!(super::link_at(t, 2), None);
+        assert_eq!(super::link_at(t, 40), None);
+    }
 }

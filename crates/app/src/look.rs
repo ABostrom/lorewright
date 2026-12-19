@@ -37,6 +37,56 @@ pub struct Look {
     pub size: f32,
     /// Overrides the theme's accent, as `#rrggbb`. Empty: the theme's own.
     pub accent: String,
+    /// The editor's Markdown text (Markdown and Split modes). Empty: the theme's own.
+    pub editor_font: String,
+    /// Highlighting colours by role (see [`ROLES`]), as `#rrggbb`. A role left out keeps its default.
+    pub colours: std::collections::BTreeMap<String, String>,
+}
+
+/// The colours the editor (and graph, timeline and website) use to mark what text is, with their
+/// defaults: links by the kind of note they reach, then problems and Markdown extras.
+pub const ROLES: &[(&str, &str, &str)] = &[
+    ("places", "Places", "#86CF86"),
+    ("people", "People", "#7FB2E5"),
+    ("groups", "Factions and houses", "#C495E0"),
+    ("nature", "Rivers, ranges, wilds", "#7CCFB4"),
+    ("history", "Events and eras", "#E0A070"),
+    ("missing", "Link to a missing note", "#EB6262"),
+    ("problem", "Wrong kind of note, bad value", "#F0B442"),
+    ("tag", "Tags", "#D9A441"),
+    ("callout", "Callouts", "#E2713A"),
+    ("comment", "Comments", "#7D7066"),
+];
+
+/// Which colour role a trait's links wear, if it has one of the named roles.
+pub fn role_of_trait(t: &str) -> Option<&'static str> {
+    Some(match t {
+        "settlement" | "region" | "continent" | "landmark" | "realm" => "places",
+        "character" | "deity" => "people",
+        "faction" | "house" | "organisation" | "culture" => "groups",
+        "range" | "waterway" | "feature" => "nature",
+        "event" | "era" | "chronicle" => "history",
+        _ => return None,
+    })
+}
+
+static PALETTE: std::sync::RwLock<std::collections::BTreeMap<String, String>> =
+    std::sync::RwLock::new(std::collections::BTreeMap::new());
+
+/// The colour in use for a role: the vault's choice, else the default.
+pub fn colour(role: &str) -> Hsla {
+    let chosen = PALETTE
+        .read()
+        .ok()
+        .and_then(|p| p.get(role).and_then(|h| parse_hex(h)));
+    chosen
+        .or_else(|| {
+            ROLES
+                .iter()
+                .find(|(r, _, _)| *r == role)
+                .and_then(|(_, _, d)| parse_hex(d))
+        })
+        .unwrap_or_else(|| hsla(0., 0., 0.7, 1.))
 }
 
 impl Default for Look {
@@ -47,11 +97,13 @@ impl Default for Look {
             heading_font: "Cinzel".into(),
             size: 14.,
             accent: String::new(),
+            editor_font: String::new(),
+            colours: Default::default(),
         }
     }
 }
 
-fn file(root: &Path) -> PathBuf {
+pub fn file(root: &Path) -> PathBuf {
     root.join(".lorewright").join("look.toml")
 }
 
@@ -131,6 +183,17 @@ pub fn apply(look: &Look, cx: &mut App) {
     }
     if look.size >= 9. && look.size <= 24. {
         theme.font_size = px(look.size);
+    }
+    if !look.editor_font.trim().is_empty() {
+        theme.mono_font_family = look.editor_font.trim().to_string().into();
+    }
+    if let Ok(mut p) = PALETTE.write() {
+        *p = look
+            .colours
+            .iter()
+            .filter(|(_, h)| parse_hex(h).is_some())
+            .map(|(r, h)| (r.clone(), h.clone()))
+            .collect();
     }
     if let Some(c) = parse_hex(&look.accent) {
         theme.colors.primary = c;

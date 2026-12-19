@@ -160,6 +160,28 @@ pub struct List {
     /// Weights by value (default 1).
     #[serde(default)]
     pub weights: BTreeMap<String, f64>,
+    /// Named groups of notes or values, for the `group` picker (`Imperial = ["Firebrand Empire"]`).
+    #[serde(default)]
+    pub groups: BTreeMap<String, Vec<String>>,
+}
+
+impl List {
+    /// The group `value` names or belongs to, if any.
+    pub fn group_of(&self, value: &str) -> Option<String> {
+        let v = links(value)
+            .first()
+            .cloned()
+            .unwrap_or_else(|| value.trim().to_string());
+        if v.is_empty() {
+            return None;
+        }
+        self.groups
+            .iter()
+            .find(|(g, members)| {
+                g.eq_ignore_ascii_case(&v) || members.iter().any(|m| m.eq_ignore_ascii_case(&v))
+            })
+            .map(|(g, _)| g.clone())
+    }
 }
 
 impl List {
@@ -423,6 +445,11 @@ impl Gens {
                     }
                 }
             }
+            if let Some(l) = v.get("group").and_then(T::as_str)
+                && !self.lists.contains_key(&l.to_lowercase())
+            {
+                out.push(format!("{k}: no list called '{l}'"));
+            }
             if let Some(q) = v.get("query").and_then(T::as_str)
                 && let Err(e) = query::parse(&strip_vars(q))
             {
@@ -525,7 +552,7 @@ impl Draft {
         self.get(field).is_some_and(|v| !v.is_empty())
     }
 
-    fn put(&mut self, field: &str, values: Vec<String>) {
+    pub(crate) fn put(&mut self, field: &str, values: Vec<String>) {
         if let Some(slot) = self.fields.iter_mut().find(|(k, _)| k == field) {
             slot.1 = values;
         } else {
@@ -875,8 +902,14 @@ impl<'g, 'w> Generator<'g, 'w> {
             Picked::Ask | Picked::Blank => true,
         };
         if empty && let Some(g) = p.get("gap").and_then(T::as_str) {
+            // A gap that names something still missing is a knock-on of an earlier gap, which
+            // already said so: only report holes whose every name is known.
+            let whole = Regex::new(r"\{[^{}]+\}")
+                .unwrap()
+                .find_iter(g)
+                .all(|m| !self.fill_with(m.as_str(), d, src, true).trim().is_empty());
             let g = self.fill_with(g, d, src, true);
-            if !self.gaps.contains(&g) {
+            if whole && !self.gaps.contains(&g) {
                 self.gaps.push(g);
             }
         }
@@ -1033,6 +1066,28 @@ impl<'g, 'w> Generator<'g, 'w> {
             }
             let n = count(p.get("n"), &mut self.rng);
             return Ok(Picked::Values(self.several(&opts, n, &[])));
+        }
+        // `group = "cultures", of = ["{controlled_by}", "{continent}"]`: the first of these values
+        // that is, or belongs to, one of the list's groups names the group.
+        if let Some(l) = p.get("group").and_then(T::as_str) {
+            let list = self
+                .gens
+                .lists
+                .get(&l.to_lowercase())
+                .ok_or_else(|| format!("no list called '{l}'"))?;
+            let of: Vec<String> = match p.get("of") {
+                Some(T::Array(a)) => a.iter().filter_map(T::as_str).map(str::to_string).collect(),
+                Some(T::String(s)) => vec![s.clone()],
+                _ => Vec::new(),
+            };
+            for o in of {
+                for v in self.values_of(&o, d, src) {
+                    if let Some(g) = list.group_of(&v) {
+                        return Ok(Picked::Values(vec![g]));
+                    }
+                }
+            }
+            return Ok(Picked::Blank);
         }
         if let Some(t) = p.get("pick") {
             let opts = weights_of(t);
@@ -1758,7 +1813,7 @@ name = { value = "Old Ves" }
         );
         w(
             ".lorewright/pipelines/hamlet.toml",
-            "[[stage]]\nid = \"village\"\ngenerator = \"village\"\n[[stage]]\nid = \"folk\"\ngenerator = \"npc\"\nfrom = \"village\"\nn = 2\noptional = true\n",
+            "[[stage]]\nid = \"village\"\ngenerator = \"village\"\n[[stage]]\nid = \"folk\"\ngenerator = \"npc\"\nfrom = \"village\"\nn = 2\noptional = true\n[[stage]]\nid = \"feud\"\nties = \"rivals\"\namong = \"folk\"\nn = 1\n",
         );
         let v = lorewright_core::vault::Vault::open(&root).unwrap();
         let s = Schema::load(&root.join(".types")).unwrap();
@@ -1785,6 +1840,16 @@ name = { value = "Old Ves" }
             assert_eq!(m.draft.get("location").unwrap(), &vec![format!("[[{village}]]")]);
         }
         assert_eq!(go(&req), a, "same request, same drafts");
+        // The ties stage made the two folk rivals, both ways.
+        let (f0, f1) = (&a.drafts[1], &a.drafts[2]);
+        assert_eq!(
+            f0.draft.get("rivals"),
+            Some(&vec![format!("[[{}]]", f1.staged_as)])
+        );
+        assert_eq!(
+            f1.draft.get("rivals"),
+            Some(&vec![format!("[[{}]]", f0.staged_as)])
+        );
         // Reroll one person: the rest stay.
         let mut r = req.clone();
         let mut changed = false;
@@ -1792,7 +1857,13 @@ name = { value = "Old Ves" }
             r = pipeline::reroll(&r, "village.0/folk.1");
             let b = go(&r);
             assert_eq!(b.drafts[0], a.drafts[0]);
-            assert_eq!(b.drafts[1], a.drafts[1]);
+            // folk.0 stays itself; only its tie to the rerolled folk.1 follows the new name.
+            let same = |m: &pipeline::Made| {
+                let mut d = m.draft.clone();
+                d.fields.retain(|(k, _)| k != "rivals");
+                d
+            };
+            assert_eq!(same(&b.drafts[1]), same(&a.drafts[1]));
             changed |= b.drafts[2] != a.drafts[2];
         }
         assert!(changed, "a reroll changes the draft");

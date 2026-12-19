@@ -5,23 +5,49 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_core::browse::{self, Kind, Mode, Output, Part, State};
-use lorewright_core::views::{self, View};
+use lorewright_core::browse::{self, Kind, Mode, Output, State};
 
 use crate::state::{Lore, LoreEvent};
 
+mod bar;
+mod details;
+mod results;
+mod views;
+
 const NAME_W: f32 = 220.;
-const COL_W: f32 = 150.;
+/// Table columns share the width left after Name, within these bounds.
+const COL_MIN: f32 = 130.;
+const COL_MAX: f32 = 260.;
+const TILE_W: f32 = 132.;
+
+/// The range and contains boxes on screen this frame, and which hold a range that doesn't parse.
+#[derive(Default)]
+struct Boxes {
+    inputs: HashMap<String, Entity<InputState>>,
+    bad: HashMap<String, bool>,
+}
+
+impl Boxes {
+    /// The box with a red edge when what's typed in it doesn't parse.
+    fn input(&self, field: &str, theme: &gpui_kit::component::Theme) -> Option<Div> {
+        let b = self.inputs.get(field)?;
+        Some(
+            div()
+                .when(self.bad.get(field).copied().unwrap_or(false), |d| {
+                    d.border_1().border_color(theme.danger).rounded_md()
+                })
+                .child(Input::new(b).xsmall().cleanable(true)),
+        )
+    }
+}
 
 /// What the name box is being used for.
 enum Naming {
-    Save,
     Rename(usize),
 }
 
@@ -35,10 +61,6 @@ pub struct ContentBrowser {
     open_options: Vec<String>,
     /// The note shown in Details.
     selected: Option<usize>,
-    /// The saved view last loaded, by index, so Update knows what to write over.
-    loaded: Option<usize>,
-    /// The last deleted view, so it can be put back.
-    deleted: Option<(usize, View)>,
     search: Entity<InputState>,
     query: Entity<InputState>,
     show_query: bool,
@@ -47,6 +69,11 @@ pub struct ContentBrowser {
     /// Range or contains boxes, one per number or text field.
     boxes: HashMap<String, (Entity<InputState>, Subscription)>,
     thumbs: HashMap<usize, Option<PathBuf>>,
+    /// The results box's width, measured as it is drawn: how many tiles fit on a row, how wide a column is.
+    width: std::rc::Rc<std::cell::Cell<f32>>,
+    scroll: UniformListScrollHandle,
+    /// The state the results were last drawn for.
+    shown_state: Option<State>,
     _subs: Vec<Subscription>,
 }
 
@@ -62,7 +89,6 @@ impl ContentBrowser {
                     LoreEvent::VaultOpened => {
                         this.state = State::default();
                         this.selected = None;
-                        this.loaded = None;
                         this.thumbs.clear();
                         this.boxes.clear();
                         this.refresh(cx);
@@ -106,8 +132,6 @@ impl ContentBrowser {
             open: None,
             open_options: Vec::new(),
             selected: None,
-            loaded: None,
-            deleted: None,
             search,
             query,
             show_query: false,
@@ -115,6 +139,9 @@ impl ContentBrowser {
             naming: None,
             boxes: HashMap::new(),
             thumbs: HashMap::new(),
+            width: std::rc::Rc::new(std::cell::Cell::new(900.)),
+            scroll: UniformListScrollHandle::new(),
+            shown_state: None,
             _subs: subs,
         };
         b.refresh(cx);
@@ -130,6 +157,11 @@ impl ContentBrowser {
         };
         let ctx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
         self.out = Some(browse::run(&ctx, &self.state));
+        // New filters start the results at the top; a reload after a save keeps the place.
+        if self.shown_state.as_ref() != Some(&self.state) {
+            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            self.shown_state = Some(self.state.clone());
+        }
         self.open_options = match self.open.as_deref() {
             None | Some("search") | Some("query") => Vec::new(),
             Some("traits") => {
@@ -228,235 +260,58 @@ impl ContentBrowser {
         b
     }
 
+    /// Take a number or text field's filter off and empty its box.
+    fn clear_field(&mut self, field: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.remove(field, None);
+        if let Some((b, _)) = self.boxes.get(field) {
+            b.update(cx, |i, cx| i.set_value("", window, cx));
+        }
+        self.refresh(cx);
+    }
+
+    /// Tiles that fit on one grid row.
+    fn per_row(&self) -> usize {
+        ((self.width.get() - 16. + 8.) / (TILE_W + 8.)).floor().max(1.) as usize
+    }
+
+    /// How wide each table column is: the room left after Name, shared out.
+    fn col_w(&self) -> f32 {
+        let n = self.out.as_ref().map_or(0, |o| o.columns.len()).max(1) as f32;
+        ((self.width.get() - 16. - NAME_W) / n).clamp(COL_MIN, COL_MAX)
+    }
+
+    /// The boxes this frame shows: the table's number and text columns, and an open number or
+    /// text field's dropdown.
+    fn boxes_for_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Boxes {
+        let mut fields: Vec<String> = match (&self.out, self.state.mode) {
+            (Some(out), Mode::Table) => out
+                .columns
+                .iter()
+                .filter(|c| matches!(c.kind, Kind::Number | Kind::Text))
+                .map(|c| c.field.clone())
+                .collect(),
+            _ => Vec::new(),
+        };
+        if let Some(f) = self.open.clone()
+            && !matches!(f.as_str(), "traits" | "search" | "query" | "+fields")
+            && matches!(self.kind(&f, cx), Kind::Number | Kind::Text)
+        {
+            fields.push(f);
+        }
+        let mut boxes = Boxes::default();
+        for f in fields {
+            let b = self.field_box(&f, window, cx);
+            boxes.bad.insert(f.clone(), self.box_error(&f, cx));
+            boxes.inputs.insert(f, b);
+        }
+        boxes
+    }
+
     fn box_error(&self, field: &str, cx: &App) -> bool {
         self.boxes.get(field).is_some_and(|(b, _)| {
             let t = b.read(cx).value();
             !t.trim().is_empty() && browse::parse_ranges(&t).is_err()
         })
-    }
-
-    // ---- saved views ----
-
-    fn query_text(&self, cx: &App) -> String {
-        let lore = self.lore.read(cx);
-        lore.vault
-            .as_ref()
-            .map(|v| {
-                let ctx = browse::Ctx::new(&v.notes, lore.schema.as_ref(), &lore.browse);
-                browse::to_query(&ctx, &self.state)
-            })
-            .unwrap_or_default()
-    }
-
-    fn sentence_text(&self) -> String {
-        self.out
-            .as_ref()
-            .map(|o| o.sentence.iter().map(|p| p.text.as_str()).collect::<String>())
-            .unwrap_or_default()
-    }
-
-    fn start_naming(&mut self, how: Naming, window: &mut Window, cx: &mut Context<Self>) {
-        let text = match &how {
-            Naming::Save => {
-                let s = self.sentence_text();
-                let s = s.trim_start_matches("Showing ").trim_end_matches('.');
-                let mut c = s.chars();
-                c.next()
-                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-                    .unwrap_or_default()
-            }
-            Naming::Rename(k) => self
-                .lore
-                .read(cx)
-                .queries
-                .get(*k)
-                .map(|v| v.name.clone())
-                .unwrap_or_default(),
-        };
-        self.name.update(cx, |i, cx| i.set_value(text, window, cx));
-        self.name.update(cx, |i, cx| i.focus(window, cx));
-        self.naming = Some(how);
-        cx.notify();
-    }
-
-    fn finish_naming(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(how) = self.naming.take() else { return };
-        let name = self.name.read(cx).value().trim().to_string();
-        if name.is_empty() {
-            cx.notify();
-            return;
-        }
-        let query = self.query_text(cx);
-        let state = self.state.clone();
-        let loaded = self.lore.update(cx, |l, cx| {
-            let k = match how {
-                Naming::Save => {
-                    let name = views::free_name(&l.queries, &name);
-                    l.queries.push(View {
-                        name,
-                        query,
-                        state: Some(state),
-                    });
-                    l.queries.len() - 1
-                }
-                Naming::Rename(k) => {
-                    let others: Vec<View> = l
-                        .queries
-                        .iter()
-                        .enumerate()
-                        .filter(|(j, _)| *j != k)
-                        .map(|(_, v)| v.clone())
-                        .collect();
-                    let name = views::free_name(&others, &name);
-                    if let Some(v) = l.queries.get_mut(k) {
-                        v.name = name;
-                    }
-                    k
-                }
-            };
-            l.save_queries(cx);
-            k
-        });
-        self.loaded = Some(loaded);
-        cx.notify();
-    }
-
-    fn load_view(&mut self, k: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(v) = self.lore.read(cx).queries.get(k).cloned() else {
-            return;
-        };
-        self.loaded = Some(k);
-        self.boxes.clear();
-        self.open = None;
-        let state = v.state.unwrap_or_else(|| State {
-            query: v.query.clone(),
-            ..State::default()
-        });
-        self.set_state(state, window, cx);
-    }
-
-    fn update_view(&mut self, k: usize, cx: &mut Context<Self>) {
-        let query = self.query_text(cx);
-        let state = self.state.clone();
-        self.lore.update(cx, |l, cx| {
-            if let Some(v) = l.queries.get_mut(k) {
-                v.query = query;
-                v.state = Some(state);
-            }
-            l.save_queries(cx);
-        });
-    }
-
-    fn clone_view(&mut self, k: usize, cx: &mut Context<Self>) {
-        self.lore.update(cx, |l, cx| {
-            if let Some(mut v) = l.queries.get(k).cloned() {
-                v.name = views::free_name(&l.queries, &format!("{} copy", v.name));
-                l.queries.insert(k + 1, v);
-            }
-            l.save_queries(cx);
-        });
-    }
-
-    fn delete_view(&mut self, k: usize, cx: &mut Context<Self>) {
-        let gone = self.lore.update(cx, |l, cx| {
-            let v = (k < l.queries.len()).then(|| l.queries.remove(k));
-            l.save_queries(cx);
-            v
-        });
-        if let Some(v) = gone {
-            self.deleted = Some((k, v));
-        }
-        self.loaded = match self.loaded {
-            Some(j) if j == k => None,
-            Some(j) if j > k => Some(j - 1),
-            x => x,
-        };
-        cx.notify();
-    }
-
-    fn undo_delete(&mut self, cx: &mut Context<Self>) {
-        if let Some((k, v)) = self.deleted.take() {
-            self.lore.update(cx, |l, cx| {
-                let k = k.min(l.queries.len());
-                l.queries.insert(k, v);
-                l.save_queries(cx);
-            });
-        }
-        cx.notify();
-    }
-
-    // ---- pictures and details ----
-
-    fn thumb(&mut self, i: usize, cx: &App) -> Option<PathBuf> {
-        use std::sync::LazyLock;
-        static EMBED: LazyLock<regex::Regex> = LazyLock::new(|| {
-            regex::Regex::new(r"(?i)!\[\[([^\[\]|#]+\.(?:png|jpe?g|webp|gif))(?:\|[^\]]*)?\]\]").unwrap()
-        });
-        if let Some(t) = self.thumbs.get(&i) {
-            return t.clone();
-        }
-        let lore = self.lore.read(cx);
-        let found = lore.vault.as_ref().and_then(|v| {
-            let n = &v.notes[i];
-            // The note's own first picture, else its place-map picture.
-            EMBED
-                .captures_iter(&n.body)
-                .map(|c| c[1].trim().to_string())
-                .find(|f| !f.ends_with(" map.jpg"))
-                .and_then(|f| v.attachment(&f).map(|p| p.to_path_buf()))
-                .or_else(|| {
-                    v.attachment(&format!("{} map.jpg", n.stem))
-                        .map(|p| p.to_path_buf())
-                })
-        });
-        self.thumbs.insert(i, found.clone());
-        found
-    }
-}
-
-/// The note's opening lines: the first paragraph of plain text, skipping headings, callouts
-/// (where secrets live), pictures and generated blocks.
-fn opening(body: &str) -> String {
-    let mut out = Vec::new();
-    let mut in_block = false;
-    for line in body.lines() {
-        let t = line.trim();
-        if t.starts_with("%%") {
-            in_block = !(t.len() > 2 && t.ends_with("%%") && t != "%%") && !in_block;
-            continue;
-        }
-        if in_block {
-            continue;
-        }
-        if t.is_empty() {
-            if !out.is_empty() {
-                break;
-            }
-            continue;
-        }
-        if t.starts_with('#')
-            || t.starts_with('>')
-            || t.starts_with("![[")
-            || t.starts_with('|')
-            || t.starts_with("---")
-        {
-            if !out.is_empty() {
-                break;
-            }
-            continue;
-        }
-        out.push(t.to_string());
-    }
-    let text = out.join(" ");
-    let text = regex::Regex::new(r"\[\[([^\]|]*\|)?([^\]]*)\]\]")
-        .unwrap()
-        .replace_all(&text, "$2")
-        .replace("**", "")
-        .replace('*', "");
-    if text.chars().count() > 360 {
-        format!("{}…", text.chars().take(360).collect::<String>())
-    } else {
-        text
     }
 }
 
@@ -472,15 +327,22 @@ impl BasePanel for ContentBrowser {
     fn panel_name(&self) -> &'static str {
         "ContentBrowser"
     }
-    fn closable(&self, _: &App) -> bool {
-        false
-    }
 }
 
 impl Panel for ContentBrowser {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         "Content Browser"
     }
+}
+
+/// Words that open something: the sentence's fields and the details' values.
+fn link_style(d: Stateful<Div>, theme: &gpui_kit::component::Theme) -> Stateful<Div> {
+    let c = theme.primary;
+    d.text_color(c)
+        .cursor_pointer()
+        .border_b_1()
+        .border_color(c.opacity(0.4))
+        .hover(move |d| d.border_color(c))
 }
 
 fn chip(
@@ -520,750 +382,45 @@ impl Render for ContentBrowser {
         let Some(out) = self.out.clone() else {
             return div().size_full().p_3().child("No vault open.");
         };
-        // Boxes for the table's number and text columns, and for an open number/text field.
-        let mut box_fields: Vec<String> = if self.state.mode == Mode::Table {
-            out.columns
-                .iter()
-                .filter(|c| matches!(c.kind, Kind::Number | Kind::Text))
-                .map(|c| c.field.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if let Some(f) = self.open.clone()
-            && !matches!(f.as_str(), "traits" | "search" | "query")
-            && matches!(self.kind(&f, cx), Kind::Number | Kind::Text)
-        {
-            box_fields.push(f);
-        }
-        let boxes: HashMap<String, Entity<InputState>> = box_fields
-            .iter()
-            .map(|f| (f.clone(), self.field_box(f, window, cx)))
-            .collect();
-        let tiles = self.state.mode == Mode::Grid;
-        let shown: Vec<usize> = out
-            .results
-            .iter()
-            .copied()
-            .take(if tiles { 600 } else { 2000 })
-            .collect();
-        let pics: Vec<Option<PathBuf>> = if tiles {
-            shown.iter().map(|&i| self.thumb(i, cx)).collect()
-        } else {
-            Vec::new()
-        };
-        let selected_pic = self.selected.and_then(|i| self.thumb(i, cx));
-        let box_err: HashMap<String, bool> =
-            boxes.keys().map(|f| (f.clone(), self.box_error(f, cx))).collect();
-
-        let lore = self.lore.read(cx);
-        let vault = lore.vault.as_ref().unwrap();
+        let boxes = self.boxes_for_frame(window, cx);
         let theme = cx.theme().clone();
-        let current = lore.current;
 
-        // ---- left: ways in and saved views ----
-        let mut traits: Vec<String> = vault
-            .notes
-            .iter()
-            .flat_map(|n| n.components.iter().cloned())
-            .collect();
-        traits.sort();
-        traits.dedup();
-        let way = |id: ElementId, text: String, on: bool| {
-            div()
-                .id(id)
-                .px_2()
-                .py_0p5()
-                .rounded_sm()
-                .text_sm()
-                .truncate()
-                .cursor_pointer()
-                .when(on, |d| d.bg(theme.accent).text_color(theme.accent_foreground))
-                .hover(|d| d.bg(theme.secondary_hover))
-                .child(text)
-        };
-        let heading = |t: &str| {
-            div()
-                .px_2()
-                .pt_2()
-                .pb_0p5()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(t.to_string())
-        };
-        let mut left = v_flex().gap_0p5().child(heading("WAYS IN")).child(
-            way(
-                ElementId::from(SharedString::from("way-all")),
-                "All notes".into(),
-                self.state.traits.is_empty(),
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.pick_trait(None, cx))),
-        );
-        for t in traits {
-            let on = self.state.traits.len() == 1 && self.state.traits[0] == t;
-            let key = t.clone();
-            left = left.child(
-                way(
-                    ElementId::from(SharedString::from(format!("way-{t}"))),
-                    browse::label(&t),
-                    on,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.pick_trait(Some(key.clone()), cx))),
-            );
-        }
-        left = left.child(heading("SAVED VIEWS"));
-        if lore.queries.is_empty() {
-            left = left.child(
-                div()
-                    .px_2()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child("None yet. Narrow, then Save view."),
-            );
-        }
-        for (k, v) in lore.queries.iter().enumerate() {
-            let on = self.loaded == Some(k);
-            let mut row = v_flex().child(
-                way(ElementId::from(("view", k)), v.name.clone(), on)
-                    .on_click(cx.listener(move |this, _, window, cx| this.load_view(k, window, cx))),
-            );
-            if on {
-                let act = |id: &'static str, label: &'static str| {
-                    Button::new((id, k)).ghost().xsmall().label(label)
-                };
-                row =
-                    row.child(
-                        h_flex()
-                            .pl_2()
-                            .gap_0p5()
-                            .flex_wrap()
-                            .child(
-                                act("v-upd", "Update")
-                                    .on_click(cx.listener(move |this, _, _, cx| this.update_view(k, cx))),
-                            )
-                            .child(act("v-ren", "Rename").on_click(cx.listener(
-                                move |this, _, window, cx| this.start_naming(Naming::Rename(k), window, cx),
-                            )))
-                            .child(
-                                act("v-cln", "Clone")
-                                    .on_click(cx.listener(move |this, _, _, cx| this.clone_view(k, cx))),
-                            )
-                            .child(
-                                act("v-del", "Delete")
-                                    .on_click(cx.listener(move |this, _, _, cx| this.delete_view(k, cx))),
-                            ),
-                    );
-            }
-            left = left.child(row);
-        }
-        if let Some((_, v)) = &self.deleted {
-            left = left.child(
-                Button::new("undo-delete")
-                    .ghost()
-                    .xsmall()
-                    .label(format!("Undo delete of “{}”", v.name))
-                    .on_click(cx.listener(|this, _, _, cx| this.undo_delete(cx))),
-            );
-        }
+        let left = self.render_left(cx);
+        let details = self.render_details(cx);
+        let toolbar = self.render_toolbar(&out, cx);
+        let naming_row = self.render_naming_row(cx);
+        let query_row = self.render_query_row(&out, cx);
+        let sentence = self.render_sentence(&out, cx);
+        let options = self.render_options(&out, &boxes, cx);
+        let chips = self.render_chips(&out, cx);
+        let rows = self.render_results(&out, &boxes, cx);
 
-        // ---- centre: toolbar, sentence, options, chips, results ----
-        let toolbar = h_flex()
-            .gap_2()
-            .p_1()
-            .child(
-                div()
-                    .w(px(200.))
-                    .child(Input::new(&self.search).small().cleanable(true)),
-            )
-            .child(
-                Button::new("view-mode")
-                    .ghost()
-                    .small()
-                    .label(if tiles { "Table" } else { "Grid" })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.state.mode = if this.state.mode == Mode::Grid {
-                            Mode::Table
-                        } else {
-                            Mode::Grid
-                        };
-                        this.refresh(cx);
-                    })),
-            )
-            .child(
-                Button::new("show-query")
-                    .ghost()
-                    .small()
-                    .label(if self.show_query {
-                        "Hide query"
-                    } else {
-                        "Show as query"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_query = !this.show_query;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("save-view")
-                    .ghost()
-                    .small()
-                    .label("Save view")
-                    .on_click(cx.listener(|this, _, window, cx| this.start_naming(Naming::Save, window, cx))),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(format!("{} notes", out.results.len())),
-            );
-
-        let link_style = |d: Stateful<Div>| {
-            d.text_color(theme.primary)
-                .cursor_pointer()
-                .border_b_1()
-                .border_color(theme.primary.opacity(0.4))
-                .hover(|d| d.border_color(theme.primary))
-        };
-        let mut sentence = h_flex().flex_wrap().px_2().py_1().text_sm();
-        for (k, Part { text, field }) in out.sentence.iter().cloned().enumerate() {
-            sentence = match field {
-                Some(f) if !matches!(f.as_str(), "search" | "query") => sentence.child(
-                    link_style(div().id(("part", k)).child(text))
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_open(&f, cx))),
-                ),
-                _ => sentence.child(div().whitespace_nowrap().child(text.replace(' ', "\u{00a0}"))),
-            };
-        }
-        let more = Button::new("add-filter")
-            .ghost()
-            .xsmall()
-            .label("+ narrow by…")
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_open("+fields", cx)));
-        let sentence = sentence.child(div().pl_2().child(more));
-
-        // The open field's options: the dropdown the sentence, the chips and the table share.
-        let options =
-            self.open.clone().map(|f| {
-                let mut strip = h_flex().flex_wrap().gap_1().px_2().pb_1();
-                if f == "+fields" {
-                    strip = strip.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("Narrow by"),
-                    );
-                    for (k, c) in out.columns.iter().enumerate() {
-                        let field = c.field.clone();
-                        strip = strip.child(chip(("addf", k), c.label.clone(), false, &theme).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.open = Some(field.clone());
-                                this.refresh(cx);
-                            }),
-                        ));
-                    }
-                    return strip;
+        // Measures the results box: how many tiles fit on a row and how wide a column is.
+        let width = self.width.clone();
+        let width_probe = canvas(
+            move |bounds, window, _| {
+                let w = f32::from(bounds.size.width);
+                if (width.replace(w) - w).abs() > 0.5 {
+                    window.refresh();
                 }
-                let label = if f == "traits" {
-                    "Showing".to_string()
-                } else {
-                    browse::label(&f)
-                };
-                strip = strip.child(div().text_xs().text_color(theme.muted_foreground).child(label));
-                if let Some(b) = boxes.get(&f) {
-                    let number = self
-                        .out
-                        .as_ref()
-                        .and_then(|o| o.columns.iter().find(|c| c.field == f))
-                        .map(|c| c.kind)
-                        == Some(Kind::Number);
-                    strip = strip
-                        .child(
-                            div()
-                                .w(px(220.))
-                                .when(box_err.get(&f).copied().unwrap_or(false), |d| {
-                                    d.border_1().border_color(theme.danger).rounded_md()
-                                })
-                                .child(Input::new(b).xsmall().cleanable(true)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(if number {
-                                    ">25 · <25 · 20-30 · >20 <30 · commas mean any of"
-                                } else {
-                                    "commas mean any of"
-                                }),
-                        );
-                } else {
-                    for (k, v) in self.open_options.iter().take(60).enumerate() {
-                        let on = if f == "traits" {
-                            self.state.traits.contains(v)
-                        } else {
-                            self.state
-                                .values(&f)
-                                .iter()
-                                .any(|x| browse::display(x).eq_ignore_ascii_case(v))
-                        };
-                        let (field, value) = (f.clone(), v.clone());
-                        let text = if f == "traits" {
-                            browse::label(v)
-                        } else {
-                            v.clone()
-                        };
-                        strip = strip.child(chip(("opt", k), text, on, &theme).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                if field == "traits" {
-                                    if on {
-                                        this.state.traits.retain(|t| t != &value);
-                                    } else {
-                                        this.state.traits.push(value.clone());
-                                    }
-                                } else {
-                                    this.state.toggle(&field, &value);
-                                }
-                                this.refresh(cx);
-                            },
-                        )));
-                    }
-                    if self.open_options.len() > 60 {
-                        strip = strip.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child("…type in Search to find more"),
-                        );
-                    }
-                }
-                let clear = f.clone();
-                strip
-                    .child(
-                        Button::new("opt-done")
-                            .ghost()
-                            .xsmall()
-                            .label("Done")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open = None;
-                                cx.notify();
-                            })),
-                    )
-                    .when(f != "traits", |s| {
-                        s.child(Button::new("opt-clear").ghost().xsmall().label("Clear").on_click(
-                            cx.listener(move |this, _, window, cx| {
-                                this.state.remove(&clear, None);
-                                if let Some((b, _)) = this.boxes.get(&clear) {
-                                    b.update(cx, |i, cx| i.set_value("", window, cx));
-                                }
-                                this.refresh(cx);
-                            }),
-                        ))
-                    })
-            });
-
-        // Chips: what's on (× to remove), then a few values worth narrowing by.
-        let mut chips = h_flex().flex_wrap().gap_1().px_2().pb_1();
-        let mut any_chip = false;
-        for (fi, f) in self.state.filters.iter().enumerate() {
-            let number = matches!(self.kind(&f.field, cx), Kind::Number | Kind::Text);
-            let vals: Vec<String> = if number {
-                vec![f.values.join(", ")]
-            } else {
-                f.values.clone()
-            };
-            for (vi, v) in vals.into_iter().enumerate() {
-                any_chip = true;
-                let (field, value) = (f.field.clone(), v.clone());
-                let text = format!("{}: {}  ×", browse::label(&f.field), browse::display(&v));
-                chips = chips.child(
-                    chip(("on", fi * 1000 + vi), text, true, &theme).on_click(cx.listener(
-                        move |this, _, window, cx| {
-                            if number {
-                                this.state.remove(&field, None);
-                                if let Some((b, _)) = this.boxes.get(&field) {
-                                    b.update(cx, |i, cx| i.set_value("", window, cx));
-                                }
-                            } else {
-                                this.state.remove(&field, Some(&value));
-                            }
-                            this.refresh(cx);
-                        },
-                    )),
-                );
-            }
-        }
-        for (fi, (field, vals)) in out.chips.iter().enumerate() {
-            any_chip = true;
-            chips = chips.child(
-                div()
-                    .pl_1()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(browse::label(field)),
-            );
-            for (vi, v) in vals.iter().enumerate() {
-                let (field, value) = (field.clone(), v.clone());
-                chips = chips.child(chip(("sug", fi * 1000 + vi), v.clone(), false, &theme).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.state.add(&field, &value);
-                        this.refresh(cx);
-                    }),
-                ));
-            }
-        }
-
-        let query_row = self.show_query.then(|| {
-            let q = browse::to_query(
-                &browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse),
-                &self.state,
-            );
-            v_flex()
-                .gap_1()
-                .px_2()
-                .pb_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_family("monospace")
-                        .text_color(theme.muted_foreground)
-                        .child(if q.is_empty() {
-                            "(every note)".to_string()
-                        } else {
-                            q
-                        }),
-                )
-                .child(Input::new(&self.query).small().cleanable(true))
-                .when_some(out.errors.get("query").cloned(), |d, e| {
-                    d.child(div().text_xs().text_color(theme.danger).child(e))
-                })
-        });
-
-        let naming_row = self.naming.as_ref().map(|how| {
-            h_flex()
-                .gap_1()
-                .px_2()
-                .pb_1()
-                .child(div().w(px(360.)).child(Input::new(&self.name).small()))
-                .child(
-                    Button::new("name-ok")
-                        .small()
-                        .label(if matches!(how, Naming::Save) {
-                            "Save"
-                        } else {
-                            "Rename"
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| this.finish_naming(window, cx))),
-                )
-                .child(
-                    Button::new("name-cancel")
-                        .ghost()
-                        .small()
-                        .label("Cancel")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.naming = None;
-                            cx.notify();
-                        })),
-                )
-        });
-
-        // Results.
-        let selected = self.selected;
-        let pick = move |i: usize| {
-            move |this: &mut Self, e: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
-                if e.click_count() >= 2 {
-                    this.lore.update(cx, |l, cx| l.open_note(i, cx));
-                } else {
-                    this.selected = Some(i);
-                    cx.notify();
-                }
-            }
-        };
-        let mut header = None;
-        let rows = if tiles {
-            let mut grid = h_flex().flex_wrap().gap_2().p_2().items_start();
-            for (k, &i) in shown.iter().enumerate() {
-                let n = &vault.notes[i];
-                let monogram: String = n
-                    .stem
-                    .split_whitespace()
-                    .filter_map(|w| w.chars().next())
-                    .filter(|c| c.is_alphanumeric())
-                    .take(2)
-                    .collect();
-                let picture = match pics[k].clone() {
-                    Some(p) => img(p).size_full().object_fit(ObjectFit::Cover).into_any_element(),
-                    None => div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_2xl()
-                        .text_color(theme.muted_foreground)
-                        .bg(theme.secondary)
-                        .child(monogram)
-                        .into_any_element(),
-                };
-                grid = grid.child(
-                    v_flex()
-                        .id(("tile", i))
-                        .w(px(132.))
-                        .rounded_md()
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(if selected == Some(i) || current == Some(i) {
-                            theme.primary
-                        } else {
-                            theme.border
-                        })
-                        .cursor_pointer()
-                        .hover(|d| d.bg(theme.secondary_hover))
-                        .child(div().w_full().h(px(96.)).child(picture))
-                        .child(div().px_1p5().py_1().text_xs().truncate().child(n.stem.clone()))
-                        .on_click(cx.listener(pick(i))),
-                );
-            }
-            grid.into_any_element()
-        } else {
-            // Sticky header and filter row: they sit above the scroll box.
-            let sort = out.sort.clone();
-            let arrow = |field: &str| {
-                if sort.field == field {
-                    if sort.desc { " ▾" } else { " ▴" }
-                } else {
-                    ""
-                }
-            };
-            let mut head = h_flex()
-                .px_2()
-                .py_0p5()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .border_b_1()
-                .border_color(theme.border)
-                .child(
-                    div()
-                        .id("h-name")
-                        .w(px(NAME_W))
-                        .flex_shrink_0()
-                        .cursor_pointer()
-                        .child(format!("Name{}", arrow("name")))
-                        .on_click(cx.listener({
-                            let sort = sort.clone();
-                            move |this, _, _, cx| {
-                                this.state.sort_by("name", &sort);
-                                this.refresh(cx);
-                            }
-                        })),
-                );
-            let mut filt = h_flex()
-                .px_2()
-                .py_0p5()
-                .gap_0()
-                .border_b_1()
-                .border_color(theme.border)
-                .child(div().w(px(NAME_W)).flex_shrink_0());
-            for (k, c) in out.columns.iter().enumerate() {
-                let f = c.field.clone();
-                let sort_c = sort.clone();
-                head = head.child(
-                    div()
-                        .id(("h", k))
-                        .w(px(COL_W))
-                        .flex_shrink_0()
-                        .truncate()
-                        .cursor_pointer()
-                        .child(format!("{}{}", c.label, arrow(&c.field)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.state.sort_by(&f, &sort_c);
-                            this.refresh(cx);
-                        })),
-                );
-                let cell = match boxes.get(&c.field) {
-                    Some(b) => div()
-                        .when(box_err.get(&c.field).copied().unwrap_or(false), |d| {
-                            d.border_1().border_color(theme.danger).rounded_md()
-                        })
-                        .child(Input::new(b).xsmall().cleanable(true))
-                        .into_any_element(),
-                    None => {
-                        let n = self.state.values(&c.field).len();
-                        let f = c.field.clone();
-                        Button::new(("hf", k))
-                            .ghost()
-                            .xsmall()
-                            .label(match n {
-                                0 => "Any ▾".to_string(),
-                                1 => format!("{} ▾", browse::display(&self.state.values(&c.field)[0])),
-                                n => format!("{n} chosen ▾"),
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_open(&f, cx)))
-                            .into_any_element()
-                    }
-                };
-                filt = filt.child(div().w(px(COL_W)).flex_shrink_0().pr_1().child(cell));
-            }
-            header = Some(v_flex().child(head).child(filt));
-            let mut table = v_flex();
-            for &i in &shown {
-                let n = &vault.notes[i];
-                let mut row = h_flex()
-                    .id(("row", i))
-                    .px_2()
-                    .py_0p5()
-                    .text_sm()
-                    .cursor_pointer()
-                    .when(selected == Some(i), |d| {
-                        d.bg(theme.accent).text_color(theme.accent_foreground)
-                    })
-                    .hover(|d| d.bg(theme.secondary_hover))
-                    .child(
-                        div()
-                            .w(px(NAME_W))
-                            .flex_shrink_0()
-                            .truncate()
-                            .child(n.stem.clone()),
-                    );
-                for c in &out.columns {
-                    row = row.child(
-                        div()
-                            .w(px(COL_W))
-                            .flex_shrink_0()
-                            .truncate()
-                            .pr_1()
-                            .child(browse::cell(n, &c.field)),
-                    );
-                }
-                table = table.child(row.on_click(cx.listener(pick(i))));
-            }
-            table.into_any_element()
-        };
-
-        // ---- right: details and more like this ----
-        let details = self.selected.filter(|&i| i < vault.notes.len()).map(|i| {
-            let n = &vault.notes[i];
-            let bcx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
-            let like = browse::more_like(&bcx, i, 8);
-            let mut d = v_flex().gap_1().p_2();
-            if let Some(p) = selected_pic.clone() {
-                d = d.child(
-                    img(p)
-                        .w_full()
-                        .h(px(140.))
-                        .object_fit(ObjectFit::Cover)
-                        .rounded_md(),
-                );
-            }
-            d = d.child(div().text_lg().child(n.stem.clone())).child(
-                div().text_xs().text_color(theme.primary).child(
-                    n.components
-                        .iter()
-                        .map(|c| browse::label(c))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ),
-            );
-            for (k, c) in out.columns.iter().enumerate() {
-                let vals = browse::cell_values(n, &c.field);
-                if vals.is_empty() {
-                    continue;
-                }
-                let mut line = h_flex().flex_wrap().gap_1().text_xs().child(
-                    div()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("{}:", c.label)),
-                );
-                for (vi, v) in vals.into_iter().enumerate() {
-                    if matches!(c.kind, Kind::Link | Kind::Enum) {
-                        let (field, value) = (c.field.clone(), v.clone());
-                        line = line.child(link_style(div().id(("dv", k * 100 + vi)).child(v)).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.state.add(&field, &value);
-                                this.refresh(cx);
-                            }),
-                        ));
-                    } else {
-                        line = line.child(div().child(v));
-                    }
-                }
-                d = d.child(line);
-            }
-            let open = opening(&n.body);
-            if !open.is_empty() {
-                d = d.child(div().text_sm().text_color(theme.foreground).child(open));
-            }
-            d = d.child(Button::new("open-note").small().label("Open note").on_click(
-                cx.listener(move |this, _, _, cx| this.lore.update(cx, |l, cx| l.open_note(i, cx))),
-            ));
-            if !like.is_empty() {
-                d = d.child(
-                    div()
-                        .pt_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("MORE LIKE THIS"),
-                );
-                for (j, shared) in like {
-                    let o = &vault.notes[j];
-                    let why = shared
-                        .iter()
-                        .map(|s| format!("same {}", browse::label(s).to_lowercase()))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    d = d.child(
-                        v_flex()
-                            .id(("like", j))
-                            .px_1()
-                            .py_0p5()
-                            .rounded_sm()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.secondary_hover))
-                            .child(div().text_sm().truncate().child(o.stem.clone()))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .truncate()
-                                    .child(why),
-                            )
-                            .on_click(cx.listener(pick(j))),
-                    );
-                }
-                let me = n.clone();
-                d = d.child(
-                    Button::new("narrow-like")
-                        .ghost()
-                        .xsmall()
-                        .label("Show everything like this")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            // Narrow to the selected note's trait and its link and enum values.
-                            let mut s = State {
-                                traits: me.components.first().cloned().into_iter().collect(),
-                                mode: this.state.mode,
-                                ..State::default()
-                            };
-                            let cols: Vec<(String, Kind)> = this
-                                .out
-                                .as_ref()
-                                .map(|o| o.columns.iter().map(|c| (c.field.clone(), c.kind)).collect())
-                                .unwrap_or_default();
-                            for (f, k) in cols {
-                                if matches!(k, Kind::Link) {
-                                    for v in browse::cell_values(&me, &f) {
-                                        s.add(&f, &v);
-                                    }
-                                }
-                            }
-                            this.state = s;
-                            this.boxes.clear();
-                            this.refresh(cx);
-                        })),
-                );
-            }
-            d
-        });
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
 
         h_flex()
             .size_full()
             .items_start()
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                // Keys typed into the search, query or range boxes stay theirs.
+                if this.focus_handle.is_focused(window) {
+                    this.on_key(e, cx);
+                }
+            }))
             .child(
                 div()
                     .id("ways-in")
@@ -1281,20 +438,22 @@ impl Render for ContentBrowser {
                     .flex_1()
                     .h_full()
                     .min_w_0()
+                    // A wide table must not draw over the Details column.
+                    .overflow_hidden()
                     .child(toolbar)
                     .children(naming_row)
                     .children(query_row)
                     .child(sentence)
                     .children(options)
-                    .when(any_chip, |d| d.child(chips))
-                    .children(header)
+                    .children(chips)
                     .child(
                         div()
                             .id("results")
+                            .relative()
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
-                            .child(rows),
+                            .child(rows)
+                            .child(width_probe),
                     ),
             )
             .when_some(details, |d, det| {

@@ -19,6 +19,16 @@ const SHELL: &[(&str, &str)] = &[
     ("index.html", include_str!("../web/index.html")),
     ("app.js", include_str!("../web/app.js")),
     ("style.css", include_str!("../web/style.css")),
+    (
+        "manifest.webmanifest",
+        include_str!("../web/manifest.webmanifest"),
+    ),
+];
+
+/// Icons for "Add to Home Screen" on phones.
+const ICONS: &[(&str, &[u8])] = &[
+    ("icon-128.png", include_bytes!("../../../assets/logo-128.png")),
+    ("icon-512.png", include_bytes!("../../../assets/logo-512.png")),
 ];
 
 /// Undo [`encode`]: `%20` back to a space, and so on.
@@ -70,8 +80,15 @@ pub struct Options {
     pub thumbnail: Option<Thumbnailer>,
 }
 
-/// The world map for the map view: the picture (already copied into the site) and its features.
+/// A map for the map view: the picture (already copied into the site) and its features. The first
+/// is the world map; the others are maps of single places (a city, a district).
 pub struct Map {
+    /// The place it shows (the world map's own name for the first).
+    pub name: String,
+    /// The note it is a map of, if any.
+    pub of: Option<String>,
+    /// Index of the map it sits inside.
+    pub parent: Option<usize>,
     pub image: String,
     pub size: (u32, u32),
     pub features: serde_json::Value,
@@ -107,8 +124,8 @@ struct Site<'a> {
     repo: Option<&'a str>,
     branch: &'a str,
     notes: Vec<NoteOut>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    map: Option<serde_json::Value>,
+    /// The world map first, then maps of single places.
+    maps: Vec<serde_json::Value>,
     /// The content browser's settings, saved views and the trait schemas (as TOML text), so the
     /// browser here behaves like the app.
     browse: lorewright_core::browse::Config,
@@ -161,7 +178,7 @@ fn frontmatter(n: &Note) -> String {
 }
 
 /// Write the site into `out`.
-pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Result<Summary, String> {
+pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Result<Summary, String> {
     let shown_list: Vec<usize> = (0..vault.notes.len())
         .filter(|&i| {
             let n = &vault.notes[i];
@@ -248,17 +265,27 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Re
         }
     }
 
-    // Map places that point at hidden notes are left off.
-    let map = map.map(|m| {
-        let mut features = m.features;
-        if let Some(obj) = features.as_object_mut() {
-            obj.retain(|name, _| match vault.resolve(name) {
-                Some(Target::Note(i)) => shown.contains_key(&i),
-                _ => !opts.public,
-            });
-        }
-        serde_json::json!({ "image": m.image, "size": [m.size.0, m.size.1], "features": features })
-    });
+    // Map places that point at hidden notes are left off, and so are maps of hidden places.
+    let visible = |name: &str| match vault.resolve(name) {
+        Some(Target::Note(i)) => shown.contains_key(&i),
+        _ => !opts.public,
+    };
+    let kept: Vec<usize> = (0..maps.len())
+        .filter(|&k| k == 0 || maps[k].of.as_deref().is_none_or(visible))
+        .collect();
+    let maps: Vec<serde_json::Value> = kept
+        .iter()
+        .map(|&k| {
+            let m = &maps[k];
+            let mut features = m.features.clone();
+            if let Some(obj) = features.as_object_mut() {
+                obj.retain(|name, _| visible(name));
+            }
+            let parent = m.parent.and_then(|p| kept.iter().position(|&q| q == p));
+            serde_json::json!({ "name": m.name, "of": m.of, "parent": parent, "image": m.image,
+                                "size": [m.size.0, m.size.1], "features": features })
+        })
+        .collect();
 
     let site = Site {
         title: &opts.title,
@@ -266,7 +293,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Re
         repo: opts.repo.as_deref(),
         branch: &opts.branch,
         notes,
-        map,
+        maps,
         browse: lorewright_core::browse::Config::load(&vault.root),
         views: lorewright_core::views::load(&vault.root),
         types: std::fs::read_dir(vault.root.join(".types"))
@@ -297,7 +324,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, map: Option<Map>) -> Re
             text.replace("{{TITLE}}", &render::escape(&opts.title)).as_bytes(),
         )?;
     }
-    for (name, bytes) in WASM {
+    for (name, bytes) in WASM.iter().chain(ICONS) {
         write(name, bytes)?;
     }
     write("look.css", look::css(&vault.root).as_bytes())?;

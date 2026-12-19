@@ -260,7 +260,7 @@ fn num(s: &str) -> Result<f64, String> {
         .map_err(|_| format!("“{}” isn’t a number", s.trim()))
 }
 
-/// `>25`, `<25`, `>=25`, `over 25`, `20-30`, `>20 <30`, `25`; commas mean any of.
+/// `>25`, `<25`, `>=25`, `over 25`, `20-30`, `20 to 30`, `>20 <30`, `25`; commas mean any of.
 pub fn parse_ranges(spec: &str) -> Result<Vec<Range>, String> {
     let mut out = Vec::new();
     for alt in spec.split(',') {
@@ -269,8 +269,14 @@ pub fn parse_ranges(spec: &str) -> Result<Vec<Range>, String> {
             continue;
         }
         let alt = alt
+            .replace(" to ", "-")
+            .replace(" - ", "-")
+            .replace("at least ", ">=")
+            .replace("at most ", "<=")
             .replace("over ", ">")
+            .replace("above ", ">")
             .replace("under ", "<")
+            .replace("below ", "<")
             .replace("> ", ">")
             .replace("< ", "<");
         let alt = alt.replace(">= ", ">=").replace("<= ", "<=");
@@ -1078,6 +1084,51 @@ mod tests {
         assert!(parse_ranges("abc").is_err());
         assert_eq!(range_words(&parse_ranges(">25").unwrap()[0]), "over 25");
         assert_eq!(range_words(&parse_ranges("20-30").unwrap()[0]), "20 to 30");
+        // Spaced and worded ranges read the same as the short forms.
+        assert_eq!(parse_ranges("20 - 30"), parse_ranges("20-30"));
+        assert_eq!(parse_ranges("20 to 30"), parse_ranges("20-30"));
+        assert_eq!(parse_ranges("above 25"), parse_ranges(">25"));
+        assert_eq!(parse_ranges("at least 25"), parse_ranges(">=25"));
+        assert!(parse_ranges("-5").unwrap()[0].holds(-5.));
+    }
+
+    /// Issue #3's target: narrowing 1,000 notes in under 50 ms (in a release build; debug builds
+    /// get ten times the room).
+    #[test]
+    fn narrowing_a_thousand_notes_is_quick() {
+        let houses = ["Orien", "Vadalis", "Ardere", "Medani"];
+        let notes: Vec<Note> = (0..1000)
+            .map(|k| {
+                Note::parse(
+                    format!("P/Person {k}.md"),
+                    &format!(
+                        "---\ncomponents: [character]\naffiliation:\n  - \"[[House {}]]\"\nliving_status: {}\nage: {}\nimportance: {}\n---\nbody\n",
+                        houses[k % 4],
+                        if k % 3 == 0 { "deceased" } else { "living" },
+                        k % 90,
+                        ["minor", "notable", "major"][k % 3],
+                    ),
+                )
+            })
+            .collect();
+        let config = Config::default();
+        let mut s = State::default();
+        s.traits.push("character".into());
+        s.add("affiliation", "[[House Orien]]");
+        s.add("living_status", "deceased");
+        s.set("age", ">25");
+        let start = std::time::Instant::now();
+        let ctx = Ctx::new(&notes, None, &config);
+        let out = run(&ctx, &s);
+        let opts = options(&ctx, &s, "affiliation");
+        let took = start.elapsed();
+        assert!(!out.results.is_empty() && opts.len() == 4);
+        assert!(out.results.iter().all(|&i| {
+            let n = &notes[i];
+            cell(n, "living_status") == "deceased" && number(&cell(n, "age")).unwrap() > 25.
+        }));
+        let limit = if cfg!(debug_assertions) { 500 } else { 50 };
+        assert!(took.as_millis() < limit, "took {took:?}");
     }
 
     #[test]
@@ -1115,6 +1166,37 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         assert_eq!(via, vec![0], "{q}");
+    }
+
+    /// A link written as a path with display text (`[[Races/Leonin/Leonin|Leonin]]`) is the same
+    /// value as `[[Leonin]]`, in the chips and in the query they make.
+    #[test]
+    fn path_links_match_by_name() {
+        let mk =
+            |name: &str, fm: &str| Note::parse(format!("P/{name}.md"), &format!("---\n{fm}\n---\nbody\n"));
+        let ns = vec![
+            mk(
+                "Duo",
+                "components: [character]\nrace: \"[[Races/Kyojin/Leonin/Leonin|Leonin]]\"",
+            ),
+            mk("Ash", "components: [character]\nrace: \"[[Leonin]]\""),
+            mk("Bel", "components: [character]\nrace: \"[[Solaran]]\""),
+        ];
+        let cfg = Config::default();
+        let ctx = Ctx::new(&ns, None, &cfg);
+        let mut s = State {
+            traits: vec!["character".into()],
+            ..State::default()
+        };
+        s.add("race", "Leonin");
+        let mut got = run(&ctx, &s).results;
+        got.sort();
+        assert_eq!(got, vec![0, 1]);
+        let e = crate::query::parse(&to_query(&ctx, &s)).unwrap();
+        assert_eq!(
+            ns.iter().filter(|n| crate::query::matches(&e, n, None)).count(),
+            2
+        );
     }
 
     #[test]
