@@ -416,7 +416,7 @@ impl TimelineView {
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.query.is_none() {
             let q = cx.new(|cx| {
-                InputState::new(window, cx).placeholder("Narrow: a query, e.g. event && timelines == vecna")
+                InputState::new(window, cx).placeholder("Narrow: a query, e.g. event && status == canon")
             });
             self._subs
                 .push(cx.subscribe(&q, |this: &mut Self, s, ev: &InputEvent, cx| {
