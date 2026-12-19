@@ -19,7 +19,10 @@ const SHELL: &[(&str, &str)] = &[
     ("index.html", include_str!("../web/index.html")),
     ("app.js", include_str!("../web/app.js")),
     ("style.css", include_str!("../web/style.css")),
-    ("manifest.webmanifest", include_str!("../web/manifest.webmanifest")),
+    (
+        "manifest.webmanifest",
+        include_str!("../web/manifest.webmanifest"),
+    ),
 ];
 
 /// Icons for "Add to Home Screen" on phones.
