@@ -19,6 +19,16 @@ const SHELL: &[(&str, &str)] = &[
     ("index.html", include_str!("../web/index.html")),
     ("app.js", include_str!("../web/app.js")),
     ("style.css", include_str!("../web/style.css")),
+    (
+        "manifest.webmanifest",
+        include_str!("../web/manifest.webmanifest"),
+    ),
+];
+
+/// Icons for "Add to Home Screen" on phones.
+const ICONS: &[(&str, &[u8])] = &[
+    ("icon-128.png", include_bytes!("../../../assets/logo-128.png")),
+    ("icon-512.png", include_bytes!("../../../assets/logo-512.png")),
 ];
 
 /// Undo [`encode`]: `%20` back to a space, and so on.
@@ -310,7 +320,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
             text.replace("{{TITLE}}", &render::escape(&opts.title)).as_bytes(),
         )?;
     }
-    for (name, bytes) in WASM {
+    for (name, bytes) in WASM.iter().chain(ICONS) {
         write(name, bytes)?;
     }
     write("look.css", look::css(&vault.root).as_bytes())?;

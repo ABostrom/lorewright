@@ -99,7 +99,7 @@ function setupFind() {
   let sel = 0, list = [];
   const draw = () => {
     box.hidden = !list.length;
-    box.innerHTML = list.map((i, k) => `<a class="${k === sel ? "on" : ""}" href="${href(notes[i].n)}">${esc(notes[i].n)}<span class="muted">${esc(notes[i].t.join(", "))}</span></a>`).join("");
+    box.innerHTML = list.map((i, k) => `<a class="${k === sel ? "on" : ""}" href="${href(notes[i].n)}"><span>${esc(notes[i].n)}</span><span class="muted">${esc(notes[i].t.join(", "))}</span></a>`).join("");
   };
   input.oninput = () => { sel = 0; list = input.value.trim() ? search(input.value) : []; draw(); };
   input.onkeydown = (e) => {
@@ -556,7 +556,13 @@ function showGraph(c) {
   for (const p of nodes) svg += `<line x1="${W / 2}" y1="${H / 2}" x2="${p.x}" y2="${p.y}" stroke="#55555f"/>`;
   for (const p of nodes) svg += `<a href="${href(notes[p.j].n)}"><circle cx="${p.x}" cy="${p.y}" r="5" fill="${colour(first(p.j))}"/><text x="${p.x + (p.left ? -9 : 9)}" y="${p.y + 4}" text-anchor="${p.left ? "end" : "start"}">${esc(notes[p.j].n)}</text></a>`;
   svg += `<circle cx="${W / 2}" cy="${H / 2}" r="9" fill="${colour(first(c))}" stroke="#fff" stroke-width="2"/><text x="${W / 2 + 14}" y="${H / 2 + 5}" style="font-size:16px;font-weight:700">${esc(notes[c].n)}</text>`;
-  $("#main").innerHTML = `<div class="tools"><a class="chip" href="${href(notes[c].n)}">Back to the note</a><span class="muted">${near.length} linked</span></div><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:calc(100vh - 150px)">${svg}</svg>`;
+  $("#main").innerHTML = `<div class="tools"><a class="chip" href="${href(notes[c].n)}">Back to the note</a><span class="muted">${near.length} linked</span></div><svg class="graph" viewBox="0 0 ${W} ${H}">${svg}</svg>` + groupedLinks(near);
+}
+// The graph's neighbours as a list by trait: readable however many there are, and on a phone.
+function groupedLinks(near) {
+  const groups = new Map();
+  for (const j of near) { const t = notes[j].t[0] || "note"; if (!groups.has(t)) groups.set(t, []); groups.get(t).push(j); }
+  return `<div class="glist">` + [...groups].map(([t, list]) => `<section><h4 style="color:${colour(t)}">${esc(label(t))} <span class="muted">${list.length}</span></h4>${list.map((j) => `<a href="${href(notes[j].n)}">${esc(notes[j].n)}</a>`).join("")}</section>`).join("") + `</div>`;
 }
 function showNoteSide(i) {
   $("#right").innerHTML = `<div class="side"><h4>TRAITS</h4>${notes[i].t.map((t) => `<span style="color:${colour(t)}">${esc(t)}</span>`).join("<br>")}</div>`;
@@ -663,6 +669,23 @@ function sidebars() {
   $("#left").addEventListener("click", (e) => { if (narrow.matches && e.target.closest("a[href]")) sidebars.close(); });
   $("#right").addEventListener("click", (e) => { if (narrow.matches && e.target.closest("a[href]")) sidebars.close(); });
   new MutationObserver(sync).observe($("#right"), { childList: true });
+  // Swipe in from a screen edge to open that side; swipe it back out to close it.
+  let swipe = null;
+  document.addEventListener("touchstart", (e) => {
+    if (!narrow.matches || e.touches.length !== 1 || e.target.closest(".mapwrap, textarea, .bres, .facets")) { swipe = null; return; }
+    const t = e.touches[0];
+    swipe = { x: t.clientX, y: t.clientY, edge: t.clientX < 24 ? "left" : t.clientX > innerWidth - 24 ? "right" : null };
+  }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (!swipe) return;
+    const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    const across = Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy);
+    if (across && swipe.edge === "left" && dx > 0) sidebars.open("left");
+    else if (across && swipe.edge === "right" && dx < 0 && $("#right").childElementCount) sidebars.open("right");
+    else if (across && body.classList.contains("open-left") && dx < 0) sidebars.close();
+    else if (across && body.classList.contains("open-right") && dx > 0) sidebars.close();
+    swipe = null;
+  }, { passive: true });
   narrow.addEventListener("change", sync);
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); toggle(e.altKey ? "right" : "left"); }
@@ -680,8 +703,8 @@ function route() {
   const params = new URLSearchParams(qs || "");
   const named = (prefix) => resolve(path.slice(prefix.length));
   if (narrow.matches) sidebars.close();
-  // The map, the graph and the editor fill the page; everything else scrolls.
-  $("#main").classList.toggle("fill", ["/map", "/e/", "/g/"].some((p) => path === p || (p.endsWith("/") && path.startsWith(p))));
+  // The map and the editor fill the page; everything else scrolls.
+  $("#main").classList.toggle("fill", ["/map", "/e/"].some((p) => path === p || (p.endsWith("/") && path.startsWith(p))));
   if (path.startsWith("/n/") && named("/n/") != null) return showNote(named("/n/"));
   if (path.startsWith("/e/") && named("/e/") != null) return edit(named("/e/"));
   if (path.startsWith("/g/") && named("/g/") != null) return showGraph(named("/g/"));
