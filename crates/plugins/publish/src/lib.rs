@@ -5,6 +5,7 @@
 use lorewright_plugin::{Info, Kind, Plugin};
 
 pub mod git;
+pub mod sync;
 #[cfg(feature = "ui")]
 pub mod view;
 

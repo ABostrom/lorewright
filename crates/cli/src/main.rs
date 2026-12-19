@@ -349,6 +349,20 @@ enum Cmd {
         message: String,
         files: Vec<String>,
     },
+    /// One sync round: move stale git locks aside, bring in what changed elsewhere (leaving a
+    /// safety ref), commit the given files, and push if the checker finds no errors. Never forces.
+    Sync {
+        #[arg(short, long, default_value = "")]
+        message: String,
+        /// Only bring changes in; don't push.
+        #[arg(long)]
+        no_push: bool,
+        /// List the safety refs left before changes came in, instead of syncing.
+        #[arg(long)]
+        refs: bool,
+        /// Files to commit (paths from the vault's root). Nothing else is committed.
+        files: Vec<String>,
+    },
     /// Dated notes in order (ages, events, lives), in the world's own dates.
     Timeline {
         /// Only notes this query matches.
@@ -1027,6 +1041,49 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 need(&cx.root, "publish")?;
                 lorewright_publish::git::publish(&cx.root, &files, &message)?
             });
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Sync {
+            message,
+            no_push,
+            refs,
+            files,
+        } => {
+            need(&cx.root, "publish")?;
+            use lorewright_publish::sync;
+            if refs {
+                let r = sync::safety_refs(&cx.root);
+                if cx.json {
+                    println!("{}", json!(r));
+                } else if r.is_empty() {
+                    println!("no safety refs yet");
+                } else {
+                    for (name, sha, subject) in r {
+                        println!("{name}  {sha}  {subject}");
+                    }
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let round = sync::Round {
+                commit: files,
+                message,
+                push: !no_push,
+            };
+            let rep = sync::sync_once(&cx.root, &round, &|root| {
+                let Ok(v) = Vault::open(root) else { return 1 };
+                match Schema::load(&root.join(".types")) {
+                    Ok(s) => check(&v, &s).values().flatten().filter(|f| !f.warning).count(),
+                    Err(_) => 0,
+                }
+            })?;
+            if cx.json {
+                println!("{}", serde_json::to_string(&rep).map_err(|e| e.to_string())?);
+            } else {
+                println!("{}", rep.line());
+                if let Some(r) = &rep.safety_ref {
+                    println!("before: {r} (lorewright sync --refs)");
+                }
+            }
             Ok(ExitCode::SUCCESS)
         }
         Cmd::History { limit } => {

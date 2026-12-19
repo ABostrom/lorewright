@@ -146,9 +146,13 @@ and Save commits the file to that repository on `--branch` (default `master`).
 | `status` | Branch, remote, commits ahead/behind, and each changed file (`--json` too). |
 | `pull` | Fetch and bring in the remote's commits: fast-forward, or a merge (aborted, with nothing changed, if it can't merge cleanly). |
 | `publish -m "<message>" <files…>` | Commit exactly these files (new, changed or deleted) and push. Anything else that changed stays uncommitted. Pulls first if the remote moved on. Without files, pushes what is already committed. |
+| `sync [-m "<message>"] [--no-push] [<files…>]` | One safe round: move stale `.git/*.lock` files aside, fetch, pull if behind (keeping a safety ref under `refs/lorewright/before-sync/` first), commit only the files named, then push. It never force-pushes, and holds the push while the checker reports errors or the pull could not merge. Offline, it commits and waits. |
+| `sync --refs` | List the safety refs, newest first (`git reset --hard <ref>` goes back to one). |
 
 The remote is the one called `github`, else one on github.com, else the branch's upstream, else `origin`.
 It uses your own `git` and its sign-in. The app's **Publish** button (title bar) does the same.
+
+In the app, the Publish panel's **Sync automatically** pulls when the vault opens and runs a sync round every few minutes (`.lorewright/sync.toml`: `auto`, `every_minutes`, `commit`, `push`). A round commits only the notes saved in the app since the last one; edits made in other programs wait for Publish. **Sync now** runs a round at once.
 
 ## Map
 
