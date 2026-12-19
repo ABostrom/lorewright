@@ -176,7 +176,9 @@ corners as JSON. The map editor's **Follow the map** does the same between click
 
 `lorewright build` draws each placed note's page map from the most detailed map it is on. In the
 app, a place with a map of its own wears a ring (double-click it, or **Open <place>'s map**), the
-breadcrumb goes back up, opening a note moves the view to the map it is on, and in edit mode
+breadcrumb goes back up, opening a note moves the view to the map it is on (a note that isn't on a
+map, such as a person or an event, shows the first placed note its `location`, `inside` or `province`
+links to), and in edit mode
 **Give <place> a map…** and **Fill <place> from a click** do what `maps new` and `maps fill` do.
 A building or district made by **Generate** inside a town that has a map is pinned on it.
 

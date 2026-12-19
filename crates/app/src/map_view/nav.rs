@@ -14,6 +14,7 @@ impl MapView {
         let name = {
             let lore = self.lore.read(cx);
             let Some(i) = lore.current else { return };
+            let i = self.stand_in(i, cx);
             let Some(v) = lore.vault.as_ref() else { return };
             v.notes[i].stem.clone()
         };

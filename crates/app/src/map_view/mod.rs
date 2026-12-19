@@ -22,6 +22,9 @@ use lorewright_core::vault::Target;
 
 use crate::state::{Lore, LoreEvent};
 
+/// Fields that say where a note that isn't on the map itself is, in the order they are tried.
+const STAND_IN_FIELDS: [&str; 3] = ["location", "inside", "province"];
+
 mod edit;
 mod nav;
 mod panels;
@@ -324,8 +327,32 @@ impl MapView {
     }
 
     fn current_place(&self, cx: &App) -> Option<&Place> {
-        let cur = self.lore.read(cx).current?;
+        let cur = self.stand_in(self.lore.read(cx).current?, cx);
         self.map.as_ref()?.places.iter().find(|p| p.note == Some(cur))
+    }
+
+    /// The note the map shows for note `i`: itself when it is on a map, otherwise the first placed
+    /// note its `location`, `inside` or `province` links to, so an event or a person shows where
+    /// it happened or lives.
+    pub(super) fn stand_in(&self, i: usize, cx: &App) -> usize {
+        let lore = self.lore.read(cx);
+        let Some(v) = lore.vault.as_ref() else { return i };
+        let placed = |k: usize| {
+            let name = &v.notes[k].stem;
+            !self.atlas.holding(name).is_empty()
+                || self
+                    .map
+                    .as_ref()
+                    .is_some_and(|m| m.places.iter().any(|p| p.note == Some(k)))
+        };
+        if placed(i) {
+            return i;
+        }
+        STAND_IN_FIELDS
+            .iter()
+            .flat_map(|f| v.linked(i, f))
+            .find(|&k| k != i && placed(k))
+            .unwrap_or(i)
     }
 
     /// The view's width and height.
@@ -479,6 +506,8 @@ impl Render for MapView {
         self.clamp_pan();
         let theme = cx.theme().clone();
         let current = self.lore.read(cx).current.filter(|_| !self.deselected);
+        // What the map marks for it: the note, or the place it links to.
+        let marked = current.map(|i| self.stand_in(i, cx));
         let zoom = self.zoom;
         // Where this map sits: world › city › district. Each step goes back up.
         let trail = self.atlas.trail(self.at);
@@ -642,7 +671,7 @@ impl Render for MapView {
         let outline: Vec<Vec<Point<Pixels>>> = m
             .places
             .iter()
-            .filter(|p| p.note.is_some() && p.note == current)
+            .filter(|p| p.note.is_some() && p.note == marked)
             .flat_map(|p| match &p.feature {
                 Feature::Line { parts, .. } | Feature::Area { parts, .. } => parts
                     .iter()
@@ -715,12 +744,12 @@ impl Render for MapView {
         order.sort_by_key(|(_, p)| p.feature.rank());
         let edit = self.edit && self.drawing.is_none();
         for (k, (idx, p)) in order.into_iter().enumerate() {
-            if self.hidden.contains(kind_of(p)) && !(p.note.is_some() && p.note == current) {
+            if self.hidden.contains(kind_of(p)) && !(p.note.is_some() && p.note == marked) {
                 continue;
             }
             let at = p.feature.label_at();
             let is_point = matches!(p.feature, Feature::Point { .. });
-            let on = p.note.is_some() && p.note == current;
+            let on = p.note.is_some() && p.note == marked;
             let [r, g, b] = lorewright_build::render::colour(&p.traits);
             let colour: Hsla = rgb((r as u32) << 16 | (g as u32) << 8 | b as u32).into();
             let size = if on {
