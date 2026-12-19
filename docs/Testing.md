@@ -1,0 +1,63 @@
+# Testing
+
+| What | How |
+|---|---|
+| Unit and integration tests | `cargo test --workspace` |
+| Everything CI runs | `scripts/ci-local.sh` (fmt, clippy `-D warnings`, tests, the web build) |
+| Plus the end-to-end tests | `scripts/ci-local.sh --e2e` |
+| Speed | `lorewright check --profile`, and [Performance.md](Performance.md) |
+
+`ci-local.sh` stops at the first failure and names the step. Use it whenever GitHub Actions can't
+run, and say in the pull request that it passed.
+
+## End-to-end tests
+
+`tests/e2e/` drives the real programs on a small invented vault, which `make-vault.py` writes fresh
+for every run (eleven notes, a painted map, dated events, a handout and a two-villager generator).
+
+**Web** (`node tests/e2e/web.mjs`): builds the site twice with `lorewright site` (everything, and
+`--public`), serves it, and drives it in headless Chromium (Playwright):
+
+- Go to note (Ctrl K) opens a note, and a wikilink follows;
+- the map draws every place, and a pin opens its note;
+- the timeline draws its strip and pans when dragged;
+- the public build hides what the wiki hides;
+- a handout exports with the GM's parts left off;
+- no page throws a script error.
+
+**Desktop** (`node tests/e2e/desktop.mjs`): starts the app on a virtual display (Xvfb) with a fresh
+home folder, presses keys with xdotool and finds buttons by reading the screen (tesseract), so the
+tests don't hard-code where anything is:
+
+- the vault opens, and Go to note opens a note;
+- an edit typed in Markdown view reaches the file on Ctrl S;
+- the timeline and the map show;
+- dragging a place on the map in Edit map, then Save, moves it in `maps/world.json`;
+- Generate, household, Lock it in writes two new people and leaves the vault with no problems;
+- the app logs no errors.
+
+Each suite prints `ok` or `FAIL` per flow and exits non-zero if any failed. Pictures and diffs go to
+`/tmp/lorewright-e2e` (`E2E_OUT` changes it).
+
+## Screenshot checks
+
+Key screens are compared with `tests/e2e/baselines/*.png` using ImageMagick's `compare`. A screen
+passes when at most 1% of its pixels differ by more than 12%, so font smoothing and a blinking
+caret don't fail it, but a moved panel or a missing map does. A failure leaves a `.diff.png`.
+
+After a deliberate change to the look, refresh the baselines and look at them before committing:
+
+```
+node tests/e2e/web.mjs --update
+node tests/e2e/desktop.mjs --update
+```
+
+The baselines are taken on Linux (Xvfb with Mesa's software Vulkan, and headless Chromium), so run
+the suites there; other systems draw fonts differently.
+
+## What the tests need
+
+Rust (stable), Node 18+, Playwright with Chromium (`npm i playwright`, `npx playwright install
+chromium`), Python 3 with Pillow, Xvfb, xdotool, ImageMagick and `tesseract-ocr`. With no GPU,
+the app needs Mesa's lavapipe (`mesa-vulkan-drivers`); the desktop suite uses it when it's there.
+Handout pictures use Playwright's Chromium unless `LOREWRIGHT_BROWSER` names another browser.
