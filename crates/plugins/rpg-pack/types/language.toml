@@ -1,0 +1,9 @@
+name = "language"
+body = ["Overview", "Sample Phrase", "History"]
+
+[fields]
+language-family = { type = "text" }
+language-tier = { type = "enum", values = ["root", "derived", "dialect"] }
+spoken-by = { type = "list<text>" }
+script = { type = "text" }
+still_spoken = { type = "text", default = "true" }

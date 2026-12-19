@@ -64,6 +64,19 @@ pub fn set_bundled(texts: Vec<&'static str>) {
     *BUNDLED.write().unwrap_or_else(|e| e.into_inner()) = texts;
 }
 
+/// A world pack is on: its traits type a vault even when the vault has no `.types` folder.
+static WORLD_PACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Say whether a switched-on world pack brings traits (the plugin host does, with `set_bundled`).
+pub fn set_world_pack(on: bool) {
+    WORLD_PACK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Is a world pack on, so a vault without `.types` is still typed?
+pub fn world_pack() -> bool {
+    WORLD_PACK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Add the plugins' traits the vault doesn't define itself.
 fn add_bundled(traits: &mut BTreeMap<String, Trait>) -> Result<(), String> {
     for text in BUNDLED.read().unwrap_or_else(|e| e.into_inner()).iter() {
@@ -75,9 +88,14 @@ fn add_bundled(traits: &mut BTreeMap<String, Trait>) -> Result<(), String> {
 
 impl Schema {
     /// The vault's `.types` folder, and the plugins' traits. A vault with no `.types` folder has
-    /// no schema at all (its notes aren't typed), so the plugins add nothing to it.
+    /// no schema at all (its notes aren't typed), unless a world pack is on: then the pack's
+    /// traits are its schema.
     pub fn load(dir: &Path) -> Result<Self, String> {
         let mut traits = BTreeMap::new();
+        if !dir.is_dir() && world_pack() {
+            add_bundled(&mut traits)?;
+            return Ok(Schema { traits });
+        }
         let mut entries: Vec<_> = std::fs::read_dir(dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?
             .filter_map(Result::ok)

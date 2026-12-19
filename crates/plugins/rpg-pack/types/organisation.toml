@@ -1,0 +1,7 @@
+name = "organisation"
+body = ["Purpose", "Structure", "Membership", "History"]
+
+[fields]
+parent_faction = { type = "link", to = ["faction", "organisation"] }
+realm = { type = "link", to = ["realm"] }
+era_founded = { type = "text" }

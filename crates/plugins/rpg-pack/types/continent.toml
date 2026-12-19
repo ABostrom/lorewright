@@ -1,0 +1,11 @@
+name = "continent"
+body = ["Overview", "Geography", "Cultures and Inhabitants", "History"]
+
+[fields]
+terrain = { type = "list<text>" }
+inhabited_by = { type = "list<link>", to = ["culture", "faction", "race"] }
+provinces = { type = "list<link>", to = ["region"] }
+cities = { type = "list<link>", to = ["settlement"] }
+mountains = { type = "list<link>", to = ["range"] }
+rivers = { type = "list<link>", to = ["waterway"] }
+features = { type = "list<link>", to = ["feature"] }

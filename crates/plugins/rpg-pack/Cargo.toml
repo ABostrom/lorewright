@@ -1,0 +1,11 @@
+[package]
+name = "lorewright-rpg-pack"
+description = "Lorewright world pack: a full set of tabletop-world traits (places, people, factions, history, play)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+

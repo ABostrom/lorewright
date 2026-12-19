@@ -1,0 +1,7 @@
+name = "title"
+body = ["What It Is", "How It Passes", "Holders"]
+
+[fields]
+held_within = { type = "link", to = ["faction", "house", "organisation", "race"], note = "the faction, race or order the title belongs to" }
+holders = { type = "list<link>", to = ["character"], note = "everyone who has held it, in order, earliest first" }
+current_holder = { type = "link", to = ["character"] }
