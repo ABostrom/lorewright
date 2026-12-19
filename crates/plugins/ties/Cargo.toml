@@ -1,0 +1,12 @@
+[package]
+name = "lorewright-ties"
+description = "Lorewright plugin: tracing ties between notes (kin, relation, path, ties, sides, tensions)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+serde.workspace = true
+serde_json.workspace = true

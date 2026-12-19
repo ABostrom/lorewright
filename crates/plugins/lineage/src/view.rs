@@ -635,7 +635,7 @@ impl FamilyTree {
                 )
                 .into_any_element();
         };
-        let members: Vec<usize> = lorewright_core::kin::Graph::build(v).members(h);
+        let members: Vec<usize> = lorewright_ties::graph::Graph::build(v).members(h);
         let inside: BTreeSet<usize> = members.iter().copied().collect();
         let f = &self.family;
         // Generation numbers, worked out by passes (a family is a few dozen people, not thousands).
@@ -725,7 +725,7 @@ impl FamilyTree {
     /// Ties that pull against the sides people stand on: this person's first, then the vault's.
     fn tensions(&self, v: &Vault, c: usize, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let all = lorewright_core::kin::Graph::build(v).tensions();
+        let all = lorewright_ties::graph::Graph::build(v).tensions();
         let me = &v.notes[c].stem;
         let (mine, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| &t.a == me || &t.b == me);
         let mut col = v_flex().gap_2().p_3();

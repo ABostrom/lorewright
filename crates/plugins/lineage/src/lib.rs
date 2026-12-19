@@ -1,6 +1,7 @@
 //! The lineage plugin: families worked out from `parents`, `children` and `spouse` / `partners`.
 //! [`kin`] is the maths, with no UI; the app gets a Family tree panel ([`view`], behind the `ui`
-//! feature). The CLI's `kin`, `relation`, `ties` and `path` commands are the core's (`core::kin`).
+//! feature). The family links come from the Ties plugin's graph (`lorewright_ties::Graph`), which
+//! also has the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions` commands.
 
 use lorewright_plugin::{BuildStep, Command, CommandCx, Info, Kind, Plugin};
 
@@ -78,7 +79,7 @@ fn kin_pairs(
     ops: &mut lorewright_core::ops::Ops,
 ) -> Result<Vec<String>, String> {
     use lorewright_core::check::{Cx, OneWayLink, Rule};
-    use lorewright_core::kin::{CHILDREN, PARENTS, PARTNERS};
+    use lorewright_ties::graph::{CHILDREN, PARENTS, PARTNERS};
     let Some(schema) = ops.schema() else {
         return Ok(vec!["kin-pairs: no .types/ folder, skipped".into()]);
     };
