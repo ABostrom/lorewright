@@ -2,6 +2,7 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod background;
 mod browser;
 mod commands;
 mod complete;
@@ -120,6 +121,10 @@ pub struct Workspace {
     update_ready: Option<String>,
     /// An update check (or its download) is running.
     checking: bool,
+    /// Another program has the focus (a game, say): timed update checks wait until it's back.
+    in_background: bool,
+    /// A timed update check came round while in the background; it runs on coming back.
+    check_waiting: bool,
     /// The top bar is hidden; its menu sits in the bottom bar.
     top_bar_hidden: bool,
     _subs: Vec<Subscription>,
@@ -300,10 +305,15 @@ impl Workspace {
         // the bottom bar's background tasks.
         cx.spawn(async move |this, cx| {
             loop {
-                if this
-                    .update(cx, |w: &mut Workspace, cx| w.check_for_updates(cx))
-                    .is_err()
-                {
+                // A download and unpack while a game runs costs it frames: wait for the focus.
+                let checked = this.update(cx, |w: &mut Workspace, cx| {
+                    if w.in_background {
+                        w.check_waiting = true;
+                    } else {
+                        w.check_for_updates(cx);
+                    }
+                });
+                if checked.is_err() {
                     break;
                 }
                 cx.background_executor().timer(CHECK_EVERY).await;
@@ -312,6 +322,16 @@ impl Workspace {
         .detach();
         // Tasks starting and ending redraw the bottom bar.
         subs.push(cx.observe_global::<lorewright_plugin_ui::tasks::Tasks>(|_, cx| cx.notify()));
+        // Step aside while another program (a game) has the focus.
+        subs.push(
+            cx.observe_window_activation(window, |this: &mut Workspace, window, cx| {
+                this.in_background = !window.is_window_active();
+                background::set_backgrounded(this.in_background);
+                if !this.in_background && std::mem::take(&mut this.check_waiting) {
+                    this.check_for_updates(cx);
+                }
+            }),
+        );
 
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
@@ -328,6 +348,8 @@ impl Workspace {
             focus_handle,
             update_ready: None,
             checking: false,
+            in_background: !window.is_window_active(),
+            check_waiting: false,
             top_bar_hidden: config::top_bar_hidden(),
             _subs: subs,
         }
@@ -1300,6 +1322,7 @@ fn main() {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(800.), px(500.))),
+                inactive_frame_interval: Some(background::INACTIVE_FRAME),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Lorewright".into()),
                     ..Default::default()
