@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_build::map::Feature;
@@ -11,6 +13,102 @@ use lorewright_build::map::Feature;
 use super::{KINDS, MapView, Shape, kind_of};
 
 impl MapView {
+    /// The card by a clicked place: the note's name, what it is and its opening lines, with a way
+    /// to the note itself (the note panel is often behind the map) and into the place's own map.
+    pub(super) fn peek_card(
+        &self,
+        note: usize,
+        inner: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = cx.theme().clone();
+        let (name, about, opening) = match self.host.vault(cx).and_then(|v| v.notes.get(note)) {
+            Some(n) => {
+                let text = lorewright_core::note::plain_links(&lorewright_core::note::opening(&n.body, None));
+                (
+                    n.stem.clone(),
+                    n.components.join(", "),
+                    lorewright_core::note::shorten(text.trim(), 260),
+                )
+            }
+            None => return div().id("peek"),
+        };
+        v_flex()
+            .id("peek")
+            .absolute()
+            .w(px(super::PEEK_W))
+            .p_3()
+            .gap_1()
+            .rounded(theme.radius)
+            .bg(theme.popover)
+            .text_color(theme.popover_foreground)
+            .border_1()
+            .border_color(theme.primary)
+            .shadow_lg()
+            .cursor_default()
+            // The card is not the map: pressing on it neither drags the map nor puts it away.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_start()
+                    .child(div().flex_1().font_semibold().child(name))
+                    .child(
+                        Button::new("peek-close")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Close)
+                            .tooltip("Close (Esc)")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.peek = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .when(!about.is_empty(), |d| {
+                d.child(div().text_xs().text_color(theme.muted_foreground).child(about))
+            })
+            .child(div().text_sm().py_1().map(|d| {
+                if opening.is_empty() {
+                    d.italic()
+                        .text_color(theme.muted_foreground)
+                        .child("Nothing written yet.")
+                } else {
+                    d.child(opening)
+                }
+            }))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("peek-read")
+                            .primary()
+                            .small()
+                            .label("Read note")
+                            .tooltip("Bring the note to the front")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.peek = None;
+                                this.host.show_note(note, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .when_some(inner, |d, k| {
+                        d.child(
+                            Button::new("peek-map")
+                                .outline()
+                                .small()
+                                .label("Open its map")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.peek = None;
+                                    this.open_map(k, cx);
+                                })),
+                        )
+                    }),
+            )
+    }
+
     /// The map-editing toolbox: undo and save, then what can be done to the open note's place.
     pub(super) fn toolbox(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme().clone();
