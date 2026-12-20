@@ -226,7 +226,8 @@ pub fn unlinked_mentions(vault: &Vault, i: usize, limit: usize) -> Vec<Mention> 
     let links = regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern");
     let mut out = Vec::new();
     for (j, n) in vault.notes.iter().enumerate() {
-        if j == i {
+        // Most notes never say the name: skip them without reading the file.
+        if j == i || !re.is_match(&n.body) {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(vault.docs.join(&n.rel)) else {
