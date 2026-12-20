@@ -1,6 +1,6 @@
 # Timeline
 
-The Timeline view (title bar, **Timeline**) shows the vault's history as one zoomable strip: ages
+The Timeline view (top bar, Views, **Timeline**) shows the vault's history as one zoomable strip: ages
 as bands across the top, dated notes in lanes below. The web build shows the same strip, read-only.
 The CLI's `timeline`, `when`, `between`, `alive`, `date set` and `dates migrate` read history the
 same way (see [CLI.md](CLI.md)).

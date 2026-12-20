@@ -5,6 +5,8 @@
 //! is an ordinary gpui panel that only talks to it. So a view can move between crates, or be
 //! switched off, without the app knowing anything about it beyond its [`ViewSpec`].
 
+pub mod tasks;
+
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;

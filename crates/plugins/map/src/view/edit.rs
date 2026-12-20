@@ -529,6 +529,8 @@ impl MapView {
         };
         self.note = format!("Saved {count} place(s); redrawing their maps…");
         cx.notify();
+        let task =
+            lorewright_plugin_ui::tasks::start("Redrawing place maps", format!("{count} place(s)"), cx);
         // Redrawing cuts pictures from the full map: do it off the UI thread, on a fresh read of the vault.
         cx.spawn(async move |this, cx| {
             let done = cx
@@ -547,6 +549,13 @@ impl MapView {
                     Ok::<usize, String>(n)
                 })
                 .await;
+            cx.update(|cx| {
+                let r = match &done {
+                    Ok(n) => Ok(format!("{n} note(s) redrawn")),
+                    Err(e) => Err(format!("Redrawing failed: {e}")),
+                };
+                lorewright_plugin_ui::tasks::finish(task, r, cx)
+            });
             let _ = this.update(cx, |v: &mut MapView, cx| {
                 v.note = match done {
                     Ok(n) => format!("Saved {count} place(s); {n} note(s) redrawn"),

@@ -24,7 +24,7 @@ its default; an id no plugin has is logged as a likely typo.
 graph = false
 ```
 
-A switched-off view loses its title-bar button and its Window menu entry, and its tab closes.
+A switched-off view leaves the Views menu and the ☰ menu's Panels list, and its tab closes.
 In the app, Settings has a Plugins section with a switch for each one; a change applies at once.
 
 ## Writing a view plugin
@@ -37,8 +37,10 @@ In the app, Settings has a Plugins section with a switch for each one; a change 
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
    saved, files reloaded), `trait_colour`, `heading_font`, `map_point` / `set_map_point` (the last point clicked on
    the world map) and `run` (make a change as one checked, undoable transaction). `MadeView::with_status` gives a
-   view a title-bar status button instead of a plain one (Publish (3) · 1 to pull). A view that
+   view a bottom-bar status button instead of a Views menu entry (Publish (3) · 1 to pull). A view that
    saves on Ctrl S answers `lorewright_plugin_ui::Save`, the same action the editor saves with.
+   Long jobs report to the bottom bar's background tasks with `lorewright_plugin_ui::tasks`:
+   `start(label, detail)`, `progress(id, detail, Some(0.0..=1.0))`, then `finish(id, Ok(line) or Err(why))`.
 5. Add the crate to the workspace and to `with_views()` in `crates/app/src/plugins.rs`.
 
 ## Checker rules
@@ -125,5 +127,5 @@ One at a time, each as its own change:
 | Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
 | Site export | tool | stays in the core for now: `lorewright site` is how the web app and the Pages site are built, and its flags are richer than a plugin command's plain words |
-| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and title-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
+| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and bottom-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
 | Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step; the drawing itself stays in `lorewright-build`, which the app no longer depends on. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |

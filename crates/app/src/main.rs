@@ -21,6 +21,7 @@ mod search;
 mod settings_view;
 mod state;
 mod switcher;
+mod tasks_bar;
 mod update;
 mod watch;
 mod wikilinks;
@@ -68,9 +69,16 @@ actions!(
         OpenSettings,
         ZoomIn,
         ZoomOut,
-        ZoomReset
+        ZoomReset,
+        ToggleTopBar,
+        CheckForUpdates
     ]
 );
+
+/// The update check's name in the background tasks.
+pub const CHECK_LABEL: &str = "Checking for updates";
+/// How often an open app looks for a newer version again.
+const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(4 * 60 * 60);
 
 /// The views beside the editor: they open as tabs in the middle.
 struct Views {
@@ -110,6 +118,10 @@ pub struct Workspace {
     focus_handle: FocusHandle,
     /// A downloaded update waiting for a restart.
     update_ready: Option<String>,
+    /// An update check (or its download) is running.
+    checking: bool,
+    /// The top bar is hidden; its menu sits in the bottom bar.
+    top_bar_hidden: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -284,17 +296,22 @@ impl Workspace {
         })
         .detach();
 
-        // Look for an update in the background (installed copies only).
+        // Look for an update now and every few hours (installed copies only). Each check shows in
+        // the bottom bar's background tasks.
         cx.spawn(async move |this, cx| {
-            let found = cx.background_spawn(async { update::fetch() }).await;
-            if let Some(v) = found {
-                let _ = this.update(cx, |w: &mut Workspace, cx| {
-                    w.update_ready = Some(v);
-                    cx.notify();
-                });
+            loop {
+                if this
+                    .update(cx, |w: &mut Workspace, cx| w.check_for_updates(cx))
+                    .is_err()
+                {
+                    break;
+                }
+                cx.background_executor().timer(CHECK_EVERY).await;
             }
         })
         .detach();
+        // Tasks starting and ending redraw the bottom bar.
+        subs.push(cx.observe_global::<lorewright_plugin_ui::tasks::Tasks>(|_, cx| cx.notify()));
 
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
@@ -310,8 +327,80 @@ impl Workspace {
             saved: workspaces::load(),
             focus_handle,
             update_ready: None,
+            checking: false,
+            top_bar_hidden: config::top_bar_hidden(),
             _subs: subs,
         }
+    }
+
+    /// Ask GitHub for a newer version, and download it if there is one, as a background task the
+    /// bottom bar shows. Does nothing while a check is running or an update is waiting.
+    pub fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        use lorewright_plugin_ui::tasks;
+        use std::sync::atomic::{AtomicI16, Ordering};
+        if self.checking {
+            return;
+        }
+        if let Some(v) = &self.update_ready {
+            let id = tasks::start(CHECK_LABEL, "", cx);
+            tasks::done(id, format!("{v} is ready: restart to update"), cx);
+            return;
+        }
+        self.checking = true;
+        let channel = config::channel().name();
+        let id = tasks::start(CHECK_LABEL, format!("Asking GitHub ({channel} channel)"), cx);
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_spawn(async { update::check() }).await;
+            let outcome: Result<String, String> = match found {
+                update::Check::NotInstalled => Ok("Not installed, so this copy doesn't update itself".into()),
+                update::Check::UpToDate(v) => Ok(format!("Up to date ({v}, {channel})")),
+                update::Check::Failed(e) => Err(format!("Couldn't ask GitHub: {e}")),
+                update::Check::Available(um, info) => {
+                    let v = update::version_of(&info);
+                    cx.update(|cx| tasks::progress(id, format!("Downloading {v}"), Some(0.), cx));
+                    let pct = std::sync::Arc::new(AtomicI16::new(0));
+                    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let job = {
+                        let (pct, done) = (pct.clone(), done.clone());
+                        cx.background_spawn(async move {
+                            let r = update::download(&um, &info, pct);
+                            done.store(true, Ordering::Relaxed);
+                            r
+                        })
+                    };
+                    // Show how far the download has got while it runs.
+                    while !done.load(Ordering::Relaxed) {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(250))
+                            .await;
+                        let p = pct.load(Ordering::Relaxed).clamp(0, 100) as f32 / 100.;
+                        let label = format!("Downloading {v}");
+                        cx.update(|cx| tasks::progress(id, label, Some(p), cx));
+                    }
+                    match job.await {
+                        Ok(v) => {
+                            let _ = this.update(cx, |w: &mut Workspace, cx| {
+                                w.update_ready = Some(v.clone());
+                                cx.notify();
+                            });
+                            Ok(format!("{v} is ready: restart to update"))
+                        }
+                        Err(e) => Err(format!("Couldn't download {v}: {e}")),
+                    }
+                }
+            };
+            let _ = this.update(cx, |w: &mut Workspace, cx| {
+                w.checking = false;
+                tasks::finish(id, outcome, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn toggle_top_bar(&mut self, cx: &mut Context<Self>) {
+        self.top_bar_hidden = !self.top_bar_hidden;
+        config::set_top_bar_hidden(self.top_bar_hidden);
+        cx.notify();
     }
 
     /// The note panel in use: the last one clicked or typed in.
@@ -591,76 +680,170 @@ impl Workspace {
     }
 
     /// The Window menu: every panel (ticked when on screen) and the workspaces.
-    fn window_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The ☰ menu: the vault, the panels and workspaces, and the app. In the top bar, or the
+    /// bottom bar while the top bar is hidden.
+    fn main_menu(&self, id: &'static str, up: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity().downgrade();
-        Button::new("window-menu")
+        let focus = self.focus_handle.clone();
+        let hidden = self.top_bar_hidden;
+        let ready = self.update_ready.clone();
+        Button::new(id)
+            .ghost()
+            .xsmall()
+            .icon(IconName::Menu)
+            .tooltip("Menu: vault, panels, workspaces, settings and updates")
+            .dropdown_menu_with_anchor(
+                if up { Anchor::BottomLeft } else { Anchor::TopLeft },
+                move |menu, window, cx| {
+                    let Some(ws) = this.upgrade() else { return menu };
+                    let w = ws.read(cx);
+                    let area = w.dock_area.read(cx);
+                    let shown: Vec<(&'static str, bool)> = w
+                        .panels
+                        .all()
+                        .iter()
+                        .map(|p| (p.title, p.is_shown(area, cx)))
+                        .collect();
+                    let active = w.saved.active.clone();
+                    let saved: Vec<String> = w.saved.saved.keys().cloned().collect();
+                    let weak = ws.downgrade();
+
+                    let mut menu = menu
+                        .action_context(focus.clone())
+                        .min_w(px(240.))
+                        .menu_with_icon("Open vault…", IconName::FolderOpen, Box::new(OpenVault))
+                        .separator()
+                        .menu("Go to note…", Box::new(OpenSwitcher))
+                        .menu("Search inside notes…", Box::new(SearchNotes))
+                        .menu("New note…", Box::new(NewNote))
+                        .menu("Undo last change", Box::new(UndoChange))
+                        .separator();
+                    {
+                        let weak = weak.clone();
+                        menu = menu.submenu_with_icon(
+                            Some(IconName::LayoutDashboard.into()),
+                            "Panels",
+                            window,
+                            cx,
+                            move |mut m, _, _| {
+                                for (ix, (title, on)) in shown.iter().cloned().enumerate() {
+                                    let weak = weak.clone();
+                                    m = m.item(PopupMenuItem::new(title).checked(on).on_click(
+                                        move |_, window, cx| {
+                                            let _ = weak.update(cx, |w, cx| w.toggle_panel(ix, window, cx));
+                                        },
+                                    ));
+                                }
+                                m
+                            },
+                        );
+                    }
+                    {
+                        let weak = weak.clone();
+                        menu = menu.submenu("Workspaces", window, cx, move |mut m, _, _| {
+                            for (name, _) in workspaces::BUILT_IN {
+                                let weak = weak.clone();
+                                let on = active.as_deref() == Some(*name);
+                                m = m.item(PopupMenuItem::new(*name).checked(on).on_click(
+                                    move |_, window, cx| {
+                                        let _ = weak.update(cx, |w, cx| w.use_workspace(name, window, cx));
+                                    },
+                                ));
+                            }
+                            for name in &saved {
+                                let weak = weak.clone();
+                                let on = active.as_deref() == Some(name.as_str());
+                                let n = name.clone();
+                                m = m.item(PopupMenuItem::new(name.clone()).checked(on).on_click(
+                                    move |_, window, cx| {
+                                        let _ = weak.update(cx, |w, cx| w.use_workspace(&n, window, cx));
+                                    },
+                                ));
+                            }
+                            m = m.separator();
+                            {
+                                let weak = weak.clone();
+                                m = m.item(PopupMenuItem::new("Save workspace as…").on_click(
+                                    move |_, window, cx| {
+                                        let _ = weak.update(cx, |w, cx| w.save_workspace_dialog(window, cx));
+                                    },
+                                ));
+                            }
+                            if let Some(name) = active.clone().filter(|a| saved.contains(a)) {
+                                let weak = weak.clone();
+                                m = m.item(PopupMenuItem::new(format!("Delete “{name}”")).danger().on_click(
+                                    move |_, _, cx| {
+                                        let _ = weak.update(cx, |w, cx| w.delete_workspace(&name, cx));
+                                    },
+                                ));
+                            }
+                            m
+                        });
+                    }
+                    menu = menu
+                        .menu(
+                            if hidden {
+                                "Show the top bar"
+                            } else {
+                                "Hide the top bar"
+                            },
+                            Box::new(ToggleTopBar),
+                        )
+                        .separator()
+                        .menu("Command palette…", Box::new(CommandPalette))
+                        .menu_with_icon("Settings", IconName::Settings, Box::new(OpenSettings));
+                    menu = match &ready {
+                        Some(v) => {
+                            let weak = weak.clone();
+                            menu.item(
+                                PopupMenuItem::new(format!("Restart to update ({v})"))
+                                    .icon(IconName::RefreshCw)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = weak.update(cx, |w, cx| w.save_notes(cx));
+                                        update::restart();
+                                    }),
+                            )
+                        }
+                        None => menu.menu_with_icon(
+                            "Check for updates",
+                            IconName::RefreshCw,
+                            Box::new(CheckForUpdates),
+                        ),
+                    };
+                    menu.separator().menu("Quit", Box::new(Quit))
+                },
+            )
+    }
+
+    /// The top bar's Views menu: every switched-on plugin's view (Map, Timeline, Generate…), one
+    /// button where each used to have its own.
+    fn views_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.entity().downgrade();
+        let views: Vec<(&'static str, &'static str)> = self
+            .panels
+            .plugins
+            .iter()
+            .filter(|(panel, _)| {
+                // Views with a status button (Publish) open from the bottom bar instead.
+                !self
+                    .plugin_views
+                    .iter()
+                    .any(|v| v.panel == *panel && v.status.is_some())
+            })
+            .map(|(panel, slot)| (*panel, slot.title))
+            .collect();
+        Button::new("views-menu")
             .ghost()
             .xsmall()
             .icon(IconName::LayoutDashboard)
-            .label("Window")
-            .tooltip("Show or hide panels, and switch workspaces")
-            .dropdown_menu(move |mut menu, _, cx| {
-                let Some(ws) = this.upgrade() else { return menu };
-                let w = ws.read(cx);
-                let area = w.dock_area.read(cx);
-                let shown: Vec<(&'static str, bool)> = w
-                    .panels
-                    .all()
-                    .iter()
-                    .map(|p| (p.title, p.is_shown(area, cx)))
-                    .collect();
-                let active = w.saved.active.clone();
-                let saved: Vec<String> = w.saved.saved.keys().cloned().collect();
-
-                menu = menu.label("Panels");
-                for (ix, (title, on)) in shown.into_iter().enumerate() {
-                    let ws = ws.downgrade();
-                    menu = menu.item(
-                        PopupMenuItem::new(title)
-                            .checked(on)
-                            .on_click(move |_, window, cx| {
-                                let _ = ws.update(cx, |w, cx| w.toggle_panel(ix, window, cx));
-                            }),
-                    );
-                }
-                menu = menu.separator().label("Workspaces");
-                for (name, _) in workspaces::BUILT_IN {
-                    let ws = ws.downgrade();
-                    let on = active.as_deref() == Some(*name);
-                    menu = menu.item(
-                        PopupMenuItem::new(*name)
-                            .checked(on)
-                            .on_click(move |_, window, cx| {
-                                let _ = ws.update(cx, |w, cx| w.use_workspace(name, window, cx));
-                            }),
-                    );
-                }
-                for name in &saved {
-                    let ws = ws.downgrade();
-                    let on = active.as_deref() == Some(name.as_str());
-                    let n = name.clone();
-                    menu = menu.item(PopupMenuItem::new(name.clone()).checked(on).on_click(
-                        move |_, window, cx| {
-                            let _ = ws.update(cx, |w, cx| w.use_workspace(&n, window, cx));
-                        },
-                    ));
-                }
-                menu = menu.separator();
-                {
-                    let ws = ws.downgrade();
-                    menu = menu.item(PopupMenuItem::new("Save workspace as…").on_click(
-                        move |_, window, cx| {
-                            let _ = ws.update(cx, |w, cx| w.save_workspace_dialog(window, cx));
-                        },
-                    ));
-                }
-                if let Some(name) = active.filter(|a| saved.contains(a)) {
-                    let ws = ws.downgrade();
-                    menu = menu.item(PopupMenuItem::new(format!("Delete “{name}”")).danger().on_click(
-                        move |_, _, cx| {
-                            let _ = ws.update(cx, |w, cx| w.delete_workspace(&name, cx));
-                        },
-                    ));
+            .label("Views")
+            .tooltip("Open a view: Map, Timeline, Generate and the rest")
+            .dropdown_menu(move |mut menu, _, _| {
+                for (panel, title) in views.iter().copied() {
+                    let this = this.clone();
+                    menu = menu.item(PopupMenuItem::new(title).on_click(move |_, window, cx| {
+                        let _ = this.update(cx, |w, cx| w.show_view(ViewKind::Plugin(panel), window, cx));
+                    }));
                 }
                 menu
             })
@@ -836,7 +1019,11 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let window_menu = self.window_menu(cx);
+        let menu_top = self.main_menu("menu-top", false, cx);
+        let menu_bottom = self.main_menu("menu-bottom", true, cx);
+        let views_menu = self.views_menu(cx);
+        let tasks = tasks_bar::indicator(cx.entity().downgrade(), cx);
+        let hidden = self.top_bar_hidden;
         let lore = self.lore.read(cx);
         let vault_name = lore
             .root()
@@ -848,125 +1035,62 @@ impl Render for Workspace {
         let has_vault = lore.vault.is_some();
         let theme = cx.theme();
 
-        let top =
-            h_flex()
-                .px_2()
-                .py_1()
-                .gap_2()
-                .border_b_1()
-                .border_color(theme.border)
-                .bg(theme.title_bar)
-                .child(
-                    div()
-                        .font_family(look::heading_font(cx))
-                        .font_semibold()
-                        .text_color(theme.primary)
-                        .child("Lorewright"),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(vault_name),
-                )
-                .child(
-                    Button::new("open-vault")
-                        .ghost()
+        // The top bar: the menu, where you are, and the two things you reach for. Status lives in
+        // the bottom bar, panels and the rest in the menu.
+        let top = h_flex()
+            .px_2()
+            .py_1()
+            .gap_2()
+            .items_center()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.title_bar)
+            .child(menu_top)
+            .child(
+                div()
+                    .font_family(look::heading_font(cx))
+                    .font_semibold()
+                    .text_color(theme.primary)
+                    .child("Lorewright"),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(vault_name),
+            )
+            .child(views_menu)
+            .child(div().flex_1())
+            .when_some(self.update_ready.clone(), |d, v| {
+                d.child(
+                    Button::new("restart-update")
+                        .primary()
                         .xsmall()
-                        .icon(IconName::FolderOpen)
-                        .label("Open vault…")
-                        .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
+                        .label(format!("Restart to update ({v})"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.save_notes(cx);
+                            update::restart();
+                        })),
                 )
-                .child(window_menu)
-                .child(div().flex_1())
-                .when_some(self.update_ready.clone(), |d, v| {
-                    d.child(
-                        Button::new("restart-update")
-                            .primary()
-                            .xsmall()
-                            .label(format!("Restart to update ({v})"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.save_notes(cx);
-                                update::restart();
-                            })),
-                    )
-                })
-                .children(
-                    // Plugin views' status buttons (Publish (3) · 1 to pull), for plugins that are on.
-                    self.plugin_views
-                        .iter()
-                        .filter(|v| self.panels.plugin(v.panel).is_some())
-                        .filter_map(|v| Some((v.panel, v.status.as_ref()?(cx)?)))
-                        .map(|(panel, b)| {
-                            Button::new(SharedString::from(format!("status-{panel}")))
-                                .xsmall()
-                                .map(|x| if b.loud { x.outline() } else { x.ghost() })
-                                .when_some(b.icon, |x, i| x.icon(i))
-                                .label(b.label)
-                                .tooltip(b.tooltip)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.show_view(ViewKind::Plugin(panel), window, cx)
-                                }))
-                        })
-                        .collect::<Vec<_>>(),
-                )
-                .child(
-                    Button::new("settings")
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Settings)
-                        .label(format!(
-                            "v{} · {}",
-                            env!("CARGO_PKG_VERSION"),
-                            config::channel().name()
-                        ))
-                        .tooltip("Settings: theme, fonts, colours and updates")
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.show_view(ViewKind::Settings, window, cx)),
-                        ),
-                )
-                .children({
-                    // The switched-on plugins' views.
-                    let mut views: Vec<(SharedString, &'static str, ViewKind)> = Vec::new();
-                    for (panel, slot) in &self.panels.plugins {
-                        if self
-                            .plugin_views
-                            .iter()
-                            .any(|v| v.panel == *panel && v.status.is_some())
-                        {
-                            continue;
-                        }
-                        views.push((
-                            format!("view-{panel}").into(),
-                            slot.title,
-                            ViewKind::Plugin(panel),
-                        ));
-                    }
-                    views.into_iter().map(|(id, label, kind)| {
-                        Button::new(id).ghost().xsmall().label(label).on_click(
-                            cx.listener(move |this, _, window, cx| this.show_view(kind, window, cx)),
-                        )
-                    })
-                })
-                .child(
-                    Button::new("undo-change")
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Undo2)
-                        .label("Undo last change")
-                        .tooltip("Undo the last saved change (Ctrl Alt Z)")
-                        .on_click(cx.listener(|this, _, window, cx| this.undo_change(window, cx))),
-                )
-                .child(
-                    Button::new("goto")
-                        .outline()
-                        .xsmall()
-                        .icon(IconName::Search)
-                        .label("Go to note…   Ctrl K")
-                        .on_click(
-                            cx.listener(|this, _, window, cx| switcher::open(this.lore.clone(), window, cx)),
-                        ),
-                );
+            })
+            .child(
+                Button::new("goto")
+                    .outline()
+                    .xsmall()
+                    .icon(IconName::Search)
+                    .label("Go to note…   Ctrl K")
+                    .on_click(
+                        cx.listener(|this, _, window, cx| switcher::open(this.lore.clone(), window, cx)),
+                    ),
+            )
+            .child(
+                Button::new("hide-top-bar")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::ChevronUp)
+                    .tooltip("Hide the top bar (Ctrl Shift B)")
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_top_bar(cx))),
+            );
 
         let main: AnyElement = if has_vault {
             self.dock_area.clone().into_any_element()
@@ -994,7 +1118,36 @@ impl Render for Workspace {
                 .into_any_element()
         };
 
+        // Plugin views' status buttons (Publish (3) · 1 to pull), for plugins that are on.
+        let plugin_status: Vec<_> = self
+            .plugin_views
+            .iter()
+            .filter(|v| self.panels.plugin(v.panel).is_some())
+            .filter_map(|v| Some((v.panel, v.status.as_ref()?(cx)?)))
+            .map(|(panel, b)| {
+                Button::new(SharedString::from(format!("status-{panel}")))
+                    .xsmall()
+                    .map(|x| if b.loud { x.outline() } else { x.ghost() })
+                    .when_some(b.icon, |x, i| x.icon(i))
+                    .label(b.label)
+                    .tooltip(b.tooltip)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_view(ViewKind::Plugin(panel), window, cx)
+                    }))
+            })
+            .collect();
+
         let status = StatusBar::new()
+            .when(hidden, |s| {
+                s.left(menu_bottom).left(
+                    Button::new("show-top-bar")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::ChevronDown)
+                        .tooltip("Show the top bar (Ctrl Shift B)")
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_top_bar(cx))),
+                )
+            })
             .left(Self::toggle_dock_button(
                 "t-left",
                 IconName::PanelLeft,
@@ -1015,7 +1168,38 @@ impl Render for Workspace {
             } else {
                 format!("{problems} problems")
             }))
-            .child(Self::toggle_dock_button(
+            .right(tasks)
+            // With the top bar hidden, a waiting update still shows.
+            .when_some(self.update_ready.clone().filter(|_| hidden), |s, v| {
+                s.right(
+                    Button::new("restart-update-bottom")
+                        .primary()
+                        .xsmall()
+                        .label(format!("Restart to update ({v})"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.save_notes(cx);
+                            update::restart();
+                        })),
+                )
+            });
+        let status = plugin_status
+            .into_iter()
+            .fold(status, |s, b| s.right(b))
+            .right(
+                Button::new("settings")
+                    .ghost()
+                    .xsmall()
+                    .label(format!(
+                        "v{} · {}",
+                        env!("CARGO_PKG_VERSION"),
+                        config::channel().name()
+                    ))
+                    .tooltip("Settings: theme, fonts, colours and updates")
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.show_view(ViewKind::Settings, window, cx)),
+                    ),
+            )
+            .right(Self::toggle_dock_button(
                 "t-right",
                 IconName::PanelRight,
                 "Details",
@@ -1083,7 +1267,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(1., cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(-1., cx)))
             .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(0., cx)))
-            .child(top)
+            .on_action(cx.listener(|this, _: &ToggleTopBar, _, cx| this.toggle_top_bar(cx)))
+            .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.check_for_updates(cx)))
+            .when(!hidden, |d| d.child(top))
             .child(div().flex_1().min_h_0().child(main))
             .child(status)
     }

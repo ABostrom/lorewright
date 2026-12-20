@@ -17,6 +17,9 @@ struct Config {
     /// The note last open in each vault (vault folder -> note path), to start there next time.
     #[serde(default)]
     last_notes: std::collections::BTreeMap<String, String>,
+    /// The top bar hidden (its menu then sits in the bottom bar).
+    #[serde(default)]
+    hide_top_bar: bool,
 }
 
 fn config_file() -> Option<PathBuf> {
@@ -83,6 +86,16 @@ pub fn channel() -> Channel {
 pub fn set_channel(ch: Channel) {
     let mut c = load();
     c.update_channel = Some(ch.name().to_string());
+    store(&c);
+}
+
+pub fn top_bar_hidden() -> bool {
+    load().hide_top_bar
+}
+
+pub fn set_top_bar_hidden(hidden: bool) {
+    let mut c = load();
+    c.hide_top_bar = hidden;
     store(&c);
 }
 

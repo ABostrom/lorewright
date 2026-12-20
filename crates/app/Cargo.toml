@@ -37,6 +37,7 @@ lsp-types = "0.97"
 notify = "9"
 serde_json.workspace = true
 velopack = "1"
+jiff = "1"
 
 # Also when cross-compiling for Windows from Linux (scripts/release-local.sh), with MinGW's windres.
 [build-dependencies]

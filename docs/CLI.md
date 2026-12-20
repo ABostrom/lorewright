@@ -173,7 +173,7 @@ and Save commits the file to that repository on `--branch` (default `master`).
 | `sync --refs` | List the safety refs, newest first (`git reset --hard <ref>` goes back to one). |
 
 The remote is the one called `github`, else one on github.com, else the branch's upstream, else `origin`.
-It uses your own `git` and its sign-in. The app's **Publish** button (title bar) does the same.
+It uses your own `git` and its sign-in. The app's **Publish** button (bottom bar) does the same.
 
 In the app, the Publish panel's **Sync automatically** pulls when the vault opens and runs a sync round every few minutes (`.lorewright/sync.toml`: `auto`, `every_minutes`, `commit`, `push`). A round commits only the notes saved in the app since the last one; edits made in other programs wait for Publish. **Sync now** runs a round at once.
 

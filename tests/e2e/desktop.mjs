@@ -105,6 +105,14 @@ async function clickText(phrase, opts) {
   await sleep(500);
 }
 
+/// Open a plugin's view from the top bar's Views menu.
+async function openView(name) {
+  const views = await waitFor("Views");
+  click(views.x, views.y);
+  await sleep(500);
+  await clickText(name, { below: views.y + 10, before: views.x + 300 });
+}
+
 const appProc = spawn(app, [vault], { env, stdio: ["ignore", "ignore", "pipe"] });
 let appLog = "";
 appProc.stderr.on("data", (d) => (appLog += d));
@@ -143,14 +151,14 @@ await test("edits a note and saves it to disk (Ctrl S)", async () => {
 });
 
 await test("shows the timeline", async () => {
-  await clickText("Timeline");
+  await openView("Timeline");
   await waitFor("Long Frost");
   await sleep(600);
   shot(grab("desktop-timeline"), "desktop-timeline");
 });
 
 await test("shows the map", async () => {
-  await clickText("Map");
+  await openView("Map");
   await sleep(1500);
   shot(grab("desktop-map"), "desktop-map");
 });
@@ -188,7 +196,7 @@ await test("moves a place on the map and saves it", async () => {
 
 await test("generates two villagers and locks them in", async () => {
   const before = readdirSync(join(vault, "docs", "Societies")).length;
-  await clickText("Generate");
+  await openView("Generate");
   await clickText("household");
   // The button, not the words "lock it in" in the panel's first line.
   const top = (await waitFor("household")).y + 10;
