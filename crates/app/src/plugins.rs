@@ -128,6 +128,10 @@ impl Host for LoreHost {
         self.lore.update(cx, |l, cx| l.open_note(i, cx));
     }
 
+    fn show_note(&self, i: usize, cx: &mut App) {
+        self.lore.update(cx, |l, cx| l.show_note(i, cx));
+    }
+
     fn subscribe(&self, cx: &mut App, f: OnEvent) -> Subscription {
         cx.subscribe(&self.lore, move |_, ev: &LoreEvent, cx| {
             f(

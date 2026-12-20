@@ -48,6 +48,12 @@ pub struct NoteEditor {
     id: EntityId,
     /// The shown note's path in the vault, so it can be found again after notes come and go.
     rel: Option<String>,
+    /// Whether the panel is its tab group's showing tab. The dock tells the showing tab, not the
+    /// ones behind it, so this starts false and the first `set_active` puts it right.
+    shown: bool,
+    /// A note was opened here while the panel was behind another tab (a click on the map, say):
+    /// its tab is marked until it's looked at, so the click visibly went somewhere.
+    unseen: bool,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -116,7 +122,10 @@ impl NoteEditor {
                 |this: &mut Self, _, ev: &LoreEvent, window, cx| match ev {
                     LoreEvent::NoteOpened => {
                         if this.is_active(cx) && this.lore.read(cx).current != this.note {
-                            this.load_current(window, cx)
+                            this.load_current(window, cx);
+                            if !this.shown {
+                                this.unseen = true;
+                            }
                         }
                     }
                     LoreEvent::VaultOpened => {
@@ -172,6 +181,8 @@ impl NoteEditor {
             tab,
             id: cx.entity_id(),
             rel: None,
+            shown: false,
+            unseen: false,
             status: "".into(),
             loading: false,
             _autosave: None,
@@ -810,9 +821,12 @@ impl BasePanel for NoteEditor {
     }
 
     fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.shown = active;
         if active {
+            self.unseen = false;
             self.activate(cx);
         }
+        cx.notify();
     }
 
     fn on_removed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -858,9 +872,22 @@ impl Panel for NoteEditor {
         {
             Some(n) => {
                 let dirty = if self.dirty(cx) { " •" } else { "" };
-                format!("{}{dirty}", n.stem)
+                let title = format!("{}{dirty}", n.stem);
+                if self.unseen {
+                    // Opened from elsewhere while behind another tab: the tab lights up.
+                    let accent = cx.theme().primary;
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .text_color(accent)
+                        .child(div().size(px(6.)).rounded(px(6.)).bg(accent))
+                        .child(title)
+                        .into_any_element()
+                } else {
+                    title.into_any_element()
+                }
             }
-            _ => "Note".to_string(),
+            _ => "Note".into_any_element(),
         }
     }
 }
