@@ -5,6 +5,72 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
+static LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"!?\[\[([^\[\]|]*)(?:\|([^\[\]]*))?\]\]").unwrap());
+
+/// The opening of a note's body (or of one of its sections): its first prose paragraph, with
+/// `%% comments %%` gone and lists, tables, quotes and embeds before it passed over. Long
+/// openings are cut at a word, about 420 characters in.
+pub fn opening(body: &str, heading: Option<&str>) -> String {
+    let body = COMMENT.replace_all(body, "");
+    let mut lines = body.lines();
+    if let Some(h) = heading {
+        let want = h.trim().to_lowercase();
+        for l in lines.by_ref() {
+            let t = l.trim_start();
+            let text = t
+                .trim_start_matches('#')
+                .trim()
+                .replace("[[", "")
+                .replace("]]", "")
+                .to_lowercase();
+            if t.starts_with('#') && text == want {
+                break;
+            }
+        }
+    }
+    let mut para = Vec::new();
+    for l in lines {
+        let t = l.trim();
+        if t.starts_with('#') && !para.is_empty() {
+            break;
+        }
+        let not_prose =
+            t.starts_with("- ") || t.starts_with("* ") || t.starts_with('|') || t.starts_with('>');
+        if t.is_empty() || t.starts_with('#') || t.starts_with("![[") || not_prose {
+            if !para.is_empty() {
+                break;
+            }
+            continue;
+        }
+        para.push(t.to_string());
+    }
+    shorten(&para.join(" "), 420)
+}
+
+/// `text` cut at a word to at most about `max` characters, with `…` when cut.
+pub fn shorten(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max).collect();
+    if let Some(cut) = out.rfind(' ') {
+        out.truncate(cut);
+    }
+    out.push('…');
+    out
+}
+
+/// `[[Note|shown]]` -> `shown`, `[[Note]]` -> `Note`: links as plain words.
+pub fn plain_links(text: &str) -> String {
+    LINK.replace_all(text, |c: &regex::Captures| match c.get(2) {
+        Some(shown) => shown.as_str().to_string(),
+        None => c[1].split('#').next().unwrap_or("").to_string(),
+    })
+    .into_owned()
+}
+
 static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Za-z_][\w -]*?):(.*)$").unwrap());
 
 #[derive(Debug, Clone)]
@@ -293,5 +359,35 @@ mod scan {
                 .collect();
             assert_eq!(old, super::links(s), "{s}");
         }
+    }
+}
+
+#[cfg(test)]
+mod openings {
+    use super::{opening, plain_links, shorten};
+
+    #[test]
+    fn opening_skips_the_map_block_and_lists() {
+        let body = "%% map: start %%\n![[x map.jpg]]\n%% map: end %%\n\n# Aeloria\n\n- a list\n\nThe [[Old Port|port]] city.\nStill the same paragraph.\n\nSecond paragraph.";
+        assert_eq!(
+            opening(body, None),
+            "The [[Old Port|port]] city. Still the same paragraph."
+        );
+        assert_eq!(
+            plain_links(&opening(body, None)),
+            "The port city. Still the same paragraph."
+        );
+    }
+
+    #[test]
+    fn opening_of_a_section() {
+        let body = "Intro.\n\n## History\n\nLong ago.\n";
+        assert_eq!(opening(body, Some("history")), "Long ago.");
+    }
+
+    #[test]
+    fn shorten_cuts_at_a_word() {
+        assert_eq!(shorten("one two three", 20), "one two three");
+        assert_eq!(shorten("one two three", 9), "one two…");
     }
 }

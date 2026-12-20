@@ -68,49 +68,7 @@ pub fn to_markdown(body: &str, find: impl Fn(&str) -> Option<String>) -> String 
 
 /// The opening of a note (or of one of its sections), for showing it embedded in another.
 pub fn excerpt(body: &str, heading: Option<&str>) -> String {
-    let body = COMMENT.replace_all(body, "");
-    let mut lines = body.lines();
-    if let Some(h) = heading {
-        let want = h.trim().to_lowercase();
-        for l in lines.by_ref() {
-            let t = l.trim_start();
-            let text = t
-                .trim_start_matches('#')
-                .trim()
-                .replace("[[", "")
-                .replace("]]", "")
-                .to_lowercase();
-            if t.starts_with('#') && text == want {
-                break;
-            }
-        }
-    }
-    let mut para = Vec::new();
-    for l in lines {
-        let t = l.trim();
-        if t.starts_with('#') && !para.is_empty() {
-            break;
-        }
-        // The first prose paragraph: lists, tables, quotes and embeds before it are passed over.
-        let not_prose =
-            t.starts_with("- ") || t.starts_with("* ") || t.starts_with('|') || t.starts_with('>');
-        if t.is_empty() || t.starts_with('#') || t.starts_with("![[") || not_prose {
-            if !para.is_empty() {
-                break;
-            }
-            continue;
-        }
-        para.push(t.to_string());
-    }
-    let mut text = para.join(" ");
-    if text.chars().count() > 420 {
-        text = text.chars().take(420).collect::<String>();
-        if let Some(cut) = text.rfind(' ') {
-            text.truncate(cut);
-        }
-        text.push('…');
-    }
-    text
+    lorewright_core::note::opening(body, heading)
 }
 
 /// [`to_markdown`], with `![[Note]]` shown as a quote of the note's opening: `note` gives a

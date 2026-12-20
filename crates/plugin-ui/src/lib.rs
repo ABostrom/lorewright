@@ -56,6 +56,10 @@ pub trait Host: 'static {
     fn current(&self, cx: &App) -> Option<usize>;
     /// Make a note the current one (the editor opens it).
     fn open_note(&self, i: usize, cx: &mut App);
+    /// Open a note and bring the note panel to the front, for a "read this note" button.
+    fn show_note(&self, i: usize, cx: &mut App) {
+        self.open_note(i, cx);
+    }
     /// Call `f` on every change. Keep the subscription for as long as the view lives.
     fn subscribe(&self, cx: &mut App, f: OnEvent) -> Subscription;
     /// Read the vault from disk again, after something outside the app changed files (a pull).

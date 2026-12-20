@@ -5,6 +5,10 @@
 //! where each place sits. The view shows one at a time: a breadcrumb goes back up, a place with a
 //! map of its own wears a ring (double-click it to go in), and opening a note that sits on another
 //! map moves the view there.
+//!
+//! The note panel often sits behind the map, in the same tabs, so a click also opens a card on the
+//! map by the place: the note's name, what it is and its opening lines, with a button that brings
+//! the note forward. The note's tab lights up until it's looked at.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +34,10 @@ mod nav;
 mod panels;
 
 use edit::round;
+
+/// The card by a clicked place: its width, and about its tallest.
+const PEEK_W: f32 = 280.;
+const PEEK_H: f32 = 250.;
 
 /// Largest side of the picture the view draws. The full map can be bigger than a GPU texture allows.
 const PREVIEW: u32 = 4096;
@@ -107,6 +115,10 @@ pub struct MapView {
     spread: f64,
     /// Fit the map to the view once the view has a size (a newly opened map).
     fit_pending: bool,
+    /// The note whose card shows by its place (it was opened by clicking the map).
+    peek: Option<usize>,
+    /// A pin was clicked in the current mouse press, so the map's own click keeps the card.
+    peek_click: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -202,6 +214,10 @@ impl MapView {
                 let _ = me.update(cx, |this, cx| match ev {
                     HostEvent::VaultOpened | HostEvent::Reloaded => this.load(cx),
                     HostEvent::NoteOpened => {
+                        // A note opened some other way (the Outliner, a link) takes the card away.
+                        if this.peek != this.host.current(cx) {
+                            this.peek = None;
+                        }
                         this.deselected = false;
                         this.show_current(cx);
                         cx.notify()
@@ -243,6 +259,8 @@ impl MapView {
             filling: None,
             spread: 30.,
             fit_pending: false,
+            peek: None,
+            peek_click: false,
             _subs: subs,
         };
         v.load(cx);
@@ -845,6 +863,10 @@ impl Render for MapView {
                             }
                             this.deselected = false;
                             this.host.open_note(i, cx);
+                            // Say where it went: a card by the place, with a way to the note.
+                            this.peek = (!this.edit).then_some(i);
+                            this.peek_click = true;
+                            cx.notify();
                         }))
                     }),
             );
@@ -943,6 +965,35 @@ impl Render for MapView {
             }
         }
 
+        if self.peek.is_some()
+            && self.peek == current
+            && !self.edit
+            && let (Some(i), Some(at)) = (
+                current,
+                m.places
+                    .iter()
+                    .find(|p| p.note.is_some() && p.note == marked)
+                    .map(|p| p.feature.label_at()),
+            )
+        {
+            let inner = marked
+                .and_then(|k| self.host.vault(cx).and_then(|v| v.notes.get(k)))
+                .and_then(|n| self.atlas.of_place(&n.stem))
+                .filter(|&k| k != self.at);
+            // Beside the place, on whichever side has room, and kept inside the view.
+            let (x, y) = (at[0] as f32 * w, at[1] as f32 * h);
+            let view = self.view.get().size;
+            let (vw, vh) = (f32::from(view.width), f32::from(view.height));
+            let (pan_x, pan_y) = (f32::from(self.pan.x), f32::from(self.pan.y));
+            let left = if pan_x + x + 14. + PEEK_W > vw - 8. {
+                x - 14. - PEEK_W
+            } else {
+                x + 14.
+            };
+            let top = (y - 14.).min(vh - pan_y - PEEK_H).max(8. - pan_y);
+            layer = layer.child(self.peek_card(i, inner, cx).left(px(left)).top(px(top)));
+        }
+
         let legend = self.legend(cx);
 
         let view = self.view.clone();
@@ -1006,6 +1057,10 @@ impl Render for MapView {
                     }
                 }
                 match e.keystroke.key.as_str() {
+                    "escape" if this.peek.is_some() => {
+                        this.peek = None;
+                        cx.notify();
+                    }
                     "+" | "=" => this.set_zoom(this.zoom * 1.25, cx),
                     "-" => this.set_zoom(this.zoom / 1.25, cx),
                     "0" => this.fit(cx),
@@ -1075,6 +1130,7 @@ impl Render for MapView {
                         MouseButton::Left,
                         cx.listener(|this, e: &MouseDownEvent, window, cx| {
                             window.focus(&this.focus_handle, cx);
+                            this.peek_click = false;
                             if e.click_count == 2 && this.drawing.is_none() && this.edit {
                                 // In edit mode, double-clicking empty map lets go of the selection.
                                 this.deselected = true;
@@ -1174,6 +1230,10 @@ impl Render for MapView {
                                     this.finish_drawing(cx);
                                 }
                             } else if this.drawing.is_none() && this.dragged <= 4. {
+                                // A click on empty map puts the card away (a pin's click keeps it).
+                                if !std::mem::take(&mut this.peek_click) {
+                                    this.peek = None;
+                                }
                                 // A plain click remembers the spot, so Generate can make a place there.
                                 if let Some(at) = this.frac(e.position) {
                                     let at = round(at);
