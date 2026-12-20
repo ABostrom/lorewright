@@ -35,6 +35,9 @@ pub struct FamilyTree {
     focus_handle: FocusHandle,
     host: HostRef,
     family: Family,
+    /// The vault changed since `family` was worked out: redo it at the next draw (not while the
+    /// panel is hidden).
+    stale: bool,
     up: usize,
     down: usize,
     size: Rc<Cell<Size<Pixels>>>,
@@ -90,14 +93,12 @@ impl FamilyTree {
     pub fn new(host: HostRef, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Type a name"));
         let me = cx.weak_entity();
-        let watch = host.clone();
         let subs = vec![host.subscribe(
             cx,
             Box::new(move |ev, cx| {
-                let watch = watch.clone();
                 let _ = me.update(cx, |this, cx| {
                     if ev.vault_changed() {
-                        this.family = watch.vault(cx).map(crate::kin::family).unwrap_or_default();
+                        this.stale = true;
                     }
                     cx.notify()
                 });
@@ -114,6 +115,7 @@ impl FamilyTree {
             focus_handle: cx.focus_handle(),
             host,
             family,
+            stale: false,
             up: 2,
             down: 2,
             size: Rc::new(Cell::new(size(px(900.), px(600.)))),
@@ -828,7 +830,8 @@ impl Render for FamilyTree {
         let (Some(v), Some(c)) = (host.vault(cx), host.current(cx)) else {
             return muted("Open a character to see their family.".into());
         };
-        if self.family.len() != v.notes.len() {
+        if self.stale || self.family.len() != v.notes.len() {
+            self.stale = false;
             self.family = crate::kin::family(v);
         }
         let tabs = self.tabs(cx);

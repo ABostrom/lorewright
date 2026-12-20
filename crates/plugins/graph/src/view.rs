@@ -37,6 +37,9 @@ pub struct GraphView {
     focus_handle: FocusHandle,
     host: HostRef,
     links: Links,
+    /// The vault changed since `links` was worked out: redo it at the next draw (not while the
+    /// panel is hidden).
+    stale: bool,
     depth: u8,
     hidden: BTreeSet<String>,
     hovered: Option<usize>,
@@ -50,14 +53,12 @@ pub struct GraphView {
 impl GraphView {
     pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
         let me = cx.weak_entity();
-        let watch = host.clone();
         let subs = vec![host.subscribe(
             cx,
             Box::new(move |ev, cx| {
-                let watch = watch.clone();
                 let _ = me.update(cx, |this, cx| {
                     if ev.vault_changed() {
-                        this.links = watch.vault(cx).map(Links::of).unwrap_or_default();
+                        this.stale = true;
                     }
                     this.hovered = None;
                     cx.notify()
@@ -69,6 +70,7 @@ impl GraphView {
             focus_handle: cx.focus_handle(),
             host,
             links,
+            stale: false,
             depth: 1,
             hidden: BTreeSet::new(),
             hovered: None,
@@ -133,7 +135,8 @@ impl Render for GraphView {
                 .child("Open a note to see what it connects to.")
                 .into_any_element();
         };
-        if self.links.adj.len() != v.notes.len() {
+        if self.stale || self.links.adj.len() != v.notes.len() {
+            self.stale = false;
             self.links = Links::of(v);
         }
         let adj = &self.links.adj;
