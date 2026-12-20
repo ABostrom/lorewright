@@ -42,3 +42,6 @@ jiff = "1"
 # Also when cross-compiling for Windows from Linux (scripts/release-local.sh), with MinGW's windres.
 [build-dependencies]
 winresource = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
