@@ -48,7 +48,7 @@ where a day is needed), and `2A 310 Harvest` (in `calendar month`) a month.
 
 ## In the app
 
-**Calendar** in the title bar opens the panel. The month view has the weekdays across the top,
+**Calendar** in the top bar's Views menu opens the panel. The month view has the weekdays across the top,
 festivals in each day, a moon's phase in the corner (filled where it is lit; hover for its name),
 and every note dated to that day: click one to open it. Opening a note dated to a day turns the
 panel to its month. **Year** shows the months with their festivals and how many notes are dated in

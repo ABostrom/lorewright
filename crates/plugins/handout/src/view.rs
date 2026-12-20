@@ -10,7 +10,7 @@ use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_plugin_ui::{HostRef, MadeView};
+use lorewright_plugin_ui::{HostRef, MadeView, tasks};
 
 use crate::export::{self, Kind};
 use crate::handout::{Handout, is_handout};
@@ -92,10 +92,22 @@ impl HandoutView {
         self.status_on = Some(i);
         self.status = format!("Writing {}…", kind.ext().to_uppercase());
         cx.notify();
+        let task = tasks::start(
+            format!("Writing a handout {}", kind.ext().to_uppercase()),
+            h.name.clone(),
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move { export::write(&html, &out, kind, paper) })
                 .await;
+            cx.update(|cx| {
+                let r = res
+                    .as_ref()
+                    .map(|p| format!("Wrote {}", p.display()))
+                    .map_err(|e| e.clone());
+                tasks::finish(task, r, cx)
+            });
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 this.status = match &res {
@@ -138,6 +150,8 @@ impl HandoutView {
         self.status_on = Some(i);
         self.status = format!("Writing {} PDFs…", jobs.len());
         cx.notify();
+        let task = tasks::start("Writing handout PDFs", format!("{} handouts", jobs.len()), cx);
+        let dir2 = dir.clone();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
@@ -151,6 +165,13 @@ impl HandoutView {
                     (n, errors)
                 })
                 .await;
+            cx.update(|cx| {
+                let r = match &res {
+                    (n, e) if e.is_empty() => Ok(format!("Wrote {n} PDFs to {}", dir2.display())),
+                    (n, e) => Err(format!("{} of {n} failed: {}", e.len(), e[0])),
+                };
+                tasks::finish(task, r, cx)
+            });
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 this.status = match res {

@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
+use lorewright_plugin_ui::tasks;
+
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputState};
@@ -183,11 +185,22 @@ impl SyncView {
         let sent = round.commit.clone();
         self.busy = Some("Syncing…");
         cx.notify();
+        let task = tasks::start("Syncing with GitHub", "Pull, commit and push", cx);
         cx.spawn(async move |this, cx| {
             let r2 = root.clone();
             let out = cx
                 .background_spawn(async move { sync::sync_once(&r2, &round, &check_errors) })
                 .await;
+            cx.update(|cx| {
+                tasks::finish(
+                    task,
+                    match &out {
+                        Ok(rep) => Ok(sync_line(rep.committed, rep.pulled)),
+                        Err(e) => Err(e.clone()),
+                    },
+                    cx,
+                )
+            });
             let st = cx
                 .background_spawn(async move { (git::status(&root), root) })
                 .await;
@@ -294,9 +307,18 @@ impl SyncView {
         self.busy = Some(what);
         self.note.clear();
         cx.notify();
+        let task = tasks::start(
+            match what {
+                "Connecting…" => "Connecting to GitHub",
+                w => w.trim_end_matches('…'),
+            },
+            "",
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let r2 = root.clone();
             let out = cx.background_spawn(async move { job(r2) }).await;
+            cx.update(|cx| tasks::finish(task, out.clone(), cx));
             let st = cx
                 .background_spawn(async move { (git::status(&root), root) })
                 .await;
@@ -660,4 +682,14 @@ fn still_as_written(root: &std::path::Path, docs: Option<&std::path::Path>) -> B
         }
     }
     out
+}
+
+/// How a sync round went, in a line for the background tasks.
+fn sync_line(committed: usize, pulled: usize) -> String {
+    match (committed, pulled) {
+        (0, 0) => "Nothing to send or bring in".to_string(),
+        (c, 0) => format!("Sent {c} file(s)"),
+        (0, p) => format!("Brought in {p} file(s)"),
+        (c, p) => format!("Sent {c} file(s), brought in {p}"),
+    }
 }

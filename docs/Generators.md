@@ -4,7 +4,7 @@ Generators make new notes from rules kept in the vault. A run builds a **draft**
 reroll any piece, give names by hand, switch stages off and apply fixes, and nothing is written
 until you **lock it in**, as one change that a single undo takes back.
 
-In the app: **Generate** in the title bar. It starts from the note that is open (a province, a city,
+In the app: **Generate** in the top bar's Views menu. It starts from the note that is open (a province, a city,
 a house), so what it makes belongs there. From the CLI: `lorewright gen` (see CLI.md).
 
 ## Files
