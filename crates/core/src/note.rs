@@ -210,7 +210,8 @@ pub fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
         && let Some(end) = text[3..].find("\n---").map(|i| i + 3)
         && end > 0
     {
-        return (Some(&text[4..end]), &text[(end + 4).min(text.len())..]);
+        // `---\n---` is empty frontmatter: the closing line starts where the opening one ends.
+        return (Some(&text[4.min(end)..end]), &text[(end + 4).min(text.len())..]);
     }
     (None, text)
 }
@@ -300,6 +301,13 @@ pub fn links(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_frontmatter() {
+        let n = Note::parse("A.md".into(), "---\n---\nText [[B]].\n");
+        assert!(n.meta.is_empty());
+        assert_eq!(n.body.trim(), "Text [[B]].");
+    }
 
     #[test]
     fn tags_from_field_and_body() {

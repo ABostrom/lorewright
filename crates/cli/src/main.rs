@@ -557,6 +557,7 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_publish::PUBLISH,
         &lorewright_lineage::LINEAGE,
         &lorewright_ties::TIES,
+        &lorewright_graph::GRAPH,
         &lorewright_roles::ROLES,
         &lorewright_knowledge::KNOWLEDGE,
         &lorewright_timeline::TIMELINE,

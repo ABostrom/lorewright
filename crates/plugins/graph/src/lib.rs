@@ -8,8 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use lorewright_core::vault::{Target, Vault};
 use lorewright_plugin::{Info, Kind, Plugin};
 
+mod cli;
 #[cfg(feature = "ui")]
 pub mod view;
+pub mod walk;
 
 pub struct Graph;
 
@@ -21,10 +23,14 @@ impl Plugin for Graph {
         Info {
             id: "graph",
             name: "Graph",
-            about: "The notes around the current one, gathered by trait",
+            about: "The notes around the current one, who refers to it, and the chains of links between notes",
             kind: Kind::View,
             on_by_default: true,
         }
+    }
+
+    fn commands(&self) -> Vec<lorewright_plugin::Command> {
+        cli::commands()
     }
 }
 
@@ -48,6 +54,10 @@ pub struct Links {
     pub adj: Vec<BTreeSet<usize>>,
     /// The fields a pair is linked through, keyed (lower, higher). [`BODY`] for a link in the text.
     via: BTreeMap<(usize, usize), BTreeSet<String>>,
+    /// For each note, the notes it links to and through which fields ([`BODY`] for the text).
+    pub out: Vec<BTreeMap<usize, BTreeSet<String>>>,
+    /// For each note, the notes that link to it and through which of their fields.
+    pub inc: Vec<BTreeMap<usize, BTreeSet<String>>>,
 }
 
 /// How a link written in a note's text is named in [`Links::fields`].
@@ -59,6 +69,8 @@ impl Links {
         let mut links = Links {
             adj: vec![BTreeSet::new(); v.notes.len()],
             via: BTreeMap::new(),
+            out: vec![BTreeMap::new(); v.notes.len()],
+            inc: vec![BTreeMap::new(); v.notes.len()],
         };
         for (i, n) in v.notes.iter().enumerate() {
             let body = lorewright_core::note::links(&n.body)
@@ -80,6 +92,8 @@ impl Links {
                         .entry((i.min(j), i.max(j)))
                         .or_default()
                         .insert(field.to_string());
+                    links.out[i].entry(j).or_default().insert(field.to_string());
+                    links.inc[j].entry(i).or_default().insert(field.to_string());
                 }
             }
         }
@@ -94,6 +108,11 @@ impl Links {
             .flatten()
             .map(String::as_str)
             .filter(|f| *f != BODY)
+    }
+
+    /// Does `a` link to `b` (not only `b` to `a`)?
+    pub fn points(&self, a: usize, b: usize) -> bool {
+        self.out[a].contains_key(&b)
     }
 
     /// Linked through a frontmatter field, not only mentioned in the text.

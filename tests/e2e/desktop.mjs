@@ -212,7 +212,7 @@ await test("generates two villagers and locks them in", async () => {
 });
 
 // Last but one: it leaves the Content Browser open, which would cover what the others look for.
-await test("opens a note from the Content Browser with one click", async () => {
+await test("the Content Browser selects on a click and opens on a double-click", async () => {
   const tab = await waitFor("Content Browser");
   click(tab.x, tab.y);
   await sleep(800);
@@ -229,6 +229,11 @@ await test("opens a note from the Content Browser with one click", async () => {
   // Below the search box, so it's the result and not the box's text or the Outliner's row.
   const at = await waitFor("Millford", 15000, { below: box.y + 15, right: 340, before: 1220 });
   click(at.x, at.y);
+  await sleep(800);
+  // One click only selects: the note open in the editor (and so in Details) is still Greyvale.
+  assert(!find("Geography/Millford.md", { right: 1230 }), "a single click opened the note");
+  x("mousemove", String(at.x), String(at.y));
+  x("click", "--repeat", "2", "--delay", "80", "1");
   await waitFor("Geography/Millford.md", 15000, { right: 1230 });
   grab("desktop-browser");
 });

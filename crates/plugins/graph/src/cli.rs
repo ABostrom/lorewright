@@ -1,0 +1,441 @@
+//! The graph's CLI commands: `refs`, `around` and `chains`. Short answers, so a reader (or Claude)
+//! can follow links through the vault without opening notes one by one.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use lorewright_core::Vault;
+use lorewright_core::query;
+use lorewright_plugin::{Command, CommandCx};
+use serde_json::{Value as Json, json};
+
+use crate::walk::{self, Hop, Reach, Walk};
+use crate::{BODY, Links, first_trait};
+
+type Res = Result<String, String>;
+
+pub fn commands() -> Vec<Command> {
+    vec![
+        Command {
+            name: "refs",
+            about: "<note> [--depth n] [--where q | --view v] [--limit n]: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those",
+            run: run_refs,
+        },
+        Command {
+            name: "around",
+            about: "<note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]: every note within n steps, by distance and trait",
+            run: run_around,
+        },
+        Command {
+            name: "chains",
+            about: "<a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]: the ways a and b are linked, shortest first, quoting text links",
+            run: run_chains,
+        },
+    ]
+}
+
+const VALUED: &[&str] = &["depth", "where", "view", "limit", "fields", "max", "len", "avoid"];
+const SWITCHES: &[&str] = &["no-text", "through-hubs", "short"];
+
+/// Split words into plain arguments, `--flag value` options and `--switch`es.
+fn parse<'a>(
+    args: &'a [String],
+    allowed: &[&str],
+    usage: &str,
+) -> Result<(Vec<&'a str>, BTreeMap<&'a str, &'a str>), String> {
+    let mut plain = Vec::new();
+    let mut opts = BTreeMap::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let Some(f) = a.strip_prefix("--") else {
+            plain.push(a.as_str());
+            continue;
+        };
+        let (f, v) = match f.split_once('=') {
+            Some((f, v)) => (f, Some(v)),
+            None => (f, None),
+        };
+        if !allowed.contains(&f) {
+            return Err(format!("unknown option --{f}\n{usage}"));
+        }
+        if SWITCHES.contains(&f) {
+            opts.insert(f, "");
+        } else if VALUED.contains(&f) {
+            let v = match v {
+                Some(v) => v,
+                None => it.next().ok_or_else(|| format!("--{f} needs a value\n{usage}"))?,
+            };
+            opts.insert(f, v);
+        }
+    }
+    Ok((plain, opts))
+}
+
+fn number(o: &BTreeMap<&str, &str>, f: &str, default: usize, usage: &str) -> Result<usize, String> {
+    o.get(f)
+        .map(|v| v.parse().map_err(|_| format!("--{f} takes a number\n{usage}")))
+        .unwrap_or(Ok(default))
+}
+
+fn note(v: &Vault, name: &str) -> Result<usize, String> {
+    walk::find(v, name).ok_or_else(|| format!("no note called '{name}'"))
+}
+
+/// `--where` and `--view` as one test on a note; `None` when neither was given.
+fn narrowing(cx: &CommandCx, o: &BTreeMap<&str, &str>) -> Result<Option<(String, query::Expr)>, String> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(name) = o.get("view") {
+        let views = lorewright_core::views::load(cx.root);
+        let found = views
+            .iter()
+            .find(|x| x.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| {
+                let names: Vec<&str> = views.iter().map(|x| x.name.as_str()).collect();
+                format!("no saved view called '{name}' (have: {})", names.join(", "))
+            })?;
+        parts.push(format!("({})", found.query));
+    }
+    if let Some(q) = o.get("where") {
+        parts.push(format!("({q})"));
+    }
+    if parts.is_empty() {
+        return Ok(None);
+    }
+    let text = parts.join(" && ");
+    let e = query::parse(&text)?;
+    Ok(Some((text, e)))
+}
+
+fn walk_of(v: &Vault, o: &BTreeMap<&str, &str>) -> Result<Walk, String> {
+    let mut w = Walk::all();
+    w.text = !o.contains_key("no-text");
+    w.through_hubs = o.contains_key("through-hubs");
+    if let Some(f) = o.get("fields") {
+        w.fields = Some(
+            f.split(',')
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty())
+                .collect(),
+        );
+    }
+    if let Some(a) = o.get("avoid") {
+        for name in a.split(',').filter(|x| !x.trim().is_empty()) {
+            w.avoid.insert(note(v, name)?);
+        }
+    }
+    Ok(w)
+}
+
+fn name(v: &Vault, i: usize) -> &str {
+    &v.notes[i].stem
+}
+
+fn labelled(v: &Vault, i: usize) -> String {
+    format!("{} ({})", name(v, i), first_trait(v, i))
+}
+
+fn fields_json(fs: &[String]) -> Json {
+    json!(
+        fs.iter()
+            .map(|f| if f == BODY { "text" } else { f.as_str() })
+            .collect::<Vec<_>>()
+    )
+}
+
+fn run_refs(cx: &CommandCx, args: &[String]) -> Res {
+    let usage = "usage: lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]";
+    let (p, o) = parse(args, &["depth", "where", "view", "limit"], usage)?;
+    let [target] = p[..] else { return Err(usage.into()) };
+    let v = cx.vault;
+    let to = note(v, target)?;
+    let depth = number(&o, "depth", 1, usage)?.max(1);
+    let limit = number(&o, "limit", 200, usage)?;
+    let narrow = narrowing(cx, &o)?;
+    let keep = |i: usize| {
+        narrow
+            .as_ref()
+            .is_none_or(|(_, e)| query::matches(e, &v.notes[i], cx.schema))
+    };
+    let l = Links::of(v);
+    let direct: Vec<walk::Ref> = walk::refs(v, &l, to)
+        .into_iter()
+        .filter(|r| keep(r.from))
+        .collect();
+    let further: Vec<Reach> = if depth > 1 {
+        walk::ref_chains(v, &l, to, depth, &Walk::all())
+            .into_iter()
+            .filter(|r| r.dist > 1 && keep(r.i))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if cx.json {
+        let refs: Vec<Json> = direct
+            .iter()
+            .take(limit)
+            .map(|r| {
+                json!({"name": name(v, r.from), "trait": first_trait(v, r.from), "fields": r.fields,
+                       "quote": r.quote, "dist": 1})
+            })
+            .chain(further.iter().take(limit).map(|r| {
+                let via = Hop::of(&l, r.i, r.via);
+                json!({"name": name(v, r.i), "trait": first_trait(v, r.i), "fields": fields_json(&via.fwd),
+                       "dist": r.dist, "via": name(v, r.via)})
+            }))
+            .collect();
+        return Ok(
+            json!({"note": name(v, to), "narrowed_by": narrow.map(|n| n.0), "refs": refs}).to_string(),
+        );
+    }
+    let mut out = format!(
+        "{}: linked from {} note{}",
+        labelled(v, to),
+        direct.len(),
+        plural(direct.len())
+    );
+    if let Some((q, _)) = &narrow {
+        out.push_str(&format!(" matching {q}"));
+    }
+    out.push('\n');
+    // Field links grouped by field; text mentions one a line with their sentence.
+    let mut by_field: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut mentions: Vec<&walk::Ref> = Vec::new();
+    for r in direct.iter().take(limit) {
+        for f in &r.fields {
+            by_field.entry(f).or_default().push(labelled(v, r.from));
+        }
+        if r.quote.is_some() || r.fields.is_empty() {
+            mentions.push(r);
+        }
+    }
+    for (f, names) in by_field {
+        out.push_str(&format!("{f}: {}\n", names.join(", ")));
+    }
+    if !mentions.is_empty() {
+        out.push_str("in the text:\n");
+        for r in mentions {
+            match &r.quote {
+                Some(q) => out.push_str(&format!("  {}: \"{q}\"\n", labelled(v, r.from))),
+                None => out.push_str(&format!("  {}\n", labelled(v, r.from))),
+            }
+        }
+    }
+    if direct.len() > limit {
+        out.push_str(&format!("… {} more (--limit)\n", direct.len() - limit));
+    }
+    let mut d = 2;
+    while d <= depth {
+        let here: Vec<&Reach> = further.iter().filter(|r| r.dist == d).collect();
+        if !here.is_empty() {
+            out.push_str(&format!("{d} steps back ({}):\n", here.len()));
+            for r in here.iter().take(limit) {
+                let hop = Hop::of(&l, r.i, r.via);
+                out.push_str(&format!(
+                    "  {} {} {}\n",
+                    labelled(v, r.i),
+                    hop.arrow(),
+                    name(v, r.via)
+                ));
+            }
+            if here.len() > limit {
+                out.push_str(&format!("  … {} more\n", here.len() - limit));
+            }
+        }
+        d += 1;
+    }
+    Ok(out.trim_end().to_string())
+}
+
+fn run_around(cx: &CommandCx, args: &[String]) -> Res {
+    let usage = "usage: lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]";
+    let (p, o) = parse(
+        args,
+        &[
+            "depth",
+            "where",
+            "view",
+            "fields",
+            "no-text",
+            "through-hubs",
+            "limit",
+        ],
+        usage,
+    )?;
+    let [centre] = p[..] else { return Err(usage.into()) };
+    let v = cx.vault;
+    let c = note(v, centre)?;
+    let depth = number(&o, "depth", 1, usage)?.max(1);
+    let limit = number(&o, "limit", 300, usage)?;
+    let narrow = narrowing(cx, &o)?;
+    let keep = |i: usize| {
+        narrow
+            .as_ref()
+            .is_none_or(|(_, e)| query::matches(e, &v.notes[i], cx.schema))
+    };
+    let w = walk_of(v, &o)?;
+    let l = Links::of(v);
+    let all = walk::around(v, &l, c, depth, &w);
+    let hubs: Vec<&str> = all
+        .iter()
+        .filter(|r| r.stop && r.dist < depth)
+        .map(|r| name(v, r.i))
+        .collect();
+    let shown: Vec<&Reach> = all.iter().filter(|r| keep(r.i)).collect();
+    if cx.json {
+        let notes: Vec<Json> = shown
+            .iter()
+            .take(limit)
+            .map(|r| {
+                let hop = Hop::of(&l, r.via, r.i);
+                json!({"name": name(v, r.i), "trait": first_trait(v, r.i), "dist": r.dist, "via": name(v, r.via),
+                       "fwd": fields_json(&hop.fwd), "back": fields_json(&hop.back), "hub": r.stop})
+            })
+            .collect();
+        return Ok(
+            json!({"note": name(v, c), "depth": depth, "narrowed_by": narrow.map(|n| n.0),
+                         "count": shown.len(), "notes": notes, "not_walked_through": hubs})
+            .to_string(),
+        );
+    }
+    let mut out = format!(
+        "{}: {} note{} within {depth} step{}",
+        labelled(v, c),
+        shown.len(),
+        plural(shown.len()),
+        plural(depth)
+    );
+    if let Some((q, _)) = &narrow {
+        out.push_str(&format!(" matching {q}"));
+    }
+    out.push('\n');
+    let mut left = limit;
+    for d in 1..=depth {
+        let here: Vec<&&Reach> = shown.iter().filter(|r| r.dist == d).collect();
+        if here.is_empty() || left == 0 {
+            continue;
+        }
+        out.push_str(&format!("{d} step{}:\n", plural(d)));
+        let mut by_trait: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for r in here.iter().take(left) {
+            let hop = Hop::of(&l, r.via, r.i);
+            let item = if d == 1 {
+                format!("{} {}", hop.arrow(), name(v, r.i))
+            } else {
+                format!("{} (via {})", name(v, r.i), name(v, r.via))
+            };
+            by_trait.entry(first_trait(v, r.i)).or_default().push(item);
+        }
+        left = left.saturating_sub(here.len());
+        for (t, items) in by_trait {
+            out.push_str(&format!("  {t}: {}\n", items.join("; ")));
+        }
+    }
+    if shown.len() > limit {
+        out.push_str(&format!("… {} more (--limit)\n", shown.len() - limit));
+    }
+    if !hubs.is_empty() {
+        out.push_str(&format!(
+            "not walked through (--through-hubs): {}\n",
+            hubs.join(", ")
+        ));
+    }
+    Ok(out.trim_end().to_string())
+}
+
+fn run_chains(cx: &CommandCx, args: &[String]) -> Res {
+    let usage = "usage: lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]";
+    let (p, o) = parse(
+        args,
+        &[
+            "max",
+            "len",
+            "fields",
+            "no-text",
+            "through-hubs",
+            "avoid",
+            "short",
+        ],
+        usage,
+    )?;
+    let [a, b] = p[..] else { return Err(usage.into()) };
+    let v = cx.vault;
+    let (a, b) = (note(v, a)?, note(v, b)?);
+    let max = number(&o, "max", 5, usage)?.max(1);
+    let len = number(&o, "len", 6, usage)?.max(1);
+    let w = walk_of(v, &o)?;
+    let l = Links::of(v);
+    let found = walk::chains(v, &l, a, b, &w, max, len);
+    let hop_quote = |h: &Hop| -> Option<(usize, usize, String)> {
+        if !h.text_only() {
+            return None;
+        }
+        let (from, to) = if h.fwd.iter().any(|f| f == BODY) {
+            (h.from, h.to)
+        } else {
+            (h.to, h.from)
+        };
+        walk::quote(v, from, to).map(|q| (from, to, q))
+    };
+    if cx.json {
+        let chains: Vec<Json> = found
+            .iter()
+            .map(|p| {
+                json!(
+                    p.windows(2)
+                        .map(|s| {
+                            let h = Hop::of(&l, s[0], s[1]);
+                            json!({"from": name(v, s[0]), "to": name(v, s[1]), "fwd": fields_json(&h.fwd),
+                               "back": fields_json(&h.back), "quote": hop_quote(&h).map(|q| q.2)})
+                        })
+                        .collect::<Vec<_>>()
+                )
+            })
+            .collect();
+        return Ok(json!({"from": name(v, a), "to": name(v, b), "chains": chains}).to_string());
+    }
+    if found.is_empty() {
+        return Ok(format!(
+            "No chain from {} to {} within {len} steps{}.",
+            name(v, a),
+            name(v, b),
+            if w.through_hubs {
+                ""
+            } else {
+                " (try --through-hubs or --len)"
+            }
+        ));
+    }
+    let mut out = format!(
+        "{} to {}: {} way{}, shortest {} step{}\n",
+        name(v, a),
+        name(v, b),
+        found.len(),
+        plural(found.len()),
+        found[0].len() - 1,
+        plural(found[0].len() - 1)
+    );
+    let mut quoted = BTreeSet::new();
+    for (k, p) in found.iter().enumerate() {
+        let mut line = name(v, p[0]).to_string();
+        let mut quotes = Vec::new();
+        for s in p.windows(2) {
+            let h = Hop::of(&l, s[0], s[1]);
+            line.push_str(&format!(" {} {}", h.arrow(), name(v, s[1])));
+            if !o.contains_key("short")
+                && let Some((from, to, q)) = hop_quote(&h)
+                && quoted.insert((from, to))
+            {
+                quotes.push(format!("     {} on {}: \"{q}\"", name(v, from), name(v, to)));
+            }
+        }
+        out.push_str(&format!("{}. {line}\n", k + 1));
+        for q in quotes {
+            out.push_str(&q);
+            out.push('\n');
+        }
+    }
+    Ok(out.trim_end().to_string())
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
