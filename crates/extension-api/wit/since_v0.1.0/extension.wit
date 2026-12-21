@@ -58,7 +58,7 @@ interface repo {
     has-commit: func(rev: string) -> bool;
     /// Files under a folder (empty for all): tracked ones and new ones git doesn't ignore.
     files: func(prefix: string) -> result<list<string>, string>;
-    /// Files changed in the commits after `rev`, up to the one checked out.
+    /// Files whose content differs between `rev` and the commit checked out.
     changed-since: func(rev: string) -> result<list<string>, string>;
 }
 

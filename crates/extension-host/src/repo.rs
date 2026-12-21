@@ -99,24 +99,17 @@ pub fn files(root: &Path, prefix: &str) -> Result<Vec<String>, String> {
     Ok(lines(git(root, &args)?))
 }
 
-/// Files changed in the commits after `rev`, up to HEAD.
+/// Files that differ between `rev` and HEAD.
 pub fn changed_since(root: &Path, rev: &str) -> Result<Vec<String>, String> {
     let r = safe_rev(rev)?;
     if !has_commit(root, r) {
         return Err(format!("no commit '{rev}' in the repository"));
     }
-    // Commits HEAD has and `rev` hasn't: work merged in from other branches counts, work only
-    // on `rev`'s side doesn't.
+    // Files whose content differs between `rev` and HEAD: one tree comparison, fast even on
+    // big repositories (walking every commit's file list took minutes on a 240,000-file one).
     let mut out = lines(git(
         root,
-        &[
-            "log",
-            "--no-renames",
-            "--name-only",
-            "--format=",
-            &format!("{r}..HEAD"),
-            "--",
-        ],
+        &["diff", "--name-only", "--no-renames", r, "HEAD", "--"],
     )?);
     out.sort();
     out.dedup();

@@ -131,7 +131,7 @@ pub mod repo {
         host::files(prefix)
     }
 
-    /// Files changed in the commits after `rev`, up to the one checked out.
+    /// Files whose content differs between `rev` and the commit checked out.
     pub fn changed_since(rev: &str) -> Result<Vec<String>, String> {
         host::changed_since(rev)
     }
