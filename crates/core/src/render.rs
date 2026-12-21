@@ -28,6 +28,26 @@ pub struct Renderer {
 
 static RENDERERS: RwLock<Vec<(&'static str, Renderer)>> = RwLock::new(Vec::new());
 
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A number that moves on whenever [`prepare`] may answer differently for the same text: the
+/// renderers, the hooks or a plugin's settings changed. A view that keeps what it drew checks it.
+pub fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Move [`generation`] on.
+pub fn changed() {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether any plugin may change what [`prepare`] is given (so it isn't just a copy).
+pub fn draws(md: &str) -> bool {
+    crate::hook::listening(crate::hook::RENDER_BODY)
+        || ((md.contains("```") || md.contains("~~~"))
+            && !RENDERERS.read().unwrap_or_else(|e| e.into_inner()).is_empty())
+}
+
 /// Make these the renderers, with the plugin each came from. A language given twice keeps the
 /// first.
 pub fn set_renderers(list: Vec<(&'static str, Renderer)>) {
@@ -38,6 +58,7 @@ pub fn set_renderers(list: Vec<(&'static str, Renderer)>) {
         }
     }
     *RENDERERS.write().unwrap_or_else(|e| e.into_inner()) = keep;
+    changed();
 }
 
 /// The installed renderers, with the plugin each came from.
@@ -130,6 +151,10 @@ mod tests {
                 run: shout,
             },
         )]);
+        let before = generation();
+        changed();
+        assert_ne!(generation(), before);
+        assert!(draws("```shouttest\nhi\n```") && !draws("plain"));
         let md =
             "a\n```shouttest\nhi\nthere\n```\n```rust\nfn x\n```\n~~~shouttest\nbad\n~~~\n```shouttest\nopen";
         assert_eq!(

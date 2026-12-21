@@ -49,6 +49,11 @@ pub fn set_completers(list: Vec<(&'static str, Completer)>) {
     *COMPLETERS.write().unwrap_or_else(|e| e.into_inner()) = list;
 }
 
+/// Whether any plugin offers completions.
+pub fn any() -> bool {
+    !COMPLETERS.read().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
 /// Every completer's suggestions, in plugin order. One that crashes is skipped and reported.
 pub fn complete(cx: &CompleteCx) -> Vec<Completion> {
     let list = COMPLETERS.read().unwrap_or_else(|e| e.into_inner()).clone();

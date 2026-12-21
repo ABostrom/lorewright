@@ -171,6 +171,7 @@ pub fn set(root: &Path, plugin: &str, schema: &[Setting], key: &str, value: &str
         .entry(plugin.to_string())
         .or_default()
         .insert(key.to_string(), v.clone());
+    lorewright_core::render::changed();
     Ok(v)
 }
 
@@ -181,6 +182,7 @@ pub fn reset(root: &Path, plugin: &str) -> Result<(), String> {
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .remove(plugin);
+    lorewright_core::render::changed();
     Ok(())
 }
 
@@ -197,6 +199,7 @@ pub(crate) fn install(list: Vec<(&'static str, Vec<Setting>, Values)>) {
     }
     *SCHEMAS.write().unwrap_or_else(|e| e.into_inner()) = schemas;
     *INSTALLED.write().unwrap_or_else(|e| e.into_inner()) = values;
+    lorewright_core::render::changed();
 }
 
 /// A plugin's setting for the open vault: its value, else its default. None for an unknown key.

@@ -15,6 +15,9 @@ kind = "never finishes"
 [checks.panics]
 kind = "always panics"
 
+[checks.dawdles]
+kind = "takes too long"
+
 [checks.linked]
 kind = "links to a missing note"
 level = "error"

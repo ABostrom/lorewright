@@ -8,7 +8,7 @@ use gpui_kit::{AppContext as _, Context, EventEmitter, Task};
 use lorewright_core::ops::Ops;
 use lorewright_core::tx::TxError;
 use lorewright_core::vault::Target;
-use lorewright_core::{Gate, Journal, Schema, Tx, Vault};
+use lorewright_core::{Findings, Gate, Journal, Schema, Tx, Vault};
 
 pub enum LoreEvent {
     /// A vault was opened (or reopened): everything should rebuild.
@@ -36,8 +36,9 @@ pub enum LoreEvent {
     OpenTab(usize),
     /// The note panel in use was closed.
     TabClosed,
-    /// A background check finished: the problems list is up to date.
-    Checked,
+    /// A background check finished: the problems list is up to date. `new_problems` is how many
+    /// errors the saves since the last one added.
+    Checked { new_problems: usize },
 }
 
 pub struct Lore {
@@ -53,8 +54,13 @@ pub struct Lore {
     pub problems: BTreeMap<String, Vec<(&'static str, String, bool)>>,
     pub problem_count: usize,
     /// The background check under way, if any; until it ends `problems` is the last one's.
-    /// Dropping it (a newer check starting) drops its answer.
     checking: Option<Task<()>>,
+    /// The notes changed since the check under way began, so it runs once more when it ends.
+    check_again: bool,
+    /// What the last check found, with the vault as it was then.
+    last_check: Option<Arc<Findings>>,
+    /// What was wrong before the saves not checked yet, to tell what they added.
+    before_saves: Option<Arc<Findings>>,
     pub error: Option<String>,
     /// Every write is journalled here so it can be undone, even after a restart.
     pub journal: Option<Journal>,
@@ -93,6 +99,9 @@ impl Lore {
             problems: BTreeMap::new(),
             problem_count: 0,
             checking: None,
+            check_again: false,
+            last_check: None,
+            before_saves: None,
             error: None,
             journal: None,
             pending: None,
@@ -122,8 +131,9 @@ impl Lore {
                 self.history.clear();
                 self.history_pos = 0;
                 self.error = None;
-                // Another vault's problems aren't this one's.
-                self.show_findings(Default::default());
+                // Another vault's problems aren't this one's, nor is its check.
+                self.checking = None;
+                self.show_findings(&Default::default());
                 self.recheck_soon(cx);
                 crate::config::remember_vault(root);
                 crate::look::apply(&crate::look::load(root), cx);
@@ -196,49 +206,55 @@ impl Lore {
         self.vault.as_ref().map(|v| v.root.clone())
     }
 
-    /// Errors (not warnings) in the last check.
-    pub fn errors(&self) -> usize {
-        self.problems.values().flatten().filter(|p| !p.2).count()
-    }
-
     /// Whether a background check is under way.
     pub fn is_checking(&self) -> bool {
         self.checking.is_some()
     }
 
-    /// Check the vault now, on this thread: a save needs the answer before it can report.
-    fn recheck(&mut self) {
-        self.checking = None;
-        let found = match (&self.vault, &self.schema) {
-            (Some(vault), Some(schema)) => lorewright_core::check(vault, schema),
-            _ => Default::default(),
-        };
-        self.show_findings(found);
-    }
-
     /// Check the vault in the background, so a big vault or a slow rule never freezes the
-    /// window. The last problems stay up until the new ones are ready ([`LoreEvent::Checked`]);
-    /// a check already under way is dropped.
+    /// window. The last problems stay up until the new ones are ready ([`LoreEvent::Checked`]).
+    /// One check at a time: asked again meanwhile, it runs once more when it ends, on the notes as
+    /// they are then.
     fn recheck_soon(&mut self, cx: &mut Context<Self>) {
+        self.last_check = None;
+        if self.checking.is_some() {
+            self.check_again = true;
+            return;
+        }
+        self.check_again = false;
         let (Some(vault), Some(schema)) = (self.vault.clone(), self.schema.clone()) else {
-            self.checking = None;
-            self.show_findings(Default::default());
+            self.before_saves = None;
+            self.show_findings(&Default::default());
             return;
         };
         self.checking = Some(cx.spawn(async move |this, cx| {
             let found = cx
                 .background_spawn(async move { lorewright_core::check(&vault, &schema) })
                 .await;
-            let _ = this.update(cx, |l, cx| {
-                l.checking = None;
-                l.show_findings(found);
-                cx.emit(LoreEvent::Checked);
-                cx.notify();
-            });
+            let _ = this.update(cx, |l, cx| l.checked(found, cx));
         }));
     }
 
-    fn show_findings(&mut self, found: lorewright_core::Findings) {
+    /// A background check ended with these findings.
+    fn checked(&mut self, found: Findings, cx: &mut Context<Self>) {
+        self.checking = None;
+        self.show_findings(&found);
+        if self.check_again {
+            // Out of date already, but newer than what was up.
+            self.recheck_soon(cx);
+            cx.notify();
+            return;
+        }
+        let new_problems = self.before_saves.take().map_or(0, |before| {
+            let (before, after) = lorewright_core::check::error_counts(&before, &found);
+            after.saturating_sub(before)
+        });
+        self.last_check = Some(Arc::new(found));
+        cx.emit(LoreEvent::Checked { new_problems });
+        cx.notify();
+    }
+
+    fn show_findings(&mut self, found: &Findings) {
         self.problems.clear();
         self.problem_count = 0;
         for (kind, list) in found {
@@ -247,7 +263,7 @@ impl Lore {
                 self.problems
                     .entry(f.rel.clone())
                     .or_default()
-                    .push((kind, f.message, f.warning));
+                    .push((*kind, f.message.clone(), f.warning));
             }
         }
     }
@@ -353,38 +369,36 @@ impl Lore {
     }
 
     /// Save note `i` through a transaction: atomic write, refused if the file changed on disk, journalled
-    /// for undo. Returns a warning if the save raised the checker's error count.
-    pub fn save(&mut self, i: usize, text: &str, cx: &mut Context<Self>) -> Result<Option<String>, TxError> {
+    /// for undo. The vault is checked afterwards in the background; [`LoreEvent::Checked`] says
+    /// whether the save added problems.
+    pub fn save(&mut self, i: usize, text: &str, cx: &mut Context<Self>) -> Result<(), TxError> {
         self.pending = None;
         let Some(vault) = self.vault.as_ref() else {
-            return Ok(None);
+            return Ok(());
         };
         let rel = vault.notes[i].rel.clone();
         let mut tx = Tx::new(vault, format!("edit {}", vault.notes[i].stem));
         tx.write(&rel, text);
         // Typing never blocks a save (Gate::Warn), so the plan skips its before-and-after check:
-        // the error count from the last check is the "before", and one check after the write
-        // gives the "after" and refreshes the problems list. One check per save, not three.
+        // the last check is the "before", and the one that follows the write is the "after".
         let plan = tx.plan(None);
         if plan.is_empty() {
-            return Ok(None);
+            return Ok(());
         }
-        // A background check still running means the last count is out of date: count now.
-        if self.is_checking() {
-            self.recheck();
-        }
-        let before = self.errors();
         let done = plan.commit(Gate::Warn, self.journal.as_ref())?;
         self.note_written(&done.files);
         self.last_write = std::time::Instant::now();
         if let Some(v) = self.vault.as_mut() {
             Arc::make_mut(v).reload(i)?;
         }
-        self.recheck();
-        let after = self.errors();
+        // None while a check is under way: the saves before it already said what to compare with.
+        if let Some(last) = self.last_check.take() {
+            self.before_saves = Some(last);
+        }
+        self.recheck_soon(cx);
         cx.emit(LoreEvent::NoteSaved);
         cx.notify();
-        Ok((after > before).then(|| format!("{} new problem(s)", after - before)))
+        Ok(())
     }
 
     /// Undo the newest journalled change. Returns what was undone.
@@ -488,6 +502,8 @@ impl Lore {
             Err(e) => self.error = Some(e.to_string()),
         }
         self.pending = None;
+        // More than typing changed: what the check finds next isn't a save's doing.
+        self.before_saves = None;
         self.recheck_soon(cx);
         cx.emit(LoreEvent::Reloaded);
         cx.notify();
@@ -688,5 +704,87 @@ mod written_tests {
             Some("maps/renascita.json")
         );
         assert_eq!(root_rel(root, docs, "../../elsewhere.md"), None);
+    }
+}
+
+#[cfg(test)]
+mod check_tests {
+    // Rust's own, not the one `gpui_kit::*` brings in.
+    use core::prelude::v1::test;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use lorewright_core::check::{Cx, Finding, Rule};
+    use lorewright_core::{Schema, Vault};
+
+    use super::{Lore, LoreEvent};
+
+    /// Every `bad` in a note is an error; a note that says `slow` runs it out of time.
+    struct Bad;
+    impl Rule for Bad {
+        fn kind(&self) -> &'static str {
+            "bad word"
+        }
+        fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+            for n in &cx.vault.notes {
+                if n.body.contains("slow") {
+                    *out = vec![Finding::out_of_time("took too long".into())];
+                    return;
+                }
+                for _ in n.body.matches("bad") {
+                    out.push(Finding::new(&n.rel, "bad".into()));
+                }
+            }
+        }
+    }
+
+    /// Saves don't wait for the check. It runs once for the saves made meanwhile, and says how
+    /// many problems they added; running out of time isn't one.
+    #[gpui_kit::test]
+    fn a_save_is_checked_in_the_background(cx: &mut TestAppContext) {
+        let root = std::env::temp_dir().join(format!("lw-save-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("A.md"), "bad\n").unwrap();
+        lorewright_core::check::set_plugin_rules(vec![&Bad]);
+        let vault = Vault::open(&root).unwrap();
+        let lore = cx.new(|_| {
+            let mut l = Lore::new();
+            l.vault = Some(Arc::new(vault));
+            l.schema = Some(Arc::new(Schema::default()));
+            l
+        });
+        let seen: Rc<RefCell<Vec<usize>>> = Default::default();
+        let log = seen.clone();
+        let _sub = cx.update(|cx| {
+            cx.subscribe(&lore, move |_, ev: &LoreEvent, _| {
+                if let LoreEvent::Checked { new_problems } = ev {
+                    log.borrow_mut().push(*new_problems);
+                }
+            })
+        });
+        lore.update(cx, |l, cx| l.recheck_soon(cx));
+        cx.run_until_parked();
+        assert_eq!(seen.take(), [0]);
+        assert_eq!(lore.read_with(cx, |l, _| l.problem_count), 1);
+
+        // Two saves, one answer, against what was wrong before the first.
+        lore.update(cx, |l, cx| {
+            l.save(0, "bad bad\n", cx).unwrap();
+            assert!(l.is_checking());
+            assert_eq!(l.problem_count, 1, "the last answer stays up");
+            l.save(0, "bad bad bad\n", cx).unwrap();
+        });
+        cx.run_until_parked();
+        assert_eq!(seen.take(), [2]);
+        assert_eq!(lore.read_with(cx, |l, _| l.problem_count), 3);
+
+        lore.update(cx, |l, cx| l.save(0, "slow\n", cx).unwrap());
+        cx.run_until_parked();
+        assert_eq!(seen.take(), [0]);
+        lorewright_core::check::set_plugin_rules(Vec::new());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

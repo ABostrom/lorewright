@@ -47,6 +47,7 @@ the same tab, also after a restart or in a saved workspace. In the app, the Plug
    `lorewright_plugin_ui::share` and `shared`: the map shares its last clicked point as a
    `lorewright_map_data::MapPoint`, and Generate reads it), `run` (make a change as one checked, undoable transaction) and `run_warned` (the
    same, for a change the user was warned about, like deleting a linked note), `open_in_tab`,
+   `shared_vault` (the vault and types to keep, for slow work in `cx.background_spawn`),
    `findings` (the checker's findings for a note), `saved_views` / `edit_views` / `choose_view` (the
    vault's saved views, shared by the Outliner and the content browser) and `ask` (the app's own new
    note, rename, move and delete dialogs). `lorewright_plugin_ui::dialog` has the small dialogs any

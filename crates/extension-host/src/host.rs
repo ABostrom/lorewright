@@ -25,7 +25,7 @@ pub const QUICK_CALL: std::time::Duration = std::time::Duration::from_secs(5);
 /// The longest a command, export, import or build step may take: these work over a whole vault.
 pub const LONG_CALL: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// The most memory one extension may hold.
+/// The most memory one instance of an extension may hold.
 const MEMORY_LIMIT: usize = 512 << 20;
 
 fn engine() -> &'static Engine {
@@ -60,7 +60,7 @@ struct Lent {
 
 // SAFETY: `Lent` is only set by `Runtime::call`, which holds the `&Vault` and `&Schema` it points
 // at for the whole call and clears it before returning; the store is used from one thread at a
-// time (it sits behind the extension's mutex).
+// time (whoever makes the call has taken the instance out of the extension's pool).
 unsafe impl Send for Lent {}
 
 struct State {
@@ -331,10 +331,13 @@ impl ExtensionImports for State {
 /// extension, so the result is kept in memory for the rest of the run, and on disk (in the
 /// extensions folder's `compiled/`, by the wasm's SHA-256 and this build's engine) for the next
 /// run: a CLI call no longer compiles every extension it touches.
-fn compiled(engine: &Engine, id: &str, wasm: &Path) -> Result<Component, String> {
+pub fn compiled(id: &str, wasm: &Path) -> Result<Component, String> {
     use sha2::{Digest, Sha256};
     use std::hash::{Hash, Hasher};
-    static MEMO: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Component>>> = OnceLock::new();
+    use std::sync::{Arc, Mutex};
+    type Slot = Arc<Mutex<Option<Component>>>;
+    static MEMO: OnceLock<Mutex<std::collections::HashMap<String, Slot>>> = OnceLock::new();
+    let engine = engine();
     let bytes =
         std::fs::read(wasm).map_err(|e| format!("extension '{id}': can't read {}: {e}", wasm.display()))?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -342,9 +345,16 @@ fn compiled(engine: &Engine, id: &str, wasm: &Path) -> Result<Component, String>
     let key = format!("{:x}-{:016x}", Sha256::digest(&bytes), h.finish());
     let dir = crate::store::extensions_dir().join("compiled");
     let file = dir.join(format!("{key}.cwasm"));
-    let memo = MEMO.get_or_init(Default::default);
-    let known = memo.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
-    let component = match known {
+    let slot = MEMO
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(key.clone())
+        .or_default()
+        .clone();
+    // Held while compiling, so two first calls at once compile it once; other extensions carry on.
+    let mut known = slot.lock().unwrap_or_else(|e| e.into_inner());
+    let component = match known.clone() {
         Some(c) => c,
         None => {
             // SAFETY: the file was written by `Component::serialize` below, for an engine with
@@ -372,23 +382,21 @@ fn compiled(engine: &Engine, id: &str, wasm: &Path) -> Result<Component, String>
             let _ = std::fs::remove_file(&tmp);
         }
     }
-    memo.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, component.clone());
+    *known = Some(component.clone());
     Ok(component)
 }
 
-/// A started extension.
+/// A started extension: one instance, for one call at a time.
 pub struct Runtime {
     store: Store<State>,
     bindings: Extension,
     broken: bool,
+    timed_out: bool,
 }
 
 impl Runtime {
-    pub fn start(id: &str, wasm: &Path, repo_allowed: bool) -> Result<Self, String> {
+    pub fn start(id: &str, component: &Component, repo_allowed: bool) -> Result<Self, String> {
         let engine = engine();
-        let component = compiled(engine, id, wasm)?;
         let mut linker: Linker<State> = Linker::new(engine);
         // WASI with nothing in it: no files, environment, arguments or network. Rust's standard
         // library needs the interfaces to exist even when an extension never uses them.
@@ -409,7 +417,7 @@ impl Runtime {
         store.limiter(|s| &mut s.limits);
         store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
         store.set_epoch_deadline((QUICK_CALL.as_millis() / TICK.as_millis()) as u64);
-        let bindings = Extension::instantiate(&mut store, &component, &linker).map_err(|e| {
+        let bindings = Extension::instantiate(&mut store, component, &linker).map_err(|e| {
             format!(
                 "extension '{id}' can't start: {e:#}. It may be built for another version of \
                  lorewright_extension_api than this Lorewright supports ({})",
@@ -423,11 +431,17 @@ impl Runtime {
             store,
             bindings,
             broken: false,
+            timed_out: false,
         })
     }
 
     pub fn is_broken(&self) -> bool {
         self.broken
+    }
+
+    /// Whether the last call was stopped by the clock (rather than by its own doing).
+    pub fn timed_out(&self) -> bool {
+        self.timed_out
     }
 
     pub fn take_log(&mut self) -> Vec<String> {
@@ -453,6 +467,7 @@ impl Runtime {
         schema: Option<&Schema>,
         f: impl FnOnce(&Extension, &mut Store<State>) -> wasmtime::Result<Result<T, String>>,
     ) -> Result<T, String> {
+        self.timed_out = false;
         self.store.data_mut().repo_now = None;
         self.store.data_mut().lent = Some(Lent {
             vault,
@@ -484,6 +499,7 @@ impl Runtime {
                 Err(if ran_out {
                     "ran out of fuel (a loop that never ends, or too much work for one call)".to_string()
                 } else if timed_out {
+                    self.timed_out = true;
                     format!("took too long (more than {} s)", limit.as_secs_f32())
                 } else {
                     format!("crashed: {trap:#}")

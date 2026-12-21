@@ -19,6 +19,10 @@ impl Extension for Test {
                 }
             }
             "panics" => panic!("on purpose"),
+            // Slow by the clock but light on fuel: the work is the host's.
+            "dawdles" => loop {
+                std::hint::black_box(vault::query("status == canon")?);
+            },
             "linked" => Ok(vault::note_names()
                 .into_iter()
                 .flat_map(|n| {

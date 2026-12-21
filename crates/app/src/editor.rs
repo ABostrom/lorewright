@@ -65,9 +65,27 @@ pub struct NoteEditor {
     /// A note was opened here while the panel was behind another tab (a click on the map, say):
     /// its tab is marked until it's looked at, so the click visibly went somewhere.
     unseen: bool,
+    /// The preview's Markdown as the plugins last drew it.
+    drawn: Option<Drawn>,
+    /// The plugins drawing newer text in the background; until they end the preview shows `drawn`.
+    drawing: Option<Task<()>>,
+    /// The note was saved and the check after it isn't back yet, so its answer goes in the status.
+    awaiting_check: bool,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
+
+/// A note's body with the plugins' renderers and hooks applied, and what it was made from.
+struct Drawn {
+    note: Option<usize>,
+    body: String,
+    generation: u64,
+    text: String,
+}
+
+/// How long a draw of the preview waits for the plugins before it goes ahead with what it has.
+/// Most answer well within it, so nothing flickers; a slow extension costs this once per change.
+const DRAW_WAIT: Duration = Duration::from_millis(20);
 
 impl NoteEditor {
     pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -121,6 +139,7 @@ impl NoteEditor {
             headings: headings.clone(),
             fields: fields.clone(),
             lore: lore.clone(),
+            asking: Default::default(),
         });
         let hover = crate::hover::provider(lore.clone());
         editor.update(cx, |e, _| {
@@ -154,6 +173,12 @@ impl NoteEditor {
                             this.reload_current(window, cx)
                         } else {
                             this.reload_own(window, cx)
+                        }
+                    }
+                    LoreEvent::Checked { new_problems } => {
+                        if std::mem::take(&mut this.awaiting_check) && *new_problems > 0 {
+                            this.status = format!("Saved, {new_problems} new problem(s)").into();
+                            cx.notify();
                         }
                     }
                     // The note panel in use went away: the main one takes over, showing its own note.
@@ -197,6 +222,9 @@ impl NoteEditor {
             unseen: false,
             status: "".into(),
             loading: false,
+            drawn: None,
+            drawing: None,
+            awaiting_check: false,
             _autosave: None,
             _subs: subs,
         };
@@ -778,6 +806,7 @@ impl NoteEditor {
 
     fn schedule_save(&mut self, cx: &mut Context<Self>) {
         self.status = "Editing…".into();
+        self.awaiting_check = false;
         self._autosave = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(800)).await;
             let _ = this.update(cx, |this, cx| this.save_now(cx));
@@ -793,21 +822,65 @@ impl NoteEditor {
         let text = self.text(cx);
         let result = self.lore.update(cx, |l, cx| l.save(i, &text, cx));
         match result {
-            Ok(warning) => {
+            Ok(()) => {
                 self.saved_text = text;
-                self.status = match warning {
-                    Some(w) => format!("Saved, {w}").into(),
-                    None => "Saved".into(),
-                };
+                self.status = "Saved".into();
+                self.awaiting_check = true;
             }
             Err(e) => self.status = format!("Not saved: {e}").into(),
         }
         cx.notify();
     }
 
-    fn preview(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// `body` as the plugins want it shown. They are asked once per change, in the background: the
+    /// preview draws many times a second, and an extension's renderer may be slow. Until they
+    /// answer, the note's last drawing stands in, or its plain Markdown.
+    fn drawn_body(&mut self, body: &str, cx: &mut Context<Self>) -> String {
+        use lorewright_core::render;
+        if !render::draws(body) {
+            return body.to_string();
+        }
+        let generation = render::generation();
+        if let Some(d) = &self.drawn
+            && d.body == body
+            && d.generation == generation
+        {
+            return d.text.clone();
+        }
+        // One at a time: when it ends the preview draws again, and asks for the newest text.
+        if self.drawing.is_none() {
+            let (note, source) = (self.note, body.to_string());
+            let (tx, rx) = std::sync::mpsc::channel();
+            let job = cx.background_spawn(async move {
+                let text = render::prepare(&source);
+                let _ = tx.send(Drawn {
+                    note,
+                    body: source,
+                    generation,
+                    text,
+                });
+            });
+            if let Ok(d) = rx.recv_timeout(DRAW_WAIT) {
+                return self.drawn.insert(d).text.clone();
+            }
+            self.drawing = Some(cx.spawn(async move |this, cx| {
+                job.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.drawn = rx.try_recv().ok();
+                    this.drawing = None;
+                    cx.notify();
+                });
+            }));
+        }
+        match &self.drawn {
+            Some(d) if d.note == self.note => d.text.clone(),
+            _ => body.to_string(),
+        }
+    }
+
+    fn preview(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text(cx);
-        let body = lorewright_core::render::prepare(lorewright_core::note::split_frontmatter(&text).1);
+        let body = self.drawn_body(lorewright_core::note::split_frontmatter(&text).1, cx);
         let lore_r = self.lore.read(cx);
         let source = wikilinks::to_markdown_with(
             &body,
@@ -1246,5 +1319,62 @@ mod selection_tests {
         assert_eq!(body.as_deref(), Some("Signed in ash.\n\nKept by none."));
         let (name, body) = selection_plan("one\ntwo");
         assert_eq!((name.as_str(), body.as_deref()), ("", Some("one\ntwo")));
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    // Rust's own, not the one `gpui_kit::*` brings in.
+    use core::prelude::v1::test;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use lorewright_core::render::{self, Renderer};
+
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+
+    fn shout(_: &str, code: &str) -> Result<String, String> {
+        ASKED.fetch_add(1, Ordering::Relaxed);
+        Ok(code.to_uppercase())
+    }
+
+    /// The preview draws many times a second; a plugin's renderer is asked once per change, away
+    /// from the window, and what it last drew stands in meanwhile.
+    #[gpui_kit::test]
+    fn renderers_are_asked_once_per_change(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::component::init);
+        render::set_renderers(vec![(
+            "t",
+            Renderer {
+                lang: "previewtest",
+                about: "",
+                run: shout,
+            },
+        )]);
+        let window = cx.add_empty_window();
+        let editor = window.update(|window, cx| {
+            let lore = cx.new(|_| crate::state::Lore::new());
+            cx.new(|cx| super::NoteEditor::new(lore, window, cx))
+        });
+        let mut draw = |body: &str| {
+            let now = editor.update(window, |e, cx| e.drawn_body(body, cx));
+            window.run_until_parked();
+            now
+        };
+        let (one, two) = ("```previewtest\nhi\n```", "```previewtest\nbye\n```");
+        assert_eq!(draw("plain"), "plain");
+        // The test's background runs only when the window is idle, like a slow plugin.
+        assert_eq!(draw(one), one);
+        assert_eq!(draw(one), "HI");
+        assert_eq!(draw(one), "HI");
+        assert_eq!(ASKED.load(Ordering::Relaxed), 1);
+        assert_eq!(draw(two), "HI", "the last drawing stands in");
+        assert_eq!(draw(two), "BYE");
+        assert_eq!(ASKED.load(Ordering::Relaxed), 2);
+        // A setting changed: ask again, though the text is the same.
+        render::changed();
+        draw(two);
+        assert_eq!(ASKED.load(Ordering::Relaxed), 3);
+        render::set_renderers(Vec::new());
     }
 }
