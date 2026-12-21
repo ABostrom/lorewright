@@ -19,6 +19,9 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Actions (undoable edits) | `[actions.<id>] label = "...", about = "..."`, optional `traits = [...]`, `selection = true` | `Extension::run_action` |
 | Callouts (new `[!kind]` boxes) | `[callouts.<kind>] label, about, colour = "#RRGGBB", icon` | nothing: data only |
 | Hiding text from players or the public | `[[hide]] callout = "...", title = "...", from = "players"`; `[visibility] code = true` for more | `Extension::run_visibility` |
+| Build steps | `[build_steps.<name>] about = "..."` | `Extension::run_build_step` |
+| Hook points | `hooks = ["note.saving", "publish.before", ...]` (top level) | `Extension::run_hook` |
+| Order among plugins | `after = [...]`, `before = [...]` (plugin ids), `experimental = true` | nothing: data only |
 | Importers | `[importers.<name>] about = "...", files = ["txt"]` | `Extension::run_import` |
 | Reading the code repository | `capabilities = ["repo"]` | `lorewright_extension_api::repo` |
 | Traits | `types/*.toml` (no code) | nothing: data only |
@@ -229,6 +232,47 @@ fn run_import(&self, importer: &str, files: &[InFile], options: &BTreeMap<String
 ```
 
 `extensions/test-extension` has both.
+
+## Build steps
+
+`[build_steps.<name>]` adds a step to `lorewright build` (and `--steps <name>`). It answers like
+an action, with edits and a line for the report; the edits join the build's one checked change.
+
+```rust
+fn run_build_step(&self, step: &str, notes: &[String]) -> Result<ActionResult, String> {
+    // notes: the --note names, empty for all.
+    let places = vault::query("Place")?;
+    let edits = places.iter().map(|n| Edit::set(n.as_str(), "seen", &["yes"])).collect();
+    Ok(ActionResult::new(format!("{} places", places.len()), edits))
+}
+```
+
+## Hook points
+
+List the points to answer at the top of `extension.toml` (`lorewright hooks` lists them all):
+
+```toml
+hooks = ["note.saving", "publish.before", "note.saved"]
+after = ["vault-rules"]      # run after these plugins at every point (and before = [...])
+```
+
+```rust
+fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<HookResult, String> {
+    Ok(match point {
+        // A pipeline: the text to carry on with.
+        "note.saving" => HookResult::Text(text.unwrap_or_default().replace("teh", "the")),
+        // A gate: stop it, saying why.
+        "publish.before" if files.iter().any(|f| f.starts_with("Secret")) =>
+            HookResult::Refuse("Secret notes stay home".into()),
+        // An event: edits, made afterwards as one more undoable change.
+        "note.saved" => HookResult::Edits(vec![Edit::set("Log", "last", &[&files.join(",")])]),
+        _ => HookResult::Pass,
+    })
+}
+```
+
+The vault can be read at events only. A gate that fails is let through and reported; a
+pipeline or event that fails changes nothing. Each call has the usual fuel and memory limits.
 
 ## Building and installing
 

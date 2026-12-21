@@ -2242,7 +2242,8 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     let want: Vec<&str> = steps.iter().map(String::as_str).collect();
     let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "build");
     // Every step is a plugin's (the map plugin draws the maps), in one transaction.
-    let bcx = lorewright_plugin::BuildCx {
+    let base = lorewright_plugin::BuildCx {
+        step: "",
         steps: &want,
         notes,
         dry_run: cx.dry_run,
@@ -2250,6 +2251,7 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     let settings = lorewright_plugin::Settings::load(&cx.root)?;
     for p in plugins().enabled(&settings) {
         for s in p.build_steps() {
+            let bcx = lorewright_plugin::BuildCx { step: s.name, ..base };
             if bcx.runs(&s) {
                 for l in (s.run)(&bcx, &mut ops)? {
                     println!("{l}");

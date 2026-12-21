@@ -396,6 +396,20 @@ pub trait Extension: Send + Sync {
         Err(format!("this extension has no action called '{action}'"))
     }
 
+    /// Run the build step declared as `[build_steps.<step>]`: the edits to join the build's
+    /// change, and a line for its report. `notes`: the `--note` names, empty for all.
+    fn run_build_step(&self, step: &str, notes: &[String]) -> Result<ActionResult, String> {
+        let _ = notes;
+        Err(format!("this extension has no build step called '{step}'"))
+    }
+
+    /// Answer at a hook point listed in extension.toml's `hooks`: [`HookResult::Pass`],
+    /// `Refuse` at a gate, `Text` at a pipeline, `Edits` at an event.
+    fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<HookResult, String> {
+        let _ = (point, files, text);
+        Ok(HookResult::Pass)
+    }
+
     /// The lines of a note's body an audience mustn't read (0-based, end excluded), when
     /// extension.toml sets `[visibility] code = true`. For hiding by callout type or title, a
     /// `[[hide]]` rule in extension.toml needs no code. The vault can't be read here.
@@ -471,6 +485,14 @@ impl Guest for Component {
 
     fn run_visibility(body: String) -> Result<Vec<Hidden>, String> {
         extension().run_visibility(&body)
+    }
+
+    fn run_build_step(step: String, notes: Vec<String>) -> Result<ActionResult, String> {
+        extension().run_build_step(&step, &notes)
+    }
+
+    fn run_hook(point: String, files: Vec<String>, text: Option<String>) -> Result<HookResult, String> {
+        extension().run_hook(&point, &files, text.as_deref())
     }
 
     fn run_import(

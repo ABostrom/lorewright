@@ -315,6 +315,8 @@ pub struct BuildStep {
 
 /// What a build step is told about the run.
 pub struct BuildCx<'a> {
+    /// The step running now, by name, so one `run` can serve several (an extension's).
+    pub step: &'a str,
     /// `--steps`: the steps asked for; empty for all of them.
     pub steps: &'a [&'a str],
     /// `--note`: only these notes, for steps that can narrow (the map step redraws only them).
