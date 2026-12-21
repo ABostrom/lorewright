@@ -1,0 +1,17 @@
+name: Idea
+description: Suggest a feature or a change.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: The problem first, then any idea of how Lorewright could help.
+    validations:
+      required: true
+  - type: checkboxes
+    id: extension
+    attributes:
+      label: Could it be an extension?
+      options:
+        - label: I've looked at docs/Extensions.md, and this needs a change to Lorewright itself.
