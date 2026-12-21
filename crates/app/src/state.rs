@@ -104,6 +104,7 @@ impl Lore {
                 crate::plugins::install(root);
                 let schema = Schema::load(&root.join(".types")).ok();
                 self.vault = Some(vault);
+                crate::look::follow_types(schema.as_ref());
                 self.schema = schema;
                 self.journal = Journal::for_vault(root).ok();
                 self.views = lorewright_core::views::Saved::new(lorewright_core::views::load(root));
@@ -173,6 +174,7 @@ impl Lore {
         if let Some(root) = self.root() {
             crate::plugins::install(&root);
             self.schema = Schema::load(&root.join(".types")).ok();
+            crate::look::follow_types(self.schema.as_ref());
             self.recheck();
         }
         cx.emit(LoreEvent::PluginsChanged);
@@ -428,6 +430,7 @@ impl Lore {
                 self.history_pos = pos;
                 self.vault = Some(v);
                 if let Ok(s) = Schema::load(&root.join(".types")) {
+                    crate::look::follow_types(Some(&s));
                     self.schema = Some(s);
                 }
                 // Views saved from the CLI or another program show up too.

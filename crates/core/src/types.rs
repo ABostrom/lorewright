@@ -41,10 +41,22 @@ pub struct Trait {
     /// Notes of this kind are places: one made from such a note is `location`ed there.
     #[serde(default)]
     pub place: bool,
+    /// The colour links to these notes wear, and their dots and bars in the panels.
+    #[serde(default)]
+    pub colour: Option<Colour>,
     #[serde(default)]
     pub fields: BTreeMap<String, Field>,
     #[serde(default)]
     pub relations: BTreeMap<String, Relation>,
+}
+
+/// A trait's colour, as `#rrggbb`: `colour = "#86CF86"`, or one for dark themes and one for light
+/// (`colour = { dark = "#86CF86", light = "#2A692A" }`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Colour {
+    One(String),
+    PerTheme { dark: String, light: String },
 }
 
 /// One relation, child side to parent side.
@@ -211,5 +223,29 @@ impl Schema {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trait_has_one_colour_or_one_per_theme() {
+        let s = Schema::from_texts([
+            "name = \"a\"\ncolour = \"#112233\"\n",
+            "name = \"b\"\ncolour = { dark = \"#aabbcc\", light = \"#102030\" }\n",
+            "name = \"c\"\n",
+        ])
+        .unwrap();
+        assert_eq!(s.traits["a"].colour, Some(Colour::One("#112233".into())));
+        assert_eq!(
+            s.traits["b"].colour,
+            Some(Colour::PerTheme {
+                dark: "#aabbcc".into(),
+                light: "#102030".into()
+            })
+        );
+        assert_eq!(s.traits["c"].colour, None);
     }
 }

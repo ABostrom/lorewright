@@ -1,6 +1,7 @@
 name = "feature"
 body = ["Description", "Inhabitants", "Significance", "Adventure Hooks"]
 place = true
+colour = { dark = "#7CCFB4", light = "#266853" }
 
 [fields]
 kind = { type = "enum", values = ["forest", "jungle", "desert", "swamp", "plains", "tundra", "glacier", "cavern", "reef", "volcano"] }

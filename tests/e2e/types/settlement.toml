@@ -3,6 +3,7 @@ name = "settlement"
 template = "templates/Settlement.md"
 body = ["Overview", "Inhabitants", "Notable Locations", "History"]
 place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
 realm = { type = "link", to = ["realm"], note = "only outside Renascita, e.g. Elementis Aqua", inherit = true }

@@ -2,6 +2,7 @@
 name = "character"
 template = "templates/Character.md"
 body = ["Appearance", "Personality", "History", "Connections"]
+colour = { dark = "#7FB2E5", light = "#2160A0" }
 
 [fields]
 race = { type = "link", to = ["race"], inherit = true }
