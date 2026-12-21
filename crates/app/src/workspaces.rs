@@ -123,6 +123,7 @@ pub struct Panels {
     pub details: PanelSlot,
     pub browser: PanelSlot,
     pub settings: PanelSlot,
+    pub plugins_page: PanelSlot,
     /// Panels from the plugins the open vault has on, by panel name ("GraphView").
     pub plugins: Vec<(&'static str, PanelSlot)>,
 }
@@ -132,6 +133,7 @@ impl Panels {
     pub fn all(&self) -> Vec<&PanelSlot> {
         let mut all = vec![&self.editor, &self.outliner, &self.details, &self.browser];
         all.extend(self.plugins.iter().map(|(_, s)| s));
+        all.push(&self.plugins_page);
         all.push(&self.settings);
         all
     }

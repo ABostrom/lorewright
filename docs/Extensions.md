@@ -24,7 +24,7 @@ read the clock or the environment, or see other vaults. Each call gets a fuel an
 a loop that never ends stops with "ran out of fuel", a panic stops with "crashed", and the
 extension starts afresh on its next call.
 
-Panels, edits, generators and the catalogue come in later API versions; see the
+Panels, edits and generators come in later API versions; see the
 proposal for the order.
 
 ## Writing one
@@ -133,6 +133,43 @@ Extensions live in the app's data folder (`%LOCALAPPDATA%\Lorewright\extensions`
 `~/.local/share/Lorewright/extensions` on Linux): `installed/<id>/` and `dev.toml`.
 `LOREWRIGHT_EXTENSIONS_DIR` moves it. A dev extension takes the place of an installed one with
 the same id. After rebuilding a dev extension, restart the app (the CLI picks it up at once).
+
+## The Plugins page
+
+Menu, Plugins (Ctrl Shift X), as in Zed's Extensions page:
+
+- **Installed:** every plugin, built in or extension, with its switch for this vault. Extensions
+  also show their version, what they bring, an **Update** button when the catalogue has a newer
+  one ("Update all" at the top), and **Remove** (a dev extension is only unloaded; its folder
+  stays).
+- **Browse:** the catalogue, searchable, with **Install**.
+- **Install from folder…:** a folder with Rust code is built and loaded from there (a dev
+  extension); a built folder (`extension.toml` + `extension.wasm`) is copied in.
+
+Installing, updating and removing take effect at once: the checker, commands, types and export
+formats follow without a restart. Installs and updates show in the bottom bar's tasks.
+
+## The catalogue
+
+Copied from Zed: a git repo of extensions (`lorewright-extensions`, one folder or submodule per
+extension, added by pull request), whose CI packs each one and publishes the archives and an
+`index.json` as release assets. No server. The app reads
+`https://github.com/ABostrom/lorewright-extensions/releases/latest/download/index.json`;
+`LOREWRIGHT_EXTENSIONS_INDEX` points it at another index (a URL or a local file), for trying a
+catalogue before publishing it.
+
+```
+lorewright extension pack <folder> --out <catalogue>   # <id>-<version>.tar.gz + index.json entry
+lorewright extension catalogue                         # what the catalogue has, and what's installed
+lorewright extension get <id>                          # install or update one
+lorewright extension update                            # every update
+```
+
+`pack` builds first, writes the same bytes for the same files (so a re-pack doesn't change the
+hash), and replaces an older entry for the same id. Installing checks the archive's SHA-256
+against the index, refuses an extension built for an API this host doesn't run, refuses
+archive paths that would land outside the extension's folder, and checks the manifest inside
+is the one the index named.
 
 ## Versions
 

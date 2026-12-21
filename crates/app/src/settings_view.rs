@@ -4,8 +4,7 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -42,8 +41,6 @@ pub struct SettingsView {
     editor_font: Entity<InputState>,
     /// One hex box per highlighting colour, by role.
     colours: Vec<(&'static str, Entity<InputState>)>,
-    /// Why the last plugin switch didn't take, if it didn't.
-    plugin_note: Option<String>,
     /// One box per command for its keyboard shortcut, and what went wrong with the last change.
     keys: Vec<(&'static str, Entity<InputState>)>,
     key_note: Option<(&'static str, String)>,
@@ -186,7 +183,6 @@ impl SettingsView {
             accent,
             editor_font,
             colours,
-            plugin_note: None,
             keys,
             key_note: None,
             _subs: subs,
@@ -538,50 +534,14 @@ impl Render for SettingsView {
                 }))
         };
 
-        // Every plugin built in, switched for this vault. A change applies at once: panels come
-        // and go, and the checker's rules follow.
-        let plugin_rows = {
-            let root = self.lore.read(cx).root();
-            let settings = root.as_deref().map(crate::plugins::settings).unwrap_or_default();
-            let mut col = v_flex().gap_2();
-            for p in crate::plugins::all().all() {
-                let info = p.info();
-                let id = info.id;
-                col = col.child(
-                    h_flex()
-                        .gap_3()
-                        .items_start()
-                        .child(
-                            Switch::new(SharedString::from(format!("plugin-{id}")))
-                                .checked(settings.is_on(&info))
-                                .disabled(root.is_none())
-                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                                    let r = this.lore.update(cx, |l, cx| l.set_plugin(id, *on, cx));
-                                    this.plugin_note = r.err();
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            v_flex()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .child(format!("{} · {}", info.name, info.kind.name())),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(info.about),
-                                ),
-                        ),
-                );
-            }
-            if let Some(e) = &self.plugin_note {
-                col = col.child(div().text_xs().text_color(theme.danger).child(e.clone()));
-            }
-            col
-        };
+        // The switches, the catalogue and installing live on the Plugins page.
+        let plugin_rows = h_flex().gap_3().items_center().child(
+            Button::new("open-plugins")
+                .small()
+                .outline()
+                .label("Open the Plugins page")
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::OpenPlugins), cx)),
+        );
 
         let channel = {
             let ch = crate::config::channel();
@@ -662,7 +622,7 @@ impl Render for SettingsView {
             )
             .child(section("Plugins", heading.clone(), cx).child(plugin_rows).child(
                 div().text_xs().text_color(theme.muted_foreground).child(
-                    "Saved in this vault's .lorewright/plugins.toml. The CLI follows the same switches.",
+                    "Switch plugins on or off for this vault, and browse, install and update extensions.",
                 ),
             ))
             .child(section("Keyboard shortcuts", heading.clone(), cx).child(shortcuts).child(

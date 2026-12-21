@@ -35,7 +35,7 @@ pub fn all() -> Plugins {
     // Extensions installed on this computer: their checks, commands and types join the rest,
     // and Settings switches them like any other plugin.
     for e in lorewright_extension_host::all() {
-        list.push(*e);
+        list.push(e);
     }
     Plugins::new(list)
 }

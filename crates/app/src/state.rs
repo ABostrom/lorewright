@@ -165,12 +165,25 @@ impl Lore {
         let mut settings = lorewright_plugin_ui::Settings::load(&root)?;
         settings.set(&info, on);
         settings.save(&root)?;
-        crate::plugins::install(&root);
-        self.schema = Schema::load(&root.join(".types")).ok();
-        self.recheck();
+        self.plugins_changed(cx);
+        Ok(())
+    }
+
+    /// After an extension was installed, updated or removed: load the extensions folder again,
+    /// then let types, rules and panels follow, as a switch does.
+    pub fn extensions_changed(&mut self, cx: &mut Context<Self>) {
+        lorewright_extension_host::reload();
+        self.plugins_changed(cx);
+    }
+
+    fn plugins_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(root) = self.root() {
+            crate::plugins::install(&root);
+            self.schema = Schema::load(&root.join(".types")).ok();
+            self.recheck();
+        }
         cx.emit(LoreEvent::PluginsChanged);
         cx.notify();
-        Ok(())
     }
 
     pub fn root(&self) -> Option<PathBuf> {

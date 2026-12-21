@@ -55,6 +55,19 @@ enum ExtCmd {
     Install { dir: PathBuf },
     /// Remove an extension by id (a dev extension is only forgotten, never deleted).
     Uninstall { id: String },
+    /// The catalogue's extensions, and which are installed or have an update.
+    Catalogue,
+    /// Install (or update) an extension from the catalogue by id.
+    Get { id: String },
+    /// Install every catalogue update for the extensions installed here.
+    Update,
+    /// Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to
+    /// that folder's index.json (what the catalogue's CI runs).
+    Pack {
+        dir: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -569,8 +582,8 @@ fn plugins() -> lorewright_plugin::Plugins {
     // Then every extension installed on this computer, as plugins like the rest.
     list.extend(
         lorewright_extension_host::all()
-            .iter()
-            .map(|e| *e as &'static dyn lorewright_plugin::Plugin),
+            .into_iter()
+            .map(|e| e as &'static dyn lorewright_plugin::Plugin),
     );
     lorewright_plugin::Plugins::new(list)
 }
@@ -636,6 +649,74 @@ fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
         ExtCmd::Uninstall { id } => {
             let from = store::uninstall(id)?;
             println!("Removed {id} ({})", from.name());
+        }
+        ExtCmd::Catalogue => {
+            use lorewright_extension_host::catalogue::{self, Status};
+            let src = catalogue::index_source();
+            let index = catalogue::fetch(&src)?;
+            let rows: Vec<_> = index
+                .extensions
+                .iter()
+                .map(|e| (e, catalogue::status(e)))
+                .collect();
+            let word = |s: &Status| match s {
+                Status::NotInstalled => "-".to_string(),
+                Status::Installed => "installed".to_string(),
+                Status::UpdateAvailable { installed } => format!("update from {installed}"),
+                Status::Dev => "dev".to_string(),
+            };
+            if json {
+                let o: Vec<Json> = rows
+                    .iter()
+                    .map(|(e, s)| json!({"id": e.id, "name": e.name, "version": e.version, "description": e.description, "provides": e.provides, "status": word(s), "runs_here": e.runs_here()}))
+                    .collect();
+                println!("{}", json!({"extensions": o, "index": src}));
+            } else if rows.is_empty() {
+                println!("The catalogue is empty ({src}).");
+            } else {
+                for (e, s) in &rows {
+                    println!("{:<20} {:<8} {:<18} {}", e.id, e.version, word(s), e.description);
+                }
+            }
+        }
+        ExtCmd::Get { id } => {
+            use lorewright_extension_host::catalogue;
+            let src = catalogue::index_source();
+            let index = catalogue::fetch(&src)?;
+            let e = index
+                .extensions
+                .iter()
+                .find(|e| &e.id == id)
+                .ok_or_else(|| format!("the catalogue has no extension called '{id}'"))?;
+            let m = catalogue::install(e, &src)?;
+            println!("Installed {} {}", m.id, m.version);
+        }
+        ExtCmd::Update => {
+            use lorewright_extension_host::catalogue::{self, Status};
+            let src = catalogue::index_source();
+            let index = catalogue::fetch(&src)?;
+            let mut n = 0;
+            for e in &index.extensions {
+                if let Status::UpdateAvailable { installed } = catalogue::status(e) {
+                    let m = catalogue::install(e, &src)?;
+                    println!("Updated {} {installed} -> {}", m.id, m.version);
+                    n += 1;
+                }
+            }
+            if n == 0 {
+                println!("Every installed extension is up to date.");
+            }
+        }
+        ExtCmd::Pack { dir, out } => {
+            let e = lorewright_extension_host::catalogue::pack(dir, out)?;
+            println!(
+                "Packed {} {} as {} (sha256 {}); index: {}",
+                e.id,
+                e.version,
+                out.join(&e.archive).display(),
+                e.sha256,
+                out.join("index.json").display()
+            );
         }
     }
     Ok(ExitCode::SUCCESS)

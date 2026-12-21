@@ -18,6 +18,7 @@ mod note_actions;
 mod note_picker;
 mod outliner;
 mod plugins;
+mod plugins_page;
 mod search;
 mod settings_view;
 mod state;
@@ -68,6 +69,7 @@ actions!(
         CommandPalette,
         SearchNotes,
         OpenSettings,
+        OpenPlugins,
         ZoomIn,
         ZoomOut,
         ZoomReset,
@@ -84,11 +86,13 @@ const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(4 * 60 *
 /// The views beside the editor: they open as tabs in the middle.
 struct Views {
     settings: Entity<settings_view::SettingsView>,
+    plugins_page: Entity<plugins_page::PluginsPage>,
 }
 
 #[derive(Clone, Copy)]
 enum ViewKind {
     Settings,
+    Plugins,
     /// A plugin's view, by panel name.
     Plugin(&'static str),
 }
@@ -141,6 +145,7 @@ impl Workspace {
         let browser = cx.new(|cx| browser::ContentBrowser::new(lore.clone(), window, cx));
         let views = Views {
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
+            plugins_page: cx.new(|cx| plugins_page::PluginsPage::new(lore.clone(), window, cx)),
         };
 
         // Every panel has a tab header, with a close button; the Window menu brings it back.
@@ -170,6 +175,7 @@ impl Workspace {
             details: PanelSlot::new(details.clone(), "Details", Right),
             browser: PanelSlot::new(browser.clone(), "Content Browser", Bottom),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
+            plugins_page: PanelSlot::new(views.plugins_page.clone(), "Plugins", Center),
             // Until a vault says otherwise, every plugin is at its default.
             plugins: plugin_views
                 .iter()
@@ -562,6 +568,7 @@ impl Workspace {
     fn show_view(&mut self, kind: ViewKind, window: &mut Window, cx: &mut Context<Self>) {
         let slot = match kind {
             ViewKind::Settings => &self.panels.settings,
+            ViewKind::Plugins => &self.panels.plugins_page,
             ViewKind::Plugin(name) => match self.panels.plugin(name) {
                 Some(slot) => slot,
                 None => return,
@@ -813,6 +820,7 @@ impl Workspace {
                         )
                         .separator()
                         .menu("Command palette…", Box::new(CommandPalette))
+                        .menu_with_icon("Plugins", IconName::LayoutDashboard, Box::new(OpenPlugins))
                         .menu_with_icon("Settings", IconName::Settings, Box::new(OpenSettings));
                     menu = match &ready {
                         Some(v) => {
@@ -1286,6 +1294,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.show_view(ViewKind::Settings, window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &OpenPlugins, window, cx| {
+                    this.show_view(ViewKind::Plugins, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(1., cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(-1., cx)))
             .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(0., cx)))
