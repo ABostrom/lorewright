@@ -37,32 +37,32 @@ impl Plugin for Ties {
             Command {
                 name: "kin",
                 about: "<note> [--up n] [--down n]: parents, children and partners as a tree; siblings worked out",
-                run: run_kin,
+                run: std::sync::Arc::new(run_kin),
             },
             Command {
                 name: "relation",
                 about: "<a> <b>: what a is to b (\"first cousin once removed\") and the chain of links",
-                run: run_relation,
+                run: std::sync::Arc::new(run_relation),
             },
             Command {
                 name: "path",
                 about: "<a> <b> [--via f,g]: the shortest chain of links either way",
-                run: run_path,
+                run: std::sync::Arc::new(run_path),
             },
             Command {
                 name: "ties",
                 about: "<note>: every link out, every link in (by field), and worked-out kin",
-                run: run_ties,
+                run: std::sync::Arc::new(run_ties),
             },
             Command {
                 name: "sides",
                 about: "<faction> [<faction>]: who stands with it; with two, who stands with both and kin across",
-                run: run_sides,
+                run: std::sync::Arc::new(run_sides),
             },
             Command {
                 name: "tensions",
                 about: "partners, kin and friends on rival sides, with the rivalry",
-                run: run_tensions,
+                run: std::sync::Arc::new(run_tensions),
             },
         ]
     }

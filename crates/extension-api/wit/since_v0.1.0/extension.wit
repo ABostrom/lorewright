@@ -1,0 +1,60 @@
+package lorewright:extension@0.1.0;
+
+/// Shapes passed between Lorewright and an extension.
+interface types {
+    /// How loud a checker finding is.
+    enum level {
+        off,
+        warning,
+        error,
+    }
+
+    /// One thing a check found. `note` is the note's name; empty for the vault as a whole.
+    record finding {
+        note: string,
+        message: string,
+    }
+}
+
+/// The vault, read-only. Notes are named by their name (unique across a vault).
+interface vault {
+    /// Every note's name, in vault order.
+    note-names: func() -> list<string>;
+    /// A note's path from the vault's root: `Geography/Pyrosia/Pyrosia.md`.
+    note-path: func(note: string) -> option<string>;
+    /// The note's components (`components:` in its frontmatter).
+    components: func(note: string) -> list<string>;
+    /// The frontmatter keys a note has, in file order.
+    field-names: func(note: string) -> list<string>;
+    /// A frontmatter field's raw text, as written.
+    field: func(note: string, name: string) -> option<string>;
+    /// A field's values, one per list item, with quotes and `[[ ]]` taken off links.
+    field-values: func(note: string, name: string) -> list<string>;
+    /// The note's text below the frontmatter.
+    body: func(note: string) -> option<string>;
+    /// Names of the notes this note links to, from fields and body, each once.
+    links: func(note: string) -> list<string>;
+    /// Notes matching a query (`Character && status == stub`), by name.
+    query: func(expr: string) -> result<list<string>, string>;
+}
+
+/// What every extension can do. An extension only answers for the checks and commands its
+/// extension.toml declares.
+world extension {
+    use types.{finding};
+
+    import vault;
+
+    /// A line for Lorewright's log.
+    import log: func(message: string);
+
+    /// Called once, after the extension is loaded.
+    export init-extension: func();
+
+    /// Run one checker rule, by the id it has in extension.toml's `[checks]`.
+    export run-check: func(check: string) -> result<list<finding>, string>;
+
+    /// Run one CLI command, by the name it has in extension.toml's `[commands]`. Returns what to
+    /// print; `json` is set when `--json` was given.
+    export run-command: func(command: string, args: list<string>, json: bool) -> result<string, string>;
+}

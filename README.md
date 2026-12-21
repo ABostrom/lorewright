@@ -48,6 +48,7 @@ Settings live in the app's own folder (`%APPDATA%\Lorewright`); `.obsidian` is n
 - Plugins (`crates/plugins/*`, switched per vault in `.lorewright/plugins.toml`): Graph, Timeline,
   Lineage (family trees), Knowledge (claims, lies, beliefs), Generate, Publish and Sync (git),
   Handouts, Export (JSON, Foundry VTT) and lore rules. See [docs/Plugins.md](docs/Plugins.md).
+  Other people can add their own as sandboxed WebAssembly extensions: [docs/Extensions.md](docs/Extensions.md).
 - Speed: a full check of 10,000 notes takes about 30 ms; see [docs/Performance.md](docs/Performance.md).
 
 ## Develop

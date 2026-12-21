@@ -29,7 +29,7 @@ impl Plugin for Lineage {
         vec![Command {
             name: "family",
             about: "<note> [--steps N]: a family chart as a ```mermaid block (Obsidian draws it)",
-            run: cmd_family,
+            run: std::sync::Arc::new(cmd_family),
         }]
     }
 

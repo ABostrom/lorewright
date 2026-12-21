@@ -25,7 +25,7 @@ impl Plugin for CalendarPlugin {
         vec![Command {
             name: "calendar",
             about: "calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> <date>]: the world's calendar and date maths",
-            run,
+            run: std::sync::Arc::new(run),
         }]
     }
 }

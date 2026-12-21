@@ -32,7 +32,7 @@ impl Plugin for Export {
         vec![Command {
             name: "export",
             about: "<json|foundry> --out <dir> [--where <query>] [--view <name>] [--audience public|gm]",
-            run: cmd_export,
+            run: std::sync::Arc::new(cmd_export),
         }]
     }
 }

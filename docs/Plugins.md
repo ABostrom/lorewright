@@ -2,8 +2,9 @@
 
 Lorewright is a small core with features plugged into it. The core keeps notes, types,
 transactions, the editor and the plugin host. Views, rule packs, world packs and tools are
-plugins: Rust crates compiled and linked into Lorewright. There is no runtime loading yet; a
-sandboxed runtime (WASM) could wrap the same traits later for plugins other people write.
+plugins: Rust crates compiled and linked into Lorewright. Plugins other people write are
+extensions: WebAssembly components loaded at run time, sandboxed, and registered as plugins like
+these (see [Extensions](Extensions.md)).
 
 ## The pieces
 

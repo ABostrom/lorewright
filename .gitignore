@@ -23,3 +23,7 @@ rustc-ice-*.txt
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 /dist
+
+# Built extension components and their lock files
+extensions/*/extension.wasm
+extensions/*/Cargo.lock

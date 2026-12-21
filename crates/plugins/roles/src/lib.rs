@@ -28,7 +28,7 @@ impl Plugin for RolesPlugin {
         vec![Command {
             name: "titles",
             about: "[note]: characters' titles (\"Reeve of Old Ashstead\"); without a note, every character with a role",
-            run: cmd_titles,
+            run: std::sync::Arc::new(cmd_titles),
         }]
     }
 }

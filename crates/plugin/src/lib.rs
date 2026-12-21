@@ -138,13 +138,17 @@ pub struct CommandCx<'a> {
 
 /// A CLI command a plugin adds. `run` gets the words after the command's name and returns what to
 /// print; an error is printed as one and exits non-zero.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Command {
     pub name: &'static str,
     /// One line for `lorewright plugins`: what it does and its arguments.
     pub about: &'static str,
-    pub run: fn(&CommandCx, &[String]) -> Result<String, String>,
+    pub run: Run,
 }
+
+/// What runs a [`Command`]: a plain function for a built-in plugin, or a call into an
+/// extension's sandbox.
+pub type Run = std::sync::Arc<dyn Fn(&CommandCx, &[String]) -> Result<String, String> + Send + Sync>;
 
 pub use lorewright_core::check::Rule as CheckRule;
 
