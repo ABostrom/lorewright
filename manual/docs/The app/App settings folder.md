@@ -8,7 +8,7 @@ format: folder
 written_by: the app
 covers:
   - crates/app/src/config.rs
-verified_at: 2793690e997949c83185a6435d4d0e14761a9391
+verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # App settings folder
 

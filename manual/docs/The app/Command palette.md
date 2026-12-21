@@ -9,13 +9,14 @@ on_web: "no"
 covers:
   - crates/app/src/note_actions.rs
   - crates/app/src/commands.rs
-verified_at: 2793690e997949c83185a6435d4d0e14761a9391
+verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Command palette
 
 ## What it shows
 
-Every named action, the plugins' included, with its keys.
+Every named command with its keys, and the [[Actions]] the switched-on plugins offer on the open
+note.
 
 ## Using it
 

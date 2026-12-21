@@ -29,6 +29,7 @@ uses:
    lorewright fix --all --dry-run
    lorewright fix --all
    lorewright fix <id>=link-back    # one finding, a chosen fixer
+   lorewright fix <id>=mark-draft   # or an action a plugin offers for it
    ```
 
 3. **Treat unwritten links as a to-do list**, not errors to delete. `lorewright missing` ranks
