@@ -89,6 +89,53 @@ pub trait Plugin: Sync {
     fn build_steps(&self) -> Vec<BuildStep> {
         Vec::new()
     }
+
+    /// Formats for `lorewright export <name>`. The export plugin picks the notes and cuts what
+    /// the audience mustn't see; an exporter only turns that into its platform's files.
+    fn exporters(&self) -> Vec<Exporter> {
+        Vec::new()
+    }
+}
+
+/// What an exporter is handed: the notes picked for one audience, already cleaned.
+pub struct ExportCx<'a> {
+    pub vault: &'a lorewright_core::Vault,
+    pub schema: Option<&'a lorewright_core::Schema>,
+    /// The exported notes, as indices into `vault.notes`, sorted by name.
+    pub notes: &'a [usize],
+    /// Exporting for the public (the wiki's hiding rules), not the GM.
+    pub public: bool,
+    /// The export bundle as JSON text: every exported note with its fields, links and text
+    /// (Markdown and HTML), hidden parts already cut. Its shape is in docs/Export.md.
+    pub bundle: &'a str,
+    /// The exporter's name as asked for, so one `run` can serve several (an extension's).
+    pub exporter: &'a str,
+    /// `--opt key=value` settings, for the exporter to read as it likes.
+    pub options: &'a std::collections::BTreeMap<String, String>,
+}
+
+/// One file an exporter writes, at a path inside the export folder (`/` separated).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutFile {
+    pub path: String,
+    pub contents: Vec<u8>,
+}
+
+/// A format for `lorewright export`: Foundry VTT, JSON, CSV...
+#[derive(Clone, Copy)]
+pub struct Exporter {
+    /// What `lorewright export <name>` calls it.
+    pub name: &'static str,
+    /// One line for `lorewright plugins` and `lorewright export --help`.
+    pub about: &'static str,
+    pub run: fn(&ExportCx) -> Result<Vec<OutFile>, String>,
+}
+
+static EXPORTERS: std::sync::RwLock<Vec<Exporter>> = std::sync::RwLock::new(Vec::new());
+
+/// The switched-on plugins' exporters, as [`Plugins::install`] last set them.
+pub fn exporters() -> Vec<Exporter> {
+    EXPORTERS.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// A `lorewright build` step a plugin adds. `run` stages its edits in the build's transaction
@@ -234,6 +281,12 @@ impl Plugins {
     }
 
     /// Give the checker the switched-on plugins' rules (replacing any given before).
+    /// Make the switched-on plugins' exporters the ones `lorewright export` offers.
+    pub fn install_exporters(&self, settings: &Settings) {
+        let list = self.enabled(settings).flat_map(|p| p.exporters()).collect();
+        *EXPORTERS.write().unwrap_or_else(|e| e.into_inner()) = list;
+    }
+
     pub fn install_check_rules(&self, settings: &Settings) {
         let rules = self.enabled(settings).flat_map(|p| p.check_rules()).collect();
         lorewright_core::check::set_plugin_rules(rules);
@@ -256,6 +309,7 @@ impl Plugins {
     pub fn install(&self, settings: &Settings) {
         self.install_check_rules(settings);
         self.install_types(settings);
+        self.install_exporters(settings);
     }
 
     /// A switched-on plugin's command by name.

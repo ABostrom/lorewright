@@ -122,3 +122,36 @@ fn foundry_entries_link_by_fixed_ids() {
     assert_eq!(index, ["Greyvale.json", "Reeve Ammon.json"]);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn exporters_get_a_bundle_and_cannot_write_outside() {
+    let (dir, v) = vault(FILES);
+    let sel = Selection::new(&v, None, Audience::Public, None).unwrap();
+    let b = bundle(&sel);
+    assert_eq!(b["audience"], json!("public"));
+    let g = b["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["name"] == json!("Greyvale"))
+        .unwrap();
+    let html = g["html"].as_str().unwrap();
+    assert!(html.contains("href=\"#/n/Reeve%20Ammon\""), "{html}");
+    assert!(!html.contains("traitor"), "{html}");
+
+    let out = dir.join("out");
+    for bad in ["../escape.txt", "/etc/escape.txt", "a/../../b", ""] {
+        let f = OutFile {
+            path: bad.into(),
+            contents: vec![],
+        };
+        assert!(save(&[f], &out).is_err(), "{bad} was allowed");
+    }
+    let f = OutFile {
+        path: "deep/ok.txt".into(),
+        contents: b"fine".to_vec(),
+    };
+    save(&[f], &out).unwrap();
+    assert_eq!(std::fs::read_to_string(out.join("deep/ok.txt")).unwrap(), "fine");
+    let _ = std::fs::remove_dir_all(dir);
+}

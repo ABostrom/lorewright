@@ -9,7 +9,7 @@ use lorewright_core::fm::list_items;
 use lorewright_core::note::scalar;
 use lorewright_core::vault::Target;
 use lorewright_core::{Schema, Vault, query};
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, ExportCx, Exporter, Info, Kind, OutFile, Plugin};
 use lorewright_site::render;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -31,10 +31,64 @@ impl Plugin for Export {
     fn commands(&self) -> Vec<Command> {
         vec![Command {
             name: "export",
-            about: "<json|foundry> --out <dir> [--where <query>] [--view <name>] [--audience public|gm]",
+            about: "<format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]: formats are json, foundry and any an extension adds",
             run: cmd_export,
         }]
     }
+
+    fn exporters(&self) -> Vec<Exporter> {
+        vec![
+            Exporter {
+                name: "json",
+                about: "lore.json: every note with its fields, links and text, for game engines and scripts",
+                run: export_json,
+            },
+            Exporter {
+                name: "foundry",
+                about: "Foundry VTT journal entries, one per note, and an import.js macro",
+                run: export_foundry,
+            },
+        ]
+    }
+}
+
+fn export_json(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
+    let sel = Selection::of(cx.vault, audience(cx.public), cx.notes.to_vec());
+    let text = serde_json::to_string_pretty(&to_json(&sel)).map_err(|e| e.to_string())?;
+    Ok(vec![OutFile {
+        path: "lore.json".into(),
+        contents: (text + "\n").into_bytes(),
+    }])
+}
+
+fn export_foundry(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
+    let sel = Selection::of(cx.vault, audience(cx.public), cx.notes.to_vec());
+    let mut files = Vec::new();
+    let mut index = Vec::new();
+    for (name, doc) in to_foundry(&sel) {
+        let f = format!("{}.json", file_name(&name));
+        let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+        files.push(OutFile {
+            path: format!("foundry/{f}"),
+            contents: text.into_bytes(),
+        });
+        index.push(f);
+    }
+    files.push(OutFile {
+        path: "foundry/index.json".into(),
+        contents: serde_json::to_string_pretty(&index)
+            .map_err(|e| e.to_string())?
+            .into_bytes(),
+    });
+    files.push(OutFile {
+        path: "import.js".into(),
+        contents: FOUNDRY_IMPORT.as_bytes().to_vec(),
+    });
+    Ok(files)
+}
+
+fn audience(public: bool) -> Audience {
+    if public { Audience::Public } else { Audience::Gm }
 }
 
 /// Who the export is for.
@@ -100,6 +154,17 @@ impl<'a> Selection<'a> {
             notes,
             set,
         })
+    }
+
+    /// A selection of notes already picked (indices sorted by name).
+    pub fn of(vault: &'a Vault, audience: Audience, notes: Vec<usize>) -> Self {
+        let set = notes.iter().copied().collect();
+        Selection {
+            vault,
+            audience,
+            notes,
+            set,
+        }
     }
 
     pub fn contains(&self, i: usize) -> bool {
@@ -371,52 +436,118 @@ fn file_name(name: &str) -> String {
         .collect()
 }
 
-/// Write an export into `out`. Returns how many notes went in.
-pub fn write(sel: &Selection, format: Format, out: &Path) -> Result<usize, String> {
-    let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
-    std::fs::create_dir_all(out).map_err(|e| err(out, e))?;
-    match format {
-        Format::Json => {
-            let p = out.join("lore.json");
-            let text = serde_json::to_string_pretty(&to_json(sel)).map_err(|e| e.to_string())?;
-            std::fs::write(&p, text + "\n").map_err(|e| err(&p, e))?;
+/// The export bundle every exporter is handed: [`to_json`]'s document, and each note's text as
+/// HTML too (a link to another exported note is `<a class="wl" href="#/n/<Name>">`).
+pub fn bundle(sel: &Selection) -> Value {
+    struct Exported;
+    impl render::Resolver for Exported {
+        fn note(&self, target: &str) -> Option<String> {
+            Some(target.to_string())
         }
-        Format::Foundry => {
-            let dir = out.join("foundry");
-            std::fs::create_dir_all(&dir).map_err(|e| err(&dir, e))?;
-            let mut index = Vec::new();
-            for (name, doc) in to_foundry(sel) {
-                let f = format!("{}.json", file_name(&name));
-                let p = dir.join(&f);
-                let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
-                std::fs::write(&p, text).map_err(|e| err(&p, e))?;
-                index.push(f);
-            }
-            let p = dir.join("index.json");
-            std::fs::write(
-                &p,
-                serde_json::to_string_pretty(&index).map_err(|e| e.to_string())?,
-            )
-            .map_err(|e| err(&p, e))?;
-            let p = out.join("import.js");
-            std::fs::write(&p, FOUNDRY_IMPORT).map_err(|e| err(&p, e))?;
+        fn file(&self, _: &str) -> Option<String> {
+            None
         }
     }
+    let mut b = to_json(sel);
+    if let Some(notes) = b["notes"].as_array_mut() {
+        for n in notes {
+            let html = render::to_html(n["text"].as_str().unwrap_or(""), &Exported);
+            n["html"] = json!(html);
+        }
+    }
+    b
+}
+
+/// Write an exporter's files under `out`, refusing any path that would land outside it.
+pub fn save(files: &[OutFile], out: &Path) -> Result<(), String> {
+    let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    for f in files {
+        let rel = Path::new(&f.path);
+        let safe = !f.path.is_empty()
+            && rel
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !safe {
+            return Err(format!(
+                "the exporter asked to write '{}', outside the export folder",
+                f.path
+            ));
+        }
+        let p = out.join(rel);
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| err(d, e))?;
+        }
+        std::fs::write(&p, &f.contents).map_err(|e| err(&p, e))?;
+    }
+    Ok(())
+}
+
+/// Run one exporter over a selection and write its files into `out`. Returns how many files.
+pub fn run(
+    exporter: &Exporter,
+    sel: &Selection,
+    schema: Option<&Schema>,
+    options: &std::collections::BTreeMap<String, String>,
+    out: &Path,
+) -> Result<usize, String> {
+    let bundle = serde_json::to_string(&bundle(sel)).map_err(|e| e.to_string())?;
+    let cx = ExportCx {
+        vault: sel.vault,
+        schema,
+        notes: &sel.notes,
+        public: sel.audience == Audience::Public,
+        bundle: &bundle,
+        exporter: exporter.name,
+        options,
+    };
+    let files = (exporter.run)(&cx)?;
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    save(&files, out)?;
+    Ok(files.len())
+}
+
+/// Write an export in one of the built-in formats into `out`. Returns how many notes went in.
+pub fn write(sel: &Selection, format: Format, out: &Path) -> Result<usize, String> {
+    let name = match format {
+        Format::Json => "json",
+        Format::Foundry => "foundry",
+    };
+    let e = EXPORT
+        .exporters()
+        .into_iter()
+        .find(|e| e.name == name)
+        .expect("built-in exporter");
+    run(&e, sel, None, &Default::default(), out)?;
     Ok(sel.notes.len())
 }
 
+/// The exporters on offer: the switched-on plugins', or the built-in ones before any are
+/// installed.
+fn available() -> Vec<Exporter> {
+    let list = lorewright_plugin::exporters();
+    if list.is_empty() { EXPORT.exporters() } else { list }
+}
+
 fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
-    const USAGE: &str = "usage: lorewright export <json|foundry> --out <dir> [--where <query>] [--view <name>] [--audience public|gm]";
-    let mut format = None;
+    let names = || available().iter().map(|e| e.name).collect::<Vec<_>>().join(", ");
+    let usage = || {
+        let mut u = "usage: lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]\nformats:".to_string();
+        for e in available() {
+            u.push_str(&format!("\n  {:<10} {}", e.name, e.about));
+        }
+        u
+    };
+    let mut format: Option<String> = None;
     let mut out = None;
     let mut filter: Option<String> = None;
     let mut audience = Audience::Public;
+    let mut options = std::collections::BTreeMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || {
             it.next()
                 .cloned()
-                .ok_or_else(|| format!("{a} needs a value\n{USAGE}"))
+                .ok_or_else(|| format!("{a} needs a value\n{}", usage()))
         };
         match a.as_str() {
             "--out" | "-o" => out = Some(val()?),
@@ -437,24 +568,38 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
                     other => return Err(format!("unknown audience '{other}' (public or gm)")),
                 }
             }
-            f if format.is_none() && !f.starts_with('-') => {
-                format =
-                    Some(Format::parse(f).ok_or_else(|| format!("unknown format '{f}' (json or foundry)"))?)
+            "--opt" => {
+                let kv = val()?;
+                let (k, v) = kv.split_once('=').unwrap_or((kv.as_str(), "true"));
+                options.insert(k.trim().to_string(), v.trim().to_string());
             }
-            other => return Err(format!("unexpected '{other}'\n{USAGE}")),
+            "--help" | "-h" => return Ok(usage()),
+            f if format.is_none() && !f.starts_with('-') => format = Some(f.to_string()),
+            other => return Err(format!("unexpected '{other}'\n{}", usage())),
         }
     }
     let (Some(format), Some(out)) = (format, out) else {
-        return Err(USAGE.into());
+        return Err(usage());
     };
+    let exporter = available()
+        .into_iter()
+        .find(|e| e.name == format)
+        .ok_or_else(|| format!("unknown format '{format}' ({})", names()))?;
     let filter = filter.filter(|f| !f.trim().is_empty());
     let sel = Selection::new(cx.vault, cx.schema, audience, filter.as_deref())?;
     let out = std::path::PathBuf::from(out);
-    let n = write(&sel, format, &out)?;
+    let files = run(&exporter, &sel, cx.schema, &options, &out)?;
+    let n = sel.notes.len();
     if cx.json {
-        Ok(json!({"notes": n, "out": out.display().to_string()}).to_string())
+        Ok(
+            json!({"notes": n, "files": files, "format": format, "out": out.display().to_string()})
+                .to_string(),
+        )
     } else {
-        Ok(format!("Exported {n} note(s) to {}", out.display()))
+        Ok(format!(
+            "Exported {n} note(s) as {format} to {} ({files} file(s))",
+            out.display()
+        ))
     }
 }
 

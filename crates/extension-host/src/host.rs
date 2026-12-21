@@ -290,3 +290,19 @@ impl Runtime {
         self.call(vault, schema, |b, s| b.call_run_command(s, command, args, json))
     }
 }
+
+impl Runtime {
+    pub fn run_export(
+        &mut self,
+        exporter: &str,
+        bundle: &str,
+        options: &[(String, String)],
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<(String, Vec<u8>)>, String> {
+        let files: Vec<lorewright::extension::types::OutFile> = self.call(vault, schema, |b, s| {
+            b.call_run_export(s, exporter, bundle, options)
+        })?;
+        Ok(files.into_iter().map(|f| (f.path, f.contents)).collect())
+    }
+}

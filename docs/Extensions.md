@@ -15,6 +15,7 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 |---|---|---|
 | Checker rules | `[checks.<id>] kind = "...", level = "warning"` | `Extension::run_check` |
 | CLI commands | `[commands.<name>] about = "..."` | `Extension::run_command` |
+| Export formats | `[exporters.<name>] about = "..."` | `Extension::run_export` |
 | Traits | `types/*.toml` (no code) | nothing: data only |
 
 It reads the vault through `lorewright_extension_api::vault`: note names, paths, components,
@@ -23,7 +24,7 @@ read the clock or the environment, or see other vaults. Each call gets a fuel an
 a loop that never ends stops with "ran out of fuel", a panic stops with "crashed", and the
 extension starts afresh on its next call.
 
-Panels, edits, generators, exporters and the catalogue come in later API versions; see the
+Panels, edits, generators and the catalogue come in later API versions; see the
 proposal for the order.
 
 ## Writing one
@@ -79,6 +80,43 @@ lw::register_extension!(Mine);
 
 `extensions/status-checks` in this repo is a complete example; `extensions/test-extension` is
 the host's test fixture.
+
+## Exporters
+
+An exporter gets the export bundle (the notes picked for one audience, with hidden parts
+already cut; its shape is in [Export.md](Export.md)) and returns files. The plugin does the
+picking and hiding, so an exporter for a new platform is only the conversion:
+
+```toml
+[exporters.csv]
+about = "one CSV file per trait, a row per note and a column per field"
+```
+
+```rust
+use std::collections::BTreeMap;
+use lorewright_extension_api::{Extension, OutFile, bundle::Bundle};
+
+impl Extension for CsvExport {
+    fn new() -> Self { CsvExport }
+
+    fn run_export(
+        &self,
+        exporter: &str,
+        bundle: &Bundle,
+        options: &BTreeMap<String, String>,   // --opt key=value
+    ) -> Result<Vec<OutFile>, String> {
+        let mut csv = String::from("name,path\r\n");
+        for n in &bundle.notes {
+            csv.push_str(&format!("{},{}\r\n", n.name, n.path));
+        }
+        Ok(vec![OutFile::new("notes.csv", csv)])
+    }
+}
+```
+
+Then `lorewright export csv --out <dir>`. `extensions/csv-export` is the whole example (quoting,
+one file per trait, `--opt text=yes`). Paths are inside `--out`; one that tries to leave it is
+refused. `Note::field(name)` gives a field as text, a list joined with `, `.
 
 ## Building and installing
 

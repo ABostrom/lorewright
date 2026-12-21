@@ -20,7 +20,7 @@ use std::sync::Mutex;
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::{Schema, Vault};
-use lorewright_plugin::{CheckRule, Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{CheckRule, Command, CommandCx, ExportCx, Exporter, Info, Kind, OutFile, Plugin};
 
 pub use manifest::Manifest;
 pub use store::{Installed, Source, dev_install, extensions_dir, install_dir, installed, uninstall};
@@ -91,6 +91,18 @@ impl Extension {
         self.with_runtime(|rt| rt.run_command(command, args, json, vault, schema))
     }
 
+    /// Run one of the extension's exporters on an export bundle.
+    pub fn run_export(
+        &self,
+        exporter: &str,
+        bundle: &str,
+        options: &[(String, String)],
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<(String, Vec<u8>)>, String> {
+        self.with_runtime(|rt| rt.run_export(exporter, bundle, options, vault, schema))
+    }
+
     /// Lines the extension wrote with `log` since this was last asked.
     pub fn take_log(&self) -> Vec<String> {
         let mut slot = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
@@ -123,7 +135,7 @@ impl ExtensionPlugin {
             kind: match m.kind.as_deref() {
                 Some("view") => Kind::View,
                 Some("world") => Kind::World,
-                Some("tool") => Kind::Tool,
+                Some("tool" | "exporter") => Kind::Tool,
                 _ => Kind::Rules,
             },
             // Installing an extension is the user's choice to use it.
@@ -165,6 +177,10 @@ impl Plugin for ExtensionPlugin {
         self.types.clone()
     }
 
+    fn exporters(&self) -> Vec<Exporter> {
+        self.exporter_list()
+    }
+
     fn commands(&self) -> Vec<Command> {
         let ext = self.ext;
         ext.manifest
@@ -177,6 +193,36 @@ impl Plugin for ExtensionPlugin {
             })
             .collect()
     }
+}
+
+impl ExtensionPlugin {
+    fn exporter_list(&self) -> Vec<Exporter> {
+        self.ext
+            .manifest
+            .exporters
+            .iter()
+            .map(|(name, e)| Exporter {
+                name: leak(name),
+                about: leak(&e.about),
+                run: run_extension_export,
+            })
+            .collect()
+    }
+}
+
+/// Every extension exporter runs through here, found by the name it was asked for.
+fn run_extension_export(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
+    let ext = all()
+        .iter()
+        .map(|p| p.ext)
+        .find(|e| e.manifest.exporters.contains_key(cx.exporter))
+        .ok_or_else(|| format!("no extension has an exporter called '{}'", cx.exporter))?;
+    let options: Vec<(String, String)> = cx.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let files = ext.run_export(cx.exporter, cx.bundle, &options, cx.vault, cx.schema)?;
+    Ok(files
+        .into_iter()
+        .map(|(path, contents)| OutFile { path, contents })
+        .collect())
 }
 
 /// Every extension command runs through here: find the extension that declares the command by
