@@ -26,6 +26,7 @@ notify = "9"
 serde_json.workspace = true
 velopack = "1"
 jiff = "1"
+futures = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 gpui-kit = { version = "1", features = ["test-support"] }
