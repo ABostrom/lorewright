@@ -51,13 +51,19 @@ fn read_head(path: &Path) -> Option<(Option<String>, Option<String>, Vec<String>
     ))
 }
 
-/// The file a map of `name` is kept in.
-pub fn file_for(root: &Path, name: &str) -> PathBuf {
+/// The file name a map of `name` is kept under in `maps/`: `Lion's Rest.json`, with the characters a
+/// file name can't hold turned into `-`.
+pub fn file_name(name: &str) -> String {
     let safe: String = name
         .chars()
         .map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c })
         .collect();
-    root.join("maps").join(format!("{safe}.json"))
+    format!("{safe}.json")
+}
+
+/// The file a map of `name` is kept in.
+pub fn file_for(root: &Path, name: &str) -> PathBuf {
+    root.join("maps").join(file_name(name))
 }
 
 impl Atlas {

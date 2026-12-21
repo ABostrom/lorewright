@@ -87,6 +87,13 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
+    /// Command lines worth showing an agent, with a `# why` after each: the agent skill
+    /// (`lorewright agents`) prints them among its recipes while the plugin is on, and says which
+    /// plugin they need. Only this plugin's own commands.
+    fn recipes(&self) -> &'static str {
+        ""
+    }
+
     /// Traits the plugin brings, each the text of a `.types` file (`include_str!` it). A vault's
     /// own file for the same trait wins.
     fn types(&self) -> Vec<&'static str> {

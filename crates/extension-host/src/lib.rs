@@ -233,11 +233,21 @@ fn leak(s: &str) -> &'static str {
 pub struct ExtensionPlugin {
     pub ext: &'static Extension,
     info: Info,
-    types: Vec<&'static str>,
-    rules: Vec<&'static dyn CheckRule>,
-    actions: &'static [&'static str],
     requires: &'static [&'static str],
     order: Order,
+    // What it adds, worked out once: the plugin lists are asked for again and again, and each
+    // name in them is leaked.
+    types: Vec<&'static str>,
+    rules: Vec<&'static dyn CheckRule>,
+    actions: Vec<Action>,
+    callouts: Vec<Callout>,
+    exporters: Vec<Exporter>,
+    importers: Vec<Importer>,
+    renderers: Vec<lorewright_core::render::Renderer>,
+    completers: Vec<lorewright_core::complete::Completer>,
+    build_steps: Vec<BuildStep>,
+    settings: Vec<Setting>,
+    commands: Vec<Command>,
     /// What the folder held when it was loaded, so [`reload`] keeps an unchanged extension.
     stamp: Stamp,
 }
@@ -276,7 +286,7 @@ impl ExtensionPlugin {
             experimental: m.experimental,
         };
         let types = m.types(&ext.dir).into_iter().map(|t| leak(&t)).collect();
-        let actions: &'static [&'static str] = Box::leak(
+        let action_ids: &'static [&'static str] = Box::leak(
             m.actions
                 .keys()
                 .map(|a| leak(a))
@@ -301,19 +311,136 @@ impl ExtensionPlugin {
                     id: leak(id),
                     kind: leak(&c.kind),
                     level: c.level,
-                    actions,
+                    actions: action_ids,
                 }));
                 r
             })
             .collect();
+        let callouts = m
+            .callouts
+            .iter()
+            .map(|(name, c)| Callout {
+                name: leak(name),
+                label: leak(&c.label),
+                about: leak(&c.about),
+                colour: leak(&c.colour),
+                icon: leak(&c.icon),
+            })
+            .collect();
+        let exporters = m
+            .exporters
+            .iter()
+            .map(|(name, e)| Exporter {
+                name: leak(name),
+                about: leak(&e.about),
+                run: run_extension_export,
+            })
+            .collect();
+        let importers = m
+            .importers
+            .iter()
+            .map(|(name, d)| Importer {
+                name: leak(name),
+                about: leak(&d.about),
+                run: run_extension_import,
+            })
+            .collect();
+        let renderers = m
+            .renderers
+            .iter()
+            .map(|(lang, d)| lorewright_core::render::Renderer {
+                lang: leak(lang),
+                about: leak(&d.about),
+                run: run_extension_render,
+            })
+            .collect();
+        let build_steps = m
+            .build_steps
+            .iter()
+            .map(|(name, d)| BuildStep {
+                name: leak(name),
+                parts: &[],
+                about: leak(&d.about),
+                run: run_extension_build_step,
+            })
+            .collect();
+        let settings = m
+            .settings
+            .iter()
+            .map(|(key, d)| Setting {
+                key: leak(key),
+                label: leak(if d.label.is_empty() { key } else { &d.label }),
+                help: leak(&d.help),
+                kind: match d.kind.as_str() {
+                    "flag" => SettingKind::Flag,
+                    "number" => SettingKind::Number {
+                        min: d.min,
+                        max: d.max,
+                    },
+                    "choice" => SettingKind::Choice(Box::leak(
+                        d.choices
+                            .iter()
+                            .map(|c| leak(c))
+                            .collect::<Vec<_>>()
+                            .into_boxed_slice(),
+                    )),
+                    "note" => SettingKind::Note,
+                    "colour" => SettingKind::Colour,
+                    _ => SettingKind::Text,
+                },
+                default: leak(&d.default_text()),
+            })
+            .collect();
+        let commands = m
+            .commands
+            .iter()
+            .map(|(name, c)| Command {
+                name: leak(name),
+                about: leak(&c.about),
+                help: leak(&c.help),
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: run_extension_command,
+            })
+            .collect();
+        let actions = action_ids
+            .iter()
+            .filter_map(|id| {
+                let d = m.actions.get(*id)?;
+                Some(Action {
+                    id,
+                    label: d.label.clone(),
+                    about: leak(&d.about),
+                    when: extension_action_offered,
+                    run: run_extension_action,
+                })
+            })
+            .collect();
+        let completers = if m.completions {
+            vec![lorewright_core::complete::Completer {
+                name: info.id,
+                run: run_extension_complete,
+            }]
+        } else {
+            Vec::new()
+        };
         Box::leak(Box::new(ExtensionPlugin {
             ext,
             info,
+            requires,
+            order,
             types,
             rules,
             actions,
-            requires,
-            order,
+            callouts,
+            exporters,
+            importers,
+            renderers,
+            completers,
+            build_steps,
+            settings,
+            commands,
             stamp,
         }))
     }
@@ -341,22 +468,11 @@ impl Plugin for ExtensionPlugin {
     }
 
     fn exporters(&self) -> Vec<Exporter> {
-        self.exporter_list()
+        self.exporters.clone()
     }
 
     fn callouts(&self) -> Vec<Callout> {
-        self.ext
-            .manifest
-            .callouts
-            .iter()
-            .map(|(name, c)| Callout {
-                name: leak(name),
-                label: leak(&c.label),
-                about: leak(&c.about),
-                colour: leak(&c.colour),
-                icon: leak(&c.icon),
-            })
-            .collect()
+        self.callouts.clone()
     }
 
     fn visibility(&self, body: &str) -> Vec<Hidden> {
@@ -403,84 +519,23 @@ impl Plugin for ExtensionPlugin {
     }
 
     fn importers(&self) -> Vec<Importer> {
-        self.ext
-            .manifest
-            .importers
-            .iter()
-            .map(|(name, d)| Importer {
-                name: leak(name),
-                about: leak(&d.about),
-                run: run_extension_import,
-            })
-            .collect()
+        self.importers.clone()
     }
 
     fn renderers(&self) -> Vec<lorewright_core::render::Renderer> {
-        self.ext
-            .manifest
-            .renderers
-            .iter()
-            .map(|(lang, d)| lorewright_core::render::Renderer {
-                lang: leak(lang),
-                about: leak(&d.about),
-                run: run_extension_render,
-            })
-            .collect()
+        self.renderers.clone()
     }
 
     fn completions(&self) -> Vec<lorewright_core::complete::Completer> {
-        if !self.ext.manifest.completions {
-            return Vec::new();
-        }
-        vec![lorewright_core::complete::Completer {
-            name: leak(&self.ext.manifest.id),
-            run: run_extension_complete,
-        }]
+        self.completers.clone()
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {
-        self.ext
-            .manifest
-            .build_steps
-            .iter()
-            .map(|(name, d)| BuildStep {
-                name: leak(name),
-                parts: &[],
-                about: leak(&d.about),
-                run: run_extension_build_step,
-            })
-            .collect()
+        self.build_steps.clone()
     }
 
     fn settings(&self) -> Vec<Setting> {
-        self.ext
-            .manifest
-            .settings
-            .iter()
-            .map(|(key, d)| Setting {
-                key: leak(key),
-                label: leak(if d.label.is_empty() { key } else { &d.label }),
-                help: leak(&d.help),
-                kind: match d.kind.as_str() {
-                    "flag" => SettingKind::Flag,
-                    "number" => SettingKind::Number {
-                        min: d.min,
-                        max: d.max,
-                    },
-                    "choice" => SettingKind::Choice(Box::leak(
-                        d.choices
-                            .iter()
-                            .map(|c| leak(c))
-                            .collect::<Vec<_>>()
-                            .into_boxed_slice(),
-                    )),
-                    "note" => SettingKind::Note,
-                    "colour" => SettingKind::Colour,
-                    _ => SettingKind::Text,
-                },
-                default: leak(&d.default_text()),
-            })
-            .collect()
+        self.settings.clone()
     }
 
     fn hooks(&self) -> Vec<Hook> {
@@ -505,52 +560,11 @@ impl Plugin for ExtensionPlugin {
     }
 
     fn actions(&self) -> Vec<Action> {
-        let m = &self.ext.manifest;
-        self.actions
-            .iter()
-            .filter_map(|id| {
-                let d = m.actions.get(*id)?;
-                Some(Action {
-                    id,
-                    label: d.label.clone(),
-                    about: leak(&d.about),
-                    when: extension_action_offered,
-                    run: run_extension_action,
-                })
-            })
-            .collect()
+        self.actions.clone()
     }
 
     fn commands(&self) -> Vec<Command> {
-        let ext = self.ext;
-        ext.manifest
-            .commands
-            .iter()
-            .map(|(name, c)| Command {
-                name: leak(name),
-                about: leak(&c.about),
-                help: leak(&c.help),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: run_extension_command,
-            })
-            .collect()
-    }
-}
-
-impl ExtensionPlugin {
-    fn exporter_list(&self) -> Vec<Exporter> {
-        self.ext
-            .manifest
-            .exporters
-            .iter()
-            .map(|(name, e)| Exporter {
-                name: leak(name),
-                about: leak(&e.about),
-                run: run_extension_export,
-            })
-            .collect()
+        self.commands.clone()
     }
 }
 

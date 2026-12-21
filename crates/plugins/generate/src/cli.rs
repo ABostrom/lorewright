@@ -19,7 +19,7 @@ pub fn commands() -> Vec<Command> {
         about: "<run> [--from note] [--at x,y] [--seed n] [--lock]: make notes with the vault's generators; nothing is written until --lock",
         help: "",
         effect: Effect::WritesWith("--lock"),
-        group: "Maps, generators and build",
+        group: "Generators",
         args: Some(Args {
             clap: GenArgs::command,
             effects: &[],
@@ -41,38 +41,38 @@ struct GenArgs {
     /// `list` lists them; `check` checks the vault's generator files.
     run: Option<String>,
     /// The note to start from (a city, a house...).
-    #[arg(long)]
+    #[arg(long, value_name = "note")]
     from: Option<String>,
     /// Random seed, for a draft you can make again.
-    #[arg(long)]
+    #[arg(long, value_name = "n")]
     seed: Option<u64>,
     /// Switch an optional stage off (repeatable).
-    #[arg(long)]
+    #[arg(long, value_name = "stage")]
     off: Vec<String>,
     /// Give a field by hand: key.field=value (values split on ';'). Repeatable.
-    #[arg(long)]
+    #[arg(long, value_name = "key.field=value")]
     pin: Vec<String>,
     /// Reroll one draft by key (repeatable).
-    #[arg(long)]
+    #[arg(long, value_name = "key")]
     reroll: Vec<String>,
     /// Apply a conflict's fixer: conflict=fixer (repeatable).
-    #[arg(long)]
+    #[arg(long, value_name = "conflict=fixer")]
     fix: Vec<String>,
     /// Start from a saved request (JSON).
-    #[arg(long)]
+    #[arg(long, value_name = "file.json")]
     request: Option<PathBuf>,
     /// Save the request (after the changes above) to a file.
-    #[arg(long)]
+    #[arg(long, value_name = "file.json")]
     save: Option<PathBuf>,
     /// Write the drafts as notes, in one transaction.
     #[arg(long)]
     lock: bool,
     /// Make it at a point on the world map ("x,y" fractions): it reads its surroundings there,
     /// and locking in places it on the map.
-    #[arg(long)]
+    #[arg(long, value_name = "x,y")]
     at: Option<String>,
     /// Dry-run it from every note with this trait and list the gaps in the lore it ran into.
-    #[arg(long)]
+    #[arg(long, value_name = "trait")]
     each: Option<String>,
 }
 

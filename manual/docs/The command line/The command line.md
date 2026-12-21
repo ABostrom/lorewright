@@ -81,6 +81,10 @@ pages:
   - "[[lorewright since]]"
   - "[[lorewright versions]]"
   - "[[lorewright import]]"
+  - "[[lorewright find]]"
+  - "[[lorewright hooks]]"
+  - "[[lorewright panel]]"
+  - "[[lorewright settings]]"
 ---
 # The command line
 

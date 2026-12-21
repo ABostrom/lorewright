@@ -21,7 +21,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 - **A place's map**: `maps/<Note>.json` with `"of": "<Note>"`. It sits inside whichever map has
   that place on it ([[Nested maps]]).
 
-Keys are note names. Renaming a note renames its key in every map file.
+Keys are note names. Renaming a note renames its key in every map file (while the Map
+plugin is on).
 
 ## Format
 

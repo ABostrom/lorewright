@@ -7,9 +7,11 @@
 //! The plugin owns the maps: the map files (`maps/*.json`, maps of single places, tracing; in
 //! `lorewright-map-data`, re-exported here, which the generator engine reads too), the drawing
 //! behind the `maps` step of `lorewright build` (the place maps, the World Map note, the map
-//! report: [`draw`], [`render`]), filling an area from the painted map ([`fill`]), the `maps`, `here` and
-//! `trace` commands ([`cli`]), and the view.
+//! report: [`draw`], [`render`]), filling an area from the painted map ([`fill`]), carrying places over
+//! when their note is renamed ([`rename`]), the `maps`, `here` and `trace` commands ([`cli`]), and the
+//! view.
 
+use lorewright_core::hook::{self, Handler, Hook};
 use lorewright_plugin::{BuildCx, BuildStep, Info, Kind, Plugin};
 
 pub use lorewright_map_data::{Config, MapConfig, MapFiles, atlas, map, trace};
@@ -17,6 +19,7 @@ pub use lorewright_map_data::{Config, MapConfig, MapFiles, atlas, map, trace};
 pub mod cli;
 pub mod draw;
 pub mod fill;
+pub mod rename;
 pub mod render;
 
 pub use draw::{Outcome, maps, preview};
@@ -51,6 +54,13 @@ impl Plugin for MapPlugin {
             parts: &["place-maps", "world-map", "map-report"],
             about: "the map at the top of each placed note, the World Map note, and where map and notes disagree",
             run: maps_step,
+        }]
+    }
+
+    fn hooks(&self) -> Vec<Hook> {
+        vec![Hook {
+            point: hook::NOTE_RENAMED,
+            run: Handler::Event(rename::follow),
         }]
     }
 }

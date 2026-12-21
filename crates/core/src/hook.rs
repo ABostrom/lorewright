@@ -9,7 +9,8 @@
 //! - **Gate**: each plugin may refuse, with a reason (before a save, before publishing). The
 //!   first refusal stops the rest.
 //! - **Event**: something has happened (notes saved, vault published). Each plugin may answer
-//!   with edits, which are made afterwards as one more checked, undoable change.
+//!   with edits, which are made afterwards as one more checked, undoable change (a rename's join
+//!   the rename itself, [`NOTE_RENAMED`]).
 //!
 //! The order is the registry's plugin order, rearranged so every plugin runs after the ones it
 //! names in `after` and before the ones in `before` (see `lorewright_plugin::Order`). Firing a
@@ -89,6 +90,12 @@ pub const NOTE_SAVING: &str = "note.saving";
 pub const NOTE_BEFORE_SAVE: &str = "note.before-save";
 /// Event after a save is written; edits made here are one more undoable change.
 pub const NOTE_SAVED: &str = "note.saved";
+/// Event as a note is renamed, once its links are rewritten and before anything is written: for
+/// data kept by note name. `files` is the old path, then the new one ([`HookCx::renamed`]). Unlike
+/// the other events, the edits made here join the rename's own change, so they show in its diff
+/// and one undo takes back both. `vault` is still the vault from before the change; read through
+/// the `Ops` for what is staged. Moving a note to another folder keeps its name, so doesn't fire.
+pub const NOTE_RENAMED: &str = "note.renamed";
 /// Pipeline over a note body's Markdown before it becomes HTML (website, exports, handouts).
 pub const RENDER_BODY: &str = "render.body";
 /// The core's own points, in roughly the order a run meets them. Plugins add theirs
@@ -137,6 +144,11 @@ pub const POINTS: &[Point] = &[
     ),
     Point::new("exporters", Kind::Collect, "export formats (Plugin::exporters)"),
     Point::new("importers", Kind::Collect, "import sources (Plugin::importers)"),
+    Point::new(
+        NOTE_RENAMED,
+        Kind::Event,
+        "as a note is renamed (files: old path, new path): edits here join the same change",
+    ),
     Point::new(
         NOTE_BEFORE_SAVE,
         Kind::Gate,
@@ -267,6 +279,16 @@ impl<'a> HookCx<'a> {
             files: &[],
             edits: &[],
         }
+    }
+
+    /// The old and new names at [`NOTE_RENAMED`]; None at any other point.
+    pub fn renamed(&self) -> Option<(&'a str, &'a str)> {
+        let [old, new] = self.files else { return None };
+        let stem = |rel: &'a str| {
+            let file = rel.rsplit('/').next().unwrap_or(rel);
+            file.strip_suffix(".md").unwrap_or(file)
+        };
+        (self.point == NOTE_RENAMED).then(|| (stem(old), stem(new)))
     }
 
     /// The answer of a gate that broke: reported, then refused or let through as it declared.
@@ -670,6 +692,23 @@ mod tests {
         Ok(())
     }
 
+    fn keep_index(cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
+        let Some((old, new)) = cx.renamed().filter(|_| ours(cx)) else {
+            return Ok(());
+        };
+        let text = ops.tx_mut().read("hooktest-index.md").unwrap_or_default();
+        ops.tx_mut().write("hooktest-index.md", text.replace(old, new));
+        Ok(())
+    }
+
+    fn half_index(cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
+        if ours(cx) {
+            ops.tx_mut().write("hooktest-index.md", "half-done");
+            return Err("gave up".into());
+        }
+        Ok(())
+    }
+
     #[test]
     fn points_run_in_order_and_guard_themselves() {
         let d = tempfile::tempdir().unwrap();
@@ -712,6 +751,8 @@ mod tests {
             mk("crashy", NOTE_SAVING, Handler::Pipeline(crashes)),
             mk("shouter", NOTE_SAVING, Handler::Pipeline(shout)),
             mk("logger", NOTE_SAVED, Handler::Event(log_saves)),
+            mk("indexer", NOTE_RENAMED, Handler::Event(keep_index)),
+            mk("half-indexer", NOTE_RENAMED, Handler::Event(half_index)),
             // Wrong kind for its point: dropped.
             mk("muddled", NOTE_SAVED, Handler::Gate(refuse, OnFailure::Allow)),
         ];
@@ -783,6 +824,21 @@ mod tests {
         assert!(r.reason.contains("crashed (on purpose)"), "{r}");
         assert_eq!(on_failure(PUBLISH_BEFORE), OnFailure::Refuse);
         assert_eq!(on_failure(NOTE_BEFORE_SAVE), OnFailure::Allow);
+
+        // A rename's event joins the rename: one change, one undo. A failing hook's edits don't.
+        std::fs::write(d.path().join("docs/hooktest-index.md"), "hooktest-a: 1\n").unwrap();
+        let v = Vault::open(d.path()).unwrap();
+        let journal = crate::tx::Journal::open(d.path().join("journal")).unwrap();
+        let mut ops = Ops::new(&v, None, "rename");
+        ops.rename("hooktest-a", "hooktest-b", false).unwrap();
+        let c = ops.plan().commit(Gate::Warn, Some(&journal)).unwrap();
+        assert!(c.files.contains(&"hooktest-index.md".to_string()), "{c:?}");
+        assert_eq!(read("hooktest-index.md"), "hooktest-b: 1\n");
+        assert!(troubles().iter().any(|t| t.plugin == "half-indexer"));
+        journal.undo(&Vault::open(d.path()).unwrap()).unwrap(); // the save log's
+        journal.undo(&Vault::open(d.path()).unwrap()).unwrap();
+        assert_eq!(read("hooktest-index.md"), "hooktest-a: 1\n");
+        assert!(d.path().join("docs/hooktest-a.md").exists());
 
         // No re-entry: a point already running here does nothing.
         let inner = guard(RENDER_BODY, || guard(RENDER_BODY, || 1));

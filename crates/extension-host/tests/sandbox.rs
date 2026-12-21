@@ -246,6 +246,40 @@ fn an_extension_is_a_plugin() {
     assert_eq!(out[0].rel, "Kas.md");
 }
 
+/// The lists are asked for on every switch and by every page that shows plugins, and their names
+/// are leaked, so asking again must hand back the same ones.
+#[test]
+fn asking_an_extension_what_it_adds_leaks_nothing() {
+    // Read from the manifests alone: nothing needs building.
+    for name in ["test-extension", "status-checks", "csv-export"] {
+        let p = ExtensionPlugin::new(Extension::load(&ext_dir(name), Source::Dev).unwrap());
+        let names = || -> Vec<*const u8> {
+            let mut out: Vec<&'static str> = p.types();
+            out.extend(p.check_rules().iter().map(|r| r.kind()));
+            out.extend(p.actions().iter().flat_map(|a| [a.id, a.about]));
+            out.extend(p.exporters().iter().flat_map(|e| [e.name, e.about]));
+            out.extend(p.importers().iter().flat_map(|i| [i.name, i.about]));
+            out.extend(p.renderers().iter().flat_map(|r| [r.lang, r.about]));
+            out.extend(p.completions().iter().map(|c| c.name));
+            out.extend(p.build_steps().iter().flat_map(|b| [b.name, b.about]));
+            out.extend(p.commands().iter().flat_map(|c| [c.name, c.about, c.help]));
+            for c in p.callouts() {
+                out.extend([c.name, c.label, c.about, c.colour, c.icon]);
+            }
+            for s in p.settings() {
+                out.extend([s.key, s.label, s.help, s.default]);
+                if let lorewright_plugin::SettingKind::Choice(list) = s.kind {
+                    out.extend(list);
+                }
+            }
+            out.iter().map(|s| s.as_ptr()).collect()
+        };
+        let first = names();
+        assert!(!first.is_empty());
+        assert_eq!(first, names(), "{name}");
+    }
+}
+
 #[test]
 fn an_extension_action_mends_its_finding_as_one_change() {
     let Some(ext) = built("status-checks") else {

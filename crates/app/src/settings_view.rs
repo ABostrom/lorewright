@@ -31,6 +31,34 @@ const EDITOR_FONTS: &[&str] = &[
     "JetBrains Mono",
 ];
 
+/// One plugin's part of the page.
+struct PluginSettings {
+    info: lorewright_plugin_ui::Info,
+    schema: Vec<lorewright_plugin_ui::Setting>,
+    values: lorewright_plugin_ui::config::Values,
+}
+
+/// The files behind [`PluginSettings`] (the switches, and each plugin's values) and when each
+/// last changed.
+fn plugin_files(root: &std::path::Path) -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>)> {
+    let dir = root.join(".lorewright");
+    let mut files: Vec<_> = std::fs::read_dir(dir.join("plugins"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    files.push(dir.join("plugins.toml"));
+    files.sort();
+    files
+        .into_iter()
+        .map(|p| {
+            let at = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+            (p, at)
+        })
+        .collect()
+}
+
 pub struct SettingsView {
     focus_handle: FocusHandle,
     lore: Entity<Lore>,
@@ -46,6 +74,9 @@ pub struct SettingsView {
     /// One box per command for its keyboard shortcut, and what went wrong with the last change.
     keys: Vec<(&'static str, Entity<InputState>)>,
     key_note: Option<(&'static str, String)>,
+    /// The switched-on plugins' settings and the vault's values, read when they change rather than
+    /// each time the page draws.
+    plugins: Vec<PluginSettings>,
     /// Text boxes for plugin settings, by `plugin/key`, made the first time they're drawn.
     plugin_inputs: std::collections::HashMap<String, Entity<InputState>>,
     /// What went wrong with the last plugin setting change: (plugin/key, why).
@@ -72,6 +103,10 @@ impl SettingsView {
             cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| {
                 match ev {
                     LoreEvent::VaultOpened => this.reload(cx),
+                    LoreEvent::PluginsChanged => {
+                        this.read_plugins(cx);
+                        cx.notify();
+                    }
                     // The look file can change outside the app (a pull, another copy): follow it.
                     LoreEvent::Reloaded => {
                         let before = this.look.clone();
@@ -148,10 +183,12 @@ impl SettingsView {
                 }),
             );
         }
-        // Follow look.toml when something else changes it (a pull, another copy of the app).
+        // Follow look.toml and the plugins' files when something else changes them (a pull, the CLI,
+        // another copy of the app).
         cx.spawn(async move |this, cx| {
             // Outer None: not looked yet. Inner None: no look file.
             let mut seen: Option<Option<std::time::SystemTime>> = None;
+            let mut plugins_seen = None;
             loop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(2))
@@ -160,6 +197,14 @@ impl SettingsView {
                     let Some(root) = v.lore.read(cx).root() else {
                         return;
                     };
+                    let now = Some(plugin_files(&root));
+                    if plugins_seen != now {
+                        if plugins_seen.is_some() {
+                            v.read_plugins(cx);
+                            cx.notify();
+                        }
+                        plugins_seen = now;
+                    }
                     let now = std::fs::metadata(look::file(&root))
                         .and_then(|m| m.modified())
                         .ok();
@@ -192,6 +237,7 @@ impl SettingsView {
             trait_inputs: Default::default(),
             keys,
             key_note: None,
+            plugins: Vec::new(),
             plugin_inputs: Default::default(),
             plugin_note: None,
             _subs: subs,
@@ -204,7 +250,26 @@ impl SettingsView {
         if let Some(root) = self.lore.read(cx).root() {
             self.look = look::load(&root);
         }
+        self.read_plugins(cx);
         cx.notify();
+    }
+
+    /// Read which plugins are on, what they let the user tweak and what the vault has set.
+    fn read_plugins(&mut self, cx: &App) {
+        self.plugins.clear();
+        let Some(root) = self.lore.read(cx).root() else {
+            return;
+        };
+        let switches = crate::plugins::settings(&root);
+        for p in crate::plugins::all().enabled(&switches) {
+            let schema = p.settings();
+            if schema.is_empty() {
+                continue;
+            }
+            let info = p.info();
+            let values = lorewright_plugin_ui::config::load(&root, info.id).unwrap_or_default();
+            self.plugins.push(PluginSettings { info, schema, values });
+        }
     }
 
     /// Apply the look now and save it in the vault.
@@ -288,11 +353,11 @@ impl SettingsView {
         let Some(root) = self.lore.read(cx).root() else {
             return;
         };
-        let Some(p) = crate::plugins::all().get(plugin) else {
+        let Some(p) = self.plugins.iter().find(|p| p.info.id == plugin) else {
             return;
         };
         let id = format!("{plugin}/{key}");
-        match lorewright_plugin_ui::config::set(&root, plugin, &p.settings(), key, value) {
+        match lorewright_plugin_ui::config::set(&root, plugin, &p.schema, key, value) {
             Ok(_) => {
                 if self.plugin_note.as_ref().is_some_and(|(k, _)| *k == id) {
                     self.plugin_note = None;
@@ -300,6 +365,7 @@ impl SettingsView {
             }
             Err(e) => self.plugin_note = Some((id, e)),
         }
+        self.read_plugins(cx);
         cx.notify();
     }
 
@@ -309,6 +375,7 @@ impl SettingsView {
         {
             self.plugin_note = Some((format!("{plugin}/"), e));
         }
+        self.read_plugins(cx);
         cx.notify();
     }
 
@@ -320,21 +387,12 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         use lorewright_plugin_ui::SettingKind;
-        let Some(root) = self.lore.read(cx).root() else {
-            return Vec::new();
-        };
-        let switches = crate::plugins::settings(&root);
-        let all = crate::plugins::all();
         let theme = cx.theme().clone();
         let mut out = Vec::new();
-        for p in all.enabled(&switches) {
-            let schema = p.settings();
-            if schema.is_empty() {
-                continue;
-            }
-            let info = p.info();
+        // Taken out while the rows are built: making a text box borrows the whole page.
+        let plugins = std::mem::take(&mut self.plugins);
+        for PluginSettings { info, schema, values } in &plugins {
             let id = info.id;
-            let values = lorewright_plugin_ui::config::load(&root, id).unwrap_or_default();
             let mut body = v_flex().gap_3();
             for (n, s) in schema.iter().enumerate() {
                 let key = s.key;
@@ -430,6 +488,7 @@ impl SettingsView {
                 ),
             );
         }
+        self.plugins = plugins;
         out
     }
 }

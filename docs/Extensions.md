@@ -84,8 +84,7 @@ before install ("Also: ...").
   `lorewright_extension_api::glob` matches path globs (`*`, `**`, `?`) the way such wikis write
   them.
 
-API 0.1 isn't frozen until the public catalogue opens: until then it grows in place, and the
-first change after that gets `since_v0.2.0`.
+A released API version never changes: see [Versions](#versions) for how the interface grows.
 
 ## Writing one
 
@@ -308,6 +307,9 @@ fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<
     })
 }
 ```
+
+`note.renamed` is an event too: `files` is the note's old path, then its new one, the vault still
+reads as it was before the rename, and the edits join the rename's own change.
 
 The vault can be read at events only. A gate that fails (an error, a crash, no fuel left)
 counts as the point says: a refusal at `publish.before`, because what is published can't be

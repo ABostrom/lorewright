@@ -199,7 +199,8 @@ The map plugin's `maps` step is the map work that used to be built in. The plugi
 (`lorewright_map::draw`, `render`; the app's map Save calls it too) and the map files: those sit in
 `crates/plugins/map/data` (`lorewright-map-data`, re-exported by `lorewright-map`), a crate of their
 own so the generator engine can read them without the plugin. The vault's own `[[step]]` scripts are
-the CLI's. With the map plugin off, a build draws no maps.
+the CLI's. With the map plugin off, a build draws no maps, and renaming a note leaves its key in `maps/*.json`
+as it was: carrying it over is the plugin's answer to `note.renamed`.
 
 The lineage plugin's `kin-pairs` is the first: where one note names a spouse, parent, child or
 friend who doesn't name it back, it writes the other side. A list gains the link; a single-value
@@ -214,6 +215,7 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 
 | Point | Kind | When |
 |---|---|---|
+| `note.renamed` | event | as a note is renamed (`files`: old path, new path; `cx.renamed()` has the names); edits join the rename's own change, one undo for both |
 | `note.before-save` | gate | before any save is written; `Err(reason)` refuses the whole change |
 | `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small) |
 | `note.saved` | event | after a save; edits made into the `Ops` are one more checked, undoable change |
@@ -221,7 +223,7 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 | `publish.before` | gate | before `publish` or a sync pushes (Publish's own point) |
 | `publish.done` | event | after `publish` or a sync pushed (Publish's own point) |
 
-The first four are the core's (`hook::POINTS`). The others belong to the plugin that owns the
+The first five are the core's (`hook::POINTS`). The others belong to the plugin that owns the
 run: a plugin declares them with `points()` and fires them itself, and any plugin or extension
 hooks in by name. A gate's point says what a breaking handler counts as (`.refusing()` for one
 where a wrong yes can't be taken back):

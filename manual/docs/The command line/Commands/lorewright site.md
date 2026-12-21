@@ -21,11 +21,11 @@ Write the vault as a website: the browser app, every note as HTML, the map and p
 
 | Argument | What |
 |---|---|
-| `--out <<dir>>` | folder to write the site into (default "site") |
+| `--out <dir>` | folder to write the site into (default "site") |
 | `--public` | keep the wiki's hiding rules (for a site others will read) |
-| `--title <<t>>` | the site's title (default: the vault folder's name) |
-| `--repo <<owner/name>>` | GitHub repository the app's Edit button saves to |
-| `--branch <<b>>` | the branch the Edit button commits to (default "master") |
+| `--title <t>` | the site's title (default: the vault folder's name) |
+| `--repo <owner/name>` | GitHub repository the app's Edit button saves to |
+| `--branch <b>` | the branch the Edit button commits to (default "master") |
 
 `--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no "Behind the screen" callouts).
 Options:
