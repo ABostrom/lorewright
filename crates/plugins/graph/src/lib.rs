@@ -33,6 +33,13 @@ impl Plugin for Graph {
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
         cli::commands()
     }
+
+    fn recipes(&self) -> &'static str {
+        r#"lorewright refs "Greyvale" --json            # who links to it, and the sentence for each mention
+lorewright around "Greyvale" --depth 2 --where character
+lorewright chains "Aldric Vey" "Millford"    # how two notes are connected
+lorewright find "salt road"                  # every line with these words, and its heading"#
+    }
 }
 
 #[cfg(feature = "ui")]

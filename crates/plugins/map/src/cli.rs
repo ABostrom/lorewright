@@ -12,7 +12,7 @@ use crate::{Config, atlas, fill, map, trace};
 
 type Res<T> = Result<T, String>;
 
-const GROUP: &str = "Maps, generators and build";
+const GROUP: &str = "Maps";
 
 pub fn commands() -> Vec<Command> {
     vec![
@@ -81,7 +81,7 @@ struct TraceArgs {
     /// End point, "x,y" map fractions.
     to: String,
     /// The place whose map to follow (default: the world map).
-    #[arg(long)]
+    #[arg(long, value_name = "place")]
     map: Option<String>,
 }
 
@@ -116,10 +116,10 @@ enum MapCmd {
         /// The note to place.
         name: String,
         /// Exactly here, "x,y" map fractions.
-        #[arg(long)]
+        #[arg(long, value_name = "x,y")]
         at: Option<String>,
         /// On free dry land near "x,y".
-        #[arg(long)]
+        #[arg(long, value_name = "x,y")]
         near: Option<String>,
     },
     /// Which maps a note is on, and where.
@@ -133,13 +133,13 @@ enum MapCmd {
         /// A point inside the region, "x,y" map fractions.
         at: String,
         /// The place whose map to fill on (default: the world map).
-        #[arg(long)]
+        #[arg(long, value_name = "place")]
         map: Option<String>,
         /// How far the fill spreads into different colours (default 30).
-        #[arg(long, default_value_t = 30.)]
+        #[arg(long, default_value_t = 30., value_name = "n")]
         spread: f64,
         /// Write the outline as this note's area.
-        #[arg(long)]
+        #[arg(long, value_name = "note")]
         save: Option<String>,
     },
 }

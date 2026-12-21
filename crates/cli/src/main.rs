@@ -29,7 +29,7 @@ use serde_json::{Value as Json, json};
 )]
 struct Cli {
     /// The vault's repo root (holds docs/ and .types/).
-    #[arg(long, global = true, default_value = ".")]
+    #[arg(long, global = true, default_value = ".", value_name = "path")]
     root: PathBuf,
     /// Machine-readable output.
     #[arg(long, global = true)]
@@ -86,7 +86,7 @@ enum ExtCmd {
         /// The built extension's folder.
         dir: PathBuf,
         /// The catalogue folder.
-        #[arg(long)]
+        #[arg(long, value_name = "path")]
         out: PathBuf,
     },
 }
@@ -116,10 +116,10 @@ enum Cmd {
         #[arg(long)]
         write: bool,
         /// Which agents to write for: claude, codex, gemini (default: all three).
-        #[arg(long = "for", value_delimiter = ',')]
+        #[arg(long = "for", value_delimiter = ',', value_name = "claude,codex,gemini")]
         for_: Vec<String>,
         /// Instead, write SKILL.md and reference.md into this folder.
-        #[arg(long)]
+        #[arg(long, value_name = "path")]
         out: Option<PathBuf>,
         /// Leave out what this vault's plugins and extensions add: only the built-in commands and
         /// the plugins switched on by default (for a skill that ships with Lorewright).
@@ -135,7 +135,7 @@ enum Cmd {
         #[arg(long)]
         summary: bool,
         /// Only findings whose path contains this text.
-        #[arg(long, default_value = "")]
+        #[arg(long, default_value = "", value_name = "path")]
         only: String,
         /// Time loading the vault and each rule, slowest first, instead of listing findings.
         #[arg(long)]
@@ -149,10 +149,10 @@ enum Cmd {
         /// The note's name (or an alias). Case and apostrophes are forgiven.
         note: String,
         /// Comma-separated fields to show (default: all).
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         fields: Vec<String>,
         /// Show only this section of the body (heading text).
-        #[arg(long)]
+        #[arg(long, value_name = "heading")]
         section: Option<String>,
         /// Include the whole body.
         #[arg(long)]
@@ -179,16 +179,16 @@ enum Cmd {
         #[arg(default_value = "")]
         expr: String,
         /// Run a saved view instead (by name).
-        #[arg(long)]
+        #[arg(long, value_name = "name")]
         view: Option<String>,
         /// Comma-separated fields to print for each match.
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         select: Vec<String>,
         /// Print only how many match.
         #[arg(long)]
         count: bool,
         /// At most this many matches (0: all).
-        #[arg(long, default_value_t = 0)]
+        #[arg(long, default_value_t = 0, value_name = "n")]
         limit: usize,
     },
     /// Set a field (lists take several values). Two-way links are kept in step.
@@ -201,7 +201,7 @@ enum Cmd {
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Add items to a list field. `add <note> <field> <items...>` or with --where.
@@ -213,7 +213,7 @@ enum Cmd {
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Remove items from a list field (or clear a scalar). Like `add`.
@@ -226,7 +226,7 @@ enum Cmd {
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Rename a note and fix every link to it.
@@ -249,7 +249,7 @@ enum Cmd {
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Rename or move a folder (under docs/) with every note in it. `move-folder Places World/Places`
@@ -273,12 +273,12 @@ enum Cmd {
         #[arg(long = "in", default_value = "")]
         folder: String,
         /// field=value, one or more (`--set race=Leonin house="House Medani"`); lists split on ';'.
-        #[arg(long = "set", num_args = 1..)]
+        #[arg(long = "set", num_args = 1.., value_name = "field=value")]
         sets: Vec<String>,
         /// Make it in the context of this note: a character from a house gets the house and
         /// affiliation, a settlement from a region gets the province and continent, and the
         /// folder is where that kind of note already lives nearest it.
-        #[arg(long)]
+        #[arg(long, value_name = "note")]
         from: Option<String>,
     },
     /// Write a note's text: one section (`--section Description`, sub-sections included), or the
@@ -291,7 +291,7 @@ enum Cmd {
         /// The note to write in.
         note: String,
         /// The heading whose section to write (its words, with or without the #s).
-        #[arg(long)]
+        #[arg(long, value_name = "heading")]
         section: Option<String>,
         /// Add to the end of the section (or body) instead of replacing it.
         #[arg(long)]
@@ -311,13 +311,13 @@ enum Cmd {
         #[arg(required_unless_present = "where_")]
         note: Option<String>,
         /// Comma-separated traits to add (their empty fields come with them).
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         add: Vec<String>,
         /// Comma-separated traits to drop.
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         drop: Vec<String>,
         /// Every note this query matches.
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Run many commands as one change: a JSON-lines file (or - for stdin), one object a line,
@@ -338,14 +338,14 @@ enum Cmd {
     #[command(after_help = "Examples:\n  lorewright missing --limit 10 --json")]
     Missing {
         /// How many to list.
-        #[arg(long, default_value_t = 30)]
+        #[arg(long, default_value_t = 30, value_name = "n")]
         limit: usize,
     },
     /// Notes nothing links to.
     #[command(after_help = "Examples:\n  lorewright orphans --only Places")]
     Orphans {
         /// Only notes whose path contains this text.
-        #[arg(long, default_value = "")]
+        #[arg(long, default_value = "", value_name = "path")]
         only: String,
     },
     /// Notes that name this one (or an alias) in plain text without linking it. With --all, every
@@ -369,7 +369,7 @@ enum Cmd {
         #[arg(long)]
         link: bool,
         /// How many to list.
-        #[arg(long, default_value_t = 50)]
+        #[arg(long, default_value_t = 50, value_name = "n")]
         limit: usize,
     },
     /// Counts by trait, status and folder.
@@ -382,10 +382,10 @@ enum Cmd {
     )]
     Plugins {
         /// Switch these on (plugin ids).
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "ids")]
         on: Vec<String>,
         /// Switch these off.
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "ids")]
         off: Vec<String>,
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
@@ -425,18 +425,16 @@ enum Cmd {
     /// A command a plugin adds (`lorewright plugins` lists them).
     #[command(external_subcommand)]
     Plugin(Vec<String>),
-    /// Bring generated parts up to date: the map at the top of each placed note, the World Map
-    /// note, a report of where the map and notes disagree, then the vault's own steps
-    /// (.lorewright/build.toml).
-    #[command(
-        after_help = "Examples:\n  lorewright build --dry-run\n  lorewright build --steps place-maps --note Millford"
-    )]
+    /// Bring generated parts up to date: runs each switched-on plugin's build steps
+    /// (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one
+    /// checked change.
+    #[command(after_help = "Examples:\n  lorewright build --dry-run\n  lorewright build --steps scripts")]
     Build {
-        /// Only these steps: maps (or its parts place-maps, world-map, map-report), scripts, and
-        /// other plugins' steps such as kin-pairs (`lorewright plugins` lists them).
-        #[arg(long, value_delimiter = ',')]
+        /// Only these steps: a plugin's by name, or one of its parts (`lorewright plugins` lists
+        /// them), and scripts for the vault's own.
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         steps: Vec<String>,
-        /// Only redraw these notes' maps.
+        /// Only these notes, for the steps that can work on some.
         #[arg(long = "note")]
         notes: Vec<String>,
     },
@@ -452,7 +450,7 @@ enum Cmd {
     #[command(after_help = "Examples:\n  lorewright history --limit 5")]
     History {
         /// How many changes to list.
-        #[arg(long, default_value_t = 20)]
+        #[arg(long, default_value_t = 20, value_name = "n")]
         limit: usize,
     },
     /// Undo the newest change. Refuses if a file it touched has changed since.
@@ -469,7 +467,7 @@ enum Cmd {
     #[command(after_help = "Examples:\n  lorewright types-rust --out src/fields.rs")]
     TypesRust {
         /// Write the module to this file instead of printing it.
-        #[arg(long)]
+        #[arg(long, value_name = "path")]
         out: Option<PathBuf>,
     },
     /// Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
@@ -503,7 +501,7 @@ enum Cmd {
         #[arg(long)]
         note: Option<String>,
         /// Text in the note's body to act on, as if selected (the first place it appears).
-        #[arg(long)]
+        #[arg(long, value_name = "a,b")]
         select: Option<String>,
     },
 }
@@ -517,10 +515,10 @@ enum ViewCmd {
         /// The view's name.
         name: String,
         /// Comma-separated fields to print for each match.
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         select: Vec<String>,
         /// At most this many (0: all).
-        #[arg(long, default_value_t = 0)]
+        #[arg(long, default_value_t = 0, value_name = "n")]
         limit: usize,
     },
     /// Save a query as a view (replaces a view of the same name).
@@ -2525,18 +2523,22 @@ fn settings_or_default(root: &std::path::Path) -> lorewright_plugin::Settings {
     lorewright_plugin::Settings::load(root).unwrap_or_default()
 }
 
+/// The plugins the agent files describe and their switches: this vault's, or (`generic`) the
+/// built-in ones as they come.
+fn agent_plugins(cli: &Cli, generic: bool) -> (lorewright_plugin::Plugins, lorewright_plugin::Settings) {
+    if generic {
+        (
+            lorewright_plugin::Plugins::new(lorewright_registry::built_in()),
+            Default::default(),
+        )
+    } else {
+        (plugins(), settings_or_default(&cli.root))
+    }
+}
+
 fn catalogue(cli: &Cli, generic: bool) -> Vec<agents::Entry> {
     use clap::CommandFactory;
-    let settings = if generic {
-        lorewright_plugin::Settings::default()
-    } else {
-        settings_or_default(&cli.root)
-    };
-    let all = if generic {
-        lorewright_plugin::Plugins::new(lorewright_registry::built_in())
-    } else {
-        plugins()
-    };
+    let (all, settings) = agent_plugins(cli, generic);
     let mut list = agents::catalogue(&Cli::command(), &all, &settings);
     if generic {
         list.retain(|e| e.on);
@@ -2618,7 +2620,8 @@ fn cmd_agents(
     use clap::CommandFactory;
     let list = catalogue(cli, generic);
     let vault = (!generic).then(|| agents::vault_name(&cli.root)).flatten();
-    let skill = agents::skill_md(&list, vault.as_deref());
+    let (all, settings) = agent_plugins(cli, generic);
+    let skill = agents::skill_md(&list, &agents::plugin_recipes(&all, &settings), vault.as_deref());
     let reference = agents::reference_md(&list, &agents::global_options(&Cli::command()));
     let files: Vec<(PathBuf, String)> = if let Some(dir) = out {
         vec![
@@ -2756,9 +2759,12 @@ mod agent_tests {
     #[test]
     fn shipped_skill_is_up_to_date() {
         let list = generic();
+        let cli = Cli::try_parse_from(["lorewright", "agents"]).unwrap();
+        let (all, settings) = agent_plugins(&cli, true);
+        let recipes = agents::plugin_recipes(&all, &settings);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/lorewright");
         let want = [
-            ("SKILL.md", agents::skill_md(&list, None)),
+            ("SKILL.md", agents::skill_md(&list, &recipes, None)),
             (
                 "reference.md",
                 agents::reference_md(&list, &agents::global_options(&Cli::command())),
