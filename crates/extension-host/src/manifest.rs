@@ -46,8 +46,8 @@ pub struct Manifest {
     /// `view`, `rules`, `world` or `tool`: how lists group it.
     #[serde(default)]
     pub kind: Option<String>,
-    /// What it needs beyond reading notes. None are granted yet; they are listed so the
-    /// Plugins page can show them before install.
+    /// What it needs beyond reading notes, shown before install. `repo`: read the code
+    /// repository the vault documents (files and git history), read-only.
     #[serde(default)]
     pub capabilities: Vec<String>,
     #[serde(default)]
@@ -62,6 +62,17 @@ pub struct Manifest {
 pub struct ExporterDecl {
     #[serde(default)]
     pub about: String,
+}
+
+/// The capabilities an extension may ask for, and how the Plugins page words each.
+pub const CAPABILITIES: &[(&str, &str)] = &[(
+    "repo",
+    "Reads the code repository this vault documents: its files and git history",
+)];
+
+/// How the Plugins page words a capability.
+pub fn capability_words(c: &str) -> &str {
+    CAPABILITIES.iter().find(|(k, _)| *k == c).map_or(c, |(_, w)| w)
 }
 
 fn one() -> u32 {
@@ -123,7 +134,23 @@ impl Manifest {
                 return Err(format!("'{c}' should be lowercase letters, digits and hyphens"));
             }
         }
+        for c in &self.capabilities {
+            if !CAPABILITIES.iter().any(|(k, _)| k == c) {
+                return Err(format!(
+                    "capability '{c}' isn't one this Lorewright grants ({})",
+                    CAPABILITIES
+                        .iter()
+                        .map(|(k, _)| *k)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
         Ok(())
+    }
+
+    pub fn wants(&self, capability: &str) -> bool {
+        self.capabilities.iter().any(|c| c == capability)
     }
 
     /// The text of each `types/*.toml` file: traits the extension brings.

@@ -19,3 +19,6 @@ level = "error"
 
 [commands.echo]
 about = "echo <note> <field>: a field's values and the note's links"
+
+[commands.repo-root]
+about = "repo-root: tries to read the repository without asking for the capability"

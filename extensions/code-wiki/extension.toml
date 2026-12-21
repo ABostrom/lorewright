@@ -1,0 +1,30 @@
+id = "code-wiki"
+name = "Code wiki"
+version = "0.1.0"
+schema_version = 1
+authors = ["Lorewright"]
+description = "For a wiki that documents a codebase: pages say which code they cover, and the checker says when that code has moved on"
+repository = "https://github.com/ABostrom/lorewright"
+kind = "world"
+capabilities = ["repo"]
+
+[checks.stale-page]
+kind = "page behind its code"
+level = "warning"
+
+[checks.dead-cover]
+kind = "covers matches no file"
+level = "warning"
+
+[checks.unknown-verified]
+kind = "verified_at is not a commit"
+level = "warning"
+
+[commands.pages]
+about = "pages <file>...: the wiki pages whose covers match these files"
+
+[commands.uncovered]
+about = "uncovered <folder>...: source files under these folders no page covers"
+
+[commands.stale]
+about = "stale: each page behind its code, with the files that changed since it was verified"

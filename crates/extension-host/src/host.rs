@@ -49,6 +49,10 @@ struct State {
     limits: StoreLimits,
     lent: Option<Lent>,
     log: Vec<String>,
+    /// Asked for the `repo` capability.
+    repo_allowed: bool,
+    /// Git answers, by question, for the commit checked out when they were asked.
+    repo_cache: std::collections::HashMap<String, Result<Vec<String>, String>>,
 }
 
 impl WasiView for State {
@@ -180,6 +184,63 @@ impl lorewright::extension::vault::Host for State {
     }
 }
 
+impl State {
+    /// The repository root, when this extension may read it.
+    fn repo_root(&self) -> Result<std::path::PathBuf, String> {
+        if !self.repo_allowed {
+            return Err("this extension didn't ask for the 'repo' capability in its extension.toml".into());
+        }
+        let v = self.vault().ok_or("no vault")?;
+        crate::repo::root(&v.root)
+    }
+
+    /// One git answer, kept until the checked-out commit changes.
+    fn cached(
+        &mut self,
+        kind: &str,
+        arg: &str,
+        f: impl FnOnce(&std::path::Path) -> Result<Vec<String>, String>,
+    ) -> Result<Vec<String>, String> {
+        let root = self.repo_root()?;
+        let head = crate::repo::head(&root)?;
+        let key = format!("{kind}\0{}\0{head}\0{arg}", root.display());
+        if let Some(r) = self.repo_cache.get(&key) {
+            return r.clone();
+        }
+        let r = f(&root);
+        if self.repo_cache.len() > 4096 {
+            self.repo_cache.clear();
+        }
+        self.repo_cache.insert(key, r.clone());
+        r
+    }
+}
+
+impl lorewright::extension::repo::Host for State {
+    fn root(&mut self) -> Result<String, String> {
+        self.repo_root().map(|p| p.to_string_lossy().into_owned())
+    }
+
+    fn head(&mut self) -> Result<String, String> {
+        crate::repo::head(&self.repo_root()?)
+    }
+
+    fn has_commit(&mut self, rev: String) -> bool {
+        self.repo_root()
+            .is_ok_and(|root| crate::repo::has_commit(&root, &rev))
+    }
+
+    fn files(&mut self, prefix: String) -> Result<Vec<String>, String> {
+        let p = prefix.clone();
+        self.cached("files", &prefix, move |root| crate::repo::files(root, &p))
+    }
+
+    fn changed_since(&mut self, rev: String) -> Result<Vec<String>, String> {
+        let r = rev.clone();
+        self.cached("changed", &rev, move |root| crate::repo::changed_since(root, &r))
+    }
+}
+
 impl ExtensionImports for State {
     fn log(&mut self, message: String) {
         self.log.push(message);
@@ -194,7 +255,7 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    pub fn start(id: &str, wasm: &Path) -> Result<Self, String> {
+    pub fn start(id: &str, wasm: &Path, repo_allowed: bool) -> Result<Self, String> {
         let engine = engine();
         let component = Component::from_file(engine, wasm)
             .map_err(|e| format!("extension '{id}': not a Lorewright extension component: {e}"))?;
@@ -209,6 +270,8 @@ impl Runtime {
             limits: StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build(),
             lent: None,
             log: Vec::new(),
+            repo_allowed,
+            repo_cache: Default::default(),
         };
         let mut store = Store::new(engine, state);
         store.limiter(|s| &mut s.limits);

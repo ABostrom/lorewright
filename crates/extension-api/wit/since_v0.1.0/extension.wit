@@ -44,12 +44,31 @@ interface vault {
     query: func(expr: string) -> result<list<string>, string>;
 }
 
+/// The code repository the vault documents, read-only, through git: for wikis that describe a
+/// codebase. Only an extension whose extension.toml lists `capabilities = ["repo"]` may use it;
+/// for any other, every call returns an error. Paths are `/`-separated, from the repository's
+/// root. The repository is the git repository holding the vault, or the folder named by
+/// `root` in the vault's `.lorewright/repo.toml` (relative to the vault).
+interface repo {
+    /// The repository's root folder.
+    root: func() -> result<string, string>;
+    /// The commit checked out, as a full hash.
+    head: func() -> result<string, string>;
+    /// Whether `rev` names a commit in the repository.
+    has-commit: func(rev: string) -> bool;
+    /// Files under a folder (empty for all): tracked ones and new ones git doesn't ignore.
+    files: func(prefix: string) -> result<list<string>, string>;
+    /// Files changed in the commits after `rev`, up to the one checked out.
+    changed-since: func(rev: string) -> result<list<string>, string>;
+}
+
 /// What every extension can do. An extension only answers for the checks and commands its
 /// extension.toml declares.
 world extension {
     use types.{finding, out-file};
 
     import vault;
+    import repo;
 
     /// A line for Lorewright's log.
     import log: func(message: string);

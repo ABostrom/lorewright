@@ -105,6 +105,107 @@ impl OutFile {
 pub const API_VERSION: &str = "0.1.0";
 
 /// Read the vault. Notes are named by their name, which is unique across a vault.
+/// The code repository the vault documents, through git, read-only. Needs
+/// `capabilities = ["repo"]` in extension.toml; without it every call is an error.
+pub mod repo {
+    use crate::lorewright::extension::repo as host;
+
+    /// The repository's root folder.
+    pub fn root() -> Result<String, String> {
+        host::root()
+    }
+
+    /// The commit checked out, as a full hash.
+    pub fn head() -> Result<String, String> {
+        host::head()
+    }
+
+    /// Whether `rev` names a commit.
+    pub fn has_commit(rev: &str) -> bool {
+        host::has_commit(rev)
+    }
+
+    /// Files under a folder (`""` for all), `/`-separated from the root: tracked, and new ones
+    /// git doesn't ignore.
+    pub fn files(prefix: &str) -> Result<Vec<String>, String> {
+        host::files(prefix)
+    }
+
+    /// Files changed in the commits after `rev`, up to the one checked out.
+    pub fn changed_since(rev: &str) -> Result<Vec<String>, String> {
+        host::changed_since(rev)
+    }
+}
+
+/// Path globs as `.gitignore`-style wikis write them: `*` within a folder, `**` across folders,
+/// `?` one character.
+pub mod glob {
+    /// Whether `path` matches `pattern`.
+    pub fn matches(pattern: &str, path: &str) -> bool {
+        fn go(p: &[u8], s: &[u8]) -> bool {
+            if p.is_empty() {
+                return s.is_empty();
+            }
+            if p.starts_with(b"**/") {
+                // Zero folders, or any number of whole ones.
+                if go(&p[3..], s) {
+                    return true;
+                }
+                return s
+                    .iter()
+                    .enumerate()
+                    .any(|(i, &c)| c == b'/' && go(&p[3..], &s[i + 1..]));
+            }
+            if p.starts_with(b"**") {
+                return (0..=s.len()).any(|i| go(&p[2..], &s[i..]));
+            }
+            match p[0] {
+                b'*' => (0..=s.len())
+                    .take_while(|&i| i == 0 || s[i - 1] != b'/')
+                    .any(|i| go(&p[1..], &s[i..])),
+                b'?' => !s.is_empty() && s[0] != b'/' && go(&p[1..], &s[1..]),
+                c => !s.is_empty() && s[0] == c && go(&p[1..], &s[1..]),
+            }
+        }
+        go(pattern.as_bytes(), path.as_bytes())
+    }
+
+    /// The folder a pattern can only match inside: everything before its first wildcard, up to
+    /// the last `/`. `Source/Ball/**` gives `Source/Ball`.
+    pub fn base(pattern: &str) -> &str {
+        let cut = pattern.find(['*', '?', '[']).unwrap_or(pattern.len());
+        match pattern[..cut].rfind('/') {
+            Some(i) if cut < pattern.len() => &pattern[..i],
+            _ if cut < pattern.len() => "",
+            _ => pattern,
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn globs() {
+            assert!(matches("A/**", "A/b/c.h"));
+            assert!(matches("A/*/X.*", "A/Public/X.h"));
+            assert!(!matches("A/*/X.*", "A/Public/Deep/X.h"));
+            assert!(matches("A/**/X.h", "A/X.h"));
+            assert!(matches("A/**/X.h", "A/b/c/X.h"));
+            assert!(matches("Config/Tags/*.ini", "Config/Tags/Ball.ini"));
+            assert!(!matches("Config/Tags/*.ini", "Config/Tags/Sub/Ball.ini"));
+            assert!(matches("a?c", "abc") && !matches("a?c", "a/c"));
+            assert_eq!(base("Source/Ball/**"), "Source/Ball");
+            assert_eq!(base("Source/*/X.*"), "Source");
+            assert_eq!(
+                base("Config/DefaultGameplayTags.ini"),
+                "Config/DefaultGameplayTags.ini"
+            );
+            assert_eq!(base("*.md"), "");
+        }
+    }
+}
+
 pub mod vault {
     use crate::lorewright::extension::vault as host;
 

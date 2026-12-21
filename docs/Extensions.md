@@ -16,6 +16,7 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Checker rules | `[checks.<id>] kind = "...", level = "warning"` | `Extension::run_check` |
 | CLI commands | `[commands.<name>] about = "..."` | `Extension::run_command` |
 | Export formats | `[exporters.<name>] about = "..."` | `Extension::run_export` |
+| Reading the code repository | `capabilities = ["repo"]` | `lorewright_extension_api::repo` |
 | Traits | `types/*.toml` (no code) | nothing: data only |
 
 It reads the vault through `lorewright_extension_api::vault`: note names, paths, components,
@@ -26,6 +27,22 @@ extension starts afresh on its next call.
 
 Panels, edits and generators come in later API versions; see the
 proposal for the order.
+
+## Capabilities
+
+Anything beyond reading notes is asked for in `extension.toml` and shown on the Plugins page
+before install ("Also: ...").
+
+- `repo`: the code repository the vault documents, through git, read-only
+  (`lorewright_extension_api::repo`: `root`, `head`, `has_commit`, `files(prefix)`,
+  `changed_since(rev)`). The repository is the one holding the vault, or the folder named by
+  `root` in the vault's `.lorewright/repo.toml`. File names and history only, never contents;
+  paths can't leave the repository. For wikis that document code: `extensions/code-wiki`.
+  `lorewright_extension_api::glob` matches path globs (`*`, `**`, `?`) the way such wikis write
+  them.
+
+API 0.1 isn't frozen until the public catalogue opens: until then it grows in place, and the
+first change after that gets `since_v0.2.0`.
 
 ## Writing one
 
