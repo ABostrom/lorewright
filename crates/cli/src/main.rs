@@ -553,40 +553,6 @@ enum Cmd {
         #[command(subcommand)]
         action: MapCmd,
     },
-    /// What has changed in the vault's git repository, and how far it is from the remote.
-    #[command(after_help = "Examples:\n  lorewright status --json")]
-    Status,
-    /// Bring in what changed on the remote (fast-forward, or merge).
-    #[command(after_help = "Examples:\n  lorewright pull")]
-    Pull,
-    /// Commit the given files (paths from the vault's root) and push them to the remote.
-    /// Without files, pushes what is already committed. Other changes stay uncommitted.
-    #[command(after_help = "Examples:\n  lorewright publish -m \"Add Millford\" docs/Places/Millford.md")]
-    Publish {
-        /// The commit message.
-        #[arg(short, long, default_value = "Edits in Lorewright")]
-        message: String,
-        /// Files to commit, as paths from the vault's root.
-        files: Vec<String>,
-    },
-    /// One sync round: move stale git locks aside, bring in what changed elsewhere (leaving a
-    /// safety ref), commit the given files, and push if the checker finds no errors. Never forces.
-    #[command(
-        after_help = "Examples:\n  lorewright sync -m \"Notes from session 4\" docs/Places/Millford.md\n  lorewright sync --no-push\n  lorewright sync --refs"
-    )]
-    Sync {
-        /// The commit message (default: one naming the files).
-        #[arg(short, long, default_value = "")]
-        message: String,
-        /// Only bring changes in; don't push.
-        #[arg(long)]
-        no_push: bool,
-        /// List the safety refs left before changes came in, instead of syncing.
-        #[arg(long)]
-        refs: bool,
-        /// Files to commit (paths from the vault's root). Nothing else is committed.
-        files: Vec<String>,
-    },
     /// Dated notes in order (ages, events, lives), in the world's own dates.
     #[command(
         after_help = "Examples:\n  lorewright timeline --where character --from '2A 400' --to '2A 500' --json"
@@ -1169,29 +1135,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Status => {
-            need(&cx.root, "publish")?;
-            let s = lorewright_publish::git::status(&cx.root)?;
-            if cx.json {
-                let changes: Vec<Json> = s
-                    .changes
-                    .iter()
-                    .map(|c| serde_json::json!({"path": c.path, "change": c.word()}))
-                    .collect();
-                println!(
-                    "{}",
-                    serde_json::json!({"branch": s.branch, "remote": s.remote.map(|r| r.0),
-                        "ahead": s.ahead, "behind": s.behind, "changes": changes})
-                );
-            } else {
-                let remote = s.remote.map(|r| r.0).unwrap_or_else(|| "no remote".into());
-                println!("{} -> {remote}: {} ahead, {} behind", s.branch, s.ahead, s.behind);
-                for c in &s.changes {
-                    println!("{:8} {}", c.word(), c.path);
-                }
-            }
-            Ok(ExitCode::SUCCESS)
-        }
         Cmd::TypesRust { out } => {
             let schema = cx.schema.as_ref().ok_or("no .types/ folder")?;
             let code = lorewright_core::typed::rust_module(schema);
@@ -1512,63 +1455,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Dates { action } => {
             need(&cx.root, "timeline")?;
             timeline::cmd_dates(&cx, action)
-        }
-        Cmd::Pull => {
-            println!("{}", {
-                need(&cx.root, "publish")?;
-                lorewright_publish::git::pull(&cx.root)?
-            });
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Publish { message, files } => {
-            println!("{}", {
-                need(&cx.root, "publish")?;
-                lorewright_publish::git::publish(&cx.root, &files, &message)?
-            });
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Sync {
-            message,
-            no_push,
-            refs,
-            files,
-        } => {
-            need(&cx.root, "publish")?;
-            use lorewright_publish::sync;
-            if refs {
-                let r = sync::safety_refs(&cx.root);
-                if cx.json {
-                    println!("{}", json!(r));
-                } else if r.is_empty() {
-                    println!("no safety refs yet");
-                } else {
-                    for (name, sha, subject) in r {
-                        println!("{name}  {sha}  {subject}");
-                    }
-                }
-                return Ok(ExitCode::SUCCESS);
-            }
-            let round = sync::Round {
-                commit: files,
-                message,
-                push: !no_push,
-            };
-            let rep = sync::sync_once(&cx.root, &round, &|root| {
-                let Ok(v) = Vault::open(root) else { return 1 };
-                match Schema::load(&root.join(".types")) {
-                    Ok(s) => check(&v, &s).values().flatten().filter(|f| !f.warning).count(),
-                    Err(_) => 0,
-                }
-            })?;
-            if cx.json {
-                println!("{}", serde_json::to_string(&rep).map_err(|e| e.to_string())?);
-            } else {
-                println!("{}", rep.line());
-                if let Some(r) = &rep.safety_ref {
-                    println!("before: {r} (lorewright sync --refs)");
-                }
-            }
-            Ok(ExitCode::SUCCESS)
         }
         Cmd::History { limit } => {
             let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
