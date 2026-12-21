@@ -1,0 +1,16 @@
+[package]
+name = "lorewright-site-plugin"
+description = "Lorewright plugin: `lorewright site`, the vault as a website (over lorewright-site, which the web build shares)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-site = { path = "../../site" }
+lorewright-map = { path = "../map" }
+lorewright-lineage = { path = "../lineage" }
+lorewright-knowledge = { path = "../knowledge" }
+lorewright-handout = { path = "../handout" }
+serde_json.workspace = true

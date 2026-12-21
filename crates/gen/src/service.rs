@@ -102,14 +102,14 @@ impl Generators {
     /// After a run made at a point is locked in: put its first draft on the world map there (the
     /// map's own file, outside the note transaction). Returns the name placed, if any.
     pub fn place(&self, ops: &mut Ops, req: &Request, out: &Outcome) -> Result<Vec<String>, String> {
-        use lorewright_build::map::Feature;
+        use lorewright_map_data::map::Feature;
         let mut said = Vec::new();
         // Made at a point on the world map: the first draft goes there.
         if let Some(at) = req.at
             && let Some(first) = out.drafts.first()
             && !first.draft.name.trim().is_empty()
         {
-            let files = lorewright_build::Config::load(&self.root)?
+            let files = lorewright_map_data::Config::load(&self.root)?
                 .map_files(&self.root)
                 .ok_or("this vault has no world map")?;
             let name = first.draft.name.clone();
@@ -121,14 +121,14 @@ impl Generators {
         }
         // A place made inside a town (a building, a district) goes on the town's own map: the
         // first place it sits in that has one.
-        let atlas = lorewright_build::atlas::Atlas::load(&self.root);
+        let atlas = lorewright_map_data::atlas::Atlas::load(&self.root);
         for m in &out.drafts {
             let d = &m.draft;
             if d.name.is_empty()
                 || !d
                     .traits
                     .iter()
-                    .any(|t| lorewright_build::PLACES.contains(&t.as_str()))
+                    .any(|t| lorewright_map_data::PLACES.contains(&t.as_str()))
                 || !atlas.holding(&d.name).is_empty()
             {
                 continue;
@@ -146,13 +146,13 @@ impl Generators {
                 continue;
             };
             let map = &atlas.maps[i];
-            let img = lorewright_build::trace::open(&map.image).ok();
+            let img = lorewright_map_data::trace::open(&map.image).ok();
             let name = d.name.clone();
             if put_on_map(ops, &map.data, |feats| {
                 if feats.contains_key(&name) {
                     return false;
                 }
-                let at = lorewright_build::atlas::free_spot(feats, img.as_ref(), [0.5, 0.5], 0.04);
+                let at = lorewright_map_data::atlas::free_spot(feats, img.as_ref(), [0.5, 0.5], 0.04);
                 feats.insert(name.clone(), Feature::Point { at });
                 true
             })? {
@@ -221,7 +221,7 @@ impl Generators {
 fn put_on_map(
     ops: &mut Ops,
     data: &Path,
-    f: impl FnOnce(&mut std::collections::BTreeMap<String, lorewright_build::map::Feature>) -> bool,
+    f: impl FnOnce(&mut std::collections::BTreeMap<String, lorewright_map_data::map::Feature>) -> bool,
 ) -> Result<bool, String> {
     let v = ops.vault();
     let from_root = data
@@ -231,11 +231,11 @@ fn put_on_map(
     let up = if v.docs == v.root { "" } else { "../" };
     let rel = format!("{up}{}", from_root.to_string_lossy().replace('\\', "/"));
     let text = ops.text(&rel)?;
-    let mut feats = lorewright_build::map::parse(&text)?;
+    let mut feats = lorewright_map_data::map::parse(&text)?;
     if !f(&mut feats) {
         return Ok(false);
     }
-    let new = lorewright_build::map::render(&text, &feats)?;
+    let new = lorewright_map_data::map::render(&text, &feats)?;
     ops.tx_mut().write(&rel, new);
     Ok(true)
 }

@@ -37,6 +37,7 @@ lorewright-knowledge = { path = "../plugins/knowledge" }
 lorewright-generate = { path = "../plugins/generate" }
 lorewright-timeline = { path = "../plugins/timeline" }
 lorewright-export = { path = "../plugins/export" }
+lorewright-site-plugin = { path = "../plugins/site" }
 lorewright-handout = { path = "../plugins/handout" }
 lorewright-calendar = { path = "../plugins/calendar" }
 lorewright-rpg-pack = { path = "../plugins/rpg-pack" }

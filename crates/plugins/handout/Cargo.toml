@@ -13,7 +13,7 @@ ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-site = { path = "../../site" }
-lorewright-build = { path = "../../build" }
+lorewright-map = { path = "../map" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }

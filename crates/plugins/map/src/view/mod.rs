@@ -15,13 +15,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crate::atlas::Atlas;
+use crate::map::Feature;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_build::atlas::Atlas;
-use lorewright_build::map::Feature;
 use lorewright_core::vault::Target;
 
 use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
@@ -295,7 +295,7 @@ impl MapView {
         let files = atlas.maps[self.at].clone();
         self.at_data = Some(files.data.clone());
         self.atlas = atlas;
-        let features = match lorewright_build::map::load(&files.data) {
+        let features = match crate::map::load(&files.data) {
             Ok(f) => f,
             Err(e) => {
                 self.status = e;
@@ -491,7 +491,7 @@ fn preview(image: &Path) -> Result<(PathBuf, (f32, f32)), String> {
     if let Ok((w, h)) = image::image_dimensions(&out) {
         return Ok((out, (w as f32, h as f32)));
     }
-    let (w, h) = lorewright_build::preview(image, &out, PREVIEW)?;
+    let (w, h) = crate::preview(image, &out, PREVIEW)?;
     Ok((out, (w as f32, h as f32)))
 }
 
@@ -803,7 +803,7 @@ impl Render for MapView {
             let at = p.feature.label_at();
             let is_point = matches!(p.feature, Feature::Point { .. });
             let on = p.note.is_some() && p.note == marked;
-            let [r, g, b] = lorewright_build::render::colour(&p.traits);
+            let [r, g, b] = crate::render::colour(&p.traits);
             let colour: Hsla = rgb((r as u32) << 16 | (g as u32) << 8 | b as u32).into();
             let size = if on {
                 12.

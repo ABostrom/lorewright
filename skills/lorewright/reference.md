@@ -930,31 +930,6 @@ With --save NAME it is written to the map as NAME's area
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --save; otherwise nothing. From: built-in.
 
-## Website
-
-### site
-
-Write the vault as a website: the browser app, every note as HTML, the map and pictures
-
-```
-lorewright site [--out <path>] [--public] [--title <title>] [--repo <repo>] [--branch <branch>]
-```
-
-`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no "Behind the screen" callouts)
-
-- `--out <path>`: Folder to write the site into (default site)
-- `--public`: Keep the wiki's hiding rules (for a site others will read)
-- `--title <title>`: The site's title (default: the vault folder's name)
-- `--repo <repo>`: GitHub repository (owner/name) the app's Edit button saves to
-- `--branch <branch>`: The branch the Edit button commits to (default master)
-
-```
-lorewright site --out site
-lorewright site --out public --public --repo owner/name
-```
-
-Changes: files outside the notes. From: built-in.
-
 ## Extensions
 
 ### extension list
@@ -1549,6 +1524,33 @@ lorewright export foundry --out out/foundry --audience gm --where "character"
 ```
 
 Changes: files outside the notes. From: plugin export.
+
+## Website (plugin)
+
+### site
+
+write the vault as a website (the browser app, every note as HTML, the map and pictures)
+
+```
+lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]
+```
+
+```
+`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no "Behind the screen" callouts).
+Options:
+  --out <dir>             folder to write the site into (default "site")
+  --public                keep the wiki's hiding rules (for a site others will read)
+  --title <t>             the site's title (default: the vault folder's name)
+  --repo <owner/name>     GitHub repository the app's Edit button saves to
+  --branch <b>            the branch the Edit button commits to (default "master")
+```
+
+```
+lorewright site --out site
+lorewright site --out public --public --repo owner/name
+```
+
+Changes: files outside the notes. From: plugin site.
 
 ## Handouts (plugin)
 

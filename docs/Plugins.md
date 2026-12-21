@@ -140,8 +140,11 @@ a name for `--steps`, any `parts` that `--steps` may name instead (the map step'
 gets a `BuildCx` (the steps asked for, the `--note` names, `--dry-run`) and the build's `Ops`. Their
 edits are checked together and undone together. Steps are mechanical: a build never invents lore.
 
-The map plugin's `maps` step is the map work that used to be built in (`lorewright-build` still
-does the drawing; the app's map Save calls it too). With the map plugin off, a build draws no maps.
+The map plugin's `maps` step is the map work that used to be built in. The plugin owns the drawing
+(`lorewright_map::draw`, `render`; the app's map Save calls it too) and the map files: those sit in
+`crates/plugins/map/data` (`lorewright-map-data`, re-exported by `lorewright-map`), a crate of their
+own only because the generator engine reads them and plugin crates sit on top of the engine. The
+vault's own `[[step]]` scripts are the CLI's. With the map plugin off, a build draws no maps.
 
 The lineage plugin's `kin-pairs` is the first: where one note names a spouse, parent, child or
 friend who doesn't name it back, it writes the other side. A list gains the link; a single-value
@@ -154,8 +157,8 @@ plugin's model of every claim) and handed to each rule that asks for the same ty
 
 What stays in the core: notes and the vault, types, queries, transactions and the journal, the
 structural checker rules, the
-editor, outliner, details and content browser, the plugin host, and `lorewright site`. Everything
-else is a plugin a vault can switch off.
+editor, outliner, details and content browser, and the plugin host. Everything else is a plugin
+a vault can switch off.
 
 One at a time, each as its own change:
 
@@ -176,6 +179,6 @@ One at a time, each as its own change:
 | Qualities, professions, class and ranks | world | the types hook is ready; these belong in a world's own pack (Renascitur's), not the engine |
 | Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
-| Site export | tool | stays in the core for now: `lorewright site` is how the web app and the Pages site are built, and its flags are richer than a plugin command's plain words |
+| Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. `-q` is honoured by the CLI for it until `CommandCx` carries `quiet` |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and bottom-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
-| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step; the drawing itself stays in `lorewright-build`, which the app no longer depends on. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |
+| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |
