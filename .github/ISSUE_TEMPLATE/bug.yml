@@ -1,0 +1,26 @@
+name: Bug
+description: Something in Lorewright doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: vault
+    attributes:
+      label: A vault that shows it
+      description: If you can, attach a few notes and the `.types/` files that make it happen. Leave out anything private.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in Settings, or run `lorewright --version`.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [Desktop app (Windows), Desktop app (Linux), Command line, Website (lorewright site), Extension]
