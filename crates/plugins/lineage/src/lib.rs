@@ -88,8 +88,9 @@ fn kin_pairs(
     _: &lorewright_plugin::BuildCx,
     ops: &mut lorewright_core::ops::Ops,
 ) -> Result<Vec<String>, String> {
-    use lorewright_core::check::{Cx, OneWayLink, Rule};
+    use lorewright_core::check::{Cx, Rule};
     use lorewright_ties::graph::{CHILDREN, PARENTS, PARTNERS};
+    use lorewright_vault_rules::OneWayLink;
     let Some(schema) = ops.schema() else {
         return Ok(vec!["kin-pairs: no .types/ folder, skipped".into()]);
     };

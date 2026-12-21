@@ -1,4 +1,4 @@
-//! Lore rules: checks a lore vault gains from, beyond the core's structural ones. Each is a
+//! Lore rules: checks a lore vault gains from, beyond the structural ones (vault-rules). Each is a
 //! warning by default; a vault can raise, lower or switch off any of them in
 //! `.lorewright/rules.toml` (`alias-clash = "error"`), or switch the whole pack off in
 //! `.lorewright/plugins.toml` (`lore-rules = false`).
@@ -21,7 +21,7 @@ impl Plugin for LoreRules {
         Info {
             id: "lore-rules",
             name: "Lore rules",
-            about: "Checks beyond the core's: names given twice as aliases, notes that link to themselves",
+            about: "Checks beyond the structural ones: names given twice as aliases, notes that link to themselves",
             kind: Kind::Rules,
             on_by_default: true,
         }

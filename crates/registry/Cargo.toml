@@ -25,6 +25,7 @@ lorewright-plugin = { path = "../plugin" }
 lorewright-plugin-ui = { path = "../plugin-ui", optional = true }
 lorewright-extension-host = { path = "../extension-host" }
 lorewright-map = { path = "../plugins/map" }
+lorewright-vault-rules = { path = "../plugins/vault-rules" }
 lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-publish = { path = "../plugins/publish" }
 lorewright-lineage = { path = "../plugins/lineage" }

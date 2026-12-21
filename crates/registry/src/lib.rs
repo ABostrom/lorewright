@@ -7,7 +7,9 @@ use lorewright_plugin::{Plugin, Plugins};
 /// The built-in plugins, in the order their build steps run.
 pub fn built_in() -> Vec<&'static dyn Plugin> {
     vec![
-        // First, so its map steps run first in `lorewright build`.
+        // The structural checks first, so their findings head the report.
+        &lorewright_vault_rules::VAULT_RULES,
+        // Before the other build steps, so its map steps run first in `lorewright build`.
         &lorewright_map::MAP,
         &lorewright_lore_rules::LORE_RULES,
         &lorewright_publish::PUBLISH,

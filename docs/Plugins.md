@@ -50,14 +50,17 @@ In the app, the Plugins page (Ctrl Shift X) has a switch for each one; a change 
 ## Checker rules
 
 The checker is a list of rules (`lorewright_core::check::Rule`), each reporting one kind of
-finding. The core keeps the structural ones that keep a vault sound: names, components, link
-targets, broken links and two-way links. A plugin adds more with `Plugin::check_rules`; the app
-and the CLI install the switched-on plugins' rules when a vault opens, and from then on every
-check runs them: the app's problem list, `lorewright check`, and the gate on every transaction.
+finding. The core runs rules but has none of its own: every rule comes from a plugin's
+`Plugin::check_rules`. The structural ones that keep a vault sound (names, components, link
+targets, broken links and two-way links) are `crates/plugins/vault-rules`, on by default and
+first in the list, so their findings head the report. A vault can switch the pack off
+(`vault-rules = false` in `.lorewright/plugins.toml`) and bring its own. The app and the CLI
+install the switched-on plugins' rules when a vault opens, and from then on every check runs them:
+the app's problem list, `lorewright check`, and the gate on every transaction.
 
 A rule has an id (its kind as a slug: `one-way link` is `one-way-link`) and a default level. A
 vault sets any rule to `off`, `warning` or `error` in `.lorewright/rules.toml`; `lorewright
-rules` lists them. Plugin rules start as warnings, so switching a pack on never blocks a save.
+rules` lists them. Rule packs other than vault-rules start as warnings, so switching one on never blocks a save.
 
 `crates/plugins/lore-rules` is the first rule pack: an alias that is another note's name or
 another note's alias (`alias-clash`), and a frontmatter field that links a note to itself

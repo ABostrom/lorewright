@@ -4496,6 +4496,7 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-ties",
+ "lorewright-vault-rules",
  "serde_json",
 ]
 
@@ -4572,6 +4573,7 @@ dependencies = [
  "lorewright-rpg-pack",
  "lorewright-ties",
  "lorewright-timeline",
+ "lorewright-vault-rules",
 ]
 
 [[package]]
@@ -4626,6 +4628,15 @@ dependencies = [
  "lorewright-plugin-ui",
  "serde",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-vault-rules"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "regex",
 ]
 
 [[package]]
