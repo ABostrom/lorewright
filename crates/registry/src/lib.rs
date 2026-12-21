@@ -135,19 +135,24 @@ mod tests {
         }
     }
 
-    /// The views that take hand-offs are named by constants: each must be a real panel.
+    /// A view that takes queries is offered while its plugin is on, and only then.
     #[cfg(feature = "ui")]
     #[test]
-    fn hand_off_views_exist() {
-        use lorewright_plugin_ui::views;
-        let panels: Vec<_> = with_views()
-            .iter()
-            .flat_map(|p| p.views())
-            .map(|v| v.panel)
-            .collect();
-        for v in [views::CONTENT_BROWSER, views::TIMELINE, views::GRAPH] {
-            assert!(panels.contains(&v.0), "no plugin has the panel {}", v.0);
-        }
+    fn views_that_take_queries_follow_their_plugins() {
+        use lorewright_plugin_ui::takers;
+        let views = with_views();
+        let labels = |off: &str| -> Vec<String> {
+            takers(&views, |id| id != off)
+                .iter()
+                .map(|t| t.label(0))
+                .collect()
+        };
+        let mut all = labels("");
+        all.sort();
+        assert_eq!(all, ["Show in browser", "Show in graph", "Show on timeline"]);
+        assert!(!labels("timeline").contains(&"Show on timeline".to_string()));
+        let timeline = takers(&views, |id| id == "timeline")[0];
+        assert_eq!(timeline.label(3), "Show 3 on timeline");
     }
 
     /// A plugin crate that depends on another plugin crate either requires that plugin (and is

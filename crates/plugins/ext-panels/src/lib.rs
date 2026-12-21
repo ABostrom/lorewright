@@ -203,6 +203,7 @@ impl lorewright_plugin_ui::UiPlugin for ExtPanels {
             tooltip: "Panels that installed extensions bring",
             home: lorewright_plugin_ui::DockPlacement::Right,
             slots: &[],
+            takes: None,
             make: view::make,
         }]
     }

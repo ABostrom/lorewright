@@ -111,6 +111,7 @@ impl lorewright_plugin_ui::UiPlugin for MapPlugin {
                     lorewright_plugin_ui::Slot::new(WORKSPACE, lorewright_plugin_ui::DockPlacement::Center),
                 ]
             },
+            takes: None,
             make: view::make,
         }]
     }

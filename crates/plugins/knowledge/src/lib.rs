@@ -252,6 +252,7 @@ impl lorewright_plugin_ui::UiPlugin for KnowledgePlugin {
                 .under(300.)
                 .order(2)]
             },
+            takes: None,
             make: view::make,
         }]
     }

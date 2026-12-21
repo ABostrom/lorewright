@@ -43,7 +43,7 @@ the same tab, also after a restart or in a saved workspace. In the app, the Plug
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
    saved, files reloaded), `trait_colour`, `heading_font`, `hand` / `take` (give another view a `Handoff`, such as a query
-   to show, naming it by a `views::` constant), `shared_value` (values views share by type, through
+   to show, to one of `takers`, the views on now whose `ViewSpec::takes` says they take queries), `shared_value` (values views share by type, through
    `lorewright_plugin_ui::share` and `shared`: the map shares its last clicked point as a
    `lorewright_map_data::MapPoint`, and Generate reads it), `run` (make a change as one checked, undoable transaction) and `run_warned` (the
    same, for a change the user was warned about, like deleting a linked note), `open_in_tab`,

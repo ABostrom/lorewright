@@ -7,7 +7,7 @@ race = { type = "link", to = ["race"], inherit = true }
 culture = { type = "text", inherit = true }
 affiliation = { type = "list<link>", to = ["faction", "house", "organisation"] }
 house = { type = "text" }
-location = { type = "text" }
+location = { type = "text", place = true }
 continent = { type = "link", to = ["continent"], inherit = true }
 era = { type = "text" }
 era_of_birth = { type = "text" }

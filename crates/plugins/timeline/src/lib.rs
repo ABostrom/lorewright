@@ -33,7 +33,7 @@ impl lorewright_plugin::Plugin for TimelinePlugin {
 impl lorewright_plugin_ui::UiPlugin for TimelinePlugin {
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
         vec![lorewright_plugin_ui::ViewSpec {
-            panel: "TimelineView",
+            panel: view::PANEL,
             label: "Timeline",
             tooltip: "Every dated note on one strip, by age",
             home: lorewright_plugin_ui::DockPlacement::Center,
@@ -44,6 +44,11 @@ impl lorewright_plugin_ui::UiPlugin for TimelinePlugin {
                 )
                 .order(2)]
             },
+            takes: Some(lorewright_plugin_ui::Takes {
+                place: "on timeline",
+                about: "Draw only these notes on the Timeline",
+                picked: true,
+            }),
             make: view::make,
         }]
     }

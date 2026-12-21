@@ -187,8 +187,8 @@ Writes a static website: the browser app (`index.html`, `app.js`), `vault.json` 
 fields and HTML, the world map and the pictures notes embed. Open it from any static host (GitHub
 Pages, `python -m http.server`). The app has Go to note (Ctrl K), the content browser with trait
 facets, queries (the same query language, run by the core as WebAssembly) and saved views, the map
-(city maps inside the world map; a note that isn't placed shows at the place its `location`,
-`inside` or `province` names), the timeline (narrowed by a query; the content browser's Show on
+(city maps inside the world map; a note that isn't placed shows at the place a field
+marked `place = true` in the types names: `location`, `inside`, `province`), the timeline (narrowed by a query; the content browser's Show on
 timeline hands its query over, Show in browser hands it back), the calendar when the calendar file
 has months (see [Calendar.md](Calendar.md)), each note's graph and family, and link previews on
 hover (with a mouse).
@@ -254,8 +254,8 @@ corners as JSON. The map editor's **Follow the map** does the same between click
 `lorewright build` draws each placed note's page map from the most detailed map it is on. In the
 app, a place with a map of its own wears a ring (double-click it, or **Open <place>'s map**), the
 breadcrumb goes back up, opening a note moves the view to the map it is on (a note that isn't on a
-map, such as a person or an event, shows the first placed note its `location`, `inside` or `province`
-links to), and in edit mode
+map, such as a person or an event, shows the first placed note a field marked `place = true` in the types
+links to, such as `location`, `inside` or `province`), and in edit mode
 **Give <place> a map…** and **Fill <place> from a click** do what `maps new` and `maps fill` do.
 A building or district made by **Generate** inside a town that has a map is pinned on it.
 
