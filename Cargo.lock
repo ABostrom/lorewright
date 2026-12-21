@@ -4635,6 +4635,7 @@ dependencies = [
  "lorewright-ties",
  "lorewright-timeline",
  "lorewright-vault-rules",
+ "lorewright-writing-aids",
 ]
 
 [[package]]
@@ -4733,6 +4734,14 @@ dependencies = [
  "lorewright-timeline",
  "serde_json",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "lorewright-writing-aids"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
 ]
 
 [[package]]

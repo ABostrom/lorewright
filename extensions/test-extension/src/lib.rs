@@ -1,6 +1,6 @@
 use lorewright_extension_api::{
-    self as lw, ActionResult, Audience, Edit, Extension, Finding, Hidden, HookResult, ImportedNote, InFile,
-    vault,
+    self as lw, ActionResult, Audience, Completion, Edit, Extension, Finding, Hidden, HookResult,
+    ImportedNote, InFile, vault,
 };
 
 struct Test;
@@ -52,6 +52,31 @@ impl Extension for Test {
             vault::links(note).join(","),
             q.join(",")
         ))
+    }
+
+    fn run_render(&self, lang: &str, code: &str) -> Result<String, String> {
+        if code.is_empty() {
+            return Err(format!("an empty {lang} block"));
+        }
+        Ok(format!("**{}**", code.to_uppercase()))
+    }
+
+    /// After `@`, note names starting with what follows.
+    fn run_complete(&self, _note: Option<&str>, line: &str, _frontmatter: bool) -> Vec<Completion> {
+        let Some(at) = line.rfind('@') else {
+            return Vec::new();
+        };
+        let typed = &line[at + 1..];
+        vault::note_names()
+            .into_iter()
+            .filter(|n| n.starts_with(typed))
+            .map(|n| Completion {
+                label: n.clone(),
+                insert: format!("[[{n}]]"),
+                replace: (typed.len() + 1) as u32,
+                detail: "note".into(),
+            })
+            .collect()
     }
 
     /// Every Place note gets `seen: yes`.

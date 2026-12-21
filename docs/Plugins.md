@@ -224,6 +224,31 @@ fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is 
 `crates/plugins/stamp` (Updated dates, experimental, off by default) is the example: it keeps a
 note's `updated:` date current at `note.saving`.
 
+## Renderers and completions
+
+A renderer draws a fenced code block of its own language as Markdown (never HTML), so the
+editor's preview, the website, exports and handouts all show it the same way. A block whose
+renderer fails stays as it was and is reported under `lorewright hooks`.
+
+```rust
+fn renderers(&self) -> Vec<Renderer> {
+    vec![Renderer { lang: "dice", about: "a roll table", run: dice }]   // fn(lang, code) -> Result<Markdown, String>
+}
+```
+
+A completer suggests text while typing in the editor, beside the app's own link, heading and
+field completions. It gets the line up to the cursor and answers with what to put in place of
+its end:
+
+```rust
+fn completions(&self) -> Vec<Completer> {
+    vec![Completer { name: "callout types", run: callout_types }]   // fn(&CompleteCx) -> Vec<Completion>
+}
+```
+
+`crates/plugins/writing-aids` (Writing aids, experimental, off by default) has both: ```` ```dice ````
+roll tables and callout types after `> [!`.
+
 ## Settings
 
 A plugin lists what the user can tweak; the Settings page draws a section for each switched-on

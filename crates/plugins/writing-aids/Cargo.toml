@@ -1,0 +1,10 @@
+[package]
+name = "lorewright-writing-aids"
+description = "Lorewright plugin (experimental): dice tables drawn from ```dice blocks, and callout types offered while typing"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }

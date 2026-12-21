@@ -21,6 +21,8 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Hiding text from players or the public | `[[hide]] callout = "...", title = "...", from = "players"`; `[visibility] code = true` for more | `Extension::run_visibility` |
 | Build steps | `[build_steps.<name>] about = "..."` | `Extension::run_build_step` |
 | Hook points | `hooks = ["note.saving", "publish.before", ...]` (top level) | `Extension::run_hook` |
+| Code-block renderers | `[renderers.<lang>] about = "..."` | `Extension::run_render` (Markdown out) |
+| Completions | `completions = true` (top level) | `Extension::run_complete` |
 | Settings | `[settings.<key>] label, help, type = "flag/number/text/choice/note/colour", default, choices, min, max` | `lorewright_extension_api::setting(key)` |
 | Order among plugins | `after = [...]`, `before = [...]`, `requires = [...]` (plugin ids), `experimental = true` | nothing: data only |
 | Importers | `[importers.<name>] about = "...", files = ["txt"]` | `Extension::run_import` |
@@ -274,6 +276,26 @@ fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<
 
 The vault can be read at events only. A gate that fails is let through and reported; a
 pipeline or event that fails changes nothing. Each call has the usual fuel and memory limits.
+
+## Renderers and completions
+
+```toml
+completions = true          # top level
+
+[renderers.shout]
+about = "the block in capitals"
+```
+
+```rust
+fn run_render(&self, lang: &str, code: &str) -> Result<String, String> {
+    Ok(format!("**{}**", code.to_uppercase()))       // Markdown, drawn everywhere notes are
+}
+
+fn run_complete(&self, note: Option<&str>, line: &str, frontmatter: bool) -> Vec<Completion> {
+    // line: up to the cursor. replace: how many bytes before the cursor the insert takes over.
+    vec![Completion { label: "Kas".into(), insert: "[[Kas]]".into(), replace: 3, detail: "note".into() }]
+}
+```
 
 ## Settings
 

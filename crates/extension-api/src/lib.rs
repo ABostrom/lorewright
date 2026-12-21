@@ -396,6 +396,19 @@ pub trait Extension: Send + Sync {
         Err(format!("this extension has no action called '{action}'"))
     }
 
+    /// Draw a ```` ```<lang> ```` block declared as `[renderers.<lang>]`, as Markdown.
+    fn run_render(&self, lang: &str, code: &str) -> Result<String, String> {
+        let _ = code;
+        Err(format!("this extension draws no '{lang}' blocks"))
+    }
+
+    /// Suggestions while typing (extension.toml: `completions = true`). `line` is the line up
+    /// to the cursor.
+    fn run_complete(&self, note: Option<&str>, line: &str, frontmatter: bool) -> Vec<Completion> {
+        let _ = (note, line, frontmatter);
+        Vec::new()
+    }
+
     /// Run the build step declared as `[build_steps.<step>]`: the edits to join the build's
     /// change, and a line for its report. `notes`: the `--note` names, empty for all.
     fn run_build_step(&self, step: &str, notes: &[String]) -> Result<ActionResult, String> {
@@ -485,6 +498,14 @@ impl Guest for Component {
 
     fn run_visibility(body: String) -> Result<Vec<Hidden>, String> {
         extension().run_visibility(&body)
+    }
+
+    fn run_render(lang: String, code: String) -> Result<String, String> {
+        extension().run_render(&lang, &code)
+    }
+
+    fn run_complete(note: Option<String>, line: String, frontmatter: bool) -> Vec<Completion> {
+        extension().run_complete(note.as_deref(), &line, frontmatter)
     }
 
     fn run_build_step(step: String, notes: Vec<String>) -> Result<ActionResult, String> {

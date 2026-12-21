@@ -32,6 +32,11 @@
 //!
 //! hooks = ["note.saving", "publish.before"]   # hook points it answers (`lorewright hooks`)
 //!
+//! [renderers.dice]              # draws ```dice blocks as Markdown
+//! about = "a roll table"
+//!
+//! completions = true             # (top level) suggestions while typing
+//!
 //! [settings.max-words]           # drawn on the Settings page; read with `setting("max-words")`
 //! label = "Longest stub"
 //! help = "a stub with more words than this is flagged"
@@ -112,6 +117,12 @@ pub struct Manifest {
     /// Hook points it answers, by name: `note.saving`, `publish.before`...
     #[serde(default)]
     pub hooks: Vec<String>,
+    /// Code-block languages it draws: `[renderers.dice]`.
+    #[serde(default)]
+    pub renderers: BTreeMap<String, ExporterDecl>,
+    /// Offers suggestions while typing (`run-complete`).
+    #[serde(default)]
+    pub completions: bool,
     /// What the user can tweak, drawn on the Settings page; read with `setting(key)`.
     #[serde(default)]
     pub settings: BTreeMap<String, SettingDecl>,
@@ -315,6 +326,7 @@ impl Manifest {
             .chain(self.importers.keys())
             .chain(self.build_steps.keys())
             .chain(self.settings.keys())
+            .chain(self.renderers.keys())
             .chain(self.callouts.keys())
         {
             if !valid_id(c) {

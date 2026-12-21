@@ -31,6 +31,7 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         &lorewright_rpg_pack::RPG_PACK,
         // Experimental, off by default.
         &lorewright_stamp::STAMP,
+        &lorewright_writing_aids::WRITING_AIDS,
         // The core panels: plugins like the rest, so a vault can switch any of them off.
         &lorewright_outliner::OUTLINER,
         &lorewright_details::DETAILS,

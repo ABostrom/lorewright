@@ -119,6 +119,23 @@ impl Extension {
         self.with_runtime(|rt| rt.run_action(action, cx, vault, schema))
     }
 
+    /// Draw one of the extension's code-block languages as Markdown.
+    pub fn run_render(&self, lang: &str, code: &str) -> Result<String, String> {
+        self.with_runtime(|rt| rt.run_render(lang, code))
+    }
+
+    /// The extension's suggestions while typing.
+    pub fn run_complete(
+        &self,
+        note: Option<&str>,
+        line: &str,
+        frontmatter: bool,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<host::Completion>, String> {
+        self.with_runtime(|rt| rt.run_complete(note, line, frontmatter, vault, schema))
+    }
+
     /// Run one of the extension's build steps: its edits and its report line.
     pub fn run_build_step(
         &self,
@@ -348,6 +365,29 @@ impl Plugin for ExtensionPlugin {
                 run: run_extension_import,
             })
             .collect()
+    }
+
+    fn renderers(&self) -> Vec<lorewright_core::render::Renderer> {
+        self.ext
+            .manifest
+            .renderers
+            .iter()
+            .map(|(lang, d)| lorewright_core::render::Renderer {
+                lang: leak(lang),
+                about: leak(&d.about),
+                run: run_extension_render,
+            })
+            .collect()
+    }
+
+    fn completions(&self) -> Vec<lorewright_core::complete::Completer> {
+        if !self.ext.manifest.completions {
+            return Vec::new();
+        }
+        vec![lorewright_core::complete::Completer {
+            name: leak(&self.ext.manifest.id),
+            run: run_extension_complete,
+        }]
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {
@@ -683,6 +723,51 @@ fn made(id: &str) -> Option<&'static Extension> {
         .rev()
         .copied()
         .find(|e| e.manifest.id == id)
+}
+
+/// Every extension renderer runs through here: the newest extension drawing that language.
+fn run_extension_render(lang: &str, code: &str) -> Result<String, String> {
+    let ext = MADE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .rev()
+        .copied()
+        .find(|e| e.manifest.renderers.keys().any(|k| k.eq_ignore_ascii_case(lang)))
+        .ok_or_else(|| format!("no extension draws '{lang}' blocks"))?;
+    ext.run_render(lang, code)
+}
+
+/// Every extension completer runs through here: the extension named by `cx.plugin`.
+fn run_extension_complete(
+    cx: &lorewright_core::complete::CompleteCx,
+) -> Vec<lorewright_core::complete::Completion> {
+    let Some(ext) = made(cx.plugin) else {
+        return Vec::new();
+    };
+    let empty;
+    let vault = match cx.vault {
+        Some(v) => v,
+        None => {
+            empty = Vault::empty();
+            &empty
+        }
+    };
+    match ext.run_complete(cx.note, cx.line, cx.frontmatter, vault, cx.schema) {
+        Ok(list) => list
+            .into_iter()
+            .map(|c| lorewright_core::complete::Completion {
+                label: c.label,
+                insert: c.insert,
+                replace: c.replace as usize,
+                detail: c.detail,
+            })
+            .collect(),
+        Err(e) => {
+            lorewright_core::hook::note_trouble("complete", cx.plugin, e);
+            Vec::new()
+        }
+    }
 }
 
 /// Every extension build step runs through here.

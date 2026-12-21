@@ -107,6 +107,16 @@ pub const POINTS: &[Point] = &[
         about: "`lorewright build` steps (Plugin::build_steps), run in this order",
     },
     Point {
+        name: "renderers",
+        kind: Kind::Collect,
+        about: "code-block languages drawn as Markdown (Plugin::renderers); a language given twice keeps the first",
+    },
+    Point {
+        name: "completions",
+        kind: Kind::Collect,
+        about: "suggestions while typing (Plugin::completions), in this order",
+    },
+    Point {
         name: "exporters",
         kind: Kind::Collect,
         about: "export formats (Plugin::exporters)",

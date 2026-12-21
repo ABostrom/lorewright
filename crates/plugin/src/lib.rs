@@ -138,6 +138,17 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
+    /// Code-block languages it draws (```` ```dice ````), as Markdown, for the preview, the
+    /// website and exports alike.
+    fn renderers(&self) -> Vec<lorewright_core::render::Renderer> {
+        Vec::new()
+    }
+
+    /// Suggestions while typing in the editor.
+    fn completions(&self) -> Vec<lorewright_core::complete::Completer> {
+        Vec::new()
+    }
+
     /// What a user can tweak, drawn by the Settings page in a section of its own and changed by
     /// `lorewright settings`. Read the values with [`config::value`].
     fn settings(&self) -> Vec<Setting> {
@@ -750,6 +761,32 @@ impl Plugins {
         self.install_actions(settings);
         self.install_hooks(settings);
         self.install_services(settings);
+        self.install_renderers(settings);
+        self.install_completers(settings);
+    }
+
+    /// Hand the switched-on plugins' renderers to the core.
+    pub fn install_renderers(&self, settings: &Settings) {
+        let list = self
+            .enabled(settings)
+            .flat_map(|p| {
+                let id = p.info().id;
+                p.renderers().into_iter().map(move |r| (id, r))
+            })
+            .collect();
+        lorewright_core::render::set_renderers(list);
+    }
+
+    /// Hand the switched-on plugins' completers to the core.
+    pub fn install_completers(&self, settings: &Settings) {
+        let list = self
+            .enabled(settings)
+            .flat_map(|p| {
+                let id = p.info().id;
+                p.completions().into_iter().map(move |c| (id, c))
+            })
+            .collect();
+        lorewright_core::complete::set_completers(list);
     }
 
     /// Load the switched-on plugins' settings for the vault at `root`, for [`config::value`].

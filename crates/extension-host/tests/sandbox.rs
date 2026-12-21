@@ -548,3 +548,31 @@ fn p_text(plugins: &lorewright_plugin::Plugins, cx: &lorewright_core::hook::Hook
     run(&cx, &mut t).unwrap();
     t
 }
+
+#[test]
+fn an_extension_draws_blocks_and_completes() {
+    use lorewright_core::complete::CompleteCx;
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let r = p.renderers();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].lang, "shout");
+    assert_eq!((r[0].run)("shout", "hi").unwrap(), "**HI**");
+    assert!((r[0].run)("shout", "").is_err());
+    let c = p.completions();
+    assert_eq!(c.len(), 1);
+    let (_d, v) = vault();
+    let cx = CompleteCx {
+        plugin: "test-extension",
+        vault: Some(&v),
+        schema: None,
+        note: None,
+        line: "Met @Ka",
+        frontmatter: false,
+    };
+    let got = (c[0].run)(&cx);
+    assert_eq!(got.len(), 1);
+    assert_eq!((got[0].insert.as_str(), got[0].replace), ("[[Kas]]", 3));
+}
