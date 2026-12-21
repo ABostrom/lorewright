@@ -679,7 +679,7 @@ lorewright timeline [--where <query>] [--from <date or note>] [--to <date or not
 lorewright timeline --where character --from '2A 400' --to '2A 500' --json
 ```
 
-Changes: nothing (read only). From: built-in.
+Changes: nothing (read only). From: plugin timeline.
 
 ### when
 
@@ -695,7 +695,7 @@ lorewright when <note>
 lorewright when "Fall of Ashford" --json
 ```
 
-Changes: nothing (read only). From: built-in.
+Changes: nothing (read only). From: plugin timeline.
 
 ### between
 
@@ -713,7 +713,7 @@ lorewright between <a> <b> [--where <query>]
 lorewright between "Fall of Ashford" "2A 500" --where event
 ```
 
-Changes: nothing (read only). From: built-in.
+Changes: nothing (read only). From: plugin timeline.
 
 ### alive
 
@@ -730,7 +730,7 @@ lorewright alive <date> [--where <query>]
 lorewright alive '2A 450' --where 'house == [[House Vey]]'
 ```
 
-Changes: nothing (read only). From: built-in.
+Changes: nothing (read only). From: plugin timeline.
 
 ### date set
 
@@ -750,7 +750,7 @@ Writes back to the field the date came from where it can, else `date` / `end`
 lorewright date set "Fall of Ashford" '2A 452' --dry-run
 ```
 
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin timeline.
 
 ### dates migrate
 
@@ -766,7 +766,7 @@ The old keys stay, for the Obsidian plugin
 lorewright dates migrate --dry-run
 ```
 
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin timeline.
 
 ## Maps, generators and build
 

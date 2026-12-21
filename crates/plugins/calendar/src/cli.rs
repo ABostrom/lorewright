@@ -42,6 +42,7 @@ impl Plugin for CalendarPlugin {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run,
         }]
     }
@@ -349,6 +350,7 @@ mod tests {
             force: false,
             quiet: false,
             command: "",
+            exit: Default::default(),
         };
         let args: Vec<String> = words.split_whitespace().map(String::from).collect();
         run(&cx, &args).unwrap()

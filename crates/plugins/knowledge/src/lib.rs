@@ -110,6 +110,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_claims,
             },
             Command {
@@ -123,6 +124,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_lies,
             },
             Command {
@@ -139,6 +141,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_believes,
             },
             Command {
@@ -153,6 +156,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_who_knows,
             },
             Command {
@@ -169,6 +173,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_view_as,
             },
         ]

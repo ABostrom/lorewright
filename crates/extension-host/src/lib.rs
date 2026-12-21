@@ -532,6 +532,7 @@ impl Plugin for ExtensionPlugin {
                 help: leak(&c.help),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: run_extension_command,
             })
             .collect()

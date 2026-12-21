@@ -448,9 +448,87 @@ pub struct CommandCx<'a> {
     pub quiet: bool,
     /// The command's name as typed, so one `run` can serve several commands (an extension's).
     pub command: &'a str,
+    /// The exit code once `run` has returned text: 0 unless the command sets another (1: a change
+    /// was refused, or there was nothing to answer with). An `Err` always exits 2.
+    pub exit: std::cell::Cell<u8>,
 }
 
 impl CommandCx<'_> {
+    /// Read a command's words with its clap definition ([`Command::args`]).
+    pub fn parse<T: clap::Parser>(&self, args: &[String]) -> Result<T, String> {
+        let words = std::iter::once(self.command).chain(args.iter().map(String::as_str));
+        T::try_parse_from(words).map_err(|e| {
+            let text = e.to_string();
+            text.strip_prefix("error: ")
+                .unwrap_or(&text)
+                .trim_end()
+                .to_string()
+        })
+    }
+
+    /// A note's index in the vault, the way every built-in command finds one: see [`find_note`].
+    pub fn find(&self, name: &str) -> Result<usize, String> {
+        find_note(self.vault, name)
+    }
+
+    /// Like [`CommandCx::change`], but answers the way `lorewright set` does: what `f` logged on
+    /// [`Ops`], then a line with the status and the number of files (with `--json`, an object with
+    /// `status`, `files`, `did`, `errors_before` and `errors_after`). A refused change says why on
+    /// stderr and exits 1.
+    ///
+    /// [`Ops`]: lorewright_core::ops::Ops
+    pub fn report_change(
+        &self,
+        label: &str,
+        f: impl FnOnce(&mut lorewright_core::ops::Ops) -> Result<(), String>,
+    ) -> Result<String, String> {
+        use lorewright_core::{Gate, Journal};
+        let mut ops = lorewright_core::ops::Ops::new(self.vault, self.schema, label);
+        f(&mut ops)?;
+        let log = std::mem::take(&mut ops.log);
+        let plan = ops.plan();
+        let files: Vec<String> = plan.edits.iter().map(|e| e.rel.clone()).collect();
+        let (before, after) = (plan.errors_before, plan.errors_after);
+        let mut diff = None;
+        let status = if plan.is_empty() {
+            "unchanged"
+        } else if self.dry_run {
+            diff = Some(plan.diff());
+            "dry-run"
+        } else {
+            let journal = Journal::for_vault(self.root).map_err(|e| e.to_string())?;
+            let gate = if self.force { Gate::Warn } else { Gate::Block };
+            match plan.commit(gate, Some(&journal)) {
+                Ok(_) => "written",
+                Err(e) => {
+                    eprintln!("{e}");
+                    self.exit.set(1);
+                    "refused"
+                }
+            }
+        };
+        if self.json {
+            let mut o = serde_json::json!({"status": status, "files": files, "did": log,
+                "errors_before": before, "errors_after": after});
+            if let Some(d) = diff {
+                o["diff"] = d.into();
+            }
+            return Ok(o.to_string());
+        }
+        let mut out = diff.unwrap_or_default();
+        if !self.quiet {
+            for l in &log {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+        out.push_str(&format!("{status}: {} file(s)", files.len()));
+        if after != before {
+            out.push_str(&format!(", errors {before} -> {after}"));
+        }
+        Ok(out)
+    }
+
     /// Make a change to the notes the way the CLI's own commands do: `f` plans it on [`Ops`], then
     /// it is shown (`--dry-run`) or checked and written through the journal, so `lorewright undo`
     /// takes it back. Refused, writing nothing, if the checker would find more errors (unless
@@ -479,6 +557,37 @@ impl CommandCx<'_> {
     }
 }
 
+/// The note called `name` (a name, a path, a `[[link]]` or an alias), as an index into the vault's
+/// notes. The error suggests the nearest name.
+pub fn find_note(vault: &lorewright_core::Vault, name: &str) -> Result<usize, String> {
+    use lorewright_core::vault::Target;
+    let t = lorewright_core::note::links(name)
+        .first()
+        .cloned()
+        .unwrap_or_else(|| name.trim().to_string());
+    if let Some(i) = vault.index_of(&t) {
+        return Ok(i);
+    }
+    if let Some(Target::Note(i)) = vault.resolve(&t) {
+        return Ok(i);
+    }
+    let lower = t.to_lowercase();
+    vault
+        .notes
+        .iter()
+        .position(|n| {
+            n.field("aliases").is_some_and(|a| {
+                lorewright_core::fm::list_items(a)
+                    .iter()
+                    .any(|x| x.to_lowercase() == lower)
+            })
+        })
+        .ok_or_else(|| match vault.suggest(&t) {
+            Some(s) => format!("no note called '{t}' (did you mean '{s}'?)"),
+            None => format!("no note called '{t}'"),
+        })
+}
+
 /// A CLI command a plugin adds. `run` gets the words after the command's name and returns what to
 /// print; an error is printed as one and exits non-zero.
 #[derive(Clone, Copy)]
@@ -494,7 +603,22 @@ pub struct Command {
     pub effect: Effect,
     /// The heading it is listed under (`"Timeline"`); empty for one named after the plugin.
     pub group: &'static str,
+    /// Its arguments as a clap definition, for a command that would rather declare them than read
+    /// its words itself. The CLI then checks the words and writes `--help` from it, as for a
+    /// built-in command, and `run` reads them with [`CommandCx::parse`]; `help` is not used.
+    pub args: Option<Args>,
     pub run: fn(&CommandCx, &[String]) -> Result<String, String>,
+}
+
+/// A command's arguments, declared with clap (the `clap` this crate re-exports).
+#[derive(Clone, Copy)]
+pub struct Args {
+    /// `<T as clap::CommandFactory>::command` of a `#[derive(clap::Parser)]` type, named as the
+    /// command is.
+    pub clap: fn() -> clap::Command,
+    /// The sub-commands that change something else than [`Command::effect`] says (`("new",
+    /// Effect::Writes)`).
+    pub effects: &'static [(&'static str, Effect)],
 }
 
 /// What a command changes. The `With` ones change something only when given that flag.
@@ -569,6 +693,7 @@ pub fn split_about(name: &str, about: &str) -> (String, String) {
     }
 }
 
+pub use clap;
 pub use lorewright_core::check::Rule as CheckRule;
 
 /// Where a vault keeps its plugin switches.
@@ -1169,6 +1294,7 @@ mod crash_tests {
             help: "",
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: |_, _| panic!("on purpose"),
         };
         let cx = CommandCx {
@@ -1180,6 +1306,7 @@ mod crash_tests {
             force: false,
             quiet: false,
             command: "boom",
+            exit: Default::default(),
         };
         let e = command.call(&cx, &[]).unwrap_err();
         assert_eq!(e, "the command 'boom' crashed (on purpose)");

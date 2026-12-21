@@ -55,6 +55,7 @@ impl Plugin for Lineage {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: cmd_family,
         }]
     }

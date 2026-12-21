@@ -69,6 +69,7 @@ fn cx<'a>(v: &'a Vault, root: &'a PathBuf, json: bool) -> CommandCx<'a> {
         force: false,
         quiet: false,
         command: "",
+        exit: Default::default(),
     }
 }
 

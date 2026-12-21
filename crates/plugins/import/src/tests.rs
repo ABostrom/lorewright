@@ -239,6 +239,7 @@ fn dry_run_writes_nothing() {
         force: false,
         quiet: false,
         command: "import",
+        exit: Default::default(),
     };
     let args = vec!["markdown".to_string(), src.display().to_string()];
     let out = cmd_import(&cx, &args).unwrap();

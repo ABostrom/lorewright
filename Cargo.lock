@@ -4319,7 +4319,6 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-publish",
  "lorewright-registry",
- "lorewright-timeline",
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
@@ -4588,8 +4587,10 @@ dependencies = [
 name = "lorewright-plugin"
 version = "0.1.0"
 dependencies = [
+ "clap",
  "lorewright-core",
  "serde",
+ "serde_json",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
@@ -4724,6 +4725,8 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde",
+ "serde_json",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
