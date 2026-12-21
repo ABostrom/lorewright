@@ -354,6 +354,7 @@ pub fn set_hooks(list: Vec<Installed>) {
         }
     }
     *HOOKS.write().unwrap_or_else(|e| e.into_inner()) = keep;
+    crate::render::changed();
 }
 
 /// The hooks at a point, in the order they run.

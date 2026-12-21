@@ -4,7 +4,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_extension_host::{UiKind, UiNode};
@@ -24,6 +24,12 @@ pub struct ExtPanelsView {
     /// The tab shown, by `extension:panel`.
     tab: Option<String>,
     lines: Option<Result<Vec<UiNode>, String>>,
+    /// The tab and note `lines` are about.
+    about: (Option<String>, Option<usize>),
+    /// The extension being asked, in the background; until it answers the last lines stay up.
+    asking: Option<Task<()>>,
+    /// Something changed since it was asked, so it is asked once more when it answers.
+    ask_again: bool,
     /// How the last action went.
     said: String,
     _subs: Vec<Subscription>,
@@ -44,6 +50,9 @@ impl ExtPanelsView {
             panels: Vec::new(),
             tab: None,
             lines: None,
+            about: (None, None),
+            asking: None,
+            ask_again: false,
             said: String::new(),
             _subs: subs,
         };
@@ -73,14 +82,50 @@ impl ExtPanelsView {
         {
             self.tab = self.panels.first().map(PanelRef::key);
         }
-        self.lines = self.shown().map(|p| {
-            let note = self.host.current(cx);
-            match self.host.vault(cx) {
-                Some(v) => p.lines(v, self.host.schema(cx), note),
-                None => Err("no vault is open".into()),
-            }
-        });
+        self.ask(cx);
         cx.notify();
+    }
+
+    /// Ask the shown panel's extension for its lines, off the window's thread: it may be slow.
+    fn ask(&mut self, cx: &mut Context<Self>) {
+        let about = (self.tab.clone(), self.host.current(cx));
+        if self.about.0 != about.0 {
+            // Another panel's lines, and another panel's question.
+            self.lines = None;
+            self.asking = None;
+        }
+        if self.asking.is_some() {
+            self.ask_again = true;
+            return;
+        }
+        self.ask_again = false;
+        let Some(p) = self.shown() else {
+            self.about = about;
+            self.lines = None;
+            return;
+        };
+        let Some((vault, schema)) = self.host.shared_vault(cx) else {
+            self.about = about;
+            self.lines = Some(Err("no vault is open".into()));
+            return;
+        };
+        let note = about.1;
+        // Set now for the tab, with the answer for the note: until then the lines are the old one's.
+        self.about.0 = about.0.clone();
+        self.asking = Some(cx.spawn(async move |this, cx| {
+            let lines = cx
+                .background_spawn(async move { p.lines(&vault, schema.as_deref(), note) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.lines = Some(lines);
+                this.about = about;
+                this.asking = None;
+                if this.ask_again {
+                    this.ask(cx);
+                }
+                cx.notify();
+            });
+        }));
     }
 
     fn shown(&self) -> Option<PanelRef> {
@@ -147,11 +192,13 @@ impl ExtPanelsView {
             );
         }
         let lines = match &self.lines {
+            None if self.asking.is_some() => return Self::muted("Asking the extension…", cx),
             None => return Self::muted("Pick a panel.", cx),
             Some(Err(e)) => return Self::muted(format!("The extension couldn't draw this panel: {e}"), cx),
             Some(Ok(l)) if l.is_empty() => return Self::muted("Nothing to show here.", cx),
             Some(Ok(l)) => l.clone(),
         };
+        let old_note = self.about.1 != self.host.current(cx);
         let mut col = v_flex().gap_1().p_2();
         for (k, n) in lines.into_iter().enumerate() {
             let indent = px(12.0 * n.depth as f32);
@@ -187,6 +234,8 @@ impl ExtPanelsView {
                         .small()
                         .outline()
                         .label(n.text)
+                        // Last note's lines: its buttons would act on the note open now.
+                        .disabled(old_note)
                         .on_click(cx.listener(move |this, _, _, cx| this.act(id.clone(), label.clone(), cx)))
                         .into_any_element()
                 }

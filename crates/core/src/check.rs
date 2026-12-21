@@ -113,6 +113,9 @@ pub struct Finding {
     pub warning: bool,
     /// Not about a note: the rule itself broke, so what it would have found is missing.
     pub crashed: bool,
+    /// It broke only by running out of time (`crashed` too): how busy the computer was may be all
+    /// that is wrong, so it says nothing about the notes.
+    pub timed_out: bool,
 }
 
 /// One way to mend a finding: a single field edit on one note.
@@ -137,6 +140,7 @@ impl Finding {
             actions: Vec::new(),
             warning: false,
             crashed: false,
+            timed_out: false,
         }
     }
 
@@ -145,6 +149,14 @@ impl Finding {
         Finding {
             crashed: true,
             ..Finding::new("", message)
+        }
+    }
+
+    /// The finding that stands in for a rule that was stopped for taking too long.
+    pub fn out_of_time(message: String) -> Self {
+        Finding {
+            timed_out: true,
+            ..Finding::crash(message)
         }
     }
 
@@ -348,7 +360,8 @@ pub fn error_count(findings: &Findings) -> usize {
 /// Errors before and after a change, for deciding whether it makes the vault worse. A rule that
 /// was already broken before the change can't be compared, so it counts on neither side: its
 /// crash never holds up the edit that mends it. A rule the change breaks counts as one error
-/// more than it had, so a change can't slip past a rule by crashing it.
+/// more than it had, so a change can't slip past a rule by crashing it. A rule that ran out of
+/// time on either side counts on neither: the same notes may pass on the next try.
 pub fn error_counts(before: &Findings, after: &Findings) -> (usize, usize) {
     let errors =
         |f: &Findings, kind: &str| f.get(kind).map_or(0, |l| l.iter().filter(|f| !f.warning).count());
@@ -356,7 +369,8 @@ pub fn error_counts(before: &Findings, after: &Findings) -> (usize, usize) {
     let kinds: std::collections::BTreeSet<&str> = before.keys().chain(after.keys()).copied().collect();
     let mut out = (0, 0);
     for kind in kinds {
-        if broke(before, kind) {
+        let late = after.get(kind).is_some_and(|l| l.iter().any(|f| f.timed_out));
+        if broke(before, kind) || late {
             continue;
         }
         let (b, a) = (errors(before, kind), errors(after, kind));
@@ -473,6 +487,14 @@ mod tests {
         assert_eq!(error_counts(&fine, &broken), (4, 6));
         assert_eq!(error_counts(&broken, &fine), (3, 2));
         assert_eq!(error_counts(&fine, &fine), (4, 4));
+
+        // One that only ran out of time isn't the change's doing, whichever side it was on.
+        let mut late = fine.clone();
+        late.insert("fragile (rule)", vec![Finding::out_of_time("too slow".into())]);
+        assert_eq!(error_counts(&fine, &late), (2, 2));
+        assert_eq!(error_counts(&late, &fine), (2, 2));
+        // The check itself still says so.
+        assert_eq!(error_count(&late), 3);
     }
 
     #[test]
