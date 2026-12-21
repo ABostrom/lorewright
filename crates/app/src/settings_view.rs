@@ -41,6 +41,8 @@ pub struct SettingsView {
     editor_font: Entity<InputState>,
     /// One hex box per highlighting colour, by role.
     colours: Vec<(&'static str, Entity<InputState>)>,
+    /// One hex box per kind of note its types give a colour, by trait, made when first drawn.
+    trait_inputs: std::collections::BTreeMap<String, Entity<InputState>>,
     /// One box per command for its keyboard shortcut, and what went wrong with the last change.
     keys: Vec<(&'static str, Entity<InputState>)>,
     key_note: Option<(&'static str, String)>,
@@ -187,6 +189,7 @@ impl SettingsView {
             accent,
             editor_font,
             colours,
+            trait_inputs: Default::default(),
             keys,
             key_note: None,
             plugin_inputs: Default::default(),
@@ -442,6 +445,79 @@ fn section(title: &str, heading: SharedString, cx: &App) -> Div {
     )
 }
 
+impl SettingsView {
+    /// A row per kind of note whose types give it a colour (or that has one chosen here): what it
+    /// wears, and a box to choose another.
+    fn trait_colour_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let mut names: Vec<String> = self
+            .lore
+            .read(cx)
+            .schema
+            .iter()
+            .flat_map(|s| s.traits.values())
+            .filter(|t| t.colour.is_some())
+            .map(|t| t.name.clone())
+            .chain(self.look.trait_colours.keys().cloned())
+            .collect();
+        names.sort();
+        names.dedup();
+        let mut rows = v_flex().gap_1();
+        for (k, name) in names.into_iter().enumerate() {
+            let input = match self.trait_inputs.get(&name) {
+                Some(i) => i.clone(),
+                None => {
+                    let i = cx.new(|cx| InputState::new(window, cx).placeholder("#rrggbb"));
+                    let t = name.clone();
+                    self._subs
+                        .push(cx.subscribe(&i, move |this: &mut Self, s, ev: &InputEvent, cx| {
+                            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                                let v = s.read(cx).value().trim().to_string();
+                                if v.is_empty() {
+                                    this.look.trait_colours.remove(&t);
+                                    this.commit(cx);
+                                } else if look::parse_hex(&v).is_some() {
+                                    this.look.trait_colours.insert(t.clone(), v);
+                                    this.commit(cx);
+                                }
+                            }
+                        }));
+                    self.trait_inputs.insert(name.clone(), i.clone());
+                    i
+                }
+            };
+            let chosen = self.look.trait_colours.get(&name).cloned();
+            let shown = chosen.clone().unwrap_or_default();
+            if !input.read(cx).focus_handle(cx).is_focused(window) && input.read(cx).value() != shown {
+                input.update(cx, |s, cx| s.set_value(shown, window, cx));
+            }
+            let label = name.clone();
+            rows = rows.child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().size(px(14.)).rounded(px(3.)).bg(look::trait_colour(&name)))
+                    .child(div().w(px(200.)).text_sm().child(label))
+                    .child(div().w(px(110.)).child(Input::new(&input).xsmall()))
+                    .when(chosen.is_some(), |d| {
+                        d.child(
+                            Button::new(("trait-colour-reset", k))
+                                .ghost()
+                                .xsmall()
+                                .label("Default")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let t = name.clone();
+                                    this.set(cx, |l| {
+                                        l.trait_colours.remove(&t);
+                                    })
+                                })),
+                        )
+                    }),
+            );
+        }
+        rows
+    }
+}
+
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Keep the text boxes showing what is saved, unless they are being typed in.
@@ -475,6 +551,7 @@ impl Render for SettingsView {
         let theme = cx.theme().clone();
         let heading = look::heading_font(cx);
         let plugin_sections = self.plugin_sections(heading.clone(), window, cx);
+        let trait_colours = self.trait_colour_rows(window, cx);
         let has_vault = self.lore.read(cx).vault.is_some();
         let look = self.look.clone();
 
@@ -768,9 +845,9 @@ impl Render for SettingsView {
                     .text_color(theme.muted_foreground)
                     .child("The Markdown text in Markdown and Split modes."),
             ))
-            .child(section("Highlighting colours", heading.clone(), cx).child(colours).child(
+            .child(section("Highlighting colours", heading.clone(), cx).child(colours).child(trait_colours).child(
                 div().text_xs().text_color(theme.muted_foreground).child(
-                    "Links take the colour of the kind of note they reach. Type #rrggbb and press Enter; empty means the default.",
+                    "Links take the colour of the kind of note they reach, which its .types file sets. Type #rrggbb and press Enter; empty means the default.",
                 ),
             ))
             .child(

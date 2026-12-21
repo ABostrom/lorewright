@@ -2,6 +2,7 @@
 name = "event"
 template = "templates/Event.md"
 body = ["What Happened", "Causes", "Consequences", "Sources"]
+colour = { dark = "#E0A070", light = "#8E4E1F" }
 
 [fields]
 aat-event-start-date = { type = "text" }

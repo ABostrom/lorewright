@@ -1,5 +1,6 @@
 name = "culture"
 body = ["Overview", "Values and Beliefs", "Practices", "History"]
+colour = { dark = "#C495E0", light = "#8635B6" }
 
 [fields]
 races = { type = "list<text>" }

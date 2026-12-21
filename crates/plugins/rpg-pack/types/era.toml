@@ -1,5 +1,6 @@
 name = "era"
 body = ["Overview", "Themes", "Key Events", "Key Chronicles"]
+colour = { dark = "#E0A070", light = "#8E4E1F" }
 
 [fields]
 code = { type = "text" }

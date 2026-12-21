@@ -1,6 +1,7 @@
 name = "landmark"
 body = ["Description", "Significance", "Adventure Hooks"]
 place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
 continent = { type = "link", to = ["continent"], inherit = true }

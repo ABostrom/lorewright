@@ -2,6 +2,7 @@
 name = "faction"
 template = "templates/Faction.md"
 body = ["Origins", "Beliefs / Agenda", "Structure", "Notable Figures", "History", "Adventure Hooks"]
+colour = { dark = "#C495E0", light = "#8635B6" }
 
 [fields]
 scale = { type = "enum", values = ["nation", "order", "cult", "guild", "tribe", "religion"] }

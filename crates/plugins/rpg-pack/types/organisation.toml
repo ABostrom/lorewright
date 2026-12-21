@@ -1,5 +1,6 @@
 name = "organisation"
 body = ["Purpose", "Structure", "Membership", "History"]
+colour = { dark = "#C495E0", light = "#8635B6" }
 
 [fields]
 parent_faction = { type = "link", to = ["faction", "organisation"] }

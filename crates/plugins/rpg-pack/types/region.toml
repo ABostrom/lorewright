@@ -1,6 +1,7 @@
 name = "region"
 body = ["Overview", "Geography", "Settlements", "History"]
 place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
 continent = { type = "link", to = ["continent"], inherit = true }

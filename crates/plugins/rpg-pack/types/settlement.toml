@@ -1,6 +1,7 @@
 name = "settlement"
 body = ["Overview", "Inhabitants", "Notable Locations", "History"]
 place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
 realm = { type = "link", to = ["realm"], note = "only for a place on another plane than the main world", inherit = true }
