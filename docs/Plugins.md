@@ -259,7 +259,9 @@ plugins keep registry order. A point doesn't fire again while it is running on t
 so an event's own save doesn't loop. A handler that panics is skipped, except that a gate says
 what its crash counts as: `Handler::Gate(check, OnFailure::Refuse)` stops the publish or save,
 `OnFailure::Allow` lets it through (`hook::on_failure(point)` is the point's own answer:
-refuse where the point was declared `.refusing()`, as `publish.before` is; allow elsewhere). A pipeline or event that
+refuse where the point was declared `.refusing()`, as `publish.before` is; allow elsewhere).
+The stricter of the hook's and the point's answers counts, so a hook can't weaken a refusing
+point; and a refusing gate asked again from inside one of its own hooks refuses. A pipeline or event that
 fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is reported under
 `lorewright hooks`. Extensions set `after`, `before` and `experimental` in `extension.toml`.
 
@@ -333,12 +335,23 @@ need a value, it offers it as a service.
 
 ## Everything a plugin adds, as one value
 
-`Plugins::installed(&settings)` builds an `Installed` value with everything the switched-on
+`Plugins::installed(&settings, root)` builds an `Installed` value with everything the switched-on
 plugins add (rules, traits, exporters, importers, callouts, hiders, actions, hook points, hooks,
-services, renderers, completers, commands, build steps) without installing any of it;
-`Plugins::install` builds it and hands it to the core in one go. Tests look at the value: the
-registry checks that switching any built-in plugin off leaves none of its parts behind. The core
-still keeps a registry per part; passing `Installed` through the contexts instead is the next step.
+services, renderers, completers, commands, build steps, and the vault's plugin settings) without
+installing any of it. `Plugins::install` builds it and swaps it in as one
+`lorewright_core::snapshot::Snapshot`, an `Arc` behind one lock. Everything that asks what is
+installed (`check::rules()`, `hook::at()`, `lorewright_plugin::exporters()`, `config::value()`...)
+reads that snapshot, so nothing sees one plugin's rules beside another set's traits.
+
+Work that runs beside a switch pins the snapshot it started with: `snapshot::with(snap, || ...)`
+makes it what is installed on this thread only. The background check does that, and so do tests:
+
+```rust
+plugins.installed(&settings, None).with(|| { /* these plugins are on, here only */ });
+```
+
+The registry's tests ask those getters for everything each plugin adds, built-in or extension:
+all of it is there while the plugin is on and none of it once it is off.
 
 ## Dependencies and services
 

@@ -1,7 +1,7 @@
 //! The checker: a list of rules, each reporting one kind of finding.
 //!
 //! The core runs rules; it has none of its own. Every rule comes from a plugin through
-//! [`set_plugin_rules`]: the structural ones (names, components, links, two-way links) are the
+//! the installed [`snapshot`]: the structural ones (names, components, links, two-way links) are the
 //! `vault-rules` plugin, on by default. A vault sets how loud each rule is in
 //! `.lorewright/rules.toml`, by the rule's id (its kind, as a slug):
 //!
@@ -16,8 +16,8 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::RwLock;
 
+use crate::snapshot;
 use crate::types::Schema;
 use crate::vault::Vault;
 
@@ -167,16 +167,9 @@ impl Finding {
 
 pub type Findings = BTreeMap<&'static str, Vec<Finding>>;
 
-static PLUGIN_RULES: RwLock<Vec<&'static dyn Rule>> = RwLock::new(Vec::new());
-
-/// The rules plugins add, replacing any set before (the app calls this when a vault opens).
-pub fn set_plugin_rules(rules: Vec<&'static dyn Rule>) {
-    *PLUGIN_RULES.write().unwrap_or_else(|e| e.into_inner()) = rules;
-}
-
 /// Every rule the switched-on plugins gave, in their order.
 pub fn rules() -> Vec<&'static dyn Rule> {
-    PLUGIN_RULES.read().unwrap_or_else(|e| e.into_inner()).clone()
+    crate::snapshot::current().rules.clone()
 }
 
 /// Finding kinds in report order: the order the plugins' rules were added.
@@ -217,7 +210,8 @@ pub fn levels(root: &Path) -> Result<BTreeMap<String, Level>, String> {
 /// default (the CLI's `rules` command shows the error).
 pub fn check(vault: &Vault, schema: &Schema) -> Findings {
     let levels = levels(&vault.root).unwrap_or_default();
-    run(&rules(), &levels, vault, schema)
+    // One snapshot from start to finish, whatever is switched meanwhile.
+    snapshot::with(snapshot::current(), || run(&rules(), &levels, vault, schema))
 }
 
 /// Run these rules at these levels.
@@ -313,16 +307,19 @@ fn run_rules(active: &[(&'static dyn Rule, Level)], cx: &Cx) -> Vec<RuleResult> 
     }
     let next = AtomicUsize::new(0);
     let slots: Vec<Mutex<Option<RuleResult>>> = active.iter().map(|_| Mutex::new(None)).collect();
+    let work = || {
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some((r, _)) = active.get(i) else { break };
+            let result = run_one(*r, cx);
+            *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+        }
+    };
+    // The rules ask what is installed as this thread would.
+    let now = snapshot::current();
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    let Some((r, _)) = active.get(i) else { break };
-                    let result = run_one(*r, cx);
-                    *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
-                }
-            });
+            scope.spawn(|| snapshot::with(now.clone(), work));
         }
     });
     slots

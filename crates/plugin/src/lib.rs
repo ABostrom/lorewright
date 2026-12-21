@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::Arc;
 
 /// What sort of thing a plugin adds. Groups plugins in lists; a `World` plugin's traits also type
 /// a vault that has no `.types` folder of its own.
@@ -201,37 +201,53 @@ pub struct Service {
     pub value: &'static (dyn std::any::Any + Send + Sync),
 }
 
-static SERVICES: RwLock<Vec<(&'static str, Service)>> = RwLock::new(Vec::new());
+/// What the plugins offer one another and the CLI and app, beside what they add to the core: the
+/// host's half of the installed [`Snapshot`], swapped together with the core's.
+#[derive(Clone, Default)]
+pub struct Offers {
+    /// The ids of the plugins running.
+    pub running: Vec<&'static str>,
+    pub exporters: Vec<Exporter>,
+    pub importers: Vec<Importer>,
+    pub callouts: Vec<Callout>,
+    /// Each with the plugin it comes from, as are the next two.
+    pub services: Vec<(&'static str, Service)>,
+    pub commands: Vec<(&'static str, Command)>,
+    pub build_steps: Vec<(&'static str, BuildStep)>,
+    /// The running plugins' settings and the open vault's values for them, by plugin id.
+    pub settings: BTreeMap<&'static str, config::PluginSettings>,
+}
+
+/// What the running plugins offer, as [`Plugins::install`] last set it; None before that.
+pub fn offers() -> Option<Arc<Offers>> {
+    snapshot::current().host.clone()?.downcast().ok()
+}
+
+/// One part of [`offers`], nothing when nothing is installed.
+fn offered<T: Default>(part: impl FnOnce(&Offers) -> T) -> T {
+    offers().map(|o| part(&o)).unwrap_or_default()
+}
 
 /// A switched-on plugin's service, by name, as the type it was offered as.
 pub fn service<T: 'static>(name: &str) -> Option<&'static T> {
-    SERVICES
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
+    offers()?
+        .services
         .iter()
         .find(|(_, s)| s.name == name)
         .and_then(|(_, s)| s.value.downcast_ref::<T>())
 }
 
-/// The plugins running since the last [`Plugins::install_services`]; None until then.
-static RUNNING: RwLock<Option<Vec<&'static str>>> = RwLock::new(None);
-
 /// Whether plugin `id` runs in this vault: a plugin that uses another's code as a library (the
 /// site drawing family trees with Lineage's) checks this and leaves that part out when it is
 /// off. True when no plugins were installed (a library caller, a test).
 pub fn is_running(id: &str) -> bool {
-    RUNNING
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .is_none_or(|ids| ids.contains(&id))
+    offers().is_none_or(|o| o.running.contains(&id))
 }
 
 /// Which plugin offers a service, if any switched-on one does.
 pub fn service_owner(name: &str) -> Option<&'static str> {
-    SERVICES
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
+    offers()?
+        .services
         .iter()
         .find(|(_, s)| s.name == name)
         .map(|(id, _)| *id)
@@ -240,6 +256,7 @@ pub use config::{Setting, SettingKind};
 
 pub use lorewright_core::action::{Action, ActionCx};
 use lorewright_core::crash;
+use lorewright_core::snapshot::{self, Snapshot};
 pub use lorewright_core::visibility::{Audience, Hidden};
 
 /// A callout type a plugin brings: `> [!name] Title`.
@@ -257,11 +274,9 @@ pub struct Callout {
     pub icon: &'static str,
 }
 
-static CALLOUTS: std::sync::RwLock<Vec<Callout>> = std::sync::RwLock::new(Vec::new());
-
 /// The switched-on plugins' callout types, as [`Plugins::install`] last set them.
 pub fn callouts() -> Vec<Callout> {
-    CALLOUTS.read().unwrap_or_else(|e| e.into_inner()).clone()
+    offered(|o| o.callouts.clone())
 }
 
 /// A known callout type by name, any case.
@@ -353,11 +368,9 @@ impl Exporter {
     }
 }
 
-static EXPORTERS: std::sync::RwLock<Vec<Exporter>> = std::sync::RwLock::new(Vec::new());
-
 /// The switched-on plugins' exporters, as [`Plugins::install`] last set them.
 pub fn exporters() -> Vec<Exporter> {
-    EXPORTERS.read().unwrap_or_else(|e| e.into_inner()).clone()
+    offered(|o| o.exporters.clone())
 }
 
 /// What an importer is handed: where to read from, and the vault the notes are going into.
@@ -405,11 +418,9 @@ impl Importer {
     }
 }
 
-static IMPORTERS: std::sync::RwLock<Vec<Importer>> = std::sync::RwLock::new(Vec::new());
-
 /// The switched-on plugins' importers, as [`Plugins::install`] last set them.
 pub fn importers() -> Vec<Importer> {
-    IMPORTERS.read().unwrap_or_else(|e| e.into_inner()).clone()
+    offered(|o| o.importers.clone())
 }
 
 /// A `lorewright build` step a plugin adds. `run` stages its edits in the build's transaction
@@ -436,6 +447,11 @@ impl BuildStep {
             Err(format!("the build step '{}' crashed ({why})", self.name))
         })
     }
+}
+
+/// The switched-on plugins' build steps, each with its plugin, in the order they run.
+pub fn build_steps() -> Vec<(&'static str, BuildStep)> {
+    offered(|o| o.build_steps.clone())
 }
 
 /// What a build step is told about the run.
@@ -637,6 +653,11 @@ pub struct Command {
     /// built-in command, and `run` reads them with [`CommandCx::parse`]; `help` is not used.
     pub args: Option<Args>,
     pub run: fn(&CommandCx, &[String]) -> Result<String, String>,
+}
+
+/// A switched-on plugin's command by name.
+pub fn command(name: &str) -> Option<Command> {
+    offered(|o| o.commands.iter().map(|(_, c)| *c).find(|c| c.name == name))
 }
 
 /// A command's arguments, declared with clap (the `clap` this crate re-exports).
@@ -928,8 +949,9 @@ impl Plugins {
     }
 
     /// Everything the switched-on plugins add, as one value, without installing any of it:
-    /// what [`Plugins::install`] hands the core, and what a test can look at.
-    pub fn installed(&self, settings: &Settings) -> Installed {
+    /// what [`Plugins::install`] swaps in, and what a test can look at. Their settings hold the
+    /// values the vault at `root` has, or the defaults with no vault.
+    pub fn installed(&self, settings: &Settings, root: Option<&Path>) -> Installed {
         let on: Vec<&'static dyn Plugin> = self.enabled(settings).collect();
         let mut actions: Vec<Action> = Vec::new();
         for a in on.iter().flat_map(|p| p.actions()) {
@@ -946,7 +968,11 @@ impl Plugins {
             })
             .collect();
         // A hook at another plugin's point is typed by that point, so the points are known first.
-        let hooks = lorewright_core::hook::resolving(&points, || {
+        let known = Snapshot {
+            points: points.clone(),
+            ..(*snapshot::current()).clone()
+        };
+        let hooks = snapshot::with(Arc::new(known), || {
             on.iter()
                 .flat_map(|p| {
                     let plugin = p.info().id;
@@ -956,8 +982,34 @@ impl Plugins {
                 })
                 .collect()
         });
-        Installed {
+        let mut trouble = Vec::new();
+        let mut values = |id| match root.map(|r| config::load(r, id)) {
+            Some(Ok(v)) => v,
+            Some(Err(e)) => {
+                trouble.push(e);
+                config::Values::new()
+            }
+            None => config::Values::new(),
+        };
+        let offers = Offers {
             running: on.iter().map(|p| p.info().id).collect(),
+            exporters: on.iter().flat_map(|p| p.exporters()).collect(),
+            importers: on.iter().flat_map(|p| p.importers()).collect(),
+            callouts: on.iter().flat_map(|p| p.callouts()).collect(),
+            services: owned(&on, |p| p.services()),
+            commands: owned(&on, |p| p.commands()),
+            build_steps: owned(&on, |p| p.build_steps()),
+            settings: on
+                .iter()
+                .map(|p| {
+                    let id = p.info().id;
+                    let schema = p.settings();
+                    let values = values(id);
+                    (id, config::PluginSettings { schema, values })
+                })
+                .collect(),
+        };
+        let core = Snapshot {
             rules: on.iter().flat_map(|p| p.check_rules()).collect(),
             types: on.iter().flat_map(|p| p.types()).collect(),
             // A world pack types even a vault with no `.types` of its own; other plugins' traits
@@ -965,133 +1017,33 @@ impl Plugins {
             world_pack: on
                 .iter()
                 .any(|p| p.info().kind == Kind::World && !p.types().is_empty()),
-            exporters: on.iter().flat_map(|p| p.exporters()).collect(),
-            importers: on.iter().flat_map(|p| p.importers()).collect(),
-            callouts: on.iter().flat_map(|p| p.callouts()).collect(),
             hiders: on
                 .iter()
-                .map(|p| {
-                    std::sync::Arc::new(PluginHider(*p))
-                        as std::sync::Arc<dyn lorewright_core::visibility::Hider>
-                })
+                .map(|p| Arc::new(PluginHider(*p)) as Arc<dyn lorewright_core::visibility::Hider>)
                 .collect(),
             actions,
             points,
             hooks,
-            services: on
-                .iter()
-                .flat_map(|p| {
-                    let id = p.info().id;
-                    p.services().into_iter().map(move |s| (id, s))
-                })
-                .collect(),
-            renderers: on
-                .iter()
-                .flat_map(|p| {
-                    let id = p.info().id;
-                    p.renderers().into_iter().map(move |r| (id, r))
-                })
-                .collect(),
-            completers: on
-                .iter()
-                .flat_map(|p| {
-                    let id = p.info().id;
-                    p.completions().into_iter().map(move |c| (id, c))
-                })
-                .collect(),
-            commands: on.iter().flat_map(|p| p.commands()).collect(),
-            build_steps: on.iter().flat_map(|p| p.build_steps()).collect(),
+            renderers: owned(&on, |p| p.renderers()),
+            completers: owned(&on, |p| p.completions()),
+            host: None,
+        };
+        Installed {
+            core,
+            offers,
+            trouble,
         }
     }
 
-    /// Hand the switched-on plugins' services to [`service`].
-    pub fn install_services(&self, settings: &Settings) {
-        self.installed(settings).install_services();
-    }
-
-    /// Make the switched-on plugins' exporters the ones `lorewright export` offers.
-    pub fn install_exporters(&self, settings: &Settings) {
-        *EXPORTERS.write().unwrap_or_else(|e| e.into_inner()) = self.installed(settings).exporters;
-    }
-
-    /// Make the switched-on plugins' importers the ones `lorewright import` offers.
-    pub fn install_importers(&self, settings: &Settings) {
-        *IMPORTERS.write().unwrap_or_else(|e| e.into_inner()) = self.installed(settings).importers;
-    }
-
-    /// Make the switched-on plugins' callout types the known ones.
-    pub fn install_callouts(&self, settings: &Settings) {
-        *CALLOUTS.write().unwrap_or_else(|e| e.into_inner()) = self.installed(settings).callouts;
-    }
-
-    /// Make the switched-on plugins the ones the core asks what to hide from whom.
-    pub fn install_visibility(&self, settings: &Settings) {
-        lorewright_core::visibility::set_hiders(self.installed(settings).hiders);
-    }
-
-    /// Give the checker the switched-on plugins' rules (replacing any given before).
-    pub fn install_check_rules(&self, settings: &Settings) {
-        lorewright_core::check::set_plugin_rules(self.installed(settings).rules);
-    }
-
-    /// Hand the switched-on plugins' traits to the core's schema loading.
-    pub fn install_types(&self, settings: &Settings) {
-        let i = self.installed(settings);
-        lorewright_core::types::set_bundled(i.types);
-        lorewright_core::types::set_world_pack(i.world_pack);
-    }
-
-    /// Everything the switched-on plugins add to the core: checker rules, traits, exporters,
-    /// callout types, what to hide, actions, hooks, services, renderers and completers, built as
-    /// one [`Installed`] value and handed over together. Call it before loading the schema.
-    pub fn install(&self, settings: &Settings) {
-        self.installed(settings).install();
-    }
-
-    /// Hand the switched-on plugins' renderers to the core.
-    pub fn install_renderers(&self, settings: &Settings) {
-        lorewright_core::render::set_renderers(self.installed(settings).renderers);
-    }
-
-    /// Hand the switched-on plugins' completers to the core.
-    pub fn install_completers(&self, settings: &Settings) {
-        lorewright_core::complete::set_completers(self.installed(settings).completers);
-    }
-
-    /// Load the switched-on plugins' settings for the vault at `root`, for [`config::value`].
-    /// A file that won't read leaves that plugin on its defaults, and is reported.
-    pub fn install_settings(&self, settings: &Settings, root: &Path) -> Vec<String> {
-        let mut trouble = Vec::new();
-        let list = self
-            .enabled(settings)
-            .map(|p| {
-                let id = p.info().id;
-                let values = config::load(root, id).unwrap_or_else(|e| {
-                    trouble.push(e);
-                    config::Values::new()
-                });
-                (id, p.settings(), values)
-            })
-            .collect();
-        config::install(list);
+    /// Swap in everything the switched-on plugins add, settings for the vault at `root`
+    /// included: one [`Snapshot`] replaces the last, so nobody sees half of each. Call it before
+    /// loading the schema. Returns the settings files that wouldn't read (those plugins are on
+    /// their defaults).
+    pub fn install(&self, settings: &Settings, root: Option<&Path>) -> Vec<String> {
+        let mut new = self.installed(settings, root);
+        let trouble = std::mem::take(&mut new.trouble);
+        snapshot::install(new.into_snapshot());
         trouble
-    }
-
-    /// Hand the switched-on plugins' hook points and hooks to the core, in run order.
-    pub fn install_hooks(&self, settings: &Settings) {
-        self.installed(settings).install_hooks();
-    }
-
-    /// Hand the switched-on plugins' actions to the core. An id given twice keeps the first.
-    pub fn install_actions(&self, settings: &Settings) {
-        lorewright_core::action::set_actions(self.installed(settings).actions);
-    }
-
-    /// A switched-on plugin's command by name.
-    pub fn command(&self, settings: &Settings, name: &str) -> Option<Command> {
-        self.enabled(settings)
-            .flat_map(|p| p.commands())
-            .find(|c| c.name == name)
     }
 
     /// Ids in `plugins.toml` that no compiled plugin has: worth a warning, likely a typo.
@@ -1105,57 +1057,38 @@ impl Plugins {
     }
 }
 
-/// Everything the switched-on plugins add, built in one go by [`Plugins::installed`]. Today
-/// [`Installed::install`] still hands it to the core's registries (the checker, hooks, renderers
-/// and the rest each keep their own); the next step is passing this value through the contexts
-/// instead, so two vaults can run in one process.
+/// What each plugin gives, with the id of the plugin it came from.
+fn owned<T>(on: &[&'static dyn Plugin], list: impl Fn(&dyn Plugin) -> Vec<T>) -> Vec<(&'static str, T)> {
+    on.iter()
+        .flat_map(|p| {
+            let id = p.info().id;
+            list(*p).into_iter().map(move |x| (id, x))
+        })
+        .collect()
+}
+
+/// Everything the switched-on plugins add, built in one go by [`Plugins::installed`].
 pub struct Installed {
-    /// The ids of the plugins running.
-    pub running: Vec<&'static str>,
-    pub rules: Vec<&'static dyn CheckRule>,
-    /// Their `.types` texts, and whether one is a world pack that types a vault on its own.
-    pub types: Vec<&'static str>,
-    pub world_pack: bool,
-    pub exporters: Vec<Exporter>,
-    pub importers: Vec<Importer>,
-    pub callouts: Vec<Callout>,
-    pub hiders: Vec<std::sync::Arc<dyn lorewright_core::visibility::Hider>>,
-    pub actions: Vec<Action>,
-    pub points: Vec<(&'static str, Point)>,
-    pub hooks: Vec<lorewright_core::hook::Installed>,
-    pub services: Vec<(&'static str, Service)>,
-    pub renderers: Vec<(&'static str, lorewright_core::render::Renderer)>,
-    pub completers: Vec<(&'static str, lorewright_core::complete::Completer)>,
-    pub commands: Vec<Command>,
-    pub build_steps: Vec<BuildStep>,
+    /// What the core uses. Its `host` is empty until [`Installed::into_snapshot`] fills it.
+    pub core: Snapshot,
+    /// What the CLI, the app and other plugins use.
+    pub offers: Offers,
+    /// Settings files that wouldn't read.
+    pub trouble: Vec<String>,
 }
 
 impl Installed {
-    /// Hand it all to the core, replacing what was installed before.
-    pub fn install(self) {
-        lorewright_core::check::set_plugin_rules(self.rules.clone());
-        lorewright_core::types::set_bundled(self.types.clone());
-        lorewright_core::types::set_world_pack(self.world_pack);
-        *EXPORTERS.write().unwrap_or_else(|e| e.into_inner()) = self.exporters.clone();
-        *IMPORTERS.write().unwrap_or_else(|e| e.into_inner()) = self.importers.clone();
-        *CALLOUTS.write().unwrap_or_else(|e| e.into_inner()) = self.callouts.clone();
-        lorewright_core::visibility::set_hiders(self.hiders.clone());
-        lorewright_core::action::set_actions(self.actions.clone());
-        self.install_hooks();
-        self.install_services();
-        lorewright_core::render::set_renderers(self.renderers.clone());
-        lorewright_core::complete::set_completers(self.completers.clone());
+    /// Both halves as the one value that is swapped in.
+    pub fn into_snapshot(self) -> Snapshot {
+        Snapshot {
+            host: Some(Arc::new(self.offers)),
+            ..self.core
+        }
     }
 
-    fn install_hooks(&self) {
-        // Points first: a hook at another plugin's point is only known once that point is.
-        lorewright_core::hook::set_points(self.points.clone());
-        lorewright_core::hook::set_hooks(self.hooks.clone());
-    }
-
-    fn install_services(&self) {
-        *SERVICES.write().unwrap_or_else(|e| e.into_inner()) = self.services.clone();
-        *RUNNING.write().unwrap_or_else(|e| e.into_inner()) = Some(self.running.clone());
+    /// Run `f` with this installed on this thread only: how a test gets plugins of its own.
+    pub fn with<T>(self, f: impl FnOnce() -> T) -> T {
+        snapshot::with(self.into_snapshot().settled(), f)
     }
 }
 
@@ -1285,17 +1218,19 @@ mod order_tests {
         assert_eq!(p.needed_by("base"), ["mid", "top"]);
         assert_eq!(p.switch_on(&mut s, "top"), ["base"]);
         assert_eq!(on(&s), ["base", "mid", "top"]);
-        p.install_services(&s);
-        assert!(is_running("base") && !is_running("nobody"));
-        assert_eq!(service::<u32>("answer"), Some(&42));
-        assert_eq!(service::<String>("answer"), None);
-        assert_eq!(service_owner("answer"), Some("base"));
+        p.installed(&s, None).with(|| {
+            assert!(is_running("base") && !is_running("nobody"));
+            assert_eq!(service::<u32>("answer"), Some(&42));
+            assert_eq!(service::<String>("answer"), None);
+            assert_eq!(service_owner("answer"), Some("base"));
+        });
         // Its provider off: the service is gone, and so is everything that requires it.
         s.set(&BASE.info(), false);
-        p.install_services(&s);
-        assert_eq!(service::<u32>("answer"), None);
-        assert_eq!(service_owner("answer"), None);
-        assert!(!is_running("base") && !is_running("top"));
+        p.installed(&s, None).with(|| {
+            assert_eq!(service::<u32>("answer"), None);
+            assert_eq!(service_owner("answer"), None);
+            assert!(!is_running("base") && !is_running("top"));
+        });
     }
     impl Plugin for P {
         fn info(&self) -> Info {

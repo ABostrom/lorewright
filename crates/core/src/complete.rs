@@ -2,8 +2,6 @@
 //! (links, headings, fields). A completer looks at the line up to the cursor and answers with
 //! what to put in place of its end.
 
-use std::sync::RwLock;
-
 use crate::types::Schema;
 use crate::vault::Vault;
 
@@ -43,17 +41,11 @@ pub struct Completer {
     pub run: fn(&CompleteCx) -> Vec<Completion>,
 }
 
-static COMPLETERS: RwLock<Vec<(&'static str, Completer)>> = RwLock::new(Vec::new());
-
-pub fn set_completers(list: Vec<(&'static str, Completer)>) {
-    *COMPLETERS.write().unwrap_or_else(|e| e.into_inner()) = list;
-}
-
 /// Every completer's suggestions, in plugin order. One that crashes is skipped and reported.
 pub fn complete(cx: &CompleteCx) -> Vec<Completion> {
-    let list = COMPLETERS.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let now = crate::snapshot::current();
     let mut out = Vec::new();
-    for (plugin, c) in list {
+    for &(plugin, c) in &now.completers {
         let one = CompleteCx { plugin, ..*cx };
         match crate::crash::catch(|| (c.run)(&one)) {
             Ok(mut v) => {

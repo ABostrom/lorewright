@@ -282,7 +282,11 @@ mod tests {
 
     #[test]
     fn public_rules() {
-        lorewright_core::visibility::set_hiders(vec![std::sync::Arc::new(BehindTheScreen)]);
+        let installed = lorewright_core::snapshot::Snapshot {
+            hiders: vec![std::sync::Arc::new(BehindTheScreen)],
+            ..Default::default()
+        };
+        let _pinned = lorewright_core::snapshot::pin(installed.settled());
         let md = "Open.\n> [!warning] Behind the screen\n> Secret.\n\nMore.";
         let s = strip_secrets(md);
         assert!(!s.contains("Secret"));

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use lorewright_core::check::{Cx, Level};
-use lorewright_core::{Schema, Vault};
+use lorewright_core::{Schema, Vault, snapshot};
 use lorewright_extension_host::{Extension, ExtensionPlugin, Source, store};
 use lorewright_plugin::Plugin;
 
@@ -255,7 +255,13 @@ fn an_extension_action_mends_its_finding_as_one_change() {
     let actions = p.actions();
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].id, "mark-draft");
-    lorewright_core::action::set_actions(actions);
+    let _pinned = snapshot::pin(
+        snapshot::Snapshot {
+            actions,
+            ..Default::default()
+        }
+        .settled(),
+    );
     let (_d, v) = vault();
     let schema = Schema::default();
     let rule = p
@@ -637,10 +643,24 @@ fn an_extension_answers_at_hook_points() {
     }
     static PUBLISHER: Publisher = Publisher;
     let plugins = lorewright_plugin::Plugins::new(vec![&PUBLISHER, p]);
-    plugins.install_hooks(&lorewright_plugin::Settings::default());
+    let mut switches = lorewright_plugin::Settings::default();
+    // With Publish off its point is gone: the hook there is dropped, and that is reported.
+    switches.set(&PUBLISHER.info(), false);
+    plugins.installed(&switches, None).with(|| {
+        assert_eq!(hook::at(PUBLISH_BEFORE).len(), 0);
+        assert_eq!(hook::at(hook::NOTE_SAVING).len(), 1);
+    });
+    assert!(
+        hook::troubles().iter().any(|t| t.point == PUBLISH_BEFORE
+            && t.plugin == "test-extension"
+            && t.what.starts_with("no such point")),
+        "{:?}",
+        hook::troubles()
+    );
+    switches.set(&PUBLISHER.info(), true);
+    let _pinned = snapshot::pin(plugins.installed(&switches, None).into_snapshot().settled());
     assert_eq!(p.hooks().len(), 3);
-    let none = tempfile::tempdir().unwrap();
-    plugins.install_settings(&lorewright_plugin::Settings::default(), none.path());
+    assert_eq!(hook::at(PUBLISH_BEFORE).len(), 1);
 
     // A gate.
     let secret = ["Secret plans.md".to_string()];
@@ -672,15 +692,13 @@ fn an_extension_answers_at_hook_points() {
     let mut tx = Tx::new(&v, "write");
     tx.write("Ping.md", "---\ncomponents: [place]\n---\nteh bell\n");
     let c = tx.plan(None).commit(Gate::Warn, None).unwrap();
-    hook::set_hooks(Vec::new());
     let ping = std::fs::read_to_string(d.path().join("Ping.md")).unwrap();
     assert!(ping.ends_with("the bell\n"), "{ping}");
     assert_eq!(c.followed.len(), 1, "{:?}", hook::troubles());
     assert_eq!(c.followed, ["Ashford.md"]);
-    an_extension_has_settings();
 }
 
-/// Part of `an_extension_answers_at_hook_points`: settings and hooks share global state.
+#[test]
 fn an_extension_has_settings() {
     use lorewright_plugin::{SettingKind, config};
     let Some(ext) = built("test-extension") else {
@@ -699,7 +717,8 @@ fn an_extension_has_settings() {
     let (d, _v) = vault();
     config::set(d.path(), "test-extension", &s, "typo", "hte").unwrap();
     let plugins = lorewright_plugin::Plugins::new(vec![p]);
-    plugins.install_settings(&lorewright_plugin::Settings::default(), d.path());
+    let installed = plugins.installed(&lorewright_plugin::Settings::default(), Some(d.path()));
+    let _pinned = snapshot::pin(installed.into_snapshot().settled());
     // The extension reads it back from inside the sandbox.
     let cx = lorewright_core::hook::HookCx::new(lorewright_core::hook::NOTE_SAVING);
     let out = p_text(&plugins, &cx, "hte cat");

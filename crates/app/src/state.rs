@@ -225,9 +225,13 @@ impl Lore {
             self.show_findings(Default::default());
             return;
         };
+        // The rules that go with this schema, even if a plugin is switched before it runs.
+        let plugins = lorewright_core::snapshot::current();
         self.checking = Some(cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move { lorewright_core::check(&vault, &schema) })
+                .background_spawn(async move {
+                    lorewright_core::snapshot::with(plugins, || lorewright_core::check(&vault, &schema))
+                })
                 .await;
             let _ = this.update(cx, |l, cx| {
                 l.checking = None;

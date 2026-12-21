@@ -7,7 +7,7 @@
 //! inside code), so a plugin only says which ones are secret.
 
 use std::ops::Range;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::LazyLock;
 
 use regex::Regex;
 
@@ -36,17 +36,10 @@ pub trait Hider: Send + Sync {
     fn hidden(&self, body: &str) -> Vec<Hidden>;
 }
 
-static HIDERS: RwLock<Vec<Arc<dyn Hider>>> = RwLock::new(Vec::new());
-
-/// Make these the hiders every [`cut`] asks (the switched-on plugins', replacing any given before).
-pub fn set_hiders(hiders: Vec<Arc<dyn Hider>>) {
-    *HIDERS.write().unwrap_or_else(|e| e.into_inner()) = hiders;
-}
-
-/// Every hider's ranges for one body, in the order the hiders gave them.
+/// Every installed hider's ranges for one body, in the order the hiders gave them.
 pub fn hidden(body: &str) -> Vec<Hidden> {
-    let hiders = HIDERS.read().unwrap_or_else(|e| e.into_inner()).clone();
-    hiders.iter().flat_map(|h| h.hidden(body)).collect()
+    let now = crate::snapshot::current();
+    now.hiders.iter().flat_map(|h| h.hidden(body)).collect()
 }
 
 /// The body without the lines hidden from `audience`.

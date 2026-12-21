@@ -73,12 +73,15 @@ mod tests {
 
     #[test]
     fn every_trait_parses_and_links_resolve() {
-        lorewright_core::types::set_bundled(RPG_PACK.types());
+        let installed = lorewright_core::snapshot::Snapshot {
+            types: RPG_PACK.types(),
+            ..Default::default()
+        };
+        let _pinned = lorewright_core::snapshot::pin(installed.settled());
         let dir = std::env::temp_dir().join(format!("lw-rpg-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let schema = lorewright_core::Schema::load(&dir).unwrap();
-        lorewright_core::types::set_bundled(Vec::new());
         // Every text is a trait, except the common fields.
         assert_eq!(schema.traits.len(), RPG_PACK.types().len() - 1);
         assert!(schema.common.contains_key("status"));

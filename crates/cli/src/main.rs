@@ -813,8 +813,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     {
         let switches = lorewright_plugin::Settings::load(&cli.root)?;
         let all = plugins();
-        all.install(&switches);
-        for e in all.install_settings(&switches, &cli.root) {
+        for e in all.install(&switches, Some(&cli.root)) {
             eprintln!("warning: {e}");
         }
     }
@@ -1009,9 +1008,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         }
         Cmd::Plugin(words) => {
             let (name, args) = words.split_first().ok_or("no command given")?;
-            let settings = lorewright_plugin::Settings::load(&cx.root)?;
-            let all = plugins();
-            let command = all.command(&settings, name).ok_or_else(|| {
+            let command = lorewright_plugin::command(name).ok_or_else(|| {
+                let all = plugins();
                 let owner = all
                     .all()
                     .iter()
@@ -1882,14 +1880,11 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
         notes,
         dry_run: cx.dry_run,
     };
-    let settings = lorewright_plugin::Settings::load(&cx.root)?;
-    for p in plugins().enabled(&settings) {
-        for s in p.build_steps() {
-            let bcx = lorewright_plugin::BuildCx { step: s.name, ..base };
-            if bcx.runs(&s) {
-                for l in s.call(&bcx, &mut ops)? {
-                    println!("{l}");
-                }
+    for (_, s) in lorewright_plugin::build_steps() {
+        let bcx = lorewright_plugin::BuildCx { step: s.name, ..base };
+        if bcx.runs(&s) {
+            for l in s.call(&bcx, &mut ops)? {
+                println!("{l}");
             }
         }
     }

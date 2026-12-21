@@ -12,6 +12,7 @@ pub mod ops;
 pub mod query;
 pub mod render;
 pub mod search;
+pub mod snapshot;
 pub mod tx;
 pub mod typed;
 pub mod types;
