@@ -151,7 +151,12 @@ impl Lore {
             .ok_or_else(|| format!("no plugin called '{id}'"))?
             .info();
         let mut settings = lorewright_plugin_ui::Settings::load(&root)?;
-        settings.set(&info, on);
+        if on {
+            // Switch on what it needs too.
+            all.switch_on(&mut settings, id);
+        } else {
+            settings.set(&info, on);
+        }
         settings.save(&root)?;
         self.plugins_changed(cx);
         Ok(())

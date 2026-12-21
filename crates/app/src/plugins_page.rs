@@ -288,7 +288,14 @@ const SANDBOX: &str = "Extensions read this vault's notes. They can't change fil
 impl PluginsPage {
     /// A plugin's row on the Installed tab: its switch for this vault, and for an extension, its
     /// version, where it came from, an update if there is one, and Remove.
-    fn plugin_row(&self, info: &Info, on: bool, has_vault: bool, cx: &mut Context<Self>) -> Div {
+    fn plugin_row(
+        &self,
+        info: &Info,
+        on: bool,
+        has_vault: bool,
+        needs: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let id = info.id;
         let ext = lorewright_extension_host::all()
             .into_iter()
@@ -307,7 +314,8 @@ impl PluginsPage {
                             .when(e.ext.source == Source::Dev, |d| d.child(small("dev folder", cx)))
                     }),
             )
-            .child(small(info.about, cx));
+            .child(small(info.about, cx))
+            .when_some(needs, |d, n| d.child(small(n, cx)));
         let mut buttons = h_flex().gap_2();
         if let Some(e) = ext {
             let m = &e.ext.manifest;
@@ -378,7 +386,15 @@ impl PluginsPage {
         let mut n_ext = 0;
         for p in all.all() {
             let info = p.info();
-            let row = self.plugin_row(&info, settings.is_on(&info), root.is_some(), cx);
+            let missing = all.needs_missing(&settings, info.id);
+            let needs = if settings.is_on(&info) && !missing.is_empty() {
+                Some(format!("Off until {} is on", missing.join(", ")))
+            } else if !p.requires().is_empty() {
+                Some(format!("Needs {}", p.requires().join(", ")))
+            } else {
+                None
+            };
+            let row = self.plugin_row(&info, settings.is_on(&info), root.is_some(), needs, cx);
             if ext_ids.iter().any(|i| i == info.id) {
                 exts = exts.child(row);
                 n_ext += 1;

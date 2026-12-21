@@ -14,7 +14,20 @@ pub struct Lineage;
 /// The plugin, for the app's and the CLI's lists.
 pub static LINEAGE: Lineage = Lineage;
 
+/// The tie graph, from the Ties plugin's `ties.graph` service (or built directly when no
+/// plugins are installed, as in tests).
+pub fn ties_graph(v: &lorewright_core::Vault) -> lorewright_ties::Graph<'_> {
+    match lorewright_plugin::service::<lorewright_ties::GraphService>(lorewright_ties::GRAPH_SERVICE) {
+        Some(s) => (s.build)(v),
+        None => lorewright_ties::Graph::build(v),
+    }
+}
+
 impl Plugin for Lineage {
+    fn requires(&self) -> &'static [&'static str] {
+        &["ties"]
+    }
+
     fn info(&self) -> Info {
         Info {
             id: "lineage",

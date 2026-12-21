@@ -576,8 +576,9 @@ impl Workspace {
         }
         self.panels.plugins.clear();
         let mut off = Vec::new();
+        let all = plugins::all();
         for v in &self.plugin_views {
-            if settings.is_on(&v.info) {
+            if all.runs(&settings, v.info.id) {
                 self.panels.plugins.push((v.panel, v.slot.clone()));
             } else {
                 off.push(v.slot.clone());

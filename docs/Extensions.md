@@ -22,7 +22,7 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Build steps | `[build_steps.<name>] about = "..."` | `Extension::run_build_step` |
 | Hook points | `hooks = ["note.saving", "publish.before", ...]` (top level) | `Extension::run_hook` |
 | Settings | `[settings.<key>] label, help, type = "flag/number/text/choice/note/colour", default, choices, min, max` | `lorewright_extension_api::setting(key)` |
-| Order among plugins | `after = [...]`, `before = [...]` (plugin ids), `experimental = true` | nothing: data only |
+| Order among plugins | `after = [...]`, `before = [...]`, `requires = [...]` (plugin ids), `experimental = true` | nothing: data only |
 | Importers | `[importers.<name>] about = "...", files = ["txt"]` | `Extension::run_import` |
 | Reading the code repository | `capabilities = ["repo"]` | `lorewright_extension_api::repo` |
 | Traits | `types/*.toml` (no code) | nothing: data only |

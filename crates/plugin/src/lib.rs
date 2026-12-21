@@ -18,6 +18,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 use lorewright_gen::rules::Registry as Rules;
 
@@ -148,6 +149,18 @@ pub trait Plugin: Sync {
         Order::default()
     }
 
+    /// Plugins it can't work without, by id. It runs after them, and is off while any is off
+    /// or missing ("off means gone" for what depends on it too).
+    fn requires(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Things other plugins may use, by name, instead of compiling this plugin in: a graph
+    /// builder, map points, the calendar's dates. Read with [`service`].
+    fn services(&self) -> Vec<Service> {
+        Vec::new()
+    }
+
     /// Handlers at the named hook points ([`lorewright_core::hook::POINTS`]): change a note's
     /// text as it is saved, refuse a publish, answer a save with more edits...
     fn hooks(&self) -> Vec<Hook> {
@@ -158,6 +171,36 @@ pub trait Plugin: Sync {
 pub use lorewright_core::hook::{Handler, Hook, HookCx};
 
 pub mod config;
+
+/// A value a plugin offers others by name. The type is agreed between the two plugins; a
+/// reader asking for the wrong type gets None.
+#[derive(Clone, Copy)]
+pub struct Service {
+    pub name: &'static str,
+    pub value: &'static (dyn std::any::Any + Send + Sync),
+}
+
+static SERVICES: RwLock<Vec<(&'static str, Service)>> = RwLock::new(Vec::new());
+
+/// A switched-on plugin's service, by name, as the type it was offered as.
+pub fn service<T: 'static>(name: &str) -> Option<&'static T> {
+    SERVICES
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(_, s)| s.name == name)
+        .and_then(|(_, s)| s.value.downcast_ref::<T>())
+}
+
+/// Which plugin offers a service, if any switched-on one does.
+pub fn service_owner(name: &str) -> Option<&'static str> {
+    SERVICES
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(_, s)| s.name == name)
+        .map(|(id, _)| *id)
+}
 pub use config::{Setting, SettingKind};
 
 pub use lorewright_core::action::{Action, ActionCx};
@@ -472,7 +515,7 @@ pub fn ordered(list: Vec<&'static dyn Plugin>) -> (Vec<&'static dyn Plugin>, Vec
     let mut first: Vec<Vec<usize>> = vec![Vec::new(); n];
     for (i, p) in list.iter().enumerate() {
         let o = p.order();
-        for a in o.after {
+        for a in o.after.iter().chain(p.requires()) {
             if let Some(j) = at(a).filter(|&j| j != i) {
                 first[i].push(j);
             }
@@ -528,9 +571,88 @@ impl Plugins {
         self.all.iter().copied().find(|p| p.info().id == id)
     }
 
-    /// The ones the vault has on.
+    /// The ones the vault has on, and whose required plugins are on too.
     pub fn enabled<'a>(&'a self, settings: &'a Settings) -> impl Iterator<Item = &'static dyn Plugin> + 'a {
-        self.all.iter().copied().filter(|p| settings.is_on(&p.info()))
+        self.all
+            .iter()
+            .copied()
+            .filter(|p| self.runs(settings, p.info().id))
+    }
+
+    /// Whether a plugin runs: switched on, with everything it requires running.
+    pub fn runs(&self, settings: &Settings, id: &str) -> bool {
+        self.needs_missing(settings, id).is_empty() && self.get(id).is_some_and(|p| settings.is_on(&p.info()))
+    }
+
+    /// What a plugin requires that isn't running (off, missing, or itself held back), by id.
+    pub fn needs_missing(&self, settings: &Settings, id: &str) -> Vec<&'static str> {
+        let mut seen = Vec::new();
+        self.missing_from(settings, id, &mut seen)
+    }
+
+    fn missing_from(&self, settings: &Settings, id: &str, seen: &mut Vec<String>) -> Vec<&'static str> {
+        if seen.iter().any(|s| s == id) {
+            return Vec::new();
+        }
+        seen.push(id.to_string());
+        let Some(p) = self.get(id) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for need in p.requires() {
+            let ok = self.get(need).is_some_and(|q| settings.is_on(&q.info()))
+                && self.missing_from(settings, need, seen).is_empty();
+            if !ok {
+                out.push(*need);
+            }
+        }
+        out
+    }
+
+    /// The plugins that require `id`, directly or through another.
+    pub fn needed_by(&self, id: &str) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = Vec::new();
+        let mut todo = vec![id.to_string()];
+        while let Some(x) = todo.pop() {
+            for p in &self.all {
+                let pid = p.info().id;
+                if p.requires().contains(&x.as_str()) && !out.contains(&pid) {
+                    out.push(pid);
+                    todo.push(pid.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    /// Switch a plugin on with everything it requires, or off. Returns the other plugins
+    /// switched on with it.
+    pub fn switch_on(&self, settings: &mut Settings, id: &str) -> Vec<&'static str> {
+        let mut also = Vec::new();
+        let mut todo = vec![id];
+        while let Some(x) = todo.pop() {
+            let Some(p) = self.get(x) else { continue };
+            if !settings.is_on(&p.info()) {
+                settings.set(&p.info(), true);
+                if x != id {
+                    also.push(p.info().id);
+                }
+            }
+            todo.extend(p.requires().iter().copied());
+        }
+        also
+    }
+
+    /// Hand the switched-on plugins' services to [`service`].
+    pub fn install_services(&self, settings: &Settings) {
+        let list = self
+            .enabled(settings)
+            .flat_map(|p| {
+                let id = p.info().id;
+                p.services().into_iter().map(move |s| (id, s))
+            })
+            .collect();
+        *SERVICES.write().unwrap_or_else(|e| e.into_inner()) = list;
     }
 
     /// Every switched-on plugin's rules, added to a generator registry.
@@ -598,6 +720,7 @@ impl Plugins {
         self.install_visibility(settings);
         self.install_actions(settings);
         self.install_hooks(settings);
+        self.install_services(settings);
     }
 
     /// Load the switched-on plugins' settings for the vault at `root`, for [`config::value`].
@@ -738,6 +861,57 @@ mod order_tests {
     use super::*;
 
     struct P(&'static str, Order);
+    struct Needs(&'static str, &'static [&'static str]);
+    impl Plugin for Needs {
+        fn info(&self) -> Info {
+            Info {
+                id: self.0,
+                name: self.0,
+                about: "",
+                kind: Kind::Tool,
+                on_by_default: true,
+                experimental: false,
+            }
+        }
+        fn requires(&self) -> &'static [&'static str] {
+            self.1
+        }
+        fn services(&self) -> Vec<Service> {
+            static ANSWER: u32 = 42;
+            if self.0 == "base" {
+                vec![Service {
+                    name: "answer",
+                    value: &ANSWER,
+                }]
+            } else {
+                Vec::new()
+            }
+        }
+    }
+
+    #[test]
+    fn requirements_order_and_switch_together() {
+        static TOP: Needs = Needs("top", &["mid"]);
+        static MID: Needs = Needs("mid", &["base"]);
+        static BASE: Needs = Needs("base", &[]);
+        static LOST: Needs = Needs("lost", &["nowhere"]);
+        let p = Plugins::new(vec![&TOP, &MID, &BASE, &LOST]);
+        assert_eq!(ids(&p), ["base", "mid", "top", "lost"]);
+        let mut s = Settings::default();
+        let on = |s: &Settings| p.enabled(s).map(|x| x.info().id).collect::<Vec<_>>();
+        assert_eq!(on(&s), ["base", "mid", "top"]);
+        assert_eq!(p.needs_missing(&s, "lost"), ["nowhere"]);
+        s.set(&BASE.info(), false);
+        assert_eq!(on(&s), Vec::<&str>::new());
+        assert_eq!(p.needs_missing(&s, "top"), ["mid"]);
+        assert_eq!(p.needed_by("base"), ["mid", "top"]);
+        assert_eq!(p.switch_on(&mut s, "top"), ["base"]);
+        assert_eq!(on(&s), ["base", "mid", "top"]);
+        p.install_services(&s);
+        assert_eq!(service::<u32>("answer"), Some(&42));
+        assert_eq!(service::<String>("answer"), None);
+        assert_eq!(service_owner("answer"), Some("base"));
+    }
     impl Plugin for P {
         fn info(&self) -> Info {
             Info {

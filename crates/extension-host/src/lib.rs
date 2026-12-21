@@ -244,6 +244,18 @@ impl Plugin for ExtensionPlugin {
         self.info
     }
 
+    fn requires(&self) -> &'static [&'static str] {
+        Box::leak(
+            self.ext
+                .manifest
+                .requires
+                .iter()
+                .map(|s| leak(s))
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        )
+    }
+
     fn order(&self) -> Order {
         let m = &self.ext.manifest;
         let list = |v: &[String]| -> &'static [&'static str] {

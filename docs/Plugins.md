@@ -246,6 +246,27 @@ fn settings(&self) -> Vec<Setting> {
 let field = lorewright_plugin::config::value("stamp", "field");   // flag(), number() too
 ```
 
+## Dependencies and services
+
+`fn requires(&self) -> &'static [&'static str]` names the plugins one can't work without. It
+runs after them, and stays off while any is off or missing: `lorewright plugins` and the Plugins
+page say what it is waiting for, and switching it on switches them on too (`plugins --off ties`
+says which plugins go quiet with it).
+
+A plugin can offer others a value by name instead of being compiled into them:
+
+```rust
+fn services(&self) -> Vec<Service> {
+    vec![Service { name: "ties.graph", value: &GRAPH }]   // a static of an agreed type
+}
+// elsewhere:
+let g = lorewright_plugin::service::<lorewright_ties::GraphService>("ties.graph");
+```
+
+Lineage requires Ties and builds its family graph through Ties' `ties.graph` service. The
+service's type still lives in the offering crate; moving shared types into their own crate is
+part of the 1.0 restructure.
+
 ## Experimental plugins
 
 `Info::experimental` marks a plugin still being tried out: the Plugins page and `lorewright

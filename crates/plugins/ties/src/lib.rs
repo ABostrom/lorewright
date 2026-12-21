@@ -14,6 +14,20 @@ pub mod kin;
 
 pub use graph::Graph;
 
+/// The Ties plugin's service `ties.graph`: build the tie graph for a vault.
+pub struct GraphService {
+    pub build: for<'a> fn(&'a lorewright_core::Vault) -> Graph<'a>,
+}
+
+/// The service's name.
+pub const GRAPH_SERVICE: &str = "ties.graph";
+
+fn build(v: &lorewright_core::Vault) -> Graph<'_> {
+    Graph::build(v)
+}
+
+static GRAPH: GraphService = GraphService { build };
+
 pub struct Ties;
 
 /// The plugin, for the app's and the CLI's lists.
@@ -31,6 +45,13 @@ impl Plugin for Ties {
             on_by_default: true,
             experimental: false,
         }
+    }
+
+    fn services(&self) -> Vec<lorewright_plugin::Service> {
+        vec![lorewright_plugin::Service {
+            name: GRAPH_SERVICE,
+            value: &GRAPH,
+        }]
     }
 
     fn commands(&self) -> Vec<Command> {

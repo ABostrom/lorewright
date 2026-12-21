@@ -91,6 +91,9 @@ pub struct Manifest {
     pub after: Vec<String>,
     #[serde(default)]
     pub before: Vec<String>,
+    /// Plugin ids it can't work without: off while any is off.
+    #[serde(default)]
+    pub requires: Vec<String>,
     /// Still being tried out: shown as experimental.
     #[serde(default)]
     pub experimental: bool,

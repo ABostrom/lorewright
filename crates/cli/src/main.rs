@@ -2461,10 +2461,25 @@ fn cmd_callouts(cx: &Ctx, css: bool) -> Res<ExitCode> {
 fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
     let all = plugins();
     let mut settings = lorewright_plugin::Settings::load(&cx.root)?;
-    for (ids, state) in [(on, true), (off, false)] {
-        for id in ids {
-            let p = all.get(id).ok_or_else(|| format!("no plugin called '{id}'"))?;
-            settings.set(&p.info(), state);
+    let mut said = Vec::new();
+    for id in on {
+        all.get(id).ok_or_else(|| format!("no plugin called '{id}'"))?;
+        let also = all.switch_on(&mut settings, id);
+        if !also.is_empty() {
+            said.push(format!("{id} needs {}: switched on too", also.join(", ")));
+        }
+    }
+    for id in off {
+        let p = all.get(id).ok_or_else(|| format!("no plugin called '{id}'"))?;
+        settings.set(&p.info(), false);
+        let held: Vec<&str> = all
+            .needed_by(id)
+            .into_iter()
+            .filter(|d| all.get(d).is_some_and(|q| settings.is_on(&q.info())))
+            .collect();
+        if !held.is_empty() {
+            let verb = if held.len() == 1 { "needs" } else { "need" };
+            said.push(format!("{} {verb} {id}, so off while it is", held.join(", ")));
         }
     }
     if !(on.is_empty() && off.is_empty()) && !cx.dry_run {
@@ -2473,12 +2488,14 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
     let rows: Vec<_> = all
         .all()
         .iter()
-        .map(|p| (p.info(), settings.is_on(&p.info())))
+        .map(|p| (p.info(), all.runs(&settings, p.info().id)))
         .collect();
     if cx.json {
         let o: Vec<Json> = rows
             .iter()
-            .map(|(i, on)| json!({"id": i.id, "name": i.name, "kind": i.kind.name(), "on": on, "experimental": i.experimental, "about": i.about}))
+            .map(|(i, on)| json!({"id": i.id, "name": i.name, "kind": i.kind.name(), "on": on, "experimental": i.experimental,
+                "requires": all.get(i.id).map(|p| p.requires().to_vec()).unwrap_or_default(),
+                "waiting_for": all.needs_missing(&settings, i.id), "about": i.about}))
             .collect();
         println!("{}", json!({"plugins": o}));
     } else {
@@ -2488,12 +2505,21 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
                 if *on { "on" } else { "off" },
                 i.id,
                 i.kind.name(),
-                if i.experimental {
-                    format!("(experimental) {}", i.about)
-                } else {
-                    i.about.to_string()
+                {
+                    let mut about = i.about.to_string();
+                    if i.experimental {
+                        about = format!("(experimental) {about}");
+                    }
+                    let missing = all.needs_missing(&settings, i.id);
+                    if settings.is_on(i) && !missing.is_empty() {
+                        about = format!("(waiting for {}) {about}", missing.join(", "));
+                    }
+                    about
                 }
             );
+        }
+        for l in &said {
+            println!("note: {l}");
         }
         for l in all.order_problems() {
             println!("note: {l}");
