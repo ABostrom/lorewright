@@ -285,24 +285,32 @@ function brender() {
   // Results.
   const shown = out.results.slice(0, bstate.mode === "grid" ? 600 : 2000);
   if (bstate.mode === "grid") {
-    $("#bres").innerHTML = `<div class="tiles">${shown.map((i) => `<a class="tile ${bsel === i ? "sel" : ""}" data-i="${i}"><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].th || notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div></a>`).join("")}</div>`;
+    $("#bres").innerHTML = `<div class="tiles">${shown.map((i) => `<a class="tile ${bsel === i ? "sel" : ""}" data-i="${i}" href="${href(notes[i].n)}"><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].th || notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div></a>`).join("")}</div>`;
   } else {
     const arrow = (f) => (out.sort.field === f ? (out.sort.desc ? " ▾" : " ▴") : "");
     $("#bres").innerHTML = `<table class="btable"><thead><tr><th data-sort="name">Name${arrow("name")}</th>${out.columns.map((c) => `<th data-sort="${esc(c.field)}">${esc(c.label)}${arrow(c.field)}</th>`).join("")}</tr>
       <tr class="filt"><td></td>${out.columns.map((c) => c.kind === "number" || c.kind === "text"
         ? `<td><input data-box="${esc(c.field)}" class="${out.errors[c.field] ? "bad" : ""}" value="${esc(bvalues(c.field).join(", "))}" placeholder="${c.kind === "number" ? ">25, 20-30" : "contains…"}"></td>`
         : `<td><a class="chip" data-open="${esc(c.field)}">${bvalues(c.field).length === 0 ? "Any" : bvalues(c.field).length === 1 ? esc(bvalues(c.field)[0]) : bvalues(c.field).length + " chosen"} ▾</a></td>`).join("")}</tr></thead>
-      <tbody>${shown.map((i, k) => `<tr data-i="${i}" class="${bsel === i ? "sel" : ""}"><td>${esc(notes[i].n)}</td>${out.cells[k].map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      <tbody>${shown.map((i, k) => `<tr data-i="${i}" class="${bsel === i ? "sel" : ""}"><td><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><a href="${href(notes[i].n)}">${esc(notes[i].n)}</a></td>${out.cells[k].map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     $("#bres").querySelectorAll("[data-sort]").forEach((th) => (th.onclick = () => {
       const f = th.dataset.sort; bstate.sort = { field: f, desc: out.sort.field === f ? !out.sort.desc : false }; brender();
     }));
     $("#bres").querySelectorAll("[data-box]").forEach((inp) => (inp.onchange = () => { bset(inp.dataset.box, inp.value); brender(); }));
     $("#bres").querySelectorAll("[data-open]").forEach((a) => (a.onclick = () => { bopen = bopen === a.dataset.open ? null : a.dataset.open; brender(); }));
   }
-  $("#bres").querySelectorAll("[data-i]").forEach((el) => {
-    el.onclick = () => { bsel = +el.dataset.i; brender(); if (narrow.matches) sidebars.open("right"); };
-    el.ondblclick = () => { location.hash = href(notes[+el.dataset.i].n); };
-  });
+  // A click opens the note, as a link does (Ctrl or middle click for a new tab). The small "i"
+  // shows its details beside the results without leaving them.
+  $("#bres").querySelectorAll("[data-peek]").forEach((b) => (b.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    bsel = bsel === +b.dataset.peek ? null : +b.dataset.peek; brender();
+    if (bsel != null && narrow.matches) sidebars.open("right");
+  }));
+  $("#bres").querySelectorAll("tr[data-i]").forEach((tr) => (tr.onclick = (e) => {
+    if (e.target.closest("a, button")) return;
+    const to = href(notes[+tr.dataset.i].n);
+    if (e.ctrlKey || e.metaKey) window.open(to, "_blank"); else location.hash = to;
+  }));
   bdetails(out);
   bviews();
 }
@@ -984,7 +992,7 @@ function setupPeek() {
     const a = e.target.closest('a[href^="#/n/"]');
     if (a === over) return;
     over = a; clearTimeout(timer); card.hidden = true;
-    if (!a || !a.closest("#main .note, #right, .cal-grid, .glist")) return;
+    if (!a || !a.closest("#main .note, #right, .cal-grid, .glist, .bres")) return;
     const i = resolve(decodeURIComponent(a.getAttribute("href").slice(4)));
     if (i == null) return;
     timer = setTimeout(() => {

@@ -211,6 +211,28 @@ await test("generates two villagers and locks them in", async () => {
   assert(/ 0 findings/.test(check), `the vault has problems after locking in:\n${check}`);
 });
 
+// Last but one: it leaves the Content Browser open, which would cover what the others look for.
+await test("opens a note from the Content Browser with one click", async () => {
+  const tab = await waitFor("Content Browser");
+  click(tab.x, tab.y);
+  await sleep(800);
+  // The panel opens upwards: find its tab again.
+  const top = await waitFor("Content Browser");
+  // The table shows names in the panel's little height; narrow it to one note.
+  const table = await waitFor("Table", 15000, { below: top.y, right: 340 });
+  click(table.x, table.y);
+  await sleep(400);
+  const box = await waitFor("Search names", 15000, { below: top.y, right: 340 });
+  click(box.x, box.y);
+  type("Millf");
+  await sleep(600);
+  // Below the search box, so it's the result and not the box's text or the Outliner's row.
+  const at = await waitFor("Millford", 15000, { below: box.y + 15, right: 340, before: 1220 });
+  click(at.x, at.y);
+  await waitFor("Geography/Millford.md", 15000, { right: 1230 });
+  grab("desktop-browser");
+});
+
 await test("the app logged no errors", async () => {
   const errs = appLog.split("\n").filter((l) => /\b(ERROR|panicked)\b/.test(l));
   assert(errs.length === 0, errs.slice(0, 5).join("\n"));

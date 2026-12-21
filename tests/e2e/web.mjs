@@ -55,6 +55,20 @@ await test("follows a wikilink", async () => {
   await page.waitForSelector("#main :text('elected keepers')");
 });
 
+await test("the content browser opens a note on click; the i shows it beside the results", async () => {
+  await page.goto(base + "#/browse");
+  await page.waitForSelector("#bres .tile");
+  await page.click('#bres .tile:has-text("Millford") .peekb', { force: true });
+  await page.waitForSelector("#right h3:text('Millford')");
+  assert((await page.evaluate(() => location.hash)).startsWith("#/browse"), "the i left the browser");
+  await page.click('#bres .tile:has-text("Millford") .nm');
+  await page.waitForFunction(() => location.hash === "#/n/Millford");
+  await page.goBack();
+  await page.click("#bmode");
+  await page.click('#bres tr:has-text("Greyvale") td:nth-child(2)');
+  await page.waitForFunction(() => location.hash === "#/n/Greyvale");
+});
+
 await test("shows the world map with its places", async () => {
   await page.goto(base + "#/map");
   await settle();
