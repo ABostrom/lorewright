@@ -50,10 +50,11 @@ impl Plugin for History {
     fn info(&self) -> Info {
         Info {
             id: "history",
-            name: "Note history (experimental)",
-            about: "Experimental, off until switched on. Every saved version of a note from git: compare, put one back, bring back deleted notes, see what changed lately",
+            name: "Note history",
+            about: "Every saved version of a note from git: compare, put one back, bring back deleted notes, see what changed lately",
             kind: Kind::Tool,
             on_by_default: false,
+            experimental: true,
         }
     }
 

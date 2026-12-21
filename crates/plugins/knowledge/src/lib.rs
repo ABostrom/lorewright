@@ -37,6 +37,7 @@ impl Plugin for ClaimTools {
             about: "Right-click selected words to make them a false claim, a secret truth or an open question",
             kind: Kind::Tool,
             on_by_default: false,
+            experimental: true,
         }
     }
 
