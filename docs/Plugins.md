@@ -216,8 +216,28 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 | `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small) |
 | `note.saved` | event | after a save; edits made into the `Ops` are one more checked, undoable change |
 | `render.body` | pipeline | a body's Markdown before it becomes HTML (site, exports, handouts) |
-| `publish.before` | gate | before `publish` or a sync pushes |
-| `publish.done` | event | after `publish` or a sync pushed |
+| `publish.before` | gate | before `publish` or a sync pushes (Publish's own point) |
+| `publish.done` | event | after `publish` or a sync pushed (Publish's own point) |
+
+The first four are the core's (`hook::POINTS`). The others belong to the plugin that owns the
+run: a plugin declares them with `points()` and fires them itself, and any plugin or extension
+hooks in by name. A gate's point says what a breaking handler counts as (`.refusing()` for one
+where a wrong yes can't be taken back):
+
+```rust
+fn points(&self) -> Vec<Point> {
+    vec![
+        Point::new("publish.before", HookKind::Gate, "before publish or sync pushes").refusing(),
+        Point::new("publish.done", HookKind::Event, "after publish or sync pushed"),
+    ]
+}
+// and where the run happens:
+hook::gate(&HookCx { files: &paths, ..HookCx::new("publish.before") })?;
+```
+
+Name a point `<plugin>.<what>`. A name already taken is reported and dropped, and so is a hook
+at a point no switched-on plugin declares (both show under `lorewright hooks`, which also says
+whose each point is).
 
 The trait's list methods (`check_rules`, `callouts`, `actions`, `build_steps`...) are the
 **collect** points: every plugin adds, in plugin order.
@@ -236,8 +256,8 @@ before its `before` ids. A loop is reported (`lorewright plugins`, `lorewright h
 plugins keep registry order. A point doesn't fire again while it is running on the same thread,
 so an event's own save doesn't loop. A handler that panics is skipped, except that a gate says
 what its crash counts as: `Handler::Gate(check, OnFailure::Refuse)` stops the publish or save,
-`OnFailure::Allow` lets it through (`hook::on_failure(point)` is the usual answer: refuse at
-`publish.before`, allow elsewhere). A pipeline or event that
+`OnFailure::Allow` lets it through (`hook::on_failure(point)` is the point's own answer:
+refuse where the point was declared `.refusing()`, as `publish.before` is; allow elsewhere). A pipeline or event that
 fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is reported under
 `lorewright hooks`. Extensions set `after`, `before` and `experimental` in `extension.toml`.
 

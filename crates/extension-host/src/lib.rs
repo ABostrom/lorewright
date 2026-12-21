@@ -484,18 +484,17 @@ impl Plugin for ExtensionPlugin {
     }
 
     fn hooks(&self) -> Vec<Hook> {
-        use lorewright_core::hook::{Kind as HookKind, POINTS};
+        use lorewright_core::hook::Kind as HookKind;
         self.ext
             .manifest
             .hooks
             .iter()
             .filter_map(|name| {
-                let p = POINTS.iter().find(|p| p.name == name)?;
+                // The core's points and the switched-on plugins' (installed just before).
+                let p = lorewright_core::hook::point(name)?;
                 let run = match p.kind {
                     HookKind::Pipeline => Handler::Pipeline(extension_pipeline),
-                    HookKind::Gate => {
-                        Handler::Gate(extension_gate, lorewright_core::hook::on_failure(p.name))
-                    }
+                    HookKind::Gate => Handler::Gate(extension_gate, p.on_failure),
                     HookKind::Event => Handler::Event(extension_event),
                     HookKind::Collect => return None,
                 };
