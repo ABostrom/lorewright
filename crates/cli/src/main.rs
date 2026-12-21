@@ -349,13 +349,23 @@ enum Cmd {
         #[arg(long, default_value = "")]
         only: String,
     },
-    /// Notes that name this one (or an alias) in plain text without linking it.
+    /// Notes that name this one (or an alias) in plain text without linking it. With --all, every
+    /// note named somewhere without a link, most-mentioned first: the links still to make.
     #[command(
-        after_help = "Examples:\n  lorewright mentions Greyvale\n  lorewright mentions Greyvale --link --dry-run"
+        after_help = "Examples:\n  lorewright mentions Greyvale\n  lorewright mentions Greyvale --first --link --dry-run\n  lorewright mentions --all --limit 20"
     )]
     Mentions {
-        /// The note whose name to look for.
-        note: String,
+        /// The note whose name to look for (leave out with --all).
+        #[arg(required_unless_present = "all")]
+        note: Option<String>,
+        /// Every note in the vault, counted: how often each is named without a link. Counts only
+        /// mentions written with a capital, so a note called Nature isn't credited with "nature".
+        #[arg(long, conflicts_with_all = ["note", "link"])]
+        all: bool,
+        /// Only the first mention in each note, written with a capital, and only in notes that
+        /// don't link it anywhere yet (the wiki habit: link a name the first time a note uses it).
+        #[arg(long)]
+        first: bool,
         /// Turn every mention listed into a link.
         #[arg(long)]
         link: bool,
@@ -1102,7 +1112,19 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Build { steps, notes } => cmd_build(&cx, &steps, &notes),
         Cmd::Missing { limit } => cmd_missing(&cx, limit),
         Cmd::Orphans { only } => cmd_orphans(&cx, &only),
-        Cmd::Mentions { note, link, limit } => cmd_mentions(&cx, &note, link, limit),
+        Cmd::Mentions {
+            all: true,
+            first,
+            limit,
+            ..
+        } => cmd_mentions_all(&cx, first, limit),
+        Cmd::Mentions {
+            note,
+            link,
+            first,
+            limit,
+            ..
+        } => cmd_mentions(&cx, note.as_deref().unwrap_or_default(), link, first, limit),
         Cmd::Stats => cmd_stats(&cx),
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
         Cmd::Callouts { css } => cmd_callouts(&cx, css),
@@ -2150,10 +2172,84 @@ fn cmd_orphans(cx: &Ctx, only: &str) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_mentions(cx: &Ctx, name: &str, link: bool, limit: usize) -> Res<ExitCode> {
+/// Unlinked mentions of note `i`; with `first`, only the first in each note that doesn't link `i`
+/// anywhere yet.
+fn mentions_of(
+    vault: &lorewright_core::Vault,
+    i: usize,
+    first: bool,
+    limit: usize,
+) -> Vec<lorewright_core::search::Mention> {
+    let all = lorewright_core::search::unlinked_mentions(vault, i, if first { usize::MAX } else { limit });
+    if !first {
+        return all;
+    }
+    // Linking by habit is for names, so "map" or "nature" in lower case is left alone.
+    let all: Vec<_> = all
+        .into_iter()
+        .filter(|m| m.said.chars().next().is_some_and(char::is_uppercase))
+        .collect();
+    let mut done = std::collections::BTreeSet::new();
+    all.into_iter()
+        .filter(|m| {
+            let n = &vault.notes[m.hit.note];
+            let links_it = std::iter::once(n.body.as_str())
+                .chain(n.meta.iter().map(|(_, val)| val.as_str()))
+                .flat_map(lorewright_core::note::links)
+                .any(|t| vault.resolve(&t) == Some(Target::Note(i)));
+            !links_it && done.insert(m.hit.note)
+        })
+        .take(limit)
+        .collect()
+}
+
+fn cmd_mentions_all(cx: &Ctx, first: bool, limit: usize) -> Res<ExitCode> {
+    let v = &cx.vault;
+    let mut rows: Vec<(usize, usize, usize)> = (0..v.notes.len())
+        .filter_map(|i| {
+            let found: Vec<_> = mentions_of(v, i, first, usize::MAX)
+                .into_iter()
+                .filter(|m| m.said.chars().next().is_some_and(char::is_uppercase))
+                .collect();
+            let notes: std::collections::BTreeSet<usize> = found.iter().map(|m| m.hit.note).collect();
+            (!found.is_empty()).then_some((i, found.len(), notes.len()))
+        })
+        .collect();
+    rows.sort_by_key(|&(i, n, _)| (std::cmp::Reverse(n), v.notes[i].stem.to_lowercase()));
+    let total = rows.len();
+    if cx.json {
+        let o: Vec<Json> = rows
+            .iter()
+            .take(limit)
+            .map(|&(i, n, k)| json!({"name": v.notes[i].stem, "path": v.notes[i].rel, "mentions": n, "notes": k}))
+            .collect();
+        println!("{}", json!({"total": total, "named": o}));
+        return Ok(ExitCode::SUCCESS);
+    }
+    for &(i, n, k) in rows.iter().take(limit) {
+        println!(
+            "{n:>4}  {}  (in {k} note{})",
+            v.notes[i].stem,
+            if k == 1 { "" } else { "s" }
+        );
+    }
+    if !cx.quiet {
+        println!(
+            "{total} notes named without a link{}; `lorewright mentions <note>` lists where",
+            if total > limit {
+                format!(" ({} more: --limit)", total - limit)
+            } else {
+                String::new()
+            }
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_mentions(cx: &Ctx, name: &str, link: bool, first: bool, limit: usize) -> Res<ExitCode> {
     let note = find(cx, name)?;
     let i = cx.vault.index_of(&note.rel).ok_or("note not found")?;
-    let found = lorewright_core::search::unlinked_mentions(&cx.vault, i, limit);
+    let found = mentions_of(&cx.vault, i, first, limit);
     if link {
         let target = note.stem.clone();
         return change(cx, &format!("link mentions of {target}"), |ops| {

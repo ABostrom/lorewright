@@ -30,6 +30,8 @@ Every note within n steps, by distance and trait.
 | `--no-text` | don't walk links in the body |
 | `--through-hubs` | also walk through hub notes (realm, continent...) |
 | `--limit <n>` | at most n notes (default 300) |
+
+Notes tied by frontmatter fields all the way come first; those reached through some note's text are listed after them as "through text" (looser ties).
 %% help: end %%
 
 ## Examples
