@@ -136,6 +136,8 @@ fn mistakes_in_a_tree_are_named() {
         text("x").prop("txet", "y"),
         Node::new("marquee"),
         row([]).prop("clicks", true),
+        text("x").colour("mutted"),
+        text("x").colour("trait:Character").background("#12ab3F"),
     ]);
     assert_eq!(
         tree.problems(),
@@ -145,8 +147,11 @@ fn mistakes_in_a_tree_are_named() {
             "text has no prop 'txet'",
             "there is no widget 'marquee'",
             "row needs a key",
+            "text: 'colour' isn't a colour the interface has",
         ]
     );
     let shape = area([at(0., 0.), at(f32::NAN, 1.)]).prop("dahs", true);
     assert_eq!(shape.problems().len(), 3, "{:?}", shape.problems());
+    let shape = circle(at(0., 0.), 3.).colour("#fff").fill("surfaces");
+    assert_eq!(shape.problems().len(), 2, "{:?}", shape.problems());
 }
