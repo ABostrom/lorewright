@@ -349,41 +349,42 @@ runs after them, and stays off while any is off or missing: `lorewright plugins`
 page say what it is waiting for, and switching it on switches them on too (`plugins --off ties`
 says which plugins go quiet with it).
 
-A plugin can offer others a value by name instead of being compiled into them:
+### Services: using what another plugin does
+
+No plugin links another plugin's crate, and neither does the website: only `lorewright-registry`
+does, and a test there (`nothing_else_links_a_plugin_crate`) fails the build otherwise. A plugin
+offers what others may use as a **service**, declared in a small **contract crate** beside it: a
+`ServiceKey` (the name and its type together), the service's type, and plain data.
 
 ```rust
-fn services(&self) -> Vec<Service> {
-    vec![Service { name: "ties.graph", value: &GRAPH }]   // a static of an agreed type
-}
-// elsewhere:
-let g = lorewright_plugin::service::<lorewright_ties::GraphService>("ties.graph");
+// crates/plugins/map/api (lorewright-map-api): the contract, with no Map code in it
+pub const MAPS: ServiceKey<MapService> = ServiceKey::new("map.maps");
+pub struct MapService { pub all: fn(&Path) -> Result<Vec<Map>, String>, /* ... */ }
+
+// the Map plugin offers it
+fn services(&self) -> Vec<Service> { vec![MAPS.offer(&service::MAPS)] }
+
+// anyone reads it: None while the Map is off or missing
+let Some(maps) = lorewright_map_api::MAPS.get() else { return Ok(Vec::new()) };
 ```
 
-Lineage requires Ties and builds its family graph through Ties' `ties.graph` service. The
-service's type still lives in the offering crate; moving shared types into their own crate is
-part of the 1.0 restructure.
+| Service | Contract crate | Gives | Read by |
+|---|---|---|---|
+| `ties.graph` | `lorewright-ties-graph` | the tie graph (the crate also holds the kinship maths) | Lineage |
+| `lineage.families` | `lorewright-lineage-api` | a note's kin in words, with or without secret ties | the website |
+| `knowledge.claims` | `lorewright-knowledge-api` | a note's claims, and links known only from secrets | the website (GM only), Lineage |
+| `handout.pages` | `lorewright-handout-api` | a handout note as its page | the website (GM only) |
+| `map.maps` | `lorewright-map-api` | every map, and a clean crop of the world map | the website, Handouts |
 
-### One plugin crate using another
+So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
+needs the Map on; secret kin ties need Knowledge on. A service that can tell secrets makes the
+caller say whether it wants them (`lineage.families` takes `secrets`): pass false for anything
+players or the public will read.
 
-A plugin crate may depend on another plugin's crate in one of two ways, and a registry test
-(`plugin_crates_depend_on_each_other_openly`) fails the build when it does neither:
-
-- **It requires that plugin** (`requires()`), and is off whenever that one is off. Lineage
-  requires Ties.
-- **It uses the crate as a library**, listed in its `Cargo.toml`, and leaves that part out while
-  the plugin is off, by asking `lorewright_plugin::is_running("<id>")`:
-
-  ```toml
-  [package.metadata.lorewright]
-  uses = ["lorewright-lineage", "lorewright-map"]
-  ```
-
-  The website draws family lists with Lineage's code and maps with the Map's, but a vault with
-  Lineage off gets a site without family lists, not no site. A map handout's picture needs the
-  Map on; secret kin ties need Knowledge on.
-
-Crates that aren't plugins (the core, `lorewright-gen`, `lorewright-site`, the
-`lorewright-calendar-model`, the Map's `lorewright-map-data`) are free to depend on. Dev-dependencies don't count.
+Code with no plugin in it goes in a model crate anyone may depend on: `lorewright-calendar-model`
+(dates and calendars), the Map's `lorewright-map-data`, `lorewright-pictures`. Dev-dependencies
+don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
+none were installed; reading a service needs no such check.
 
 ## Experimental plugins
 

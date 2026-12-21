@@ -4726,17 +4726,25 @@ name = "lorewright-handout"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
- "image",
  "lorewright-core",
  "lorewright-gm-notes",
+ "lorewright-handout-api",
  "lorewright-knowledge",
- "lorewright-map",
+ "lorewright-map-api",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-site",
  "regex",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-handout-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
 ]
 
 [[package]]
@@ -4756,8 +4764,18 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "lorewright-core",
+ "lorewright-knowledge-api",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "serde_json",
+]
+
+[[package]]
+name = "lorewright-knowledge-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
  "serde_json",
 ]
 
@@ -4768,11 +4786,20 @@ dependencies = [
  "gpui-kit",
  "lorewright-core",
  "lorewright-knowledge",
+ "lorewright-knowledge-api",
+ "lorewright-lineage-api",
  "lorewright-plugin",
  "lorewright-plugin-ui",
- "lorewright-ties",
- "lorewright-vault-rules",
+ "lorewright-ties-graph",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-lineage-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
 ]
 
 [[package]]
@@ -4794,12 +4821,23 @@ dependencies = [
  "imageproc",
  "lorewright-core",
  "lorewright-gen",
+ "lorewright-map-api",
  "lorewright-map-data",
+ "lorewright-pictures",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "regex",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "lorewright-map-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "serde_json",
 ]
 
 [[package]]
@@ -4821,6 +4859,13 @@ dependencies = [
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+]
+
+[[package]]
+name = "lorewright-pictures"
+version = "0.1.0"
+dependencies = [
+ "image",
 ]
 
 [[package]]
@@ -4929,13 +4974,21 @@ name = "lorewright-site-plugin"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-gm-notes",
  "lorewright-handout",
+ "lorewright-handout-api",
  "lorewright-knowledge",
+ "lorewright-knowledge-api",
  "lorewright-lineage",
+ "lorewright-lineage-api",
  "lorewright-map",
+ "lorewright-map-api",
+ "lorewright-pictures",
  "lorewright-plugin",
  "lorewright-site",
+ "lorewright-ties",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -4953,8 +5006,18 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+ "lorewright-ties-graph",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-ties-graph"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]

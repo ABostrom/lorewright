@@ -8,5 +8,6 @@ license.workspace = true
 [dependencies]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
+lorewright-ties-graph = { path = "graph" }
 serde.workspace = true
 serde_json.workspace = true
