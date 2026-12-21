@@ -109,9 +109,16 @@ fn reads_fields_links_and_queries() {
             None,
         )
         .unwrap();
+    // In vault order, which is the folder's: compare as a set.
+    let mut rows: Vec<&str> = rows.lines().collect();
+    rows.sort();
     assert_eq!(
         rows,
-        "Ashford: place | canon\nKas: character | stub\nEmpire: faction | draft\n"
+        [
+            "Ashford: place | canon",
+            "Empire: faction | draft",
+            "Kas: character | stub"
+        ]
     );
     let rows = ext
         .run_command(
