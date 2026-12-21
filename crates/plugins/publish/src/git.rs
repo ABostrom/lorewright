@@ -89,6 +89,108 @@ fn run_with(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<String, 
     }
 }
 
+/// Files that are never published: backups and leftovers that tools (a sync, a merge tool, an
+/// editor, the operating system) leave in a vault. Each is a name pattern (`*` for any run of
+/// characters) matched against every part of a path, so a folder that matches hides everything in
+/// it. Lorewright keeps these in the repository's `.git/info/exclude` (never committed, so no vault
+/// needs a `.gitignore` for them), and leaves them out of [`status`] even where it can't write that.
+pub const NEVER_PUBLISHED: &[&str] = &[
+    // Copies kept by a sync or a by-hand pull before it changed anything.
+    ".sync-backup*",
+    "*.sync-backup",
+    // Left by merges and merge tools.
+    "*.orig",
+    "*.rej",
+    "*_BACKUP_*",
+    "*_BASE_*",
+    "*_LOCAL_*",
+    "*_REMOTE_*",
+    // Half-written files (Lorewright's own `*.json.tmp` included) and editor leftovers.
+    "*.tmp",
+    "*~",
+    "*.swp",
+    "~$*",
+    ".~lock.*",
+    // Operating-system clutter.
+    "Thumbs.db",
+    "ehthumbs.db",
+    "desktop.ini",
+    ".DS_Store",
+];
+
+const EXCLUDE_START: &str = "# lorewright: never published (kept up to date by Lorewright)";
+const EXCLUDE_END: &str = "# lorewright: end";
+
+/// Whether `name` matches `pattern`, where `*` stands for any run of characters. Case is ignored,
+/// as on Windows and macOS.
+fn name_matches(pattern: &str, name: &str) -> bool {
+    let (p, n) = (pattern.to_lowercase(), name.to_lowercase());
+    let parts: Vec<&str> = p.split('*').collect();
+    if parts.len() == 1 {
+        return p == n;
+    }
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if !n.starts_with(first) || n.len() < first.len() + last.len() || !n.ends_with(last) {
+        return false;
+    }
+    let mut rest = &n[first.len()..n.len() - last.len()];
+    for mid in &parts[1..parts.len() - 1] {
+        match rest.find(mid) {
+            Some(i) => rest = &rest[i + mid.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
+/// Whether a path (from the vault's root, `/` between parts) is one that is never published.
+pub fn never_published(path: &str) -> bool {
+    path.trim_end_matches('/')
+        .split(['/', '\\'])
+        .any(|part| NEVER_PUBLISHED.iter().any(|p| name_matches(p, part)))
+}
+
+/// Keep Lorewright's block of [`NEVER_PUBLISHED`] in the repository's `.git/info/exclude`, so
+/// `git status` (here, in GitHub Desktop, anywhere) passes over them. Writes only when the block is
+/// missing or out of date; whatever else the file holds stays as it is.
+pub fn keep_excludes(root: &Path) -> Result<(), String> {
+    let rel = run(root, &["rev-parse", "--git-path", "info/exclude"])?;
+    let path = root.join(rel.trim());
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let block = std::iter::once(EXCLUDE_START)
+        .chain(NEVER_PUBLISHED.iter().copied())
+        .chain(std::iter::once(EXCLUDE_END))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut kept: Vec<&str> = Vec::new();
+    let mut inside = false;
+    for line in old.lines() {
+        if line == EXCLUDE_START {
+            inside = true;
+        } else if inside && line == EXCLUDE_END {
+            inside = false;
+        } else if !inside {
+            kept.push(line);
+        }
+    }
+    while kept.last().is_some_and(|l| l.trim().is_empty()) {
+        kept.pop();
+    }
+    let mut new = kept.join("\n");
+    if !new.is_empty() {
+        new.push_str("\n\n");
+    }
+    new.push_str(&block);
+    new.push('\n');
+    if new == old {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&path, new).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// Whether the folder is in a git repository.
 pub fn is_repo(root: &Path) -> bool {
     run(root, &["rev-parse", "--is-inside-work-tree"]).is_ok_and(|s| s.trim() == "true")
@@ -165,6 +267,9 @@ pub fn status(root: &Path) -> Result<Status, String> {
     // Porcelain paths run from the repository's top; a vault in a sub-folder of one wants them
     // from its own root (they go back to git as pathspecs, which run from there), and only its own.
     let prefix = run(root, &["rev-parse", "--show-prefix"])?.trim().to_string();
+    // Backups and leftovers stay out of the list: through git's own exclude file where it can be
+    // written, and by name here either way (a file git already tracks still shows when it changes).
+    let _ = keep_excludes(root);
     let changes = parse_changes(&run(
         root,
         &[
@@ -183,6 +288,7 @@ pub fn status(root: &Path) -> Result<Status, String> {
             ..c
         })
     })
+    .filter(|c| !(c.untracked() && never_published(&c.path)))
     .collect();
     let remote = publish_remote(root);
     let (mut ahead, mut behind) = (0, 0);
@@ -389,6 +495,58 @@ mod tests {
                 path: "old.md".into()
             }]
         );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn names_that_are_never_published() {
+        for p in [
+            ".sync-backup-2026-12-21/renascitur.bundle",
+            "docs/.sync-backup/A.md",
+            "docs/A.md.orig",
+            "docs/A_BACKUP_1234.md",
+            "maps/renascita.json.tmp",
+            "docs/Thumbs.db",
+            "docs/sub/DESKTOP.INI",
+            "docs/~$Notes.docx",
+        ] {
+            assert!(never_published(p), "{p}");
+        }
+        for p in [
+            "docs/A.md",
+            "docs/Backup plans.md",
+            "docs/Original.md",
+            ".lorewright/sync.toml",
+        ] {
+            assert!(!never_published(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn backups_never_show_and_the_exclude_block_is_kept_once() {
+        let tmp = std::env::temp_dir().join(format!("lw-git-ex-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".sync-backup-2026-12-21")).unwrap();
+        sh(&tmp, &["init", "-q", "-b", "main"]);
+        let exclude = tmp.join(".git/info/exclude");
+        std::fs::write(&exclude, "# mine\nscratch/\n").unwrap();
+        std::fs::write(tmp.join(".sync-backup-2026-12-21/x.bundle"), "b").unwrap();
+        std::fs::write(tmp.join("Thumbs.db"), "t").unwrap();
+        std::fs::write(tmp.join("A.md"), "a").unwrap();
+        let s = status(&tmp).unwrap();
+        assert_eq!(s.changes.len(), 1);
+        assert_eq!(s.changes[0].path, "A.md");
+        // git itself now passes over them too.
+        let plain = run(&tmp, &["status", "--porcelain", "--untracked-files=all"]).unwrap();
+        assert!(
+            !plain.contains("sync-backup") && !plain.contains("Thumbs"),
+            "{plain}"
+        );
+        let once = std::fs::read_to_string(&exclude).unwrap();
+        assert!(once.starts_with("# mine\nscratch/\n"));
+        status(&tmp).unwrap();
+        assert_eq!(std::fs::read_to_string(&exclude).unwrap(), once);
+        assert_eq!(once.matches(EXCLUDE_START).count(), 1);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
