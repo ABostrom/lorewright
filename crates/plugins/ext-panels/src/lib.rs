@@ -40,7 +40,7 @@ impl Plugin for ExtPanels {
                 "  <panel>            the panel's id, or extension:panel when two share an id\n",
                 "Options:\n",
                 "  --note <note>      the note it is drawn for (the panel's open note)\n",
-                "With no panel, lists every panel the switched-on extensions declare. With one, prints its lines as the app draws them: headings, text, [[note]] links, field: value, and [action] buttons.\n",
+                "With no panel, lists every panel the switched-on extensions declare. With one, prints its lines as the app draws them: headings, text, `[[note]]` links, field: value, and [action] buttons.\n",
                 "Examples:\n",
                 "  lorewright panel\n",
                 "  lorewright panel roster --note Millford\n",

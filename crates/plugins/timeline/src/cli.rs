@@ -6,7 +6,7 @@ use lorewright_plugin::clap::{self, CommandFactory, Parser, Subcommand};
 use lorewright_plugin::{Args, Command, CommandCx, Effect};
 use serde_json::{Value as Json, json};
 
-use crate::model::{self, Calendar, How, Mark, Timeline};
+use lorewright_calendar_model::timeline::{self as model, Calendar, How, Mark, Timeline};
 
 type Res<T> = Result<T, String>;
 
@@ -97,13 +97,13 @@ pub fn commands() -> Vec<Command> {
 )]
 struct TimelineArgs {
     /// Only notes this query matches.
-    #[arg(long = "where")]
+    #[arg(long = "where", value_name = "query")]
     where_: Option<String>,
     /// From this date or note.
-    #[arg(long)]
+    #[arg(long, value_name = "date or note")]
     from: Option<String>,
     /// Up to this date or note.
-    #[arg(long)]
+    #[arg(long, value_name = "date or note")]
     to: Option<String>,
 }
 
@@ -130,7 +130,7 @@ struct BetweenArgs {
     /// Another date or dated note.
     b: String,
     /// Only notes this query matches.
-    #[arg(long = "where")]
+    #[arg(long = "where", value_name = "query")]
     where_: Option<String>,
 }
 
@@ -144,7 +144,7 @@ struct AliveArgs {
     /// A date (`2A 450`) or a note, for its span.
     date: String,
     /// Only people this query matches.
-    #[arg(long = "where")]
+    #[arg(long = "where", value_name = "query")]
     where_: Option<String>,
 }
 

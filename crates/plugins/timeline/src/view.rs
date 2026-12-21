@@ -6,19 +6,19 @@
 //! Wheel zooms about the cursor (Shift + wheel, or a touchpad, pans). Drag a mark to change its
 //! date (drag a bar's right end to change when it ended); Ctrl Z takes it back. Double-click empty
 //! space in a lane to start a new event there. Undated events wait in the tray at the bottom: drag
-//! one onto the strip to date it. All of the date logic is in [`crate::model`].
+//! one onto the strip to date it. All of the date logic is in [`lorewright_calendar_model::timeline`].
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use crate::model::{self as timeline, Calendar, How, Kind, Mark, Timeline};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use lorewright_calendar_model::timeline::{self, Calendar, How, Kind, Mark, Timeline};
 use lorewright_core::query;
 
 use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, views};

@@ -48,9 +48,9 @@ only, never contents ([[code-wiki]]).
 `~/.local/share/Lorewright/extensions` on Linux): `installed/<id>/` and `dev.toml` for dev
 extensions loaded from their source folder. `LOREWRIGHT_EXTENSIONS_DIR` moves it.
 
-**Versions**: the interface is `crates/extension-api/wit/since_v0.1.0/extension.wit`, package
-`lorewright:extension@0.1.0`. A change to it is a new `since_vX` folder, and the host keeps running
-extensions built for older ones. API 0.1 isn't frozen until the public catalogue opens.
+**Versions**: the interface has one folder per version, `crates/extension-api/wit/since_v<version>/`.
+A released version never changes: additions go in a new patch version, anything else in a new minor
+one, and the host keeps running extensions built for older ones.
 
 An extension never writes a file: an action returns the edits it wants, and Lorewright makes them.
-Panels and generators come in later API versions.
+Generators come in a later API version.
