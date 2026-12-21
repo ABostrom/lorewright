@@ -424,7 +424,7 @@ Menu, Plugins (Ctrl Shift X), as in Zed's Extensions page:
 - **Installed:** every plugin, built in or extension, with its switch for this vault. Extensions
   also show their version, what they bring, an **Update** button when the catalogue has a newer
   one ("Update all" at the top), and **Remove** (a dev extension is only unloaded; its folder
-  stays).
+  stays). A plugin that lost a name to another says which, and to whom.
 - **Browse:** the catalogue, searchable, with **Install**.
 - **Install from folder…:** a folder with Rust code is built and loaded from there (a dev
   extension); a built folder (`extension.toml` + `extension.wasm`) is copied in.
