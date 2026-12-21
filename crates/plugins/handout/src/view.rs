@@ -465,6 +465,12 @@ impl Render for HandoutView {
                 crate::some(&h.hidden)
             )));
         }
+        if !h.unkept.is_empty() {
+            gm = gm.child(div().text_xs().text_color(theme.danger).child(format!(
+                "{} is off, so part of this page the players shouldn't read will print. Switch it on in Plugins.",
+                h.unkept.join(" and ")
+            )));
+        }
         if !h.missing.is_empty() {
             gm = gm.child(div().text_xs().text_color(theme.warning).child(format!(
                 "Pictures not in the vault (left off the page): {}",

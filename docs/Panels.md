@@ -48,8 +48,8 @@ Three rules:
 
 - **Give a key to anything clicked, typed in or scrolled,** the same key for as long as it is the same
   thing. Lorewright keeps focus, scroll position and half-typed text by it.
-- **Colours are roles** (`muted`, `accent`, `danger`, `trait:Character`), so a panel follows the theme.
-  Use `#rrggbb` only for colours that come from the vault.
+- **Colours are roles** (`muted`, `accent`, `danger`, `trait:Character`; `COLOURS` lists them), so a
+  panel follows the theme. Use `#rrggbb` only for colours that come from the vault.
 - **Keep typing to yourself only when done.** An input sends its value on Enter and on leaving it.
   With `live` it sends every change, and Lorewright still owns the text in the box: the `value` a
   tree gives back replaces it only when it differs from what was last sent. So give back what was
@@ -63,6 +63,9 @@ choose a note.
 
 A box, or a button that changes something, should have **the note's path in its key**: leaving a box
 by opening another note sends its text after that note is open.
+
+A panel can't know how wide it is. Say what should happen instead: a `row` that may `wrap`, or one
+with `stack-under`, whose children go one under another when there is less room than that.
 
 ## The canvas
 

@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
-use lorewright_core::Vault;
+use std::sync::Arc;
+
+use lorewright_core::{Vault, visibility};
 use lorewright_plugin::{CommandCx, Plugin, Plugins, Settings};
 use serde_json::Value;
 
@@ -62,6 +64,35 @@ fn build(root: &Path, public: bool) -> Built {
         maps: v["maps"].clone(),
         text,
         handouts: std::fs::read_dir(out.path().join("handouts")).map_or(0, |d| d.count()),
+    }
+}
+
+/// The site command's answer, written to a folder that is thrown away.
+fn try_site(root: &Path, extra: &[&str]) -> Result<String, String> {
+    let vault = Vault::open(root).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let mut args = vec!["--out".to_string(), out.path().display().to_string()];
+    args.extend(extra.iter().map(|s| s.to_string()));
+    let cx = CommandCx {
+        root,
+        vault: &vault,
+        schema: None,
+        json: false,
+        dry_run: false,
+        force: false,
+        quiet: true,
+        command: "site",
+        exit: Default::default(),
+    };
+    lorewright_site_plugin::SITE.commands()[0].call(&cx, &args)
+}
+
+/// A switched-off plugin's hider, as the registry records it.
+struct Off(&'static dyn Plugin);
+
+impl visibility::Hider for Off {
+    fn hidden(&self, body: &str) -> Vec<visibility::Hidden> {
+        self.0.visibility(body)
     }
 }
 
@@ -147,6 +178,21 @@ fn a_site_shows_each_reader_only_their_part() {
         settings.plugins.insert(p.into(), false);
     }
     plugins.install(&settings, None);
+    // With Knowledge off, Gil's secret would go out: a public site is refused, naming the plugin
+    // and the note, unless asked for anyway. A GM site carries everything, so it is never refused.
+    visibility::set_idle(vec![visibility::Idle {
+        id: "knowledge",
+        name: "Knowledge",
+        hider: Arc::new(Off(&lorewright_knowledge::KNOWLEDGE)),
+    }]);
+    let err = try_site(root, &["--public"]).unwrap_err();
+    assert!(
+        err.contains("Knowledge (knowledge) is off, and 1 note(s) hold what it hides: Gil"),
+        "{err}"
+    );
+    assert!(try_site(root, &["--public", "--allow-unhidden"]).is_ok());
+    assert!(try_site(root, &[]).is_ok());
+    visibility::set_idle(Vec::new());
     let gm = build(root, false);
     assert_eq!(gm.extra("Gil"), Value::Null);
     assert_eq!(gm.handouts, 0);

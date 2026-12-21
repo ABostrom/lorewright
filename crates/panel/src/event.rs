@@ -14,7 +14,8 @@ pub struct Mods {
     pub alt: bool,
 }
 
-/// A click on a widget, a shape, or bare canvas (then `key` is the canvas's and `shape` empty).
+/// A click on a widget, a shape, or bare canvas (then `key` is the canvas's and `shape` empty). Sent as
+/// the button is let go, or for the right one as it is pressed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Click {
     pub key: String,
@@ -29,7 +30,8 @@ pub struct Click {
 }
 
 /// A shape, or bare canvas with `pick` set to `draw`, being dragged. Lorewright moves the shape on
-/// screen by itself; `ended` is the drop.
+/// screen by itself; `ended` is the drop. `from` is where the shape's first point was and `to` where it
+/// is now, so `to` can be kept as it stands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drag {
     pub canvas: String,

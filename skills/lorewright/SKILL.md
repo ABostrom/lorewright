@@ -237,7 +237,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Handouts (plugin)
 
-- `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]`: write a handout for the players *(writes files)*
+- `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]`: write a handout for the players *(writes files)*
 - `lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all *(changes with a flag)*
 
 ### Calendar (plugin)
@@ -261,4 +261,4 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Website (plugin)
 
-- `lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*
+- `lorewright site [--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*

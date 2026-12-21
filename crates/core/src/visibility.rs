@@ -7,7 +7,7 @@
 //! inside code), so a plugin only says which ones are secret.
 
 use std::ops::Range;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, RwLock};
 
 use regex::Regex;
 
@@ -74,6 +74,119 @@ pub fn cut_with(body: &str, trust: Trust, hidden: &[Hidden]) -> String {
         .map(|(_, l)| l)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A plugin built into the program but switched off in this vault, and what it would hide. While
+/// it is off its secrets are not cut, so output for readers who mustn't see them is checked
+/// against these first ([`unkept`]): switching off "GM notes" must not quietly put the GM's text
+/// on a public site.
+#[derive(Clone)]
+pub struct Idle {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub hider: Arc<dyn Hider>,
+}
+
+static IDLE: LazyLock<RwLock<Vec<Idle>>> = LazyLock::new(Default::default);
+
+/// Record which built-in plugins are switched off, with their hiders. The plugin host's caller
+/// sets it each time it installs (`lorewright_registry::install`).
+pub fn set_idle(list: Vec<Idle>) {
+    *IDLE.write().unwrap_or_else(|e| e.into_inner()) = list;
+}
+
+/// The switched-off plugins recorded by [`set_idle`].
+pub fn idle() -> Vec<Idle> {
+    IDLE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The switched-off plugins that would keep lines of `body` from readers trusted this far, where
+/// nothing switched on keeps those lines back already.
+pub fn unkept(body: &str, trust: Trust) -> Vec<&'static str> {
+    let idle = idle();
+    if idle.is_empty() {
+        return Vec::new();
+    }
+    let on = hidden(body);
+    let kept = |i: usize| on.iter().any(|h| trust <= h.from && h.lines.contains(&i));
+    idle.iter()
+        .filter(|p| {
+            p.hider
+                .hidden(body)
+                .iter()
+                .any(|h| trust <= h.from && h.lines.clone().any(|i| !kept(i)))
+        })
+        .map(|p| p.id)
+        .collect()
+}
+
+/// A switched-off plugin and the notes whose secrets it would have kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unkept {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub notes: Vec<String>,
+}
+
+/// [`unkept`] over many notes, given as (name, body): one entry per plugin, notes in the order
+/// given.
+pub fn unkept_in<'a>(notes: impl IntoIterator<Item = (&'a str, &'a str)>, trust: Trust) -> Vec<Unkept> {
+    let idle = idle();
+    let mut out: Vec<Unkept> = Vec::new();
+    if idle.is_empty() {
+        return out;
+    }
+    for (name, body) in notes {
+        for id in unkept(body, trust) {
+            match out.iter_mut().find(|u| u.id == id) {
+                Some(u) => u.notes.push(name.to_string()),
+                None => out.push(Unkept {
+                    id,
+                    name: idle.iter().find(|p| p.id == id).map_or(id, |p| p.name),
+                    notes: vec![name.to_string()],
+                }),
+            }
+        }
+    }
+    out
+}
+
+/// Refuse to write `what` for readers trusted this far while a switched-off plugin would have
+/// kept secrets in it. The error names the plugins and notes and says how to go on: switch them
+/// back on, or pass `flag` to write it anyway.
+pub fn refuse_unkept<'a>(
+    notes: impl IntoIterator<Item = (&'a str, &'a str)>,
+    trust: Trust,
+    what: &str,
+    flag: &str,
+) -> Result<(), String> {
+    let unkept = unkept_in(notes, trust);
+    if unkept.is_empty() {
+        return Ok(());
+    }
+    let mut msg =
+        format!("refusing to write {what}: secrets would go out that a switched-off plugin keeps back.\n");
+    for u in &unkept {
+        let shown: Vec<&str> = u.notes.iter().take(5).map(String::as_str).collect();
+        let more = u.notes.len().saturating_sub(shown.len());
+        msg += &format!(
+            "  {} ({}) is off, and {} note(s) hold what it hides: {}{}\n",
+            u.name,
+            u.id,
+            u.notes.len(),
+            shown.join(", "),
+            if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            }
+        );
+    }
+    msg += &format!(
+        "Switch {} back on (the Plugins page, or .lorewright/plugins.toml), or pass {flag} to write it with those secrets in.",
+        if unkept.len() == 1 { "it" } else { "them" }
+    );
+    Err(msg)
 }
 
 static CALLOUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[!(\w+)\][-+]?\s*(.*)$").unwrap());
@@ -208,6 +321,53 @@ pub fn blocks(body: &str) -> Vec<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Secrets;
+    impl Hider for Secrets {
+        fn hidden(&self, body: &str) -> Vec<Hidden> {
+            blocks(body)
+                .into_iter()
+                .filter(|b| b.callout() == Some("secret"))
+                .map(|b| Hidden {
+                    lines: b.lines,
+                    from: Trust::Shared,
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn a_switched_off_keeper_stops_output_that_would_carry_its_secrets() {
+        // Nothing switched on hides anything here; the keeper is off.
+        let _on = crate::snapshot::pin(Default::default());
+        set_idle(vec![Idle {
+            id: "secrets",
+            name: "Secrets",
+            hider: Arc::new(Secrets),
+        }]);
+        let open = "Plain text.";
+        let secret = "Text.\n> [!secret] Who did it\n> The butler.";
+        assert!(unkept(open, Trust::Public).is_empty());
+        assert_eq!(unkept(secret, Trust::Public), vec!["secrets"]);
+        assert_eq!(unkept(secret, Trust::Shared), vec!["secrets"]);
+        // The keeper's own readers lose nothing.
+        assert!(unkept(secret, Trust::Full).is_empty());
+        let err = refuse_unkept(
+            [("A", open), ("B", secret)],
+            Trust::Public,
+            "a public site",
+            "--allow-unhidden",
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("Secrets (secrets) is off, and 1 note(s) hold what it hides: B"),
+            "{err}"
+        );
+        assert!(err.contains("--allow-unhidden"), "{err}");
+        assert!(refuse_unkept([("A", open)], Trust::Public, "a public site", "--x").is_ok());
+        set_idle(Vec::new());
+        assert!(refuse_unkept([("B", secret)], Trust::Public, "a public site", "--x").is_ok());
+    }
 
     #[test]
     fn finds_callouts_and_sections_at_any_depth_outside_code() {

@@ -810,7 +810,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     {
         let switches = lorewright_plugin::Settings::load(&cli.root)?;
         let all = plugins();
-        for e in all.install(&switches, Some(&cli.root)) {
+        for e in lorewright_registry::install(&all, &switches, Some(&cli.root)) {
             eprintln!("warning: {e}");
         }
     }

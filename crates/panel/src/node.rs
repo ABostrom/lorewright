@@ -34,9 +34,8 @@ pub struct WidgetSpec {
 /// Size and place, in logical pixels: `width`, `height`, `min-width`, `min-height`, `max-width`,
 /// `max-height`, `grow` (share of the spare room; children that all grow by 1 are equally wide,
 /// whatever is in them), `pad`, `pad-x`, `pad-y`, `gap`, `align` and `justify` (`start`, `center`,
-/// `end`, `between`, `stretch`). Look: `colour`, `background` and `border` (a theme role such as
-/// `muted`, `accent`, `success`, `warning`, `danger`, `trait:<name>`, or `#rrggbb`), `rounded`,
-/// `opacity`. `tip`: a tooltip. `drag`: what it carries when dragged; `accept`: the
+/// `end`, `between`, `stretch`). Look: `colour`, `background`, `border` (a line round it),
+/// `rounded`, `opacity`; a colour is one of [`COLOURS`] or as [`is_colour`] says. `tip`: a tooltip. `drag`: what it carries when dragged; `accept`: the
 /// kinds of thing that may be dropped on it (see [`crate::Drop`]). `clicks`: clicking it sends
 /// [`crate::Event::Clicked`], for widgets that don't by themselves.
 pub const COMMON: &[&str] = &[
@@ -64,6 +63,32 @@ pub const COMMON: &[&str] = &[
     "clicks",
 ];
 
+/// The theme's colours, by what they are for: a panel names one and follows whatever theme is on.
+pub const COLOURS: &[&str] = &[
+    "text",
+    "muted",
+    "accent",
+    "link",
+    "success",
+    "warning",
+    "danger",
+    // What the panel lies on, a card on it, either under the pointer, and lines between things.
+    "background",
+    "surface",
+    "hover",
+    "border",
+];
+
+/// Whether `c` names a colour: one of [`COLOURS`], `trait:<name>` for the colour the app gives a
+/// trait, or `#rrggbb` for one that comes from the vault. Empty is the widget's own.
+pub fn is_colour(c: &str) -> bool {
+    c.is_empty()
+        || COLOURS.contains(&c)
+        || c.strip_prefix("trait:").is_some_and(|t| !t.is_empty())
+        || c.strip_prefix('#')
+            .is_some_and(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 macro_rules! widgets {
     ($($kind:literal $(($keyed:ident))? : $about:literal [$($prop:literal),*];)*) => {
         /// Every widget this version of the interface has.
@@ -80,7 +105,7 @@ macro_rules! widgets {
 
 widgets! {
     // Layout
-    "row": "Children side by side; `wrap` onto more lines" ["wrap"];
+    "row": "Children side by side; `wrap` onto more lines. `stack-under`: in fewer pixels than this they go one under another at full width, whatever their own `width`" ["wrap", "stack-under"];
     "column": "Children one under another" [];
     "scroll" (keyed): "Children one under another, scrolled when they don't fit; `axis`: y, x or both" ["axis"];
     "stack": "Children on top of one another; each may be pinned with `at`: top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right" [];
@@ -92,7 +117,7 @@ widgets! {
     // Text and pictures
     "text": "Plain text; `style`: body, small, strong, mono, heading1, heading2, heading3; `lines` before it is cut" ["text", "style", "lines", "italic", "strike", "select"];
     "markdown": "Markdown, with working note links" ["text"];
-    "note": "A link that opens a note (Ctrl click: in a tab); `text` when it isn't the note's name. One not written yet is in italics, and clicking it offers to make it, with the trait `make` if given; `style` and `lines` as for text" ["note", "text", "strike", "make", "style", "lines"];
+    "note": "A link that opens a note (Ctrl click: in a tab); `text` when it isn't the note's name. One not written yet is in italics, and clicking it offers to make it, with the trait `make` if given; `style` and `lines` as for text" ["note", "text", "strong", "strike", "make", "style", "lines"];
     "url": "A link to a web page, opened in the browser" ["url", "text"];
     "icon": "A Lucide icon by name" ["name", "size"];
     "badge": "A short word in a pill" ["text"];
@@ -105,7 +130,7 @@ widgets! {
     "checkbox" (keyed): "On or off, in a list" ["on", "text", "disabled"];
     "choice" (keyed): "Buttons in a row, one of them on; children are options" ["value", "small", "disabled"];
     "select" (keyed): "A drop-down; children are options" ["value", "placeholder", "disabled", "search"];
-    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; `enter`: send on Enter alone, for a box that adds something; children are suggestions" ["value", "placeholder", "mode", "live", "enter", "error", "disabled", "small", "focus"];
+    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; `enter`: send on Enter alone, for a box that adds something; children are suggestions, shown as given: Enter sends the `value` of the one lit up (the first to start with), leaving the box sends what was typed" ["value", "placeholder", "mode", "live", "enter", "error", "disabled", "small", "focus"];
     "pick-note" (keyed): "A button that opens the note picker, searched as the user types, and sends the chosen note's name; `traits` offers only notes with one of them; `title` heads the picker" ["text", "icon", "style", "small", "disabled", "title", "traits"];
     "slider" (keyed): "A number between two ends" ["value", "min", "max", "step", "disabled"];
     "colour" (keyed): "A colour picker" ["value", "disabled"];
@@ -121,7 +146,7 @@ widgets! {
     "item" (keyed): "One row; in a table it has a child per column. `depth` and `open` make a tree (`open` only on rows that fold)" ["depth", "open", "strong"];
     // Drawing
     "canvas" (keyed): "Shapes the user pans and zooms; children are layers. See `canvas`" [
-        "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside"];
+        "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside", "max-scale"];
     "layer" (keyed): "One layer of a canvas; its shapes are asked for again when `rev` changes" ["rev", "space", "min-zoom", "max-zoom", "hidden"];
     "pin": "Widgets held at a point of a canvas: a card beside a place" ["x", "y", "at"];
     // Over everything
@@ -262,6 +287,10 @@ impl Node {
             }
             for (p, _) in n.props.iter() {
                 // `at` places a child in a stack, whatever it is.
+                if ["colour", "background", "border"].contains(&p) && !n.props.text(p).is_some_and(is_colour)
+                {
+                    out.push(format!("{at}: '{p}' isn't a colour the interface has"));
+                }
                 if !COMMON.contains(&p) && !spec.props.contains(&p) && p != "at" {
                     out.push(format!("{at} has no prop '{p}'"));
                 }
