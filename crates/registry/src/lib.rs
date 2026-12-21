@@ -2,7 +2,7 @@
 //! from here, so a plugin added to [`list`] is a command, a check, a build step and (with the
 //! `ui` feature) a panel everywhere at once.
 
-use lorewright_plugin::{Plugin, Plugins};
+use lorewright_plugin::{Plugin, Plugins, Settings};
 
 /// What a plugin with panels is listed as. Without the `ui` feature its panels aren't built, so it
 /// is a plugin like the rest.
@@ -83,6 +83,51 @@ pub fn all() -> Plugins {
     Plugins::new(list)
 }
 
+/// Install what the vault's switched-on plugins add ([`Plugins::install`]), and record the
+/// built-in plugins it leaves off with what they would hide, so public output can refuse to go
+/// out without them ([`lorewright_core::visibility::unkept`]). Returns the settings files that
+/// wouldn't read.
+pub fn install(all: &Plugins, settings: &Settings, root: Option<&std::path::Path>) -> Vec<String> {
+    let trouble = all.install(settings, root);
+    keep_watch(all, settings);
+    trouble
+}
+
+/// Record the built-in plugins that are off in `settings`, with their hiders. Only built-in ones:
+/// a switched-off extension's code is never run.
+pub fn keep_watch(all: &Plugins, settings: &Settings) {
+    use lorewright_core::visibility::{Idle, set_idle};
+    let idle = built_in()
+        .into_iter()
+        .filter(|p| !all.runs(settings, p.info().id))
+        .map(|p| {
+            let info = p.info();
+            Idle {
+                id: info.id,
+                name: info.name,
+                hider: std::sync::Arc::new(OffHider(p)),
+            }
+        })
+        .collect();
+    set_idle(idle);
+}
+
+/// A switched-off plugin's [`Plugin::visibility`], asked only to see what would go out. If it
+/// crashes, it is taken to hide the whole note, so the output is stopped rather than let through.
+struct OffHider(&'static dyn Plugin);
+
+impl lorewright_core::visibility::Hider for OffHider {
+    fn hidden(&self, body: &str) -> Vec<lorewright_core::visibility::Hidden> {
+        let p = self.0;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.visibility(body))).unwrap_or_else(|_| {
+            vec![lorewright_core::visibility::Hidden {
+                lines: 0..body.split('\n').count(),
+                from: lorewright_core::visibility::Trust::Full,
+            }]
+        })
+    }
+}
+
 /// The plugins with panels, in the order their buttons appear.
 #[cfg(feature = "ui")]
 pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
@@ -98,6 +143,25 @@ pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switched_off_built_ins_are_watched_for_the_secrets_they_keep() {
+        let all = Plugins::new(built_in());
+        let mut settings = Settings::default();
+        keep_watch(&all, &settings);
+        let idle = lorewright_core::visibility::idle();
+        assert!(!idle.iter().any(|p| p.id == "gm-notes" || p.id == "knowledge"));
+        settings.plugins.insert("gm-notes".into(), false);
+        keep_watch(&all, &settings);
+        let idle = lorewright_core::visibility::idle();
+        let gm = idle
+            .iter()
+            .find(|p| p.id == "gm-notes")
+            .expect("gm-notes is watched while off");
+        let body = "Open.\n> [!note] Behind the screen\n> The GM's.";
+        assert!(!gm.hider.hidden(body).is_empty());
+        lorewright_core::visibility::set_idle(Vec::new());
+    }
     use lorewright_plugin::Kind;
 
     #[test]
@@ -201,6 +265,45 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// A plugin's manifest is written when it is packed and read when it is loaded: nothing may be
+    /// lost on the way, and a command's help must read as if it were built in.
+    #[test]
+    fn every_plugin_survives_its_manifest() {
+        use lorewright_plugin::manifest::{ArgsSpec, CommandSpec, Manifest};
+        for p in built_in() {
+            let m = Manifest::of(p, "1.0.0");
+            let back = Manifest::read(&m.to_toml()).unwrap_or_else(|e| panic!("{}: {e}", m.id));
+            assert_eq!(m, back);
+            for (spec, was) in m.commands.iter().zip(p.commands()) {
+                let CommandSpec { args, .. } = spec;
+                let now = spec.command(was.run);
+                assert_eq!(
+                    (now.name, now.about, now.help, now.effect, now.group),
+                    (was.name, was.about, was.help, was.effect, was.group)
+                );
+                let Some(was) = was.args else {
+                    assert!(args.is_none());
+                    continue;
+                };
+                let now = now.args.unwrap();
+                assert_eq!(now.effects, was.effects);
+                let (mut now, mut was) = ((now.clap)(), (was.clap)());
+                assert_eq!(ArgsSpec::of(&now), ArgsSpec::of(&was));
+                now.build();
+                was.build();
+                assert_eq!(helps(&now), helps(&was));
+            }
+        }
+    }
+
+    /// The help of a command and everything under it.
+    fn helps(c: &lorewright_plugin::clap::Command) -> Vec<String> {
+        let mut c = c.clone();
+        let mut out = vec![c.render_help().to_string(), c.render_long_help().to_string()];
+        out.extend(c.get_subcommands().flat_map(helps));
+        out
+    }
+
     #[test]
     fn built_in_plugins_do_not_clash() {
         let plugins = Plugins::new(built_in());
@@ -279,6 +382,14 @@ mod tests {
             let owner = lorewright_plugin::service_owner(s.name);
             look("service", s.name, owner == Some(id));
         }
+        for c in p.contracts() {
+            let offers = lorewright_plugin::offers().unwrap();
+            let there = offers
+                .contracts
+                .iter()
+                .any(|(owner, x)| *owner == id && x.name == c.name);
+            look("contract", c.name, there);
+        }
         for r in p.renderers() {
             let there = render::renderers().iter().any(|(owner, _)| *owner == id);
             look("renderer", r.lang, there);
@@ -314,6 +425,7 @@ mod tests {
             + p.points().len()
             + p.hooks().len()
             + p.services().len()
+            + p.contracts().len()
             + p.renderers().len()
             + p.completions().len()
             + p.commands().len()
@@ -353,10 +465,11 @@ mod tests {
             plugins.installed(&off, None).with(|| {
                 let left = found(*p);
                 assert!(left.is_empty(), "{id} is off but left behind: {left:?}");
-                // One hider for each plugin running, so none for this one.
+                // One hider for each plugin running that hides anything, so none for this one.
                 let now = lorewright_core::snapshot::current();
                 let running = lorewright_plugin::offers().unwrap().running.clone();
-                assert_eq!(now.hiders.len(), running.len());
+                let hiding = |id: &&str| plugins.get(id).is_some_and(|p| p.hides().is_some());
+                assert_eq!(now.hiders.len(), running.iter().filter(|id| hiding(id)).count());
                 // And whatever requires it goes quiet with it.
                 for other in plugins.needed_by(id) {
                     assert!(!running.contains(&other), "{other} runs without {id}");

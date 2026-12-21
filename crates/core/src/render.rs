@@ -20,8 +20,8 @@ pub struct Renderer {
     pub lang: &'static str,
     /// One line for `lorewright plugins`.
     pub about: &'static str,
-    /// The block's text (without the fences) to Markdown.
-    pub run: fn(lang: &str, code: &str) -> Result<String, String>,
+    /// The language and the block's text (without the fences) to Markdown.
+    pub run: &'static (dyn Fn(&str, &str) -> Result<String, String> + Sync),
 }
 
 /// Whether any plugin may change what [`prepare`] is given (so it isn't just a copy).
@@ -126,8 +126,8 @@ mod tests {
         let installed = Snapshot {
             // A language given twice keeps the first.
             renderers: vec![
-                renderer("t", shout),
-                renderer("late", |_, _| Err("never asked".into())),
+                renderer("t", &shout),
+                renderer("late", &|_, _| Err("never asked".into())),
             ],
             ..Default::default()
         };

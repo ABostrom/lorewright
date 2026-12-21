@@ -93,12 +93,14 @@ them. Its `effect` says what it changes (`Effect::Reads`, `Writes`, `Files`, `Gi
 listed under (empty: the plugin's own name); `lorewright commands` and the agent skill read both.
 
 A command with more than a word or two of arguments can declare them instead of reading its words
-itself: `args: Some(Args { clap: WhenArgs::command, effects: &[] })`, where `WhenArgs` derives
+itself: `args: Some(Args { clap: &WhenArgs::command, effects: &[] })`, where `WhenArgs` derives
 `clap::Parser` (from `lorewright_plugin::clap`). The CLI then checks the words and writes `--help`
 as it does for a built-in command, and `run` reads them with `CommandCx::parse`. `effects` names the
 sub-commands that change something else than the command's own `effect` says. The Timeline plugin's
 `cli.rs` is an example. `CommandCx::report_change` answers a change the way `lorewright set` does,
-and `CommandCx::exit` sets another exit code than 0.
+`CommandCx::warn` says something beside the answer (on stderr), and `CommandCx::exit` sets another
+exit code than 0. Never print or write notes yourself: `CommandCx::writer` does the writing, on
+disk here and through Lorewright when the plugin runs in its sandbox.
 
 One that changes notes goes through the core's transactions like every other change (the
 `import` command does): `CommandCx::dry_run` and `CommandCx::force` carry `--dry-run` and
@@ -143,7 +145,7 @@ vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for fil
 
 ```rust
 fn importers(&self) -> Vec<Importer> {
-    vec![Importer { name: "csv", about: "one note per row", run: csv }]
+    vec![Importer { name: "csv", about: "one note per row", run: &csv }]
 }
 
 fn csv(cx: &ImportCx) -> Result<Vec<Imported>, String> {
@@ -162,7 +164,7 @@ and `lorewright callouts --css` prints an Obsidian snippet that does the same th
 
 ## Visibility: what each audience may read
 
-`Plugin::visibility(body)` returns the lines of a note's body some readers mustn't see, as data:
+`Plugin::hides()` gives a function from a note's body to the lines some readers mustn't see, as data:
 `Hidden { lines, from }`, where `from` is a level of `Trust`: `Public` (anyone), `Shared` (the people
 it is shared with, a game's players) or `Full` (its keeper, the GM), least trusted first; a line hidden
 from `Shared` is hidden from `Public` too. The core cuts them
@@ -256,7 +258,7 @@ The trait's list methods (`check_rules`, `callouts`, `actions`, `build_steps`...
 
 ```rust
 fn hooks(&self) -> Vec<Hook> {
-    vec![Hook { point: hook::NOTE_SAVING, run: Handler::Pipeline(stamp) }]
+    vec![Hook { point: hook::NOTE_SAVING, run: Handler::Pipeline(&stamp) }]
 }
 fn order(&self) -> Order {
     Order { after: &["vault-rules"], before: &[] }   // ids not installed are ignored
@@ -301,7 +303,7 @@ renderer fails stays as it was and is reported under `lorewright hooks`.
 
 ```rust
 fn renderers(&self) -> Vec<Renderer> {
-    vec![Renderer { lang: "dice", about: "a roll table", run: dice }]   // fn(lang, code) -> Result<Markdown, String>
+    vec![Renderer { lang: "dice", about: "a roll table", run: &dice }]   // fn(lang, code) -> Result<Markdown, String>
 }
 ```
 
@@ -311,7 +313,7 @@ its end:
 
 ```rust
 fn completions(&self) -> Vec<Completer> {
-    vec![Completer { name: "callout types", run: callout_types }]   // fn(&CompleteCx) -> Vec<Completion>
+    vec![Completer { name: "callout types", run: &callout_types }]   // fn(&CompleteCx) -> Vec<Completion>
 }
 ```
 
@@ -419,6 +421,42 @@ Code with no plugin in it goes in a model crate anyone may depend on: `lorewrigh
 (dates and calendars), the Map's `lorewright-map-data`, `lorewright-pictures`. Dev-dependencies
 don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
 none were installed; reading a service needs no such check.
+
+### Contracts: the same, as plain data (2.0)
+
+A service hands over Rust functions, so both plugins must be built into one program. A **contract**
+([`contract`](../crates/plugin/src/contract.rs)) carries JSON instead, so the two may run in
+sandboxes, be built apart and be replaced one at a time. It is a name, a version and some functions,
+declared once in a contract crate:
+
+```rust
+pub const KIN: Function<Of, Vec<Relative>> = Function::new("lorewright.kin", "of");
+
+// a provider
+fn contracts(&self) -> Vec<Contract> {
+    vec![Contract::new("lorewright.kin", "1.0", "Who is related to whom").answer(&KIN, |seat, of| ..)]
+}
+
+// anyone asks; `Problem::Unavailable` is an ordinary answer, to carry on without
+let kin = KIN.ask(&seat, &Of { note });
+```
+
+`ask` goes to the first provider that is on, `ask_all` to every one. The `Seat` holds the vault,
+the schema and who will read the answer (`Trust`), so there is no flag to forget: a provider
+works from what that reader may see. Give new fields `#[serde(default)]` and never change what one
+means, and plugins built before the change keep working. A provider that crashes, or ends up asking
+itself the same thing, is a failed answer and nothing worse. New work should use contracts; the
+services above move over as their plugins do.
+
+## The manifest, jobs and folders (2.0)
+
+`Manifest::of(plugin, version)` ([`manifest`](../crates/plugin/src/manifest.rs)) turns everything a
+plugin declares into `plugin.toml`, which is what a packaged plugin carries, so nobody writes one by
+hand. A test in `lorewright-registry` takes every built-in plugin through it and back.
+
+`Plugin::jobs()` are long work its panels start (`Job`): each says how far it has got with
+`JobCx::progress`, and can be stopped. `Plugin::needs()` names the folders of the vault it uses
+besides the notes (`maps`, `images`), to read or to write.
 
 ## Experimental plugins
 

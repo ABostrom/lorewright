@@ -551,15 +551,11 @@ impl Ctx {
     /// The same, as a plugin's command `name` gets it.
     fn plugin<'a>(&'a self, name: &'a str) -> lorewright_plugin::CommandCx<'a> {
         lorewright_plugin::CommandCx {
-            root: &self.root,
-            vault: &self.vault,
-            schema: self.schema.as_ref(),
             json: self.json,
             dry_run: self.dry_run,
             force: self.force,
             quiet: self.quiet,
-            command: name,
-            exit: Default::default(),
+            ..lorewright_plugin::CommandCx::new(&self.root, &self.vault, self.schema.as_ref(), name)
         }
     }
 }
@@ -810,7 +806,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     {
         let switches = lorewright_plugin::Settings::load(&cli.root)?;
         let all = plugins();
-        for e in all.install(&switches, Some(&cli.root)) {
+        for e in lorewright_registry::install(&all, &switches, Some(&cli.root)) {
             eprintln!("warning: {e}");
         }
     }
@@ -1019,7 +1015,11 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 }
             })?;
             let pcx = cx.plugin(name);
-            let out = command.call(&pcx, args)?;
+            let out = command.call(&pcx, args);
+            for line in pcx.warnings.take() {
+                eprintln!("{line}");
+            }
+            let out = out?;
             if !out.is_empty() {
                 println!("{}", out.trim_end());
             }

@@ -94,14 +94,19 @@ impl Note {
     }
 
     pub fn parse(rel: String, text: &str) -> Self {
+        let (fm, body) = split_frontmatter(text);
+        let meta = fm.map(parse_meta).unwrap_or_default();
+        Self::from_parts(rel, fm.is_some(), meta, body.to_string())
+    }
+
+    /// A note from what [`Note::parse`] finds in its text: how a plugin's sandbox is sent one.
+    pub fn from_parts(rel: String, has_frontmatter: bool, meta: Vec<(String, String)>, body: String) -> Self {
         let stem = rel
             .rsplit('/')
             .next()
             .unwrap_or(&rel)
             .trim_end_matches(".md")
             .to_string();
-        let (fm, body) = split_frontmatter(text);
-        let meta = fm.map(parse_meta).unwrap_or_default();
         let components = meta
             .iter()
             .find(|(k, _)| k == "components")
@@ -110,10 +115,10 @@ impl Note {
         Note {
             rel,
             stem,
-            has_frontmatter: fm.is_some(),
+            has_frontmatter,
             meta,
             components,
-            body: body.to_string(),
+            body,
         }
     }
 

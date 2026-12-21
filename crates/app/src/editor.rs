@@ -1477,7 +1477,7 @@ mod preview_tests {
         let renderer = Renderer {
             lang: "previewtest",
             about: "",
-            run: shout,
+            run: &shout,
         };
         let installed = Snapshot {
             renderers: vec![("t", renderer)],

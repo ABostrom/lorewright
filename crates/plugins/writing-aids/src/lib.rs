@@ -30,14 +30,14 @@ impl Plugin for WritingAids {
         vec![Renderer {
             lang: "dice",
             about: "a roll table: `d20 Title` on the first line, then one entry per line",
-            run: dice,
+            run: &dice,
         }]
     }
 
     fn completions(&self) -> Vec<Completer> {
         vec![Completer {
             name: "callout types",
-            run: callout_types,
+            run: &callout_types,
         }]
     }
 }
