@@ -5,18 +5,30 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{AppContext as _, Context, EventEmitter, Task};
-use lorewright_core::ops::Ops;
-use lorewright_core::tx::TxError;
 use lorewright_core::vault::Target;
-use lorewright_core::{Findings, Gate, Journal, Schema, Tx, Vault};
+use lorewright_core::{Findings, Journal, Schema, Vault};
+
+mod changes;
+pub mod drafts;
+mod saves;
+
+pub use changes::{Change, Made, Stopped};
+pub use saves::{find_again, name_of};
 
 pub enum LoreEvent {
     /// A vault was opened (or reopened): everything should rebuild.
     VaultOpened,
     /// Another note became the current one.
     NoteOpened,
-    /// The current note was saved and re-read.
-    NoteSaved,
+    /// The typing in the note at `rel` is in its file, and the vault has read it. `late`: plugins
+    /// took too long to have their say, so it was saved as typed.
+    NoteSaved { rel: String, late: bool },
+    /// The typing in the note at this path couldn't be saved: its draft says why.
+    NotSaved(String),
+    /// Show the note at this path, whose file is gone but whose typing isn't.
+    ShowDraft(String),
+    /// How something went, for the note in use to show as its status.
+    Said(String),
     /// Files changed underneath (a command, undo, another program): reload what is shown.
     Reloaded,
     /// The content browser's query was set from elsewhere (a saved query in the Outliner).
@@ -64,8 +76,19 @@ pub struct Lore {
     pub error: Option<String>,
     /// Every write is journalled here so it can be undone, even after a restart.
     pub journal: Option<Journal>,
-    /// Text typed in the editor but not saved yet, so a command can save it first.
-    pub pending: Option<(usize, String)>,
+    /// Text typed but not in its file yet, by note.
+    drafts: drafts::Drafts,
+    /// Some of it couldn't be written and is kept beside the journal.
+    drafts_kept: bool,
+    /// How many saves were started, to tell them apart.
+    saves: u64,
+    /// Told when no save is under way any more.
+    waiting: Vec<futures::channel::oneshot::Sender<()>>,
+    /// The plugin actions running in the background, by id.
+    pub running: std::collections::BTreeSet<&'static str>,
+    /// Files saved that plugins haven't been told of yet, and those they are being told of now.
+    unanswered: std::collections::BTreeSet<String>,
+    answering: Option<(std::collections::BTreeSet<String>, Task<()>)>,
     /// Files this app has written since sync last asked (paths from the vault's root): every
     /// save, command and undo, so sync commits a rename's old and new paths together.
     written: std::collections::BTreeSet<String>,
@@ -104,7 +127,13 @@ impl Lore {
             before_saves: None,
             error: None,
             journal: None,
-            pending: None,
+            drafts: Default::default(),
+            drafts_kept: false,
+            saves: 0,
+            waiting: Vec::new(),
+            running: Default::default(),
+            unanswered: Default::default(),
+            answering: None,
             written: Default::default(),
             views: Default::default(),
             handoff: None,
@@ -116,6 +145,8 @@ impl Lore {
     }
 
     pub fn open_vault(&mut self, root: &Path, cx: &mut Context<Self>) {
+        // What was typed belongs to the vault that is open now.
+        self.close(cx);
         match Vault::open(root) {
             Ok(vault) => {
                 // Plugins first: they bring traits the schema loads, and checker rules.
@@ -128,6 +159,8 @@ impl Lore {
                 self.views = lorewright_core::views::Saved::new(lorewright_core::views::load(root));
                 self.watcher = crate::watch::Watch::start(root);
                 self.current = None;
+                self.unanswered.clear();
+                self.answering = None;
                 self.history.clear();
                 self.history_pos = 0;
                 self.error = None;
@@ -137,6 +170,7 @@ impl Lore {
                 self.recheck_soon(cx);
                 crate::config::remember_vault(root);
                 crate::look::apply(&crate::look::load(root), cx);
+                self.bring_back_drafts(cx);
                 // Start where the user left off, else on the vault's index or first note so the
                 // editor isn't empty.
                 let last = crate::config::last_note(root);
@@ -368,57 +402,9 @@ impl Lore {
         }
     }
 
-    pub fn path_of(&self, i: usize) -> Option<PathBuf> {
-        self.vault.as_ref().map(|v| v.docs.join(&v.notes[i].rel))
-    }
-
-    /// Save note `i` through a transaction: atomic write, refused if the file changed on disk, journalled
-    /// for undo. The vault is checked afterwards in the background; [`LoreEvent::Checked`] says
-    /// whether the save added problems.
-    pub fn save(&mut self, i: usize, text: &str, cx: &mut Context<Self>) -> Result<(), TxError> {
-        self.pending = None;
-        let Some(vault) = self.vault.as_ref() else {
-            return Ok(());
-        };
-        let rel = vault.notes[i].rel.clone();
-        let mut tx = Tx::new(vault, format!("edit {}", vault.notes[i].stem));
-        tx.write(&rel, text);
-        // Typing never blocks a save (Gate::Warn), so the plan skips its before-and-after check:
-        // the last check is the "before", and the one that follows the write is the "after".
-        let plan = tx.plan(None);
-        if plan.is_empty() {
-            return Ok(());
-        }
-        let done = plan.commit(Gate::Warn, self.journal.as_ref())?;
-        self.note_written(&done.files);
-        self.last_write = std::time::Instant::now();
-        if let Some(v) = self.vault.as_mut() {
-            Arc::make_mut(v).reload(i)?;
-        }
-        // None while a check is under way: the saves before it already said what to compare with.
-        if let Some(last) = self.last_check.take() {
-            self.before_saves = Some(last);
-        }
-        self.recheck_soon(cx);
-        cx.emit(LoreEvent::NoteSaved);
-        cx.notify();
-        Ok(())
-    }
-
-    /// Undo the newest journalled change. Returns what was undone.
-    pub fn undo(&mut self, cx: &mut Context<Self>) -> Result<String, TxError> {
-        let (Some(vault), Some(journal)) = (self.vault.as_ref(), self.journal.as_ref()) else {
-            return Err(TxError::Nothing);
-        };
-        let entry = journal.undo(vault)?;
-        let files: Vec<String> = entry.edits.iter().map(|e| e.rel.clone()).collect();
-        self.note_written(&files);
-        self.last_write = std::time::Instant::now();
-        let keep = self
-            .current
-            .map(|i| self.vault.as_ref().unwrap().notes[i].rel.clone());
-        self.reload_from_disk(keep, cx);
-        Ok(entry.label)
+    /// The path of the note being edited.
+    pub fn current_rel(&self) -> Option<String> {
+        Some(self.vault.as_ref()?.notes.get(self.current?)?.rel.clone())
     }
 
     /// Remember files written through the journal (paths under docs/, or `../` beside it).
@@ -451,7 +437,14 @@ impl Lore {
             .map(|e| e.label)
     }
 
-    /// Re-read the whole vault (after a command or undo), keeping the note shown if it still exists.
+    /// Re-read the whole vault, staying on the note being edited.
+    pub fn reload_here(&mut self, cx: &mut Context<Self>) {
+        self.reload_from_disk(self.current_rel(), cx);
+    }
+
+    /// Re-read the whole vault (after a command or undo), keeping the note shown if it still
+    /// exists. Typing that isn't saved stays as it is; where its file changed too, it's for the
+    /// user to settle ([`drafts::Clash`]).
     pub fn reload_from_disk(&mut self, keep: Option<String>, cx: &mut Context<Self>) {
         let Some(root) = self.root() else { return };
         match Vault::open(&root) {
@@ -476,14 +469,19 @@ impl Lore {
                         pos = history.len();
                     }
                 }
+                // Deleted under someone's typing: stay there, on no note, until that is settled.
+                let gone = keep
+                    .as_ref()
+                    .is_some_and(|rel| self.drafts.contains_key(rel) && find_again(&v, rel).is_none());
                 let here = keep
-                    .and_then(|rel| v.index_of(&rel))
+                    .and_then(|rel| find_again(&v, &rel))
                     .or_else(|| pos.checked_sub(1).and_then(|p| history.get(p).copied()))
                     .or_else(|| {
                         v.notes
                             .iter()
                             .position(|n| n.rel.eq_ignore_ascii_case("index.md"))
-                    });
+                    })
+                    .filter(|_| !gone);
                 if let Some(h) = here
                     && (pos == 0 || history.get(pos - 1) != Some(&h))
                 {
@@ -505,88 +503,12 @@ impl Lore {
             }
             Err(e) => self.error = Some(e.to_string()),
         }
-        self.pending = None;
+        self.check_drafts(cx);
         // More than typing changed: what the check finds next isn't a save's doing.
         self.before_saves = None;
         self.recheck_soon(cx);
         cx.emit(LoreEvent::Reloaded);
         cx.notify();
-    }
-
-    /// Run commands as one change: saves unsaved typing first, plans, checks (refuses if the
-    /// vault would get worse), writes, journals, reloads. Returns a one-line summary.
-    pub fn run(
-        &mut self,
-        label: &str,
-        f: impl FnOnce(&mut Ops) -> Result<(), String>,
-        cx: &mut Context<Self>,
-    ) -> Result<String, String> {
-        self.run_gated(label, Gate::Block, f, cx)
-    }
-
-    /// `run`, choosing what happens when the change would add checker errors: `Gate::Warn` writes
-    /// anyway (for a change the user has already been warned about, like deleting a linked note).
-    pub fn run_gated(
-        &mut self,
-        label: &str,
-        gate: Gate,
-        f: impl FnOnce(&mut Ops) -> Result<(), String>,
-        cx: &mut Context<Self>,
-    ) -> Result<String, String> {
-        self.run_inner(label, gate, true, f, cx)
-    }
-
-    /// `run` that stays on the current note even when the change makes a new one (a note made
-    /// from the editor's selection: the editor keeps the note it was on).
-    pub fn run_in_place(
-        &mut self,
-        label: &str,
-        f: impl FnOnce(&mut Ops) -> Result<(), String>,
-        cx: &mut Context<Self>,
-    ) -> Result<String, String> {
-        self.run_inner(label, Gate::Block, false, f, cx)
-    }
-
-    fn run_inner(
-        &mut self,
-        label: &str,
-        gate: Gate,
-        go_to_new: bool,
-        f: impl FnOnce(&mut Ops) -> Result<(), String>,
-        cx: &mut Context<Self>,
-    ) -> Result<String, String> {
-        if let Some((i, text)) = self.pending.take() {
-            self.save(i, &text, cx).map_err(|e| e.to_string())?;
-        }
-        let vault = self.vault.as_ref().ok_or("No vault open")?;
-        let current_rel = self.current.map(|i| vault.notes[i].rel.clone());
-        let mut ops = Ops::new(vault, self.schema.as_deref(), label);
-        f(&mut ops)?;
-        let keep = ops
-            .created()
-            .first()
-            .filter(|_| go_to_new)
-            .map(|(_, rel)| rel.clone())
-            .or_else(|| current_rel.map(|r| ops.follow(&r)));
-        let log = std::mem::take(&mut ops.log);
-        let plan = ops.plan();
-        if plan.is_empty() {
-            return Ok("No change".into());
-        }
-        let n = plan.edits.len();
-        let done = plan
-            .commit(gate, self.journal.as_ref())
-            .map_err(|e| e.to_string())?;
-        self.note_written(&done.files);
-        // Our own write: the file watcher shouldn't reload everything a second time.
-        self.last_write = std::time::Instant::now();
-        self.reload_from_disk(keep, cx);
-        let first = log.first().cloned().unwrap_or_else(|| label.to_string());
-        Ok(if n > 1 {
-            format!("{first} ({n} files)")
-        } else {
-            first
-        })
     }
 
     /// Called on a timer: reload if another program changed the vault (and we didn't just write).
@@ -597,10 +519,7 @@ impl Lore {
             return;
         }
         if w.take() {
-            let keep = self
-                .current
-                .and_then(|i| Some(self.vault.as_ref()?.notes[i].rel.clone()));
-            self.reload_from_disk(keep, cx);
+            self.reload_here(cx);
         }
     }
 
@@ -778,18 +697,24 @@ mod check_tests {
         assert_eq!(seen.take(), [0]);
         assert_eq!(lore.read_with(cx, |l, _| l.problem_count), 1);
 
+        let save = |l: &mut Lore, text: &str, cx: &mut gpui_kit::Context<Lore>| {
+            let base = super::drafts::on_disk(&root.join("A.md")).unwrap();
+            l.typed("A.md", &base, text.into());
+            l.save("A.md", cx);
+            assert!(l.drafts().is_empty());
+        };
         // Two saves, one answer, against what was wrong before the first.
         lore.update(cx, |l, cx| {
-            l.save(0, "bad bad\n", cx).unwrap();
+            save(l, "bad bad\n", cx);
             assert!(l.is_checking());
             assert_eq!(l.problem_count, 1, "the last answer stays up");
-            l.save(0, "bad bad bad\n", cx).unwrap();
+            save(l, "bad bad bad\n", cx);
         });
         cx.run_until_parked();
         assert_eq!(seen.take(), [2]);
         assert_eq!(lore.read_with(cx, |l, _| l.problem_count), 3);
 
-        lore.update(cx, |l, cx| l.save(0, "slow\n", cx).unwrap());
+        lore.update(cx, |l, cx| save(l, "slow\n", cx));
         cx.run_until_parked();
         assert_eq!(seen.take(), [0]);
         let _ = std::fs::remove_dir_all(&root);
