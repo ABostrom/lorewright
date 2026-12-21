@@ -1,0 +1,54 @@
+//! GM notes: a section or callout titled "Behind the screen" is the GM's. The site, handouts and
+//! exports leave it out for the players, through the core's visibility hook. Switch the plugin off
+//! in `.lorewright/plugins.toml` (`gm-notes = false`) to print them.
+
+use lorewright_core::visibility::{Audience, Hidden, blocks};
+use lorewright_plugin::{Info, Kind, Plugin};
+
+pub struct GmNotes;
+
+/// The plugin, for the app's and the CLI's lists.
+pub static GM_NOTES: GmNotes = GmNotes;
+
+/// A section or callout with this title is the GM's.
+pub fn is_gm_title(t: &str) -> bool {
+    t.trim()
+        .trim_end_matches(':')
+        .eq_ignore_ascii_case("behind the screen")
+}
+
+impl Plugin for GmNotes {
+    fn info(&self) -> Info {
+        Info {
+            id: "gm-notes",
+            name: "GM notes",
+            about: "\"Behind the screen\" sections and callouts stay off the site, handouts and player exports",
+            kind: Kind::Rules,
+            on_by_default: true,
+        }
+    }
+
+    fn visibility(&self, body: &str) -> Vec<Hidden> {
+        blocks(body)
+            .into_iter()
+            .filter(|b| is_gm_title(b.title()))
+            .map(|b| Hidden {
+                lines: b.lines,
+                from: Audience::Players,
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hides_sections_and_callouts_titled_behind_the_screen() {
+        let md = "Open.\n> [!warning] Behind the screen\n> Secret.\n\n## Behind the Screen\n- hidden\n### still hidden\n\n## After\nShown.";
+        let h = GM_NOTES.visibility(md);
+        let cut = lorewright_core::visibility::cut_with(md, Audience::Public, &h);
+        assert_eq!(cut, "Open.\n\n## After\nShown.");
+    }
+}

@@ -12,10 +12,6 @@ static BLOCK_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)[ \t]+\^[A-
 static EMBED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[\[([^\[\]]+?)\]\]").unwrap());
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\[\]]+?)\]\]").unwrap());
 static CALLOUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*>\s*\[!(\w+)\]([-+]?)\s*(.*)$").unwrap());
-/// A `key:: value` line inside a callout (the knowledge plugin's fields).
-static FIELD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*>\s*([A-Za-z_]+)::\s*(.*)$").unwrap());
-static SECRET: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^\s*>\s*\[!\w+\][-+]?\s*Behind the screen").unwrap());
 
 /// How links and embeds are written into the page.
 pub trait Resolver {
@@ -31,54 +27,11 @@ pub fn is_public(rel: &str, publish: Option<&str>) -> bool {
     !rel.starts_with("Story/") && !matches!(p.as_deref(), Some("false" | "no"))
 }
 
-/// Cut what the players mustn't read: every callout titled "Behind the screen" (as the wiki
-/// does), every `[!truth]` callout that doesn't say `secret:: false` (the knowledge plugin's
-/// secrets, as the export plugin cuts them), and in `[!claim]` / `[!account]` callouts the
-/// `key:: value` lines, which say who lies and who is fooled. The claim's own words stay.
+/// Cut what the players mustn't read, as the switched-on plugins say (the core's visibility
+/// hook): "Behind the screen" sections and callouts (GM notes), secret `[!truth]` callouts and the
+/// stance lines of claims (knowledge)... The site knows none of that markup itself.
 pub fn strip_secrets(md: &str) -> String {
-    let lines: Vec<&str> = md.split('\n').collect();
-    let mut out = Vec::with_capacity(lines.len());
-    let mut i = 0;
-    let quoted = |l: &str| l.trim_start().starts_with('>');
-    while i < lines.len() {
-        let kind = CALLOUT.captures(lines[i]).map(|c| c[1].to_lowercase());
-        let end = {
-            let mut j = i + 1;
-            while j < lines.len() && quoted(lines[j]) {
-                j += 1;
-            }
-            j
-        };
-        if SECRET.is_match(lines[i]) {
-            i = end;
-            continue;
-        }
-        match kind.as_deref() {
-            Some("truth") => {
-                let open = lines[i + 1..end].iter().any(|l| {
-                    FIELD.captures(l).is_some_and(|c| {
-                        c[1].eq_ignore_ascii_case("secret")
-                            && matches!(c[2].trim().to_lowercase().as_str(), "false" | "no")
-                    })
-                });
-                if open {
-                    out.push(lines[i]);
-                    out.extend(lines[i + 1..end].iter().filter(|l| !FIELD.is_match(l)));
-                }
-                i = end;
-            }
-            Some("claim" | "account") => {
-                out.push(lines[i]);
-                out.extend(lines[i + 1..end].iter().filter(|l| !FIELD.is_match(l)));
-                i = end;
-            }
-            _ => {
-                out.push(lines[i]);
-                i += 1;
-            }
-        }
-    }
-    out.join("\n")
+    lorewright_core::visibility::cut(md, lorewright_core::visibility::Audience::Public)
 }
 
 pub fn escape(s: &str) -> String {
@@ -273,8 +226,24 @@ mod tests {
         assert!(h.contains("<p>After.</p>"));
     }
 
+    /// The site asks the core's hiders; here one stands in for the GM notes plugin.
+    struct BehindTheScreen;
+    impl lorewright_core::visibility::Hider for BehindTheScreen {
+        fn hidden(&self, body: &str) -> Vec<lorewright_core::visibility::Hidden> {
+            lorewright_core::visibility::blocks(body)
+                .into_iter()
+                .filter(|b| b.title().eq_ignore_ascii_case("behind the screen"))
+                .map(|b| lorewright_core::visibility::Hidden {
+                    lines: b.lines,
+                    from: lorewright_core::visibility::Audience::Public,
+                })
+                .collect()
+        }
+    }
+
     #[test]
     fn public_rules() {
+        lorewright_core::visibility::set_hiders(vec![std::sync::Arc::new(BehindTheScreen)]);
         let md = "Open.\n> [!warning] Behind the screen\n> Secret.\n\nMore.";
         let s = strip_secrets(md);
         assert!(!s.contains("Secret"));
@@ -282,18 +251,5 @@ mod tests {
         assert!(!is_public("Story/Ashes/Session 1.md", None));
         assert!(!is_public("Cosmology/X.md", Some("false")));
         assert!(is_public("Cosmology/X.md", None));
-    }
-
-    #[test]
-    fn knowledge_secrets_stay_off_the_public_site() {
-        let md = "A.\n> [!truth] What happened ^t\n> The mill was burned.\n\nB.\n> [!truth] Known\n> secret:: false\n> Everyone knows.\n\n> [!claim] An accident ^c\n> truth:: false\n> told_by:: [[Aren]] (lie)\n> It was an accident.\n\nC.";
-        let s = strip_secrets(md);
-        assert!(!s.contains("burned"), "{s}");
-        assert!(s.contains("Everyone knows.") && !s.contains("secret::"), "{s}");
-        assert!(
-            s.contains("It was an accident.") && !s.contains("(lie)") && !s.contains("truth::"),
-            "{s}"
-        );
-        assert!(s.contains("A.") && s.contains("B.") && s.contains("C."));
     }
 }

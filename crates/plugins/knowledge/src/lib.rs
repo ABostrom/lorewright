@@ -6,7 +6,8 @@
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::vault::{Target, Vault};
-use lorewright_plugin::{CheckRule, Command, CommandCx, Info, Kind, Plugin};
+use lorewright_core::visibility::{Audience, Hidden, blocks};
+use lorewright_plugin::{Callout, CheckRule, Command, CommandCx, Info, Kind, Plugin};
 use serde_json::{Value, json};
 
 pub mod model;
@@ -110,6 +111,62 @@ impl Plugin for KnowledgePlugin {
                 run: cmd_view_as,
             },
         ]
+    }
+
+    fn callouts(&self) -> Vec<Callout> {
+        vec![
+            Callout {
+                name: "truth",
+                label: "Secret truth",
+                about: "What really happened; kept from the players unless it says secret:: false",
+                colour: "#3F8F5A",
+                icon: "eye-off",
+            },
+            Callout {
+                name: "claim",
+                label: "Claim",
+                about: "Something said about the world, with its truth and who tells or believes it",
+                colour: "#C98A1B",
+                icon: "message-circle-question",
+            },
+            Callout {
+                name: "account",
+                label: "Account",
+                about: "Another telling of the note, by someone who tells it differently",
+                colour: "#7A6FB0",
+                icon: "scroll-text",
+            },
+        ]
+    }
+
+    /// For the players: a secret claim (a `[!truth]`, or any claim marked `secret:: true`) goes
+    /// whole; of the rest, the `key:: value` lines go, since they say who lies and who is fooled.
+    /// The claim's own words stay.
+    fn visibility(&self, body: &str) -> Vec<Hidden> {
+        let mut out = Vec::new();
+        for b in blocks(body) {
+            let kind = match b.callout() {
+                Some(k @ ("truth" | "claim" | "account")) => k.to_string(),
+                _ => continue,
+            };
+            let fields = b.fields(body);
+            let secret = match fields.iter().find(|(_, k, _)| k.eq_ignore_ascii_case("secret")) {
+                Some((_, _, v)) => matches!(v.to_lowercase().as_str(), "true" | "yes"),
+                None => kind == "truth",
+            };
+            if secret {
+                out.push(Hidden {
+                    lines: b.lines,
+                    from: Audience::Players,
+                });
+            } else {
+                out.extend(fields.into_iter().map(|(i, _, _)| Hidden {
+                    lines: i..i + 1,
+                    from: Audience::Players,
+                }));
+            }
+        }
+        out
     }
 }
 

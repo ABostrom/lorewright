@@ -559,6 +559,23 @@ lorewright rules --json
 
 Changes: nothing (read only). From: built-in.
 
+### callouts
+
+The callout types the switched-on plugins give meaning to (`[!truth]`...)
+
+```
+lorewright callouts [--css]
+```
+
+- `--css`: Print an Obsidian CSS snippet that colours them instead
+
+```
+lorewright callouts
+lorewright callouts --css > .obsidian/snippets/lorewright.css
+```
+
+Changes: nothing (read only). From: built-in.
+
 ### types-rust
 
 Typed field access for Rust code that reads notes: writes a module with a function per field of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile where it is read

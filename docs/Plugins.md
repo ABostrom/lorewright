@@ -96,6 +96,25 @@ chosen notes, audience, `--opt` settings and the shared JSON bundle); the export
 `OutFile`s, which are written inside `--out`. JSON and Foundry are the export plugin's own
 exporters; extensions can add more. See [Export.md](Export.md).
 
+## Callout types
+
+`Plugin::callouts` names the callout types a plugin gives meaning to (`[!truth]`, `[!claim]`), with
+a label, a colour and a Lucide icon. The notes stay plain Markdown: Obsidian shows any callout type,
+and only the plugin reads meaning into it. The editor colours a known type in its plugin's colour,
+and `lorewright callouts --css` prints an Obsidian snippet that does the same there.
+
+## Visibility: what each audience may read
+
+`Plugin::visibility(body)` returns the lines of a note's body an audience mustn't read, as data:
+`Hidden { lines, from }`, where `from` is `Public`, `Players` or `Gm` (least trusted first; a line
+hidden from the players is hidden from the public too). The core cuts them
+(`lorewright_core::visibility::cut`), the same way for the public site and exports (`Public`) and
+handouts (`Players`), so none of those knows any plugin's markup. `visibility::blocks` finds a body's
+callouts and sections (at any depth of quoting, not in code) for a plugin to choose from.
+
+Two plugins use it today: GM notes (`gm-notes`: "Behind the screen" sections and callouts) and
+Knowledge (secret `[!truth]` callouts whole, and the stance lines of claims and accounts).
+
 ## Build steps
 
 `Plugin::build_steps` adds steps to `lorewright build`. Every step is a plugin's: the build itself

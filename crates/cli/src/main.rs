@@ -383,6 +383,15 @@ enum Cmd {
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
     #[command(after_help = "Examples:\n  lorewright rules --json")]
     Rules,
+    /// The callout types the switched-on plugins give meaning to (`[!truth]`...).
+    #[command(
+        after_help = "Examples:\n  lorewright callouts\n  lorewright callouts --css > .obsidian/snippets/lorewright.css"
+    )]
+    Callouts {
+        /// Print an Obsidian CSS snippet that colours them instead.
+        #[arg(long)]
+        css: bool,
+    },
     /// Extensions: plugins other people write, run sandboxed (docs/Extensions.md).
     #[command(subcommand)]
     Extension(ExtCmd),
@@ -1136,6 +1145,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Mentions { note, link, limit } => cmd_mentions(&cx, &note, link, limit),
         Cmd::Stats => cmd_stats(&cx),
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
+        Cmd::Callouts { css } => cmd_callouts(&cx, css),
         Cmd::Rules => cmd_rules(&cx),
         Cmd::Extension(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
             unreachable!("handled before the vault opens")
@@ -2309,6 +2319,24 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     if !cx.dry_run && (want.is_empty() || want.contains(&"scripts")) {
         for l in lorewright_build::scripts(&cx.root)? {
             println!("{l}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_callouts(cx: &Ctx, css: bool) -> Res<ExitCode> {
+    let list = lorewright_plugin::callouts();
+    if css {
+        print!("{}", lorewright_plugin::obsidian_css(&list));
+    } else if cx.json {
+        let o: Vec<Json> = list
+            .iter()
+            .map(|c| json!({"name": c.name, "label": c.label, "colour": c.colour, "icon": c.icon, "about": c.about}))
+            .collect();
+        println!("{}", json!({"callouts": o}));
+    } else {
+        for c in &list {
+            println!("[!{:<9}] {:<14} {}", c.name, c.label, c.about);
         }
     }
     Ok(ExitCode::SUCCESS)

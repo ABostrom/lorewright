@@ -92,7 +92,7 @@ fn group_of(name: &str) -> &'static str {
         }
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "history" | "undo" => "Change notes",
-        "check" | "rules" | "fix" | "plugins" | "types-rust" => "Check and mend",
+        "check" | "rules" | "fix" | "plugins" | "callouts" | "types-rust" => "Check and mend",
         "timeline" | "when" | "between" | "alive" | "date" | "dates" => "Timeline",
         "gen" | "here" | "trace" | "maps" | "build" => "Maps, generators and build",
         "status" | "pull" | "publish" | "sync" | "site" => "Git and publishing",

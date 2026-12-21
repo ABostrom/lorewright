@@ -95,6 +95,81 @@ pub trait Plugin: Sync {
     fn exporters(&self) -> Vec<Exporter> {
         Vec::new()
     }
+
+    /// Callout types the plugin gives meaning to (`[!truth]`), so the editor can colour them, the
+    /// insert menu can offer them and `lorewright callouts --css` can style them in Obsidian. The
+    /// notes stay plain Markdown: a callout type is only a name.
+    fn callouts(&self) -> Vec<Callout> {
+        Vec::new()
+    }
+
+    /// The lines of a note's body an audience mustn't read. Data only: the core cuts them, the
+    /// same way for the site, handouts and exports. [`lorewright_core::visibility::blocks`] finds
+    /// the callouts and sections to choose from.
+    fn visibility(&self, _body: &str) -> Vec<Hidden> {
+        Vec::new()
+    }
+}
+
+pub use lorewright_core::visibility::{Audience, Hidden};
+
+/// A callout type a plugin brings: `> [!name] Title`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Callout {
+    /// The word between `[!` and `]`, lower case.
+    pub name: &'static str,
+    /// What the insert menu calls it.
+    pub label: &'static str,
+    /// One line on what it means.
+    pub about: &'static str,
+    /// `#RRGGBB`.
+    pub colour: &'static str,
+    /// A Lucide icon name, as Obsidian takes it (`eye-off`).
+    pub icon: &'static str,
+}
+
+static CALLOUTS: std::sync::RwLock<Vec<Callout>> = std::sync::RwLock::new(Vec::new());
+
+/// The switched-on plugins' callout types, as [`Plugins::install`] last set them.
+pub fn callouts() -> Vec<Callout> {
+    CALLOUTS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// A known callout type by name, any case.
+pub fn callout(name: &str) -> Option<Callout> {
+    callouts().into_iter().find(|c| c.name.eq_ignore_ascii_case(name))
+}
+
+/// An Obsidian CSS snippet giving each callout type its colour and icon.
+pub fn obsidian_css(list: &[Callout]) -> String {
+    let mut out =
+        String::from("/* Lorewright callouts: put in .obsidian/snippets/ and switch on in Appearance. */\n");
+    for c in list {
+        let hex = c.colour.trim_start_matches('#');
+        let byte = |i: usize| {
+            hex.get(i..i + 2)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+                .unwrap_or(0)
+        };
+        out.push_str(&format!(
+            ".callout[data-callout=\"{}\"] {{\n  --callout-color: {}, {}, {};\n  --callout-icon: lucide-{};\n}}\n",
+            c.name,
+            byte(0),
+            byte(2),
+            byte(4),
+            c.icon
+        ));
+    }
+    out
+}
+
+/// A plugin's [`Plugin::visibility`], as the core's hider list holds it.
+struct PluginHider(&'static dyn Plugin);
+
+impl lorewright_core::visibility::Hider for PluginHider {
+    fn hidden(&self, body: &str) -> Vec<Hidden> {
+        self.0.visibility(body)
+    }
 }
 
 /// What an exporter is handed: the notes picked for one audience, already cleaned.
@@ -320,6 +395,23 @@ impl Plugins {
         *EXPORTERS.write().unwrap_or_else(|e| e.into_inner()) = list;
     }
 
+    /// Make the switched-on plugins' callout types the known ones.
+    pub fn install_callouts(&self, settings: &Settings) {
+        let list = self.enabled(settings).flat_map(|p| p.callouts()).collect();
+        *CALLOUTS.write().unwrap_or_else(|e| e.into_inner()) = list;
+    }
+
+    /// Make the switched-on plugins the ones the core asks what to hide from whom.
+    pub fn install_visibility(&self, settings: &Settings) {
+        let list = self
+            .enabled(settings)
+            .map(|p| {
+                std::sync::Arc::new(PluginHider(p)) as std::sync::Arc<dyn lorewright_core::visibility::Hider>
+            })
+            .collect();
+        lorewright_core::visibility::set_hiders(list);
+    }
+
     pub fn install_check_rules(&self, settings: &Settings) {
         let rules = self.enabled(settings).flat_map(|p| p.check_rules()).collect();
         lorewright_core::check::set_plugin_rules(rules);
@@ -337,12 +429,14 @@ impl Plugins {
         lorewright_core::types::set_world_pack(world);
     }
 
-    /// Everything the switched-on plugins add to the core: checker rules and traits. Call it
+    /// Everything the switched-on plugins add to the core: checker rules, traits, exporters, callout types and what to hide. Call it
     /// before loading the schema.
     pub fn install(&self, settings: &Settings) {
         self.install_check_rules(settings);
         self.install_types(settings);
         self.install_exporters(settings);
+        self.install_callouts(settings);
+        self.install_visibility(settings);
     }
 
     /// A switched-on plugin's command by name.

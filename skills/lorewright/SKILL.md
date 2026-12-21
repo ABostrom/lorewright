@@ -151,6 +151,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright check [--summary] [--only <path>] [--profile]`: Check notes against the trait schemas
 - `lorewright plugins [--on <ids>] [--off <ids>]`: The plugins built into this CLI that the vault has on (.lorewright/plugins.toml) *(changes with a flag)*
 - `lorewright rules`: Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml)
+- `lorewright callouts [--css]`: The callout types the switched-on plugins give meaning to (`[!truth]`...)
 - `lorewright types-rust [--out <path>]`: Typed field access for Rust code that reads notes: writes a module with a function per field of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile where it is read *(changes with a flag)*
 - `lorewright fix [<ids>...] [--all]`: Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first fixer, `fix one-way-link:3f9a2c1b=unlist` picks one *(changes notes)*
 

@@ -12,6 +12,7 @@ pub mod typed;
 pub mod types;
 pub mod vault;
 pub mod views;
+pub mod visibility;
 
 pub use check::{Finding, Findings, check};
 pub use note::Note;

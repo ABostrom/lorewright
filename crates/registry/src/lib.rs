@@ -12,6 +12,7 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         // Before the other build steps, so its map steps run first in `lorewright build`.
         &lorewright_map::MAP,
         &lorewright_lore_rules::LORE_RULES,
+        &lorewright_gm_notes::GM_NOTES,
         &lorewright_publish::PUBLISH,
         &lorewright_lineage::LINEAGE,
         &lorewright_ties::TIES,
