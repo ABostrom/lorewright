@@ -7,7 +7,10 @@
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 
-use lorewright_panel::{Cx, Event, Node, Panel, Request, Saved, Shape, Status};
+use lorewright_panel::{
+    Cx, Event, MOST_BYTES, MOST_SHAPES, Node, Panel, Request, Saved, Shape, Status, may_open, may_visit,
+};
+use lorewright_plugin::Plugin;
 use wasmtime::component::ResourceAny;
 
 use crate::adapter::{Package, QUICK};
@@ -28,10 +31,8 @@ pub struct Remote {
 
 fn call<'a>(cx: &'a Cx) -> Call<'a> {
     Call {
-        note: cx
-            .note
-            .and_then(|i| cx.vault.notes.get(i))
-            .map(|n| n.rel.as_str()),
+        note: cx.note.map(|n| n.rel.as_str()),
+        around: Some(cx.around()),
         ..Call::new(cx.vault, cx.schema, QUICK)
     }
 }
@@ -74,6 +75,19 @@ impl Remote {
         out.unwrap_or_else(|e| panic!("{}", self.of.failed(e)))
     }
 
+    /// A request, if a plugin in a sandbox may make it.
+    fn vet(&self, r: Request, cx: &Cx) -> Result<Request, String> {
+        match r {
+            Request::Change { key, change } => Ok(Request::Change {
+                key,
+                change: self.of.vetted(cx.vault, change)?,
+            }),
+            Request::OpenUrl(url) if !may_visit(&url) => Err(format!("{url} isn't a web address")),
+            Request::OpenFile(f) if !may_open(&f) => Err(format!("{f} isn't a document in the vault")),
+            r => Ok(r),
+        }
+    }
+
     fn node(&self, list: Vec<crate::wit::exports::lorewright::plugin::panels::Node>) -> Node {
         from_nodes(list).unwrap_or_else(|why| panic!("the plugin '{}' gave {why}", self.of.manifest.id))
     }
@@ -88,22 +102,43 @@ impl Panel for Remote {
     }
 
     fn layer(&mut self, canvas: &str, layer: &str, cx: &Cx) -> Vec<Shape> {
-        self.ask(&call(cx), |p, s, me| p.call_layer(s, me, canvas, layer))
-            .into_iter()
-            .map(from_shape)
-            .collect()
+        let mut shapes = self.ask(&call(cx), |p, s, me| p.call_layer(s, me, canvas, layer));
+        if shapes.len() > MOST_SHAPES {
+            let line = format!(
+                "{} shapes in the layer '{layer}'; {MOST_SHAPES} are drawn",
+                shapes.len()
+            );
+            crate::note_log(self.of.info().id, line);
+            shapes.truncate(MOST_SHAPES);
+        }
+        shapes.into_iter().map(from_shape).collect()
     }
 
     fn rows(&mut self, list: &str, range: Range<usize>, cx: &Cx) -> Vec<Node> {
         let (from, to) = (range.start as u32, range.end as u32);
-        self.ask(&call(cx), |p, s, me| p.call_rows(s, me, list, from, to))
-            .into_iter()
-            .map(|row| self.node(row))
-            .collect()
+        let mut rows = self.ask(&call(cx), |p, s, me| p.call_rows(s, me, list, from, to));
+        rows.truncate(range.len());
+        rows.into_iter().map(|row| self.node(row)).collect()
+    }
+
+    fn keys(&mut self, list: &str, range: Range<usize>, cx: &Cx) -> Vec<String> {
+        let (from, to) = (range.start as u32, range.end as u32);
+        let mut keys = self.ask(&call(cx), |p, s, me| p.call_keys(s, me, list, from, to));
+        keys.truncate(range.len());
+        keys
     }
 
     fn blob(&mut self, name: &str, cx: &Cx) -> Vec<u8> {
-        self.ask(&call(cx), |p, s, me| p.call_blob(s, me, name))
+        let bytes = self.ask(&call(cx), |p, s, me| p.call_blob(s, me, name));
+        if bytes.len() > MOST_BYTES {
+            let line = format!(
+                "the picture '{name}' is {} MB, too large to draw",
+                bytes.len() >> 20
+            );
+            crate::note_log(self.of.info().id, line);
+            return Vec::new();
+        }
+        bytes
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx) {
@@ -111,8 +146,9 @@ impl Panel for Remote {
         let event = to_event(event);
         let (requests, redraw) = self.ask(&call(cx), |p, s, me| p.call_event(s, me, &event));
         for r in requests.into_iter().map(from_request) {
-            if allowed(&r) {
-                cx.request(r);
+            match self.vet(r, cx) {
+                Ok(r) => cx.request(r),
+                Err(why) => cx.say_error(why),
             }
         }
         if !redraw {
@@ -135,23 +171,5 @@ impl Panel for Remote {
 
     fn unsaved(&self) -> bool {
         self.unsaved
-    }
-}
-
-/// Whether a plugin in a sandbox may ask for this. Opening something hands it to another program on
-/// the computer, so only web pages, and files of the vault, may be opened.
-fn allowed(r: &Request) -> bool {
-    match r {
-        Request::OpenUrl(url) => ["https://", "http://", "mailto:"]
-            .iter()
-            .any(|p| url.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p))),
-        Request::OpenFile(f) => {
-            let path = std::path::Path::new(f);
-            !f.contains(['\\', ':'])
-                && path
-                    .components()
-                    .all(|c| matches!(c, std::path::Component::Normal(_)))
-        }
-        _ => true,
     }
 }

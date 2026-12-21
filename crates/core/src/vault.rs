@@ -346,7 +346,10 @@ impl Vault {
 
     /// The index of the note with this vault-relative path.
     pub fn index_of(&self, rel: &str) -> Option<usize> {
-        self.notes.iter().position(|n| n.rel == rel)
+        let file = rel.rsplit('/').next().unwrap_or(rel);
+        let stem = file.strip_suffix(".md").unwrap_or(file).to_lowercase();
+        let hits = self.by_stem.get(&stem)?;
+        hits.iter().copied().find(|&i| self.notes[i].rel == rel)
     }
 
     /// Notes whose frontmatter or body links to note `i`.

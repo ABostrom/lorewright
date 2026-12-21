@@ -27,9 +27,9 @@
 use lorewright_core::{Schema, Vault};
 
 use crate::canvas::{Point, Shape};
-use crate::event::{Answer, Click, Drag, Event, Request};
+use crate::event::{Answer, Click, Drag, Drop, Event, Mods, Request};
 use crate::node::Node;
-use crate::panel::{Cx, Panel, Problem, Saved};
+use crate::panel::{Around, Cx, Panel, Problem, Saved, Taker};
 use crate::value::Value;
 
 /// How many rows of a list the driver asks for: a screenful.
@@ -40,13 +40,29 @@ pub struct Driver {
     vault: Vault,
     schema: Option<Schema>,
     note: Option<usize>,
-    problems: Vec<Problem>,
+    around: Around,
+    plugin: String,
     tree: Node,
     /// Shapes by canvas and layer, kept until the layer's `rev` changes, as the app keeps them.
     shapes: Vec<Layer>,
     /// The rows last asked for, by list.
     rows: Vec<(String, Vec<Node>)>,
     requests: Vec<Request>,
+}
+
+/// What a list's props say about choosing its rows.
+struct List {
+    key: String,
+    count: usize,
+    one: bool,
+    many: bool,
+    selected: Vec<String>,
+}
+
+impl List {
+    fn chooses(&self) -> bool {
+        self.one || self.many
+    }
 }
 
 struct Layer {
@@ -74,7 +90,8 @@ impl Driver {
             vault,
             schema,
             note: None,
-            problems: Vec::new(),
+            around: Around::default(),
+            plugin: "plugin".into(),
             tree: Node::default(),
             shapes: Vec::new(),
             rows: Vec::new(),
@@ -85,17 +102,71 @@ impl Driver {
     }
 
     pub fn send(&mut self, event: Event) {
-        let mut cx = Cx::new(&self.vault, self.schema.as_ref(), self.note).with_problems(&self.problems);
+        let mut cx = Cx::new(
+            &self.vault,
+            self.schema.as_ref(),
+            self.note.map(|i| &self.vault.notes[i]),
+        )
+        .with(&self.around);
         self.panel.event(event, &mut cx);
         let (requests, redraw) = cx.finish();
-        self.requests.extend(requests);
+        self.requests.extend(requests.iter().cloned());
         if redraw {
             self.draw();
         }
+        for r in requests {
+            match r {
+                Request::Share { topic, json } => self.share(&format!("{}/{topic}", self.plugin), json),
+                Request::EditViews(edit) => {
+                    self.around.views.edit(edit);
+                    self.send(Event::ViewsChanged);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The plugin the panel belongs to, which its shared topics go under; `plugin` until this says.
+    pub fn of(mut self, plugin: &str) -> Self {
+        self.plugin = plugin.into();
+        self
+    }
+
+    /// Share a value as another plugin's panel would, as `<plugin>/<topic>` (None clears it).
+    pub fn share(&mut self, topic: &str, json: Option<String>) {
+        match json.clone() {
+            Some(j) => self.around.shared.insert(topic.into(), j),
+            None => self.around.shared.remove(topic),
+        };
+        self.send(Event::Shared {
+            topic: topic.into(),
+            json,
+        });
+    }
+
+    /// The vault's saved views, as the panel sees them.
+    pub fn saved_views(&self) -> &lorewright_core::views::Saved {
+        &self.around.views
+    }
+
+    pub fn set_saved_views(&mut self, saved: lorewright_core::views::Saved) {
+        self.around.views = saved;
+        self.send(Event::ViewsChanged);
+    }
+
+    /// Say which other panels take queries.
+    pub fn set_takers(&mut self, takers: Vec<Taker>) {
+        self.around.takers = takers;
+        self.draw();
     }
 
     fn draw(&mut self) {
-        let cx = Cx::new(&self.vault, self.schema.as_ref(), self.note).with_problems(&self.problems);
+        let cx = Cx::new(
+            &self.vault,
+            self.schema.as_ref(),
+            self.note.map(|i| &self.vault.notes[i]),
+        )
+        .with(&self.around);
         self.tree = self.panel.view(&cx);
         let mut problems = self.tree.problems();
         let mut layers = Vec::new();
@@ -140,31 +211,220 @@ impl Driver {
                 ));
             }
             problems.extend(rows.iter().flat_map(Node::problems));
+            let keys: Vec<&str> = rows.iter().map(|r| r.key.as_str()).collect();
+            if self.panel.keys(&list.key, want, &cx) != keys {
+                problems.push(format!("list '{}': `keys` and `rows` disagree", list.key));
+            }
+            let mut once = std::collections::BTreeSet::new();
+            if let Some(k) = keys.iter().find(|k| !once.insert(**k)) {
+                problems.push(format!("list '{}' has two rows with the key '{k}'", list.key));
+            }
             self.rows.push((list.key.clone(), rows));
         }
         assert!(problems.is_empty(), "the panel's tree: {}", problems.join("; "));
     }
 
-    /// Click the widget with this key; it must be there and not disabled.
+    /// Click the widget or row with this key; it must be there, not disabled, and answer clicks.
     pub fn click(&mut self, key: &str) {
+        self.click_as(key, Click::default());
+    }
+
+    /// [`Driver::click`] with keys held down or the middle button: the rest of `how` is filled in.
+    pub fn click_as(&mut self, key: &str, how: Click) {
         let n = self.node(key);
         assert!(!n.props.flag("disabled"), "'{key}' is disabled");
-        self.send(Event::Clicked(Click {
+        let answers = n.props.flag("clicks") || n.props.flag("sortable") || n.kind == "button";
+        let click = Event::Clicked(Click {
             key: key.into(),
-            count: 1,
+            count: how.count.max(1),
+            ..how.clone()
+        });
+        let list = self.list_of(key).filter(|l| l.chooses() && !how.middle);
+        assert!(answers || list.is_some(), "'{key}' doesn't answer clicks");
+        if let Some(list) = list {
+            let chosen = self.chosen_by(&list, key, how.mods);
+            self.choose_keys(&list.key, chosen);
+        }
+        if answers {
+            self.send(click);
+        }
+    }
+
+    /// Click it twice, as the app sends it: a row without `clicks` is opened.
+    pub fn double_click(&mut self, key: &str) {
+        self.click(key);
+        if self.node(key).props.flag("clicks") {
+            let count = 2;
+            self.send(Event::Clicked(Click {
+                key: key.into(),
+                count,
+                ..Default::default()
+            }));
+        } else {
+            self.open_row(key);
+        }
+    }
+
+    /// Enter on a row.
+    pub fn open_row(&mut self, row: &str) {
+        let key = self
+            .list_of(row)
+            .unwrap_or_else(|| panic!("'{row}' isn't a row"))
+            .key;
+        self.send(Event::Opened { key, row: row.into() });
+    }
+
+    /// Fold a tree's row that is open, or unfold one that is shut, by its arrow.
+    pub fn fold(&mut self, row: &str) {
+        let key = self
+            .list_of(row)
+            .unwrap_or_else(|| panic!("'{row}' isn't a row"))
+            .key;
+        let Some(Value::Flag(open)) = self.node(row).props.get("open") else {
+            panic!("'{row}' doesn't fold")
+        };
+        let open = !open;
+        self.send(Event::Folded {
+            key,
+            row: row.into(),
+            open,
+        });
+    }
+
+    /// Choose rows of a list, on screen or not, the last one clicked last.
+    pub fn choose(&mut self, list: &str, rows: &[&str]) {
+        let l = self.list(list);
+        assert!(l.chooses(), "the rows of '{list}' can't be chosen");
+        assert!(l.many || rows.len() <= 1, "'{list}' takes one chosen row");
+        let all = self.row_keys(&l);
+        for r in rows {
+            assert!(all.iter().any(|k| k == r), "'{list}' has no row '{r}'");
+        }
+        self.choose_keys(list, rows.iter().map(|r| r.to_string()).collect());
+    }
+
+    /// Ctrl A in a list.
+    pub fn choose_all(&mut self, list: &str) {
+        let l = self.list(list);
+        assert!(l.many, "'{list}' takes one chosen row");
+        let mut all = self.row_keys(&l);
+        // The row the keyboard is on stays it.
+        if let Some(i) = l.selected.last().and_then(|s| all.iter().position(|k| k == s)) {
+            let at = all.remove(i);
+            all.push(at);
+        }
+        self.choose_keys(list, all);
+    }
+
+    fn choose_keys(&mut self, list: &str, keys: Vec<String>) {
+        self.send(Event::Selected {
+            key: list.into(),
+            keys,
+        });
+    }
+
+    /// Right click a widget or row, and pick `value` from the menu that opens.
+    pub fn right_click(&mut self, key: &str, value: &str) {
+        let list = self.list_of(key);
+        if let Some(l) = list.as_ref().filter(|l| l.chooses())
+            && !l.selected.iter().any(|s| s == key)
+        {
+            self.choose_keys(&l.key, vec![key.into()]);
+        }
+        let menu = |n: &Node| {
+            (n.children.iter())
+                .find(|c| c.kind == "context-menu")
+                .map(|m| m.key.clone())
+        };
+        let found = menu(self.node(key)).or_else(|| menu(self.node(&list?.key)));
+        let menu = found.unwrap_or_else(|| panic!("'{key}' has no menu"));
+        self.set(&menu, value);
+    }
+
+    /// Drag a widget or row onto another. What it carries, and what the other takes, must agree;
+    /// a chosen row carries every chosen row.
+    pub fn drag_onto(&mut self, from: &str, to: &str) {
+        let chosen = match self.list_of(from) {
+            Some(l) if l.selected.iter().any(|s| s == from) => l.selected,
+            _ => vec![from.to_string()],
+        };
+        let items: Vec<String> = chosen
+            .iter()
+            .filter_map(|k| self.find(k)?.props.text("drag").map(str::to_string))
+            .collect();
+        assert!(!items.is_empty(), "'{from}' can't be dragged");
+        self.drop(&items.iter().map(String::as_str).collect::<Vec<_>>(), to);
+    }
+
+    /// Drop things (`note:Edda Vey`, `file:/tmp/map.png`) on a widget or row that takes their kind.
+    pub fn drop(&mut self, items: &[&str], key: &str) {
+        let accepts = self.node(key).props.texts("accept");
+        for i in items {
+            let kind = i.split(':').next().unwrap_or(i);
+            assert!(
+                accepts.iter().any(|a| a == kind),
+                "'{key}' doesn't take a {kind}, only {accepts:?}"
+            );
+        }
+        self.send(Event::Dropped(Drop {
+            items: items.iter().map(|i| i.to_string()).collect(),
+            key: key.into(),
             ..Default::default()
         }));
     }
 
-    /// Give the control with this key a value, as typing and Enter, a switch or a menu would.
+    /// Give the control with this key a value, as typing and Enter, a switch or a menu would. A
+    /// menu, choice or select must offer it.
     pub fn set(&mut self, key: &str, value: impl Into<Value>) {
+        let value = value.into();
         let n = self.node(key);
         assert!(!n.props.flag("disabled"), "'{key}' is disabled");
+        if matches!(n.kind.as_str(), "menu" | "context-menu" | "choice" | "select") {
+            let options: Vec<&Node> = n.walk().filter(|o| o.kind == "option").collect();
+            let found = options.iter().find(|o| o.props.get("value") == Some(&value));
+            let Some(found) = found else {
+                let offers: Vec<_> = options.iter().filter_map(|o| o.props.get("value")).collect();
+                panic!("'{key}' doesn't offer {value:?}, only {offers:?}")
+            };
+            assert!(!found.props.flag("disabled"), "{value:?} in '{key}' is disabled");
+        }
         self.send(Event::Changed {
             key: key.into(),
-            value: value.into(),
+            value,
             done: true,
         });
+    }
+
+    /// Type in a `live` input, still going on.
+    pub fn typing(&mut self, key: &str, text: &str) {
+        let n = self.node(key);
+        assert!(n.props.flag("live"), "'{key}' doesn't send what is being typed");
+        self.send(Event::Changed {
+            key: key.into(),
+            value: text.into(),
+            done: false,
+        });
+    }
+
+    /// Type in an input and press Enter, which presses the `enter` button beside it or in its
+    /// dialog.
+    pub fn enter(&mut self, key: &str, text: &str) {
+        self.set(key, text);
+        let is = |n: &&Node| n.kind == "button" && n.props.flag("enter");
+        let holds = |n: &Node| n.children.iter().any(|c| c.key == key);
+        let dialogs = self.tree.walk().filter(|n| n.kind == "dialog");
+        let button = dialogs
+            .filter(|d| d.find(key).is_some())
+            .find_map(|d| d.walk().find(is))
+            .or_else(|| {
+                self.tree
+                    .walk()
+                    .filter(|n| holds(n))
+                    .find_map(|p| p.children.iter().find(is))
+            });
+        if let Some(b) = button.map(|b| b.key.clone()) {
+            self.click(&b);
+        }
     }
 
     /// Click a shape.
@@ -223,7 +483,7 @@ impl Driver {
 
     /// What the checker now finds in the open note.
     pub fn set_problems(&mut self, problems: Vec<Problem>) {
-        self.problems = problems;
+        self.around.problems = problems;
         self.send(Event::Checked);
     }
 
@@ -246,6 +506,68 @@ impl Driver {
                 })
                 .map_err(str::to_string),
         });
+    }
+
+    /// The list with this key.
+    fn list(&self, key: &str) -> List {
+        let n = self.node(key);
+        assert!(
+            matches!(n.kind.as_str(), "list" | "table"),
+            "'{key}' isn't a list"
+        );
+        let select = n.props.text("select").unwrap_or("none");
+        List {
+            key: key.into(),
+            count: n.props.number("count").unwrap_or(0.) as usize,
+            one: select == "one",
+            many: select == "many",
+            selected: n.props.texts("selected").to_vec(),
+        }
+    }
+
+    /// The list whose row on show this is.
+    fn list_of(&self, row: &str) -> Option<List> {
+        let (key, _) = (self.rows.iter()).find(|(_, rows)| rows.iter().any(|r| r.key == row))?;
+        Some(self.list(key))
+    }
+
+    fn row_keys(&mut self, list: &List) -> Vec<String> {
+        let cx = Cx::new(
+            &self.vault,
+            self.schema.as_ref(),
+            self.note.map(|i| &self.vault.notes[i]),
+        )
+        .with(&self.around);
+        self.panel.keys(&list.key, 0..list.count, &cx)
+    }
+
+    /// The rows chosen after a click on `row` with these keys down, a Shift run starting at the last one.
+    fn chosen_by(&mut self, list: &List, row: &str, mods: Mods) -> Vec<String> {
+        let mut chosen = if list.many && (mods.ctrl || mods.shift) {
+            list.selected.clone()
+        } else {
+            Vec::new()
+        };
+        if list.many && mods.shift {
+            let all = self.row_keys(list);
+            let at = |k: &str| all.iter().position(|x| x == k);
+            let to = at(row).expect("a row on show is in the list");
+            let from = chosen.last().and_then(|k| at(k)).unwrap_or(to);
+            if !mods.ctrl {
+                chosen.clear();
+            }
+            let mut run = all[from.min(to)..=from.max(to)].to_vec();
+            if to < from {
+                run.reverse();
+            }
+            chosen.retain(|k| !run.contains(k));
+            chosen.extend(run);
+        } else if chosen.iter().any(|k| k == row) {
+            chosen.retain(|k| k != row);
+        } else {
+            chosen.push(row.into());
+        }
+        chosen
     }
 
     /// What the panel asked for since this was last called.

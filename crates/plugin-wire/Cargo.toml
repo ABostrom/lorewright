@@ -9,3 +9,4 @@ license.workspace = true
 lorewright-core = { path = "../core" }
 lorewright-panel = { path = "../panel" }
 lorewright-plugin = { path = "../plugin" }
+serde_json.workspace = true

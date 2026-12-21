@@ -6,12 +6,7 @@
 //! once here, as a macro that each side runs over its own.
 
 #[doc(hidden)]
-pub use {lorewright_core, lorewright_panel, lorewright_plugin};
-
-/// The most widgets in one tree, and the most one may be nested: a tree past either is a mistake,
-/// and drawing it would stall the window.
-pub const MOST_WIDGETS: usize = 50_000;
-pub const MOST_NESTED: usize = 128;
+pub use {lorewright_core, lorewright_panel, lorewright_plugin, serde_json};
 
 /// Makes `to_*` and `from_*` functions between Lorewright's types and the generated ones, given
 /// the paths of the generated `types` and `panels` interfaces.
@@ -150,11 +145,11 @@ macro_rules! conversions {
             if list.is_empty() {
                 return Err("an empty tree".into());
             }
-            if list.len() > $crate::MOST_WIDGETS {
+            if list.len() > $crate::lorewright_panel::MOST_WIDGETS {
                 return Err(format!(
                     "a tree of {} widgets; {} is the most",
                     list.len(),
-                    $crate::MOST_WIDGETS
+                    $crate::lorewright_panel::MOST_WIDGETS
                 ));
             }
             // Last to first: every child is ready by the time its parent wants it.
@@ -174,10 +169,10 @@ macro_rules! conversions {
                     deep = deep.max(d);
                     children.push(child);
                 }
-                if deep >= $crate::MOST_NESTED {
+                if deep >= $crate::lorewright_panel::MOST_NESTED {
                     return Err(format!(
                         "widgets nested more than {} deep",
-                        $crate::MOST_NESTED
+                        $crate::lorewright_panel::MOST_NESTED
                     ));
                 }
                 let node = p::Node {
@@ -271,6 +266,7 @@ macro_rules! conversions {
             wp::Answer {
                 line: a.line,
                 json: a.json,
+                more: Vec::new(),
             }
         }
 
@@ -323,12 +319,15 @@ macro_rules! conversions {
                     at: to_point(c.at),
                     count: c.count,
                     right: c.right,
+                    middle: c.middle,
                     mods: to_mods(c.mods),
+                    more: Vec::new(),
                 }),
                 E::Changed { key, value, done } => W::Changed(wp::ChangeOf {
                     key,
                     value: to_value(value),
                     done,
+                    more: Vec::new(),
                 }),
                 E::Selected { key, keys } => W::Selected((key, keys)),
                 E::Opened { key, row } => W::Opened((key, row)),
@@ -340,30 +339,47 @@ macro_rules! conversions {
                     now: to_point(d.to),
                     ended: d.ended,
                     mods: to_mods(d.mods),
+                    more: Vec::new(),
                 }),
                 E::Dropped(d) => W::Dropped(wp::Drop {
                     items: d.items,
                     key: d.key,
                     shape: d.shape,
                     at: to_point(d.at),
+                    more: Vec::new(),
                 }),
                 E::Hovered { canvas, shape, at } => W::Hovered(wp::Hover {
                     canvas,
                     shape,
                     at: to_point(at),
+                    more: Vec::new(),
                 }),
                 E::Camera { canvas, camera } => W::Camera((canvas, to_camera(camera))),
                 E::Dismissed { key } => W::Dismissed(key),
-                E::Command(c) => W::Command(c),
+                E::Command { name, key, shape } => W::Command(wp::Pressed {
+                    name,
+                    key,
+                    shape,
+                    more: Vec::new(),
+                }),
+                E::Tick { key } => W::Tick(key),
                 E::NoteOpened => W::NoteOpened,
                 E::VaultChanged => W::VaultChanged,
+                E::Checked => W::Checked,
+                E::ViewsChanged => W::ViewsChanged,
                 E::Query(q) => W::Query(q),
+                E::View { name, query } => W::View((name, query)),
                 E::Shared { topic, json } => W::Shared((topic, json)),
                 E::Done { key, result } => W::Done((key, result.map(to_answer))),
                 E::Progress { key, line, part } => W::Progress((key, line, part)),
                 E::Other { name, props } => W::Other(wp::Named {
                     name,
                     props: to_props(props),
+                }),
+                // A kind added without a case here: its name is lost, but not the plugin.
+                _ => W::Other(wp::Named {
+                    name: String::new(),
+                    props: Vec::new(),
                 }),
             }
         }
@@ -378,6 +394,7 @@ macro_rules! conversions {
                     at: from_point(c.at),
                     count: c.count,
                     right: c.right,
+                    middle: c.middle,
                     mods: from_mods(c.mods),
                 }),
                 W::Changed(c) => E::Changed {
@@ -412,10 +429,18 @@ macro_rules! conversions {
                     camera: from_camera(camera),
                 },
                 W::Dismissed(key) => E::Dismissed { key },
-                W::Command(c) => E::Command(c),
+                W::Command(c) => E::Command {
+                    name: c.name,
+                    key: c.key,
+                    shape: c.shape,
+                },
+                W::Tick(key) => E::Tick { key },
                 W::NoteOpened => E::NoteOpened,
                 W::VaultChanged => E::VaultChanged,
+                W::Checked => E::Checked,
+                W::ViewsChanged => E::ViewsChanged,
                 W::Query(q) => E::Query(q),
+                W::View((name, query)) => E::View { name, query },
                 W::Shared((topic, json)) => E::Shared { topic, json },
                 W::Done((key, result)) => E::Done {
                     key,
@@ -433,24 +458,39 @@ macro_rules! conversions {
             use p::Request as R;
             use wp::Request as W;
             match r {
-                R::Change {
-                    key,
-                    change,
-                    warned,
-                } => W::Change(wp::ChangeRequest {
+                R::Change { key, change } => W::Change(wp::ChangeRequest {
                     key,
                     change: to_change(change),
-                    warned,
+                    more: Vec::new(),
                 }),
                 R::Undo { key } => W::Undo(key),
-                R::OpenNote { note, tab, front } => W::OpenNote(wp::OpenRequest { note, tab, front }),
+                R::OpenNote { note, tab, front } => W::OpenNote(wp::OpenRequest {
+                    note,
+                    tab,
+                    front,
+                    more: Vec::new(),
+                }),
                 R::Ask { what, props } => W::Ask(wp::Named {
                     name: what,
                     props: to_props(props),
                 }),
                 R::Hand { to, query } => W::Hand((to, query)),
+                R::HandView { to, name, query } => W::HandView((to, name, query)),
+                R::EditViews(edit) => W::EditViews($crate::serde_json::to_string(&edit).unwrap_or_default()),
                 R::Share { topic, json } => W::Share((topic, json)),
-                R::Start { key, job, json } => W::Start(wp::StartRequest { key, job, json }),
+                R::Start {
+                    key,
+                    job,
+                    json,
+                    picked,
+                } => W::Start(wp::StartRequest {
+                    key,
+                    job,
+                    json,
+                    picked,
+                    more: Vec::new(),
+                }),
+                R::After { key, ms } => W::After((key, ms)),
                 R::Stop { key } => W::Stop(key),
                 R::Show {
                     canvas,
@@ -460,6 +500,7 @@ macro_rules! conversions {
                     canvas,
                     points: points.into_iter().map(to_point).collect(),
                     camera: camera.map(to_camera),
+                    more: Vec::new(),
                 }),
                 R::Focus { key } => W::Focus(key),
                 R::Reveal { key, row } => W::Reveal((key, row as u32)),
@@ -476,11 +517,16 @@ macro_rules! conversions {
                     save,
                     folder,
                     name,
+                    more: Vec::new(),
                 }),
                 R::Say { line, error } => W::Say((line, error)),
                 R::Other { name, props } => W::Other(wp::Named {
                     name,
                     props: to_props(props),
+                }),
+                _ => W::Other(wp::Named {
+                    name: String::new(),
+                    props: Vec::new(),
                 }),
             }
         }
@@ -492,7 +538,6 @@ macro_rules! conversions {
                 W::Change(c) => R::Change {
                     key: c.key,
                     change: from_change(c.change),
-                    warned: c.warned,
                 },
                 W::Undo(key) => R::Undo { key },
                 W::OpenNote(o) => R::OpenNote {
@@ -505,12 +550,22 @@ macro_rules! conversions {
                     props: from_props(a.props),
                 },
                 W::Hand((to, query)) => R::Hand { to, query },
+                W::HandView((to, name, query)) => R::HandView { to, name, query },
+                W::EditViews(json) => match $crate::serde_json::from_str(&json) {
+                    Ok(edit) => R::EditViews(edit),
+                    Err(e) => R::Say {
+                        line: format!("the saved views weren't changed: {e}"),
+                        error: true,
+                    },
+                },
                 W::Share((topic, json)) => R::Share { topic, json },
                 W::Start(s) => R::Start {
                     key: s.key,
                     job: s.job,
                     json: s.json,
+                    picked: s.picked,
                 },
+                W::After((key, ms)) => R::After { key, ms },
                 W::Stop(key) => R::Stop { key },
                 W::Show(s) => R::Show {
                     canvas: s.canvas,

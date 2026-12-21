@@ -1,9 +1,10 @@
 //! A panel: the trait a plugin's view implements, and what it is given.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use lorewright_core::ops::{Change, Ops};
-use lorewright_core::{Schema, Vault};
+use lorewright_core::ops::Ops;
+use lorewright_core::{Note, Schema, Vault, views};
 
 use crate::canvas::{Point, Shape};
 use crate::event::{Camera, Event, Request};
@@ -47,6 +48,47 @@ pub struct Takes {
     pub picked: bool,
 }
 
+/// A panel that can be handed a query now ([`PanelSpec::takes`]).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Taker {
+    pub role: String,
+    pub takes: Takes,
+}
+
+impl Taker {
+    /// "Show on timeline", or "Show 3 on timeline" for that many picked notes.
+    pub fn label(&self, picked: usize) -> String {
+        match picked {
+            0 | 1 => format!("Show {}", self.takes.place),
+            n => format!("Show {n} {}", self.takes.place),
+        }
+    }
+}
+
+/// What a panel can know of the others, which the app keeps.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Around {
+    /// The panels that take queries, in button order, without the one that asks.
+    pub takers: Vec<Taker>,
+    /// Shared values as JSON, by the plugin that shares each and its own name for it:
+    /// `browser/selection`.
+    pub shared: BTreeMap<String, String>,
+    /// What the checker finds in the open note.
+    pub problems: Vec<Problem>,
+    pub views: views::Saved,
+}
+
+static ALONE: Around = Around {
+    takers: Vec::new(),
+    shared: BTreeMap::new(),
+    problems: Vec::new(),
+    views: views::Saved {
+        list: Vec::new(),
+        loaded: None,
+        deleted: None,
+    },
+};
+
 /// Makes a panel, as it was left.
 pub type Make = &'static (dyn Fn(&Cx, Saved) -> Box<dyn Panel> + Sync);
 
@@ -63,7 +105,7 @@ pub struct PanelSpec {
     pub slots: Vec<Slot>,
     pub takes: Option<Takes>,
     /// Keys the panel answers while it has the keyboard: (`ctrl-z`, `undo`) sends
-    /// `Event::Command("undo")`. The user can change them.
+    /// [`Event::Command`] with `undo`. The user can change them. Keys typed in an input stay the input's.
     pub keys: &'static [(&'static str, &'static str)],
     /// The names panels had before roles, so saved layouts still find them.
     pub was: &'static [&'static str],
@@ -105,10 +147,10 @@ pub struct Cx<'a> {
     /// The open vault. With no vault open there are no panels.
     pub vault: &'a Vault,
     pub schema: Option<&'a Schema>,
-    /// The open note, as an index into `vault.notes`.
-    pub note: Option<usize>,
-    /// What the checker last found in the open note, by every rule that is on.
-    pub problems: &'a [Problem],
+    /// The open note. Everywhere else a note is named by its path under the notes folder
+    /// (`People/Edda Vey.md`), which is unique; a name is only for people to read.
+    pub note: Option<&'a Note>,
+    around: &'a Around,
     requests: Vec<Request>,
     same: bool,
 }
@@ -120,7 +162,9 @@ pub struct Cx<'a> {
 /// A call that takes too long is stopped, and the panel shown as failed with a Restart button, so
 /// give long work to a job ([`Cx::start`]).
 pub trait Panel {
-    /// The whole tree, asked for after every event unless it said [`Cx::same`].
+    /// The whole tree, asked for after every event unless it said [`Cx::same`], with
+    /// [`Panel::status`] and [`Panel::unsaved`]. Don't read files here: what is slow or on disk is for
+    /// `event`, or a job.
     fn view(&mut self, cx: &Cx) -> Node;
 
     /// The shapes of one layer of a canvas, asked for when its `rev` changes.
@@ -128,13 +172,20 @@ pub trait Panel {
         Vec::new()
     }
 
-    /// Rows of a list or table, as `item` widgets: the ones about to be seen.
+    /// Rows of a list or table, as `item` widgets: the ones about to be seen. Fewer than asked for
+    /// means the rest aren't ready: Lorewright shows empty rows, and asks again when `rev` changes.
     fn rows(&mut self, _list: &str, _range: Range<usize>, _cx: &Cx) -> Vec<Node> {
         Vec::new()
     }
 
+    /// The keys of rows, on screen or not: a Shift click and Ctrl A choose rows that were never
+    /// drawn. Answer it without building the rows where a list can be long.
+    fn keys(&mut self, list: &str, range: Range<usize>, cx: &Cx) -> Vec<String> {
+        self.rows(list, range, cx).into_iter().map(|r| r.key).collect()
+    }
+
     /// The bytes of a picture named by an `image`'s `blob`: PNG, JPEG or SVG. Asked for once per name,
-    /// so give a changed picture a new one.
+    /// so give a changed picture a new one. At most [`crate::MOST_BYTES`].
     fn blob(&mut self, _name: &str, _cx: &Cx) -> Vec<u8> {
         Vec::new()
     }
@@ -158,26 +209,70 @@ pub trait Panel {
 }
 
 impl<'a> Cx<'a> {
-    pub fn new(vault: &'a Vault, schema: Option<&'a Schema>, note: Option<usize>) -> Self {
+    pub fn new(vault: &'a Vault, schema: Option<&'a Schema>, note: Option<&'a Note>) -> Self {
         Cx {
             vault,
             schema,
             note,
-            problems: &[],
+            around: &ALONE,
             requests: Vec::new(),
             same: false,
         }
     }
 
-    pub fn with_problems(mut self, problems: &'a [Problem]) -> Self {
-        self.problems = problems;
+    /// What it knows of the rest of the window, for a host passing it on.
+    pub fn around(&self) -> &'a Around {
+        self.around
+    }
+
+    /// Tell it about the other panels.
+    pub fn with(mut self, around: &'a Around) -> Self {
+        self.around = around;
         self
     }
 
-    /// A link to a note by its index. It goes by path, so it is the right one of two with the same name.
-    pub fn link(&self, note: usize) -> Node {
-        let n = &self.vault.notes[note];
-        crate::node::note(n.rel.trim_end_matches(".md")).prop("text", n.stem.clone())
+    /// The panels a query can be handed to ([`Cx::hand`]), for "Show on timeline" buttons.
+    pub fn takers(&self) -> &'a [Taker] {
+        &self.around.takers
+    }
+
+    /// The value a plugin shares, as `<plugin>/<topic>`; None when there is none, or it isn't a `T`.
+    pub fn shared<T: serde::de::DeserializeOwned>(&self, topic: &str) -> Option<T> {
+        serde_json::from_str(self.around.shared.get(topic)?).ok()
+    }
+
+    /// Share a value with every panel, or clear it. Topics are the plugin's own: `selection` shared by
+    /// `browser` is `browser/selection` to everyone. They hear [`Event::Shared`], and so does this
+    /// panel: until then [`Cx::shared`] still gives the old value.
+    pub fn share(&mut self, topic: &str, value: Option<&impl serde::Serialize>) {
+        match value.map(serde_json::to_string).transpose() {
+            Ok(json) => self.request(Request::Share {
+                topic: topic.into(),
+                json,
+            }),
+            Err(e) => self.say_error(e.to_string()),
+        }
+    }
+
+    /// What the checker last found in the open note, by every rule that is on.
+    pub fn problems(&self) -> &'a [Problem] {
+        &self.around.problems
+    }
+
+    /// The vault's saved views, which one is loaded, and the last one removed.
+    pub fn saved_views(&self) -> &'a views::Saved {
+        &self.around.views
+    }
+
+    /// Change the saved views. It is made to the list as it is by then, and shows once
+    /// [`Event::ViewsChanged`] comes.
+    pub fn edit_views(&mut self, edit: views::Edit) {
+        self.request(Request::EditViews(edit));
+    }
+
+    /// A link to a note, by its path, so it is the right one of two with the same name.
+    pub fn link(&self, note: &Note) -> Node {
+        crate::node::note(note.rel.clone()).prop("text", note.stem.clone())
     }
 
     /// Nothing on show changed, so don't ask for the tree again.
@@ -191,63 +286,80 @@ impl<'a> Cx<'a> {
     }
 
     /// Change notes, as one checked step the user can undo: `f` works it out on [`Ops`]. How it went
-    /// comes as [`Event::Done`] with `key`; an error of `f`'s own comes straight back.
+    /// comes as [`Event::Done`] with `key`; an error of `f`'s own comes straight back. When the
+    /// checker would find new errors, Lorewright shows them and asks the user first.
     pub fn change(
         &mut self,
         key: &str,
         label: &str,
         f: impl FnOnce(&mut Ops) -> Result<(), String>,
     ) -> Result<(), String> {
-        let change = self.work_out(label, f)?;
-        self.request(Request::Change {
-            key: key.into(),
-            change,
-            warned: false,
-        });
-        Ok(())
-    }
-
-    /// [`Cx::change`] for one the user has already been warned about (deleting a note that others
-    /// link to): it is made even if the checker finds new errors.
-    pub fn change_warned(
-        &mut self,
-        key: &str,
-        label: &str,
-        f: impl FnOnce(&mut Ops) -> Result<(), String>,
-    ) -> Result<(), String> {
-        let change = self.work_out(label, f)?;
-        self.request(Request::Change {
-            key: key.into(),
-            change,
-            warned: true,
-        });
-        Ok(())
-    }
-
-    fn work_out(
-        &self,
-        label: &str,
-        f: impl FnOnce(&mut Ops) -> Result<(), String>,
-    ) -> Result<Change, String> {
         let mut ops = Ops::new(self.vault, self.schema, label);
         f(&mut ops)?;
-        Ok(ops.into_change())
+        self.request(Request::Change {
+            key: key.into(),
+            change: ops.into_change(),
+        });
+        Ok(())
     }
 
-    /// Make a note the open one.
-    pub fn open(&mut self, note: usize) {
+    /// Make a note the open one, by its path.
+    pub fn open(&mut self, note: &str) {
         self.open_as(note, false, false);
     }
 
     /// [`Cx::open`]: in a new tab, or bringing the note panel forward.
-    pub fn open_as(&mut self, note: usize, tab: bool, front: bool) {
-        if let Some(n) = self.vault.notes.get(note) {
-            self.request(Request::OpenNote {
-                note: n.rel.clone(),
-                tab,
-                front,
-            });
+    pub fn open_as(&mut self, note: &str, tab: bool, front: bool) {
+        self.request(Request::OpenNote {
+            note: note.into(),
+            tab,
+            front,
+        });
+    }
+
+    /// Start one of the plugin's jobs with `args`; it reports as `Progress` and `Done` with `key`.
+    pub fn start(&mut self, key: &str, job: &str, args: &impl serde::Serialize) {
+        self.start_with(key, job, args, Vec::new());
+    }
+
+    /// [`Cx::start`] with files the user picked or dropped, by the names the panel was given for
+    /// them. The job finds them in `JobCx::picked`.
+    pub fn start_with(&mut self, key: &str, job: &str, args: &impl serde::Serialize, picked: Vec<String>) {
+        match serde_json::to_string(args) {
+            Ok(json) => self.request(Request::Start {
+                key: key.into(),
+                job: job.into(),
+                json,
+                picked,
+            }),
+            Err(e) => self.say_error(e.to_string()),
         }
+    }
+
+    /// Hear [`Event::Tick`] with `key` once, after this long. Asking again with the same key starts
+    /// the wait over.
+    pub fn after(&mut self, key: &str, wait: std::time::Duration) {
+        self.request(Request::After {
+            key: key.into(),
+            ms: wait.as_millis() as u64,
+        });
+    }
+
+    /// Give a query to the panel in `role`, and bring it forward.
+    pub fn hand(&mut self, role: &str, query: impl Into<String>) {
+        self.request(Request::Hand {
+            to: role.into(),
+            query: query.into(),
+        });
+    }
+
+    /// Have the panel in `role` show a saved view, and bring it forward.
+    pub fn hand_view(&mut self, role: &str, view: &views::View) {
+        self.request(Request::HandView {
+            to: role.into(),
+            name: view.name.clone(),
+            query: view.query.clone(),
+        });
     }
 
     /// Open one of Lorewright's own dialogs: see [`Request::Ask`].
@@ -258,23 +370,11 @@ impl<'a> Cx<'a> {
         });
     }
 
-    /// Start one of the plugin's jobs with `args`; it reports as `Progress` and `Done` with `key`.
-    pub fn start(&mut self, key: &str, job: &str, args: &impl serde::Serialize) {
-        match serde_json::to_string(args) {
-            Ok(json) => self.request(Request::Start {
-                key: key.into(),
-                job: job.into(),
-                json,
-            }),
-            Err(e) => self.say_error(e.to_string()),
-        }
-    }
-
-    /// Give a query to the panel in `role`, and bring it forward.
-    pub fn hand(&mut self, role: &str, query: impl Into<String>) {
-        self.request(Request::Hand {
-            to: role.into(),
-            query: query.into(),
+    /// Scroll a list just far enough to show a row.
+    pub fn reveal(&mut self, list: &str, row: usize) {
+        self.request(Request::Reveal {
+            key: list.into(),
+            row,
         });
     }
 

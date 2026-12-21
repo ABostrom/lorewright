@@ -247,7 +247,7 @@ impl GraphPanel {
             "graph" => {
                 if let Some(i) = cx.vault.index_of(&click.shape) {
                     self.hovered = None;
-                    cx.open_as(i, click.mods.ctrl, false);
+                    cx.open_as(&cx.vault.notes[i].rel, click.mods.ctrl, false);
                 }
                 return false;
             }
@@ -284,7 +284,7 @@ fn narrowing(text: &str, v: &Vault, schema: Option<&Schema>) -> Keep {
 
 impl Panel for GraphPanel {
     fn view(&mut self, cx: &Cx) -> Node {
-        let Some(c) = cx.note else {
+        let Some(c) = here(cx) else {
             return nothing("Open a note to see what it connects to.");
         };
         if self.stale {
@@ -301,7 +301,7 @@ impl Panel for GraphPanel {
     }
 
     fn layer(&mut self, _canvas: &str, layer: &str, cx: &Cx) -> Vec<Shape> {
-        let Some(c) = cx.note else {
+        let Some(c) = here(cx) else {
             return Vec::new();
         };
         let dots = self.dots(cx.vault, c);
@@ -401,8 +401,11 @@ impl GraphPanel {
             Keep::Bad(e) => Some(shorten(e, 60)),
             _ => None,
         };
-        let views = lorewright_core::views::load(&cx.vault.root);
-        let mut choices: Vec<Node> = views.into_iter().map(|w| option(w.query, w.name)).collect();
+        let views = &cx.saved_views().list;
+        let mut choices: Vec<Node> = views
+            .iter()
+            .map(|w| option(w.query.clone(), w.name.clone()))
+            .collect();
         if choices.is_empty() {
             choices.push(option("", "No saved views yet").disabled(true));
         } else {
@@ -965,4 +968,9 @@ impl GraphPanel {
 /// The point `part` of the way from `a` to `b`.
 fn between(a: Point, b: Point, part: f32) -> Point {
     at(a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part)
+}
+
+/// Where the open note is in the vault.
+fn here(cx: &Cx) -> Option<usize> {
+    cx.vault.index_of(&cx.note?.rel)
 }

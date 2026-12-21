@@ -16,6 +16,7 @@ mod instance;
 mod news;
 pub mod pack;
 mod panel;
+mod scope;
 
 pub use adapter::Package;
 pub use lorewright_plugin::manifest::Manifest;

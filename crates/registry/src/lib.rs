@@ -140,13 +140,19 @@ pub fn install(all: &Plugins, settings: &Settings, root: Option<&std::path::Path
     trouble
 }
 
-/// Record the built-in plugins that are off in `settings`, with their hiders. Only built-in ones:
-/// a switched-off extension's code is never run.
+/// Lorewright's own plugins that keep secrets, known even when their packages are missing.
+const KEEPERS: &[&str] = &["gm-notes", "knowledge"];
+
+/// Record who would keep secrets and isn't running: Lorewright's own plugins that are off in
+/// `settings`, with their hiders, and any keeper that is off or not installed. An extension that is
+/// off is never run, so one of those counts as hiding everything it might.
 pub fn keep_watch(all: &Plugins, settings: &Settings) {
     use lorewright_core::visibility::{Idle, set_idle};
-    let idle = bundled()
-        .into_iter()
-        .filter(|p| !all.runs(settings, p.info().id))
+    let mine = bundled();
+    let off = |id: &str| !all.runs(settings, id);
+    let mut idle: Vec<Idle> = mine
+        .iter()
+        .filter(|p| off(p.info().id))
         .filter_map(|p| {
             let info = p.info();
             Some(Idle {
@@ -156,7 +162,38 @@ pub fn keep_watch(all: &Plugins, settings: &Settings) {
             })
         })
         .collect();
+    let known = |id: &str| mine.iter().any(|p| p.info().id == id);
+    let keepers = KEEPERS
+        .iter()
+        .copied()
+        .chain(settings.keepers.iter().map(String::as_str));
+    for id in keepers {
+        if off(id) && !known(id) && !idle.iter().any(|p| p.id == id) {
+            // Leaked once for each such name: they are few, and kept in the vault's settings.
+            let id = lorewright_plugin::manifest::leak(id);
+            idle.push(Idle {
+                id,
+                name: all.get(id).map_or(id, |p| p.info().name),
+                hider: std::sync::Arc::new(AllHider),
+            });
+        }
+    }
     set_idle(idle);
+}
+
+/// Stands for a keeper that can't be asked.
+struct AllHider;
+
+impl lorewright_core::visibility::Hider for AllHider {
+    fn hidden(&self, body: &str) -> Vec<lorewright_core::visibility::Hidden> {
+        if body.trim().is_empty() {
+            return Vec::new();
+        }
+        vec![lorewright_core::visibility::Hidden {
+            lines: 0..body.split('\n').count(),
+            from: lorewright_core::visibility::Trust::Shared,
+        }]
+    }
 }
 
 /// A switched-off plugin's [`Plugin::hides`], asked only to see what would go out. If it crashes, it

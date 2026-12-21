@@ -2,7 +2,8 @@
 /// Map and Publish plugins run on it. Two rules make it last after that:
 ///
 /// 1. A type never changes: an added field or case stops plugins already built from loading. New
-///    detail goes in a `props` list, or as an `other` case.
+///    detail goes in a `props` or `more` list, or as an `other` case. `more` is empty until a later
+///    version gives it something; ignore what you don't know in it.
 /// 2. The host looks each exported interface up by name and calls only those a plugin's manifest
 ///    declares. So a new interface never breaks a plugin that was built without it.
 ///
@@ -130,14 +131,35 @@ interface vault {
     apply: func(change: change, terms: terms) -> result<applied, string>;
 }
 
+/// What a panel can know of the rest of the window.
+interface desk {
+    use types.{prop};
+    /// A panel that can be handed a query: "Show" and then `place`.
+    record taker { role: string, place: string, about: string, picked: bool }
+    record problem { kind: string, message: string, warning: bool }
+    record around {
+        takers: list<taker>,
+        /// Shared values as JSON, by `<plugin>/<topic>`.
+        shared: list<tuple<string, string>>,
+        /// What the checker finds in the open note.
+        problems: list<problem>,
+        /// The vault's saved views as JSON: `list`, `loaded`, `deleted`.
+        views: string,
+        more: list<prop>,
+    }
+    /// None when nothing has changed since this instance last asked.
+    look: func() -> option<around>;
+}
+
 /// Asking other plugins, and Lorewright itself (`host.`...).
 interface contracts {
     use types.{problem};
-    /// Ask whoever provides `contract`, in JSON as the contract sets out.
-    ask: func(contract: string, function: string, json: string) -> result<string, problem>;
+    /// Ask whoever provides `contract`, in JSON as the contract sets out. `version` is the one this
+    /// plugin was written for (`1.2`): a provider of another major, or an older minor, won't do.
+    ask: func(contract: string, version: string, function: string, json: string) -> result<string, problem>;
     /// Ask everyone who provides it: each plugin's id and its answer. Ones that fail are left out,
     /// and reported.
-    ask-all: func(contract: string, function: string, json: string) -> list<tuple<string, string>>;
+    ask-all: func(contract: string, version: string, function: string, json: string) -> list<tuple<string, string>>;
 }
 
 // ---- What a plugin offers: any of these ----
@@ -201,7 +223,9 @@ interface actions {
 /// Long work in an instance of its own.
 interface jobs {
     record done { line: string, json: option<string> }
-    run: func(name: string, json: string) -> result<done, string>;
+    /// `picked`: where the files and folders the user picked for it are, for reading and writing
+    /// while it runs.
+    run: func(name: string, json: string, picked: list<string>) -> result<done, string>;
 }
 
 interface build-steps {
@@ -293,12 +317,19 @@ interface panels {
     record camera { x: f32, y: f32, zoom-x: f32, zoom-y: f32 }
 
     flags mods { shift, ctrl, alt }
-    record click { key: string, shape: string, at: point, count: u8, right: bool, mods: mods }
-    record drag { canvas: string, shape: string, start: point, now: point, ended: bool, mods: mods }
-    record drop { items: list<string>, key: string, shape: string, at: point }
-    record change-of { key: string, value: value, done: bool }
-    record hover { canvas: string, shape: string, at: point }
-    record answer { line: string, json: option<string> }
+    record click {
+        key: string, shape: string, at: point, count: u8, right: bool, middle: bool, mods: mods,
+        more: list<prop>,
+    }
+    record drag {
+        canvas: string, shape: string, start: point, now: point, ended: bool, mods: mods,
+        more: list<prop>,
+    }
+    record drop { items: list<string>, key: string, shape: string, at: point, more: list<prop> }
+    record change-of { key: string, value: value, done: bool, more: list<prop> }
+    record hover { canvas: string, shape: string, at: point, more: list<prop> }
+    record pressed { name: string, key: string, shape: string, more: list<prop> }
+    record answer { line: string, json: option<string>, more: list<prop> }
     record named { name: string, props: list<prop> }
 
     variant event {
@@ -312,21 +343,25 @@ interface panels {
         hovered(hover),
         camera(tuple<string, camera>),
         dismissed(string),
-        command(string),
+        command(pressed),
+        tick(string),
         note-opened,
         vault-changed,
+        checked,
+        views-changed,
         query(string),
+        view(tuple<string, string>),
         shared(tuple<string, option<string>>),
         done(tuple<string, result<answer, string>>),
         progress(tuple<string, string, option<f32>>),
         other(named),
     }
 
-    record change-request { key: string, change: change, warned: bool }
-    record open-request { note: string, tab: bool, front: bool }
-    record start-request { key: string, job: string, json: string }
-    record show-request { canvas: string, points: list<point>, camera: option<camera> }
-    record pick-request { key: string, save: bool, folder: bool, name: string }
+    record change-request { key: string, change: change, more: list<prop> }
+    record open-request { note: string, tab: bool, front: bool, more: list<prop> }
+    record start-request { key: string, job: string, json: string, picked: list<string>, more: list<prop> }
+    record show-request { canvas: string, points: list<point>, camera: option<camera>, more: list<prop> }
+    record pick-request { key: string, save: bool, folder: bool, name: string, more: list<prop> }
 
     variant request {
         change(change-request),
@@ -334,9 +369,13 @@ interface panels {
         open-note(open-request),
         ask(named),
         hand(tuple<string, string>),
+        hand-view(tuple<string, string, string>),
+        /// One change to the saved views, as JSON.
+        edit-views(string),
         share(tuple<string, option<string>>),
         start(start-request),
         stop(string),
+        after(tuple<string, u64>),
         show(show-request),
         focus(string),
         reveal(tuple<string, u32>),
@@ -350,13 +389,15 @@ interface panels {
 
     record status { text: string, icon: string, tip: string, loud: bool }
     record saved { shared: list<prop>, %own: string }
-    record shown { tree: list<node>, status: option<status>, unsaved: bool }
+    record shown { tree: list<node>, status: option<status>, unsaved: bool, more: list<prop> }
 
     resource panel {
         constructor(role: string, saved: saved);
         view: func() -> shown;
         layer: func(canvas: string, layer: string) -> list<shape>;
         rows: func(key: string, start: u32, end: u32) -> list<list<node>>;
+        /// The keys of rows, on screen or not.
+        keys: func(key: string, start: u32, end: u32) -> list<string>;
         blob: func(name: string) -> list<u8>;
         /// What it asks for, and whether to ask for the view again.
         event: func(event: event) -> tuple<list<request>, bool>;
@@ -369,6 +410,7 @@ interface panels {
 world everything {
     import context;
     import vault;
+    import desk;
     import contracts;
     export plugin;
     export checks;

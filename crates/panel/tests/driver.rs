@@ -63,7 +63,7 @@ impl Panel for Dots {
                 self.rev += 1;
             }
             Event::Clicked(c) if c.key == "rename" => {
-                let name = cx.vault.notes[cx.note.unwrap()].stem.clone();
+                let name = cx.note.unwrap().stem.clone();
                 if let Err(e) = cx.change("renamed", "rename", |ops| ops.rename(&name, "Ash", false)) {
                     self.said = e;
                 }
@@ -112,10 +112,10 @@ fn a_panel_can_be_driven_without_a_window() {
     // A change is asked for, not made: the notes are as they were.
     d.click("rename");
     let asked = d.asked();
-    let [Request::Change { key, change, warned }] = asked.as_slice() else {
+    let [Request::Change { key, change }] = asked.as_slice() else {
         panic!("{asked:?}")
     };
-    assert!(key == "renamed" && !warned && change.moved.len() == 1);
+    assert!(key == "renamed" && change.moved.len() == 1);
     assert!(dir.join("docs/Edda.md").is_file());
     d.done("renamed", Ok("renamed Edda"));
     assert!(d.shows("renamed Edda"));
@@ -164,14 +164,14 @@ impl Panel for Lines {
         let Some(n) = cx.note else {
             return nothing("No note open.");
         };
-        let rel = &cx.vault.notes[n].rel;
+        let rel = &n.rel;
         column([
             cx.link(n),
-            text(cx.vault.notes[n].body.clone()),
+            text(n.body.clone()),
             input(format!("add:{rel}"), "").prop("enter", true),
             pick_note("pick", "Link", "Choose a note"),
         ])
-        .children(cx.problems.iter().map(|p| text(p.message.clone())))
+        .children(cx.problems().iter().map(|p| text(p.message.clone())))
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx) {

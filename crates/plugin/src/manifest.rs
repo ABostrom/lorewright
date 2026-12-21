@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Args, Callout, Command, Effect, Handler, Kind, Needs, Plugin, Setting, SettingKind, clap};
 
-/// The version of the plugin interface this build speaks.
+/// The version of the plugin interface this build speaks. It runs plugins built for the same major
+/// version and a minor one no newer than its own; while there is a `-` in it, the interface is still
+/// changing and only the very same one will do.
 pub const API: &str = "2.0.0-alpha.1";
 
 fn yes() -> bool {
@@ -450,7 +452,7 @@ impl Manifest {
         if self.version.is_empty() {
             out.push("it has no version".into());
         }
-        if self.api != API {
+        if !runs(API, &self.api) {
             out.push(format!(
                 "it was built for version {} of the plugin interface, and this Lorewright has {API}",
                 if self.api.is_empty() { "?" } else { &self.api }
@@ -496,7 +498,9 @@ impl Manifest {
             }
         }
         for f in self.needs.read.iter().chain(&self.needs.write) {
-            if !folder_ok(f) {
+            // Hidden folders hold settings and other programs' files: to be read at most.
+            let hidden = self.needs.write.contains(f) && f.split('/').any(|p| p.starts_with('.'));
+            if hidden || !folder_ok(f) {
                 out.push(format!("'{f}' isn't a folder of the vault it may ask for"));
             }
         }
@@ -504,6 +508,21 @@ impl Manifest {
             out.push(e);
         }
         out
+    }
+}
+
+/// Whether a Lorewright that speaks `mine` runs a plugin built for `theirs`.
+fn runs(mine: &str, theirs: &str) -> bool {
+    fn parts(v: &str) -> Option<(u32, u32)> {
+        let mut p = v.split('.');
+        Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+    }
+    if mine.contains('-') || theirs.contains('-') {
+        return mine == theirs;
+    }
+    match (parts(mine), parts(theirs)) {
+        (Some(m), Some(t)) => m.0 == t.0 && t.1 <= m.1,
+        _ => false,
     }
 }
 

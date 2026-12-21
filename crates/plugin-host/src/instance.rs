@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use lorewright_core::ops;
 use lorewright_core::{Schema, Vault};
+use lorewright_panel::Around;
 use lorewright_plugin::contract::{self, Problem, Seat};
-use lorewright_plugin::{Outcome, Terms, Trust, Writer};
+use lorewright_plugin::{Needs, Outcome, Terms, Trust, Writer};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Store, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
@@ -31,8 +32,10 @@ pub struct Call<'a> {
     /// The open note's path.
     pub note: Option<&'a str>,
     pub reader: Trust,
-    /// How changes are written, for the calls that may.
-    pub writer: Option<&'a dyn Writer>,
+    /// How changes are written, and how the user asked for them to be, for the calls that may.
+    pub writer: Option<(&'a dyn Writer, Terms)>,
+    /// What the rest of the window has, for a panel.
+    pub around: Option<&'a Around>,
     /// Hears how far a job has got, and says whether to go on.
     pub tell: Option<&'a dyn Fn(&str, Option<f32>) -> bool>,
     /// It is stopped after this long.
@@ -47,6 +50,7 @@ impl<'a> Call<'a> {
             note: None,
             reader: Trust::Full,
             writer: None,
+            around: None,
             tell: None,
             limit,
         }
@@ -75,8 +79,9 @@ pub struct Place {
     /// The notes' folder, which is the root itself in a vault with no `docs`.
     pub docs: PathBuf,
     pub files: bool,
-    /// A folder outside the vault it may read, as `/source`.
-    pub source: Option<PathBuf>,
+    /// Folders outside the vault for one call: where each is, where the plugin sees it, and whether
+    /// it may write there.
+    pub lent: Vec<(PathBuf, String, bool)>,
 }
 
 impl Place {
@@ -85,7 +90,7 @@ impl Place {
             root: call.vault.root.clone(),
             docs: call.vault.docs.clone(),
             files: call.reader == Trust::Full,
-            source: None,
+            lent: Vec::new(),
         }
     }
 
@@ -99,10 +104,15 @@ impl Place {
     }
 
     /// The folders it sees, by where: read, or written too.
-    fn folders(&self, needs: &lorewright_plugin::Needs) -> Vec<(PathBuf, String, FsPerms)> {
+    fn folders(&self, needs: &Needs) -> Vec<(PathBuf, String, FsPerms)> {
         let mut out = Vec::new();
-        if let Some(s) = &self.source {
-            out.push((s.clone(), "/source".to_string(), FsPerms::ReadOnly));
+        for (real, inside, write) in &self.lent {
+            let perms = if *write {
+                FsPerms::ReadWrite
+            } else {
+                FsPerms::ReadOnly
+            };
+            out.push((real.clone(), inside.clone(), perms));
         }
         if !self.files || self.root.as_os_str().is_empty() {
             return out;
@@ -142,7 +152,8 @@ impl Place {
 struct Lent {
     vault: *const Vault,
     schema: Option<*const Schema>,
-    writer: Option<*const dyn Writer>,
+    writer: Option<(*const dyn Writer, Terms)>,
+    around: Option<*const Around>,
     tell: Option<*const dyn Fn(&str, Option<f32>) -> bool>,
     reader: Trust,
 }
@@ -158,6 +169,8 @@ pub struct State {
     lent: Option<Lent>,
     about: wit::context::Call,
     told: Told,
+    told_around: Option<Around>,
+    needs: Needs,
     docs: &'static str,
     id: &'static str,
 }
@@ -263,13 +276,15 @@ impl wit::vault::Host for State {
     ) -> Result<wit::vault::Applied, String> {
         let seat = self.lent()?;
         // SAFETY: see `Lent`.
-        let writer = self.lent.and_then(|l| l.writer).map(|w| unsafe { &*w });
-        let writer = writer.ok_or("changes can only be made at once from a command or a job")?;
+        let writer = self.lent.and_then(|l| l.writer).map(|(w, t)| (unsafe { &*w }, t));
+        let (writer, asked) = writer.ok_or("changes can only be made at once from a command or a job")?;
+        // A dry run stays one whatever the plugin says, and only the user can force a change through.
         let terms = Terms {
-            dry_run: terms.dry_run,
-            force: terms.force,
+            dry_run: terms.dry_run || asked.dry_run,
+            force: terms.force && asked.force,
         };
-        let a = writer.apply(seat.vault, seat.schema, from_change(change), terms)?;
+        let change = crate::scope::checked(seat.vault, &self.needs, from_change(change))?;
+        let a = writer.apply(seat.vault, seat.schema, change, terms)?;
         Ok(wit::vault::Applied {
             outcome: match a.outcome {
                 Outcome::Unchanged => wit::vault::Outcome::Unchanged,
@@ -286,22 +301,64 @@ impl wit::vault::Host for State {
     }
 }
 
+impl wit::desk::Host for State {
+    fn look(&mut self) -> Option<wit::desk::Around> {
+        // SAFETY: see `Lent`.
+        let now = self.lent.and_then(|l| l.around).map(|a| unsafe { &*a })?;
+        if self.told_around.as_ref() == Some(now) {
+            return None;
+        }
+        self.told_around = Some(now.clone());
+        Some(wit::desk::Around {
+            takers: now
+                .takers
+                .iter()
+                .map(|t| wit::desk::Taker {
+                    role: t.role.clone(),
+                    place: t.takes.place.clone(),
+                    about: t.takes.about.clone(),
+                    picked: t.takes.picked,
+                })
+                .collect(),
+            shared: now.shared.clone().into_iter().collect(),
+            problems: now
+                .problems
+                .iter()
+                .map(|p| wit::desk::Problem {
+                    kind: p.kind.clone(),
+                    message: p.message.clone(),
+                    warning: p.warning,
+                })
+                .collect(),
+            views: serde_json::to_string(&now.views).unwrap_or_default(),
+            more: Vec::new(),
+        })
+    }
+}
+
 impl wit::contracts::Host for State {
     fn ask(
         &mut self,
         contract: String,
+        version: String,
         function: String,
         json: String,
     ) -> Result<String, wit::types::Problem> {
         self.lent()
             .map_err(Problem::Failed)
-            .and_then(|seat| contract::ask(&seat, &contract, &function, &json))
+            .and_then(|seat| contract::ask(&seat, &contract, &version, &function, &json))
             .map_err(to_problem)
     }
 
-    fn ask_all(&mut self, contract: String, function: String, json: String) -> Vec<(String, String)> {
+    fn ask_all(
+        &mut self,
+        contract: String,
+        version: String,
+        function: String,
+        json: String,
+    ) -> Vec<(String, String)> {
         self.lent()
-            .map(|seat| contract::ask_all(&seat, &contract, &function, &json))
+            .map(|seat| contract::ask_all(&seat, &contract, &version, &function, &json))
             .unwrap_or_default()
     }
 }
@@ -376,12 +433,7 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn start(
-        id: &'static str,
-        code: &Component,
-        place: &Place,
-        needs: &lorewright_plugin::Needs,
-    ) -> Result<Self, String> {
+    pub fn start(id: &'static str, code: &Component, place: &Place, needs: &Needs) -> Result<Self, String> {
         let engine = engine();
         let mut linker: Linker<State> = Linker::new(engine);
         let link = |e: wasmtime::Error| format!("{e:#}");
@@ -407,6 +459,8 @@ impl Instance {
                 props: Vec::new(),
             },
             told: Told::default(),
+            told_around: None,
+            needs: *needs,
             docs: place.docs_inside(),
             id,
         };
@@ -440,8 +494,10 @@ impl Instance {
         // SAFETY: only the lifetimes change, and `Lent` says how long these are used for.
         let (writer, tell) = unsafe {
             (
-                call.writer
-                    .map(|w| std::mem::transmute::<*const dyn Writer, *const (dyn Writer + 'static)>(w)),
+                call.writer.map(|(w, terms)| {
+                    let w = std::mem::transmute::<*const dyn Writer, *const (dyn Writer + 'static)>(w);
+                    (w, terms)
+                }),
                 call.tell.map(|t| {
                     std::mem::transmute::<
                         *const dyn Fn(&str, Option<f32>) -> bool,
@@ -462,6 +518,7 @@ impl Instance {
             vault: call.vault,
             schema: call.schema.map(|s| s as *const Schema),
             writer,
+            around: call.around.map(|a| a as *const Around),
             tell,
             reader: call.reader,
         });

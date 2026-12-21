@@ -8,7 +8,7 @@ use lorewright_core::check::{self, Finding, Memo};
 use lorewright_core::hook::HookCx;
 use lorewright_core::ops::{self, Ops};
 use lorewright_core::{Note, Schema, Vault, snapshot};
-use lorewright_panel::{Cx, Panel};
+use lorewright_panel::{Around, Cx, Panel, Problem as Found, Taker, Takes};
 use lorewright_plugin::contract::{self, Problem, Seat};
 use lorewright_plugin::manifest::Manifest;
 use lorewright_plugin::{
@@ -54,6 +54,8 @@ struct Here {
     /// What the checker's rules worked out from this vault, dropped when it changes.
     memo: Memo,
     call: host::context::Call,
+    /// What a panel is told of the rest of the window.
+    around: Around,
     /// The settings now installed.
     settings: Option<Vec<(String, String)>>,
 }
@@ -71,6 +73,7 @@ thread_local! {
             props: Vec::new(),
         },
         settings: None,
+        around: Around::default(),
     });
 }
 
@@ -108,6 +111,33 @@ fn install(settings: &[(String, String)]) {
 
 impl Here {
     fn catch_up(&mut self) {
+        if let Some(a) = host::desk::look() {
+            self.around = Around {
+                takers: a
+                    .takers
+                    .into_iter()
+                    .map(|t| Taker {
+                        role: t.role,
+                        takes: Takes {
+                            place: t.place,
+                            about: t.about,
+                            picked: t.picked,
+                        },
+                    })
+                    .collect(),
+                shared: a.shared.into_iter().collect(),
+                problems: a
+                    .problems
+                    .into_iter()
+                    .map(|p| Found {
+                        kind: p.kind,
+                        message: p.message,
+                        warning: p.warning,
+                    })
+                    .collect(),
+                views: serde_json::from_str(&a.views).unwrap_or_default(),
+            };
+        }
         let news = host::vault::catch_up();
         let changed = news.fresh
             || !news.notes.is_empty()
@@ -162,7 +192,12 @@ impl Here {
     }
 
     fn panel(&self) -> Cx<'_> {
-        Cx::new(&self.vault, self.schema(), self.note())
+        Cx::new(
+            &self.vault,
+            self.schema(),
+            self.note().map(|i| &self.vault.notes[i]),
+        )
+        .with(&self.around)
     }
 
     /// Notes by path, in the order given.
@@ -186,12 +221,12 @@ fn missing(what: &str, name: &str) -> String {
 struct Outside;
 
 impl contract::Outside for Outside {
-    fn ask(&self, contract: &str, function: &str, json: &str) -> Result<String, Problem> {
-        host::contracts::ask(contract, function, json).map_err(from_problem)
+    fn ask(&self, contract: &str, version: &str, function: &str, json: &str) -> Result<String, Problem> {
+        host::contracts::ask(contract, version, function, json).map_err(from_problem)
     }
 
-    fn ask_all(&self, contract: &str, function: &str, json: &str) -> Vec<(String, String)> {
-        host::contracts::ask_all(contract, function, json)
+    fn ask_all(&self, contract: &str, version: &str, function: &str, json: &str) -> Vec<(String, String)> {
+        host::contracts::ask_all(contract, version, function, json)
     }
 }
 
@@ -360,11 +395,13 @@ impl out::actions::Guest for Kit {
 }
 
 impl out::jobs::Guest for Kit {
-    fn run(name: String, json: String) -> Result<out::jobs::Done, String> {
+    fn run(name: String, json: String, picked: Vec<String>) -> Result<out::jobs::Done, String> {
         call(true, |here| {
             let job = me().jobs().into_iter().find(|j| j.name == name);
             let job = job.ok_or_else(|| missing("job", &name))?;
+            let picked: Vec<PathBuf> = picked.into_iter().map(PathBuf::from).collect();
             let cx = JobCx {
+                picked: &picked,
                 vault: &here.vault,
                 schema: here.schema(),
                 job: &name,
@@ -580,6 +617,7 @@ impl out::panels::GuestPanel for Open {
                 tree: to_nodes(p.view(&here.panel())),
                 status: p.status().map(to_status),
                 unsaved: p.unsaved(),
+                more: Vec::new(),
             }
         })
     }
@@ -596,6 +634,13 @@ impl out::panels::GuestPanel for Open {
             let range = start as usize..end as usize;
             let rows = self.0.borrow_mut().rows(&key, range, &here.panel());
             rows.into_iter().map(to_nodes).collect()
+        })
+    }
+
+    fn keys(&self, key: String, start: u32, end: u32) -> Vec<String> {
+        call(true, |here| {
+            let range = start as usize..end as usize;
+            self.0.borrow_mut().keys(&key, range, &here.panel())
         })
     }
 

@@ -255,6 +255,9 @@ pub struct JobCx<'a> {
     /// Which job, so that one `run` can serve several.
     pub job: &'a str,
     pub writer: &'a dyn Writer,
+    /// The files and folders the user picked for it, or dropped, in the order the panel gave them. A
+    /// job may read these, write them, and nothing else outside the vault.
+    pub picked: &'a [PathBuf],
     /// Says how far it has got; false once the user has cancelled. See [`JobCx::progress`].
     pub tell: &'a dyn Fn(&str, Option<f32>) -> bool,
 }
@@ -986,6 +989,14 @@ pub fn settings_path(root: &Path) -> PathBuf {
 pub struct Settings {
     #[serde(default)]
     pub plugins: BTreeMap<String, bool>,
+    /// Which plugin provides a contract, where more than one could: `"lorewright.kin" = "lineage"`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub contracts: BTreeMap<String, String>,
+    /// Installed plugins that have kept secrets in this vault. While one of them is off or missing,
+    /// nothing goes out to the public without a warning. Lorewright adds them as they are switched on;
+    /// take one out to let its secrets go.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub keepers: std::collections::BTreeSet<String>,
 }
 
 impl Settings {
@@ -1211,6 +1222,9 @@ impl Plugins {
         let mut todo = vec![id];
         while let Some(x) = todo.pop() {
             let Some(p) = self.get(x) else { continue };
+            if p.is_extension() && p.hides().is_some() {
+                settings.keepers.insert(x.to_string());
+            }
             if !settings.is_on(&p.info()) {
                 settings.set(&p.info(), true);
                 if x != id {
@@ -1360,7 +1374,12 @@ impl Plugins {
             importers: things(importers),
             callouts: things(callouts),
             services: owned(&on, |p| p.services()),
-            contracts: owned(&on, |p| p.contracts()),
+            contracts: {
+                let mut all = owned(&on, |p| p.contracts());
+                // The vault's choice of each goes first; the rest stay in plugin order.
+                all.sort_by_key(|(id, c)| settings.contracts.get(c.name).is_none_or(|chosen| chosen != id));
+                all
+            },
             commands,
             build_steps,
             settings: on

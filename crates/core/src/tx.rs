@@ -202,6 +202,17 @@ pub struct Plan {
     pub errors_after: usize,
 }
 
+/// Whether every part of a path is an ordinary name, and none is the git repository.
+fn plain_path(rel: &str) -> bool {
+    !rel.is_empty()
+        && !rel.contains(['\\', ':', '\0'])
+        && rel.split('/').all(|p| {
+            // Windows drops dots and spaces at the end, and knows `.git` as `git~1` too.
+            let name = p.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+            !name.is_empty() && name != ".git" && !name.starts_with("git~")
+        })
+}
+
 /// Write `text` to `path` so a crash never leaves half a file.
 fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
@@ -252,12 +263,14 @@ impl Plan {
         }
         for e in &self.edits {
             // Notes live under docs/; vault files such as maps/*.json are reached as `../maps/…`.
-            // Nothing may go further out than the vault, or be written by an absolute path.
-            let rest = e.rel.strip_prefix("../").unwrap_or(&e.rel);
-            if !Path::new(rest)
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)))
-            {
+            // Nothing may go further out than the vault, be written by an absolute path, or touch
+            // the git repository, whose hooks run as programs.
+            let beside = if self.docs == hook::vault_root(&self.docs) {
+                None
+            } else {
+                e.rel.strip_prefix("../")
+            };
+            if !plain_path(beside.unwrap_or(&e.rel)) {
                 return Err(TxError::Outside(e.rel.clone()));
             }
         }
@@ -648,6 +661,36 @@ mod tests {
         );
         assert_eq!(journal.undo(&vault).unwrap().label, "first");
         assert!(!root.join("docs/C.md").exists());
+    }
+
+    #[test]
+    fn only_ordinary_paths_in_the_vault_are_written() {
+        for good in [
+            "A.md",
+            "People/Edda Vey.md",
+            "maps/world.json",
+            ".lorewright/look.toml",
+            "a.git/x.md",
+        ] {
+            assert!(plain_path(good), "{good}");
+        }
+        for bad in [
+            "",
+            "/etc/x",
+            "a//b",
+            "..",
+            "../x",
+            "a/../../x",
+            "./x",
+            "C:/x",
+            "a\\b",
+            ".git/hooks/pre-commit",
+            "docs/.GIT/config",
+            ".git./config",
+            "GIT~1/config",
+        ] {
+            assert!(!plain_path(bad), "{bad}");
+        }
     }
 
     #[test]

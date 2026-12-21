@@ -8,7 +8,7 @@ use std::time::Duration;
 use lorewright_core::check::{Cx, Finding, Fix, Level, Rule};
 use lorewright_core::complete::{CompleteCx, Completer, Completion};
 use lorewright_core::hook::{self, OnFailure};
-use lorewright_core::ops::Ops;
+use lorewright_core::ops::{Change, Ops};
 use lorewright_core::render::Renderer;
 use lorewright_core::{Vault, visibility};
 use lorewright_panel::{Answer, PanelSpec};
@@ -17,7 +17,7 @@ use lorewright_plugin::manifest::{Manifest, leak, leak_list};
 use lorewright_plugin::{
     Action, ActionCx, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, ExportCx, Exporter,
     Handler, Hidden, Hides, Hook, HookCx, ImportCx, Imported, Importer, Info, Job, JobCx, Kind, Needs, Order,
-    OutFile, Plugin, Point, Setting, Trust,
+    OutFile, Plugin, Point, Setting, Terms, Trust,
 };
 
 use crate::instance::{Broken, Call, Ctx, Instance, Place};
@@ -25,6 +25,7 @@ use crate::panel::Remote;
 use crate::wire::{from_change, from_problem, from_trust, to_edit};
 use crate::wit::Everything;
 use crate::wit::exports::lorewright::plugin as out;
+use crate::wit::lorewright::plugin::types as wt;
 
 /// How long a call may take while something waits on it: an action, a panel, a check.
 pub(crate) const QUICK: Duration = Duration::from_secs(5);
@@ -183,7 +184,7 @@ impl Package {
         };
         let answer = instance.run(call, f);
         // A folder the user pointed at is for that one import.
-        if !instance.is_broken() && place.source.is_none() {
+        if !instance.is_broken() && place.lent.is_empty() {
             let mut pool = lock(&self.pool);
             if pool.stops == stops {
                 pool.idle.push((place, instance));
@@ -209,9 +210,25 @@ impl Package {
         self.call(call, f).map_err(|e| self.failed(e))?
     }
 
+    /// A change it gave back, if it may make it.
+    fn change(&self, vault: &Vault, change: wt::Change) -> Result<Change, String> {
+        self.vetted(vault, from_change(change))
+    }
+
+    pub(crate) fn vetted(&self, vault: &Vault, change: Change) -> Result<Change, String> {
+        crate::scope::checked(vault, self.needs(), change)
+            .map_err(|why| format!("the plugin '{}': {why}", self.id))
+    }
+
     fn command(&self, cx: &CommandCx, words: &[String]) -> Result<String, String> {
         let call = Call {
-            writer: Some(cx.writer),
+            writer: Some((
+                cx.writer,
+                Terms {
+                    dry_run: cx.dry_run,
+                    force: cx.force,
+                },
+            )),
             ..Call::new(cx.vault, cx.schema, LONG)
         };
         let asked = out::commands::Call {
@@ -264,19 +281,30 @@ impl Package {
             p.lorewright_plugin_actions()
                 .call_run(s, cx.action, &place, message)
         })?;
-        ops.stage(from_change(change))?;
+        ops.stage(self.change(&vault, change)?)?;
         Ok(line)
     }
 
     fn job(&self, cx: &JobCx, json: &str) -> Result<Answer, String> {
         let call = Call {
-            writer: Some(cx.writer),
+            writer: Some((cx.writer, Terms::default())),
             tell: Some(cx.tell),
             ..Call::new(cx.vault, cx.schema, JOB)
         };
-        let done = self.ask(&call, |p, s| p.lorewright_plugin_jobs().call_run(s, cx.job, json))?;
+        let picked = Lending::of(cx.picked)?;
+        let place = Place {
+            lent: picked.folders.clone(),
+            ..Place::of(&call)
+        };
+        let done = self
+            .call_at(place, &call, |p, s| {
+                p.lorewright_plugin_jobs()
+                    .call_run(s, cx.job, json, &picked.inside)
+            })
+            .map_err(|e| self.failed(e))??;
+        picked.give_back()?;
         Ok(Answer {
-            line: done.line,
+            line: picked.outside(&done.line),
             json: done.json,
         })
     }
@@ -293,7 +321,7 @@ impl Package {
         let (lines, change) = self.ask(&call, |p, s| {
             p.lorewright_plugin_build_steps().call_run(s, &asked)
         })?;
-        ops.stage(from_change(change))?;
+        ops.stage(self.change(&vault, change)?)?;
         Ok(lines)
     }
 
@@ -339,7 +367,7 @@ impl Package {
         };
         let call = Call::new(cx.vault, cx.schema, LONG);
         let place = Place {
-            source: Some(folder),
+            lent: vec![(folder, "/source".into(), false)],
             ..Place::of(&call)
         };
         let asked = out::importers::Request {
@@ -465,7 +493,7 @@ impl Package {
     fn event(&self, cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
         let vault = ops.so_far();
         match self.at_hook(cx, None, &vault)? {
-            out::hooks::Answer::Change(c) => ops.stage(from_change(c)),
+            out::hooks::Answer::Change(c) => ops.stage(self.change(&vault, c)?),
             out::hooks::Answer::Pass => Ok(()),
             _ => Err(format!(
                 "{} is an event, and it answered something else",
@@ -497,6 +525,85 @@ impl Package {
             .map(|(rule, found)| (rule, found.map(|list| list.into_iter().map(finding).collect())))
             .collect())
     }
+}
+
+/// Files and folders from outside the vault, lent to a plugin for one call. A folder is lent as it is; a
+/// file goes by itself in a folder of its own, so that its neighbours stay unseen, and what the plugin
+/// makes of it is copied back.
+pub(crate) struct Lending {
+    /// As the plugin sees each, in the order given.
+    pub inside: Vec<String>,
+    pub folders: Vec<(PathBuf, String, bool)>,
+    /// Files: the copy, when it was made, and the real one.
+    files: Vec<(PathBuf, Option<std::time::SystemTime>, PathBuf)>,
+    names: Vec<(String, String)>,
+    _made: Vec<tempfile::TempDir>,
+}
+
+impl Lending {
+    pub fn of(paths: &[PathBuf]) -> Result<Lending, String> {
+        let mut out = Lending {
+            inside: Vec::new(),
+            folders: Vec::new(),
+            files: Vec::new(),
+            names: Vec::new(),
+            _made: Vec::new(),
+        };
+        for (i, path) in paths.iter().enumerate() {
+            let bad = |e: std::io::Error| format!("{}: {e}", path.display());
+            let mut inside = format!("/picked/{i}");
+            let folder = if path.is_dir() {
+                path.canonicalize().map_err(bad)?
+            } else {
+                let name = path
+                    .file_name()
+                    .ok_or_else(|| format!("{} isn't a file", path.display()))?;
+                let made = tempfile::tempdir().map_err(bad)?;
+                let copy = made.path().join(name);
+                if path.exists() {
+                    std::fs::copy(path, &copy).map_err(bad)?;
+                }
+                out.files.push((copy.clone(), changed(&copy), path.clone()));
+                out.folders
+                    .push((made.path().to_path_buf(), inside.clone(), true));
+                inside = format!("{inside}/{}", name.to_string_lossy());
+                out._made.push(made);
+                out.names.push((inside.clone(), path.display().to_string()));
+                out.inside.push(inside);
+                continue;
+            };
+            out.folders.push((folder, inside.clone(), true));
+            out.names.push((inside.clone(), path.display().to_string()));
+            out.inside.push(inside);
+        }
+        Ok(out)
+    }
+
+    /// Put files the plugin wrote where the user picked.
+    pub fn give_back(&self) -> Result<(), String> {
+        for (copy, then, real) in &self.files {
+            if copy.is_file() && changed(copy) != *then {
+                std::fs::copy(copy, real).map_err(|e| format!("{}: {e}", real.display()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What the plugin says, with the real names of what it was lent.
+    pub fn outside(&self, text: &str) -> String {
+        let mut text = text.to_string();
+        // The longest first: `/picked/1` starts `/picked/10` too.
+        let mut names: Vec<_> = self.names.iter().collect();
+        names.sort_by_key(|(inside, _)| std::cmp::Reverse(inside.len()));
+        for (inside, real) in names {
+            text = text.replace(inside, real);
+        }
+        text
+    }
+}
+
+fn changed(p: &Path) -> Option<std::time::SystemTime> {
+    p.metadata().ok()?.modified().ok()
 }
 
 /// Where an action acts, with its note's path as `now` says it is.
