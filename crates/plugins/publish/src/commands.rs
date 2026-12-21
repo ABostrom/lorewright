@@ -1,10 +1,11 @@
-//! The plugin's CLI commands: `status`, `pull`, `publish` and `sync`. Switch the plugin off and
-//! they are gone with it.
+//! The plugin's CLI commands: `status`, `pull`, `publish` and `sync`, and a note's history from
+//! git: `versions`, `compare`, `restore`, `deleted` and `since`. Switch the plugin off and they are
+//! gone with it.
 
 use lorewright_plugin::{Command, CommandCx};
 use serde_json::json;
 
-use crate::{git, sync};
+use crate::{git, history, sync};
 
 pub fn all() -> Vec<Command> {
     vec![
@@ -63,6 +64,276 @@ pub fn all() -> Vec<Command> {
             run: run_sync,
         },
     ]
+}
+
+/// The History plugin's commands.
+pub fn history() -> Vec<Command> {
+    vec![
+        Command {
+            name: "versions",
+            about: "<note> [--limit n]: every saved version of a note, newest first, from git",
+            help: concat!(
+                "Arguments:\n",
+                "  <note>             the note's name (or an alias)\n",
+                "Options:\n",
+                "  --limit n          list only the newest n\n",
+                "Each version is a commit that touched the note: its number (1 is the newest), commit, date, author and message. Follows the note back through moves. Use the number with `compare` and `restore`.\n",
+                "Examples:\n",
+                "  lorewright versions Millford\n",
+                "  lorewright versions Millford --limit 5 --json"
+            ),
+            run: run_versions,
+        },
+        Command {
+            name: "compare",
+            about: "<note> [<older>] [<newer>]: what changed in a note between two versions",
+            help: concat!(
+                "Arguments:\n",
+                "  <note>             the note's name (or an alias)\n",
+                "  <older>            a version: its number from `versions`, or a commit, tag or branch (default: the newest saved one)\n",
+                "  <newer>            another version (default: the note as it is now, unsaved edits included)\n",
+                "Prints each field that changed, before and after, then the text as a diff.\n",
+                "Examples:\n",
+                "  lorewright compare Millford            # unsaved edits since the last commit\n",
+                "  lorewright compare Millford 3          # since version 3\n",
+                "  lorewright compare Millford 3 2\n",
+                "  lorewright compare Millford session-4 --json"
+            ),
+            run: run_compare,
+        },
+        Command {
+            name: "restore",
+            about: "<note> <version> | --deleted <name>: put a note back as it was, or bring back a deleted one",
+            help: concat!(
+                "Arguments:\n",
+                "  <note>             the note's name (or an alias)\n",
+                "  <version>          its number from `versions`, or a commit, tag or branch\n",
+                "Options:\n",
+                "  --deleted <name>   bring back a deleted note (see `deleted`), as it was before it went\n",
+                "An ordinary change: --dry-run shows it, the checker gates it, and `lorewright undo` takes it back. Nothing is committed.\n",
+                "Examples:\n",
+                "  lorewright restore Millford 3 --dry-run\n",
+                "  lorewright restore Millford 3\n",
+                "  lorewright restore --deleted \"Old Mill\""
+            ),
+            run: run_restore,
+        },
+        Command {
+            name: "deleted",
+            about: ": notes deleted in the vault's history and not back since",
+            help: concat!(
+                "Lists each with its path, the day it went and the commit that removed it. Bring one back with `restore --deleted <name>`.\n",
+                "Examples:\n",
+                "  lorewright deleted\n",
+                "  lorewright deleted --json"
+            ),
+            run: run_deleted,
+        },
+        Command {
+            name: "since",
+            about: "<when>: the notes new, changed, moved or deleted since a day or a commit",
+            help: concat!(
+                "Arguments:\n",
+                "  <when>             a day (2026-12-01, \"3 days ago\", \"last week\") or a commit, tag or branch\n",
+                "Compares with the last commit before that day; unsaved edits count. Good for \"what did I change since last session\": tag a session's commit (git tag session-4) and ask `since session-4`.\n",
+                "Examples:\n",
+                "  lorewright since 2026-12-14\n",
+                "  lorewright since \"1 week ago\" --json\n",
+                "  lorewright since session-4"
+            ),
+            run: run_since,
+        },
+    ]
+}
+
+/// The note a name means, as an index.
+fn note(cx: &CommandCx, name: &str) -> Result<usize, String> {
+    match cx.vault.resolve(name) {
+        Some(lorewright_core::vault::Target::Note(i)) => Ok(i),
+        _ => Err(match cx.vault.suggest(name) {
+            Some(s) => format!("no note '{name}' (did you mean {s}?)"),
+            None => format!("no note '{name}'"),
+        }),
+    }
+}
+
+/// `--name value` (also `--name=value`) out of the words, and the rest.
+fn take_opt(args: &[String], name: &str) -> Result<(Option<String>, Vec<String>), String> {
+    let (mut val, mut rest) = (None, Vec::new());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == name {
+            val = Some(it.next().ok_or(format!("{name} needs a value"))?.clone());
+        } else if let Some(v) = a.strip_prefix(&format!("{name}=")) {
+            val = Some(v.to_string());
+        } else if a.starts_with("--") {
+            return Err(format!("unknown option {a}"));
+        } else {
+            rest.push(a.clone());
+        }
+    }
+    Ok((val, rest))
+}
+
+fn run_versions(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let (limit, rest) = take_opt(args, "--limit")?;
+    let [name] = rest.as_slice() else {
+        return Err("versions wants one note".into());
+    };
+    let i = note(cx, name)?;
+    let mut list = history::versions(cx.root, &history::note_path(cx.vault, i))?;
+    if let Some(n) = limit {
+        list.truncate(n.parse().map_err(|_| "--limit wants a number")?);
+    }
+    if cx.json {
+        return serde_json::to_string(&list).map_err(|e| e.to_string());
+    }
+    if list.is_empty() {
+        return Ok(format!("{} has no saved versions yet", cx.vault.notes[i].stem));
+    }
+    Ok(list
+        .iter()
+        .map(|v| {
+            format!(
+                "{:>3}  {}  {}  {}  {}\n",
+                v.n, v.short, v.date, v.author, v.subject
+            )
+        })
+        .collect())
+}
+
+fn run_compare(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let rest = words(args, &[])?.files;
+    let (name, older, newer) = match rest.as_slice() {
+        [n] => (n, None, None),
+        [n, a] => (n, Some(a), None),
+        [n, a, b] => (n, Some(a), Some(b)),
+        _ => return Err("compare wants a note and up to two versions".into()),
+    };
+    let i = note(cx, name)?;
+    let path = history::note_path(cx.vault, i);
+    let list = history::versions(cx.root, &path)?;
+    let text = |which: Option<&String>| -> Result<(String, String), String> {
+        match which {
+            None => Ok((
+                "now".into(),
+                std::fs::read_to_string(cx.root.join(&path))
+                    .map_err(|e| e.to_string())?
+                    .replace("\r\n", "\n"),
+            )),
+            Some(w) => {
+                let v = history::pick(&list, cx.root, w)?;
+                Ok((
+                    format!("{} ({}, {})", v.n, v.short, v.date),
+                    history::text_at(cx.root, &v.sha, &v.path)?,
+                ))
+            }
+        }
+    };
+    let older = match older {
+        Some(o) => Some(o.clone()),
+        None => (!list.is_empty()).then(|| "1".to_string()),
+    };
+    let (a_name, a) = match &older {
+        Some(o) => text(Some(o))?,
+        None => ("nothing".into(), String::new()),
+    };
+    let (b_name, b) = text(newer)?;
+    let c = history::compare(&a, &b);
+    if cx.json {
+        return Ok(
+            json!({"note": cx.vault.notes[i].stem, "from": a_name, "to": b_name,
+            "fields": c.fields, "body": c.body})
+            .to_string(),
+        );
+    }
+    let mut out = format!("{}: {a_name} -> {b_name}\n", cx.vault.notes[i].stem);
+    if c.is_empty() {
+        out.push_str("no changes\n");
+        return Ok(out);
+    }
+    let show = |v: &Option<String>| v.clone().unwrap_or_else(|| "(none)".into());
+    for f in &c.fields {
+        out.push_str(&format!(
+            "  {}: {} -> {}\n",
+            f.field,
+            show(&f.before),
+            show(&f.after)
+        ));
+    }
+    if !c.body.is_empty() {
+        out.push_str(&c.body);
+    }
+    Ok(out)
+}
+
+fn run_restore(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let (gone, rest) = take_opt(args, "--deleted")?;
+    if let Some(name) = gone {
+        if !rest.is_empty() {
+            return Err("restore --deleted takes only the note's name".into());
+        }
+        let list = history::deleted(cx.root, cx.vault)?;
+        let want = name.trim_end_matches(".md");
+        let d = list
+            .iter()
+            .find(|d| d.name.eq_ignore_ascii_case(want) || d.path == name)
+            .ok_or_else(|| format!("no deleted note '{name}' (lorewright deleted)"))?;
+        let text = history::text_at(cx.root, &format!("{}^", d.sha), &d.path)?;
+        let when = format!("before {}", d.date);
+        return cx.change(&format!("Bring back {}", d.name), |ops| {
+            history::restore(ops, &d.path, &text, &when)
+        });
+    }
+    let [name, which] = rest.as_slice() else {
+        return Err("restore wants a note and a version (or --deleted <name>)".into());
+    };
+    let i = note(cx, name)?;
+    let path = history::note_path(cx.vault, i);
+    let list = history::versions(cx.root, &path)?;
+    let v = history::pick(&list, cx.root, which)?;
+    let text = history::text_at(cx.root, &v.sha, &v.path)?;
+    let when = format!("in version {} ({})", v.n, v.date);
+    let stem = cx.vault.notes[i].stem.clone();
+    cx.change(&format!("Restore {stem}"), |ops| {
+        history::restore(ops, &path, &text, &when)
+    })
+}
+
+fn run_deleted(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    words(args, &[])?;
+    let list = history::deleted(cx.root, cx.vault)?;
+    if cx.json {
+        return serde_json::to_string(&list).map_err(|e| e.to_string());
+    }
+    if list.is_empty() {
+        return Ok("no deleted notes".into());
+    }
+    Ok(list
+        .iter()
+        .map(|d| format!("{}  {}  {}  ({})\n", d.date, d.name, d.path, d.subject))
+        .collect())
+}
+
+fn run_since(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    if args.is_empty() {
+        return Err("since wants a day or a commit".into());
+    }
+    let when = args.join(" ");
+    let list = history::since(cx.root, cx.vault, &when)?;
+    if cx.json {
+        return serde_json::to_string(&list).map_err(|e| e.to_string());
+    }
+    if list.is_empty() {
+        return Ok(format!("nothing changed since {when}"));
+    }
+    Ok(list
+        .iter()
+        .map(|c| match &c.from {
+            Some(f) => format!("{:8} {}  (from {f})\n", c.change, c.path),
+            None => format!("{:8} {}\n", c.change, c.path),
+        })
+        .collect())
 }
 
 /// The words after a command: `-m`/`--message` (also `--message=...`), flags, and the rest as files.

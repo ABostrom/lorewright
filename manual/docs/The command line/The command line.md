@@ -75,6 +75,11 @@ pages:
   - "[[lorewright callouts]]"
   - "[[lorewright act]]"
   - "[[lorewright actions]]"
+  - "[[lorewright compare]]"
+  - "[[lorewright deleted]]"
+  - "[[lorewright restore]]"
+  - "[[lorewright since]]"
+  - "[[lorewright versions]]"
 ---
 # The command line
 

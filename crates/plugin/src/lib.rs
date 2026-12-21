@@ -266,6 +266,39 @@ pub struct CommandCx<'a> {
     pub json: bool,
     /// The command's name as typed, so one `run` can serve several commands (an extension's).
     pub command: &'a str,
+    /// `--dry-run`: a command that changes notes shows the change and writes nothing.
+    pub dry_run: bool,
+    /// `--force`: write a change even if the checker finds more errors after it.
+    pub force: bool,
+}
+
+impl CommandCx<'_> {
+    /// Make a change to the notes the way the CLI's own commands do: `f` plans it on [`Ops`], then
+    /// it is shown (`--dry-run`) or checked and written through the journal, so `lorewright undo`
+    /// takes it back. Refused, writing nothing, if the checker would find more errors (unless
+    /// `--force`). Returns `f`'s line, with the diff on a dry run.
+    ///
+    /// [`Ops`]: lorewright_core::ops::Ops
+    pub fn change(
+        &self,
+        label: &str,
+        f: impl FnOnce(&mut lorewright_core::ops::Ops) -> Result<String, String>,
+    ) -> Result<String, String> {
+        use lorewright_core::{Gate, Journal};
+        let mut ops = lorewright_core::ops::Ops::new(self.vault, self.schema, label);
+        let line = f(&mut ops)?;
+        let plan = ops.plan();
+        if plan.is_empty() {
+            return Ok(line);
+        }
+        if self.dry_run {
+            return Ok(format!("{line} (dry run, nothing written)\n{}", plan.diff()));
+        }
+        let journal = Journal::for_vault(self.root).map_err(|e| e.to_string())?;
+        let gate = if self.force { Gate::Warn } else { Gate::Block };
+        plan.commit(gate, Some(&journal)).map_err(|e| e.to_string())?;
+        Ok(line)
+    }
 }
 
 /// A CLI command a plugin adds. `run` gets the words after the command's name and returns what to

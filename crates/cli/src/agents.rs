@@ -79,6 +79,7 @@ fn plugin_effect(name: &str) -> (&'static str, Option<&'static str>) {
         "handout" => ("files", None),
         "handouts" => ("files", Some("--export")),
         "pull" | "publish" | "sync" => ("git", None),
+        "restore" => ("write", None),
         _ => ("read", None),
     }
 }

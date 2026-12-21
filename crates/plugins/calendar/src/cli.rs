@@ -343,6 +343,8 @@ mod tests {
             schema: None,
             json: false,
             command: "",
+            dry_run: false,
+            force: false,
         };
         let args: Vec<String> = words.split_whitespace().map(String::from).collect();
         run(&cx, &args).unwrap()

@@ -28,8 +28,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ## What it does
 
 The bottom bar's **Publish** button and the [[Publish and Pull]] panel, automatic [[Sync]], and
-`status`, `pull`, `publish` and `sync` on the command line: these four commands are the plugin's
-own.
+`status`, `pull`, `publish` and `sync` on the command line. These four commands are the plugin's
+own. Its git plumbing also serves the [[History plugin]].
 
 Plain git (any host) and GitHub's own parts are kept apart: only the panel's "paste a GitHub
 address" box knows GitHub, by adding a remote called `github`. To publish to another host, name its

@@ -34,6 +34,7 @@ pages:
   - "[[GM notes]]"
   - "[[Vault rules]]"
   - "[[Actions]]"
+  - "[[History plugin]]"
 ---
 # Plugins and extensions
 

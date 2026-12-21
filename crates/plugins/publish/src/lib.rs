@@ -1,13 +1,18 @@
 //! The publish plugin: keep a vault in step with its git remote. What changed, pick what to send,
 //! commit and push it; pull in what changed elsewhere. [`git`] and [`sync`] are plain git for any
 //! host, [`github`] is GitHub's own part, [`commands`] are the CLI's `status`, `pull`, `publish` and
-//! `sync`, and the desktop panel is in [`view`] behind the `ui` feature.
+//! `sync`, and the desktop panel is in [`view`] behind the `ui` feature. [`History`] is a second,
+//! experimental plugin from the same crate: a note's versions from git ([`history`]; its panel is
+//! in `history_view`).
 
 use lorewright_plugin::{Command, Info, Kind, Plugin};
 
 pub mod commands;
 pub mod git;
 pub mod github;
+pub mod history;
+#[cfg(feature = "ui")]
+pub mod history_view;
 pub mod sync;
 #[cfg(feature = "ui")]
 pub mod view;
@@ -33,15 +38,60 @@ impl Plugin for Publish {
     }
 }
 
+/// Note history: a note's versions from git, deleted notes, and what changed lately. Its own
+/// plugin while it is experimental (off until a vault switches it on); it shares this crate's git
+/// plumbing.
+pub struct History;
+
+pub static HISTORY: History = History;
+
+impl Plugin for History {
+    fn info(&self) -> Info {
+        Info {
+            id: "history",
+            name: "Note history (experimental)",
+            about: "Experimental, off until switched on. Every saved version of a note from git: compare, put one back, bring back deleted notes, see what changed lately",
+            kind: Kind::Tool,
+            on_by_default: false,
+        }
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        commands::history()
+    }
+}
+
+#[cfg(feature = "ui")]
+impl lorewright_plugin_ui::UiPlugin for History {
+    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
+        vec![lorewright_plugin_ui::ViewSpec {
+            panel: "HistoryView",
+            label: "History",
+            tooltip: "Every saved version of the open note, deleted notes, and what changed lately",
+            home: lorewright_plugin_ui::DockPlacement::Right,
+            make: history_view::make,
+        }]
+    }
+}
+
 #[cfg(feature = "ui")]
 impl lorewright_plugin_ui::UiPlugin for Publish {
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: "SyncView",
-            label: "Publish and Pull",
-            tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
-            home: lorewright_plugin_ui::DockPlacement::Center,
-            make: view::make,
-        }]
+        vec![
+            lorewright_plugin_ui::ViewSpec {
+                panel: "SyncView",
+                label: "Publish and Pull",
+                tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
+                home: lorewright_plugin_ui::DockPlacement::Center,
+                make: view::make,
+            },
+            lorewright_plugin_ui::ViewSpec {
+                panel: "HistoryView",
+                label: "History",
+                tooltip: "Every saved version of the open note, deleted notes, and what changed lately",
+                home: lorewright_plugin_ui::DockPlacement::Right,
+                make: history_view::make,
+            },
+        ]
     }
 }

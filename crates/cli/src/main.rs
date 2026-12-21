@@ -1149,6 +1149,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 schema: cx.schema.as_ref(),
                 json: cx.json,
                 command: name,
+                dry_run: cx.dry_run,
+                force: cx.force,
             };
             let out = (command.run)(&pcx, args)?;
             if !out.is_empty() {
