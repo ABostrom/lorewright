@@ -16,7 +16,7 @@ fn vault(name: &str) -> std::path::PathBuf {
 [fields]
 race = { type = "link", to = ["race"] }
 location = { type = "text" }
-province = { type = "link", to = ["region"] }
+province = { type = "link", to = ["region"], inherit = true }
 affiliation = { type = "list<link>", to = ["faction"] }
 importance = { type = "enum", values = ["minor", "notable"], gen = { table = { minor = 1, notable = 0 } } }
 qualities = { type = "list<text>" }
@@ -25,9 +25,12 @@ status = { type = "text" }
     );
     w(
         ".types/settlement.toml",
-        "name = \"settlement\"\n[fields]\nprovince = { type = \"link\", to = [\"region\"] }\ncontrolled_by = { type = \"link\", to = [\"faction\"] }\n",
+        "name = \"settlement\"\nplace = true\n[fields]\nprovince = { type = \"link\", to = [\"region\"], inherit = true }\ncontrolled_by = { type = \"link\", to = [\"faction\"] }\n",
     );
-    w(".types/region.toml", "name = \"region\"\n[fields]\n");
+    w(
+        ".types/region.toml",
+        "name = \"region\"\nplace = true\n[fields]\n",
+    );
     w(".types/race.toml", "name = \"race\"\n[fields]\n");
     w(".types/faction.toml", "name = \"faction\"\n[fields]\n");
     w("docs/Greyvale.md", "---\ncomponents: [region]\n---\n");

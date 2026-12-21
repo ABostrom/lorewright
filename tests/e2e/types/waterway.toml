@@ -2,9 +2,10 @@
 name = "waterway"
 template = "templates/Waterway.md"
 body = ["Course", "Significance"]
+place = true
 
 [fields]
-continent = { type = "link", to = ["continent"] }
+continent = { type = "link", to = ["continent"], inherit = true }
 kind = { type = "enum", values = ["river", "lake", "sea", "coast", "estuary"], default = "river" }
 source = { type = "text" }
 mouth = { type = "text" }

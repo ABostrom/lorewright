@@ -3,6 +3,6 @@ body = ["Description", "Sources", "Uses"]
 
 [fields]
 category = { type = "enum", values = ["metal", "gem", "wood", "reagent", "textile", "crystal"], open = true }
-realm = { type = "link", to = ["realm"] }
+realm = { type = "link", to = ["realm"], inherit = true }
 sources = { type = "list<text>" }
 uses = { type = "list<text>" }

@@ -1,8 +1,9 @@
 name = "region"
 body = ["Overview", "Geography", "Settlements", "History"]
+place = true
 
 [fields]
-continent = { type = "link", to = ["continent"] }
+continent = { type = "link", to = ["continent"], inherit = true }
 climate = { type = "text" }
 terrain = { type = "list<text>" }
 dominant_culture = { type = "text" }

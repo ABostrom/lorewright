@@ -5,7 +5,7 @@ body = ["Domain", "Leadership", "Headquarters", "Political Alignment", "Overview
 parent_faction = { type = "link", to = ["faction", "organisation"] }
 domain = { type = "text" }
 current_head = { type = "text" }
-race = { type = "link", to = ["race"] }
+race = { type = "link", to = ["race"], inherit = true }
 seat_city = { type = "text" }
 primary_seat = { type = "text" }
 allied_houses = { type = "list<text>" }

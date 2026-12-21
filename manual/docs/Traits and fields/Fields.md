@@ -28,6 +28,7 @@ A field's definition in `.types/<trait>.toml` takes:
 | `to` | for links: the traits a target must have; the checker reports others ([[Wrong target]]) |
 | `values` | for enums: the allowed values, in order (queries compare them in this order) |
 | `note` | a hint shown beside the field |
+| `inherit` | `true`: a note made from another copies this field from it, when both have it (a tavern made from a town is in the town's province) |
 | `gen` | how a generator picks it ([[Generators]]) |
 
 A note may hold keys no trait defines; they are kept, shown and searchable. Commands refuse to
