@@ -294,6 +294,8 @@ await test("shows a note's saved versions and puts one back", async () => {
   const end = Date.now() + 5000;
   while (Date.now() < end && readFileSync(file, "utf8").includes("ferry")) await sleep(200);
   assert(!readFileSync(file, "utf8").includes("ferry"), "the old version was never put back");
+});
+
 await test("right-click on selected words makes them a claim", async () => {
   const file = join(vault, "docs", "Geography", "Greyvale.md");
   key("Escape");
