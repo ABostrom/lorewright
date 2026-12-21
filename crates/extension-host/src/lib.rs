@@ -11,6 +11,7 @@
 //! only through the `vault` interface of `lorewright:extension`, and every call has a fuel and
 //! memory budget, so a runaway extension stops with an error instead of hanging the app.
 
+pub mod catalogue;
 mod host;
 pub mod manifest;
 pub mod store;
@@ -286,16 +287,27 @@ pub fn load_all() -> (Vec<&'static ExtensionPlugin>, Vec<String>) {
     (out, problems)
 }
 
-/// [`load_all`], once per program run: the CLI and the app ask for the list more than once.
-pub fn all() -> &'static [&'static ExtensionPlugin] {
-    static ALL: std::sync::OnceLock<Vec<&'static ExtensionPlugin>> = std::sync::OnceLock::new();
-    ALL.get_or_init(|| {
-        let (list, problems) = load_all();
-        for p in problems {
-            eprintln!("extension not loaded: {p}");
-        }
-        list
-    })
+static LOADED: std::sync::RwLock<Option<Vec<&'static ExtensionPlugin>>> = std::sync::RwLock::new(None);
+
+/// The extensions on this computer, loaded on first ask and kept until [`reload`]. The CLI and
+/// the app ask for the list more than once.
+pub fn all() -> Vec<&'static ExtensionPlugin> {
+    if let Some(list) = LOADED.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return list.clone();
+    }
+    reload()
+}
+
+/// Look at the extensions folder again, after an install, update or removal, so the change
+/// takes effect without a restart. Extensions loaded before stay in memory (they are small) but
+/// leave the list.
+pub fn reload() -> Vec<&'static ExtensionPlugin> {
+    let (list, problems) = load_all();
+    for p in problems {
+        eprintln!("extension not loaded: {p}");
+    }
+    *LOADED.write().unwrap_or_else(|e| e.into_inner()) = Some(list.clone());
+    list
 }
 
 /// The versions of `lorewright:extension` this host runs. Like Zed, a new version gets its own
