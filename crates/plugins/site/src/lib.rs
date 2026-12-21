@@ -8,6 +8,7 @@ mod extras;
 
 use std::path::{Path, PathBuf};
 
+use lorewright_core::visibility;
 use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 use serde_json::json;
 
@@ -31,12 +32,13 @@ impl Plugin for SitePlugin {
     fn commands(&self) -> Vec<Command> {
         vec![Command {
             name: "site",
-            about: "[--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]: write the vault as a website (the browser app, every note as HTML, the map and pictures)",
+            about: "[--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]: write the vault as a website (the browser app, every note as HTML, the map and pictures)",
             help: concat!(
-                "`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no \"Behind the screen\" callouts).\n",
+                "`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, and what the switched-on plugins hide: \"Behind the screen\" with GM notes, secret `[!truth]` callouts with Knowledge). While a plugin that hides secrets is off, a public site that would carry them is refused.\n",
                 "Options:\n",
                 "  --out <dir>             folder to write the site into (default \"site\")\n",
                 "  --public                keep the wiki's hiding rules (for a site others will read)\n",
+                "  --allow-unhidden        with --public: write it even though a switched-off plugin's secrets would show\n",
                 "  --title <t>             the site's title (default: the vault folder's name)\n",
                 "  --repo <owner/name>     GitHub repository the app's Edit button saves to\n",
                 "  --branch <b>            the branch the Edit button commits to (default \"master\")\n",
@@ -47,7 +49,7 @@ impl Plugin for SitePlugin {
             effect: Effect::Files,
             group: "",
             args: None,
-            run: run_site,
+            run: &run_site,
         }]
     }
 }
@@ -57,6 +59,7 @@ impl Plugin for SitePlugin {
 struct Args {
     out: PathBuf,
     public: bool,
+    allow_unhidden: bool,
     title: Option<String>,
     repo: Option<String>,
     branch: String,
@@ -66,6 +69,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
     let mut a = Args {
         out: PathBuf::from("site"),
         public: false,
+        allow_unhidden: false,
         title: None,
         repo: None,
         branch: "master".into(),
@@ -88,6 +92,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--repo" => a.repo = Some(value("--repo")?),
             "--branch" => a.branch = value("--branch")?,
             "--public" if inline.is_none() => a.public = true,
+            "--allow-unhidden" if inline.is_none() => a.allow_unhidden = true,
             _ if flag.starts_with('-') => return Err(format!("unknown option {w}")),
             _ => return Err(format!("unexpected argument {w} (see `lorewright site --help`)")),
         }
@@ -97,6 +102,20 @@ fn parse(args: &[String]) -> Result<Args, String> {
 
 fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let a = parse(args)?;
+    if a.public && !a.allow_unhidden {
+        let notes = cx
+            .vault
+            .notes
+            .iter()
+            .filter(|n| lorewright_site::is_public(&n.rel, n.field("publish")))
+            .map(|n| (n.stem.as_str(), n.body.as_str()));
+        visibility::refuse_unkept(
+            notes,
+            visibility::Trust::Public,
+            "a public site",
+            "--allow-unhidden",
+        )?;
+    }
     let out = a.out.as_path();
     let title = a.title.unwrap_or_else(|| {
         let root = cx.root.canonicalize().unwrap_or_else(|_| cx.root.to_path_buf());
@@ -189,6 +208,7 @@ mod tests {
             Args {
                 out: PathBuf::from("public"),
                 public: true,
+                allow_unhidden: false,
                 title: Some("Lore".into()),
                 repo: Some("o/n".into()),
                 branch: "main".into(),

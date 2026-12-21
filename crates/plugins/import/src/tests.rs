@@ -231,15 +231,8 @@ fn dry_run_writes_nothing() {
     );
     let (root, v, s) = typed_vault(&[]);
     let cx = CommandCx {
-        root: &root,
-        vault: &v,
-        schema: Some(&s),
-        json: false,
         dry_run: true,
-        force: false,
-        quiet: false,
-        command: "import",
-        exit: Default::default(),
+        ..CommandCx::new(&root, &v, Some(&s), "import")
     };
     let args = vec!["markdown".to_string(), src.display().to_string()];
     let out = cmd_import(&cx, &args).unwrap();
@@ -265,7 +258,7 @@ fn an_export_comes_back_with_its_fields() {
     let r = stage(&mut ops, &items, false);
     assert_eq!(r.created.len(), src.notes.len());
     assert!(r.skipped.is_empty(), "{:?}", r.skipped);
-    ops.plan().commit(Gate::Warn, None).unwrap();
+    ops.plan().commit(lorewright_core::Gate::Warn, None).unwrap();
 
     let back = Vault::open(&root).unwrap();
     assert_eq!(back.notes.len(), src.notes.len());

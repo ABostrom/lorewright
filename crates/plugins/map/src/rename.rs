@@ -301,8 +301,8 @@ pub fn relink() -> Action {
         id: RELINK,
         label: "Relink its map pin".into(),
         about: "put this note's name on the map places left under its old one",
-        when: |cx| cx.note.is_some() && (cx.finding.is_some() || !mine(cx).is_empty()),
-        run: relink_run,
+        when: &|cx| cx.note.is_some() && (cx.finding.is_some() || !mine(cx).is_empty()),
+        run: &relink_run,
     }
 }
 

@@ -42,7 +42,7 @@ impl Plugin for CalendarPlugin {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run,
+            run: &run,
         }]
     }
 }
@@ -342,17 +342,7 @@ mod tests {
     }
 
     fn say(v: &Vault, root: &std::path::Path, words: &str) -> String {
-        let cx = CommandCx {
-            root,
-            vault: v,
-            schema: None,
-            json: false,
-            dry_run: false,
-            force: false,
-            quiet: false,
-            command: "",
-            exit: Default::default(),
-        };
+        let cx = CommandCx::new(root, v, None, "");
         let args: Vec<String> = words.split_whitespace().map(String::from).collect();
         run(&cx, &args).unwrap()
     }

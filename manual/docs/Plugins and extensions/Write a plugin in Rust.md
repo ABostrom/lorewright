@@ -33,7 +33,10 @@ share without a new Lorewright release, write an extension instead ([[Write an e
    | `exporters()` | export formats |
    | `actions()` | [[Actions]]: `id`, `label`, `about`, `when` (which notes it fits), `run(&ActionCx, &mut Ops)` returning a line saying what it did |
    | `callouts()` | callout types it gives meaning to: name, label, colour, Lucide icon |
-   | `visibility(body)` | the lines of a body an audience mustn't read: `Hidden { lines, from }`, with `from` = `Trust::Public`, `Shared` (the players) or `Full` (the GM) (`lorewright_core::visibility::blocks` finds callouts and sections to choose from) |
+   | `hides()` | a function from a body to the lines an audience mustn't read: `Hidden { lines, from }`, with `from` = `Trust::Public`, `Shared` (the players) or `Full` (the GM) (`lorewright_core::visibility::blocks` finds callouts and sections to choose from) |
+   | `contracts()` | what it does for other plugins, as plain data |
+   | `jobs()` | long work its panels start, with progress and a stop button |
+   | `needs()` | folders of the vault it uses besides the notes |
 
 4. **A panel**: under `ui`, `UiPlugin::views()` returns a `ViewSpec` per panel. The panel name in
    it is how saved layouts find it: never rename it. Its `slots` place it in the built-in

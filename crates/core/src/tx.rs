@@ -86,7 +86,13 @@ pub struct Tx<'a> {
 }
 
 fn read_disk(docs: &Path, rel: &str) -> Option<String> {
-    std::fs::read(docs.join(rel))
+    // `..` is taken off here rather than by the system: a plugin's sandbox opens docs/ and the
+    // folders beside it one by one, and a path may not climb out of one.
+    let path = match (rel.strip_prefix("../"), docs.parent()) {
+        (Some(beside), Some(up)) => up.join(beside),
+        _ => docs.join(rel),
+    };
+    std::fs::read(path)
         .ok()
         .map(|b| String::from_utf8_lossy(&b).into_owned())
 }
