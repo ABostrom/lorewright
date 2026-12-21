@@ -14,6 +14,10 @@ writes a chosen set of notes in a format another tool reads. It never changes th
      `[!truth]` callouts (secrets in the knowledge format) unless they say `secret:: false`.
      Link fields that point at a hidden note lose that item, so a public export never names a
      hidden note in its data. Body links to a hidden note become plain text, as on the site.
+     Those cuts come from the plugins that keep secrets (GM notes, Knowledge). While one of them
+     is switched off, a public export that would carry what it hides is refused, naming the
+     plugin and the notes; `--allow-unhidden` writes it anyway. `lorewright site --public` and
+     `lorewright handout` refuse the same way, and the Handout panel warns.
    - *gm* keeps everything except `%% comments %%`.
 3. **In what shape.** A format, below.
 
