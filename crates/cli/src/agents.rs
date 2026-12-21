@@ -35,6 +35,9 @@ pub struct Entry {
     pub group: String,
     /// Whether the vault has its plugin switched on (built-ins always are).
     pub on: bool,
+    /// Its arguments are declared with clap, so `args` holds them; otherwise `details` spells them
+    /// out too.
+    pub declared: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -54,8 +57,8 @@ pub struct ArgInfo {
 fn built_in_effect(name: &str) -> Effect {
     match name {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
-        | "apply" | "undo" | "fix" | "build" | "date set" | "dates migrate" | "maps new" | "maps place"
-        | "views save" | "views rm" | "act" => Effect::Writes,
+        | "apply" | "undo" | "fix" | "build" | "maps new" | "maps place" | "views save" | "views rm"
+        | "act" => Effect::Writes,
         "mentions" => Effect::WritesWith("--link"),
         "gen" => Effect::WritesWith("--lock"),
         "maps fill" => Effect::WritesWith("--save"),
@@ -78,7 +81,6 @@ fn group_of(name: &str) -> &'static str {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "history" | "undo" | "actions" | "act" => "Change notes",
         "check" | "rules" | "fix" | "plugins" | "callouts" | "types-rust" => "Check and mend",
-        "timeline" | "when" | "between" | "alive" | "date" | "dates" => "Timeline",
         "gen" | "here" | "trace" | "maps" | "build" => "Maps, generators and build",
         "extension" => "Extensions",
         _ => "Other",
@@ -97,7 +99,13 @@ pub fn catalogue(
         if sub.get_name() == "help" || sub.is_hide_set() {
             continue;
         }
-        walk(sub, "", &[], &mut out);
+        let from = Origin {
+            source: "built-in".into(),
+            group: group_of(sub.get_name()).into(),
+            effect: &built_in_effect,
+            on: true,
+        };
+        walk(sub, "", &[], &from, &mut out);
     }
     let built_in: std::collections::BTreeSet<String> = out.iter().map(|e| e.name.clone()).collect();
     for p in plugins.all() {
@@ -107,12 +115,38 @@ pub fn catalogue(
             if built_in.contains(c.name) {
                 continue; // a built-in of the same name wins
             }
+            let extension = is_extension(info.id);
+            let source = if extension {
+                format!("extension {}", info.id)
+            } else {
+                format!("plugin {}", info.id)
+            };
+            let group = match c.group {
+                "" if extension => format!("{} (extension)", info.name),
+                "" => format!("{} (plugin)", info.name),
+                g => g.to_string(),
+            };
+            if let Some(args) = c.args {
+                let effect = |name: &str| {
+                    args.effects
+                        .iter()
+                        .find(|(sub, _)| name.strip_prefix(c.name).is_some_and(|r| r.trim_start() == *sub))
+                        .map_or(c.effect, |(_, e)| *e)
+                };
+                let from = Origin {
+                    source,
+                    group,
+                    effect: &effect,
+                    on,
+                };
+                walk(&(args.clap)(), "", &[], &from, &mut out);
+                continue;
+            }
             let (args_part, summary) = c.usage_and_summary();
             let usage = format!("lorewright {} {}", c.name, args_part)
                 .trim_end()
                 .to_string();
             let (details, examples) = split_examples(c.help);
-            let extension = is_extension(info.id);
             out.push(Entry {
                 name: c.name.to_string(),
                 usage,
@@ -121,28 +155,25 @@ pub fn catalogue(
                 details,
                 examples,
                 effect: c.effect,
-                source: if extension {
-                    format!("extension {}", info.id)
-                } else {
-                    format!("plugin {}", info.id)
-                },
-                group: if c.group.is_empty() {
-                    format!(
-                        "{} ({})",
-                        info.name,
-                        if extension { "extension" } else { "plugin" }
-                    )
-                } else {
-                    c.group.to_string()
-                },
+                source,
+                group,
                 on,
+                declared: false,
             });
         }
     }
     out
 }
 
-fn walk(cmd: &ClapCommand, prefix: &str, inherited: &[String], out: &mut Vec<Entry>) {
+/// Where a clap command comes from: what its entries say beyond what clap knows.
+struct Origin<'a> {
+    source: String,
+    group: String,
+    effect: &'a dyn Fn(&str) -> Effect,
+    on: bool,
+}
+
+fn walk(cmd: &ClapCommand, prefix: &str, inherited: &[String], from: &Origin, out: &mut Vec<Entry>) {
     let name = if prefix.is_empty() {
         cmd.get_name().to_string()
     } else {
@@ -156,7 +187,7 @@ fn walk(cmd: &ClapCommand, prefix: &str, inherited: &[String], out: &mut Vec<Ent
     if !subs.is_empty() {
         // A group's examples go to the subcommands they use.
         for s in subs {
-            walk(s, &name, &examples, out);
+            walk(s, &name, &examples, from, out);
         }
         return;
     }
@@ -191,10 +222,11 @@ fn walk(cmd: &ClapCommand, prefix: &str, inherited: &[String], out: &mut Vec<Ent
         details,
         args,
         examples,
-        effect: built_in_effect(&name),
-        source: "built-in".into(),
-        group: group_of(&name).into(),
-        on: true,
+        effect: (from.effect)(&name),
+        source: from.source.clone(),
+        group: from.group.clone(),
+        on: from.on,
+        declared: true,
         name,
     });
 }
@@ -494,7 +526,7 @@ pub fn full_text(e: &Entry) -> String {
     if !e.details.is_empty() {
         s.push_str(&format!("\n{}\n", e.details));
     }
-    if e.source == "built-in" && !e.args.is_empty() {
+    if e.declared && !e.args.is_empty() {
         s.push('\n');
         for a in &e.args {
             s.push_str(&format!("  {:<22} {}\n", arg_label(a), arg_help(a)));
@@ -627,13 +659,13 @@ pub fn reference_md(list: &[Entry], globals: &[ArgInfo]) -> String {
                 e.name, e.summary, e.usage
             ));
             if !e.details.is_empty() {
-                if e.source == "built-in" {
+                if e.declared {
                     s.push_str(&format!("\n{}\n", e.details));
                 } else {
                     s.push_str(&format!("\n```\n{}\n```\n", e.details));
                 }
             }
-            if e.source == "built-in" && !e.args.is_empty() {
+            if e.declared && !e.args.is_empty() {
                 s.push('\n');
                 for a in &e.args {
                     s.push_str(&format!("- `{}`: {}\n", arg_label(a), arg_help(a)));

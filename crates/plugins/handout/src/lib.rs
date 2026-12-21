@@ -55,6 +55,7 @@ impl Plugin for HandoutPlugin {
                 ),
                 effect: Effect::Files,
                 group: "",
+                args: None,
                 run: run_handout,
             },
             Command {
@@ -71,6 +72,7 @@ impl Plugin for HandoutPlugin {
                 ),
                 effect: Effect::FilesWith("--export"),
                 group: "",
+                args: None,
                 run: run_list,
             },
         ]

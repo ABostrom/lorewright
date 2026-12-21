@@ -40,6 +40,7 @@ impl Plugin for RolesPlugin {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: cmd_titles,
         }]
     }

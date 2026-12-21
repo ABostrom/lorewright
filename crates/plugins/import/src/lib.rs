@@ -55,6 +55,7 @@ impl Plugin for Import {
             ),
             effect: Effect::Writes,
             group: "",
+            args: None,
             run: cmd_import,
         }]
     }

@@ -9,7 +9,7 @@ license.workspace = true
 default = ["plugin"]
 # The plugin's entry for the app's and the CLI's lists. The web build leaves it out (and with it
 # the plugin crate's dependencies) and uses the model alone.
-plugin = ["dep:lorewright-plugin"]
+plugin = ["dep:lorewright-plugin", "dep:serde_json"]
 # The desktop panel.
 ui = ["plugin", "dep:gpui-kit", "dep:lorewright-plugin-ui"]
 
@@ -19,4 +19,8 @@ lorewright-plugin = { path = "../../plugin", optional = true }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }
 serde.workspace = true
+serde_json = { workspace = true, optional = true }
 toml.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

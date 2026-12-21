@@ -49,6 +49,7 @@ impl Plugin for Export {
             ),
             effect: Effect::Files,
             group: "",
+            args: None,
             run: cmd_export,
         }]
     }

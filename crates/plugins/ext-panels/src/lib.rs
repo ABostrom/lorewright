@@ -48,6 +48,7 @@ impl Plugin for ExtPanels {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: run_panel_command,
         }]
     }

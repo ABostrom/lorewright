@@ -1,8 +1,10 @@
 //! The timeline plugin: history laid out on one axis. [`model`] is the calendar, world dates and
-//! layout, with no UI (the CLI's `timeline`, `when`, `between`, `alive`, `date` and `dates`
-//! commands and the web build read it); the app gets the Timeline panel ([`view`], behind the `ui`
+//! layout, with no UI (the web build reads it too); [`cli`] is the `timeline`, `when`, `between`,
+//! `alive`, `date` and `dates` commands; the app gets the Timeline panel ([`view`], behind the `ui`
 //! feature).
 
+#[cfg(feature = "plugin")]
+pub mod cli;
 pub mod model;
 #[cfg(feature = "ui")]
 pub mod view;
@@ -27,6 +29,10 @@ impl lorewright_plugin::Plugin for TimelinePlugin {
             on_by_default: true,
             experimental: false,
         }
+    }
+
+    fn commands(&self) -> Vec<lorewright_plugin::Command> {
+        cli::commands()
     }
 }
 
