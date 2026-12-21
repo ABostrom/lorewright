@@ -1,0 +1,515 @@
+//! One running copy of a plugin: what it may see, what it may call, and for how long.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lorewright_core::ops;
+use lorewright_core::{Schema, Vault};
+use lorewright_plugin::contract::{self, Problem, Seat};
+use lorewright_plugin::{Outcome, Terms, Trust, Writer};
+use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::{Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+
+use crate::engine::{TICK, engine};
+use crate::news::Told;
+use crate::wire::{from_change, to_problem, to_trust};
+use crate::wit::Everything;
+use crate::wit::lorewright::plugin as wit;
+
+/// The most memory one instance may hold.
+const MEMORY: usize = 1 << 30;
+/// How much of what a plugin prints is kept: enough for a crash's message.
+const PRINTED: usize = 16 << 10;
+
+/// What a call is about, and whatever it may reach outside, lent for as long as it lasts.
+#[derive(Clone, Copy)]
+pub struct Call<'a> {
+    pub vault: &'a Vault,
+    pub schema: Option<&'a Schema>,
+    /// The open note's path.
+    pub note: Option<&'a str>,
+    pub reader: Trust,
+    /// How changes are written, for the calls that may.
+    pub writer: Option<&'a dyn Writer>,
+    /// Hears how far a job has got, and says whether to go on.
+    pub tell: Option<&'a dyn Fn(&str, Option<f32>) -> bool>,
+    /// It is stopped after this long.
+    pub limit: Duration,
+}
+
+impl<'a> Call<'a> {
+    pub fn new(vault: &'a Vault, schema: Option<&'a Schema>, limit: Duration) -> Self {
+        Call {
+            vault,
+            schema,
+            note: None,
+            reader: Trust::Full,
+            writer: None,
+            tell: None,
+            limit,
+        }
+    }
+}
+
+/// Why a call has no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Broken {
+    pub why: String,
+    /// It ran out of time, which may be the computer's fault and not the plugin's.
+    pub late: bool,
+}
+
+impl From<String> for Broken {
+    fn from(why: String) -> Self {
+        Broken { why, late: false }
+    }
+}
+
+/// Where an instance looks: the vault's folder, and whether it sees files there at all. One that has
+/// answered for a trusted reader never answers for another.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Place {
+    pub root: PathBuf,
+    /// The notes' folder, which is the root itself in a vault with no `docs`.
+    pub docs: PathBuf,
+    pub files: bool,
+    /// A folder outside the vault it may read, as `/source`.
+    pub source: Option<PathBuf>,
+}
+
+impl Place {
+    pub fn of(call: &Call) -> Place {
+        Place {
+            root: call.vault.root.clone(),
+            docs: call.vault.docs.clone(),
+            files: call.reader == Trust::Full,
+            source: None,
+        }
+    }
+
+    /// Where the plugin finds the notes' folder.
+    fn docs_inside(&self) -> &'static str {
+        if self.docs == self.root {
+            "/vault"
+        } else {
+            "/vault/docs"
+        }
+    }
+
+    /// The folders it sees, by where: read, or written too.
+    fn folders(&self, needs: &lorewright_plugin::Needs) -> Vec<(PathBuf, String, FsPerms)> {
+        let mut out = Vec::new();
+        if let Some(s) = &self.source {
+            out.push((s.clone(), "/source".to_string(), FsPerms::ReadOnly));
+        }
+        if !self.files || self.root.as_os_str().is_empty() {
+            return out;
+        }
+        let mut names: Vec<String> = [".types", ".lorewright"].map(String::from).to_vec();
+        if self.docs == self.root {
+            // The notes are beside everything else: show their folders, and never a hidden one such
+            // as `.git`, whose settings can hold a password.
+            for e in std::fs::read_dir(&self.root).into_iter().flatten().flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if !name.starts_with('.') && e.path().is_dir() {
+                    names.push(name);
+                }
+            }
+        } else {
+            names.push("docs".into());
+        }
+        names.extend(needs.read.iter().map(|f| f.to_string()));
+        names.retain(|n| !needs.write.contains(&n.as_str()));
+        let write = needs.write.iter().map(|f| (f.to_string(), FsPerms::ReadWrite));
+        for (name, perms) in names.into_iter().map(|n| (n, FsPerms::ReadOnly)).chain(write) {
+            let real = if name == "docs" {
+                self.docs.clone()
+            } else {
+                self.root.join(&name)
+            };
+            if real.is_dir() {
+                out.push((real, format!("/vault/{name}"), perms));
+            }
+        }
+        out
+    }
+}
+
+/// [`Call`] with its lifetimes taken off, to sit in the store while the call lasts.
+#[derive(Clone, Copy)]
+struct Lent {
+    vault: *const Vault,
+    schema: Option<*const Schema>,
+    writer: Option<*const dyn Writer>,
+    tell: Option<*const dyn Fn(&str, Option<f32>) -> bool>,
+    reader: Trust,
+}
+
+// SAFETY: a `Lent` is only in the store between the start and the end of one `Instance::run`, on the
+// thread that runs it, and that function holds the borrows it was made from all the while.
+unsafe impl Send for Lent {}
+
+pub struct State {
+    wasi: WasiCtx,
+    table: ResourceTable,
+    limits: StoreLimits,
+    lent: Option<Lent>,
+    about: wit::context::Call,
+    told: Told,
+    docs: &'static str,
+    id: &'static str,
+}
+
+impl WasiView for State {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
+    }
+}
+
+impl State {
+    /// What the call may reach. Imports only run during a call, so it is always there; a plugin that
+    /// finds a way round that gets an error.
+    fn lent(&self) -> Result<Seat<'_>, String> {
+        let l = self.lent.ok_or("no call is running")?;
+        // SAFETY: see `Lent`.
+        let (vault, schema) = unsafe { (&*l.vault, l.schema.map(|s| &*s)) };
+        Ok(Seat {
+            vault,
+            schema,
+            reader: l.reader,
+        })
+    }
+}
+
+impl wit::types::Host for State {}
+
+impl wit::context::Host for State {
+    fn current(&mut self) -> wit::context::Call {
+        self.about.clone()
+    }
+
+    fn log(&mut self, line: String) {
+        crate::note_log(self.id, line);
+    }
+
+    fn progress(&mut self, line: String, part: Option<f32>) -> bool {
+        // SAFETY: see `Lent`.
+        let tell = self.lent.and_then(|l| l.tell).map(|t| unsafe { &*t });
+        tell.is_none_or(|t| t(&line, part))
+    }
+}
+
+impl wit::vault::Host for State {
+    fn catch_up(&mut self) -> wit::vault::News {
+        let Some(l) = self.lent else {
+            return wit::vault::News {
+                fresh: false,
+                docs: String::new(),
+                notes: Vec::new(),
+                gone: Vec::new(),
+                files: None,
+                planned: None,
+                types: None,
+            };
+        };
+        // SAFETY: see `Lent`.
+        let (vault, schema) = unsafe { (&*l.vault, l.schema.map(|s| &*s)) };
+        self.told.news(vault, schema, self.docs)
+    }
+
+    fn rows(&mut self, query: String, fields: Vec<String>) -> Result<Vec<wit::vault::Row>, String> {
+        use lorewright_core::query;
+        let seat = self.lent()?;
+        let q = match query.trim() {
+            "" => None,
+            q => Some(query::parse(q)?),
+        };
+        let values = |n: &lorewright_core::Note, f: &String| match f.as_str() {
+            "components" => n.components.clone(),
+            "name" => vec![n.stem.clone()],
+            f => match n.field(f) {
+                None | Some("") => Vec::new(),
+                Some(raw) => {
+                    let items = lorewright_core::fm::list_items(raw);
+                    if items.is_empty() {
+                        vec![raw.to_string()]
+                    } else {
+                        items
+                    }
+                }
+            },
+        };
+        Ok(seat
+            .vault
+            .notes
+            .iter()
+            .filter(|n| q.as_ref().is_none_or(|q| query::matches(q, n, seat.schema)))
+            .map(|n| wit::vault::Row {
+                note: n.rel.clone(),
+                fields: fields.iter().map(|f| values(n, f)).collect(),
+            })
+            .collect())
+    }
+
+    fn apply(
+        &mut self,
+        change: wit::types::Change,
+        terms: wit::vault::Terms,
+    ) -> Result<wit::vault::Applied, String> {
+        let seat = self.lent()?;
+        // SAFETY: see `Lent`.
+        let writer = self.lent.and_then(|l| l.writer).map(|w| unsafe { &*w });
+        let writer = writer.ok_or("changes can only be made at once from a command or a job")?;
+        let terms = Terms {
+            dry_run: terms.dry_run,
+            force: terms.force,
+        };
+        let a = writer.apply(seat.vault, seat.schema, from_change(change), terms)?;
+        Ok(wit::vault::Applied {
+            outcome: match a.outcome {
+                Outcome::Unchanged => wit::vault::Outcome::Unchanged,
+                Outcome::Shown => wit::vault::Outcome::Shown,
+                Outcome::Written => wit::vault::Outcome::Written,
+                Outcome::Refused => wit::vault::Outcome::Refused,
+            },
+            why: a.why,
+            files: a.files,
+            diff: a.diff,
+            errors_before: a.errors_before as u32,
+            errors_after: a.errors_after as u32,
+        })
+    }
+}
+
+impl wit::contracts::Host for State {
+    fn ask(
+        &mut self,
+        contract: String,
+        function: String,
+        json: String,
+    ) -> Result<String, wit::types::Problem> {
+        self.lent()
+            .map_err(Problem::Failed)
+            .and_then(|seat| contract::ask(&seat, &contract, &function, &json))
+            .map_err(to_problem)
+    }
+
+    fn ask_all(&mut self, contract: String, function: String, json: String) -> Vec<(String, String)> {
+        self.lent()
+            .map(|seat| contract::ask_all(&seat, &contract, &function, &json))
+            .unwrap_or_default()
+    }
+}
+
+/// Keeps the end of what a plugin prints, which is where a crash says why.
+#[derive(Clone, Default)]
+struct Printed(Arc<Mutex<Vec<u8>>>);
+
+impl Printed {
+    fn add(&self, bytes: &[u8]) {
+        let mut b = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        b.extend_from_slice(bytes);
+        let over = b.len().saturating_sub(PRINTED);
+        b.drain(..over);
+    }
+
+    fn take(&self) -> String {
+        let b = std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()));
+        String::from_utf8_lossy(&b).trim().to_string()
+    }
+}
+
+impl wasmtime_wasi::cli::IsTerminal for Printed {
+    fn is_terminal(&self) -> bool {
+        false
+    }
+}
+
+impl wasmtime_wasi::cli::StdoutStream for Printed {
+    fn async_stream(&self) -> Box<dyn tokio::io::AsyncWrite + Send + Sync> {
+        Box::new(self.clone())
+    }
+}
+
+impl tokio::io::AsyncWrite for Printed {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        self.add(buf);
+        std::task::Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+/// The rustc panic message in what was printed, without where in the code it was.
+fn panic_words(printed: &str) -> Option<&str> {
+    let (_, after) = printed.rsplit_once("panicked at ")?;
+    let (_, words) = after.split_once('\n')?;
+    words.lines().next().filter(|l| !l.is_empty())
+}
+
+pub struct Instance {
+    store: Store<State>,
+    plugin: Everything,
+    printed: Printed,
+    broken: bool,
+}
+
+impl Instance {
+    pub fn start(
+        id: &'static str,
+        code: &Component,
+        place: &Place,
+        needs: &lorewright_plugin::Needs,
+    ) -> Result<Self, String> {
+        let engine = engine();
+        let mut linker: Linker<State> = Linker::new(engine);
+        let link = |e: wasmtime::Error| format!("{e:#}");
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(link)?;
+        Everything::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s).map_err(link)?;
+        let printed = Printed::default();
+        let mut wasi = WasiCtxBuilder::new();
+        wasi.stdout(printed.clone()).stderr(printed.clone());
+        for (real, inside, perms) in place.folders(needs) {
+            wasi.preopened_dir(&real, &inside, perms)
+                .map_err(|e| format!("{}: {e:#}", real.display()))?;
+        }
+        let state = State {
+            wasi: wasi.build(),
+            table: ResourceTable::new(),
+            limits: StoreLimitsBuilder::new().memory_size(MEMORY).build(),
+            lent: None,
+            about: wit::context::Call {
+                note: None,
+                reader: wit::types::Trust::Public,
+                today: String::new(),
+                settings: Vec::new(),
+                props: Vec::new(),
+            },
+            told: Told::default(),
+            docs: place.docs_inside(),
+            id,
+        };
+        let mut store = Store::new(engine, state);
+        store.limiter(|s| &mut s.limits);
+        store.set_epoch_deadline(ticks(Duration::from_secs(10)));
+        let plugin = Everything::instantiate(&mut store, code, &linker)
+            .map_err(|e| format!("it can't start: {e:#}"))?;
+        Ok(Instance {
+            store,
+            plugin,
+            printed,
+            broken: false,
+        })
+    }
+
+    /// It crashed or was stopped, and can't be used again.
+    pub fn is_broken(&self) -> bool {
+        self.broken
+    }
+
+    /// Make one call into the plugin: `f` gets its functions and the store to call them with.
+    pub fn run<T>(
+        &mut self,
+        call: &Call,
+        f: impl FnOnce(&Everything, &mut Ctx) -> wasmtime::Result<T>,
+    ) -> Result<T, Broken> {
+        if self.broken {
+            return Err(Broken::from("it has stopped".to_string()));
+        }
+        // SAFETY: only the lifetimes change, and `Lent` says how long these are used for.
+        let (writer, tell) = unsafe {
+            (
+                call.writer
+                    .map(|w| std::mem::transmute::<*const dyn Writer, *const (dyn Writer + 'static)>(w)),
+                call.tell.map(|t| {
+                    std::mem::transmute::<
+                        *const dyn Fn(&str, Option<f32>) -> bool,
+                        *const (dyn Fn(&str, Option<f32>) -> bool + 'static),
+                    >(t)
+                }),
+            )
+        };
+        let state = self.store.data_mut();
+        state.about = wit::context::Call {
+            note: call.note.map(str::to_string),
+            reader: to_trust(call.reader),
+            today: ops::today(),
+            settings: settings(state.id),
+            props: Vec::new(),
+        };
+        state.lent = Some(Lent {
+            vault: call.vault,
+            schema: call.schema.map(|s| s as *const Schema),
+            writer,
+            tell,
+            reader: call.reader,
+        });
+        self.store.set_epoch_deadline(ticks(call.limit));
+        let out = {
+            let (plugin, store) = (&self.plugin, &mut self.store);
+            lorewright_core::crash::catch(|| f(plugin, store))
+        };
+        // Before anything else: what was lent is only there for the length of the call.
+        self.store.data_mut().lent = None;
+        let printed = self.printed.take();
+        let trap = match out {
+            Ok(Ok(t)) => {
+                for line in printed.lines().filter(|l| !l.is_empty()) {
+                    crate::note_log(self.store.data().id, line.to_string());
+                }
+                return Ok(t);
+            }
+            Ok(Err(trap)) => trap,
+            Err(why) => {
+                self.broken = true;
+                return Err(format!("Lorewright failed while answering it ({why})").into());
+            }
+        };
+        self.broken = true;
+        let late = trap.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::Interrupt);
+        let why = if late {
+            format!("it took more than {} s and was stopped", call.limit.as_secs_f32())
+        } else if let Some(words) = panic_words(&printed) {
+            format!("it crashed ({words})")
+        } else {
+            format!("it crashed ({trap:#})")
+        };
+        Err(Broken { why, late })
+    }
+}
+
+/// The store, as the generated functions take it.
+pub type Ctx = Store<State>;
+
+/// The plugin's settings that aren't at their default.
+fn settings(id: &str) -> Vec<(String, String)> {
+    lorewright_plugin::offers()
+        .and_then(|o| o.settings.get(id).cloned())
+        .map(|s| s.values.into_iter().collect())
+        .unwrap_or_default()
+}
+
+fn ticks(d: Duration) -> u64 {
+    (d.as_millis() / TICK.as_millis()).max(1) as u64
+}

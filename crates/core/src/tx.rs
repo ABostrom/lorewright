@@ -86,13 +86,7 @@ pub struct Tx<'a> {
 }
 
 fn read_disk(docs: &Path, rel: &str) -> Option<String> {
-    // `..` is taken off here rather than by the system: a plugin's sandbox opens docs/ and the
-    // folders beside it one by one, and a path may not climb out of one.
-    let path = match (rel.strip_prefix("../"), docs.parent()) {
-        (Some(beside), Some(up)) => up.join(beside),
-        _ => docs.join(rel),
-    };
-    std::fs::read(path)
+    std::fs::read(docs.join(rel))
         .ok()
         .map(|b| String::from_utf8_lossy(&b).into_owned())
 }
@@ -119,11 +113,12 @@ impl<'a> Tx<'a> {
         &self.label
     }
 
-    /// Current text of a note: staged if changed, else from disk.
+    /// Current text of a note: staged if changed, else from disk (or as a change planned around
+    /// this one leaves it: see [`Vault::read_file`]).
     pub fn read(&self, rel: &str) -> Option<String> {
         match self.staged.get(rel) {
             Some(t) => t.clone(),
-            None => read_disk(&self.vault.docs, rel),
+            None => self.vault.read_file(rel),
         }
     }
 
@@ -160,7 +155,7 @@ impl<'a> Tx<'a> {
             let before = if after.is_some() && case_twin(&rel, &deleted) {
                 None
             } else {
-                read_disk(&self.vault.docs, &rel)
+                self.vault.read_file(&rel)
             };
             let after = after.map(|a| match_line_ends(before.as_deref(), &a));
             if before != after {

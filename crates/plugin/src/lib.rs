@@ -1054,6 +1054,8 @@ impl std::fmt::Display for Clash {
 /// The plugins compiled into this build, in the order they were listed.
 pub struct Plugins {
     all: Vec<&'static dyn Plugin>,
+    /// Whether what a plugin requires is seen to elsewhere.
+    alone: bool,
     loops: Vec<String>,
 }
 
@@ -1118,7 +1120,21 @@ impl Plugins {
             .collect();
         let (all, mut loops) = ordered(all);
         loops.extend(dropped);
-        Plugins { all, loops }
+        Plugins {
+            all,
+            alone: false,
+            loops,
+        }
+    }
+
+    /// One plugin by itself, taking what it requires as there: in its sandbox, where Lorewright
+    /// outside has already seen to that.
+    pub fn alone(plugin: &'static dyn Plugin) -> Self {
+        Plugins {
+            all: vec![plugin],
+            alone: true,
+            loops: Vec::new(),
+        }
     }
 
     /// What went wrong putting the plugins in order (after/before loops); empty when nothing did.
@@ -1154,7 +1170,7 @@ impl Plugins {
     }
 
     fn missing_from(&self, settings: &Settings, id: &str, seen: &mut Vec<String>) -> Vec<&'static str> {
-        if seen.iter().any(|s| s == id) {
+        if self.alone || seen.iter().any(|s| s == id) {
             return Vec::new();
         }
         seen.push(id.to_string());

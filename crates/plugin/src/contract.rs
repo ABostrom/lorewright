@@ -241,7 +241,12 @@ pub fn ask(seat: &Seat, contract: &str, function: &str, json: &str) -> Result<St
     if let Some(offers) = crate::offers()
         && let Some((plugin, c)) = offers.contracts.iter().find(|(_, c)| c.name == contract)
     {
-        return once(plugin, c, seat, function, json);
+        let vault = lorewright_core::visibility::for_reader(seat.vault, seat.reader);
+        let seat = Seat {
+            vault: &vault,
+            ..*seat
+        };
+        return once(plugin, c, &seat, function, json);
     }
     match OUTSIDE.get() {
         Some(o) => o.ask(contract, function, json),
@@ -252,11 +257,16 @@ pub fn ask(seat: &Seat, contract: &str, function: &str, json: &str) -> Result<St
 /// [`Function::ask_all`] in JSON.
 pub fn ask_all(seat: &Seat, contract: &str, function: &str, json: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
+    let vault = lorewright_core::visibility::for_reader(seat.vault, seat.reader);
+    let cut = Seat {
+        vault: &vault,
+        ..*seat
+    };
     for (plugin, c) in crate::offers().iter().flat_map(|o| &o.contracts) {
         if c.name != contract {
             continue;
         }
-        match once(plugin, c, seat, function, json) {
+        match once(plugin, c, &cut, function, json) {
             Ok(answer) => out.push((plugin.to_string(), answer)),
             Err(Problem::Unavailable) => {}
             Err(Problem::Failed(why)) => lorewright_core::hook::note_trouble(contract, plugin, why),

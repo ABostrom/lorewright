@@ -67,10 +67,12 @@ impl<'a> Cx<'a> {
 }
 
 /// Values built once per check, by type.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Memo(
-    std::sync::Mutex<
-        std::collections::HashMap<std::any::TypeId, std::sync::Arc<dyn std::any::Any + Send + Sync>>,
+    std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<std::any::TypeId, std::sync::Arc<dyn std::any::Any + Send + Sync>>,
+        >,
     >,
 );
 

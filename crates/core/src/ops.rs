@@ -118,6 +118,18 @@ impl<'a> Ops<'a> {
         self.schema
     }
 
+    /// The vault with what is staged so far, for a step that must see the ones before it.
+    pub fn so_far(&self) -> std::borrow::Cow<'a, Vault> {
+        let staged = self.tx.staged();
+        if staged.is_empty() {
+            return std::borrow::Cow::Borrowed(self.vault);
+        }
+        let mut next = self.vault.clone();
+        next.put_many(staged.iter().map(|(rel, t)| (rel.as_str(), t.as_deref())));
+        next.plan_files(staged.iter().map(|(rel, t)| (rel.as_str(), t.as_deref())));
+        std::borrow::Cow::Owned(next)
+    }
+
     /// The transaction underneath, for steps that write whole files (the build's map steps).
     pub fn tx_mut(&mut self) -> &mut Tx<'a> {
         &mut self.tx
