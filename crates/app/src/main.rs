@@ -16,11 +16,14 @@ mod note_actions;
 mod plugin_panels;
 mod plugins;
 mod plugins_page;
+mod run_action;
 mod search;
 mod settings_view;
 mod state;
 mod switcher;
 mod tasks_bar;
+#[cfg(test)]
+mod typing_tests;
 mod update;
 mod watch;
 mod wikilinks;
@@ -221,6 +224,9 @@ impl Workspace {
                             .update(cx, |e, cx| e.show_line(line, window, cx));
                     }
                 }
+                if let LoreEvent::ShowDraft(_) = ev {
+                    this.show_note_panel(window, cx);
+                }
                 if let LoreEvent::QueryHandedTo(panel) = ev
                     && let Some(slot) = this.panels.plugin(panel).cloned()
                 {
@@ -243,6 +249,14 @@ impl Workspace {
                 cx.notify()
             }),
         ]);
+
+        // However the app closes, what was typed goes in first.
+        let closing = lore.clone();
+        cx.on_app_quit(move |_, cx| {
+            closing.update(cx, |l, cx| l.close(cx));
+            async {}
+        })
+        .detach();
 
         if let Some(root) = root {
             lore.update(cx, |l, cx| l.open_vault(&root, cx));
@@ -402,11 +416,7 @@ impl Workspace {
 
     /// Save typing in every note panel.
     fn save_notes(&mut self, cx: &mut Context<Self>) {
-        self.tabs.borrow_mut().retain(|t| t.upgrade().is_some());
-        let tabs: Vec<_> = self.tabs.borrow().iter().filter_map(|t| t.upgrade()).collect();
-        for e in std::iter::once(self.editor.clone()).chain(tabs) {
-            e.update(cx, |e, cx| e.save_now(cx));
-        }
+        self.lore.update(cx, |l, cx| l.save_all(cx));
     }
 
     /// Bring the note panel in use to the front.
@@ -773,7 +783,8 @@ impl Workspace {
                                 PopupMenuItem::new(format!("Restart to update ({v})"))
                                     .icon(IconName::RefreshCw)
                                     .on_click(move |_, _, cx| {
-                                        let _ = weak.update(cx, |w, cx| w.save_notes(cx));
+                                        let _ =
+                                            weak.update(cx, |w, cx| w.lore.update(cx, |l, cx| l.close(cx)));
                                         update::restart();
                                     }),
                             )
@@ -947,37 +958,19 @@ impl Workspace {
             out.push(PaletteEntry {
                 label: a.label.clone().into(),
                 keys: "".into(),
-                run: Rc::new(move |_: &mut Window, cx: &mut App| {
+                run: Rc::new(move |window: &mut Window, cx: &mut App| {
                     let a = a.clone();
-                    let _ = this.update(cx, |w, cx| w.run_action(&a, cx));
+                    let _ = this.update(cx, |w, cx| {
+                        let on = run_action::On {
+                            rel: w.lore.read(cx).current_rel(),
+                            selection: None,
+                        };
+                        run_action::run(w.lore.clone(), a, on, window, cx);
+                    });
                 }),
             });
         }
         out
-    }
-
-    /// Run a plugin's action on the open note as one checked, undoable change, and say how it went.
-    fn run_action(&mut self, a: &lorewright_core::Action, cx: &mut Context<Self>) {
-        let mut said = String::new();
-        let result = self.lore.update(cx, |l, cx| {
-            let note = l.current;
-            l.run(
-                &a.label,
-                |ops| {
-                    let vault = ops.vault();
-                    let acx = lorewright_core::ActionCx::new(vault, ops.schema(), note, a.id);
-                    said = lorewright_core::action::run(a, &acx, ops)?;
-                    Ok(())
-                },
-                cx,
-            )
-        });
-        let msg = match result {
-            Ok(_) if !said.is_empty() => said,
-            Ok(done) => done,
-            Err(e) => format!("{}: {e}", a.label),
-        };
-        self.note_panel(cx).update(cx, |e, cx| e.set_status(msg, cx));
     }
 
     /// Ctrl = / Ctrl - / Ctrl 0: text size up, down, or back to the vault's look, as in any
@@ -1001,7 +994,8 @@ impl Workspace {
     }
 
     fn undo_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_notes(cx);
+        // Typing not saved yet is the newest change.
+        self.lore.update(cx, |l, cx| l.finish_saves(cx));
         let label = self.lore.read(cx).newest_step();
         let result = self.lore.update(cx, |l, cx| l.undo(cx));
         let msg = match result {
@@ -1094,7 +1088,7 @@ impl Render for Workspace {
                         .xsmall()
                         .label(format!("Restart to update ({v})"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.save_notes(cx);
+                            this.lore.update(cx, |l, cx| l.close(cx));
                             update::restart();
                         })),
                 )
@@ -1204,11 +1198,26 @@ impl Render for Workspace {
                         .xsmall()
                         .label(format!("Restart to update ({v})"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.save_notes(cx);
+                            this.lore.update(cx, |l, cx| l.close(cx));
                             update::restart();
                         })),
                 )
             });
+        // A note left with a clash is out of sight otherwise.
+        let status = match self.lore.read(cx).clashes().next().map(str::to_string) {
+            Some(rel) => status.right(
+                Button::new("settle")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::TriangleAlert)
+                    .label(format!("{} isn't saved", state::name_of(&rel)))
+                    .tooltip("It changed outside while you were typing. Click to pick which text to keep")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.lore.update(cx, |l, cx| l.show_draft(&rel, cx))
+                    })),
+            ),
+            None => status,
+        };
         let status = plugin_status
             .into_iter()
             .fold(status, |s, b| s.right(b))

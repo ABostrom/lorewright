@@ -5,7 +5,7 @@ use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
 use gpui_kit::*;
 
-use crate::state::Lore;
+use crate::state::{Change, Lore};
 
 const LIMIT: usize = 60;
 
@@ -212,7 +212,7 @@ enum Row {
 }
 
 /// Make the note offered as `create[k]`, from its traits' templates, and open it when `open`.
-/// With `body`, that text goes in below the note's title. Says whether the note was made.
+/// With `body`, that text goes in below the note's title. Calls `then` once the note is made.
 #[allow(clippy::too_many_arguments)]
 fn make(
     lore: &Entity<Lore>,
@@ -223,39 +223,40 @@ fn make(
     open: bool,
     window: &mut Window,
     cx: &mut App,
-) -> bool {
+    then: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
     let body = body.filter(|b| !b.trim().is_empty());
-    let result = lore.update(cx, |l, cx| {
-        let f = |ops: &mut lorewright_core::ops::Ops| {
-            let rel = ops.create_from(&traits, &name, &folder, vec![], None)?;
-            if let Some(text) = &body {
-                let note = ops.note(&rel)?;
-                ops.set_body(&name, &with_text(&note.body, text))?;
-            }
-            Ok(())
-        };
-        let label = format!("new {name}");
-        if open {
-            l.run(&label, f, cx)
-        } else {
-            l.run_in_place(&label, f, cx)
-        }
-    });
-    let (msg, made) = match result {
-        Ok(msg) => {
-            if open {
-                lore.update(cx, |l, cx| {
-                    if let Some(i) = l.current {
-                        l.edit_note(i, cx);
-                    }
-                });
-            }
-            (msg, true)
-        }
-        Err(e) => (format!("Couldn't make {name}: {e}"), false),
+    let change = Change {
+        go_to_new: open,
+        ..Change::new(format!("new {name}"))
     };
-    window.push_notification(msg, cx);
-    made
+    let called = name.clone();
+    let f = move |ops: &mut lorewright_core::ops::Ops| {
+        let rel = ops.create_from(&traits, &name, &folder, vec![], None)?;
+        if let Some(text) = &body {
+            let note = ops.note(&rel)?;
+            ops.set_body(&name, &with_text(&note.body, text))?;
+        }
+        Ok(())
+    };
+    let l = lore.clone();
+    crate::note_actions::make(
+        lore,
+        change,
+        f,
+        window,
+        cx,
+        move |result, window, cx| match result {
+            Ok(made) => {
+                if let Some(i) = made.opened {
+                    l.update(cx, |l, cx| l.edit_note(i, cx));
+                }
+                window.push_notification(made.summary, cx);
+                then(window, cx);
+            }
+            Err(e) => window.push_notification(format!("Couldn't make {called}: {e}"), cx),
+        },
+    );
 }
 
 /// A template's body with `text` put in under its `# Title` line (or at the top when it has none).
@@ -486,11 +487,22 @@ fn open_full(
                                         // Picking for the editor, the note is made but not opened:
                                         // the editor the text came from stays in front.
                                         let open = on_pick.is_none();
-                                        if make(&lore_c, traits, name.clone(), folder, body, open, window, cx)
-                                            && let Some(pick) = &on_pick
-                                        {
-                                            pick(&name, window, cx);
-                                        }
+                                        let made = name.clone();
+                                        make(
+                                            &lore_c,
+                                            traits,
+                                            name,
+                                            folder,
+                                            body,
+                                            open,
+                                            window,
+                                            cx,
+                                            move |window, cx| {
+                                                if let Some(pick) = &on_pick {
+                                                    pick(&made, window, cx);
+                                                }
+                                            },
+                                        );
                                     }
                                 }
                                 Row::None => {}

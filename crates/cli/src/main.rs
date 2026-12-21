@@ -1710,11 +1710,17 @@ fn cmd_orphans(cx: &Ctx, only: &str) -> Res<ExitCode> {
 /// anywhere yet.
 fn mentions_of(
     vault: &lorewright_core::Vault,
+    names: &lorewright_core::search::AllNames,
     i: usize,
     first: bool,
     limit: usize,
 ) -> Vec<lorewright_core::search::Mention> {
-    let all = lorewright_core::search::unlinked_mentions(vault, i, if first { usize::MAX } else { limit });
+    let all = lorewright_core::search::unlinked_mentions_in(
+        vault,
+        names,
+        i,
+        if first { usize::MAX } else { limit },
+    );
     if !first {
         return all;
     }
@@ -1739,9 +1745,10 @@ fn mentions_of(
 
 fn cmd_mentions_all(cx: &Ctx, first: bool, limit: usize) -> Res<ExitCode> {
     let v = &cx.vault;
+    let names = lorewright_core::search::AllNames::of(v);
     let mut rows: Vec<(usize, usize, usize)> = (0..v.notes.len())
         .filter_map(|i| {
-            let found: Vec<_> = mentions_of(v, i, first, usize::MAX)
+            let found: Vec<_> = mentions_of(v, &names, i, first, usize::MAX)
                 .into_iter()
                 .filter(|m| m.said.chars().next().is_some_and(char::is_uppercase))
                 .collect();
@@ -1783,7 +1790,8 @@ fn cmd_mentions_all(cx: &Ctx, first: bool, limit: usize) -> Res<ExitCode> {
 fn cmd_mentions(cx: &Ctx, name: &str, link: bool, first: bool, limit: usize) -> Res<ExitCode> {
     let note = find(cx, name)?;
     let i = cx.vault.index_of(&note.rel).ok_or("note not found")?;
-    let found = mentions_of(&cx.vault, i, first, limit);
+    let names = lorewright_core::search::AllNames::of(&cx.vault);
+    let found = mentions_of(&cx.vault, &names, i, first, limit);
     if link {
         let target = note.stem.clone();
         return change(cx, &format!("link mentions of {target}"), |ops| {
