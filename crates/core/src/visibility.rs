@@ -1,7 +1,7 @@
-//! What each audience may read of a note. Plugins say which lines of a body are hidden from whom,
-//! as data; the core cuts them. The site, handouts and exports all ask here, so a secret is kept
-//! the same way everywhere, and a plugin (or an extension) can add a kind of secret without any of
-//! them knowing its markup.
+//! What each reader may read of a note, by how far they are trusted. Plugins say which lines of a
+//! body are hidden from whom, as data; the core cuts them. The site, handouts and exports all ask
+//! here, so a secret is kept the same way everywhere, and a plugin (or an extension) can add a kind
+//! of secret without any of them knowing its markup.
 //!
 //! [`blocks`] finds a body's callouts and sections the way Obsidian reads them (inside quotes, not
 //! inside code), so a plugin only says which ones are secret.
@@ -11,24 +11,35 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// Who is reading, least trusted first. What is hidden from one audience is hidden from every
-/// audience before it too: a secret kept from the players is kept from the public.
+/// How far a reader is trusted, least first. What is hidden from one level is hidden from every
+/// level before it too. Who they are is the vault's business: in a game, `Shared` is the players and
+/// `Full` the GM.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Audience {
+pub enum Trust {
     /// Anyone: the public site, a public export.
     Public,
-    /// The players at the table: handouts.
-    Players,
-    /// The GM: everything.
-    Gm,
+    /// The people the vault is shared with: handouts.
+    Shared,
+    /// Its keeper: everything.
+    Full,
 }
 
-/// Lines of a body (0-based, `split('\n')`, end excluded) an audience, and every audience less
-/// trusted, mustn't read.
+/// The levels' old name, with the game table's words for two of them, for the plugin host and the
+/// extension API 0.1. The 2.0 plugin API drops these.
+pub type Audience = Trust;
+
+#[allow(non_upper_case_globals)]
+impl Trust {
+    pub const Players: Trust = Trust::Shared;
+    pub const Gm: Trust = Trust::Full;
+}
+
+/// Lines of a body (0-based, `split('\n')`, end excluded) readers at a level of trust, and every
+/// level below it, mustn't read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hidden {
     pub lines: Range<usize>,
-    pub from: Audience,
+    pub from: Trust,
 }
 
 /// A plugin's say on what to hide. Data only: it never edits the text.
@@ -42,16 +53,16 @@ pub fn hidden(body: &str) -> Vec<Hidden> {
     now.hiders.iter().flat_map(|h| h.hidden(body)).collect()
 }
 
-/// The body without the lines hidden from `audience`.
-pub fn cut(body: &str, audience: Audience) -> String {
-    cut_with(body, audience, &hidden(body))
+/// The body without the lines hidden from readers trusted this far.
+pub fn cut(body: &str, trust: Trust) -> String {
+    cut_with(body, trust, &hidden(body))
 }
 
-/// The body without the lines `hidden` keeps from `audience`.
-pub fn cut_with(body: &str, audience: Audience, hidden: &[Hidden]) -> String {
+/// The body without the lines `hidden` keeps from readers trusted this far.
+pub fn cut_with(body: &str, trust: Trust, hidden: &[Hidden]) -> String {
     let ranges: Vec<&Range<usize>> = hidden
         .iter()
-        .filter(|h| audience <= h.from)
+        .filter(|h| trust <= h.from)
         .map(|h| &h.lines)
         .collect();
     if ranges.is_empty() {
@@ -226,19 +237,19 @@ mod tests {
     }
 
     #[test]
-    fn cut_drops_only_the_audiences_lines() {
+    fn cut_drops_only_the_lines_kept_from_that_level() {
         let h = vec![
             Hidden {
                 lines: 1..2,
-                from: Audience::Public,
+                from: Trust::Public,
             },
             Hidden {
                 lines: 2..3,
-                from: Audience::Players,
+                from: Trust::Shared,
             },
         ];
-        assert_eq!(cut_with("a\nb\nc\nd", Audience::Public, &h), "a\nd");
-        assert_eq!(cut_with("a\nb\nc\nd", Audience::Players, &h), "a\nb\nd");
-        assert_eq!(cut_with("a\nb\nc\nd", Audience::Gm, &h), "a\nb\nc\nd");
+        assert_eq!(cut_with("a\nb\nc\nd", Trust::Public, &h), "a\nd");
+        assert_eq!(cut_with("a\nb\nc\nd", Trust::Shared, &h), "a\nb\nd");
+        assert_eq!(cut_with("a\nb\nc\nd", Trust::Full, &h), "a\nb\nc\nd");
     }
 }
