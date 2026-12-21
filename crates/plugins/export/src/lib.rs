@@ -31,7 +31,21 @@ impl Plugin for Export {
     fn commands(&self) -> Vec<Command> {
         vec![Command {
             name: "export",
-            about: "<format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]: formats are json, foundry and any an extension adds",
+            about: "<format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]: write the notes for another tool (json, foundry, or a format an extension adds)",
+            help: concat!(
+                "Arguments:\n",
+                "  <format>            json, foundry, or one an extension adds (`lorewright plugins` lists them)\n",
+                "Options:\n",
+                "  --out <dir>         folder to write into (required)\n",
+                "  --where <query>     only notes this query matches\n",
+                "  --view <name>       only notes a saved view finds\n",
+                "  --audience public|gm  public (default) keeps the wiki's hiding rules; gm exports everything\n",
+                "  --opt key=value     a setting for the exporter (repeatable)\n",
+                "Writes files outside docs/; nothing in the vault changes. Shapes: docs/Export.md.\n",
+                "Examples:\n",
+                "  lorewright export json --out out/json\n",
+                "  lorewright export foundry --out out/foundry --audience gm --where \"character\""
+            ),
             run: cmd_export,
         }]
     }

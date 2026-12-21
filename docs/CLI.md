@@ -7,6 +7,28 @@ Run it from the vault's repo root, or pass `--root <path>`.
 Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write nothing),
 `--force` (write even if the checker would report more errors), `-q` (essentials only).
 
+## For AI agents (and scripts)
+
+| Command | What you get |
+|---|---|
+| `commands` | every command this vault has (built-in, plugins', extensions'), one line each, grouped |
+| `commands --json` | each command's usage, summary, details, arguments and options (kind, default, repeatable), examples, what it changes (`effect`: read, write, files, git, computer; `effect_with` when only a flag makes it change anything), and the plugin or extension it comes from; plus the global options and exit codes |
+| `commands <name> [--json]`, `<command> --help` | one command in full, with examples; a plugin's `--help` works outside a vault too |
+| `agents` | prints the agent skill (`SKILL.md`, the Agent Skills format Claude Code, Codex, Gemini CLI, Cursor and others read) |
+| `agents --write [--for claude,codex,gemini]` | writes it into the vault: `.claude/skills/lorewright/` (Claude), `.agents/skills/lorewright/` (Codex, Gemini and others), each with `SKILL.md` and a full `reference.md`, and a marked pointer block in `AGENTS.md` and `GEMINI.md` (a rerun replaces only that block). `--dry-run` lists the files |
+| `agents --out <dir>` | the same two files into any folder |
+| `agents --generic` | only the built-in commands and default plugins: the copy shipped in this repository's [skills/lorewright/](../skills/lorewright/SKILL.md) |
+
+The skill lists the commands this vault's plugins and extensions add, so run `agents --write` again
+after switching plugins or installing extensions. With `--json`, a failed command prints
+`{"error": "..."}` on stderr. Exit codes: `0` done, `1` a change refused or `check` found errors,
+`2` the command failed.
+
+A plugin command's `--help` comes from its `Command::help` (`about` is `"<args>: what it does"`);
+an extension sets `help = "..."` beside `about` under `[commands.<name>]`. The CLI's tests fail
+when a command has no examples or an argument has no help, and when `skills/lorewright/` is out of
+date (`LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill` rewrites it).
+
 ## Reading (narrow, to save tokens)
 
 | Command | What you get |
@@ -134,7 +156,8 @@ One JSON object a line; the whole file is one change (one undo):
 ```
 
 `lorewright apply --help` lists every op and its keys. A plugin's command takes `--help` too
-(`lorewright kin --help`), and `lorewright --help` lists them under the built-in ones.
+(`lorewright kin --help`), and `lorewright --help` lists them under the built-in ones;
+`lorewright commands` lists everything.
 
 ## Building
 

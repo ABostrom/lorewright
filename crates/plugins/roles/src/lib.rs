@@ -28,6 +28,15 @@ impl Plugin for RolesPlugin {
         vec![Command {
             name: "titles",
             about: "[note]: characters' titles (\"Reeve of Old Ashstead\"); without a note, every character with a role",
+            help: concat!(
+                "Arguments:\n",
+                "  [note]      a character; leave it out for every character with a role\n",
+                "How each role reads in its culture (\"Reeve of Old Ashstead\"), from role, role_of and the\n",
+                "vault's .lorewright/roles.toml.\n",
+                "Examples:\n",
+                "  lorewright titles\n",
+                "  lorewright titles \"Aldric Vey\" --json"
+            ),
             run: cmd_titles,
         }]
     }

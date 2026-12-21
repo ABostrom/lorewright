@@ -14,7 +14,7 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Part | Declared in `extension.toml` | Answered by |
 |---|---|---|
 | Checker rules | `[checks.<id>] kind = "...", level = "warning"` | `Extension::run_check` |
-| CLI commands | `[commands.<name>] about = "..."` | `Extension::run_command` |
+| CLI commands | `[commands.<name>] about = "<args>: what it does"`, optional `help = "..."` (arguments, options, `Examples:` lines) | `Extension::run_command` |
 | Export formats | `[exporters.<name>] about = "..."` | `Extension::run_export` |
 | Reading the code repository | `capabilities = ["repo"]` | `lorewright_extension_api::repo` |
 | Traits | `types/*.toml` (no code) | nothing: data only |

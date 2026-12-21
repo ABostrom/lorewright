@@ -37,31 +37,82 @@ impl Plugin for Ties {
             Command {
                 name: "kin",
                 about: "<note> [--up n] [--down n]: parents, children and partners as a tree; siblings worked out",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <note>      a person\n",
+                    "Options:\n",
+                    "  --up n      generations of ancestors to show (default 2)\n",
+                    "  --down n    generations of descendants to show (default 2)\n",
+                    "Kin is read from parents/father/mother, children and spouse/partners, both ways.\n",
+                    "Examples:\n",
+                    "  lorewright kin \"Aldric Vey\"\n",
+                    "  lorewright kin \"Aldric Vey\" --up 4 --down 0 --json"
+                ),
                 run: run_kin,
             },
             Command {
                 name: "relation",
                 about: "<a> <b>: what a is to b (\"first cousin once removed\") and the chain of links",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <a> <b>     two people\n",
+                    "Prints what a is to b in words and the chain of kin links behind it.\n",
+                    "Examples:\n",
+                    "  lorewright relation \"Aldric Vey\" \"Mira Vey\"\n",
+                    "  lorewright relation \"Aldric Vey\" \"Mira Vey\" --json"
+                ),
                 run: run_relation,
             },
             Command {
                 name: "path",
                 about: "<a> <b> [--via f,g]: the shortest chain of links either way",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <a> <b>     any two notes\n",
+                    "Options:\n",
+                    "  --via f,g   follow only these fields (and then hubs such as realms and continents are allowed)\n",
+                    "Skips realm/continent/era notes and notes linked from very many others unless --via names them.\n",
+                    "Examples:\n",
+                    "  lorewright path \"Lord Ashen\" \"Millford\"\n",
+                    "  lorewright path \"Mira Vey\" \"House Vey\" --via affiliation,house"
+                ),
                 run: run_path,
             },
             Command {
                 name: "ties",
                 about: "<note>: every link out, every link in (by field), and worked-out kin",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <note>      any note\n",
+                    "Every link out and in, grouped by field, plus kin worked out from parents/children/spouse.\n",
+                    "The first thing to run on an unfamiliar note.\n",
+                    "Examples:\n",
+                    "  lorewright ties \"Millford\"\n",
+                    "  lorewright ties \"Millford\" --json"
+                ),
                 run: run_ties,
             },
             Command {
                 name: "sides",
                 about: "<faction> [<faction>]: who stands with it; with two, who stands with both and kin across",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <faction>             who stands with it (affiliation, house, parent factions)\n",
+                    "  <faction> <faction>   who stands with both, and kin across the two\n",
+                    "Examples:\n",
+                    "  lorewright sides \"House Vey\"\n",
+                    "  lorewright sides \"House Vey\" \"House Orien\" --json"
+                ),
                 run: run_sides,
             },
             Command {
                 name: "tensions",
                 about: "partners, kin and friends on rival sides, with the rivalry",
+                help: concat!(
+                    "No arguments. Partners, kin and friends on rival sides (rival_factions), with the rivalry.\n",
+                    "Example:\n",
+                    "  lorewright tensions --json"
+                ),
                 run: run_tensions,
             },
         ]

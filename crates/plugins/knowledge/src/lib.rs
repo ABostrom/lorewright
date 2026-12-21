@@ -48,26 +48,65 @@ impl Plugin for KnowledgePlugin {
             Command {
                 name: "claims",
                 about: "<note>: its claims, their truth, and who tells, believes or doubts them",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <note>      a note holding claims, or a person or group who holds some\n",
+                    "The claims written in the note ([!truth], [!claim], [!account] callouts), whether each is true,\n",
+                    "and each holder's stance (tells, believes, doubts, lie...). Format: docs/Knowledge.md.\n",
+                    "Example:\n",
+                    "  lorewright claims \"Fall of Ashford\" --json"
+                ),
                 run: cmd_claims,
             },
             Command {
                 name: "lies",
                 about: "[--by <holder>]: lies, who tells them and who believes them",
+                help: concat!(
+                    "Options:\n",
+                    "  --by <holder>   only lies this person or group tells\n",
+                    "Example:\n",
+                    "  lorewright lies --by \"Lord Ashen\""
+                ),
                 run: cmd_lies,
             },
             Command {
                 name: "believes",
                 about: "<holder> [--false]: what a holder believes, with their groups' common beliefs",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <holder>    a person or group\n",
+                    "Options:\n",
+                    "  --false     only beliefs that are false\n",
+                    "Includes what their faction, race or culture teaches them.\n",
+                    "Example:\n",
+                    "  lorewright believes \"Aldric Vey\" --false"
+                ),
                 run: cmd_believes,
             },
             Command {
                 name: "who-knows",
                 about: "<Note#^id>: every holder's stance on one claim",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <Note#^id>  one claim, by its note and block id\n",
+                    "Every stance on the claim, then who holds it through their groups.\n",
+                    "Example:\n",
+                    "  lorewright who-knows \"Fall of Ashford#^fall\" --json"
+                ),
                 run: cmd_who_knows,
             },
             Command {
                 name: "view-as",
                 about: "<holder> <note>: the note as that holder would read it",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <holder>    a person or group\n",
+                    "  <note>      the note to read\n",
+                    "The note as the holder would read it: claims they hold as plain text, secrets and claims they've\n",
+                    "never heard left out, accounts they believe told their way.\n",
+                    "Example:\n",
+                    "  lorewright view-as \"Aldric Vey\" \"Fall of Ashford\""
+                ),
                 run: cmd_view_as,
             },
         ]
