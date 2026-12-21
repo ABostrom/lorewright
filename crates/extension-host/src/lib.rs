@@ -195,6 +195,7 @@ impl Plugin for ExtensionPlugin {
             .map(|(name, c)| Command {
                 name: leak(name),
                 about: leak(&c.about),
+                help: leak(&c.help),
                 run: run_extension_command,
             })
             .collect()

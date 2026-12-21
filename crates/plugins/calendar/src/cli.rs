@@ -24,7 +24,21 @@ impl Plugin for CalendarPlugin {
     fn commands(&self) -> Vec<Command> {
         vec![Command {
             name: "calendar",
-            about: "calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> <date>]: the world's calendar and date maths",
+            about: "[day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]: the world's calendar and date maths",
+            help: concat!(
+                "With no arguments: the calendar's months, weeks, festivals and moons.\n",
+                "Subcommands:\n",
+                "  day <date>                  weekday, festivals, moon phases and events on a day\n",
+                "  month <year> <month>        a month grid\n",
+                "  year <year>                 the year's months, festivals and how many events each holds\n",
+                "  add <date> <n> <unit>       a date n days|weeks|months|years later (negative n goes back)\n",
+                "  between <date> and <date>   days between two dates\n",
+                "A date is written in the world's form (as `lorewright when` prints it) or names a dated note.\n",
+                "Examples:\n",
+                "  lorewright calendar\n",
+                "  lorewright calendar day \"<date>\" --json\n",
+                "  lorewright calendar add \"<date>\" 40 days"
+            ),
             run,
         }]
     }

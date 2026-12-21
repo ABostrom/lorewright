@@ -16,6 +16,7 @@
 //!
 //! [commands.stubs]               # `lorewright stubs ...`
 //! about = "stubs [<component>]: the notes still marked as stubs"
+//! help = "Arguments:\n  [<component>]  only notes with this component"   # optional, for --help
 //!
 //! [exporters.csv]                # `lorewright export csv ...`
 //! about = "a CSV file per trait"
@@ -93,8 +94,12 @@ fn warning() -> Level {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CommandDecl {
+    /// `"<args>: what it does"`, one line.
     #[serde(default)]
     pub about: String,
+    /// The rest of `--help`: arguments, options, examples. Optional.
+    #[serde(default)]
+    pub help: String,
 }
 
 impl Manifest {
