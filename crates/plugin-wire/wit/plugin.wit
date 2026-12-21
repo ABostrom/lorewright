@@ -82,6 +82,8 @@ interface vault {
         /// Fields in the file's order, each with its value as written: `"[[Edda]]"`, `[a, b]`.
         fields: list<tuple<string, string>>,
         body: string,
+        /// The line of the file its body starts on.
+        body-line: u32,
     }
 
     /// What this instance's copy of the vault is missing.

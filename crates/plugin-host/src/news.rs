@@ -24,7 +24,7 @@ fn hash(t: impl Hash) -> u64 {
 }
 
 fn note_hash(n: &Note) -> u64 {
-    hash((n.has_frontmatter, &n.meta, &n.body))
+    hash((n.has_frontmatter, &n.meta, n.body_line, &n.body))
 }
 
 impl Contents {
@@ -145,6 +145,7 @@ fn note(n: &Note) -> wv::Note {
         frontmatter: n.has_frontmatter,
         fields: n.meta.clone(),
         body: n.body.clone(),
+        body_line: n.body_line as u32,
     }
 }
 
@@ -157,7 +158,7 @@ mod tests {
         let notes = news
             .notes
             .into_iter()
-            .map(|n| Note::from_parts(n.path, n.frontmatter, n.fields, n.body))
+            .map(|n| Note::from_parts(n.path, n.frontmatter, n.fields, n.body_line as usize, n.body))
             .collect();
         if news.fresh {
             *copy = Vault::assemble("/vault".into(), news.docs.into(), notes, news.files.unwrap());
@@ -172,11 +173,9 @@ mod tests {
         }
     }
 
-    fn shape(v: &Vault) -> Vec<(String, Vec<(String, String)>, String)> {
-        v.notes
-            .iter()
-            .map(|n| (n.rel.clone(), n.meta.clone(), n.body.clone()))
-            .collect()
+    fn shape(v: &Vault) -> Vec<String> {
+        let line = |n: &Note| format!("{} {:?} {} {}", n.rel, n.meta, n.body_line, n.body);
+        v.notes.iter().map(line).collect()
     }
 
     #[test]

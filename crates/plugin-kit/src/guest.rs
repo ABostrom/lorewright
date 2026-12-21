@@ -152,7 +152,7 @@ impl Here {
         let notes = news
             .notes
             .into_iter()
-            .map(|n| Note::from_parts(n.path, n.frontmatter, n.fields, n.body))
+            .map(|n| Note::from_parts(n.path, n.frontmatter, n.fields, n.body_line as usize, n.body))
             .collect();
         if news.fresh {
             let files = news.files.unwrap_or_default();

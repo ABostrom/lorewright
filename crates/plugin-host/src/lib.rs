@@ -19,6 +19,7 @@ mod panel;
 mod scope;
 
 pub use adapter::Package;
+pub use instance::with_limit;
 pub use lorewright_plugin::manifest::Manifest;
 
 /// The functions `plugin.wit` describes, from the host's side.

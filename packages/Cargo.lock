@@ -612,6 +612,7 @@ name = "lorewright-graph"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "serde_json",
 ]
@@ -674,6 +675,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-knowledge-api",
  "lorewright-lineage-api",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-ties-graph",
  "serde_json",
@@ -778,6 +780,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
+ "serde_json",
 ]
 
 [[package]]
@@ -1412,6 +1415,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "test-plugin"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "lorewright-plugin-kit",
 ]
 
 [[package]]

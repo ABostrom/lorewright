@@ -525,7 +525,8 @@ impl Instance {
             tell,
             reader: call.reader,
         });
-        self.store.set_epoch_deadline(ticks(call.limit));
+        let limit = LIMIT.get().map_or(call.limit, |l| l.min(call.limit));
+        self.store.set_epoch_deadline(ticks(limit));
         let out = {
             let (plugin, store) = (&self.plugin, &mut self.store);
             lorewright_core::crash::catch(|| f(plugin, store))
@@ -549,7 +550,7 @@ impl Instance {
         self.broken = true;
         let late = trap.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::Interrupt);
         let why = if late {
-            format!("it took more than {} s and was stopped", call.limit.as_secs_f32())
+            format!("it took more than {} s and was stopped", limit.as_secs_f32())
         } else if let Some(words) = panic_words(&printed) {
             format!("it crashed ({words})")
         } else {
@@ -557,6 +558,22 @@ impl Instance {
         };
         Err(Broken { why, late })
     }
+}
+
+thread_local! {
+    static LIMIT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` with no call into a plugin on this thread allowed longer than this.
+pub fn with_limit<T>(limit: Duration, f: impl FnOnce() -> T) -> T {
+    struct Back(Option<Duration>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            LIMIT.set(self.0);
+        }
+    }
+    let _back = Back(LIMIT.replace(Some(limit)));
+    f()
 }
 
 /// The store, as the generated functions take it.
