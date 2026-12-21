@@ -1,9 +1,9 @@
 ---
 components: [command]
 status: done
-summary: "Write the vault as a website: the browser app, every note as HTML, the map and pictures"
+summary: "Write the vault as a website (the browser app, every note as HTML, the map and pictures)"
 area: "[[The command line]]"
-usage: "lorewright site [--out <path>] [--public] [--title <title>] [--repo <repo>] [--branch <branch>]"
+usage: "lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]"
 group: share
 writes: "yes"
 see_also:
@@ -17,17 +17,23 @@ Write the vault as a website: the browser app, every note as HTML, the map and p
 ## Usage
 
 %% help: start %%
-`lorewright site [--out <path>] [--public] [--title <title>] [--repo <repo>] [--branch <branch>]`
+`lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]`
 
 | Argument | What |
 |---|---|
-| `--out <path>` | Folder to write the site into (default site) |
-| `--public` | Keep the wiki's hiding rules (for a site others will read) |
-| `--title <title>` | The site's title (default: the vault folder's name) |
-| `--repo <repo>` | GitHub repository (owner/name) the app's Edit button saves to |
-| `--branch <branch>` | The branch the Edit button commits to (default master) |
+| `--out <<dir>>` | folder to write the site into (default "site") |
+| `--public` | keep the wiki's hiding rules (for a site others will read) |
+| `--title <<t>>` | the site's title (default: the vault folder's name) |
+| `--repo <<owner/name>>` | GitHub repository the app's Edit button saves to |
+| `--branch <<b>>` | the branch the Edit button commits to (default "master") |
 
-`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no "Behind the screen" callouts)
+`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no "Behind the screen" callouts).
+Options:
+  --out <dir>             folder to write the site into (default "site")
+  --public                keep the wiki's hiding rules (for a site others will read)
+  --title <t>             the site's title (default: the vault folder's name)
+  --repo <owner/name>     GitHub repository the app's Edit button saves to
+  --branch <b>            the branch the Edit button commits to (default "master")
 
 *It writes files outside the notes.*
 %% help: end %%

@@ -24,6 +24,7 @@ pages:
   - "[[Vaults]]"
   - "[[Wikilinks]]"
   - "[[Vault settings folder]]"
+  - "[[Note history]]"
 ---
 # Writing notes
 

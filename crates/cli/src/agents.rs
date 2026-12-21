@@ -80,6 +80,7 @@ fn plugin_effect(name: &str) -> (&'static str, Option<&'static str>) {
         "handouts" => ("files", Some("--export")),
         "site" => ("files", None),
         "pull" | "publish" | "sync" => ("git", None),
+        "restore" => ("write", None),
         _ => ("read", None),
     }
 }
