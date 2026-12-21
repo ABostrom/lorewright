@@ -254,9 +254,9 @@ fn dry_run_writes_nothing() {
 
 #[test]
 fn an_export_comes_back_with_its_fields() {
-    use lorewright_export::{Audience, Selection, to_json};
+    use lorewright_export::{Selection, Trust, to_json};
     let src = Vault::open(&fixture()).unwrap();
-    let sel = Selection::new(&src, None, Audience::Gm, None).unwrap();
+    let sel = Selection::new(&src, None, Trust::Full, None).unwrap();
     let doc = to_json(&sel);
 
     let (root, v, s) = typed_vault(&[]);

@@ -2,7 +2,7 @@
 //! exports leave it out for the players, through the core's visibility hook. Switch the plugin off
 //! in `.lorewright/plugins.toml` (`gm-notes = false`) to print them.
 
-use lorewright_core::visibility::{Audience, Hidden, blocks};
+use lorewright_core::visibility::{Hidden, Trust, blocks};
 use lorewright_plugin::{Info, Kind, Plugin};
 
 pub struct GmNotes;
@@ -35,7 +35,7 @@ impl Plugin for GmNotes {
             .filter(|b| is_gm_title(b.title()))
             .map(|b| Hidden {
                 lines: b.lines,
-                from: Audience::Players,
+                from: Trust::Shared,
             })
             .collect()
     }
@@ -49,7 +49,7 @@ mod tests {
     fn hides_sections_and_callouts_titled_behind_the_screen() {
         let md = "Open.\n> [!warning] Behind the screen\n> Secret.\n\n## Behind the Screen\n- hidden\n### still hidden\n\n## After\nShown.";
         let h = GM_NOTES.visibility(md);
-        let cut = lorewright_core::visibility::cut_with(md, Audience::Public, &h);
+        let cut = lorewright_core::visibility::cut_with(md, Trust::Public, &h);
         assert_eq!(cut, "Open.\n\n## After\nShown.");
     }
 }

@@ -162,11 +162,12 @@ and `lorewright callouts --css` prints an Obsidian snippet that does the same th
 
 ## Visibility: what each audience may read
 
-`Plugin::visibility(body)` returns the lines of a note's body an audience mustn't read, as data:
-`Hidden { lines, from }`, where `from` is `Public`, `Players` or `Gm` (least trusted first; a line
-hidden from the players is hidden from the public too). The core cuts them
+`Plugin::visibility(body)` returns the lines of a note's body some readers mustn't see, as data:
+`Hidden { lines, from }`, where `from` is a level of `Trust`: `Public` (anyone), `Shared` (the people
+it is shared with, a game's players) or `Full` (its keeper, the GM), least trusted first; a line hidden
+from `Shared` is hidden from `Public` too. The core cuts them
 (`lorewright_core::visibility::cut`), the same way for the public site and exports (`Public`) and
-handouts (`Players`), so none of those knows any plugin's markup. `visibility::blocks` finds a body's
+handouts (`Shared`), so none of those knows any plugin's markup. `visibility::blocks` finds a body's
 callouts and sections (at any depth of quoting, not in code) for a plugin to choose from.
 
 Two plugins use it today: GM notes (`gm-notes`: "Behind the screen" sections and callouts) and
