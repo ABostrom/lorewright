@@ -318,6 +318,14 @@ mod tests {
             let owner = lorewright_plugin::service_owner(s.name);
             look("service", s.name, owner == Some(id));
         }
+        for c in p.contracts() {
+            let offers = lorewright_plugin::offers().unwrap();
+            let there = offers
+                .contracts
+                .iter()
+                .any(|(owner, x)| *owner == id && x.name == c.name);
+            look("contract", c.name, there);
+        }
         for r in p.renderers() {
             let there = render::renderers().iter().any(|(owner, _)| *owner == id);
             look("renderer", r.lang, there);
@@ -353,6 +361,7 @@ mod tests {
             + p.points().len()
             + p.hooks().len()
             + p.services().len()
+            + p.contracts().len()
             + p.renderers().len()
             + p.completions().len()
             + p.commands().len()
@@ -392,10 +401,11 @@ mod tests {
             plugins.installed(&off, None).with(|| {
                 let left = found(*p);
                 assert!(left.is_empty(), "{id} is off but left behind: {left:?}");
-                // One hider for each plugin running, so none for this one.
+                // One hider for each plugin running that hides anything, so none for this one.
                 let now = lorewright_core::snapshot::current();
                 let running = lorewright_plugin::offers().unwrap().running.clone();
-                assert_eq!(now.hiders.len(), running.len());
+                let hiding = |id: &&str| plugins.get(id).is_some_and(|p| p.hides().is_some());
+                assert_eq!(now.hiders.len(), running.iter().filter(|id| hiding(id)).count());
                 // And whatever requires it goes quiet with it.
                 for other in plugins.needed_by(id) {
                     assert!(!running.contains(&other), "{other} runs without {id}");
