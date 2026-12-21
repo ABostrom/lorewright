@@ -1,0 +1,15 @@
+# One `lorewright` command-line command.
+name = "command"
+body = ["Usage", "Examples", "Notes"]
+
+[fields]
+area = { type = "link", to = ["area"] }
+plugin = { type = "link", to = ["plugin"], note = "the plugin that brings it; empty for a built-in command" }
+usage = { type = "text", note = "the command's synopsis, as --help prints it" }
+group = { type = "enum", values = ["read", "change", "find", "ties", "knowledge", "time", "maps", "build", "share", "generate", "extensions", "check", "other"] }
+writes = { type = "enum", values = ["yes", "no"], note = "yes when it can change files" }
+in_app = { type = "link", to = ["panel"], note = "the app panel that does the same" }
+
+[relations]
+area = { inverse = "area.pages" }
+plugin = { inverse = "plugin.commands" }

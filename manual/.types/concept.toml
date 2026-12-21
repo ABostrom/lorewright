@@ -1,0 +1,9 @@
+# An idea to understand: what a thing is and how it behaves.
+name = "concept"
+body = ["In short", "Details", "Examples"]
+
+[fields]
+area = { type = "link", to = ["area"] }
+
+[relations]
+area = { inverse = "area.pages" }

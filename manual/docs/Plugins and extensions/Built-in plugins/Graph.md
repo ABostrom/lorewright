@@ -1,0 +1,39 @@
+---
+components: [plugin]
+status: done
+area: "[[Plugins and extensions]]"
+id: graph
+crate: crates/plugins/graph
+kind: view
+default: "on"
+panels:
+  - "[[Graph panel]]"
+commands:
+  - "[[lorewright around]]"
+  - "[[lorewright chains]]"
+  - "[[lorewright refs]]"
+rules: []
+files: []
+build_steps: []
+traits: []
+summary: The notes round the current one, who refers to it, and chains of links
+covers:
+  - crates/plugins/graph/**
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
+---
+# Graph
+
+## What it does
+
+The [[Graph panel]]'s three tabs, Around, References and Chains, and the same as commands: `refs`,
+`around`, `chains`. Links in fields and in text both count; text links are quoted. Notes that a
+large share of the vault links to are walked round unless asked. See
+[[Trace how two notes are linked]].
+
+## Switching it off
+
+The Graph panel and its three commands go. The content browser's **Show in graph** goes with them.
+
+## Under the hood
+
+The first plugin moved out of the core. The panel name `GraphView` is how saved layouts find it.

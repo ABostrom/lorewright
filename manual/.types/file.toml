@@ -1,0 +1,14 @@
+# A file Lorewright reads or writes inside a vault (or beside it).
+name = "file"
+body = ["What it holds", "Format", "Example"]
+
+[fields]
+area = { type = "link", to = ["area"] }
+path = { type = "text", note = "where it lives, from the vault's root" }
+format = { type = "enum", values = ["toml", "json", "yaml", "markdown", "css", "folder"] }
+plugin = { type = "link", to = ["plugin"], note = "the plugin that reads it; empty for the core" }
+written_by = { type = "enum", values = ["you", "the app", "both"], note = "who usually writes it" }
+
+[relations]
+area = { inverse = "area.pages" }
+plugin = { inverse = "plugin.files" }
