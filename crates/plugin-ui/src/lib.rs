@@ -174,6 +174,9 @@ pub struct StatusButton {
 /// What a view says about itself in the title bar; `None` hides the button.
 pub type Status = Rc<dyn Fn(&App) -> Option<StatusButton>>;
 
+/// Whether a view holds work that isn't saved.
+pub type Unsaved = Rc<dyn Fn(&App) -> bool>;
+
 /// A made panel, ready for the dock.
 #[derive(Clone)]
 pub struct MadeView {
@@ -182,6 +185,8 @@ pub struct MadeView {
     pub observe: Observer,
     /// A status button instead of a plain one in the row of views.
     pub status: Option<Status>,
+    /// Says when the panel holds work that isn't saved.
+    pub unsaved: Option<Unsaved>,
 }
 
 impl MadeView {
@@ -193,6 +198,7 @@ impl MadeView {
             remove: Rc::new(move |area, window, cx| area.remove_panel(e.clone(), window, cx)),
             observe: Rc::new(move |cx, f| cx.observe(&o, move |_, cx| f(cx))),
             status: None,
+            unsaved: None,
         }
     }
 
@@ -204,6 +210,14 @@ impl MadeView {
     ) -> Self {
         let e = entity.clone();
         self.status = Some(Rc::new(move |cx| f(e.read(cx), cx)));
+        self
+    }
+
+    /// Say when the panel holds work that isn't saved. Switching the plugin off drops its panels;
+    /// one with unsaved work is kept, out of sight, until the plugin is back on.
+    pub fn with_unsaved<P: Panel>(mut self, entity: &Entity<P>, f: impl Fn(&P) -> bool + 'static) -> Self {
+        let e = entity.clone();
+        self.unsaved = Some(Rc::new(move |cx| f(e.read(cx))));
         self
     }
 }
@@ -218,7 +232,9 @@ pub struct ViewSpec {
     pub tooltip: &'static str,
     /// Where it goes when it's opened and has no place yet.
     pub home: DockPlacement,
-    /// Makes the panel. Called once, when the app starts.
+    /// Makes the panel: when the plugin is switched on, or a vault that has it on opens. The panel
+    /// is dropped when the plugin is switched off, so it must start from what the [`Host`] has
+    /// open, and hold the host's subscription and its own tasks itself.
     pub make: fn(HostRef, &mut Window, &mut App) -> MadeView,
 }
 

@@ -26,15 +26,18 @@ its default; an id no plugin has is logged as a likely typo.
 graph = false
 ```
 
-A switched-off view leaves the Views menu and the ☰ menu's Panels list, and its tab closes.
-In the app, the Plugins page (Ctrl Shift X) has a switch for each one; a change applies at once.
+A panel is made when its plugin is switched on and dropped, with everything it was listening to,
+when it is switched off (`crates/app/src/plugin_panels.rs`). Switched off, it leaves the Views menu
+and the ☰ menu's Panels list, and its tab closes; the layout keeps its place, so it comes back in
+the same tab, also after a restart or in a saved workspace. In the app, the Plugins page (Ctrl Shift X) has a switch for each one; a change applies at once.
 
 ## Writing a view plugin
 
 1. Make `crates/plugins/<name>` with a `ui` feature (copy `crates/plugins/graph/Cargo.toml`).
 2. Put the logic with no UI in `lib.rs`: it takes a `&Vault` (or notes) and returns data.
 3. Implement `Plugin` (its `Info`) and, under `ui`, `UiPlugin::views()` returning one `ViewSpec`
-   per panel. The panel name in a `ViewSpec` is how saved layouts find it: never rename it.
+   per panel. The panel name in a `ViewSpec` is how saved layouts find it: never rename it, and
+   give each panel to one plugin only, whose switch it follows.
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
    saved, files reloaded), `trait_colour`, `heading_font`, `map_point` / `set_map_point` (the last point clicked on
@@ -48,6 +51,9 @@ In the app, the Plugins page (Ctrl Shift X) has a switch for each one; a change 
    saves on Ctrl S answers `lorewright_plugin_ui::Save`, the same action the editor saves with.
    Long jobs report to the bottom bar's background tasks with `lorewright_plugin_ui::tasks`:
    `start(label, detail)`, `progress(id, detail, Some(0.0..=1.0))`, then `finish(id, Ok(line) or Err(why))`.
+   A panel can be made at any time, so it starts from what the `Host` has open, and holds only weak
+   handles on itself, so dropping it frees it. `MadeView::with_unsaved` says when it holds unsaved
+   work (map edits): then switching the plugin off keeps the panel, out of sight, until it is back on.
 5. Add the crate to the workspace and to `crates/registry`: its dependency (and its `ui` feature
    in the registry's `ui` list), `built_in()`, and `with_views()` if it has panels. The CLI and the
    app pick it up from there.
@@ -332,4 +338,4 @@ One at a time, each as its own change:
 | Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and bottom-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
 | Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |
-| Outliner, Details, Content Browser | view | moved: `crates/plugins/outliner`, `details` and `browser`, on by default. Only the panels moved; what they show is worked out in the core. Saved layouts find them by their old panel names (`Outliner`, `Details`, `ContentBrowser`), and the app still gives them the side docks, the head of the ☰ menu's Panels list (not the Views menu) and the F6 order. Switched off, a panel leaves the screen and its dock stays empty |
+| Outliner, Details, Content Browser | view | moved: `crates/plugins/outliner`, `details` and `browser`, on by default. Only the panels moved; what they show is worked out in the core. Saved layouts find them by their old panel names (`Outliner`, `Details`, `ContentBrowser`), and the app still gives them the side docks, the head of the ☰ menu's Panels list (not the Views menu) and the F6 order. Switched off, a panel leaves the screen and its dock keeps its place |

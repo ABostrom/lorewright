@@ -1,5 +1,8 @@
 //! The plugins built into this app, and the host their views talk to.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::{App, Entity, Hsla, Subscription, Window};
 use lorewright_core::{Schema, Vault};
 use lorewright_plugin_ui::{Ask, Host, HostEvent, HostRef, OnEvent, Plugins, UiPlugin};
@@ -25,6 +28,15 @@ pub fn settings(root: &std::path::Path) -> lorewright_plugin_ui::Settings {
     })
 }
 
+/// Which plugins run in the vault at `root`, by id; every plugin at its default with no vault.
+pub fn running(root: Option<&std::path::Path>) -> impl Fn(&str) -> bool + use<> {
+    let (all, settings) = (all(), root.map(settings).unwrap_or_default());
+    for id in all.unknown(&settings) {
+        log::warn!("plugins.toml switches '{id}', but no plugin has that name");
+    }
+    move |id| all.runs(&settings, id)
+}
+
 /// Give the checker the rules of the plugins this vault has on. Call before the first check.
 pub fn install(root: &std::path::Path) {
     let s = settings(root);
@@ -38,11 +50,21 @@ pub fn install(root: &std::path::Path) {
 /// The app's side of the plugin interface: a thin wrapper round [`Lore`].
 pub struct LoreHost {
     pub lore: Entity<Lore>,
+    /// Views are being made for a vault that has just opened, so each is told it opened (it was
+    /// made too late to hear that itself).
+    pub opening: Cell<bool>,
 }
 
 impl LoreHost {
+    pub fn new(lore: Entity<Lore>) -> Self {
+        LoreHost {
+            lore,
+            opening: Cell::new(false),
+        }
+    }
+
     pub fn shared(lore: Entity<Lore>) -> HostRef {
-        std::rc::Rc::new(LoreHost { lore })
+        Rc::new(LoreHost::new(lore))
     }
 }
 
@@ -119,6 +141,11 @@ impl Host for LoreHost {
     }
 
     fn subscribe(&self, cx: &mut App, f: OnEvent) -> Subscription {
+        let f = Rc::new(f);
+        if self.opening.get() {
+            let f = f.clone();
+            cx.defer(move |cx| f(HostEvent::VaultOpened, cx));
+        }
         cx.subscribe(&self.lore, move |_, ev: &LoreEvent, cx| {
             f(
                 match ev {
@@ -206,5 +233,22 @@ impl Host for LoreHost {
 
     fn trait_colour(&self, name: &str) -> Hsla {
         crate::editor::trait_colour(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Panels are found by name, and follow one plugin's switch.
+    #[test]
+    fn each_panel_has_one_plugin() {
+        let mut names: Vec<_> = super::with_views()
+            .iter()
+            .flat_map(|p| p.views())
+            .map(|v| v.panel)
+            .collect();
+        let n = names.len();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), n, "two plugins offer the same panel");
     }
 }

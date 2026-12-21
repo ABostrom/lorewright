@@ -13,6 +13,7 @@ mod hover;
 mod look;
 mod new_note;
 mod note_actions;
+mod plugin_panels;
 mod plugins;
 mod plugins_page;
 mod search;
@@ -93,16 +94,6 @@ enum ViewKind {
     Plugin(&'static str),
 }
 
-/// A view a plugin made: whose it is, and its panel.
-struct PluginView {
-    info: lorewright_plugin_ui::Info,
-    panel: &'static str,
-    slot: workspaces::PanelSlot,
-    observe: lorewright_plugin_ui::Observer,
-    /// Its title-bar status button, if it keeps one (then it has no plain button).
-    status: Option<lorewright_plugin_ui::Status>,
-}
-
 pub struct Workspace {
     lore: Entity<Lore>,
     dock_area: Entity<DockArea>,
@@ -111,8 +102,9 @@ pub struct Workspace {
     /// Extra note tabs, besides the main note panel.
     tabs: Rc<RefCell<Vec<WeakEntity<NoteEditor>>>>,
     panels: workspaces::Panels,
-    /// Every plugin view compiled in; `panels.plugins` holds the ones the vault has on.
-    plugin_views: Vec<PluginView>,
+    /// The plugins' panels, made and dropped with their switches; `panels.plugins` lists the ones
+    /// the vault has on.
+    plugin_panels: plugin_panels::PluginPanels,
     /// Named workspaces, and the one last chosen.
     saved: workspaces::Saved,
     focus_handle: FocusHandle,
@@ -147,38 +139,27 @@ impl Workspace {
 
         use DockPlacement::Center;
         use workspaces::PanelSlot;
-        let host = plugins::LoreHost::shared(lore.clone());
-        let mut plugin_views = Vec::new();
-        for p in plugins::with_views() {
-            for spec in p.views() {
-                let made = (spec.make)(host.clone(), window, cx);
-                plugin_views.push(PluginView {
-                    info: p.info(),
-                    panel: spec.panel,
-                    observe: made.observe.clone(),
-                    status: made.status.clone(),
-                    slot: PanelSlot::from_view(made, spec.label, spec.home),
-                });
-            }
-        }
+        // A plugin view with a status button redraws the bars when it changes.
+        let me = cx.weak_entity();
+        let redraw = Rc::new(move |cx: &mut App| {
+            let _ = me.update(cx, |_, cx| cx.notify());
+        });
+        let host = Rc::new(plugins::LoreHost::new(lore.clone()));
+        let mut plugin_panels = plugin_panels::PluginPanels::new(host, redraw, cx);
+        // The panels of the plugins on in the vault about to open; with none, the defaults.
+        let root = start.or_else(config::last_vault);
+        let on = plugins::running(root.as_deref());
+        plugin_panels.follow(on, false, &dock_area, window, cx);
         let panels = workspaces::Panels {
             editor: PanelSlot::new(editor.clone(), "Note", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
             plugins_page: PanelSlot::new(views.plugins_page.clone(), "Plugins", Center),
-            // Until a vault says otherwise, every plugin is at its default.
-            plugins: plugin_views
-                .iter()
-                .filter(|v| v.info.on_by_default)
-                .map(|v| (v.panel, v.slot.clone()))
-                .collect(),
+            plugins: plugin_panels.on(),
         };
 
-        // Panels are made once; a saved layout just says where each one sits.
-        for slot in panels
-            .all()
-            .into_iter()
-            .chain(plugin_views.iter().map(|v| &v.slot))
-        {
+        // The app's own panels are made once; a saved layout just says where each one sits. The
+        // plugins' panels are already known to the dock.
+        for slot in [&panels.editor, &panels.settings, &panels.plugins_page] {
             let handle = slot.view.clone();
             let name = handle.panel_name(cx);
             gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
@@ -196,7 +177,7 @@ impl Workspace {
         }
 
         dock_area.update(cx, |area, cx| {
-            workspaces::apply_built_in("Writing", &panels, area, window, cx);
+            workspaces::apply_built_in("Writing", &plugin_panels.for_layout(&panels), area, window, cx);
         });
         // Then the arrangement the user left last time, if there is one.
         if let Some(state) = config::load_layout() {
@@ -218,25 +199,12 @@ impl Workspace {
                 config::save_layout(&area.read(cx).dump(cx));
             }),
         ];
-        // A plugin view with a title-bar button redraws the title bar when it changes.
-        let me = cx.weak_entity();
-        for v in &plugin_views {
-            if v.status.is_some() {
-                let me = me.clone();
-                subs.push((v.observe)(
-                    cx,
-                    Box::new(move |cx| {
-                        let _ = me.update(cx, |_, cx| cx.notify());
-                    }),
-                ));
-            }
-        }
         subs.extend([
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
                 // A saved query shows its results in the content browser, so make sure it's open,
                 // and opening a note brings the note panel back if it was closed.
                 if matches!(ev, LoreEvent::VaultOpened | LoreEvent::PluginsChanged) {
-                    this.use_plugin_settings(window, cx);
+                    this.use_plugin_settings(matches!(ev, LoreEvent::VaultOpened), window, cx);
                 }
                 if let LoreEvent::OpenTab(i) = ev {
                     this.open_tab(*i, window, cx);
@@ -276,7 +244,7 @@ impl Workspace {
             }),
         ]);
 
-        if let Some(root) = start.or_else(config::last_vault) {
+        if let Some(root) = root {
             lore.update(cx, |l, cx| l.open_vault(&root, cx));
         }
 
@@ -335,7 +303,7 @@ impl Workspace {
             editor,
             tabs,
             panels,
-            plugin_views,
+            plugin_panels,
             saved: workspaces::load(),
             focus_handle,
             update_ready: None,
@@ -564,33 +532,14 @@ impl Workspace {
         self.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
     }
 
-    /// Read the open vault's `.lorewright/plugins.toml`: list the views of plugins it has on, and
-    /// take any switched-off plugin's panel off screen.
-    fn use_plugin_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = match self.lore.read(cx).root() {
-            Some(root) => plugins::settings(&root),
-            None => Default::default(),
-        };
-        for id in plugins::all().unknown(&settings) {
-            log::warn!("plugins.toml switches '{id}', but no plugin has that name");
-        }
+    /// Read the open vault's `.lorewright/plugins.toml`: make the panels of plugins it has on, and
+    /// drop any switched-off plugin's. `opened` says the vault was just opened.
+    fn use_plugin_settings(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let on = plugins::running(self.lore.read(cx).root().as_deref());
+        // Let go of the panels listed now, so a dropped one is really gone.
         self.panels.plugins.clear();
-        let mut off = Vec::new();
-        let all = plugins::all();
-        for v in &self.plugin_views {
-            if all.runs(&settings, v.info.id) {
-                self.panels.plugins.push((v.panel, v.slot.clone()));
-            } else {
-                off.push(v.slot.clone());
-            }
-        }
-        self.dock_area.update(cx, |area, cx| {
-            for slot in off {
-                if slot.placement(area, cx).is_some() {
-                    slot.take_out(area, window, cx);
-                }
-            }
-        });
+        self.plugin_panels.follow(on, opened, &self.dock_area, window, cx);
+        self.panels.plugins = self.plugin_panels.on();
         cx.notify();
     }
 
@@ -603,7 +552,7 @@ impl Workspace {
 
     /// Switch to a workspace: a built-in one, or one saved by name.
     fn use_workspace(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let panels = &self.panels;
+        let panels = &self.plugin_panels.for_layout(&self.panels);
         let state = self.saved.saved.get(name).cloned();
         let ok = self.dock_area.update(cx, |area, cx| match state {
             Some(state) => area
@@ -844,10 +793,7 @@ impl Workspace {
                 // The core panels are in the Panels list instead, and views with a status button
                 // (Publish) open from the bottom bar.
                 !workspaces::CORE_PANELS.contains(panel)
-                    && !self
-                        .plugin_views
-                        .iter()
-                        .any(|v| v.panel == *panel && v.status.is_some())
+                    && !self.plugin_panels.statuses().any(|(p, _)| p == *panel)
             })
             .map(|(panel, slot)| (*panel, slot.title))
             .collect();
@@ -1191,10 +1137,9 @@ impl Render for Workspace {
 
         // Plugin views' status buttons (Publish (3) · 1 to pull), for plugins that are on.
         let plugin_status: Vec<_> = self
-            .plugin_views
-            .iter()
-            .filter(|v| self.panels.plugin(v.panel).is_some())
-            .filter_map(|v| Some((v.panel, v.status.as_ref()?(cx)?)))
+            .plugin_panels
+            .statuses()
+            .filter_map(|(panel, status)| Some((panel, status(cx)?)))
             .map(|(panel, b)| {
                 Button::new(SharedString::from(format!("status-{panel}")))
                     .xsmall()

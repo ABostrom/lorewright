@@ -79,21 +79,12 @@ impl lorewright_plugin_ui::UiPlugin for History {
 #[cfg(feature = "ui")]
 impl lorewright_plugin_ui::UiPlugin for Publish {
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![
-            lorewright_plugin_ui::ViewSpec {
-                panel: "SyncView",
-                label: "Publish and Pull",
-                tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
-                home: lorewright_plugin_ui::DockPlacement::Center,
-                make: view::make,
-            },
-            lorewright_plugin_ui::ViewSpec {
-                panel: "HistoryView",
-                label: "History",
-                tooltip: "Every saved version of the open note, deleted notes, and what changed lately",
-                home: lorewright_plugin_ui::DockPlacement::Right,
-                make: history_view::make,
-            },
-        ]
+        vec![lorewright_plugin_ui::ViewSpec {
+            panel: "SyncView",
+            label: "Publish and Pull",
+            tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
+            home: lorewright_plugin_ui::DockPlacement::Center,
+            make: view::make,
+        }]
     }
 }
