@@ -218,7 +218,7 @@ pub fn value(plugin: &str, key: &str) -> Option<String> {
         .map(|s| s.default.to_string())
 }
 
-/// A flag setting: on unless it says false.
+/// A flag setting: on when it says true (its value, else its default).
 pub fn flag(plugin: &str, key: &str) -> bool {
     value(plugin, key).is_some_and(|v| v == "true")
 }
@@ -226,6 +226,34 @@ pub fn flag(plugin: &str, key: &str) -> bool {
 /// A number setting.
 pub fn number(plugin: &str, key: &str) -> Option<f64> {
     value(plugin, key)?.parse().ok()
+}
+
+/// A plugin's own settings, read through its id: `config::of("stamp").text("field")`. A plugin
+/// reads only its own; another plugin's settings are that plugin's business, offered through a
+/// service if at all.
+#[derive(Clone, Copy, Debug)]
+pub struct Of(pub &'static str);
+
+/// The settings of plugin `id` (pass your own [`crate::Info::id`]).
+pub fn of(id: &'static str) -> Of {
+    Of(id)
+}
+
+impl Of {
+    /// A text setting, or its default; None for a key the plugin doesn't declare.
+    pub fn text(self, key: &str) -> Option<String> {
+        value(self.0, key)
+    }
+    pub fn flag(self, key: &str) -> bool {
+        flag(self.0, key)
+    }
+    pub fn number(self, key: &str) -> Option<f64> {
+        number(self.0, key)
+    }
+    /// Any setting parsed as `T` (a whole number, a choice's own enum...).
+    pub fn get<T: std::str::FromStr>(self, key: &str) -> Option<T> {
+        value(self.0, key)?.parse().ok()
+    }
 }
 
 #[cfg(test)]
@@ -287,6 +315,8 @@ mod tests {
         assert!(!text.contains("field"));
         assert!(flag("p", "loud"));
         assert_eq!(number("p", "size"), Some(4.0));
+        assert_eq!(of("p").get::<u32>("size"), Some(4));
+        assert_eq!(of("p").text("mode").as_deref(), Some("night"));
         let back = load(d.path(), "p").unwrap();
         assert_eq!(back.get("loud").map(String::as_str), Some("true"));
         reset(d.path(), "p").unwrap();

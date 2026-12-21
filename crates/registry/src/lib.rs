@@ -194,4 +194,57 @@ mod tests {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
+
+    /// Switching any built-in plugin off takes away everything it adds: its commands, build
+    /// steps, rules, traits, exporters, importers, callouts, actions, hook points, hooks,
+    /// services, renderers, completers and what it hides. (Its panels go too: the app makes them
+    /// from the same switches, and the desktop e2e flow checks that.)
+    #[test]
+    fn a_plugin_switched_off_leaves_nothing_behind() {
+        let plugins = Plugins::new(built_in());
+        let mut all_on = lorewright_plugin::Settings::default();
+        for p in plugins.all() {
+            all_on.set(&p.info(), true);
+        }
+        for p in plugins.all() {
+            let id = p.info().id;
+            let mut off = all_on.clone();
+            off.set(&p.info(), false);
+            let i = plugins.installed(&off);
+            let gone = |what: &str, left: bool| assert!(!left, "{id} is off but its {what} is still there");
+            gone("switch", i.running.contains(&id));
+            let kinds: Vec<_> = p.check_rules().iter().map(|r| r.kind()).collect();
+            gone("rules", i.rules.iter().any(|r| kinds.contains(&r.kind())));
+            let types = p.types();
+            gone(
+                "types",
+                i.types.iter().any(|t| types.iter().any(|u| std::ptr::eq(*t, *u))),
+            );
+            let names: Vec<_> = p.exporters().iter().map(|e| e.name).collect();
+            gone("exporters", i.exporters.iter().any(|e| names.contains(&e.name)));
+            let names: Vec<_> = p.importers().iter().map(|e| e.name).collect();
+            gone("importers", i.importers.iter().any(|e| names.contains(&e.name)));
+            let names: Vec<_> = p.callouts().iter().map(|c| c.name).collect();
+            gone("callouts", i.callouts.iter().any(|c| names.contains(&c.name)));
+            let ids: Vec<_> = p.actions().iter().map(|a| a.id).collect();
+            gone("actions", i.actions.iter().any(|a| ids.contains(&a.id)));
+            gone("hook points", i.points.iter().any(|(owner, _)| *owner == id));
+            gone("hooks", i.hooks.iter().any(|h| h.plugin == id));
+            gone("services", i.services.iter().any(|(owner, _)| *owner == id));
+            gone("renderers", i.renderers.iter().any(|(owner, _)| *owner == id));
+            gone("completers", i.completers.iter().any(|(owner, _)| *owner == id));
+            let names: Vec<_> = p.commands().iter().map(|c| c.name).collect();
+            gone("commands", i.commands.iter().any(|c| names.contains(&c.name)));
+            let names: Vec<_> = p.build_steps().iter().map(|b| b.name).collect();
+            gone(
+                "build steps",
+                i.build_steps.iter().any(|b| names.contains(&b.name)),
+            );
+            gone("hiding", i.hiders.len() != i.running.len());
+            // And whatever requires it goes quiet with it.
+            for other in plugins.needed_by(id) {
+                gone(&format!("dependant {other}"), i.running.contains(&other));
+            }
+        }
+    }
 }

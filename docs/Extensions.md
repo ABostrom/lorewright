@@ -44,6 +44,32 @@ milliseconds. Deleting the folder is safe; it fills again.
 An extension never writes a file: an action returns the edits it wants, and Lorewright makes
 them (see Actions below). Generators come in a later API version.
 
+## Native plugins and extensions side by side
+
+What a plugin compiled into Lorewright (a Rust crate under `crates/plugins`) can do, and what an
+extension can. The gaps are planned for later API versions, as additions (see Versions below).
+
+| Part | Native plugin | Extension (API 0.1.1) |
+|---|---|---|
+| Checker rules, commands, exporters, importers, build steps | yes | yes |
+| Actions (undoable edits), callouts, hiding text | yes | yes |
+| Renderers and completions | yes | yes |
+| Traits (`.types`) and world packs | yes | traits yes; a world pack, no |
+| Settings | yes (`config::of(id)`) | yes (`setting(key)`) |
+| `requires`, `after`, `before`, experimental | yes | yes |
+| Answering hook points | all kinds | pipelines, gates and events; not collect points |
+| Defining its own hook points | yes (`points()`) | no, planned |
+| Offering or using services | yes (`services()`, `service::<T>`) | no, planned |
+| Writing to the vault | through `Ops` (checked, undoable) | by returning edits, which Lorewright makes the same way |
+| Reading the vault | everything | notes, fields, bodies, links, queries, `rows` |
+| Panels | any gpui view, plus workspace slots | a declarative tree inside the experimental Extensions panel |
+| Hand-offs between views, shared values | yes (`Host::hand`, `share`) | no |
+| Generators | yes | no, planned |
+| The network, the clock, files | yes (it is Rust) | no: sandboxed; reading the code repository with the `repo` capability |
+
+Switching either kind off takes away everything it adds; a test checks that for every
+built-in plugin (`a_plugin_switched_off_leaves_nothing_behind` in `crates/registry`).
+
 ## Capabilities
 
 Anything beyond reading notes is asked for in `extension.toml` and shown on the Plugins page

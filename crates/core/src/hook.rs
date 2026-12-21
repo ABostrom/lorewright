@@ -193,6 +193,13 @@ pub fn points() -> Vec<(&'static str, Point)> {
 
 /// A point by name, the core's or a plugin's.
 pub fn point(name: &str) -> Option<Point> {
+    if let Some(p) = RESOLVING.with(|r| {
+        r.borrow()
+            .as_ref()
+            .and_then(|list| list.iter().find(|(_, p)| p.name == name).map(|(_, p)| *p))
+    }) {
+        return Some(p);
+    }
     POINTS.iter().find(|p| p.name == name).copied().or_else(|| {
         PLUGIN_POINTS
             .read()
@@ -201,6 +208,28 @@ pub fn point(name: &str) -> Option<Point> {
             .find(|(_, p)| p.name == name)
             .map(|(_, p)| *p)
     })
+}
+
+thread_local! {
+    /// Plugin points being gathered but not installed yet (see [`resolving`]).
+    static RESOLVING: std::cell::RefCell<Option<Vec<(&'static str, Point)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with `points` known to [`point`] as well as the installed ones, without installing
+/// them: an extension's hooks are typed by the point they answer, which may be one a plugin
+/// brings in the same install.
+pub fn resolving<T>(points: &[(&'static str, Point)], f: impl FnOnce() -> T) -> T {
+    let before = RESOLVING.with(|r| r.replace(Some(points.to_vec())));
+    struct Restore(Option<Vec<(&'static str, Point)>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let before = self.0.take();
+            RESOLVING.with(|r| *r.borrow_mut() = before);
+        }
+    }
+    let _restore = Restore(before);
+    f()
 }
 
 /// What a gate that breaks (a panic, an error in an extension) counts as.

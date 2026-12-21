@@ -45,7 +45,9 @@ fn stamp(cx: &HookCx, text: &mut String) -> Result<(), String> {
     if !cx.files.iter().all(|f| f.ends_with(".md")) {
         return Ok(());
     }
-    let field = lorewright_plugin::config::value("stamp", "field").unwrap_or_else(|| "updated".into());
+    let field = lorewright_plugin::config::of("stamp")
+        .text("field")
+        .unwrap_or_else(|| "updated".into());
     if let Some(t) = with_date(text, &field, &lorewright_core::ops::today()) {
         *text = t;
     }

@@ -324,9 +324,21 @@ fn settings(&self) -> Vec<Setting> {
         default: "updated",
     }]
 }
-// anywhere in the plugin, for the open vault:
-let field = lorewright_plugin::config::value("stamp", "field");   // flag(), number() too
+// anywhere in the plugin, for the open vault, through its own id:
+let field = lorewright_plugin::config::of("stamp").text("field");   // flag(), number(), get::<T>()
 ```
+
+A plugin reads only its own settings. Another plugin's are that plugin's business: if others
+need a value, it offers it as a service.
+
+## Everything a plugin adds, as one value
+
+`Plugins::installed(&settings)` builds an `Installed` value with everything the switched-on
+plugins add (rules, traits, exporters, importers, callouts, hiders, actions, hook points, hooks,
+services, renderers, completers, commands, build steps) without installing any of it;
+`Plugins::install` builds it and hands it to the core in one go. Tests look at the value: the
+registry checks that switching any built-in plugin off leaves none of its parts behind. The core
+still keeps a registry per part; passing `Installed` through the contexts instead is the next step.
 
 ## Dependencies and services
 

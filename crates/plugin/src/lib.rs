@@ -917,105 +917,135 @@ impl Plugins {
         also
     }
 
-    /// Hand the switched-on plugins' services to [`service`].
-    pub fn install_services(&self, settings: &Settings) {
-        let list = self
-            .enabled(settings)
+    /// Everything the switched-on plugins add, as one value, without installing any of it:
+    /// what [`Plugins::install`] hands the core, and what a test can look at.
+    pub fn installed(&self, settings: &Settings) -> Installed {
+        let on: Vec<&'static dyn Plugin> = self.enabled(settings).collect();
+        let mut actions: Vec<Action> = Vec::new();
+        for a in on.iter().flat_map(|p| p.actions()) {
+            // An id given twice keeps the first.
+            if !actions.iter().any(|x| x.id == a.id) {
+                actions.push(a);
+            }
+        }
+        let points: Vec<(&'static str, Point)> = on
+            .iter()
             .flat_map(|p| {
-                let id = p.info().id;
-                p.services().into_iter().map(move |s| (id, s))
+                let plugin = p.info().id;
+                p.points().into_iter().map(move |pt| (plugin, pt))
             })
             .collect();
-        *SERVICES.write().unwrap_or_else(|e| e.into_inner()) = list;
-        *RUNNING.write().unwrap_or_else(|e| e.into_inner()) =
-            Some(self.enabled(settings).map(|p| p.info().id).collect());
+        // A hook at another plugin's point is typed by that point, so the points are known first.
+        let hooks = lorewright_core::hook::resolving(&points, || {
+            on.iter()
+                .flat_map(|p| {
+                    let plugin = p.info().id;
+                    p.hooks()
+                        .into_iter()
+                        .map(move |hook| lorewright_core::hook::Installed { plugin, hook })
+                })
+                .collect()
+        });
+        Installed {
+            running: on.iter().map(|p| p.info().id).collect(),
+            rules: on.iter().flat_map(|p| p.check_rules()).collect(),
+            types: on.iter().flat_map(|p| p.types()).collect(),
+            // A world pack types even a vault with no `.types` of its own; other plugins' traits
+            // (the knowledge plugin's claim) only join a vault that is typed already.
+            world_pack: on
+                .iter()
+                .any(|p| p.info().kind == Kind::World && !p.types().is_empty()),
+            exporters: on.iter().flat_map(|p| p.exporters()).collect(),
+            importers: on.iter().flat_map(|p| p.importers()).collect(),
+            callouts: on.iter().flat_map(|p| p.callouts()).collect(),
+            hiders: on
+                .iter()
+                .map(|p| {
+                    std::sync::Arc::new(PluginHider(*p))
+                        as std::sync::Arc<dyn lorewright_core::visibility::Hider>
+                })
+                .collect(),
+            actions,
+            points,
+            hooks,
+            services: on
+                .iter()
+                .flat_map(|p| {
+                    let id = p.info().id;
+                    p.services().into_iter().map(move |s| (id, s))
+                })
+                .collect(),
+            renderers: on
+                .iter()
+                .flat_map(|p| {
+                    let id = p.info().id;
+                    p.renderers().into_iter().map(move |r| (id, r))
+                })
+                .collect(),
+            completers: on
+                .iter()
+                .flat_map(|p| {
+                    let id = p.info().id;
+                    p.completions().into_iter().map(move |c| (id, c))
+                })
+                .collect(),
+            commands: on.iter().flat_map(|p| p.commands()).collect(),
+            build_steps: on.iter().flat_map(|p| p.build_steps()).collect(),
+        }
+    }
+
+    /// Hand the switched-on plugins' services to [`service`].
+    pub fn install_services(&self, settings: &Settings) {
+        self.installed(settings).install_services();
     }
 
     /// Make the switched-on plugins' exporters the ones `lorewright export` offers.
     pub fn install_exporters(&self, settings: &Settings) {
-        let list = self.enabled(settings).flat_map(|p| p.exporters()).collect();
-        *EXPORTERS.write().unwrap_or_else(|e| e.into_inner()) = list;
+        *EXPORTERS.write().unwrap_or_else(|e| e.into_inner()) = self.installed(settings).exporters;
     }
 
     /// Make the switched-on plugins' importers the ones `lorewright import` offers.
     pub fn install_importers(&self, settings: &Settings) {
-        let list = self.enabled(settings).flat_map(|p| p.importers()).collect();
-        *IMPORTERS.write().unwrap_or_else(|e| e.into_inner()) = list;
+        *IMPORTERS.write().unwrap_or_else(|e| e.into_inner()) = self.installed(settings).importers;
     }
 
     /// Make the switched-on plugins' callout types the known ones.
     pub fn install_callouts(&self, settings: &Settings) {
-        let list = self.enabled(settings).flat_map(|p| p.callouts()).collect();
-        *CALLOUTS.write().unwrap_or_else(|e| e.into_inner()) = list;
+        *CALLOUTS.write().unwrap_or_else(|e| e.into_inner()) = self.installed(settings).callouts;
     }
 
     /// Make the switched-on plugins the ones the core asks what to hide from whom.
     pub fn install_visibility(&self, settings: &Settings) {
-        let list = self
-            .enabled(settings)
-            .map(|p| {
-                std::sync::Arc::new(PluginHider(p)) as std::sync::Arc<dyn lorewright_core::visibility::Hider>
-            })
-            .collect();
-        lorewright_core::visibility::set_hiders(list);
+        lorewright_core::visibility::set_hiders(self.installed(settings).hiders);
     }
 
     /// Give the checker the switched-on plugins' rules (replacing any given before).
     pub fn install_check_rules(&self, settings: &Settings) {
-        let rules = self.enabled(settings).flat_map(|p| p.check_rules()).collect();
-        lorewright_core::check::set_plugin_rules(rules);
+        lorewright_core::check::set_plugin_rules(self.installed(settings).rules);
     }
 
     /// Hand the switched-on plugins' traits to the core's schema loading.
     pub fn install_types(&self, settings: &Settings) {
-        let texts = self.enabled(settings).flat_map(|p| p.types()).collect();
-        lorewright_core::types::set_bundled(texts);
-        // A world pack types even a vault with no `.types` of its own; other plugins' traits
-        // (the knowledge plugin's claim) only join a vault that is typed already.
-        let world = self
-            .enabled(settings)
-            .any(|p| p.info().kind == Kind::World && !p.types().is_empty());
-        lorewright_core::types::set_world_pack(world);
+        let i = self.installed(settings);
+        lorewright_core::types::set_bundled(i.types);
+        lorewright_core::types::set_world_pack(i.world_pack);
     }
 
-    /// Everything the switched-on plugins add to the core: checker rules, traits, exporters, callout types and what to hide. Call it
-    /// before loading the schema.
+    /// Everything the switched-on plugins add to the core: checker rules, traits, exporters,
+    /// callout types, what to hide, actions, hooks, services, renderers and completers, built as
+    /// one [`Installed`] value and handed over together. Call it before loading the schema.
     pub fn install(&self, settings: &Settings) {
-        self.install_check_rules(settings);
-        self.install_types(settings);
-        self.install_exporters(settings);
-        self.install_importers(settings);
-        self.install_callouts(settings);
-        self.install_visibility(settings);
-        self.install_actions(settings);
-        self.install_hooks(settings);
-        self.install_services(settings);
-        self.install_renderers(settings);
-        self.install_completers(settings);
+        self.installed(settings).install();
     }
 
     /// Hand the switched-on plugins' renderers to the core.
     pub fn install_renderers(&self, settings: &Settings) {
-        let list = self
-            .enabled(settings)
-            .flat_map(|p| {
-                let id = p.info().id;
-                p.renderers().into_iter().map(move |r| (id, r))
-            })
-            .collect();
-        lorewright_core::render::set_renderers(list);
+        lorewright_core::render::set_renderers(self.installed(settings).renderers);
     }
 
     /// Hand the switched-on plugins' completers to the core.
     pub fn install_completers(&self, settings: &Settings) {
-        let list = self
-            .enabled(settings)
-            .flat_map(|p| {
-                let id = p.info().id;
-                p.completions().into_iter().map(move |c| (id, c))
-            })
-            .collect();
-        lorewright_core::complete::set_completers(list);
+        lorewright_core::complete::set_completers(self.installed(settings).completers);
     }
 
     /// Load the switched-on plugins' settings for the vault at `root`, for [`config::value`].
@@ -1037,38 +1067,14 @@ impl Plugins {
         trouble
     }
 
-    /// Hand the switched-on plugins' hooks to the core, in run order.
+    /// Hand the switched-on plugins' hook points and hooks to the core, in run order.
     pub fn install_hooks(&self, settings: &Settings) {
-        // Points first: a hook at another plugin's point is only known once that point is.
-        let points = self
-            .enabled(settings)
-            .flat_map(|p| {
-                let plugin = p.info().id;
-                p.points().into_iter().map(move |pt| (plugin, pt))
-            })
-            .collect();
-        lorewright_core::hook::set_points(points);
-        let list = self
-            .enabled(settings)
-            .flat_map(|p| {
-                let plugin = p.info().id;
-                p.hooks()
-                    .into_iter()
-                    .map(move |hook| lorewright_core::hook::Installed { plugin, hook })
-            })
-            .collect();
-        lorewright_core::hook::set_hooks(list);
+        self.installed(settings).install_hooks();
     }
 
     /// Hand the switched-on plugins' actions to the core. An id given twice keeps the first.
     pub fn install_actions(&self, settings: &Settings) {
-        let mut list: Vec<Action> = Vec::new();
-        for a in self.enabled(settings).flat_map(|p| p.actions()) {
-            if !list.iter().any(|x| x.id == a.id) {
-                list.push(a);
-            }
-        }
-        lorewright_core::action::set_actions(list);
+        lorewright_core::action::set_actions(self.installed(settings).actions);
     }
 
     /// A switched-on plugin's command by name.
@@ -1086,6 +1092,60 @@ impl Plugins {
             .map(String::as_str)
             .filter(|id| self.get(id).is_none())
             .collect()
+    }
+}
+
+/// Everything the switched-on plugins add, built in one go by [`Plugins::installed`]. Today
+/// [`Installed::install`] still hands it to the core's registries (the checker, hooks, renderers
+/// and the rest each keep their own); the next step is passing this value through the contexts
+/// instead, so two vaults can run in one process.
+pub struct Installed {
+    /// The ids of the plugins running.
+    pub running: Vec<&'static str>,
+    pub rules: Vec<&'static dyn CheckRule>,
+    /// Their `.types` texts, and whether one is a world pack that types a vault on its own.
+    pub types: Vec<&'static str>,
+    pub world_pack: bool,
+    pub exporters: Vec<Exporter>,
+    pub importers: Vec<Importer>,
+    pub callouts: Vec<Callout>,
+    pub hiders: Vec<std::sync::Arc<dyn lorewright_core::visibility::Hider>>,
+    pub actions: Vec<Action>,
+    pub points: Vec<(&'static str, Point)>,
+    pub hooks: Vec<lorewright_core::hook::Installed>,
+    pub services: Vec<(&'static str, Service)>,
+    pub renderers: Vec<(&'static str, lorewright_core::render::Renderer)>,
+    pub completers: Vec<(&'static str, lorewright_core::complete::Completer)>,
+    pub commands: Vec<Command>,
+    pub build_steps: Vec<BuildStep>,
+}
+
+impl Installed {
+    /// Hand it all to the core, replacing what was installed before.
+    pub fn install(self) {
+        lorewright_core::check::set_plugin_rules(self.rules.clone());
+        lorewright_core::types::set_bundled(self.types.clone());
+        lorewright_core::types::set_world_pack(self.world_pack);
+        *EXPORTERS.write().unwrap_or_else(|e| e.into_inner()) = self.exporters.clone();
+        *IMPORTERS.write().unwrap_or_else(|e| e.into_inner()) = self.importers.clone();
+        *CALLOUTS.write().unwrap_or_else(|e| e.into_inner()) = self.callouts.clone();
+        lorewright_core::visibility::set_hiders(self.hiders.clone());
+        lorewright_core::action::set_actions(self.actions.clone());
+        self.install_hooks();
+        self.install_services();
+        lorewright_core::render::set_renderers(self.renderers.clone());
+        lorewright_core::complete::set_completers(self.completers.clone());
+    }
+
+    fn install_hooks(&self) {
+        // Points first: a hook at another plugin's point is only known once that point is.
+        lorewright_core::hook::set_points(self.points.clone());
+        lorewright_core::hook::set_hooks(self.hooks.clone());
+    }
+
+    fn install_services(&self) {
+        *SERVICES.write().unwrap_or_else(|e| e.into_inner()) = self.services.clone();
+        *RUNNING.write().unwrap_or_else(|e| e.into_inner()) = Some(self.running.clone());
     }
 }
 
@@ -1216,6 +1276,12 @@ mod order_tests {
         assert_eq!(service::<u32>("answer"), Some(&42));
         assert_eq!(service::<String>("answer"), None);
         assert_eq!(service_owner("answer"), Some("base"));
+        // Its provider off: the service is gone, and so is everything that requires it.
+        s.set(&BASE.info(), false);
+        p.install_services(&s);
+        assert_eq!(service::<u32>("answer"), None);
+        assert_eq!(service_owner("answer"), None);
+        assert!(!is_running("base") && !is_running("top"));
     }
     impl Plugin for P {
         fn info(&self) -> Info {
