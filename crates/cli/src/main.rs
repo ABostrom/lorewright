@@ -576,22 +576,21 @@ fn main() -> ExitCode {
     let all = plugins();
     let mut command = Cli::command();
     let mut declared = Vec::new();
-    for p in all.all() {
-        for c in p.commands() {
-            if let Some(args) = c.args
-                && command.find_subcommand(c.name).is_none()
-            {
-                command = command.subcommand((args.clap)());
-                declared.push(c.name);
-                continue;
-            }
-            let first = c.about.split(": ").last().unwrap_or(c.about);
-            extra.push_str(&format!(
-                "  {:<12} {}\n",
-                c.name,
-                first.split(". ").next().unwrap_or(first)
-            ));
+    for (_, c) in all.all_commands() {
+        if command.find_subcommand(c.name).is_some() {
+            continue; // that name is taken: `lorewright plugins` says by whom
         }
+        if let Some(args) = c.args {
+            command = command.subcommand((args.clap)());
+            declared.push(c.name);
+            continue;
+        }
+        let first = c.about.split(": ").last().unwrap_or(c.about);
+        extra.push_str(&format!(
+            "  {:<12} {}\n",
+            c.name,
+            first.split(". ").next().unwrap_or(first)
+        ));
     }
     let matches = command.after_help(extra).get_matches();
     let parsed = if matches.subcommand_name().is_some_and(|n| declared.contains(&n)) {
@@ -1012,11 +1011,12 @@ fn run(cli: Cli) -> Res<ExitCode> {
             let settings = lorewright_plugin::Settings::load(&cx.root)?;
             let all = plugins();
             let command = all.command(&settings, name).ok_or_else(|| {
-                let owner = all
-                    .all()
+                let commands = all.all_commands();
+                match commands
                     .iter()
-                    .find(|p| p.commands().iter().any(|c| c.name == name));
-                match owner.map(|p| p.info().id) {
+                    .find(|(_, c)| c.name == name)
+                    .map(|(p, _)| p.info().id)
+                {
                     Some(id) => {
                         format!("the {id} plugin is off for this vault (lorewright plugins --on {id})")
                     }
@@ -1875,24 +1875,24 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
 fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     let want: Vec<&str> = steps.iter().map(String::as_str).collect();
     let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "build");
-    // Every step is a plugin's (the map plugin draws the maps), in one transaction.
-    let base = lorewright_plugin::BuildCx {
+    // Every step is a plugin's (the map plugin draws the maps), in one transaction. One that fails
+    // is left out, and said at the end.
+    let bcx = lorewright_plugin::BuildCx {
         step: "",
         steps: &want,
         notes,
         dry_run: cx.dry_run,
     };
     let settings = lorewright_plugin::Settings::load(&cx.root)?;
-    for p in plugins().enabled(&settings) {
-        for s in p.build_steps() {
-            let bcx = lorewright_plugin::BuildCx { step: s.name, ..base };
-            if bcx.runs(&s) {
-                for l in s.call(&bcx, &mut ops)? {
-                    println!("{l}");
-                }
-            }
-        }
+    let steps = plugins().installed(&settings).build_steps;
+    let (lines, failed) = lorewright_plugin::run_build_steps(&steps, &bcx, &mut ops);
+    for l in lines {
+        println!("{l}");
     }
+    let mut trouble: Vec<String> = failed
+        .into_iter()
+        .map(|(step, why)| format!("step '{step}' failed and was left out: {why}"))
+        .collect();
     let plan = ops.plan();
     let files: Vec<String> = plan.edits.iter().map(|e| e.rel.clone()).collect();
     if plan.is_empty() {
@@ -1902,15 +1902,26 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     } else {
         let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
         let gate = if cx.force { Gate::Warn } else { Gate::Block };
-        plan.commit(gate, Some(&journal)).map_err(|e| e.to_string())?;
-        println!("notes: {} updated", files.len());
-    }
-    if !cx.dry_run && (want.is_empty() || want.contains(&"scripts")) {
-        for l in build_scripts(&cx.root)? {
-            println!("{l}");
+        match plan.commit(gate, Some(&journal)) {
+            Ok(_) => println!("notes: {} updated", files.len()),
+            Err(e) => {
+                // The scripts read the notes, so they don't run on ones that weren't brought up to date.
+                trouble.push(e.to_string());
+                return Err(trouble.join("\n"));
+            }
         }
     }
-    Ok(ExitCode::SUCCESS)
+    if !cx.dry_run
+        && (want.is_empty() || want.contains(&"scripts"))
+        && let Err(e) = build_scripts(&cx.root)
+    {
+        trouble.push(e);
+    }
+    if trouble.is_empty() {
+        Ok(ExitCode::SUCCESS)
+    } else {
+        Err(trouble.join("\n"))
+    }
 }
 
 /// The vault's own steps, `[[step]]` in `.lorewright/build.toml`:
@@ -1921,8 +1932,9 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
 /// run = "python scripts/export.py"
 /// ```
 ///
-/// Run in its root, in order, after the plugins' steps. Stops at the first failure.
-fn build_scripts(root: &std::path::Path) -> Res<Vec<String>> {
+/// Run in its root, in order, after the plugins' steps (even if one of those failed). Stops at the
+/// first script that fails, as a later one may need what it makes.
+fn build_scripts(root: &std::path::Path) -> Res<()> {
     #[derive(serde::Deserialize, Default)]
     struct Config {
         #[serde(default, rename = "step")]
@@ -1938,7 +1950,6 @@ fn build_scripts(root: &std::path::Path) -> Res<Vec<String>> {
         Ok(t) => toml::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))?,
         Err(_) => Config::default(),
     };
-    let mut lines = Vec::new();
     for s in cfg.steps {
         let (sh, flag) = if cfg!(windows) {
             ("cmd", "/C")
@@ -1954,9 +1965,9 @@ fn build_scripts(root: &std::path::Path) -> Res<Vec<String>> {
         if !st.success() {
             return Err(format!("step '{}' failed ({st})", s.name));
         }
-        lines.push(format!("{}: ok", s.name));
+        println!("{}: ok", s.name);
     }
-    Ok(lines)
+    Ok(())
 }
 
 fn cmd_settings(cx: &Ctx, only: Option<&str>, set: &[String], reset: bool) -> Res<ExitCode> {
@@ -2101,6 +2112,22 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         .iter()
         .map(|p| (p.info(), all.runs(&settings, p.info().id)))
         .collect();
+    let mut installed = all.installed(&settings);
+    // The CLI's own commands come before any plugin's.
+    let own = <Cli as clap::CommandFactory>::command();
+    let clashes = &mut installed.clashes;
+    installed.commands.retain(|(plugin, c)| {
+        let free = own.find_subcommand(c.name).is_none();
+        if !free {
+            clashes.push(lorewright_plugin::Clash {
+                what: "command",
+                name: c.name.to_string(),
+                kept: "lorewright",
+                dropped: plugin,
+            });
+        }
+        free
+    });
     if cx.json {
         let o: Vec<Json> = rows
             .iter()
@@ -2108,7 +2135,12 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
                 "requires": all.get(i.id).map(|p| p.requires().to_vec()).unwrap_or_default(),
                 "waiting_for": all.needs_missing(&settings, i.id), "about": i.about}))
             .collect();
-        println!("{}", json!({"plugins": o}));
+        let clashes: Vec<Json> = installed
+            .clashes
+            .iter()
+            .map(|c| json!({"what": c.what, "name": c.name, "kept": c.kept, "dropped": c.dropped}))
+            .collect();
+        println!("{}", json!({"plugins": o, "clashes": clashes}));
     } else {
         for (i, on) in &rows {
             println!(
@@ -2135,11 +2167,15 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         for l in all.order_problems() {
             println!("note: {l}");
         }
-        for p in all.enabled(&settings) {
-            for c in p.commands() {
+        for c in &installed.clashes {
+            println!("note: {c}");
+        }
+        for (id, _) in &rows {
+            let id = id.id;
+            for (_, c) in installed.commands.iter().filter(|(p, _)| *p == id) {
                 println!("     lorewright {:<10} {}", c.name, c.about);
             }
-            for s in p.build_steps() {
+            for (_, s) in installed.build_steps.iter().filter(|(p, _)| *p == id) {
                 let parts = if s.parts.is_empty() {
                     String::new()
                 } else {
@@ -2501,11 +2537,7 @@ fn catalogue(cli: &Cli, generic: bool) -> Vec<agents::Entry> {
     } else {
         plugins()
     };
-    let built_in: Vec<&str> = lorewright_registry::built_in()
-        .iter()
-        .map(|p| p.info().id)
-        .collect();
-    let mut list = agents::catalogue(&Cli::command(), &all, &settings, &|id| !built_in.contains(&id));
+    let mut list = agents::catalogue(&Cli::command(), &all, &settings);
     if generic {
         list.retain(|e| e.on);
     }

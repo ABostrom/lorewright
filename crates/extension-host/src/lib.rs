@@ -324,6 +324,10 @@ impl Plugin for ExtensionPlugin {
         self.info
     }
 
+    fn is_extension(&self) -> bool {
+        true
+    }
+
     fn requires(&self) -> &'static [&'static str] {
         self.requires
     }

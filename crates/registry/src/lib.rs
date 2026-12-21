@@ -199,6 +199,17 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    #[test]
+    fn built_in_plugins_do_not_clash() {
+        let plugins = Plugins::new(built_in());
+        let mut all_on = lorewright_plugin::Settings::default();
+        for p in plugins.all() {
+            all_on.set(&p.info(), true);
+        }
+        let clashes = plugins.installed(&all_on).clashes;
+        assert!(clashes.is_empty(), "{clashes:?}");
+    }
+
     /// Switching any built-in plugin off takes away everything it adds: its commands, build
     /// steps, rules, traits, exporters, importers, callouts, actions, hook points, hooks,
     /// services, renderers, completers and what it hides. (Its panels go too: the app makes them
@@ -238,11 +249,14 @@ mod tests {
             gone("renderers", i.renderers.iter().any(|(owner, _)| *owner == id));
             gone("completers", i.completers.iter().any(|(owner, _)| *owner == id));
             let names: Vec<_> = p.commands().iter().map(|c| c.name).collect();
-            gone("commands", i.commands.iter().any(|c| names.contains(&c.name)));
+            gone(
+                "commands",
+                i.commands.iter().any(|(_, c)| names.contains(&c.name)),
+            );
             let names: Vec<_> = p.build_steps().iter().map(|b| b.name).collect();
             gone(
                 "build steps",
-                i.build_steps.iter().any(|b| names.contains(&b.name)),
+                i.build_steps.iter().any(|(_, b)| names.contains(&b.name)),
             );
             gone("hiding", i.hiders.len() != i.running.len());
             // And whatever requires it goes quiet with it.
