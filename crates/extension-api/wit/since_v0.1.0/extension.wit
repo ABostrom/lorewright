@@ -10,9 +10,57 @@ interface types {
     }
 
     /// One thing a check found. `note` is the note's name; empty for the vault as a whole.
+    /// `actions` names the extension's own actions (`[actions.<id>]`) that mend it.
     record finding {
         note: string,
         message: string,
+        actions: list<string>,
+    }
+
+    /// A field edit: on `note` (by name), set, add or remove these values of `field`.
+    record field-edit {
+        note: string,
+        field: string,
+        values: list<string>,
+    }
+
+    /// A note's whole text below the frontmatter, replaced.
+    record body-edit {
+        note: string,
+        text: string,
+    }
+
+    /// A new note made from its traits' templates in `folder` (empty: the vault's usual one),
+    /// with these fields set.
+    record new-note {
+        name: string,
+        traits: list<string>,
+        folder: string,
+        fields: list<tuple<string, list<string>>>,
+    }
+
+    /// One edit an action asks for. Lorewright makes them, as one checked change the user can
+    /// preview and undo; an extension never writes files itself.
+    variant edit {
+        set(field-edit),
+        add(field-edit),
+        remove(field-edit),
+        set-body(body-edit),
+        create(new-note),
+    }
+
+    /// Where an action was asked for: the note (by name), the selected text in its body (start and
+    /// end, in bytes), and the finding it should mend.
+    record action-context {
+        note: option<string>,
+        selection: option<tuple<u32, u32>>,
+        finding: option<finding>,
+    }
+
+    /// What an action did: a line to show, and its edits.
+    record action-result {
+        message: string,
+        edits: list<edit>,
     }
 
     /// A file an exporter writes, at a `/`-separated path inside the export folder.
@@ -65,7 +113,7 @@ interface repo {
 /// What every extension can do. An extension only answers for the checks and commands its
 /// extension.toml declares.
 world extension {
-    use types.{finding, out-file};
+    use types.{finding, out-file, action-context, action-result};
 
     import vault;
     import repo;
@@ -82,6 +130,9 @@ world extension {
     /// Run one CLI command, by the name it has in extension.toml's `[commands]`. Returns what to
     /// print; `json` is set when `--json` was given.
     export run-command: func(command: string, args: list<string>, json: bool) -> result<string, string>;
+
+    /// Run one action, by the id it has in extension.toml's `[actions]`: say which edits to make.
+    export run-action: func(action: string, cx: action-context) -> result<action-result, string>;
 
     /// Turn an export bundle (JSON: the notes picked for one audience, hidden parts already cut)
     /// into files, for the exporter declared as `[exporters.<exporter>]`. `options` are the

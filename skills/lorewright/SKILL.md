@@ -145,6 +145,8 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright apply <file>`: Run many commands as one change: a JSON-lines file (or - for stdin), one object a line, e.g. {"op":"set","note":"Millford","field":"province","values":["Greyvale"]} *(changes notes)*
 - `lorewright history [--limit <n>]`: List recent changes made through Lorewright (newest first)
 - `lorewright undo [--forget]`: Undo the newest change *(changes notes)*
+- `lorewright actions [<note>]`: The actions the switched-on plugins offer: everywhere, or on one note
+- `lorewright act <id> [--note <note>] [--select <a,b>]`: Run a plugin's action as one checked, undoable change *(changes notes)*
 
 ### Check and mend
 
@@ -175,10 +177,6 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright maps place <map> <name> [--at <x,y>] [--near <x,y>]`: Put a note on a place's map as a point: at "x,y" (map fractions), or on a free spot of dry land near the middle (or near --near "x,y") *(changes notes)*
 - `lorewright maps find <name>`: Which maps a note is on, and where
 - `lorewright maps fill <at> [--map <place>] [--spread <n>] [--save <note>]`: Smart region fill: the outline of the painted region around "x,y" (map fractions), as an area's corners *(changes with a flag)*
-
-### Website
-
-- `lorewright site [--out <path>] [--public] [--title <title>] [--repo <repo>] [--branch <branch>]`: Write the vault as a website: the browser app, every note as HTML, the map and pictures *(writes files)*
 
 ### Extensions
 
@@ -233,6 +231,14 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 ### Export (plugin)
 
 - `lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`: write the notes for another tool (json, foundry, or a format an extension adds) *(writes files)*
+
+### Import (plugin)
+
+- `lorewright import <importer> <source> [--opt key=value] [--update]`: bring notes in from a folder or file (markdown, json, or an importer an extension adds) *(changes notes)*
+
+### Website (plugin)
+
+- `lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*
 
 ### Handouts (plugin)
 

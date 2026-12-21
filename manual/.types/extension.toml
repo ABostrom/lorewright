@@ -1,0 +1,13 @@
+# An extension: a sandboxed WebAssembly plugin someone else can write.
+name = "extension"
+body = ["What it does", "Trying it"]
+
+[fields]
+area = { type = "link", to = ["area"] }
+ext_id = { type = "text", note = "the id in extension.toml" }
+folder = { type = "text", note = "where its source is in the Lorewright repository" }
+brings = { type = "list<text>", note = "checks, commands, exporters or traits" }
+capabilities = { type = "list<text>" }
+
+[relations]
+area = { inverse = "area.pages" }

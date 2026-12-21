@@ -57,14 +57,13 @@ fn built_in_effect(name: &str) -> (&'static str, Option<&'static str>) {
     match name {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "undo" | "fix" | "build" | "date set" | "dates migrate" | "maps new" | "maps place"
-        | "views save" | "views rm" => ("write", None),
+        | "views save" | "views rm" | "act" => ("write", None),
         "mentions" => ("write", Some("--link")),
         "gen" => ("write", Some("--lock")),
         "maps fill" => ("write", Some("--save")),
         "plugins" => ("write", Some("--on/--off")),
         "agents" => ("files", Some("--write")),
         "types-rust" => ("files", Some("--out")),
-        "site" => ("files", None),
         n if n.starts_with("extension ") => match n {
             "extension list" | "extension catalogue" => ("read", None),
             _ => ("computer", None),
@@ -76,8 +75,10 @@ fn built_in_effect(name: &str) -> (&'static str, Option<&'static str>) {
 fn plugin_effect(name: &str) -> (&'static str, Option<&'static str>) {
     match name {
         "export" => ("files", None),
+        "import" => ("write", None),
         "handout" => ("files", None),
         "handouts" => ("files", Some("--export")),
+        "site" => ("files", None),
         "pull" | "publish" | "sync" => ("git", None),
         _ => ("read", None),
     }
@@ -91,11 +92,10 @@ fn group_of(name: &str) -> &'static str {
             "Read and find"
         }
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
-        | "apply" | "history" | "undo" => "Change notes",
+        | "apply" | "history" | "undo" | "actions" | "act" => "Change notes",
         "check" | "rules" | "fix" | "plugins" | "callouts" | "types-rust" => "Check and mend",
         "timeline" | "when" | "between" | "alive" | "date" | "dates" => "Timeline",
         "gen" | "here" | "trace" | "maps" | "build" => "Maps, generators and build",
-        "site" => "Website",
         "extension" => "Extensions",
         _ => "Other",
     }
@@ -498,7 +498,6 @@ fn groups(list: &[Entry]) -> Vec<String> {
         "Check and mend",
         "Timeline",
         "Maps, generators and build",
-        "Website",
         "Extensions",
     ];
     g.sort_by_key(|x| order.iter().position(|o| o == x).unwrap_or(order.len()));

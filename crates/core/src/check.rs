@@ -105,6 +105,8 @@ pub struct Finding {
     pub message: String,
     /// Ways to mend it, if the checker knows any.
     pub fixes: Vec<Fix>,
+    /// Installed actions that mend it, by id (see [`crate::action::for_finding`]).
+    pub actions: Vec<&'static str>,
     /// A to-do rather than an error. Set by the checker from the rule's level.
     pub warning: bool,
 }
@@ -128,6 +130,7 @@ impl Finding {
             rel: rel.to_string(),
             message,
             fixes: Vec::new(),
+            actions: Vec::new(),
             warning: false,
         }
     }

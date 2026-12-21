@@ -1,0 +1,7 @@
+# A part of the manual: the hub page for one subject.
+name = "area"
+body = ["Overview", "Start here"]
+
+[fields]
+order = { type = "number", note = "where it sits on the home page" }
+pages = { type = "list<link>", to = ["guide", "concept", "panel", "command", "plugin", "file", "rule", "extension"], note = "every page in this part (kept in step with each page's `area`)" }

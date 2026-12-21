@@ -26,6 +26,11 @@ fn built(name: &str) -> Option<Extension> {
     }
 }
 
+/// Findings as (note, message).
+fn pairs(found: Vec<lorewright_extension_host::ExtFinding>) -> Vec<(String, String)> {
+    found.into_iter().map(|f| (f.note, f.message)).collect()
+}
+
 fn vault() -> (tempfile::TempDir, Vault) {
     let d = tempfile::tempdir().unwrap();
     let w = |rel: &str, text: &str| {
@@ -58,14 +63,15 @@ fn status_checks_finds_and_lists() {
         return;
     };
     let (_d, v) = vault();
-    let canon = ext.run_check("empty-canon", &v, None).unwrap();
+    let canon = pairs(ext.run_check("empty-canon", &v, None).unwrap());
     assert_eq!(
         canon,
         vec![("Ashford".into(), "marked canon but has no text yet".into())]
     );
     let grown = ext.run_check("grown-stub", &v, None).unwrap();
     assert_eq!(grown.len(), 1);
-    assert_eq!(grown[0].0, "Kas");
+    assert_eq!(grown[0].note, "Kas");
+    assert_eq!(grown[0].actions, vec!["mark-draft".to_string()]);
     let out = ext.run_command("stubs", &[], false, &v, None).unwrap();
     assert_eq!(out, "1 stubs\nKas");
     let out = ext
@@ -88,7 +94,7 @@ fn reads_fields_links_and_queries() {
         .run_command("echo", &["Kas".into(), "affiliation".into()], false, &v, None)
         .unwrap();
     assert_eq!(out, "Empire,Ashford | Empire,Ashford,Nowhere | places: Ashford");
-    let missing = ext.run_check("linked", &v, None).unwrap();
+    let missing = pairs(ext.run_check("linked", &v, None).unwrap());
     assert_eq!(
         missing,
         vec![("Kas".into(), "links to Nowhere, which has no note".into())]
@@ -131,6 +137,37 @@ fn an_extension_is_a_plugin() {
     rule.check(&Cx::new(&v, &schema), &mut out);
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].rel, "Kas.md");
+}
+
+#[test]
+fn an_extension_action_mends_its_finding_as_one_change() {
+    let Some(ext) = built("status-checks") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let actions = p.actions();
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].id, "mark-draft");
+    lorewright_core::action::set_actions(actions);
+    let (_d, v) = vault();
+    let schema = Schema::default();
+    let rule = p
+        .check_rules()
+        .into_iter()
+        .find(|r| r.kind() == "stub with text")
+        .unwrap();
+    let mut out = Vec::new();
+    rule.check(&Cx::new(&v, &schema), &mut out);
+    assert_eq!(out[0].actions, vec!["mark-draft"]);
+    let offered = lorewright_core::action::for_finding(&out[0]);
+    assert_eq!(offered.len(), 1);
+    let mut cx = lorewright_core::ActionCx::new(&v, None, None, "");
+    cx.finding = Some(&out[0]);
+    let mut ops = lorewright_core::ops::Ops::new(&v, None, "t");
+    let said = lorewright_core::action::run(&offered[0], &cx, &mut ops).unwrap();
+    assert_eq!(said, "Kas is now a draft");
+    let diff = ops.plan().diff();
+    assert!(diff.contains("+status: draft"), "{diff}");
 }
 
 #[test]
@@ -277,12 +314,12 @@ fn code_wiki_reads_the_repository() {
     };
     let (_d, wiki) = code_and_wiki();
     let v = Vault::open(&wiki).unwrap();
-    let stale = ext.run_check("stale-page", &v, None).unwrap();
+    let stale = pairs(ext.run_check("stale-page", &v, None).unwrap());
     assert_eq!(stale.len(), 1, "{stale:?}");
     assert_eq!(stale[0].0, "ball");
     assert!(stale[0].1.contains("Source/Ball/Ball.cpp"), "{}", stale[0].1);
     assert!(!stale[0].1.contains("Ball.h"), "{}", stale[0].1);
-    let dead = ext.run_check("dead-cover", &v, None).unwrap();
+    let dead = pairs(ext.run_check("dead-cover", &v, None).unwrap());
     assert_eq!(
         dead,
         vec![(
@@ -290,7 +327,7 @@ fn code_wiki_reads_the_repository() {
             "covers `Source/Gone/*.cpp`, which matches no file".into()
         )]
     );
-    let unknown = ext.run_check("unknown-verified", &v, None).unwrap();
+    let unknown = pairs(ext.run_check("unknown-verified", &v, None).unwrap());
     assert_eq!(unknown.len(), 1);
     assert_eq!(unknown[0].0, "odd");
 

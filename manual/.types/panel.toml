@@ -1,0 +1,15 @@
+# A part of the desktop app's window: a panel, a dialog or a page.
+name = "panel"
+body = ["What it shows", "Using it", "Keys"]
+
+[fields]
+area = { type = "link", to = ["area"] }
+plugin = { type = "link", to = ["plugin"], note = "the plugin that brings it; empty for the core's own" }
+opens_with = { type = "text", note = "how to open it: keys or menu" }
+dock = { type = "enum", values = ["left", "centre", "right", "bottom", "window", "bar"], note = "where it sits at first" }
+commands = { type = "list<link>", to = ["command"], note = "the command-line commands that do the same" }
+on_web = { type = "enum", values = ["yes", "read-only", "no"], note = "whether the website has it" }
+
+[relations]
+area = { inverse = "area.pages" }
+plugin = { inverse = "plugin.panels" }

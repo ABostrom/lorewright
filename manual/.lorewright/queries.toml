@@ -1,0 +1,27 @@
+[[query]]
+name = "Commands that write"
+query = "command && writes == yes"
+
+[[query]]
+name = "Commands by plugin"
+query = 'command && plugin != ""'
+
+[[query]]
+name = "Pages still drafts"
+query = "status != done"
+
+[[query]]
+name = "Guides for game masters"
+query = "guide && audience == game-master"
+
+[[query]]
+name = "Vault files"
+query = "file"
+
+[[query]]
+name = "Panels on the website"
+query = "Panel && on_web != no"
+
+[[query]]
+name = "Checker rules"
+query = "rule"

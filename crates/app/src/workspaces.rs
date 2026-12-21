@@ -116,22 +116,27 @@ impl PanelSlot {
     }
 }
 
+/// The core panels' names. They are plugins (a vault can switch them off), but the app gives them
+/// the main places: the side docks, the Panels list's head, and the F6 order.
+pub const OUTLINER: &str = "Outliner";
+pub const DETAILS: &str = "Details";
+pub const BROWSER: &str = "ContentBrowser";
+pub const CORE_PANELS: [&str; 3] = [OUTLINER, DETAILS, BROWSER];
+
 /// The app's panels, by role, so the built-in workspaces can place them.
 pub struct Panels {
     pub editor: PanelSlot,
-    pub outliner: PanelSlot,
-    pub details: PanelSlot,
-    pub browser: PanelSlot,
     pub settings: PanelSlot,
     pub plugins_page: PanelSlot,
-    /// Panels from the plugins the open vault has on, by panel name ("GraphView").
+    /// Panels from the plugins the open vault has on, by panel name ("GraphView"), in button
+    /// order: the core panels (Outliner, Details, Content Browser) first.
     pub plugins: Vec<(&'static str, PanelSlot)>,
 }
 
 impl Panels {
     /// In the order the Window menu lists them.
     pub fn all(&self) -> Vec<&PanelSlot> {
-        let mut all = vec![&self.editor, &self.outliner, &self.details, &self.browser];
+        let mut all = vec![&self.editor];
         all.extend(self.plugins.iter().map(|(_, s)| s));
         all.push(&self.plugins_page);
         all.push(&self.settings);
@@ -171,6 +176,11 @@ fn one(p: &PanelSlot, cx: &App) -> DockLayout {
     DockLayout::v_split().child(tabs(&[p], cx), None)
 }
 
+/// A panel that may be switched off: an empty dock when it is.
+fn maybe(p: Option<&PanelSlot>, cx: &App) -> DockLayout {
+    DockLayout::v_split().child(tabs(&p.into_iter().collect::<Vec<_>>(), cx), None)
+}
+
 /// Lay out a built-in workspace. False if there is no such name.
 pub fn apply_built_in(
     name: &str,
@@ -180,14 +190,15 @@ pub fn apply_built_in(
     cx: &mut Context<DockArea>,
 ) -> bool {
     use DockPlacement::*;
+    let (outliner, details, browser) = (p.plugin(OUTLINER), p.plugin(DETAILS), p.plugin(BROWSER));
     // (centre, left, right, bottom, which docks are open)
     let (center, left, right, bottom, open): (DockLayout, DockLayout, DockLayout, DockLayout, [bool; 3]) =
         match name {
             "Writing" => (
                 one(&p.editor, cx),
-                one(&p.outliner, cx),
-                one(&p.details, cx),
-                one(&p.browser, cx),
+                maybe(outliner, cx),
+                maybe(details, cx),
+                maybe(browser, cx),
                 [true, true, false],
             ),
             "Everything" => (
@@ -204,39 +215,41 @@ pub fn apply_built_in(
                 ),
                 match p.plugin("GraphView") {
                     Some(graph) => DockLayout::v_split()
-                        .child(tabs(&[&p.outliner], cx), None)
+                        .child(tabs(&outliner.into_iter().collect::<Vec<_>>(), cx), None)
                         .child(tabs(&[graph], cx), Some(px(320.))),
-                    None => one(&p.outliner, cx),
+                    None => maybe(outliner, cx),
                 },
-                DockLayout::v_split().child(tabs(&[&p.details], cx), None).child(
-                    tabs(
-                        &p.plugin("GenView")
-                            .into_iter()
-                            .chain(p.plugin("ClaimsView"))
-                            .chain(p.plugin("SyncView"))
-                            .collect::<Vec<_>>(),
-                        cx,
+                DockLayout::v_split()
+                    .child(tabs(&details.into_iter().collect::<Vec<_>>(), cx), None)
+                    .child(
+                        tabs(
+                            &p.plugin("GenView")
+                                .into_iter()
+                                .chain(p.plugin("ClaimsView"))
+                                .chain(p.plugin("SyncView"))
+                                .collect::<Vec<_>>(),
+                            cx,
+                        ),
+                        Some(px(300.)),
                     ),
-                    Some(px(300.)),
-                ),
-                one(&p.browser, cx),
+                maybe(browser, cx),
                 [true, true, true],
             ),
             "Map" => (
                 // With the map plugin off, the note takes the middle.
                 one(p.plugin("MapView").unwrap_or(&p.editor), cx),
-                one(&p.outliner, cx),
+                maybe(outliner, cx),
                 DockLayout::v_split()
                     .child(tabs(&[&p.editor], cx), None)
-                    .child(tabs(&[&p.details], cx), Some(px(280.))),
-                one(&p.browser, cx),
+                    .child(tabs(&details.into_iter().collect::<Vec<_>>(), cx), Some(px(280.))),
+                maybe(browser, cx),
                 [false, true, false],
             ),
             "Focus" => (
                 one(&p.editor, cx),
-                one(&p.outliner, cx),
-                one(&p.details, cx),
-                one(&p.browser, cx),
+                maybe(outliner, cx),
+                maybe(details, cx),
+                maybe(browser, cx),
                 [false, false, false],
             ),
             _ => return false,

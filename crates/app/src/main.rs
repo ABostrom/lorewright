@@ -3,20 +3,16 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod background;
-mod browser;
 mod commands;
 mod complete;
 mod config;
 mod crashlog;
-mod details;
 mod editor;
 mod highlight;
 mod hover;
 mod look;
 mod new_note;
 mod note_actions;
-mod note_picker;
-mod outliner;
 mod plugins;
 mod plugins_page;
 mod search;
@@ -112,7 +108,6 @@ pub struct Workspace {
     dock_area: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     editor: Entity<NoteEditor>,
-    outliner: Entity<outliner::Outliner>,
     /// Extra note tabs, besides the main note panel.
     tabs: Rc<RefCell<Vec<WeakEntity<NoteEditor>>>>,
     panels: workspaces::Panels,
@@ -139,10 +134,7 @@ impl Workspace {
         let lore = cx.new(|_| Lore::new());
         let (dock_area, skin) = DockSkin::dock_area("lorewright-dock", Some(1), window, cx);
 
-        let outliner = cx.new(|cx| outliner::Outliner::new(lore.clone(), window, cx));
         let editor = cx.new(|cx| NoteEditor::new(lore.clone(), window, cx));
-        let details = cx.new(|cx| details::Details::new(lore.clone(), cx));
-        let browser = cx.new(|cx| browser::ContentBrowser::new(lore.clone(), window, cx));
         let views = Views {
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
             plugins_page: cx.new(|cx| plugins_page::PluginsPage::new(lore.clone(), window, cx)),
@@ -153,7 +145,7 @@ impl Workspace {
         skin.set_close_button_visible(true, cx);
         dock_area.update(cx, |area, cx| area.set_center_emptiable(true, window, cx));
 
-        use DockPlacement::{Bottom, Center, Left, Right};
+        use DockPlacement::Center;
         use workspaces::PanelSlot;
         let host = plugins::LoreHost::shared(lore.clone());
         let mut plugin_views = Vec::new();
@@ -171,9 +163,6 @@ impl Workspace {
         }
         let panels = workspaces::Panels {
             editor: PanelSlot::new(editor.clone(), "Note", Center),
-            outliner: PanelSlot::new(outliner.clone(), "Outliner", Left),
-            details: PanelSlot::new(details.clone(), "Details", Right),
-            browser: PanelSlot::new(browser.clone(), "Content Browser", Bottom),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
             plugins_page: PanelSlot::new(views.plugins_page.clone(), "Plugins", Center),
             // Until a vault says otherwise, every plugin is at its default.
@@ -265,14 +254,12 @@ impl Workspace {
                     }
                 }
                 if let LoreEvent::QueryHandedTo(panel) = ev
-                    && panel != "ContentBrowser"
                     && let Some(slot) = this.panels.plugin(panel).cloned()
                 {
                     this.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
                 }
                 let slot = match ev {
-                    LoreEvent::QueryChosen(_) => Some(this.panels.browser.clone()),
-                    LoreEvent::QueryHandedTo(p) if p == "ContentBrowser" => Some(this.panels.browser.clone()),
+                    LoreEvent::QueryChosen(_) => this.panels.plugin(workspaces::BROWSER).cloned(),
                     LoreEvent::NoteOpened if this.lore.read(cx).active_editor.is_none() => {
                         Some(this.panels.editor.clone())
                     }
@@ -346,7 +333,6 @@ impl Workspace {
             dock_area,
             _skin: skin,
             editor,
-            outliner,
             tabs,
             panels,
             plugin_views,
@@ -471,7 +457,9 @@ impl Workspace {
         let mut handles: Vec<FocusHandle> = Vec::new();
         let mut order = self.panels.all();
         // Reading order: the Outliner on the left comes before the note.
-        if let Some(i) = order.iter().position(|s| std::ptr::eq(*s, &self.panels.outliner)) {
+        if let Some(outliner) = self.panels.plugin(workspaces::OUTLINER)
+            && let Some(i) = order.iter().position(|s| std::ptr::eq(*s, outliner))
+        {
             let o = order.remove(i);
             order.insert(0, o);
         }
@@ -503,10 +491,8 @@ impl Workspace {
             None => n - 1,
         };
         let target = handles[next as usize].clone();
-        // The Outliner's list and the note's text take the keyboard themselves.
-        if target == self.outliner.focus_handle(cx) {
-            self.outliner.update(cx, |o, cx| o.focus_list(window, cx));
-        } else if target == note.focus_handle(cx) {
+        // The note's text takes the keyboard itself (the Outliner passes it on to its list).
+        if target == note.focus_handle(cx) {
             note.update(cx, |e, cx| e.focus_here(window, cx));
         } else {
             window.focus(&target, cx);
@@ -854,11 +840,13 @@ impl Workspace {
             .plugins
             .iter()
             .filter(|(panel, _)| {
-                // Views with a status button (Publish) open from the bottom bar instead.
-                !self
-                    .plugin_views
-                    .iter()
-                    .any(|v| v.panel == *panel && v.status.is_some())
+                // The core panels are in the Panels list instead, and views with a status button
+                // (Publish) open from the bottom bar.
+                !workspaces::CORE_PANELS.contains(panel)
+                    && !self
+                        .plugin_views
+                        .iter()
+                        .any(|v| v.panel == *panel && v.status.is_some())
             })
             .map(|(panel, slot)| (*panel, slot.title))
             .collect();
@@ -929,8 +917,14 @@ impl Workspace {
         let this = cx.entity().downgrade();
         let area = self.dock_area.read(cx);
         for (ix, p) in self.panels.all().iter().enumerate() {
-            // Plugin views have their own "Open" entries below.
-            if self.panels.plugins.iter().any(|(_, s)| std::ptr::eq(s, *p)) {
+            // Plugin views have their own "Open" entries below; the core panels are shown and
+            // hidden here, as they always were.
+            if self
+                .panels
+                .plugins
+                .iter()
+                .any(|(name, s)| std::ptr::eq(s, *p) && !workspaces::CORE_PANELS.contains(name))
+            {
                 continue;
             }
             let this = this.clone();
@@ -970,6 +964,9 @@ impl Workspace {
         }
         let mut views: Vec<(String, ViewKind)> = Vec::new();
         for (panel, slot) in &self.panels.plugins {
+            if workspaces::CORE_PANELS.contains(panel) {
+                continue;
+            }
             views.push((slot.title.to_string(), ViewKind::Plugin(panel)));
         }
         for (title, kind) in views {
@@ -982,7 +979,50 @@ impl Workspace {
                 }),
             });
         }
+        // The switched-on plugins' actions offered on the open note.
+        let offered = {
+            let l = self.lore.read(cx);
+            l.vault.as_ref().map_or_else(Vec::new, |v| {
+                let acx = lorewright_core::ActionCx::new(v, l.schema.as_ref(), l.current, "");
+                lorewright_core::action::offered(&acx)
+            })
+        };
+        for a in offered {
+            let this = this.clone();
+            out.push(PaletteEntry {
+                label: a.label.clone().into(),
+                keys: "".into(),
+                run: Rc::new(move |_: &mut Window, cx: &mut App| {
+                    let a = a.clone();
+                    let _ = this.update(cx, |w, cx| w.run_action(&a, cx));
+                }),
+            });
+        }
         out
+    }
+
+    /// Run a plugin's action on the open note as one checked, undoable change, and say how it went.
+    fn run_action(&mut self, a: &lorewright_core::Action, cx: &mut Context<Self>) {
+        let mut said = String::new();
+        let result = self.lore.update(cx, |l, cx| {
+            let note = l.current;
+            l.run(
+                &a.label,
+                |ops| {
+                    let vault = ops.vault();
+                    let acx = lorewright_core::ActionCx::new(vault, ops.schema(), note, a.id);
+                    said = lorewright_core::action::run(a, &acx, ops)?;
+                    Ok(())
+                },
+                cx,
+            )
+        });
+        let msg = match result {
+            Ok(_) if !said.is_empty() => said,
+            Ok(done) => done,
+            Err(e) => format!("{}: {e}", a.label),
+        };
+        self.note_panel(cx).update(cx, |e, cx| e.set_status(msg, cx));
     }
 
     /// Ctrl = / Ctrl - / Ctrl 0: text size up, down, or back to the vault's look, as in any
@@ -1321,7 +1361,6 @@ fn main() {
             gpui_kit::init(cx);
             look::init(cx);
             // Every command's keys, the user's own where set (Settings, Keyboard shortcuts).
-            outliner::bind_keys(cx);
             commands::bind(&config::keys(), cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_window_closed(|cx, _| {

@@ -51,6 +51,16 @@ impl Plugin for Lineage {
             run: kin_pairs,
         }]
     }
+
+    fn actions(&self) -> Vec<lorewright_plugin::Action> {
+        vec![lorewright_plugin::Action {
+            id: "link-kin-both-ways",
+            label: "Link kin both ways".into(),
+            about: "write this note's one-way spouse, parent, child and friend links back on the other notes",
+            when: lorewright_core::action::on_a_note,
+            run: link_kin_action,
+        }]
+    }
 }
 
 fn cmd_family(cx: &CommandCx, args: &[String]) -> Result<String, String> {
@@ -88,11 +98,42 @@ fn kin_pairs(
     _: &lorewright_plugin::BuildCx,
     ops: &mut lorewright_core::ops::Ops,
 ) -> Result<Vec<String>, String> {
+    if ops.schema().is_none() {
+        return Ok(vec!["kin-pairs: no .types/ folder, skipped".into()]);
+    }
+    let n = write_kin_back(ops, None)?;
+    Ok(vec![if n == 0 {
+        "kin-pairs: every kin link goes both ways".into()
+    } else {
+        format!(
+            "kin-pairs: {n} link{} written back",
+            if n == 1 { "" } else { "s" }
+        )
+    }])
+}
+
+/// The `link-kin-both-ways` action: [`write_kin_back`] for the open note's own kin links.
+fn link_kin_action(
+    cx: &lorewright_core::ActionCx,
+    ops: &mut lorewright_core::ops::Ops,
+) -> Result<String, String> {
+    let i = cx.note.ok_or("open a character first")?;
+    let n = write_kin_back(ops, Some(&cx.vault.notes[i].rel))?;
+    Ok(match n {
+        0 => "Every kin link here already goes both ways.".into(),
+        1 => "Wrote 1 kin link back.".into(),
+        n => format!("Wrote {n} kin links back."),
+    })
+}
+
+/// Write back the missing side of one-way kin links: every pair, or (with `only`) the pairs one
+/// note is part of. Returns how many links it wrote.
+fn write_kin_back(ops: &mut lorewright_core::ops::Ops, only: Option<&str>) -> Result<usize, String> {
     use lorewright_core::check::{Cx, Rule};
     use lorewright_ties::graph::{CHILDREN, PARENTS, PARTNERS};
     use lorewright_vault_rules::OneWayLink;
     let Some(schema) = ops.schema() else {
-        return Ok(vec!["kin-pairs: no .types/ folder, skipped".into()]);
+        return Ok(0);
     };
     let kin =
         |f: &str| PARENTS.contains(&f) || CHILDREN.contains(&f) || PARTNERS.contains(&f) || f == "friends";
@@ -116,6 +157,9 @@ fn kin_pairs(
     // Both notes of a one-way pair can report it: write each link once.
     let mut todo = std::collections::BTreeMap::new();
     for f in &found {
+        if only.is_some_and(|rel| f.rel != rel && !f.fixes.iter().any(|x| x.rel == rel)) {
+            continue;
+        }
         let fix = f
             .fixes
             .iter()
@@ -126,7 +170,6 @@ fn kin_pairs(
             todo.insert((fix.rel.clone(), fix.field.clone(), fix.value.clone()), add);
         }
     }
-    let n = todo.len();
     for ((rel, field, value), add) in &todo {
         let v = std::slice::from_ref(value);
         if *add {
@@ -135,14 +178,7 @@ fn kin_pairs(
             ops.set(rel, field, v)?;
         }
     }
-    Ok(vec![if n == 0 {
-        "kin-pairs: every kin link goes both ways".into()
-    } else {
-        format!(
-            "kin-pairs: {n} link{} written back",
-            if n == 1 { "" } else { "s" }
-        )
-    }])
+    Ok(todo.len())
 }
 
 #[cfg(feature = "ui")]

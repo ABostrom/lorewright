@@ -15,6 +15,10 @@ level = "warning"
 kind = "stub with text"
 level = "warning"
 
+[actions.mark-draft]
+label = "Mark as a draft"
+about = "set status to draft: it has outgrown being a stub"
+
 [commands.stubs]
 about = "stubs [<component>]: the notes still marked as stubs, optionally of one component"
 help = "Arguments:\n  [<component>]   only notes with this component\nExamples:\n  lorewright stubs\n  lorewright stubs character --json"

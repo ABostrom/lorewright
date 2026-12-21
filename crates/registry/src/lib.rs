@@ -22,9 +22,15 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         &lorewright_generate::GENERATE,
         &lorewright_timeline::TIMELINE,
         &lorewright_export::EXPORT,
+        &lorewright_import::IMPORT,
+        &lorewright_site_plugin::SITE,
         &lorewright_handout::HANDOUT,
         &lorewright_calendar::CALENDAR,
         &lorewright_rpg_pack::RPG_PACK,
+        // The core panels: plugins like the rest, so a vault can switch any of them off.
+        &lorewright_outliner::OUTLINER,
+        &lorewright_details::DETAILS,
+        &lorewright_browser::BROWSER,
     ]
 }
 
@@ -43,6 +49,10 @@ pub fn all() -> Plugins {
 #[cfg(feature = "ui")]
 pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
     vec![
+        // The core panels first: the ☰ menu's Panels list keeps them at its head, after the note.
+        &lorewright_outliner::OUTLINER,
+        &lorewright_details::DETAILS,
+        &lorewright_browser::BROWSER,
         &lorewright_map::MAP,
         &lorewright_graph::GRAPH,
         &lorewright_lineage::LINEAGE,

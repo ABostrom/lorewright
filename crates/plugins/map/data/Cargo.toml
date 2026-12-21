@@ -1,0 +1,13 @@
+[package]
+name = "lorewright-map-data"
+description = "The Map plugin's map files: places on a map (maps/*.json), maps of single places, and tracing along a painted map"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+indexmap = { version = "2", features = ["serde"] }

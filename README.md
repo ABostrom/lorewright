@@ -7,6 +7,10 @@ frontmatter and `[[wikilinks]]`; traits (schemas in the vault's `.types/` folder
 live checks, queries and generators on top. Open source under the MIT licence: use it, change it
 and ship it however you like.
 
+**The manual** is itself a Lorewright vault: open the [`manual/`](manual/) folder in the app, or
+build it as a website with `lorewright --root manual site --out manual-site`. Start at
+[manual/docs/Lorewright.md](manual/docs/Lorewright.md).
+
 ## Try it (Windows)
 
 Install it with `Lorewright-win-Setup.exe` from the newest

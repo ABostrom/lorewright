@@ -4,10 +4,20 @@
 //! traces along the painted map and places notes that aren't on it yet; Save writes the map file
 //! and redraws the moved notes' maps as one undoable change.
 //!
-//! The map data and drawing (`maps/*.json`, the place maps, the World Map note) are
-//! `lorewright-build`'s; this crate is the view, and the `maps` step of `lorewright build`.
+//! The plugin owns the maps: the map files (`maps/*.json`, maps of single places, tracing; in
+//! `lorewright-map-data`, re-exported here, which the generator engine reads too), the drawing
+//! behind the `maps` step of `lorewright build` (the place maps, the World Map note, the map
+//! report: [`draw`], [`render`]), filling an area from the painted map ([`fill`]), and the view.
 
 use lorewright_plugin::{BuildCx, BuildStep, Info, Kind, Plugin};
+
+pub use lorewright_map_data::{Config, MapConfig, MapFiles, PLACES, atlas, map, trace};
+
+pub mod draw;
+pub mod fill;
+pub mod render;
+
+pub use draw::{Outcome, maps, preview};
 
 #[cfg(feature = "ui")]
 pub mod view;
@@ -33,13 +43,13 @@ impl Plugin for MapPlugin {
             name: "maps",
             parts: &["place-maps", "world-map", "map-report"],
             about: "the map at the top of each placed note, the World Map note, and where map and notes disagree",
-            run: maps,
+            run: maps_step,
         }]
     }
 }
 
-/// The map steps (`lorewright-build`'s), narrowed to the parts asked for and the notes named.
-fn maps(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<String>, String> {
+/// The map steps ([`draw::maps`]), narrowed to the parts asked for and the notes named.
+fn maps_step(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<String>, String> {
     let all = ["place-maps", "world-map", "map-report"];
     let parts: Vec<&str> = if cx.wants("maps") {
         all.to_vec()
@@ -47,7 +57,7 @@ fn maps(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<String>
         all.into_iter().filter(|p| cx.steps.contains(p)).collect()
     };
     let vault = ops.vault();
-    let out = lorewright_build::maps(vault, ops.tx_mut(), cx.notes, cx.dry_run, &parts)?;
+    let out = draw::maps(vault, ops.tx_mut(), cx.notes, cx.dry_run, &parts)?;
     Ok(out.lines)
 }
 
