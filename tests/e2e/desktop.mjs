@@ -153,6 +153,17 @@ await test("edits a note and saves it to disk (Ctrl S)", async () => {
   assert(readFileSync(file, "utf8").includes("Its bridge is new."), "the edit never reached the file");
 });
 
+await test("checks in the background when files change outside the app", async () => {
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  const text = readFileSync(file, "utf8");
+  await waitFor("No problems");
+  // As another program would: a link to a note that isn't there, then mended again.
+  writeFileSync(file, `${text}\nSee [[Nowhere at all]].\n`);
+  await waitFor("1 problems", 10000);
+  writeFileSync(file, text);
+  await waitFor("No problems", 10000);
+});
+
 await test("shows the timeline", async () => {
   await openView("Timeline");
   await waitFor("Long Frost");

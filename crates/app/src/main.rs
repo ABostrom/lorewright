@@ -984,7 +984,7 @@ impl Workspace {
         let offered = {
             let l = self.lore.read(cx);
             l.vault.as_ref().map_or_else(Vec::new, |v| {
-                let acx = lorewright_core::ActionCx::new(v, l.schema.as_ref(), l.current, "");
+                let acx = lorewright_core::ActionCx::new(v, l.schema.as_deref(), l.current, "");
                 lorewright_core::action::offered(&acx)
             })
         };
@@ -1102,6 +1102,7 @@ impl Render for Workspace {
             .unwrap_or_else(|| "No vault open".into());
         let notes = lore.vault.as_ref().map_or(0, |v| v.notes.len());
         let problems = lore.problem_count;
+        let checking = lore.is_checking();
         let error = lore.error.clone();
         let has_vault = lore.vault.is_some();
         let theme = cx.theme();
@@ -1234,7 +1235,9 @@ impl Render for Workspace {
                 cx,
             ))
             .left(div().text_xs().child(format!("{notes} notes")))
-            .left(div().text_xs().child(if problems == 0 {
+            .left(div().text_xs().child(if problems == 0 && checking {
+                "Checking...".to_string()
+            } else if problems == 0 {
                 "No problems".to_string()
             } else {
                 format!("{problems} problems")

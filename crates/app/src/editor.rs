@@ -350,7 +350,7 @@ impl NoteEditor {
         let text = self.text(cx);
         let muted = cx.theme().muted_foreground;
         let lore = self.lore.read(cx);
-        let marks = crate::highlight::marks(&text, lore.schema.as_ref(), &self.targets);
+        let marks = crate::highlight::marks(&text, lore.schema.as_deref(), &self.targets);
         let wavy = |c: gpui_kit::Hsla| HighlightStyle {
             color: Some(c),
             underline: Some(UnderlineStyle {
@@ -480,7 +480,7 @@ impl NoteEditor {
         let Some(v) = l.vault.as_ref() else {
             return (Vec::new(), range);
         };
-        let mut acx = lorewright_core::ActionCx::new(v, l.schema.as_ref(), self.note, "");
+        let mut acx = lorewright_core::ActionCx::new(v, l.schema.as_deref(), self.note, "");
         acx.selection = Some(range.clone());
         (lorewright_core::action::offered(&acx), range)
     }

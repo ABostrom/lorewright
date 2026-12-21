@@ -2,8 +2,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use gpui_kit::{Context, EventEmitter};
+use gpui_kit::{AppContext as _, Context, EventEmitter, Task};
 use lorewright_core::ops::Ops;
 use lorewright_core::tx::TxError;
 use lorewright_core::vault::Target;
@@ -35,11 +36,14 @@ pub enum LoreEvent {
     OpenTab(usize),
     /// The note panel in use was closed.
     TabClosed,
+    /// A background check finished: the problems list is up to date.
+    Checked,
 }
 
 pub struct Lore {
-    pub vault: Option<Vault>,
-    pub schema: Option<Schema>,
+    /// Shared, so a check can read them in the background while the app carries on.
+    pub vault: Option<Arc<Vault>>,
+    pub schema: Option<Arc<Schema>>,
     /// Index into `vault.notes`.
     pub current: Option<usize>,
     /// Back/forward history of opened notes.
@@ -48,6 +52,9 @@ pub struct Lore {
     /// Checker findings per note path: (kind, message).
     pub problems: BTreeMap<String, Vec<(&'static str, String, bool)>>,
     pub problem_count: usize,
+    /// The background check under way, if any; until it ends `problems` is the last one's.
+    /// Dropping it (a newer check starting) drops its answer.
+    checking: Option<Task<()>>,
     pub error: Option<String>,
     /// Every write is journalled here so it can be undone, even after a restart.
     pub journal: Option<Journal>,
@@ -84,6 +91,7 @@ impl Lore {
             history_pos: 0,
             problems: BTreeMap::new(),
             problem_count: 0,
+            checking: None,
             error: None,
             journal: None,
             pending: None,
@@ -102,8 +110,8 @@ impl Lore {
             Ok(vault) => {
                 // Plugins first: they bring traits the schema loads, and checker rules.
                 crate::plugins::install(root);
-                let schema = Schema::load(&root.join(".types")).ok();
-                self.vault = Some(vault);
+                let schema = Schema::load(&root.join(".types")).ok().map(Arc::new);
+                self.vault = Some(Arc::new(vault));
                 self.schema = schema;
                 self.journal = Journal::for_vault(root).ok();
                 self.views = lorewright_core::views::Saved::new(lorewright_core::views::load(root));
@@ -112,7 +120,9 @@ impl Lore {
                 self.history.clear();
                 self.history_pos = 0;
                 self.error = None;
-                self.recheck();
+                // Another vault's problems aren't this one's.
+                self.show_findings(Default::default());
+                self.recheck_soon(cx);
                 crate::config::remember_vault(root);
                 crate::look::apply(&crate::look::load(root), cx);
                 // Start where the user left off, else on the vault's index or first note so the
@@ -172,8 +182,8 @@ impl Lore {
     fn plugins_changed(&mut self, cx: &mut Context<Self>) {
         if let Some(root) = self.root() {
             crate::plugins::install(&root);
-            self.schema = Schema::load(&root.join(".types")).ok();
-            self.recheck();
+            self.schema = Schema::load(&root.join(".types")).ok().map(Arc::new);
+            self.recheck_soon(cx);
         }
         cx.emit(LoreEvent::PluginsChanged);
         cx.notify();
@@ -188,13 +198,47 @@ impl Lore {
         self.problems.values().flatten().filter(|p| !p.2).count()
     }
 
-    pub fn recheck(&mut self) {
-        self.problems.clear();
-        self.problem_count = 0;
-        let (Some(vault), Some(schema)) = (&self.vault, &self.schema) else {
+    /// Whether a background check is under way.
+    pub fn is_checking(&self) -> bool {
+        self.checking.is_some()
+    }
+
+    /// Check the vault now, on this thread: a save needs the answer before it can report.
+    fn recheck(&mut self) {
+        self.checking = None;
+        let found = match (&self.vault, &self.schema) {
+            (Some(vault), Some(schema)) => lorewright_core::check(vault, schema),
+            _ => Default::default(),
+        };
+        self.show_findings(found);
+    }
+
+    /// Check the vault in the background, so a big vault or a slow rule never freezes the
+    /// window. The last problems stay up until the new ones are ready ([`LoreEvent::Checked`]);
+    /// a check already under way is dropped.
+    fn recheck_soon(&mut self, cx: &mut Context<Self>) {
+        let (Some(vault), Some(schema)) = (self.vault.clone(), self.schema.clone()) else {
+            self.checking = None;
+            self.show_findings(Default::default());
             return;
         };
-        for (kind, list) in lorewright_core::check(vault, schema) {
+        self.checking = Some(cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async move { lorewright_core::check(&vault, &schema) })
+                .await;
+            let _ = this.update(cx, |l, cx| {
+                l.checking = None;
+                l.show_findings(found);
+                cx.emit(LoreEvent::Checked);
+                cx.notify();
+            });
+        }));
+    }
+
+    fn show_findings(&mut self, found: lorewright_core::Findings) {
+        self.problems.clear();
+        self.problem_count = 0;
+        for (kind, list) in found {
             for f in list {
                 self.problem_count += 1;
                 self.problems
@@ -322,12 +366,16 @@ impl Lore {
         if plan.is_empty() {
             return Ok(None);
         }
+        // A background check still running means the last count is out of date: count now.
+        if self.is_checking() {
+            self.recheck();
+        }
         let before = self.errors();
         let done = plan.commit(Gate::Warn, self.journal.as_ref())?;
         self.note_written(&done.files);
         self.last_write = std::time::Instant::now();
         if let Some(v) = self.vault.as_mut() {
-            v.reload(i)?;
+            Arc::make_mut(v).reload(i)?;
         }
         self.recheck();
         let after = self.errors();
@@ -426,9 +474,9 @@ impl Lore {
                 self.current = here;
                 self.history = history;
                 self.history_pos = pos;
-                self.vault = Some(v);
+                self.vault = Some(Arc::new(v));
                 if let Ok(s) = Schema::load(&root.join(".types")) {
-                    self.schema = Some(s);
+                    self.schema = Some(Arc::new(s));
                 }
                 // Views saved from the CLI or another program show up too.
                 self.views.reload(lorewright_core::views::load(&root));
@@ -436,7 +484,7 @@ impl Lore {
             Err(e) => self.error = Some(e.to_string()),
         }
         self.pending = None;
-        self.recheck();
+        self.recheck_soon(cx);
         cx.emit(LoreEvent::Reloaded);
         cx.notify();
     }
@@ -488,7 +536,7 @@ impl Lore {
         }
         let vault = self.vault.as_ref().ok_or("No vault open")?;
         let current_rel = self.current.map(|i| vault.notes[i].rel.clone());
-        let mut ops = Ops::new(vault, self.schema.as_ref(), label);
+        let mut ops = Ops::new(vault, self.schema.as_deref(), label);
         f(&mut ops)?;
         let keep = ops
             .created()
