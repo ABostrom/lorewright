@@ -21,6 +21,7 @@ impl Plugin for Outliner {
             about: "The vault's folders and notes as a tree, with a filter box and the saved views",
             kind: Kind::View,
             on_by_default: true,
+            experimental: false,
         }
     }
 }

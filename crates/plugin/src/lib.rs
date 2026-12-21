@@ -57,6 +57,18 @@ pub struct Info {
     pub kind: Kind,
     /// Whether a vault that says nothing about it has it on.
     pub on_by_default: bool,
+    /// Still being tried out: the Plugins page and `lorewright plugins` say so. Ship these off
+    /// by default, for the user to switch on and test.
+    pub experimental: bool,
+}
+
+/// Where a plugin runs among the others, at every hook point (and for its build steps, rules
+/// and the rest): after the plugins in `after`, before those in `before`. Ids not installed are
+/// ignored. Otherwise the registry's order stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Order {
+    pub after: &'static [&'static str],
+    pub before: &'static [&'static str],
 }
 
 /// A feature outside the core. Every hook has a default, so a plugin only writes the ones it uses.
@@ -124,7 +136,20 @@ pub trait Plugin: Sync {
     fn importers(&self) -> Vec<Importer> {
         Vec::new()
     }
+
+    /// Where it runs among the other plugins. See [`Order`].
+    fn order(&self) -> Order {
+        Order::default()
+    }
+
+    /// Handlers at the named hook points ([`lorewright_core::hook::POINTS`]): change a note's
+    /// text as it is saved, refuse a publish, answer a save with more edits...
+    fn hooks(&self) -> Vec<Hook> {
+        Vec::new()
+    }
 }
+
+pub use lorewright_core::hook::{Handler, Hook, HookCx};
 
 pub use lorewright_core::action::{Action, ActionCx};
 pub use lorewright_core::visibility::{Audience, Hidden};
@@ -451,17 +476,66 @@ impl Settings {
 /// The plugins compiled into this build, in the order they were listed.
 pub struct Plugins {
     all: Vec<&'static dyn Plugin>,
+    loops: Vec<String>,
+}
+
+/// `list` rearranged so each plugin comes after the ones it runs after and before the ones it
+/// runs before; where nothing says, the given order stands. Plugins caught in a loop keep their
+/// given order, after the rest, and each loop is described.
+pub fn ordered(list: Vec<&'static dyn Plugin>) -> (Vec<&'static dyn Plugin>, Vec<String>) {
+    let ids: Vec<&str> = list.iter().map(|p| p.info().id).collect();
+    let at = |id: &str| ids.iter().position(|x| *x == id);
+    let n = list.len();
+    // first[i]: the plugins that must come before i.
+    let mut first: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (i, p) in list.iter().enumerate() {
+        let o = p.order();
+        for a in o.after {
+            if let Some(j) = at(a).filter(|&j| j != i) {
+                first[i].push(j);
+            }
+        }
+        for b in o.before {
+            if let Some(j) = at(b).filter(|&j| j != i) {
+                first[j].push(i);
+            }
+        }
+    }
+    let mut placed = vec![false; n];
+    let mut out = Vec::with_capacity(n);
+    // Each time, the earliest plugin whose predecessors are all placed.
+    while let Some(i) = (0..n).find(|&i| !placed[i] && first[i].iter().all(|&j| placed[j])) {
+        placed[i] = true;
+        out.push(list[i]);
+    }
+    let mut loops = Vec::new();
+    let stuck: Vec<usize> = (0..n).filter(|&i| !placed[i]).collect();
+    if !stuck.is_empty() {
+        loops.push(format!(
+            "these plugins' after/before orders go round in a loop, so they run in registry order: {}",
+            stuck.iter().map(|&i| ids[i]).collect::<Vec<_>>().join(", ")
+        ));
+        out.extend(stuck.iter().map(|&i| list[i]));
+    }
+    (out, loops)
 }
 
 impl Plugins {
-    /// Panics on two plugins with one id: that's a build mistake, not a vault one.
+    /// Panics on two plugins with one id: that's a build mistake, not a vault one. The plugins
+    /// are put in run order ([`ordered`]).
     pub fn new(all: Vec<&'static dyn Plugin>) -> Self {
         let mut seen = std::collections::BTreeSet::new();
         for p in &all {
             let id = p.info().id;
             assert!(seen.insert(id), "two plugins are called '{id}'");
         }
-        Plugins { all }
+        let (all, loops) = ordered(all);
+        Plugins { all, loops }
+    }
+
+    /// What went wrong putting the plugins in order (after/before loops); empty when nothing did.
+    pub fn order_problems(&self) -> &[String] {
+        &self.loops
     }
 
     pub fn all(&self) -> &[&'static dyn Plugin] {
@@ -541,6 +615,21 @@ impl Plugins {
         self.install_callouts(settings);
         self.install_visibility(settings);
         self.install_actions(settings);
+        self.install_hooks(settings);
+    }
+
+    /// Hand the switched-on plugins' hooks to the core, in run order.
+    pub fn install_hooks(&self, settings: &Settings) {
+        let list = self
+            .enabled(settings)
+            .flat_map(|p| {
+                let plugin = p.info().id;
+                p.hooks()
+                    .into_iter()
+                    .map(move |hook| lorewright_core::hook::Installed { plugin, hook })
+            })
+            .collect();
+        lorewright_core::hook::set_hooks(list);
     }
 
     /// Hand the switched-on plugins' actions to the core. An id given twice keeps the first.
@@ -585,6 +674,7 @@ mod tests {
                 about: "",
                 kind: Kind::View,
                 on_by_default: true,
+                experimental: false,
             }
         }
     }
@@ -597,6 +687,7 @@ mod tests {
                 about: "",
                 kind: Kind::Tool,
                 on_by_default: false,
+                experimental: false,
             }
         }
     }
@@ -638,5 +729,95 @@ mod tests {
     #[should_panic]
     fn one_id_per_plugin() {
         Plugins::new(vec![&A, &A]);
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    struct P(&'static str, Order);
+    impl Plugin for P {
+        fn info(&self) -> Info {
+            Info {
+                id: self.0,
+                name: self.0,
+                about: "",
+                kind: Kind::Tool,
+                on_by_default: true,
+                experimental: false,
+            }
+        }
+        fn order(&self) -> Order {
+            self.1
+        }
+    }
+
+    fn ids(p: &Plugins) -> Vec<&str> {
+        p.all().iter().map(|p| p.info().id).collect()
+    }
+
+    #[test]
+    fn after_and_before_rearrange_the_registry_order() {
+        static A: P = P(
+            "a",
+            Order {
+                after: &["c"],
+                before: &[],
+            },
+        );
+        static B: P = P(
+            "b",
+            Order {
+                after: &[],
+                before: &[],
+            },
+        );
+        static C: P = P(
+            "c",
+            Order {
+                after: &["missing"],
+                before: &[],
+            },
+        );
+        static D: P = P(
+            "d",
+            Order {
+                after: &[],
+                before: &["b"],
+            },
+        );
+        let p = Plugins::new(vec![&A, &B, &C, &D]);
+        assert_eq!(ids(&p), ["c", "a", "d", "b"]);
+        assert!(p.order_problems().is_empty());
+    }
+
+    #[test]
+    fn a_loop_is_reported_and_keeps_registry_order() {
+        static X: P = P(
+            "x",
+            Order {
+                after: &["y"],
+                before: &[],
+            },
+        );
+        static Y: P = P(
+            "y",
+            Order {
+                after: &["x"],
+                before: &[],
+            },
+        );
+        static Z: P = P(
+            "z",
+            Order {
+                after: &[],
+                before: &[],
+            },
+        );
+        let p = Plugins::new(vec![&X, &Y, &Z]);
+        assert_eq!(ids(&p), ["z", "x", "y"]);
+        assert_eq!(p.order_problems().len(), 1);
+        assert!(p.order_problems()[0].contains("x, y"));
     }
 }

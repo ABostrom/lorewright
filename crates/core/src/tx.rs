@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::check::{check, error_count};
+use crate::hook::{self, HookCx};
 use crate::types::Schema;
 use crate::vault::Vault;
 
@@ -46,11 +47,14 @@ pub enum TxError {
     Nothing,
     /// An edit would write outside docs/.
     Outside(String),
+    /// A plugin's `note.before-save` gate said no.
+    Refused(hook::Refused),
 }
 
 impl std::fmt::Display for TxError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            TxError::Refused(r) => write!(f, "not changed: {r}"),
             TxError::Conflict(rel) => write!(f, "{rel} changed on disk since it was read; nothing written"),
             TxError::Worse { before, after } => {
                 let n = after.saturating_sub(*before);
@@ -119,6 +123,15 @@ impl<'a> Tx<'a> {
 
     pub fn delete(&mut self, rel: &str) {
         self.staged.insert(rel.to_string(), None);
+    }
+
+    /// What is staged so far, to put back with [`Tx::restore`].
+    pub fn staged(&self) -> BTreeMap<String, Option<String>> {
+        self.staged.clone()
+    }
+
+    pub fn restore(&mut self, staged: BTreeMap<String, Option<String>>) {
+        self.staged = staged;
     }
 
     /// Work out the edits and run the checker over the result, without writing anything.
@@ -222,7 +235,7 @@ impl Plan {
 
     /// Write the edits. Refuses, writing nothing, if any file changed on disk since it was read or
     /// (with [`Gate::Block`]) if the checker would report more errors.
-    pub fn commit(self, gate: Gate, journal: Option<&Journal>) -> Result<Committed, TxError> {
+    pub fn commit(mut self, gate: Gate, journal: Option<&Journal>) -> Result<Committed, TxError> {
         if self.edits.is_empty() {
             return Err(TxError::Nothing);
         }
@@ -241,6 +254,31 @@ impl Plan {
                 .all(|c| matches!(c, std::path::Component::Normal(_)))
             {
                 return Err(TxError::Outside(e.rel.clone()));
+            }
+        }
+        // Plugins' say: a gate may refuse the whole change; a pipeline may touch each note's text.
+        let files: Vec<String> = self.edits.iter().map(|e| e.rel.clone()).collect();
+        let cx = HookCx {
+            root: self.docs.parent(),
+            files: &files,
+            edits: &self.edits,
+            ..HookCx::new(hook::NOTE_BEFORE_SAVE)
+        };
+        hook::gate(&cx).map_err(TxError::Refused)?;
+        if hook::listening(hook::NOTE_SAVING) {
+            for e in &mut self.edits {
+                let Some(after) = e.after.take() else { continue };
+                let one = [e.rel.clone()];
+                let cx = HookCx {
+                    root: self.docs.parent(),
+                    files: &one,
+                    ..HookCx::new(hook::NOTE_SAVING)
+                };
+                e.after = Some(hook::pipeline(&cx, after));
+            }
+            self.edits.retain(|e| e.before != e.after);
+            if self.edits.is_empty() {
+                return Err(TxError::Nothing);
             }
         }
         let deleted: Vec<String> = self
@@ -295,11 +333,14 @@ impl Plan {
         if let Some(j) = journal {
             j.record(&self.label, &self.edits)?;
         }
+        let files: Vec<String> = self.edits.iter().map(|e| e.rel.clone()).collect();
+        let followed = hook::after_save(&self.docs, &files, journal);
         Ok(Committed {
             label: self.label,
-            files: self.edits.iter().map(|e| e.rel.clone()).collect(),
+            files,
             errors_before: self.errors_before,
             errors_after: self.errors_after,
+            followed,
         })
     }
 }
@@ -310,6 +351,9 @@ pub struct Committed {
     pub files: Vec<String>,
     pub errors_before: usize,
     pub errors_after: usize,
+    /// Files changed afterwards by plugins answering the save (`note.saved`), as their own
+    /// undoable change.
+    pub followed: Vec<String>,
 }
 
 /// A journal entry: one committed transaction.

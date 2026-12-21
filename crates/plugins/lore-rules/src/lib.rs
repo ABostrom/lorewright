@@ -24,6 +24,7 @@ impl Plugin for LoreRules {
             about: "Checks beyond the structural ones: names given twice as aliases, notes that link to themselves",
             kind: Kind::Rules,
             on_by_default: true,
+            experimental: false,
         }
     }
 

@@ -40,6 +40,7 @@ impl Plugin for VaultRules {
             about: "The structural checks: note names, components, link targets, broken links and two-way links",
             kind: Kind::Rules,
             on_by_default: true,
+            experimental: false,
         }
     }
 

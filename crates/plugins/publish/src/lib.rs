@@ -30,6 +30,7 @@ impl Plugin for Publish {
             about: "Publish the vault to its git remote (GitHub or any other), and pull in changes made elsewhere (uses your own git)",
             kind: Kind::Tool,
             on_by_default: true,
+            experimental: false,
         }
     }
 

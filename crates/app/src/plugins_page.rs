@@ -301,6 +301,7 @@ impl PluginsPage {
                     .gap_2()
                     .child(div().text_sm().child(info.name))
                     .child(small(info.kind.name(), cx))
+                    .when(info.experimental, |d| d.child(small("experimental", cx)))
                     .when_some(ext, |d, e| {
                         d.child(small(format!("v{}", e.ext.manifest.version), cx))
                             .when(e.ext.source == Source::Dev, |d| d.child(small("dev folder", cx)))

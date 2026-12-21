@@ -391,6 +391,10 @@ enum Cmd {
         #[arg(long)]
         css: bool,
     },
+    /// The hook points where plugins step in, and which plugins answer at each, in the order
+    /// they run; then any trouble (a hook that crashed, failed or ran slow).
+    #[command(after_help = "Examples:\n  lorewright hooks\n  lorewright hooks --json")]
+    Hooks,
     /// Extensions: plugins other people write, run sandboxed (docs/Extensions.md).
     #[command(subcommand)]
     Extension(ExtCmd),
@@ -1102,6 +1106,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Stats => cmd_stats(&cx),
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
         Cmd::Callouts { css } => cmd_callouts(&cx, css),
+        Cmd::Hooks => cmd_hooks(&cx),
         Cmd::Rules => cmd_rules(&cx),
         Cmd::Extension(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
             unreachable!("handled before the vault opens")
@@ -2356,7 +2361,7 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
     if cx.json {
         let o: Vec<Json> = rows
             .iter()
-            .map(|(i, on)| json!({"id": i.id, "name": i.name, "kind": i.kind.name(), "on": on, "about": i.about}))
+            .map(|(i, on)| json!({"id": i.id, "name": i.name, "kind": i.kind.name(), "on": on, "experimental": i.experimental, "about": i.about}))
             .collect();
         println!("{}", json!({"plugins": o}));
     } else {
@@ -2366,8 +2371,15 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
                 if *on { "on" } else { "off" },
                 i.id,
                 i.kind.name(),
-                i.about
+                if i.experimental {
+                    format!("(experimental) {}", i.about)
+                } else {
+                    i.about.to_string()
+                }
             );
+        }
+        for l in all.order_problems() {
+            println!("note: {l}");
         }
         for p in all.enabled(&settings) {
             for c in p.commands() {
@@ -2382,6 +2394,63 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
                 println!("     build step {:<10} {}{parts}", s.name, s.about);
             }
         }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_hooks(cx: &Ctx) -> Res<ExitCode> {
+    use lorewright_core::hook::{self, Kind};
+    let all = plugins();
+    let settings = lorewright_plugin::Settings::load(&cx.root)?;
+    let order: Vec<&str> = all.enabled(&settings).map(|p| p.info().id).collect();
+    let rows: Vec<(&hook::Point, Vec<String>)> = hook::POINTS
+        .iter()
+        .map(|p| {
+            let who = if p.kind == Kind::Collect {
+                Vec::new()
+            } else {
+                hook::at(p.name).iter().map(|h| h.plugin.to_string()).collect()
+            };
+            (p, who)
+        })
+        .collect();
+    let trouble = hook::troubles();
+    if cx.json {
+        let points: Vec<Json> = rows
+            .iter()
+            .map(|(p, who)| json!({"point": p.name, "kind": p.kind.word(), "about": p.about, "plugins": who}))
+            .collect();
+        let t: Vec<Json> = trouble
+            .iter()
+            .map(|t| json!({"point": t.point, "plugin": t.plugin, "what": t.what}))
+            .collect();
+        println!(
+            "{}",
+            json!({"order": order, "points": points, "problems": all.order_problems(), "trouble": t})
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("Plugins run in this order: {}", order.join(", "));
+    for l in all.order_problems() {
+        println!("note: {l}");
+    }
+    for (p, who) in &rows {
+        let by = match p.kind {
+            Kind::Collect => "every plugin, in the order above".to_string(),
+            _ if who.is_empty() => "nobody yet".to_string(),
+            _ => who.join(" -> "),
+        };
+        println!(
+            "{:<18} {:<8} {}\n{:<27}{}",
+            p.name,
+            p.kind.word(),
+            p.about,
+            "",
+            by
+        );
+    }
+    for t in &trouble {
+        println!("trouble at {}: {} {}", t.point, t.plugin, t.what);
     }
     Ok(ExitCode::SUCCESS)
 }
