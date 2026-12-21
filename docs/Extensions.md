@@ -309,6 +309,9 @@ fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<
 }
 ```
 
+`note.renamed` is an event too: `files` is the note's old path, then its new one, the vault still
+reads as it was before the rename, and the edits join the rename's own change.
+
 The vault can be read at events only. A gate that fails (an error, a crash, no fuel left)
 counts as the point says: a refusal at `publish.before`, because what is published can't be
 taken back, and let through at `note.before-save`; both are reported. A
