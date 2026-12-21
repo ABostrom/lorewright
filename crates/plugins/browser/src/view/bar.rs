@@ -54,14 +54,14 @@ impl ContentBrowser {
                     .tooltip("Draw only these notes on the Timeline")
                     .on_click(cx.listener(|this, _, _, cx| {
                         let q = {
-                            let lore = this.lore.read(cx);
-                            let Some(vault) = lore.vault.as_ref() else { return };
+                            let (host, config) = (this.host.clone(), &this.config);
+                            let Some(vault) = host.vault(cx) else { return };
                             browse::to_query(
-                                &browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse),
+                                &browse::Ctx::new(&vault.notes, host.schema(cx), config),
                                 &this.state,
                             )
                         };
-                        this.lore.update(cx, |l, cx| l.hand_query("TimelineView", q, cx));
+                        this.host.hand_query("TimelineView", q, cx);
                     })),
             )
             .child(
@@ -72,14 +72,14 @@ impl ContentBrowser {
                     .tooltip("Narrow the Graph to these notes: its rings, references and the notes chains pass through")
                     .on_click(cx.listener(|this, _, _, cx| {
                         let q = {
-                            let lore = this.lore.read(cx);
-                            let Some(vault) = lore.vault.as_ref() else { return };
+                            let (host, config) = (this.host.clone(), &this.config);
+                            let Some(vault) = host.vault(cx) else { return };
                             browse::to_query(
-                                &browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse),
+                                &browse::Ctx::new(&vault.notes, host.schema(cx), config),
                                 &this.state,
                             )
                         };
-                        this.lore.update(cx, |l, cx| l.hand_query("GraphView", q, cx));
+                        this.host.hand_query("GraphView", q, cx);
                     })),
             )
             .child(

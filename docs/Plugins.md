@@ -38,7 +38,12 @@ In the app, the Plugins page (Ctrl Shift X) has a switch for each one; a change 
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
    saved, files reloaded), `trait_colour`, `heading_font`, `map_point` / `set_map_point` (the last point clicked on
-   the world map) and `run` (make a change as one checked, undoable transaction). `MadeView::with_status` gives a
+   the world map), `run` (make a change as one checked, undoable transaction) and `run_warned` (the
+   same, for a change the user was warned about, like deleting a linked note), `open_in_tab`,
+   `findings` (the checker's findings for a note), `saved_views` / `edit_views` / `choose_view` (the
+   vault's saved views, shared by the Outliner and the content browser) and `ask` (the app's own new
+   note, rename, move and delete dialogs). `lorewright_plugin_ui::dialog` has the small dialogs any
+   view can open: a text box, a folder path, a note to link, an item from a list. `MadeView::with_status` gives a
    view a bottom-bar status button instead of a Views menu entry (Publish (3) · 1 to pull). A view that
    saves on Ctrl S answers `lorewright_plugin_ui::Save`, the same action the editor saves with.
    Long jobs report to the bottom bar's background tasks with `lorewright_plugin_ui::tasks`:
@@ -71,8 +76,9 @@ another note's alias (`alias-clash`), and a frontmatter field that links a note 
 `Plugin::commands` adds `lorewright <name> ...` commands without touching the CLI's own code:
 each `Command` has a name, a one-line `about`, and a `run` that gets the vault and the words after
 the name and returns what to print (JSON when `--json` was given). `lorewright plugins` lists
-them. They are read-only for now; one that changes notes should go through the core's
-transactions like every other change.
+them. One that changes notes goes through the core's transactions like every other change (the
+`import` command does): `CommandCx::dry_run` and `CommandCx::force` carry `--dry-run` and
+`--force`, which the CLI takes out of a plugin command's words wherever they are written.
 
 ## Generator rules and world packs
 
@@ -95,6 +101,36 @@ cuts what the audience mustn't see, then hands each `Exporter` an `ExportCx` (th
 chosen notes, audience, `--opt` settings and the shared JSON bundle); the exporter returns
 `OutFile`s, which are written inside `--out`. JSON and Foundry are the export plugin's own
 exporters; extensions can add more. See [Export.md](Export.md).
+
+## Importers
+
+`Plugin::importers` adds sources to `lorewright import`, the import plugin's command
+(`crates/plugins/import`, id `import`). An `Importer` (`name`, `about`, `run`) is handed an
+`ImportCx` (the vault, schema, `source` path the user gave, `--opt` settings and its own name) and
+only reads: it returns `Imported` notes as data (`name`, `traits`, `folder`, empty for where the
+first trait's notes usually live, `fields` as `(field, values)`, and `body`). The import plugin
+makes them one transaction: a new name is created from its traits' templates (`Ops::create`, or
+by hand when the vault doesn't know a trait), then its fields are set as given, links shaped by
+the schema, and its body written (`Ops::set_body`). Fields are taken as the source has them, with
+no two-way links added, so a sound source comes back sound. A name the vault has is reported and
+skipped, or with `--update` set over. The change is checked and journalled like any other:
+`--dry-run` shows the diff, and `lorewright undo` takes the whole import back.
+
+The import plugin's own importers are `markdown` (a folder of `.md` files, such as an Obsidian
+vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
+`components:`) and `json` (`lore.json` from `lorewright export json`, so an export comes back in).
+
+```rust
+fn importers(&self) -> Vec<Importer> {
+    vec![Importer { name: "csv", about: "one note per row", run: csv }]
+}
+
+fn csv(cx: &ImportCx) -> Result<Vec<Imported>, String> {
+    let text = std::fs::read_to_string(cx.source).map_err(|e| e.to_string())?;
+    // ... one Imported per row
+    Ok(vec![])
+}
+```
 
 ## Callout types
 
@@ -140,8 +176,11 @@ a name for `--steps`, any `parts` that `--steps` may name instead (the map step'
 gets a `BuildCx` (the steps asked for, the `--note` names, `--dry-run`) and the build's `Ops`. Their
 edits are checked together and undone together. Steps are mechanical: a build never invents lore.
 
-The map plugin's `maps` step is the map work that used to be built in (`lorewright-build` still
-does the drawing; the app's map Save calls it too). With the map plugin off, a build draws no maps.
+The map plugin's `maps` step is the map work that used to be built in. The plugin owns the drawing
+(`lorewright_map::draw`, `render`; the app's map Save calls it too) and the map files: those sit in
+`crates/plugins/map/data` (`lorewright-map-data`, re-exported by `lorewright-map`), a crate of their
+own only because the generator engine reads them and plugin crates sit on top of the engine. The
+vault's own `[[step]]` scripts are the CLI's. With the map plugin off, a build draws no maps.
 
 The lineage plugin's `kin-pairs` is the first: where one note names a spouse, parent, child or
 friend who doesn't name it back, it writes the other side. A list gains the link; a single-value
@@ -152,15 +191,16 @@ plugin's model of every claim) and handed to each rule that asks for the same ty
 
 ## Moving features out of the core
 
-What stays in the core: notes and the vault, types, queries, transactions and the journal, the
-structural checker rules, the
-editor, outliner, details and content browser, the plugin host, and `lorewright site`. Everything
-else is a plugin a vault can switch off.
+What stays in the core: notes and the vault, types, queries (`core::browse`, `core::views`),
+transactions and the journal, the checker, actions and build engines, the editor, and the plugin
+host. Everything else is a plugin a vault can switch off: the structural checks, the Outliner,
+Details, the content browser and the website included.
 
 One at a time, each as its own change:
 
 | Feature | Kind | State |
 |---|---|---|
+| Import (new) | tool | `crates/plugins/import`: `lorewright import` (a folder of Markdown, a JSON export), see [Importers](#importers) |
 | Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |
@@ -176,6 +216,7 @@ One at a time, each as its own change:
 | Qualities, professions, class and ranks | world | the types hook is ready; these belong in a world's own pack (Renascitur's), not the engine |
 | Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
-| Site export | tool | stays in the core for now: `lorewright site` is how the web app and the Pages site are built, and its flags are richer than a plugin command's plain words |
+| Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and bottom-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
-| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step; the drawing itself stays in `lorewright-build`, which the app no longer depends on. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |
+| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |
+| Outliner, Details, Content Browser | view | moved: `crates/plugins/outliner`, `details` and `browser`, on by default. Only the panels moved; what they show is worked out in the core. Saved layouts find them by their old panel names (`Outliner`, `Details`, `ContentBrowser`), and the app still gives them the side docks, the head of the ☰ menu's Panels list (not the Views menu) and the F6 order. Switched off, a panel leaves the screen and its dock stays empty |

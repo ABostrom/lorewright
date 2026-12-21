@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod agents;
-mod site_extras;
 mod timeline;
 
 use clap::{Parser, Subcommand};
@@ -412,29 +411,6 @@ enum Cmd {
         /// Only redraw these notes' maps.
         #[arg(long = "note")]
         notes: Vec<String>,
-    },
-    /// Write the vault as a website: the browser app, every note as HTML, the map and pictures.
-    /// `--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no
-    /// "Behind the screen" callouts).
-    #[command(
-        after_help = "Examples:\n  lorewright site --out site\n  lorewright site --out public --public --repo owner/name"
-    )]
-    Site {
-        /// Folder to write the site into.
-        #[arg(long, default_value = "site")]
-        out: PathBuf,
-        /// Keep the wiki's hiding rules (for a site others will read).
-        #[arg(long)]
-        public: bool,
-        /// The site's title (default: the vault folder's name).
-        #[arg(long)]
-        title: Option<String>,
-        /// GitHub repository (owner/name) the app's Edit button saves to.
-        #[arg(long)]
-        repo: Option<String>,
-        /// The branch the Edit button commits to.
-        #[arg(long, default_value = "master")]
-        branch: String,
     },
     /// Saved views: named queries kept with the vault in .lorewright/queries.toml.
     #[command(
@@ -1120,13 +1096,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
         }),
         Cmd::Apply { file } => cmd_apply(&cx, &file),
         Cmd::Build { steps, notes } => cmd_build(&cx, &steps, &notes),
-        Cmd::Site {
-            out,
-            public,
-            title,
-            repo,
-            branch,
-        } => cmd_site(&cx, &out, public, title, repo, branch),
         Cmd::Missing { limit } => cmd_missing(&cx, limit),
         Cmd::Orphans { only } => cmd_orphans(&cx, &only),
         Cmd::Mentions { note, link, limit } => cmd_mentions(&cx, &note, link, limit),
@@ -1148,6 +1117,9 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 vault: &cx.vault,
                 schema: cx.schema.as_ref(),
                 json: cx.json,
+                dry_run: cx.dry_run,
+                force: cx.force,
+                quiet: cx.quiet,
                 command: name,
             };
             let out = (command.run)(&pcx, args)?;
@@ -1474,12 +1446,12 @@ fn run(cli: Cli) -> Res<ExitCode> {
         }
         Cmd::Here { at } => {
             let at = point(&at)?;
-            let files = lorewright_build::Config::load(&cx.root)?
+            let files = lorewright_map::Config::load(&cx.root)?
                 .map_files(&cx.root)
                 .ok_or("this vault has no world map")?;
-            let map = lorewright_build::map::load(&files.data)?;
+            let map = lorewright_map::map::load(&files.data)?;
             let ops = Ops::new(&cx.vault, cx.schema.as_ref(), "here");
-            let img = lorewright_build::trace::open(&files.image).ok();
+            let img = lorewright_map::trace::open(&files.image).ok();
             let h = lorewright_gen::here::here_with(&ops, &map, img.as_ref(), at);
             if cx.json {
                 println!("{}", serde_json::to_string(&h.facts).map_err(|e| e.to_string())?);
@@ -1494,8 +1466,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Trace { from, to, map } => {
             let (a, b) = (xy(&from)?, xy(&to)?);
             let image = pick_map(&cx, map.as_deref())?.image;
-            let img = lorewright_build::trace::open(&image)?;
-            let pts: Vec<[f64; 2]> = lorewright_build::trace::trace(&img, a, b)
+            let img = lorewright_map::trace::open(&image)?;
+            let pts: Vec<[f64; 2]> = lorewright_map::trace::trace(&img, a, b)
                 .into_iter()
                 .map(|p| [(p[0] * 1e4).round() / 1e4, (p[1] * 1e4).round() / 1e4])
                 .collect();
@@ -2293,11 +2265,57 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
         println!("notes: {} updated", files.len());
     }
     if !cx.dry_run && (want.is_empty() || want.contains(&"scripts")) {
-        for l in lorewright_build::scripts(&cx.root)? {
+        for l in build_scripts(&cx.root)? {
             println!("{l}");
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The vault's own steps, `[[step]]` in `.lorewright/build.toml`:
+///
+/// ```toml
+/// [[step]]
+/// name = "Export"
+/// run = "python scripts/export.py"
+/// ```
+///
+/// Run in its root, in order, after the plugins' steps. Stops at the first failure.
+fn build_scripts(root: &std::path::Path) -> Res<Vec<String>> {
+    #[derive(serde::Deserialize, Default)]
+    struct Config {
+        #[serde(default, rename = "step")]
+        steps: Vec<Step>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Step {
+        name: String,
+        run: String,
+    }
+    let p = root.join(".lorewright/build.toml");
+    let cfg: Config = match std::fs::read_to_string(&p) {
+        Ok(t) => toml::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))?,
+        Err(_) => Config::default(),
+    };
+    let mut lines = Vec::new();
+    for s in cfg.steps {
+        let (sh, flag) = if cfg!(windows) {
+            ("cmd", "/C")
+        } else {
+            ("sh", "-c")
+        };
+        let st = std::process::Command::new(sh)
+            .arg(flag)
+            .arg(&s.run)
+            .current_dir(root)
+            .status()
+            .map_err(|e| format!("{}: {e}", s.name))?;
+        if !st.success() {
+            return Err(format!("step '{}' failed ({st})", s.name));
+        }
+        lines.push(format!("{}: ok", s.name));
+    }
+    Ok(lines)
 }
 
 fn cmd_callouts(cx: &Ctx, css: bool) -> Res<ExitCode> {
@@ -2501,79 +2519,6 @@ fn cmd_check_profile(cx: &Ctx) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_site(
-    cx: &Ctx,
-    out: &std::path::Path,
-    public: bool,
-    title: Option<String>,
-    repo: Option<String>,
-    branch: String,
-) -> Result<ExitCode, String> {
-    let title = title.unwrap_or_else(|| {
-        let root = cx.root.canonicalize().unwrap_or_else(|_| cx.root.clone());
-        root.file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "Lore".into())
-    });
-    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    // Every map: the world map, then maps of single places, each picture shrunk into files/.
-    let atlas = lorewright_build::atlas::Atlas::load(&cx.root);
-    let mut maps = Vec::new();
-    for (k, m) in atlas.maps.iter().enumerate() {
-        let text = std::fs::read_to_string(&m.data).map_err(|e| format!("{}: {e}", m.data.display()))?;
-        let v: Json = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", m.data.display()))?;
-        let file = if k == 0 {
-            "files/world-map.jpg".to_string()
-        } else {
-            format!("files/map-{k}.jpg")
-        };
-        let size = lorewright_build::preview(&m.image, &out.join(&file), 4096)?;
-        maps.push(lorewright_site::Map {
-            name: m.name.clone(),
-            of: m.of.clone(),
-            parent: m.parent,
-            image: file,
-            size,
-            features: v.get("features").cloned().unwrap_or(Json::Null),
-        });
-    }
-    let opts = lorewright_site::Options {
-        public,
-        title,
-        repo,
-        branch,
-        thumbnail: Some(Box::new(|from, to, max| {
-            lorewright_build::preview(from, to, max).map(|_| ())
-        })),
-        extras: Some(site_extras::extras(&cx.vault, out, public)?),
-    };
-    let s = lorewright_site::export(&cx.vault, out, &opts, maps)?;
-    if cx.json {
-        println!(
-            "{}",
-            json!({"notes": s.notes, "hidden": s.hidden, "files": s.files, "wasm": s.wasm, "out": out})
-        );
-    } else if !cx.quiet {
-        println!(
-            "wrote {} notes{} and {} pictures to {}{}",
-            s.notes,
-            if s.hidden > 0 {
-                format!(" ({} kept off the public site)", s.hidden)
-            } else {
-                String::new()
-            },
-            s.files,
-            out.display(),
-            if s.wasm {
-                ""
-            } else {
-                " (without WebAssembly: queries and the edit preview are off)"
-            }
-        );
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
 fn view_query(cx: &Ctx, name: &str) -> Res<String> {
     lorewright_core::views::load(&cx.root)
         .into_iter()
@@ -2591,8 +2536,8 @@ fn xy(s: &str) -> Res<[f64; 2]> {
 }
 
 /// The map of `place`, or the world map.
-fn pick_map(cx: &Ctx, place: Option<&str>) -> Res<lorewright_build::atlas::MapInfo> {
-    let atlas = lorewright_build::atlas::Atlas::load(&cx.root);
+fn pick_map(cx: &Ctx, place: Option<&str>) -> Res<lorewright_map::atlas::MapInfo> {
+    let atlas = lorewright_map::atlas::Atlas::load(&cx.root);
     let i = match place {
         Some(p) => atlas.of_place(p).ok_or(format!("{p} has no map of its own"))?,
         None => 0,
@@ -2601,7 +2546,7 @@ fn pick_map(cx: &Ctx, place: Option<&str>) -> Res<lorewright_build::atlas::MapIn
 }
 
 fn cmd_maps(cx: &Ctx, action: MapCmd) -> Res<ExitCode> {
-    use lorewright_build::{atlas, fill, map};
+    use lorewright_map::{atlas, fill, map};
     let rel = |p: &std::path::Path| {
         p.strip_prefix(&cx.root)
             .unwrap_or(p)
@@ -2680,7 +2625,7 @@ fn cmd_maps(cx: &Ctx, action: MapCmd) -> Res<ExitCode> {
                 }
                 None if cx.dry_run => {
                     let feats = map::load(&m.data)?;
-                    let img = lorewright_build::trace::open(&m.image).ok();
+                    let img = lorewright_map::trace::open(&m.image).ok();
                     let near = near.as_deref().map(xy).transpose()?.unwrap_or([0.5, 0.5]);
                     atlas::free_spot(&feats, img.as_ref(), near, 0.04)
                 }
@@ -2730,7 +2675,7 @@ fn cmd_maps(cx: &Ctx, action: MapCmd) -> Res<ExitCode> {
             save,
         } => {
             let m = pick_map(cx, of.as_deref())?;
-            let img = lorewright_build::trace::open(&m.image)?;
+            let img = lorewright_map::trace::open(&m.image)?;
             let f = fill::fill(&img, xy(&at)?, spread, 0.35)?;
             if let Some(name) = save {
                 let mut feats = map::load(&m.data)?;

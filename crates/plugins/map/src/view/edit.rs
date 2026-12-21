@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::map::Feature;
 use gpui_kit::*;
-use lorewright_build::map::Feature;
 use lorewright_core::vault::Target;
 
 use super::{Drawing, Grab, MapView, Place, Shape, Snap};
@@ -134,9 +134,9 @@ impl MapView {
                 .background_spawn(async move {
                     let img = match have {
                         Some(i) => i,
-                        None => std::sync::Arc::new(lorewright_build::trace::open(&path)?),
+                        None => std::sync::Arc::new(crate::trace::open(&path)?),
                     };
-                    let pts = lorewright_build::trace::trace(&img, from, at);
+                    let pts = crate::trace::trace(&img, from, at);
                     Ok::<_, String>((img, pts))
                 })
                 .await;
@@ -510,14 +510,14 @@ impl MapView {
         };
         let mut feats = self.features();
         // Keep places added to the file since it was read (a generated building, the CLI).
-        if let (Ok(disk), Some(m)) = (lorewright_build::map::load(&data), self.map.as_ref()) {
+        if let (Ok(disk), Some(m)) = (crate::map::load(&data), self.map.as_ref()) {
             for (k, f) in disk {
                 if !m.known.contains(&k) && !feats.contains_key(&k) {
                     feats.insert(k, f);
                 }
             }
         }
-        if let Err(e) = lorewright_build::map::save(&data, &feats) {
+        if let Err(e) = crate::map::save(&data, &feats) {
             self.status = format!("Couldn't save the map: {e}");
             cx.notify();
             return;
@@ -538,7 +538,7 @@ impl MapView {
                     let vault = lorewright_core::Vault::open(&root).map_err(|e| e.to_string())?;
                     let schema = lorewright_core::Schema::load(&root.join(".types")).ok();
                     let mut tx = lorewright_core::Tx::new(&vault, format!("map: {}", names.join(", ")));
-                    lorewright_build::maps(&vault, &mut tx, &names, false, &["place-maps", "world-map"])?;
+                    crate::maps(&vault, &mut tx, &names, false, &["place-maps", "world-map"])?;
                     let plan = tx.plan(schema.as_ref());
                     let n = plan.edits.len();
                     if n > 0 {

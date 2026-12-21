@@ -1,6 +1,6 @@
 //! Moving between maps (world, city, district), giving a place a map, and smart region fill.
+use crate::map::Feature;
 use gpui_kit::*;
-use lorewright_build::map::Feature;
 
 use super::MapView;
 
@@ -75,7 +75,7 @@ impl MapView {
                 return;
             };
             let _ = this.update(cx, |v: &mut MapView, cx| {
-                match lorewright_build::atlas::create(&root, &name, &pic) {
+                match crate::atlas::create(&root, &name, &pic) {
                     Ok(data) => {
                         if v.changed.is_empty() {
                             v.at_data = Some(data);
@@ -115,9 +115,9 @@ impl MapView {
                 .background_spawn(async move {
                     let img = match have {
                         Some(i) => i,
-                        None => std::sync::Arc::new(lorewright_build::trace::open(&path)?),
+                        None => std::sync::Arc::new(crate::trace::open(&path)?),
                     };
-                    let f = lorewright_build::fill::fill(&img, at, spread, 0.35)?;
+                    let f = crate::fill::fill(&img, at, spread, 0.35)?;
                     Ok::<_, String>((img, f))
                 })
                 .await;

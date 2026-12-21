@@ -35,7 +35,8 @@ Later formats, in order of likely use:
 - **Story bible** (`bible`): one markdown or HTML book for a saved view (people, places, timeline
   slice), grouped by trait, with a contents page. Useful for novels and campaign handbooks.
 - **Images and maps**: copy embedded images, and the world map with pins as a Foundry scene.
-- **Two-way**: bring entries edited in another tool back in as proposed changes through the
+- **Two-way**: `lorewright import json <dir>` already brings a JSON export back in (new notes, or
+  `--update` over existing ones; see [Plugins.md](Plugins.md#importers)). Still to do: bring entries edited in another tool back in as proposed changes through the
   core's transactions (needs the diff/merge work from Sync first).
 
 ## Using it

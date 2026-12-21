@@ -10,10 +10,10 @@ const SIZE: u32 = 1600;
 /// A JPEG of the world map around `names`; an error says why there is none.
 pub fn jpeg(vault: &Vault, names: &[String]) -> Result<Vec<u8>, String> {
     let root = &vault.root;
-    let files = lorewright_build::Config::load(root)?
+    let files = lorewright_map::Config::load(root)?
         .map_files(root)
         .ok_or("this vault has no world map")?;
-    let feats = lorewright_build::map::load(&files.data)?;
+    let feats = lorewright_map::map::load(&files.data)?;
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     if !names.iter().any(|n| feats.contains_key(*n)) {
         return Err("none of the places in reveals: is on the map".into());
@@ -21,7 +21,7 @@ pub fn jpeg(vault: &Vault, names: &[String]) -> Result<Vec<u8>, String> {
     let base = image::open(&files.image)
         .map_err(|e| format!("{}: {e}", files.image.display()))?
         .to_rgba8();
-    let img = lorewright_build::render::excerpt(&names, &feats, &base, SIZE)
+    let img = lorewright_map::render::excerpt(&names, &feats, &base, SIZE)
         .ok_or("none of the places in reveals: is on the map")?;
     let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
     let mut out = Vec::new();

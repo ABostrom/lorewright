@@ -1,5 +1,5 @@
 //! Saved views: save in one click, load, update, rename, clone, delete and undo. The views
-//! themselves live on `Lore`, so the Outliner sees the same ones.
+//! themselves live with the app (`Host::saved_views`), so the Outliner sees the same ones.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
@@ -12,11 +12,10 @@ use super::{ContentBrowser, Naming};
 
 impl ContentBrowser {
     pub(super) fn query_text(&self, cx: &App) -> String {
-        let lore = self.lore.read(cx);
-        lore.vault
-            .as_ref()
+        let (host, config) = (self.host.clone(), &self.config);
+        host.vault(cx)
             .map(|v| {
-                let ctx = browse::Ctx::new(&v.notes, lore.schema.as_ref(), &lore.browse);
+                let ctx = browse::Ctx::new(&v.notes, host.schema(cx), config);
                 browse::to_query(&ctx, &self.state)
             })
             .unwrap_or_default()
@@ -52,7 +51,7 @@ impl ContentBrowser {
             query: self.query_text(cx),
             state: Some(self.saved_state()),
         };
-        self.lore.update(cx, |l, cx| l.add_view(view, cx));
+        self.host.edit_views(Box::new(|s| s.add(view)), cx);
         cx.notify();
     }
 
@@ -64,9 +63,9 @@ impl ContentBrowser {
 
     /// Whether the browser has moved away from the view it loaded.
     pub(super) fn view_changed(&self, cx: &App) -> bool {
-        let lore = self.lore.read(cx);
-        lore.loaded()
-            .and_then(|k| lore.queries.get(k))
+        self.host
+            .saved_views(cx)
+            .and_then(|s| s.list.get(s.loaded()?))
             .is_some_and(|v| match &v.state {
                 Some(s) => s != &self.state,
                 None => v.query != self.state.query,
@@ -74,7 +73,12 @@ impl ContentBrowser {
     }
 
     pub(super) fn start_rename(&mut self, k: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = self.lore.read(cx).queries.get(k).map(|v| v.name.clone()) else {
+        let Some(text) = self
+            .host
+            .saved_views(cx)
+            .and_then(|s| s.list.get(k))
+            .map(|v| v.name.clone())
+        else {
             return;
         };
         self.name.update(cx, |i, cx| i.set_value(text, window, cx));
@@ -88,15 +92,16 @@ impl ContentBrowser {
             return;
         };
         let name = self.name.read(cx).value().to_string();
-        self.lore.update(cx, |l, cx| l.rename_view(k, &name, cx));
+        self.host.edit_views(Box::new(|s| s.rename(k, &name)), cx);
         cx.notify();
     }
 
     pub(super) fn load_view(&mut self, k: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(v) = self.lore.read(cx).queries.get(k).cloned() else {
+        let Some(v) = self.host.saved_views(cx).and_then(|s| s.list.get(k)).cloned() else {
             return;
         };
-        self.lore.update(cx, |l, _| l.loaded_view = Some(v.name.clone()));
+        let name = v.name.clone();
+        self.host.edit_views(Box::new(|s| s.loaded = Some(name)), cx);
         self.boxes.clear();
         self.open = None;
         self.naming = None;
@@ -107,32 +112,33 @@ impl ContentBrowser {
     pub(super) fn update_view(&mut self, k: usize, cx: &mut Context<Self>) {
         let query = self.query_text(cx);
         let state = self.saved_state();
-        self.lore.update(cx, |l, cx| l.update_view(k, query, state, cx));
+        self.host.edit_views(Box::new(|s| s.update(k, query, state)), cx);
         cx.notify();
     }
 
     pub(super) fn clone_view(&mut self, k: usize, cx: &mut Context<Self>) {
-        self.lore.update(cx, |l, cx| l.clone_view(k, cx));
+        self.host.edit_views(Box::new(|s| s.duplicate(k)), cx);
         cx.notify();
     }
 
     pub(super) fn delete_view(&mut self, k: usize, cx: &mut Context<Self>) {
         self.naming = None;
-        self.lore.update(cx, |l, cx| l.delete_view(k, cx));
+        self.host.edit_views(Box::new(|s| s.delete(k)), cx);
         cx.notify();
     }
 
     pub(super) fn undo_delete(&mut self, cx: &mut Context<Self>) {
-        self.lore.update(cx, |l, cx| l.undo_delete_view(cx));
+        self.host.edit_views(Box::new(|s| s.undo_delete()), cx);
         cx.notify();
     }
 
     /// The left column: ways in (one per trait) and the saved views.
     pub(super) fn render_left(&mut self, cx: &mut Context<Self>) -> Div {
         let changed = self.view_changed(cx);
-        let lore = self.lore.read(cx);
-        let loaded = lore.loaded();
-        let vault = lore.vault.as_ref().expect("render checks for a vault");
+        let host = self.host.clone();
+        let views = host.saved_views(cx).cloned().unwrap_or_default();
+        let loaded = views.loaded();
+        let vault = host.vault(cx).expect("render checks for a vault");
         let theme = cx.theme().clone();
         // Every trait with how many notes have it: a note counts under each of its traits.
         let mut traits: std::collections::BTreeMap<String, usize> = Default::default();
@@ -226,7 +232,7 @@ impl ContentBrowser {
         }
         left = left.child(heading("SAVED VIEWS"));
         let mut saved = v_flex().gap_0p5();
-        if lore.queries.is_empty() {
+        if views.list.is_empty() {
             saved = saved.child(
                 div()
                     .px_2()
@@ -235,7 +241,7 @@ impl ContentBrowser {
                     .child("None yet. Narrow, then Save view."),
             );
         }
-        for (k, v) in lore.queries.iter().enumerate() {
+        for (k, v) in views.list.iter().enumerate() {
             let on = loaded == Some(k);
             // A loaded view the browser has moved away from reads "Name •", and Update lights up.
             let shown = if on && changed {
@@ -277,7 +283,7 @@ impl ContentBrowser {
             }
             saved = saved.child(row);
         }
-        if let Some((_, v)) = &lore.deleted_view {
+        if let Some((_, v)) = &views.deleted {
             saved = saved.child(
                 Button::new("undo-delete")
                     .ghost()

@@ -193,6 +193,10 @@ timeline hands its query over, Show in browser hands it back), the calendar when
 has months (see [Calendar.md](Calendar.md)), each note's graph and family, and link previews on
 hover (with a mouse).
 
+`site` is the Website plugin's command (`crates/plugins/site`, id `site`, on by default; it wraps
+`crates/site`, which the web build shares). `--out` (default `site`), `--public`, `--title`,
+`--repo` and `--branch` (default `master`) are as they were; `lorewright site --help` lists them.
+
 A site for yourself (without `--public`) also shows each note's claims (who tells, believes or
 doubts them, and which are lies) and gives a handout note a Print handout button: the handout as
 the players get it, in its style (see [Handouts.md](Handouts.md)), to print from the browser.
@@ -307,6 +311,17 @@ what it names that `reveals:` leaves out. Styles, exports and what prints: [Hand
 the chosen notes for another tool: `lore.json` for game engines and scripts, or Foundry VTT journal
 entries plus an `import.js` macro. `public` (the default) follows the wiki's hiding rules. See
 [Export.md](Export.md). From the export plugin.
+
+## Import
+
+`import <importer> <source> [--opt key=value] [--update]` brings notes in from a file or folder:
+`markdown` reads a folder of `.md` files (an Obsidian vault, a notes folder), keeping each file's
+frontmatter and folder (`--opt trait=<trait>` for files with no `components:`, `--opt flat=yes` to
+file them where their trait usually lives); `json` reads the `lore.json` that `export json` writes.
+Everything goes in as one change, checked and journalled like `set`: `--dry-run` shows the diff,
+`--force` writes despite new checker errors, and `undo` takes it back. A note the vault already
+has is skipped and reported; `--update` sets its fields and replaces its text instead. From the
+import plugin; other plugins and extensions add importers (see [Plugins.md](Plugins.md#importers)).
 
 ## Checker fixes
 

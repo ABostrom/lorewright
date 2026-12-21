@@ -1,0 +1,17 @@
+[package]
+name = "lorewright-browser"
+description = "Lorewright plugin: the Content Browser, notes by trait, filter and query"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# The desktop panel. Without it the crate is only the plugin's name and switch, for the CLI.
+ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:regex"]
+
+[dependencies]
+lorewright-plugin = { path = "../../plugin" }
+lorewright-core = { path = "../../core" }
+lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
+gpui-kit = { version = "1", optional = true }
+regex = { workspace = true, optional = true }
