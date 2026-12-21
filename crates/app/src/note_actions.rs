@@ -77,7 +77,7 @@ pub fn rename(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
 
 /// Ask for a folder path, then run `act(ops, path)` as one change. For "Move to folder…" and
 /// "Rename folder…" in the Outliner. Folders are paths under docs/, `/` between parts.
-fn folder_dialog(
+pub(crate) fn folder_dialog(
     lore: Entity<Lore>,
     // Title, hint and button.
     (title, hint, ok): (&'static str, &'static str, &'static str),
@@ -262,7 +262,7 @@ pub fn offer_forget(lore: Entity<Lore>, label: String, rel: String, window: &mut
 pub type Go = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A small dialog with one text box: Enter or the button runs `go`.
-fn text_dialog(
+pub(crate) fn text_dialog(
     title: &'static str,
     hint: &'static str,
     ok: &'static str,

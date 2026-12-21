@@ -18,6 +18,7 @@ use crate::state::{Lore, LoreEvent};
 
 mod bar;
 mod details;
+mod menu;
 mod results;
 mod views;
 
@@ -65,8 +66,13 @@ pub struct ContentBrowser {
     tags: Vec<String>,
     /// Left-column sections folded away by their heading.
     folded: std::collections::HashSet<&'static str>,
-    /// The note shown in Details.
+    /// The note shown in Details: the one clicked last, and where a Shift click's range starts.
     selected: Option<usize>,
+    /// Every note picked (Ctrl click, Shift click, Ctrl A), by path so a reload keeps them.
+    /// The right-click menu acts on all of them.
+    picked: Vec<String>,
+    /// `picked` as indices into the vault's notes, worked out again when either changes.
+    picked_ix: std::collections::HashSet<usize>,
     search: Entity<InputState>,
     /// The query bar: the whole state as a query, and editable.
     query: Entity<InputState>,
@@ -102,6 +108,7 @@ impl ContentBrowser {
                     LoreEvent::VaultOpened => {
                         this.state = State::default();
                         this.selected = None;
+                        this.picked.clear();
                         this.thumbs.clear();
                         this.boxes.clear();
                         this.refresh(cx);
@@ -158,6 +165,8 @@ impl ContentBrowser {
             tags: Vec::new(),
             folded: Default::default(),
             selected: None,
+            picked: Vec::new(),
+            picked_ix: Default::default(),
             search,
             query,
             bar_text: String::new(),
@@ -184,6 +193,7 @@ impl ContentBrowser {
         };
         let ctx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
         self.out = Some(browse::run(&ctx, &self.state));
+        self.picked_ix = picked_ix(&vault.notes, &self.picked);
         // New filters start the results at the top; a reload after a save keeps the place.
         if self.shown_state.as_ref() != Some(&self.state) {
             self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -495,6 +505,20 @@ fn chip(
         .child(text)
 }
 
+/// Paths as indices into `notes`; a path no longer there (deleted, renamed) is dropped.
+fn picked_ix(notes: &[lorewright_core::Note], picked: &[String]) -> std::collections::HashSet<usize> {
+    if picked.is_empty() {
+        return Default::default();
+    }
+    let want: std::collections::HashSet<&str> = picked.iter().map(String::as_str).collect();
+    notes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| want.contains(n.rel.as_str()))
+        .map(|(i, _)| i)
+        .collect()
+}
+
 impl Render for ContentBrowser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.lore.read(cx).vault.is_none() {
@@ -543,7 +567,7 @@ impl Render for ContentBrowser {
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 // Keys typed into the search, query or range boxes stay theirs.
                 if this.focus_handle.is_focused(window) {
-                    this.on_key(e, cx);
+                    this.on_key(e, window, cx);
                 }
             }))
             .child(
