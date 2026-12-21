@@ -13,7 +13,7 @@ these (see [Extensions](Extensions.md)).
 | `crates/plugin` (`lorewright-plugin`) | `Plugin`, `Info`, `Kind`, the `Plugins` registry and a vault's `Settings`. No UI, so the CLI and the web build can use it. |
 | `crates/plugin-ui` (`lorewright-plugin-ui`) | How a plugin adds a panel: the `Host` a view talks to, `ViewSpec`, `MadeView`, `UiPlugin`. |
 | `crates/plugins/<name>` | One plugin each. Its headless part is always built; its panel sits behind a `ui` feature. |
-| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `built_in()` in build-step order, `all()` with installed extensions, and under `ui` `with_views()` in button order. |
+| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain` or `Panels`. `built_in()`, `all()` (with installed extensions) and, under `ui`, `with_views()` all read it. |
 | `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
 ## Switching plugins per vault
@@ -49,8 +49,8 @@ In the app, the Plugins page (Ctrl Shift X) has a switch for each one; a change 
    Long jobs report to the bottom bar's background tasks with `lorewright_plugin_ui::tasks`:
    `start(label, detail)`, `progress(id, detail, Some(0.0..=1.0))`, then `finish(id, Ok(line) or Err(why))`.
 5. Add the crate to the workspace and to `crates/registry`: its dependency (and its `ui` feature
-   in the registry's `ui` list), `built_in()`, and `with_views()` if it has panels. The CLI and the
-   app pick it up from there.
+   in the registry's `ui` list) and one line in `list()`: `Panels(&X)` if it has panels, `Plain(&X)`
+   if not. The CLI and the app pick it up from there.
 
 ## Checker rules
 
