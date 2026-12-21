@@ -10,8 +10,9 @@ from pathlib import Path
 from . import stats, svg
 from .tasks import FAMILIES
 
+LW = "lorewright-text"  # the Lorewright arm the ratios are taken against (set in build)
 LEVELS = ["simple", "multi-hop", "vault-wide"]
-ARMS = ["lorewright", "grep", "naive-grep"]
+ARMS = ["lorewright-text", "lorewright", "grep", "naive-grep"]
 
 
 def load(path: Path):
@@ -59,7 +60,9 @@ def build(out: Path):
     rows = load(out / "results.jsonl")
     perf = load(out / "perf.jsonl")
     meta = json.loads((out / "meta.json").read_text()) if (out / "meta.json").exists() else {}
+    global LW
     arms = [a for a in ARMS if any(r["arm"] == a for r in rows)]
+    LW = "lorewright-text" if "lorewright-text" in arms else "lorewright"
     md = ["# Lorewright benchmark report", ""]
     if meta:
         md += [f"Lorewright `{meta.get('lorewright')}` (commit `{meta.get('commit')}`), run {meta.get('started')}. "
@@ -89,11 +92,22 @@ def headline(rows, arms):
                      f"{sum(r['calls'] for r in rs):,}", f"{sum(r['secs'] for r in rs):.1f}"])
     md += table(["arm", "tasks", "mean F1 (95% CI)", "exactly right", "tokens read, total", "median tokens per task",
                  "commands", "seconds"], body) + [""]
-    s = ratio_summary(paired(rows, "lorewright", "grep"))
+    s = ratio_summary(paired(rows, LW, "grep"))
     if s:
         md += [f"Per task, careful grep read a median **{x(s['median'])}** the tokens Lorewright did "
                f"(95% CI {x(s['lo'])} to {x(s['hi'])}; geometric mean {x(s['geo'])}; Wilcoxon signed-rank p {fmt_p(s['p'])}, "
-               f"n = {s['n']}). Lorewright read less on {s['a_wins']} tasks, grep on {s['b_wins']}.", ""]
+               f"n = {s['n']}), reading Lorewright's text output. Lorewright read less on {s['a_wins']} tasks, grep on {s['b_wins']}.", ""]
+    tl = sum(r["tokens"] for r in rows if r["arm"] == LW)
+    tg = sum(r["tokens"] for r in rows if r["arm"] == "grep")
+    if tl:
+        md += [f"In total over every task, careful grep read **{x(tg / tl)}** the tokens and ran "
+               f"{x(sum(r['calls'] for r in rows if r['arm'] == 'grep') / max(1, sum(r['calls'] for r in rows if r['arm'] == LW)))} "
+               f"the commands. The total is driven by the multi-hop questions, where grep has to walk links one note at a time; "
+               f"the per-task median is the typical single question.", ""]
+    j = ratio_summary(paired(rows, "lorewright", "grep")) if LW != "lorewright" else None
+    if j:
+        md += [f"Counting Lorewright's wordier `--json` output instead: **{x(j['median'])}** "
+               f"(95% CI {x(j['lo'])} to {x(j['hi'])}; geometric mean {x(j['geo'])}; p {fmt_p(j['p'])}).", ""]
     return md
 
 
@@ -105,7 +119,7 @@ def by_level(rows, arms):
     body = []
     for lv in LEVELS:
         w = lambda r, lv=lv: r["level"] == lv
-        s = ratio_summary(paired(rows, "lorewright", "grep", w))
+        s = ratio_summary(paired(rows, LW, "grep", w))
         f1 = {a: stats.mean([r["f1"] for r in rows if r["arm"] == a and w(r)]) for a in arms}
         med = {a: stats.median([r["tokens"] for r in rows if r["arm"] == a and w(r)]) for a in arms}
         body.append([lv] + [f"{med[a]:,.0f}" for a in arms] + [f"{f1[a]:.3f}" for a in arms] +
@@ -122,7 +136,7 @@ def by_family(rows, arms, out):
     fams = [f for f in FAMILIES if any(r["family"] == f for r in rows)]
     for f in fams:
         w = lambda r, f=f: r["family"] == f
-        s = ratio_summary(paired(rows, "lorewright", "grep", w))
+        s = ratio_summary(paired(rows, LW, "grep", w))
         cells = [f]
         for a in arms:
             ts = [r["tokens"] for r in rows if r["arm"] == a and w(r)]
@@ -153,7 +167,7 @@ def by_size(rows, arms, out):
     for sz in sizes:
         cells = [f"{sz:,}"]
         for lv in LEVELS:
-            s = ratio_summary(paired(rows, "lorewright", "grep", lambda r: r["size"] == sz and r["level"] == lv))
+            s = ratio_summary(paired(rows, LW, "grep", lambda r: r["size"] == sz and r["level"] == lv))
             cells.append(f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})" if s else "")
             if s:
                 pts[lv].append((sz, s["median"]))
@@ -172,7 +186,7 @@ def by_profile(rows, arms):
     md = ["## By kind of knowledge base", ""]
     body = []
     for p in sorted({r["profile"] for r in rows}):
-        s = ratio_summary(paired(rows, "lorewright", "grep", lambda r: r["profile"] == p))
+        s = ratio_summary(paired(rows, LW, "grep", lambda r: r["profile"] == p))
         body.append([p] + [f"{stats.mean([r['f1'] for r in rows if r['arm'] == a and r['profile'] == p]):.3f}" for a in arms] +
                     ([f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})", fmt_p(s["p"])] if s else ["", ""]))
     md += table(["profile"] + [f"F1, {a}" for a in arms] + ["grep / Lorewright tokens (95% CI)", "p"], body) + [""]
@@ -214,13 +228,12 @@ def perf_section(perf, out):
     (out / "latency.svg").write_text(svg.lines(
         "Time per command as the vault grows", "Fresh process each run, so it includes loading the vault. Median over profiles. Log-log.",
         shown, pts, "notes in the vault", "milliseconds"))
-    profs = list(dict.fromkeys(r["profile"] for r in perf))
-    mpts = {p: [(sz, max((r["rss_kib"] or 1) for r in perf if r["profile"] == p and r["size"] == sz) / 1024)
-                for sz in nominal if any(r["profile"] == p and r["size"] == sz for r in perf)] for p in profs}
     if all(r["rss_kib"] for r in perf):
+        mpts = {c: [(sz, stats.median([r["rss_kib"] for r in by[(c, sz)]]) / 1024) for sz in nominal if by[(c, sz)]]
+                for c in shown}
         (out / "memory.svg").write_text(svg.lines(
-            "Peak memory of the hungriest command", "Max RSS over every command timed, by profile. Log-log.",
-            profs, mpts, "notes in the vault", "MB"))
+            "Peak memory per command as the vault grows", "Max RSS of one run, median over profiles. Log-log.",
+            shown, mpts, "notes in the vault", "MB"))
     return md
 
 

@@ -7,6 +7,7 @@ command and its output, so cost is measured on what an agent would have read.
               (narrow patterns, -l where it only needs file names, reading only what it must)
   lorewright  the Lorewright CLI, reading its --json output (more verbose than its text output,
               so this arm's cost is if anything overstated)
+  lorewright-text  the same commands, costed on their text output
 
 An arm answers from the outputs alone, with perfect reasoning: the benchmark measures what the
 tools let an agent find and what it costs to read, not how well a model reasons. (A live-agent
@@ -328,6 +329,19 @@ class Lorewright:
 
     def phrase(self, phrase):
         return frozenset(h["name"] for h in self.lw("find", phrase, "--body", "--limit", "1000000")["hits"])
+
+
+class LorewrightText(Lorewright):
+    """The same commands, costed on the CLI's text output (what an agent usually reads). The
+    answer is still taken from the --json twin of each command, run off the record: the two
+    outputs carry the same facts, the text one in fewer words."""
+    name = "lorewright-text"
+
+    def lw(self, *args) -> dict | list:
+        self.sh(" ".join([q(self.exe)] + [q(a) for a in args]))
+        p = subprocess.run([self.exe, *args, "--json"], cwd=self.root, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        return json.loads(p.stdout)
 
 
 def lorewright_exe() -> str | None:

@@ -39,7 +39,7 @@ def run(profiles, sizes, seeds, per_family, out: Path, exe: str, arm_names=None,
         work: Path | None = None) -> list[dict]:
     out.mkdir(parents=True, exist_ok=True)
     tok = score.Tokens()
-    arm_names = arm_names or ["naive-grep", "grep", "lorewright"]
+    arm_names = arm_names or ["naive-grep", "grep", "lorewright", "lorewright-text"]
     meta = {"lorewright": lorewright_version(exe), "commit": git_commit(), "tokenizer": tok.name,
             "profiles": profiles, "sizes": sizes, "seeds": seeds, "per_family": per_family,
             "arms": arm_names, "python": platform.python_version(), "machine": platform.platform(),
@@ -54,7 +54,8 @@ def run(profiles, sizes, seeds, per_family, out: Path, exe: str, arm_names=None,
                     t = worldgen.write(worldgen.build(prof, seed, size), vault)
                     ts = tasks.make(t, per_family, seed)
                     made = {"naive-grep": lambda: arms.Naive(vault), "grep": lambda: arms.Grep(vault),
-                            "lorewright": lambda: arms.Lorewright(vault, exe)}
+                            "lorewright": lambda: arms.Lorewright(vault, exe),
+                            "lorewright-text": lambda: arms.LorewrightText(vault, exe)}
                     batch = []
                     for name in arm_names:
                         arm = made[name]()
@@ -118,7 +119,7 @@ def main(argv=None):
     ap.add_argument("--sizes", default="200,1000,5000")
     ap.add_argument("--seeds", default="1,2,3")
     ap.add_argument("--per-family", type=int, default=5)
-    ap.add_argument("--arms", default="naive-grep,grep,lorewright")
+    ap.add_argument("--arms", default="naive-grep,grep,lorewright,lorewright-text")
     ap.add_argument("--out", default="bench/results/latest")
     ap.add_argument("--work", help="where to write the vaults (default: a temp folder)")
     a = ap.parse_args(argv)

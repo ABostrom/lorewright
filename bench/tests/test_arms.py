@@ -40,6 +40,9 @@ class Arms(unittest.TestCase):
     def test_lorewright_is_exact(self):
         self.check(lambda root: arms.Lorewright(root, EXE))
 
+    def test_lorewright_text_is_exact(self):
+        self.check(lambda root: arms.LorewrightText(root, EXE))
+
     def test_careful_grep_is_exact(self):
         self.check(arms.Grep)
 

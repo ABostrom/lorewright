@@ -22,9 +22,8 @@ def _ticks(lo, hi, log):
                 if lo <= v <= hi:
                     out.append(v)
         return out
-    step = 10 ** math.floor(math.log10((hi - lo) or 1))
-    while (hi - lo) / step > 8:
-        step *= 2
+    base = 10 ** math.floor(math.log10(((hi - lo) or 1) / 5))
+    step = next(base * m for m in (1, 2, 5, 10) if (hi - lo) / (base * m) <= 8)
     v = math.ceil(lo / step) * step
     out = []
     while v <= hi + 1e-9:
@@ -41,8 +40,10 @@ def _fmt(v):
 
 class Axis:
     def __init__(self, lo, hi, a, b, log):
-        if log:
-            lo, hi = 10 ** math.floor(math.log10(lo)), 10 ** math.ceil(math.log10(hi))
+        if log:  # widen to the nearest 1, 2 or 5 times a power of ten
+            steps = [m * 10 ** e for e in range(-6, 13) for m in (1, 2, 5)]
+            lo = max(s for s in steps if s <= lo)
+            hi = min(s for s in steps if s >= hi)
         self.lo, self.hi, self.a, self.b, self.log = lo, hi, a, b, log
 
     def __call__(self, v):
