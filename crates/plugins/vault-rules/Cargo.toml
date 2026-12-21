@@ -1,0 +1,11 @@
+[package]
+name = "lorewright-vault-rules"
+description = "Lorewright plugin: the structural checks (names, components, link targets, broken and one-way links)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+regex.workspace = true
