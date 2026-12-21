@@ -43,6 +43,13 @@ impl lorewright_plugin_ui::UiPlugin for Graph {
             label: "Graph",
             tooltip: "What the current note links to, and what links to it",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::EVERYTHING,
+                    lorewright_plugin_ui::DockPlacement::Left,
+                )
+                .under(320.)]
+            },
             make: view::make,
         }]
     }

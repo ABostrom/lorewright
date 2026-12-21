@@ -35,6 +35,12 @@ impl lorewright_plugin_ui::UiPlugin for Browser {
             label: "Content Browser",
             tooltip: "Notes by trait, filter and query",
             home: lorewright_plugin_ui::DockPlacement::Bottom,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::ANY,
+                    lorewright_plugin_ui::DockPlacement::Bottom,
+                )]
+            },
             make: view::make,
         }]
     }

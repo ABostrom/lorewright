@@ -33,8 +33,7 @@ The [[Map panel]] with [[Nested maps]] and edit mode, and the build's `maps` ste
 
 ## Switching it off
 
-The Map panel goes, and `lorewright build` draws no maps. The Map workspace puts the note in the
-middle instead.
+The Map panel and the Map workspace go, and `lorewright build` draws no maps.
 
 ## Under the hood
 

@@ -244,6 +244,14 @@ impl lorewright_plugin_ui::UiPlugin for KnowledgePlugin {
             label: "Claims",
             tooltip: "The open note's claims: what is true, and who lies or is fooled",
             home: lorewright_plugin_ui::DockPlacement::Right,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::EVERYTHING,
+                    lorewright_plugin_ui::DockPlacement::Right,
+                )
+                .under(300.)
+                .order(2)]
+            },
             make: view::make,
         }]
     }
