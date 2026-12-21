@@ -22,3 +22,24 @@ about = "echo <note> <field>: a field's values and the note's links"
 
 [commands.repo-root]
 about = "repo-root: tries to read the repository without asking for the capability"
+
+[callouts.whisper]
+label = "Whisper"
+about = "Something one character told another"
+colour = "#7A5FA8"
+icon = "message"
+
+[[hide]]
+callout = "whisper"
+from = "players"
+
+[[hide]]
+title = "Behind the Screen"
+from = "public"
+
+[visibility]
+code = true
+
+[importers.roster]
+about = "roster: one character per line of each .txt file (Name, House)"
+files = ["txt"]

@@ -1,4 +1,6 @@
-use lorewright_extension_api::{self as lw, Extension, Finding, vault};
+use lorewright_extension_api::{
+    self as lw, Audience, Extension, Finding, Hidden, ImportedNote, InFile, vault,
+};
 
 struct Test;
 
@@ -49,6 +51,46 @@ impl Extension for Test {
             vault::links(note).join(","),
             q.join(",")
         ))
+    }
+
+    /// Lines that start `GM:` are the GM's alone.
+    fn run_visibility(&self, body: &str) -> Result<Vec<Hidden>, String> {
+        if body.contains("FAIL") {
+            return Err("cannot tell".into());
+        }
+        Ok(body
+            .split('\n')
+            .enumerate()
+            .filter(|(_, l)| l.starts_with("GM:"))
+            .map(|(i, _)| Hidden::new(i as u32..i as u32 + 1, Audience::Players))
+            .collect())
+    }
+
+    /// `Name, House` per line.
+    fn run_import(
+        &self,
+        importer: &str,
+        files: &[InFile],
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Vec<ImportedNote>, String> {
+        if importer != "roster" {
+            return Err(format!("no importer called '{importer}'"));
+        }
+        let status = options.get("status").map_or("stub", |v| v.as_str());
+        let mut out = Vec::new();
+        for f in files {
+            let text = std::str::from_utf8(&f.contents).map_err(|_| format!("{} is not text", f.path))?;
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                let (name, house) = line.split_once(',').unwrap_or((line, ""));
+                let mut n = ImportedNote::new(name.trim(), &["character"]).field("status", &[status]);
+                if !house.trim().is_empty() {
+                    let link = format!("[[{}]]", house.trim());
+                    n = n.field("house", &[&link]);
+                }
+                out.push(n);
+            }
+        }
+        Ok(out)
     }
 }
 

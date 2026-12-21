@@ -363,6 +363,24 @@ impl Runtime {
         self.call(vault, schema, |b, s| b.call_run_check(s, check))
     }
 
+    pub fn run_visibility(&mut self, body: &str) -> Result<Vec<Hidden>, String> {
+        let empty = Vault::empty();
+        self.call(&empty, None, |b, s| b.call_run_visibility(s, body))
+    }
+
+    pub fn run_import(
+        &mut self,
+        importer: &str,
+        files: &[InFile],
+        options: &[(String, String)],
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<ImportedNote>, String> {
+        self.call(vault, schema, |b, s| {
+            b.call_run_import(s, importer, files, options)
+        })
+    }
+
     pub fn run_action(
         &mut self,
         action: &str,
