@@ -319,14 +319,6 @@ impl Move {
     }
 }
 
-/// How a link names a note: by its name, or by its path where two share the name.
-fn link_name(vault: &Vault, rel: &str, stem: &str) -> String {
-    match vault.resolve(stem) {
-        Some(Target::Note(i)) if vault.notes[i].rel == rel => stem.to_string(),
-        _ => rel.trim_end_matches(".md").to_string(),
-    }
-}
-
 /// Right click on a row: what any file tree offers.
 fn menu_of(row: &Row) -> Node {
     let options = match &row.place {
@@ -377,7 +369,8 @@ impl Panel for Outliner {
                     (picture, Some(open), format!("folder:{f}"), false)
                 }
                 Place::Note(rel) => {
-                    let name = link_name(cx.vault, rel, &r.label);
+                    let i = cx.vault.index_of(rel);
+                    let name = i.map_or_else(|| r.label.clone(), |i| cx.link_name(i));
                     ("file", None, format!("note:{name}"), current == Some(rel))
                 }
             };
