@@ -28,4 +28,5 @@ A portable copy never updates itself.
 - While the window is in the background, timed checks wait until you come back to it, and the app
   draws less, so a game running beside it keeps its frame rate.
 - Releases come from
-  [ABostrom/lorewright-releases](https://github.com/ABostrom/lorewright-releases/releases).
+  [ABostrom/lorewright](https://github.com/ABostrom/lorewright/releases). Copies installed before the code was open source looked in
+  `ABostrom/lorewright-releases`; they update once from there and then follow the new place.

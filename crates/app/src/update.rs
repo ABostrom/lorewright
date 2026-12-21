@@ -12,42 +12,19 @@ use std::sync::atomic::{AtomicI16, Ordering};
 use velopack::sources::GithubSource;
 use velopack::{Error, UpdateCheck, UpdateInfo, UpdateManager};
 
-/// Where releases are published: the public releases-only repo first (no token needed), then the
-/// code repo itself (needs a token while it is private).
-const RELEASES: &str = "https://github.com/ABostrom/lorewright-releases";
+/// Where releases are published: the code repo itself, which is public. Copies from before the
+/// move asked `lorewright-releases`; it stays as a read-only fallback, so a copy can still update
+/// if GitHub answers for one and not the other.
 const REPO: &str = "https://github.com/ABostrom/lorewright";
+const OLD_RELEASES: &str = "https://github.com/ABostrom/lorewright-releases";
 
-fn manager_for(url: &str, token: Option<String>) -> Result<UpdateManager, Error> {
+fn manager_for(url: &str) -> Result<UpdateManager, Error> {
     let prerelease = crate::config::channel() == crate::config::Channel::Latest;
-    UpdateManager::new(GithubSource::new(url, token, prerelease), None, None)
+    UpdateManager::new(GithubSource::new(url, None, prerelease), None, None)
 }
 
 fn manager() -> Option<UpdateManager> {
-    manager_for(RELEASES, None).ok()
-}
-
-/// A token lets a private repo's releases be read; public releases need none. Uses
-/// `LOREWRIGHT_GITHUB_TOKEN` if set, otherwise borrows the GitHub CLI's login (`gh auth token`)
-/// when `gh` is installed and signed in.
-fn token() -> Option<String> {
-    if let Ok(t) = std::env::var("LOREWRIGHT_GITHUB_TOKEN")
-        && !t.trim().is_empty()
-    {
-        return Some(t.trim().to_string());
-    }
-    let mut cmd = std::process::Command::new("gh");
-    cmd.args(["auth", "token", "--hostname", "github.com"]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash
-    }
-    let out = cmd.output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let t = String::from_utf8(out.stdout).ok()?.trim().to_string();
-    (!t.is_empty()).then_some(t)
+    manager_for(REPO).ok()
 }
 
 /// What a check found.
@@ -64,7 +41,7 @@ pub enum Check {
 
 /// Blocking: ask GitHub whether there's a newer version.
 pub fn check() -> Check {
-    let um = match manager_for(RELEASES, None) {
+    let um = match manager_for(REPO) {
         Ok(um) => um,
         Err(Error::NotInstalled(_)) => return Check::NotInstalled,
         Err(e) => return Check::Failed(e.to_string()),
@@ -73,8 +50,8 @@ pub fn check() -> Check {
     let (um, check) = match um.check_for_updates() {
         Ok(c) => (um, Ok(c)),
         Err(e) => {
-            log::info!("releases repo not reachable ({e}); trying the code repo");
-            match manager_for(REPO, token()) {
+            log::info!("releases not reachable ({e}); trying the old releases repo");
+            match manager_for(OLD_RELEASES) {
                 Ok(um) => {
                     let c = um.check_for_updates();
                     (um, c)
