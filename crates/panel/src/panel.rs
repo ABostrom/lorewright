@@ -47,8 +47,11 @@ pub struct Takes {
     pub picked: bool,
 }
 
+/// Makes a panel, as it was left.
+pub type Make = &'static (dyn Fn(&Cx, Saved) -> Box<dyn Panel> + Sync);
+
 /// One panel a plugin adds.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct PanelSpec {
     /// What it stands in for (`map`, `graph`). Layouts, hand-overs and shared state find a panel by
     /// this, so another plugin's panel with the same role takes its place. Never change it.
@@ -64,7 +67,7 @@ pub struct PanelSpec {
     pub keys: &'static [(&'static str, &'static str)],
     /// The names panels had before roles, so saved layouts still find them.
     pub was: &'static [&'static str],
-    pub make: fn(&Cx, Saved) -> Box<dyn Panel>,
+    pub make: Make,
 }
 
 /// What a panel keeps while it is shut.

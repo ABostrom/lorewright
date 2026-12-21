@@ -24,7 +24,7 @@ use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::{Schema, Vault};
 use lorewright_plugin::{
     Action, ActionCx, Audience, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, Effect, ExportCx,
-    Exporter, Handler, Hidden, Hook, HookCx, ImportCx, Imported, Importer, Info, Kind, Order, OutFile,
+    Exporter, Handler, Hidden, Hides, Hook, HookCx, ImportCx, Imported, Importer, Info, Kind, Order, OutFile,
     Plugin, Setting, SettingKind,
 };
 
@@ -314,11 +314,56 @@ pub struct ExtensionPlugin {
     importers: Vec<Importer>,
     renderers: Vec<lorewright_core::render::Renderer>,
     completers: Vec<lorewright_core::complete::Completer>,
+    hides: Option<Hides>,
     build_steps: Vec<BuildStep>,
     settings: Vec<Setting>,
     commands: Vec<Command>,
     /// What the folder held when it was loaded, so [`reload`] keeps an unchanged extension.
     stamp: Stamp,
+}
+
+/// The lines an extension hides: the callouts and headings its manifest names, and its code's say.
+fn hidden_by(ext: &Extension, body: &str) -> Vec<Hidden> {
+    let m = &ext.manifest;
+    let mut out = Vec::new();
+    if !m.hide.is_empty() {
+        for b in lorewright_core::visibility::blocks(body) {
+            for h in &m.hide {
+                let by_type = h
+                    .callout
+                    .as_deref()
+                    .is_some_and(|c| b.callout().is_some_and(|k| k.eq_ignore_ascii_case(c)));
+                let by_title = h
+                    .title
+                    .as_deref()
+                    .is_some_and(|t| b.title().trim().eq_ignore_ascii_case(t.trim()));
+                if by_type || by_title {
+                    out.push(Hidden {
+                        lines: b.lines.clone(),
+                        from: audience(&h.from),
+                    });
+                }
+            }
+        }
+    }
+    if m.visibility.code {
+        match ext.run_visibility(body) {
+            Ok(list) => out.extend(list.into_iter().map(|h| Hidden {
+                lines: h.start as usize..h.end as usize,
+                from: match h.from {
+                    host::lorewright::extension::types::Audience::Public => Audience::Public,
+                    host::lorewright::extension::types::Audience::Players => Audience::Players,
+                    host::lorewright::extension::types::Audience::Gm => Audience::Gm,
+                },
+            })),
+            // A secret-keeper that fails keeps the whole body from the table.
+            Err(_) => out.push(Hidden {
+                lines: 0..body.split('\n').count(),
+                from: Audience::Players,
+            }),
+        }
+    }
+    out
 }
 
 /// The manifest's text and the wasm's size and time: what makes a loaded extension stale.
@@ -402,7 +447,7 @@ impl ExtensionPlugin {
             .map(|(name, e)| Exporter {
                 name: leak(name),
                 about: leak(&e.about),
-                run: run_extension_export,
+                run: &run_extension_export,
             })
             .collect();
         let importers = m
@@ -411,7 +456,7 @@ impl ExtensionPlugin {
             .map(|(name, d)| Importer {
                 name: leak(name),
                 about: leak(&d.about),
-                run: run_extension_import,
+                run: &run_extension_import,
             })
             .collect();
         let renderers = m
@@ -420,7 +465,7 @@ impl ExtensionPlugin {
             .map(|(lang, d)| lorewright_core::render::Renderer {
                 lang: leak(lang),
                 about: leak(&d.about),
-                run: run_extension_render,
+                run: &run_extension_render,
             })
             .collect();
         let build_steps = m
@@ -430,7 +475,7 @@ impl ExtensionPlugin {
                 name: leak(name),
                 parts: &[],
                 about: leak(&d.about),
-                run: run_extension_build_step,
+                run: &run_extension_build_step,
             })
             .collect();
         let settings = m
@@ -470,7 +515,7 @@ impl ExtensionPlugin {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: run_extension_command,
+                run: &run_extension_command,
             })
             .collect();
         let actions = action_ids
@@ -481,15 +526,17 @@ impl ExtensionPlugin {
                     id,
                     label: d.label.clone(),
                     about: leak(&d.about),
-                    when: extension_action_offered,
-                    run: run_extension_action,
+                    when: &extension_action_offered,
+                    run: &run_extension_action,
                 })
             })
             .collect();
+        let hides = (!m.hide.is_empty() || m.visibility.code)
+            .then(|| -> Hides { Box::leak(Box::new(move |body: &str| hidden_by(ext, body))) });
         let completers = if m.completions {
             vec![lorewright_core::complete::Completer {
                 name: info.id,
-                run: run_extension_complete,
+                run: &run_extension_complete,
             }]
         } else {
             Vec::new()
@@ -507,6 +554,7 @@ impl ExtensionPlugin {
             importers,
             renderers,
             completers,
+            hides,
             build_steps,
             settings,
             commands,
@@ -548,47 +596,8 @@ impl Plugin for ExtensionPlugin {
         self.callouts.clone()
     }
 
-    fn visibility(&self, body: &str) -> Vec<Hidden> {
-        let m = &self.ext.manifest;
-        let mut out = Vec::new();
-        if !m.hide.is_empty() {
-            for b in lorewright_core::visibility::blocks(body) {
-                for h in &m.hide {
-                    let by_type = h
-                        .callout
-                        .as_deref()
-                        .is_some_and(|c| b.callout().is_some_and(|k| k.eq_ignore_ascii_case(c)));
-                    let by_title = h
-                        .title
-                        .as_deref()
-                        .is_some_and(|t| b.title().trim().eq_ignore_ascii_case(t.trim()));
-                    if by_type || by_title {
-                        out.push(Hidden {
-                            lines: b.lines.clone(),
-                            from: audience(&h.from),
-                        });
-                    }
-                }
-            }
-        }
-        if m.visibility.code {
-            match self.ext.run_visibility(body) {
-                Ok(list) => out.extend(list.into_iter().map(|h| Hidden {
-                    lines: h.start as usize..h.end as usize,
-                    from: match h.from {
-                        host::lorewright::extension::types::Audience::Public => Audience::Public,
-                        host::lorewright::extension::types::Audience::Players => Audience::Players,
-                        host::lorewright::extension::types::Audience::Gm => Audience::Gm,
-                    },
-                })),
-                // A secret-keeper that fails keeps the whole body from the table.
-                Err(_) => out.push(Hidden {
-                    lines: 0..body.split('\n').count(),
-                    from: Audience::Players,
-                }),
-            }
-        }
-        out
+    fn hides(&self) -> Option<Hides> {
+        self.hides
     }
 
     fn importers(&self) -> Vec<Importer> {
@@ -621,11 +630,11 @@ impl Plugin for ExtensionPlugin {
                 // The core's points and the switched-on plugins' (installed, or being gathered with these hooks).
                 let point = lorewright_core::hook::point(name);
                 let run = match point.map(|p| (p.kind, p.on_failure)) {
-                    Some((HookKind::Pipeline, _)) => Handler::Pipeline(extension_pipeline),
-                    Some((HookKind::Gate, on_failure)) => Handler::Gate(extension_gate, on_failure),
+                    Some((HookKind::Pipeline, _)) => Handler::Pipeline(&extension_pipeline),
+                    Some((HookKind::Gate, on_failure)) => Handler::Gate(&extension_gate, on_failure),
                     // A hook at no point (its plugin is off) or a collect point can't run, but it
                     // is still handed over: installing drops it and says why.
-                    Some((HookKind::Event | HookKind::Collect, _)) | None => Handler::Event(extension_event),
+                    Some((HookKind::Event | HookKind::Collect, _)) | None => Handler::Event(&extension_event),
                 };
                 Hook { point: name, run }
             })

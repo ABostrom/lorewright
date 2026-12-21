@@ -21,10 +21,10 @@ pub fn commands() -> Vec<Command> {
         effect: Effect::WritesWith("--lock"),
         group: "Generators",
         args: Some(Args {
-            clap: GenArgs::command,
+            clap: &GenArgs::command,
             effects: &[],
         }),
-        run: run_gen,
+        run: &run_gen,
     }]
 }
 
@@ -311,17 +311,7 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("docs")).unwrap();
         let vault = lorewright_core::Vault::open(dir.path()).unwrap();
         let run = |words: &[&str]| {
-            let cx = CommandCx {
-                root: dir.path(),
-                vault: &vault,
-                schema: None,
-                json: false,
-                dry_run: false,
-                force: false,
-                quiet: false,
-                command: "gen",
-                exit: Default::default(),
-            };
+            let cx = CommandCx::new(dir.path(), &vault, None, "gen");
             let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
             run_gen(&cx, &args)
         };

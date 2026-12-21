@@ -57,13 +57,13 @@ struct Layer {
 }
 
 impl Driver {
-    pub fn open(make: fn(&Cx, Saved) -> Box<dyn Panel>, vault: Vault, schema: Option<Schema>) -> Self {
+    pub fn open(make: impl Fn(&Cx, Saved) -> Box<dyn Panel>, vault: Vault, schema: Option<Schema>) -> Self {
         Self::reopen(make, Saved::default(), vault, schema)
     }
 
     /// Open it as it was left.
     pub fn reopen(
-        make: fn(&Cx, Saved) -> Box<dyn Panel>,
+        make: impl Fn(&Cx, Saved) -> Box<dyn Panel>,
         saved: Saved,
         vault: Vault,
         schema: Option<Schema>,

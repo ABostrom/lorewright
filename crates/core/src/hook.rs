@@ -312,13 +312,13 @@ impl<'a> HookCx<'a> {
 #[derive(Clone, Copy)]
 pub enum Handler {
     /// Change the text in place.
-    Pipeline(fn(&HookCx, &mut String) -> Result<(), String>),
+    Pipeline(&'static (dyn Fn(&HookCx, &mut String) -> Result<(), String> + Sync)),
     /// `Err(reason)` refuses. The second part says what a crash counts as ([`on_failure`] has
     /// each point's usual answer). It can only be stricter than the point: at a point that
     /// refuses, a crash refuses whatever the handler says.
-    Gate(fn(&HookCx) -> Result<(), String>, OnFailure),
+    Gate(&'static (dyn Fn(&HookCx) -> Result<(), String> + Sync), OnFailure),
     /// Make edits into the open change; they're checked and committed afterwards.
-    Event(fn(&HookCx, &mut Ops) -> Result<(), String>),
+    Event(&'static (dyn Fn(&HookCx, &mut Ops) -> Result<(), String> + Sync)),
 }
 
 impl Handler {
@@ -733,28 +733,28 @@ mod tests {
             mk(
                 "shaky",
                 NOTE_BEFORE_SAVE,
-                Handler::Gate(broken_gate, OnFailure::Allow),
+                Handler::Gate(&broken_gate, OnFailure::Allow),
             ),
             mk(
                 "gatekeeper",
                 NOTE_BEFORE_SAVE,
-                Handler::Gate(refuse, OnFailure::Allow),
+                Handler::Gate(&refuse, OnFailure::Allow),
             ),
             mk(
                 "secrets",
                 PUBLISH_BEFORE,
-                Handler::Gate(broken_gate, OnFailure::Refuse),
+                Handler::Gate(&broken_gate, OnFailure::Refuse),
             ),
             // No such point: dropped.
-            mk("lost", "nowhere.at-all", Handler::Pipeline(shout)),
-            mk("broken", NOTE_SAVING, Handler::Pipeline(broken)),
-            mk("crashy", NOTE_SAVING, Handler::Pipeline(crashes)),
-            mk("shouter", NOTE_SAVING, Handler::Pipeline(shout)),
-            mk("logger", NOTE_SAVED, Handler::Event(log_saves)),
-            mk("indexer", NOTE_RENAMED, Handler::Event(keep_index)),
-            mk("half-indexer", NOTE_RENAMED, Handler::Event(half_index)),
+            mk("lost", "nowhere.at-all", Handler::Pipeline(&shout)),
+            mk("broken", NOTE_SAVING, Handler::Pipeline(&broken)),
+            mk("crashy", NOTE_SAVING, Handler::Pipeline(&crashes)),
+            mk("shouter", NOTE_SAVING, Handler::Pipeline(&shout)),
+            mk("logger", NOTE_SAVED, Handler::Event(&log_saves)),
+            mk("indexer", NOTE_RENAMED, Handler::Event(&keep_index)),
+            mk("half-indexer", NOTE_RENAMED, Handler::Event(&half_index)),
             // Wrong kind for its point: dropped.
-            mk("muddled", NOTE_SAVED, Handler::Gate(refuse, OnFailure::Allow)),
+            mk("muddled", NOTE_SAVED, Handler::Gate(&refuse, OnFailure::Allow)),
         ];
         let installed = Snapshot {
             points,
@@ -858,7 +858,11 @@ mod tests {
     }
 
     /// The gates' answer with one hook at a point of its own.
-    fn answer(point: &'static str, run: fn(&HookCx) -> Result<(), String>, declared: OnFailure) -> bool {
+    fn answer(
+        point: &'static str,
+        run: &'static (dyn Fn(&HookCx) -> Result<(), String> + Sync),
+        declared: OnFailure,
+    ) -> bool {
         let p = Point::new(point, Kind::Gate, "");
         let hook = Hook {
             point,
@@ -875,8 +879,8 @@ mod tests {
     #[test]
     fn a_gate_asked_from_inside_itself_answers_as_its_point_does() {
         // Whatever the hook declares: it is the point that says what a missing answer means.
-        assert!(!answer(STRICT, asks_again, OnFailure::Allow));
-        assert!(answer(EASY, asks_again, OnFailure::Refuse));
+        assert!(!answer(STRICT, &asks_again, OnFailure::Allow));
+        assert!(answer(EASY, &asks_again, OnFailure::Refuse));
         assert!(
             troubles()
                 .iter()
@@ -887,9 +891,9 @@ mod tests {
     #[test]
     fn a_crashing_gate_takes_the_stricter_of_its_answer_and_the_points() {
         use OnFailure::{Allow, Refuse};
-        assert!(!answer(STRICT, crash_always, Allow));
-        assert!(!answer(STRICT, crash_always, Refuse));
-        assert!(!answer(EASY, crash_always, Refuse));
-        assert!(answer(EASY, crash_always, Allow));
+        assert!(!answer(STRICT, &crash_always, Allow));
+        assert!(!answer(STRICT, &crash_always, Refuse));
+        assert!(!answer(EASY, &crash_always, Refuse));
+        assert!(answer(EASY, &crash_always, Allow));
     }
 }

@@ -58,7 +58,7 @@ impl Plugin for Ties {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: run_kin,
+                run: &run_kin,
             },
             Command {
                 name: "relation",
@@ -74,7 +74,7 @@ impl Plugin for Ties {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: run_relation,
+                run: &run_relation,
             },
             Command {
                 name: "path",
@@ -92,7 +92,7 @@ impl Plugin for Ties {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: run_path,
+                run: &run_path,
             },
             Command {
                 name: "ties",
@@ -109,7 +109,7 @@ impl Plugin for Ties {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: run_ties,
+                run: &run_ties,
             },
             Command {
                 name: "sides",
@@ -125,7 +125,7 @@ impl Plugin for Ties {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: run_sides,
+                run: &run_sides,
             },
             Command {
                 name: "tensions",
@@ -138,7 +138,7 @@ impl Plugin for Ties {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: run_tensions,
+                run: &run_tensions,
             },
         ]
     }
