@@ -75,6 +75,14 @@ pub struct Manifest {
     /// repository the vault documents (files and git history), read-only.
     #[serde(default)]
     pub capabilities: Vec<String>,
+    /// Plugin ids this one runs after, and before, at every hook point.
+    #[serde(default)]
+    pub after: Vec<String>,
+    #[serde(default)]
+    pub before: Vec<String>,
+    /// Still being tried out: shown as experimental.
+    #[serde(default)]
+    pub experimental: bool,
     #[serde(default)]
     pub checks: BTreeMap<String, CheckDecl>,
     #[serde(default)]

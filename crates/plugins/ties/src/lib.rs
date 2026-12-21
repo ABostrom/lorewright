@@ -29,6 +29,7 @@ impl Plugin for Ties {
             about: "Trace ties between notes: kin, relations, chains of links, sides and tensions",
             kind: Kind::Tool,
             on_by_default: true,
+            experimental: false,
         }
     }
 

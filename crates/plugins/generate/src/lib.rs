@@ -21,6 +21,7 @@ impl Plugin for Generate {
             about: "Draft villages, people and buildings from the vault's generators, then lock them in",
             kind: Kind::Tool,
             on_by_default: true,
+            experimental: false,
         }
     }
 }

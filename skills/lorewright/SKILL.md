@@ -190,6 +190,10 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright extension update`: Install every catalogue update for the extensions installed here *(installs)*
 - `lorewright extension pack <dir> --out <path>`: Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs) *(installs)*
 
+### Other
+
+- `lorewright hooks`: The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
+
 ### Publish and pull (plugin)
 
 - `lorewright status`: what has changed in the vault's git repository, and how far it is from the remote

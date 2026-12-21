@@ -26,6 +26,7 @@ impl Plugin for Graph {
             about: "The notes around the current one, who refers to it, and the chains of links between notes",
             kind: Kind::View,
             on_by_default: true,
+            experimental: false,
         }
     }
 

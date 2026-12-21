@@ -22,6 +22,7 @@ impl Plugin for RpgPack {
             about: "Traits for a tabletop world: places, people, factions, history and play",
             kind: Kind::World,
             on_by_default: false,
+            experimental: false,
         }
     }
 

@@ -1,0 +1,616 @@
+//! Hook points: named places in a run where plugins step in, one after another, in a known order.
+//!
+//! There are four kinds of point:
+//!
+//! - **Collect**: every plugin adds to a list (checker rules, callouts, actions, build steps).
+//!   These are the `Plugin` trait's list methods; the registry gathers them in plugin order.
+//! - **Pipeline**: a value passes through each plugin in turn, and each may change it (a note's
+//!   text as it is saved, a body's Markdown before it becomes HTML).
+//! - **Gate**: each plugin may refuse, with a reason (before a save, before publishing). The
+//!   first refusal stops the rest.
+//! - **Event**: something has happened (notes saved, vault published). Each plugin may answer
+//!   with edits, which are made afterwards as one more checked, undoable change.
+//!
+//! The order is the registry's plugin order, rearranged so every plugin runs after the ones it
+//! names in `after` and before the ones in `before` (see `lorewright_plugin::Order`). Firing a
+//! point while the same point is already running on this thread does nothing, so an event's own
+//! edits don't set it off again. A handler that panics is skipped and reported; one that fails
+//! leaves no edits behind. Native handlers can't be stopped part-way, so one that runs past its
+//! budget is reported (`lorewright hooks`) rather than cut off.
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::sync::{Mutex, RwLock};
+
+use crate::ops::Ops;
+use crate::tx::Edit;
+use crate::types::Schema;
+use crate::vault::Vault;
+
+/// How a point runs its handlers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Collect,
+    Pipeline,
+    Gate,
+    Event,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Collect => "collect",
+            Kind::Pipeline => "pipeline",
+            Kind::Gate => "gate",
+            Kind::Event => "event",
+        }
+    }
+}
+
+/// A named place plugins can step in.
+#[derive(Clone, Copy, Debug)]
+pub struct Point {
+    pub name: &'static str,
+    pub kind: Kind,
+    pub about: &'static str,
+}
+
+/// Pipeline over each note's new text as it is written (any save: the editor, the CLI, actions).
+/// Runs after the checker has looked, so keep the change small (a date stamp, tidy spacing).
+pub const NOTE_SAVING: &str = "note.saving";
+/// Gate before any save is written: refuse to keep the vault from a change.
+pub const NOTE_BEFORE_SAVE: &str = "note.before-save";
+/// Event after a save is written; edits made here are one more undoable change.
+pub const NOTE_SAVED: &str = "note.saved";
+/// Pipeline over a note body's Markdown before it becomes HTML (website, exports, handouts).
+pub const RENDER_BODY: &str = "render.body";
+/// Gate before `publish` or a sync pushes.
+pub const PUBLISH_BEFORE: &str = "publish.before";
+/// Event after a publish or sync pushed.
+pub const PUBLISHED: &str = "publish.done";
+
+/// Every point, in roughly the order a run meets them.
+pub const POINTS: &[Point] = &[
+    Point {
+        name: "types",
+        kind: Kind::Collect,
+        about: "traits each plugin brings (Plugin::types)",
+    },
+    Point {
+        name: "check.rules",
+        kind: Kind::Collect,
+        about: "checker rules (Plugin::check_rules); findings come out in this order",
+    },
+    Point {
+        name: "callouts",
+        kind: Kind::Collect,
+        about: "callout types (Plugin::callouts)",
+    },
+    Point {
+        name: "visibility",
+        kind: Kind::Collect,
+        about: "what each audience mustn't read (Plugin::visibility)",
+    },
+    Point {
+        name: "actions",
+        kind: Kind::Collect,
+        about: "undoable changes (Plugin::actions); an id given twice keeps the first",
+    },
+    Point {
+        name: "commands",
+        kind: Kind::Collect,
+        about: "CLI commands (Plugin::commands); a name given twice keeps the first",
+    },
+    Point {
+        name: "build.steps",
+        kind: Kind::Collect,
+        about: "`lorewright build` steps (Plugin::build_steps), run in this order",
+    },
+    Point {
+        name: "exporters",
+        kind: Kind::Collect,
+        about: "export formats (Plugin::exporters)",
+    },
+    Point {
+        name: "importers",
+        kind: Kind::Collect,
+        about: "import sources (Plugin::importers)",
+    },
+    Point {
+        name: NOTE_BEFORE_SAVE,
+        kind: Kind::Gate,
+        about: "before a save is written: refuse with a reason",
+    },
+    Point {
+        name: NOTE_SAVING,
+        kind: Kind::Pipeline,
+        about: "each saved note's new text, as it is written",
+    },
+    Point {
+        name: NOTE_SAVED,
+        kind: Kind::Event,
+        about: "after a save: edits here are one more undoable change",
+    },
+    Point {
+        name: RENDER_BODY,
+        kind: Kind::Pipeline,
+        about: "a body's Markdown before it becomes HTML",
+    },
+    Point {
+        name: PUBLISH_BEFORE,
+        kind: Kind::Gate,
+        about: "before publish or sync pushes: refuse with a reason",
+    },
+    Point {
+        name: PUBLISHED,
+        kind: Kind::Event,
+        about: "after publish or sync pushed",
+    },
+];
+
+/// A point by name.
+pub fn point(name: &str) -> Option<&'static Point> {
+    POINTS.iter().find(|p| p.name == name)
+}
+
+/// What a handler is given.
+#[derive(Clone, Copy)]
+pub struct HookCx<'a> {
+    /// The point firing.
+    pub point: &'a str,
+    /// The plugin whose handler this is (one fn can serve several, as an extension's does).
+    pub plugin: &'a str,
+    /// The vault folder, when there is one (not on the website).
+    pub root: Option<&'a Path>,
+    /// The vault as it is now, where the caller has it loaded. Events always get it.
+    pub vault: Option<&'a Vault>,
+    pub schema: Option<&'a Schema>,
+    /// The files the point is about, under `docs/`: being saved, saved, published, rendered.
+    pub files: &'a [String],
+    /// The edits about to be written ([`NOTE_BEFORE_SAVE`]); empty elsewhere.
+    pub edits: &'a [Edit],
+}
+
+impl<'a> HookCx<'a> {
+    pub fn new(point: &'a str) -> Self {
+        HookCx {
+            point,
+            plugin: "",
+            root: None,
+            vault: None,
+            schema: None,
+            files: &[],
+            edits: &[],
+        }
+    }
+}
+
+/// A plugin's answer at one point. The kind must match the point's.
+#[derive(Clone, Copy)]
+pub enum Handler {
+    /// Change the text in place.
+    Pipeline(fn(&HookCx, &mut String) -> Result<(), String>),
+    /// `Err(reason)` refuses.
+    Gate(fn(&HookCx) -> Result<(), String>),
+    /// Make edits into the open change; they're checked and committed afterwards.
+    Event(fn(&HookCx, &mut Ops) -> Result<(), String>),
+}
+
+impl Handler {
+    pub fn kind(&self) -> Kind {
+        match self {
+            Handler::Pipeline(_) => Kind::Pipeline,
+            Handler::Gate(_) => Kind::Gate,
+            Handler::Event(_) => Kind::Event,
+        }
+    }
+}
+
+/// One handler at one point.
+#[derive(Clone, Copy)]
+pub struct Hook {
+    pub point: &'static str,
+    pub run: Handler,
+}
+
+/// A hook as installed: whose it is.
+#[derive(Clone, Copy)]
+pub struct Installed {
+    pub plugin: &'static str,
+    pub hook: Hook,
+}
+
+static HOOKS: RwLock<Vec<Installed>> = RwLock::new(Vec::new());
+
+/// Make these the hooks, in the order they run (the registry passes them in plugin order).
+/// A hook at an unknown point, or whose kind doesn't match its point's, is dropped and reported.
+pub fn set_hooks(list: Vec<Installed>) {
+    let mut keep = Vec::new();
+    for h in list {
+        match point(h.hook.point) {
+            Some(p) if p.kind == h.hook.run.kind() => keep.push(h),
+            Some(p) => report(
+                h.hook.point,
+                h.plugin,
+                format!(
+                    "is a {} point, but this hook is a {}",
+                    p.kind.word(),
+                    h.hook.run.kind().word()
+                ),
+            ),
+            None => report(h.hook.point, h.plugin, "no such point".into()),
+        }
+    }
+    *HOOKS.write().unwrap_or_else(|e| e.into_inner()) = keep;
+}
+
+/// The hooks at a point, in the order they run.
+pub fn at(point: &str) -> Vec<Installed> {
+    HOOKS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|h| h.hook.point == point)
+        .copied()
+        .collect()
+}
+
+/// Whether anything listens at a point (so the caller can skip loading what it would need).
+pub fn listening(point: &str) -> bool {
+    HOOKS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|h| h.hook.point == point)
+}
+
+/// Something that went wrong at a point: a panic, a failure, a hook over its budget.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trouble {
+    pub point: String,
+    pub plugin: String,
+    pub what: String,
+}
+
+static TROUBLE: Mutex<Vec<Trouble>> = Mutex::new(Vec::new());
+
+/// The most recent troubles, oldest first (the last 50).
+pub fn troubles() -> Vec<Trouble> {
+    TROUBLE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn report(point: &str, plugin: &str, what: String) {
+    let mut t = TROUBLE.lock().unwrap_or_else(|e| e.into_inner());
+    t.push(Trouble {
+        point: point.into(),
+        plugin: plugin.into(),
+        what,
+    });
+    let n = t.len();
+    if n > 50 {
+        t.drain(..n - 50);
+    }
+}
+
+/// How long one handler should take, in milliseconds, before it is reported as slow.
+pub fn budget_ms(kind: Kind) -> u128 {
+    match kind {
+        Kind::Event => 2000,
+        _ => 250,
+    }
+}
+
+thread_local! {
+    static RUNNING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Mark `point` running on this thread for the length of `f`. None, without calling `f`, if it
+/// already is: no re-entry.
+pub fn guard<R>(point: &str, f: impl FnOnce() -> R) -> Option<R> {
+    let busy = RUNNING.with(|r| r.borrow().iter().any(|p| p == point));
+    if busy {
+        return None;
+    }
+    RUNNING.with(|r| r.borrow_mut().push(point.to_string()));
+    struct Pop;
+    impl Drop for Pop {
+        fn drop(&mut self) {
+            RUNNING.with(|r| {
+                r.borrow_mut().pop();
+            });
+        }
+    }
+    let _pop = Pop;
+    Some(f())
+}
+
+/// Whether a point is running on this thread now.
+pub fn running(point: &str) -> bool {
+    RUNNING.with(|r| r.borrow().iter().any(|p| p == point))
+}
+
+/// Run one handler: catch a panic (reported, None) and time it.
+fn call<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Option<R> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let start = std::time::Instant::now();
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let ms = start.elapsed().as_millis();
+        if ms > budget_ms(kind) {
+            report(
+                point,
+                plugin,
+                format!("took {ms} ms (budget {} ms)", budget_ms(kind)),
+            );
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = kind;
+    match out {
+        Ok(r) => Some(r),
+        Err(e) => {
+            let why = e
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| e.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a panic".into());
+            report(point, plugin, format!("crashed ({why}); skipped"));
+            None
+        }
+    }
+}
+
+/// Pass `text` through every pipeline hook at `point`. A hook that fails or crashes leaves the
+/// text as it had it.
+pub fn pipeline(cx: &HookCx, text: String) -> String {
+    let point = cx.point;
+    let hooks = at(point);
+    if hooks.is_empty() {
+        return text;
+    }
+    guard(point, || {
+        let mut text = text.clone();
+        for h in hooks {
+            let Handler::Pipeline(run) = h.hook.run else {
+                continue;
+            };
+            let hcx = HookCx {
+                plugin: h.plugin,
+                ..*cx
+            };
+            let mut next = text.clone();
+            match call(point, h.plugin, Kind::Pipeline, || run(&hcx, &mut next)) {
+                Some(Ok(())) => text = next,
+                Some(Err(e)) => report(point, h.plugin, format!("failed: {e}")),
+                None => {}
+            }
+        }
+        text
+    })
+    .unwrap_or(text)
+}
+
+/// A gate's refusal: which plugin, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub plugin: String,
+    pub reason: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} refused: {}", self.plugin, self.reason)
+    }
+}
+
+/// Ask every gate hook at the point; the first to refuse stops it. A crashing gate is skipped
+/// (reported), not taken as a refusal.
+pub fn gate(cx: &HookCx) -> Result<(), Refused> {
+    let point = cx.point;
+    let hooks = at(point);
+    if hooks.is_empty() {
+        return Ok(());
+    }
+    guard(point, || {
+        for h in hooks {
+            let Handler::Gate(run) = h.hook.run else {
+                continue;
+            };
+            let hcx = HookCx {
+                plugin: h.plugin,
+                ..*cx
+            };
+            if let Some(Err(reason)) = call(point, h.plugin, Kind::Gate, || run(&hcx)) {
+                return Err(Refused {
+                    plugin: h.plugin.to_string(),
+                    reason,
+                });
+            }
+        }
+        Ok(())
+    })
+    .unwrap_or(Ok(()))
+}
+
+/// Tell every event hook at the point, each making its edits into `ops`. A hook that fails or
+/// crashes has its edits taken back. Returns false, doing nothing, if the point is already
+/// running here.
+pub fn event(cx: &HookCx, ops: &mut Ops) -> bool {
+    guard(cx.point, || run_events(cx, ops)).is_some()
+}
+
+/// Every event hook at `cx.point`, without the re-entry guard (the caller holds it).
+fn run_events(cx: &HookCx, ops: &mut Ops) {
+    let point = cx.point;
+    for h in at(point) {
+        let Handler::Event(run) = h.hook.run else {
+            continue;
+        };
+        let hcx = HookCx {
+            plugin: h.plugin,
+            ..*cx
+        };
+        let mark = ops.mark();
+        match call(point, h.plugin, Kind::Event, || run(&hcx, ops)) {
+            Some(Ok(())) => {}
+            Some(Err(e)) => {
+                ops.back_to(mark);
+                report(point, h.plugin, format!("failed: {e}"));
+            }
+            None => ops.back_to(mark),
+        }
+    }
+}
+
+/// After a commit under `docs`: fire [`NOTE_SAVED`] and commit what its hooks made, as one more
+/// change in the same journal. The files that change wrote (empty if nothing listened).
+pub fn after_save(docs: &Path, files: &[String], journal: Option<&crate::tx::Journal>) -> Vec<String> {
+    if !listening(NOTE_SAVED) || running(NOTE_SAVED) {
+        return Vec::new();
+    }
+    let Some(root) = docs.parent() else {
+        return Vec::new();
+    };
+    let Ok(vault) = Vault::open(root) else {
+        return Vec::new();
+    };
+    let schema = Schema::load(&root.join(".types")).ok();
+    // Held across the follow-up commit too, so its own save doesn't fire the point again.
+    guard(NOTE_SAVED, || {
+        let mut ops = Ops::new(&vault, schema.as_ref(), "after saving");
+        let cx = HookCx {
+            point: NOTE_SAVED,
+            plugin: "",
+            root: Some(root),
+            vault: Some(&vault),
+            schema: schema.as_ref(),
+            files,
+            edits: &[],
+        };
+        run_events(&cx, &mut ops);
+        let plan = ops.plan();
+        if plan.is_empty() {
+            return Vec::new();
+        }
+        match plan.commit(crate::tx::Gate::Block, journal) {
+            Ok(c) => c.files,
+            Err(e) => {
+                report(NOTE_SAVED, "", format!("its edits weren't written: {e}"));
+                Vec::new()
+            }
+        }
+    })
+    .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tx::{Gate, Tx, TxError};
+
+    // Hooks are global and other tests in this crate commit too, so these only act on files
+    // whose names start `hooktest`.
+    fn ours(cx: &HookCx) -> bool {
+        cx.files.iter().any(|f| f.starts_with("hooktest"))
+    }
+
+    fn refuse(cx: &HookCx) -> Result<(), String> {
+        if ours(cx)
+            && cx
+                .edits
+                .iter()
+                .any(|e| e.after.as_deref().is_some_and(|t| t.contains("forbidden")))
+        {
+            return Err("no forbidden words".into());
+        }
+        Ok(())
+    }
+
+    fn shout(cx: &HookCx, text: &mut String) -> Result<(), String> {
+        if ours(cx) {
+            *text = text.replace("quiet", "LOUD");
+        }
+        Ok(())
+    }
+
+    fn broken(cx: &HookCx, text: &mut String) -> Result<(), String> {
+        if ours(cx) {
+            text.push_str("half-done");
+            return Err("gave up".into());
+        }
+        Ok(())
+    }
+
+    fn crashes(cx: &HookCx, _text: &mut String) -> Result<(), String> {
+        if ours(cx) && cx.point == NOTE_SAVING {
+            panic!("on purpose");
+        }
+        Ok(())
+    }
+
+    fn log_saves(cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
+        if !ours(cx) || cx.files.iter().any(|f| f == "hooktest-log.md") {
+            return Ok(());
+        }
+        let old = ops.tx_mut().read("hooktest-log.md").unwrap_or_default();
+        ops.tx_mut()
+            .write("hooktest-log.md", format!("{old}saved {}\n", cx.files.join(",")));
+        Ok(())
+    }
+
+    #[test]
+    fn points_run_in_order_and_guard_themselves() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("docs")).unwrap();
+        let v = Vault::open(d.path()).unwrap();
+        let mk = |plugin, point, run| Installed {
+            plugin,
+            hook: Hook { point, run },
+        };
+        set_hooks(vec![
+            mk("gatekeeper", NOTE_BEFORE_SAVE, Handler::Gate(refuse)),
+            mk("broken", NOTE_SAVING, Handler::Pipeline(broken)),
+            mk("crashy", NOTE_SAVING, Handler::Pipeline(crashes)),
+            mk("shouter", NOTE_SAVING, Handler::Pipeline(shout)),
+            mk("logger", NOTE_SAVED, Handler::Event(log_saves)),
+            // Wrong kind for its point: dropped.
+            mk("muddled", NOTE_SAVED, Handler::Gate(refuse)),
+        ]);
+        assert_eq!(at(NOTE_SAVED).len(), 1);
+
+        let mut tx = Tx::new(&v, "write");
+        tx.write("hooktest-a.md", "a forbidden word");
+        let e = tx.plan(None).commit(Gate::Warn, None).unwrap_err();
+        assert!(
+            matches!(e, TxError::Refused(ref r) if r.plugin == "gatekeeper"),
+            "{e}"
+        );
+        assert!(!d.path().join("docs/hooktest-a.md").exists());
+
+        let mut tx = Tx::new(&v, "write");
+        tx.write("hooktest-a.md", "a quiet word");
+        let c = tx.plan(None).commit(Gate::Warn, None).unwrap();
+        let read = |f: &str| std::fs::read_to_string(d.path().join("docs").join(f)).unwrap();
+        // The broken pipeline's half-change is dropped; the crash is skipped; the shouter ran.
+        assert_eq!(read("hooktest-a.md"), "a LOUD word");
+        // The event's edit is one more change, and its own save didn't set it off again.
+        assert_eq!(c.followed, vec!["hooktest-log.md".to_string()]);
+        assert_eq!(read("hooktest-log.md"), "saved hooktest-a.md\n");
+        let t = troubles();
+        assert!(
+            t.iter()
+                .any(|t| t.plugin == "broken" && t.what.contains("gave up"))
+        );
+        assert!(
+            t.iter()
+                .any(|t| t.plugin == "crashy" && t.what.contains("crashed"))
+        );
+        assert!(t.iter().any(|t| t.plugin == "muddled"));
+
+        // No re-entry: a point already running here does nothing.
+        let inner = guard(RENDER_BODY, || guard(RENDER_BODY, || 1));
+        assert_eq!(inner, Some(None));
+        set_hooks(Vec::new());
+    }
+}

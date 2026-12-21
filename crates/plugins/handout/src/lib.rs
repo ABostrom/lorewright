@@ -29,6 +29,7 @@ impl Plugin for HandoutPlugin {
             about: "Handout notes as pages for the players: printed, as a PDF or as a picture, with the GM's parts kept off",
             kind: Kind::View,
             on_by_default: true,
+            experimental: false,
         }
     }
 

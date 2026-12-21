@@ -23,6 +23,7 @@ impl Plugin for SitePlugin {
             about: "`lorewright site`: the vault as a website, with the browser app, every note as HTML, the maps and pictures",
             kind: Kind::Tool,
             on_by_default: true,
+            experimental: false,
         }
     }
 

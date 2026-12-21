@@ -1,0 +1,13 @@
+[package]
+name = "lorewright-stamp"
+description = "Lorewright plugin (experimental): keeps each note's `updated:` date current as it is saved"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+
+[dev-dependencies]
+tempfile = "3"

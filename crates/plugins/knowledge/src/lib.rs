@@ -77,6 +77,7 @@ impl Plugin for KnowledgePlugin {
             about: "Claims, truth and who believes what: lies and false beliefs worked out",
             kind: Kind::Tool,
             on_by_default: true,
+            experimental: false,
         }
     }
 

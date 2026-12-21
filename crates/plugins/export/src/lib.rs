@@ -25,6 +25,7 @@ impl Plugin for Export {
             about: "Write the lore out for a game engine (JSON) or Foundry VTT, keeping secrets hidden",
             kind: Kind::Tool,
             on_by_default: true,
+            experimental: false,
         }
     }
 
