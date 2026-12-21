@@ -9,3 +9,5 @@ license.workspace = true
 lorewright-panel = { path = "../panel" }
 gpui-kit = "1"
 
+[dev-dependencies]
+gpui-kit = { version = "1", features = ["test-support"] }
