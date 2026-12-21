@@ -503,6 +503,46 @@ lorewright undo
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
 
+### actions
+
+The actions the switched-on plugins offer: everywhere, or on one note
+
+```
+lorewright actions [<note>]
+```
+
+Run one with `act`
+
+- `<note>`: A note: list the actions offered on it
+
+```
+lorewright actions
+lorewright actions Millford --json
+```
+
+Changes: nothing (read only). From: built-in.
+
+### act
+
+Run a plugin's action as one checked, undoable change
+
+```
+lorewright act <id> [--note <note>] [--select <a,b>]
+```
+
+With --dry-run, shows the diff only
+
+- `<id>`: The action's id (`lorewright actions` lists them)
+- `--note <note>`: The note it acts on
+- `--select <a,b>`: Text in the note's body to act on, as if selected (the first place it appears)
+
+```
+lorewright act mark-stub --note Millford --dry-run
+lorewright act claim-from-selection --note "Aldric Vey" --select "the bridge fell"
+```
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
+
 ## Check and mend
 
 ### check
@@ -604,7 +644,7 @@ lorewright fix [<ids>...] [--all]
 
 `--all` mends every finding that has a fixer, with its first. With --dry-run, shows the diff only
 
-- `<ids>`: Finding ids from `check --json`, each optionally `=<fixer>` (repeatable)
+- `<ids>`: Finding ids from `check --json`, each optionally `=<fixer>` (a fix or an action the finding names) (repeatable)
 - `--all`: Every finding that has a fixer, with its first
 
 ```

@@ -359,9 +359,18 @@ impl Runtime {
         check: &str,
         vault: &Vault,
         schema: Option<&Schema>,
-    ) -> Result<Vec<(String, String)>, String> {
-        let found: Vec<Finding> = self.call(vault, schema, |b, s| b.call_run_check(s, check))?;
-        Ok(found.into_iter().map(|f| (f.note, f.message)).collect())
+    ) -> Result<Vec<Finding>, String> {
+        self.call(vault, schema, |b, s| b.call_run_check(s, check))
+    }
+
+    pub fn run_action(
+        &mut self,
+        action: &str,
+        cx: &ActionContext,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<ActionResult, String> {
+        self.call(vault, schema, |b, s| b.call_run_action(s, action, cx))
     }
 
     pub fn run_command(

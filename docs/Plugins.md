@@ -115,6 +115,22 @@ callouts and sections (at any depth of quoting, not in code) for a plugin to cho
 Two plugins use it today: GM notes (`gm-notes`: "Behind the screen" sections and callouts) and
 Knowledge (secret `[!truth]` callouts whole, and the stance lines of claims and accounts).
 
+## Actions
+
+An action is one undoable change with a name (`lorewright_core::action::Action`: `id`, `label`,
+`about`, `when`, `run`). `Plugin::actions` hands a plugin's over; the switched-on plugins' are
+installed when a vault opens. `run` gets an `ActionCx` (the vault, the schema, the note, the
+selected text, the finding it mends, and its own id) and the open change (`Ops`); it edits only
+that and returns a line saying what it did. Whoever runs it previews, checks and commits the
+change as one transaction, so every action can be dry-run and undone:
+
+- the app's command palette lists the actions offered on the open note (`when` says where);
+- `lorewright actions [<note>]` lists them and `lorewright act <id> --note <n>` runs one;
+- a checker finding names the actions that mend it (`Finding::actions`), beside its field fixes,
+  which run as actions too (`action::for_finding`); `lorewright fix <id>=<action>` runs one.
+
+Lineage's `link-kin-both-ways` is the first: the open note's one-way kin links written back.
+
 ## Build steps
 
 `Plugin::build_steps` adds steps to `lorewright build`. Every step is a plugin's: the build itself

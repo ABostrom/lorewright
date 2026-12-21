@@ -57,7 +57,7 @@ fn built_in_effect(name: &str) -> (&'static str, Option<&'static str>) {
     match name {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "undo" | "fix" | "build" | "date set" | "dates migrate" | "maps new" | "maps place"
-        | "views save" | "views rm" => ("write", None),
+        | "views save" | "views rm" | "act" => ("write", None),
         "mentions" => ("write", Some("--link")),
         "gen" => ("write", Some("--lock")),
         "maps fill" => ("write", Some("--save")),
@@ -91,7 +91,7 @@ fn group_of(name: &str) -> &'static str {
             "Read and find"
         }
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
-        | "apply" | "history" | "undo" => "Change notes",
+        | "apply" | "history" | "undo" | "actions" | "act" => "Change notes",
         "check" | "rules" | "fix" | "plugins" | "callouts" | "types-rust" => "Check and mend",
         "timeline" | "when" | "between" | "alive" | "date" | "dates" => "Timeline",
         "gen" | "here" | "trace" | "maps" | "build" => "Maps, generators and build",

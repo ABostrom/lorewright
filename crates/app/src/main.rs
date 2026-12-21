@@ -982,7 +982,50 @@ impl Workspace {
                 }),
             });
         }
+        // The switched-on plugins' actions offered on the open note.
+        let offered = {
+            let l = self.lore.read(cx);
+            l.vault.as_ref().map_or_else(Vec::new, |v| {
+                let acx = lorewright_core::ActionCx::new(v, l.schema.as_ref(), l.current, "");
+                lorewright_core::action::offered(&acx)
+            })
+        };
+        for a in offered {
+            let this = this.clone();
+            out.push(PaletteEntry {
+                label: a.label.clone().into(),
+                keys: "".into(),
+                run: Rc::new(move |_: &mut Window, cx: &mut App| {
+                    let a = a.clone();
+                    let _ = this.update(cx, |w, cx| w.run_action(&a, cx));
+                }),
+            });
+        }
         out
+    }
+
+    /// Run a plugin's action on the open note as one checked, undoable change, and say how it went.
+    fn run_action(&mut self, a: &lorewright_core::Action, cx: &mut Context<Self>) {
+        let mut said = String::new();
+        let result = self.lore.update(cx, |l, cx| {
+            let note = l.current;
+            l.run(
+                &a.label,
+                |ops| {
+                    let vault = ops.vault();
+                    let acx = lorewright_core::ActionCx::new(vault, ops.schema(), note, a.id);
+                    said = lorewright_core::action::run(a, &acx, ops)?;
+                    Ok(())
+                },
+                cx,
+            )
+        });
+        let msg = match result {
+            Ok(_) if !said.is_empty() => said,
+            Ok(done) => done,
+            Err(e) => format!("{}: {e}", a.label),
+        };
+        self.note_panel(cx).update(cx, |e, cx| e.set_status(msg, cx));
     }
 
     /// Ctrl = / Ctrl - / Ctrl 0: text size up, down, or back to the vault's look, as in any

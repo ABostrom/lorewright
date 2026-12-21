@@ -1,5 +1,6 @@
 //! The headless core: load a Markdown vault, read its trait schemas and check it.
 
+pub mod action;
 pub mod browse;
 pub mod check;
 pub mod fm;
@@ -14,6 +15,7 @@ pub mod vault;
 pub mod views;
 pub mod visibility;
 
+pub use action::{Action, ActionCx};
 pub use check::{Finding, Findings, check};
 pub use note::Note;
 pub use tx::{Gate, Journal, Tx};
