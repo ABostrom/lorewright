@@ -60,6 +60,9 @@ impl HostEvent {
 /// What the app gives a plugin's view.
 pub trait Host: 'static {
     fn vault<'a>(&self, cx: &'a App) -> Option<&'a Vault>;
+    /// The open vault and its types as they are now, to keep: for work in the background
+    /// (`cx.background_spawn`), so a slow answer never holds up the window.
+    fn shared_vault(&self, cx: &App) -> Option<(Arc<Vault>, Option<Arc<Schema>>)>;
     /// The open vault's folder.
     fn root(&self, cx: &App) -> Option<PathBuf>;
     fn schema<'a>(&self, cx: &'a App) -> Option<&'a Schema>;

@@ -35,7 +35,13 @@ fields (raw or as values), body, links, queries, and `rows(query, fields)` for m
 read the clock or the environment, or see other vaults. Each call gets a fuel, memory and time
 budget: a loop that never ends stops with "ran out of fuel", a call slower than 5 seconds by the
 clock (2 minutes for commands, exports, imports and build steps) stops with "took too long", a
-panic stops with "crashed", and the extension starts afresh on its next call.
+panic stops with "crashed", and the extension starts afresh on its next call. A check that took
+too long is reported, but never counts as a new error against a change: the same notes may pass
+on the next try.
+
+Calls to one extension can overlap (a check in the background while you type), and none waits for
+another: each gets its own instance, started when none is free. So `self` is not one place to keep
+things: use it for a cache at most, never to pass something from one call to the next.
 
 An extension is compiled once: Lorewright keeps the compiled code in the extensions folder's
 `compiled/` (by the wasm's SHA-256 and the engine's version), so later runs start it in

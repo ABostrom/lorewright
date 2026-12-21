@@ -51,12 +51,35 @@ pub use manifest::Manifest;
 pub use store::{Installed, Source, dev_install, extensions_dir, install_dir, installed, uninstall};
 
 /// One loaded extension. Its code is compiled and started the first time it is called.
+///
+/// A call never waits for another: each takes an instance that is free, or starts one more. So a
+/// slow check in the background can't hold up a completion, a preview or a save's hook, and the
+/// time limit on a call is all the time it can take.
 pub struct Extension {
     pub manifest: Manifest,
     pub dir: PathBuf,
     pub source: Source,
-    runtime: Mutex<Option<host::Runtime>>,
+    pool: Mutex<Pool>,
 }
+
+/// An extension's instances that are not in a call.
+#[derive(Default)]
+struct Pool {
+    /// The code they start from, compiled.
+    component: Option<wasmtime::component::Component>,
+    /// Last used last: calls made one after another keep getting the same one.
+    idle: Vec<host::Runtime>,
+    /// How many times the extension was stopped. An instance that was in a call at the time is
+    /// dropped when the call ends.
+    stops: u64,
+    /// Lines written with `log`, from every instance.
+    log: Vec<String>,
+}
+
+/// How many free instances an extension keeps: one for the window, one for background work.
+const KEEP_IDLE: usize = 2;
+/// How many log lines are kept until someone asks for them.
+const KEEP_LOG: usize = 1000;
 
 impl Extension {
     /// Read an extension folder: its manifest and, if present, `extension.wasm`.
@@ -66,7 +89,7 @@ impl Extension {
             manifest,
             dir: dir.to_path_buf(),
             source,
-            runtime: Mutex::new(None),
+            pool: Mutex::default(),
         })
     }
 
@@ -76,29 +99,60 @@ impl Extension {
         p.is_file().then_some(p)
     }
 
-    /// Stop the extension's instance, freeing its memory. The next call starts it again.
-    pub fn stop(&self) {
-        *self.runtime.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    /// The pool. Held only to take something out or put it back, never during a call.
+    fn pool(&self) -> std::sync::MutexGuard<'_, Pool> {
+        self.pool.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Run `f` on the started extension, starting it first if needed.
+    /// Stop the extension's instances, freeing their memory. The next call starts it again.
+    pub fn stop(&self) {
+        let mut pool = self.pool();
+        pool.stops += 1;
+        pool.component = None;
+        let idle = std::mem::take(&mut pool.idle);
+        drop(pool);
+        drop(idle);
+    }
+
+    /// An instance that isn't in a call, started if there is none, and the pool's `stops` then.
+    fn free_runtime(&self) -> Result<(host::Runtime, u64), String> {
+        let (component, stops) = {
+            let mut pool = self.pool();
+            if let Some(rt) = pool.idle.pop() {
+                return Ok((rt, pool.stops));
+            }
+            (pool.component.clone(), pool.stops)
+        };
+        let id = &self.manifest.id;
+        let component = match component {
+            Some(c) => c,
+            None => {
+                let wasm = self
+                    .wasm_path()
+                    .ok_or_else(|| format!("extension '{id}' has no extension.wasm"))?;
+                let c = host::compiled(id, &wasm)?;
+                let mut pool = self.pool();
+                if pool.stops == stops {
+                    pool.component = Some(c.clone());
+                }
+                c
+            }
+        };
+        let rt = host::Runtime::start(id, &component, self.manifest.wants("repo"))?;
+        Ok((rt, stops))
+    }
+
+    /// Run `f` on an instance of the extension that nothing else is using.
     fn with_runtime<T>(&self, f: impl FnOnce(&mut host::Runtime) -> Result<T, String>) -> Result<T, String> {
-        let mut slot = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.is_none() {
-            let wasm = self
-                .wasm_path()
-                .ok_or_else(|| format!("extension '{}' has no extension.wasm", self.manifest.id))?;
-            *slot = Some(host::Runtime::start(
-                &self.manifest.id,
-                &wasm,
-                self.manifest.wants("repo"),
-            )?);
-        }
-        let rt = slot.as_mut().expect("started above");
-        let out = f(rt);
-        if out.is_err() && rt.is_broken() {
-            // A trap leaves the instance unusable: start afresh next time.
-            *slot = None;
+        let (mut rt, stops) = self.free_runtime()?;
+        let out = f(&mut rt);
+        let mut pool = self.pool();
+        pool.log.extend(rt.take_log());
+        let over = pool.log.len().saturating_sub(KEEP_LOG);
+        pool.log.drain(..over);
+        // A trap leaves the instance unusable: the next call starts afresh.
+        if !rt.is_broken() && pool.stops == stops && pool.idle.len() < KEEP_IDLE {
+            pool.idle.push(rt);
         }
         out
     }
@@ -110,7 +164,23 @@ impl Extension {
         vault: &Vault,
         schema: Option<&Schema>,
     ) -> Result<Vec<host::Finding>, String> {
-        self.with_runtime(|rt| rt.run_check(check, vault, schema))
+        self.check(check, vault, schema).map_err(|(why, _)| why)
+    }
+
+    /// [`Extension::run_check`], saying with an error whether it was only out of time.
+    fn check(
+        &self,
+        check: &str,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<host::Finding>, (String, bool)> {
+        let mut late = false;
+        self.with_runtime(|rt| {
+            let found = rt.run_check(check, vault, schema);
+            late = rt.timed_out();
+            found
+        })
+        .map_err(|why| (why, late))
     }
 
     /// Ask the extension which lines of a body to hide (`[visibility] code = true`).
@@ -218,8 +288,7 @@ impl Extension {
 
     /// Lines the extension wrote with `log` since this was last asked.
     pub fn take_log(&self) -> Vec<String> {
-        let mut slot = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
-        slot.as_mut().map(|rt| rt.take_log()).unwrap_or_default()
+        std::mem::take(&mut self.pool().log)
     }
 }
 
@@ -924,7 +993,7 @@ impl Rule for ExtensionRule {
     }
 
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
-        match self.ext.run_check(self.id, cx.vault, Some(cx.schema)) {
+        match self.ext.check(self.id, cx.vault, Some(cx.schema)) {
             Ok(found) => {
                 for f in found {
                     let rel = match cx.vault.resolve(&f.note) {
@@ -940,10 +1009,14 @@ impl Rule for ExtensionRule {
                     out.push(finding);
                 }
             }
-            Err(e) => out.push(Finding::crash(format!(
-                "extension '{}' failed: {e}",
-                self.ext.manifest.id
-            ))),
+            Err((why, late)) => {
+                let what = format!("extension '{}' failed: {why}", self.ext.manifest.id);
+                out.push(if late {
+                    Finding::out_of_time(what)
+                } else {
+                    Finding::crash(what)
+                });
+            }
         }
     }
 }

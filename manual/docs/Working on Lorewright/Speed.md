@@ -26,4 +26,4 @@ lorewright --root /tmp/big check --profile                # load, .types and eac
 ```
 
 What keeps it fast: links are scanned, not matched by a regex; rules run side by side; a
-transaction updates its copy of the vault once; the app checks once per save.
+transaction updates its copy of the vault once; the app checks once per save, in the background.

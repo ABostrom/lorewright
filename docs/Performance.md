@@ -38,8 +38,13 @@ What changed:
   file it touched, which made a bulk edit quadratic.
 - **The app checks once per save.** Typing never blocks a save, so the save skips the gate's
   before-and-after checks and uses the last check as "before".
-- **Every other recheck runs in the background.** Opening a vault, a reload, an undo or a plugin
-  switch keeps the last problems up until the new ones are ready; a newer check drops an older one.
+- **Every recheck in the app runs in the background**, the one after a save too. The last problems
+  stay up until the new ones are ready. One check runs at a time: whatever changes meanwhile, it
+  runs once more when it ends. (A command, such as a rename, still checks before it writes, since it
+  may be refused.)
+- **Plugins' suggestions, the preview's code blocks and extension panels are asked for in the
+  background.** The suggestion list waits half a second for them at most, a preview 20 ms per
+  change.
 
 ## Next, if a vault outgrows this
 

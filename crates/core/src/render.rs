@@ -24,6 +24,12 @@ pub struct Renderer {
     pub run: fn(lang: &str, code: &str) -> Result<String, String>,
 }
 
+/// Whether any plugin may change what [`prepare`] is given (so it isn't just a copy).
+pub fn draws(md: &str) -> bool {
+    crate::hook::listening(crate::hook::RENDER_BODY)
+        || ((md.contains("```") || md.contains("~~~")) && !crate::snapshot::current().renderers.is_empty())
+}
+
 /// The installed renderers, with the plugin each came from.
 pub fn renderers() -> Vec<(&'static str, Renderer)> {
     crate::snapshot::current().renderers.clone()
@@ -96,7 +102,7 @@ pub fn prepare(md: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::snapshot::{Snapshot, with};
+    use crate::snapshot::{Snapshot, pin};
 
     fn shout(_: &str, code: &str) -> Result<String, String> {
         if code.contains("bad") {
@@ -125,10 +131,12 @@ mod tests {
             ],
             ..Default::default()
         };
+        let _pinned = pin(installed.settled());
+        assert!(draws("```shouttest\nhi\n```") && !draws("plain"));
         let md =
             "a\n```shouttest\nhi\nthere\n```\n```rust\nfn x\n```\n~~~shouttest\nbad\n~~~\n```shouttest\nopen";
         assert_eq!(
-            with(installed.settled(), || expand(md)),
+            expand(md),
             "a\n**HI\nTHERE**\n```rust\nfn x\n```\n~~~shouttest\nbad\n~~~\n```shouttest\nopen"
         );
     }

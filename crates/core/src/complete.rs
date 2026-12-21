@@ -41,6 +41,11 @@ pub struct Completer {
     pub run: fn(&CompleteCx) -> Vec<Completion>,
 }
 
+/// Whether any plugin offers completions.
+pub fn any() -> bool {
+    !crate::snapshot::current().completers.is_empty()
+}
+
 /// Every completer's suggestions, in plugin order. One that crashes is skipped and reported.
 pub fn complete(cx: &CompleteCx) -> Vec<Completion> {
     let now = crate::snapshot::current();

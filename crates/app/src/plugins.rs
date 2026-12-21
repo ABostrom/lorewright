@@ -3,6 +3,7 @@
 use std::any::{Any, TypeId};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::{App, Entity, Hsla, Subscription, Window};
 use lorewright_core::{Schema, Vault};
@@ -74,6 +75,11 @@ impl LoreHost {
 impl Host for LoreHost {
     fn vault<'a>(&self, cx: &'a App) -> Option<&'a Vault> {
         self.lore.read(cx).vault.as_deref()
+    }
+
+    fn shared_vault(&self, cx: &App) -> Option<(Arc<Vault>, Option<Arc<Schema>>)> {
+        let l = self.lore.read(cx);
+        Some((l.vault.clone()?, l.schema.clone()))
     }
 
     fn root(&self, cx: &App) -> Option<std::path::PathBuf> {
@@ -173,7 +179,7 @@ impl Host for LoreHost {
                     LoreEvent::QueryChosen(k) => HostEvent::ViewChosen(*k),
                     LoreEvent::QueriesChanged => HostEvent::ViewsChanged,
                     LoreEvent::PluginsChanged
-                    | LoreEvent::Checked
+                    | LoreEvent::Checked { .. }
                     | LoreEvent::ShowNote { .. }
                     | LoreEvent::OpenTab(_)
                     | LoreEvent::TabClosed => HostEvent::Other,

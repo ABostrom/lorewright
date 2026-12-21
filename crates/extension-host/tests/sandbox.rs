@@ -222,6 +222,54 @@ fn a_runaway_or_crashing_extension_stops_with_an_error() {
     assert!(ext.run_check("linked", &v, None).is_ok());
 }
 
+/// A slow check in the background holds nothing up, and running out of time isn't the notes' fault.
+#[test]
+fn a_slow_check_blocks_nothing_and_counts_for_nothing() {
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let (_d, v) = vault();
+    let schema = Schema::default();
+    // Compiled and started, so what is timed below is only the waiting.
+    p.ext.run_render("shout", "warm").unwrap();
+    let rule = p
+        .check_rules()
+        .into_iter()
+        .find(|r| r.kind() == "takes too long")
+        .unwrap();
+    let (started, start) = std::sync::mpsc::channel();
+    let mut found = Vec::new();
+    std::thread::scope(|s| {
+        let slow = s.spawn(|| {
+            let mut out = Vec::new();
+            started.send(()).unwrap();
+            rule.check(&Cx::new(&v, &schema), &mut out);
+            out
+        });
+        start.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        for _ in 0..3 {
+            assert_eq!(p.ext.run_render("shout", "hi").unwrap(), "**HI**");
+            assert_eq!(p.ext.run_complete(None, "@Ka", false, &v, None).unwrap().len(), 1);
+            assert!(p.ext.run_panel("links", Some("Kas"), &v, None).is_ok());
+        }
+        assert!(!slow.is_finished(), "the quick calls waited for the slow one");
+        found = slow.join().unwrap();
+    });
+    assert_eq!(found.len(), 1);
+    assert!(found[0].message.contains("took too long"), "{}", found[0].message);
+    assert!(found[0].crashed && found[0].timed_out);
+    // The same check, fine before and late after: no worse.
+    let fine = lorewright_core::Findings::new();
+    let late = lorewright_core::Findings::from([(rule.kind(), found)]);
+    assert_eq!(lorewright_core::check::error_counts(&fine, &late), (0, 0));
+
+    // Stopped in the middle of nothing: the next call starts it again.
+    p.ext.stop();
+    assert_eq!(p.ext.run_render("shout", "hi").unwrap(), "**HI**");
+}
+
 #[test]
 fn an_extension_is_a_plugin() {
     let Some(ext) = built("test-extension") else {
