@@ -100,26 +100,25 @@ pub fn keep_watch(all: &Plugins, settings: &Settings) {
     let idle = built_in()
         .into_iter()
         .filter(|p| !all.runs(settings, p.info().id))
-        .map(|p| {
+        .filter_map(|p| {
             let info = p.info();
-            Idle {
+            Some(Idle {
                 id: info.id,
                 name: info.name,
-                hider: std::sync::Arc::new(OffHider(p)),
-            }
+                hider: std::sync::Arc::new(OffHider(p.hides()?)),
+            })
         })
         .collect();
     set_idle(idle);
 }
 
-/// A switched-off plugin's [`Plugin::visibility`], asked only to see what would go out. If it
-/// crashes, it is taken to hide the whole note, so the output is stopped rather than let through.
-struct OffHider(&'static dyn Plugin);
+/// A switched-off plugin's [`Plugin::hides`], asked only to see what would go out. If it crashes, it
+/// is taken to hide the whole note, so the output is stopped rather than let through.
+struct OffHider(lorewright_plugin::Hides);
 
 impl lorewright_core::visibility::Hider for OffHider {
     fn hidden(&self, body: &str) -> Vec<lorewright_core::visibility::Hidden> {
-        let p = self.0;
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.visibility(body))).unwrap_or_else(|_| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.0)(body))).unwrap_or_else(|_| {
             vec![lorewright_core::visibility::Hidden {
                 lines: 0..body.split('\n').count(),
                 from: lorewright_core::visibility::Trust::Full,
