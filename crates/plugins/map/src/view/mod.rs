@@ -1266,7 +1266,11 @@ impl Render for MapView {
                                 // A plain click remembers the spot, so Generate can make a place there.
                                 if let Some(at) = this.frac(e.position) {
                                     let at = round(at);
-                                    this.host.set_map_point(Some(at), cx);
+                                    lorewright_plugin_ui::share(
+                                        &*this.host,
+                                        Some(lorewright_map_data::MapPoint(at)),
+                                        cx,
+                                    );
                                 }
                             }
                             cx.notify();

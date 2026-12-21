@@ -7,6 +7,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::browse::{self, Kind, Mode, Output, Part};
+use lorewright_plugin_ui::{Handoff, views};
 
 use super::{Boxes, ContentBrowser, chip, link_style};
 
@@ -61,7 +62,7 @@ impl ContentBrowser {
                                 &this.state,
                             )
                         };
-                        this.host.hand_query("TimelineView", q, cx);
+                        this.host.hand(views::TIMELINE, Handoff::Query(q), cx);
                     })),
             )
             .child(
@@ -79,7 +80,7 @@ impl ContentBrowser {
                                 &this.state,
                             )
                         };
-                        this.host.hand_query("GraphView", q, cx);
+                        this.host.hand(views::GRAPH, Handoff::Query(q), cx);
                     })),
             )
             .child(

@@ -130,4 +130,19 @@ mod tests {
             );
         }
     }
+
+    /// The views that take hand-offs are named by constants: each must be a real panel.
+    #[cfg(feature = "ui")]
+    #[test]
+    fn hand_off_views_exist() {
+        use lorewright_plugin_ui::views;
+        let panels: Vec<_> = with_views()
+            .iter()
+            .flat_map(|p| p.views())
+            .map(|v| v.panel)
+            .collect();
+        for v in [views::CONTENT_BROWSER, views::TIMELINE, views::GRAPH] {
+            assert!(panels.contains(&v.0), "no plugin has the panel {}", v.0);
+        }
+    }
 }

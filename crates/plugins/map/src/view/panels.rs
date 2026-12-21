@@ -385,7 +385,7 @@ impl MapView {
             && self.filling.is_none()
             && let Some((name, traits, _)) = self.current_note(cx)
         {
-            let is_place = traits.iter().any(|t| crate::PLACES.contains(&t.as_str()));
+            let is_place = self.host.schema(cx).is_some_and(|s| s.is_place(&traits));
             if Shape::for_traits(&traits) == Shape::Area || is_place {
                 let n = name.clone();
                 bar = bar.child(

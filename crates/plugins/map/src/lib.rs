@@ -12,7 +12,7 @@
 
 use lorewright_plugin::{BuildCx, BuildStep, Info, Kind, Plugin};
 
-pub use lorewright_map_data::{Config, MapConfig, MapFiles, PLACES, atlas, map, trace};
+pub use lorewright_map_data::{Config, MapConfig, MapFiles, atlas, map, trace};
 
 pub mod cli;
 pub mod draw;
@@ -64,7 +64,8 @@ fn maps_step(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<St
         all.into_iter().filter(|p| cx.steps.contains(p)).collect()
     };
     let vault = ops.vault();
-    let out = draw::maps(vault, ops.tx_mut(), cx.notes, cx.dry_run, &parts)?;
+    let schema = ops.schema();
+    let out = draw::maps(vault, schema, ops.tx_mut(), cx.notes, cx.dry_run, &parts)?;
     Ok(out.lines)
 }
 

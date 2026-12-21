@@ -538,7 +538,14 @@ impl MapView {
                     let vault = lorewright_core::Vault::open(&root).map_err(|e| e.to_string())?;
                     let schema = lorewright_core::Schema::load(&root.join(".types")).ok();
                     let mut tx = lorewright_core::Tx::new(&vault, format!("map: {}", names.join(", ")));
-                    crate::maps(&vault, &mut tx, &names, false, &["place-maps", "world-map"])?;
+                    crate::maps(
+                        &vault,
+                        schema.as_ref(),
+                        &mut tx,
+                        &names,
+                        false,
+                        &["place-maps", "world-map"],
+                    )?;
                     let plan = tx.plan(schema.as_ref());
                     let n = plan.edits.len();
                     if n > 0 {

@@ -1,11 +1,12 @@
 //! The plugins built into this app, and the host their views talk to.
 
+use std::any::{Any, TypeId};
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::{App, Entity, Hsla, Subscription, Window};
 use lorewright_core::{Schema, Vault};
-use lorewright_plugin_ui::{Ask, Host, HostEvent, HostRef, OnEvent, Plugins, UiPlugin};
+use lorewright_plugin_ui::{Ask, Handoff, Host, HostEvent, HostRef, OnEvent, Plugins, UiPlugin, ViewId};
 
 use crate::state::{Lore, LoreEvent};
 
@@ -97,23 +98,32 @@ impl Host for LoreHost {
             .map_err(|e| e.to_string())
     }
 
-    fn map_point(&self, cx: &App) -> Option<[f64; 2]> {
-        self.lore.read(cx).map_point
+    fn hand(&self, to: ViewId, what: Handoff, cx: &mut App) {
+        let Handoff::Query(query) = what else {
+            log::warn!("{} was handed something it can't take", to.0);
+            return;
+        };
+        self.lore.update(cx, |l, cx| l.hand_query(to.0, query, cx));
     }
 
-    fn set_map_point(&self, at: Option<[f64; 2]>, cx: &mut App) {
+    fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff> {
+        self.lore
+            .update(cx, |l, _| l.take_query(me.0))
+            .map(Handoff::Query)
+    }
+
+    fn shared_value(&self, ty: TypeId, cx: &App) -> Option<Rc<dyn Any>> {
+        self.lore.read(cx).shared.get(&ty).cloned()
+    }
+
+    fn set_shared_value(&self, ty: TypeId, value: Option<Rc<dyn Any>>, cx: &mut App) {
         self.lore.update(cx, |l, cx| {
-            l.map_point = at;
+            match value {
+                Some(v) => l.shared.insert(ty, v),
+                None => l.shared.remove(&ty),
+            };
             cx.notify();
         });
-    }
-
-    fn hand_query(&self, panel: &str, query: String, cx: &mut App) {
-        self.lore.update(cx, |l, cx| l.hand_query(panel, query, cx));
-    }
-
-    fn take_query(&self, panel: &str, cx: &mut App) -> Option<String> {
-        self.lore.update(cx, |l, _| l.take_query(panel))
     }
 
     fn take_written(&self, cx: &mut App) -> Vec<String> {

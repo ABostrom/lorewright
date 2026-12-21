@@ -39,7 +39,8 @@ share without a new Lorewright release, write an extension instead ([[Write an e
    it is how saved layouts find it: never rename it. Its `slots` place it in the built-in
    workspaces, and `UiPlugin::workspaces()` brings workspaces of your own. The panel talks only to the `Host`: `vault`,
    `root`, `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe`, `trait_colour`,
-   `map_point`, and `run` (one checked, undoable change). Long jobs report to the bottom bar with
+   `hand`/`take` (pass a query to another view), `share`/`shared` (values views share by type,
+   like the map's last clicked point), and `run` (one checked, undoable change). Long jobs report to the bottom bar with
    `lorewright_plugin_ui::tasks`.
 5. **Register it** in the workspace and in `crates/registry`: its dependency (and its `ui` feature
    in the registry's `ui` list) and one line in `list()`: `Panels(&X)` if it has panels, `Plain(&X)`

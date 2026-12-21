@@ -305,20 +305,32 @@ pub fn sync_once(root: &Path, round: &Round, errors: &dyn Fn(&Path) -> usize) ->
         } else if s.behind > 0 {
             rep.waiting
                 .push("not published: changes elsewhere need bringing in first".into());
-        } else if let Err(e) = git::before_push(root, &[]) {
+        } else if let Err(e) = git::before_push(root, &outgoing(root, &remote, &s.branch)) {
             rep.waiting.push(e);
         } else {
+            let sent = outgoing(root, &remote, &s.branch);
             let ahead = s.ahead;
             match run(root, &["push", &remote, &format!("HEAD:refs/heads/{}", s.branch)]) {
                 Ok(_) => {
                     rep.pushed = ahead;
-                    git::after_push(root, &[]);
+                    git::after_push(root, &sent);
                 }
                 Err(e) => rep.waiting.push(format!("not published: {e}")),
             }
         }
     }
     Ok(rep)
+}
+
+/// The files the commits about to be pushed change, so the `publish.before` gates and
+/// `publish.done` handlers see what goes out. Empty when the branch isn't on the remote yet.
+fn outgoing(root: &Path, remote: &str, branch: &str) -> Vec<String> {
+    run(
+        root,
+        &["diff", "--name-only", &format!("{remote}/{branch}"), "HEAD", "--"],
+    )
+    .map(|o| o.lines().filter(|l| !l.is_empty()).map(String::from).collect())
+    .unwrap_or_default()
 }
 
 /// "Edit Kaldar Range, Earthspur Beck and 3 more" from the files.
@@ -555,6 +567,32 @@ mod tests {
         };
         s.save(&tmp).unwrap();
         assert_eq!(Settings::load(&tmp), s);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// The publish hooks are told which files the outgoing commits change.
+    #[test]
+    fn outgoing_lists_the_files_about_to_be_pushed() {
+        let tmp = std::env::temp_dir().join(format!("lw-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let hub = tmp.join("hub.git");
+        sh(
+            &tmp,
+            &["init", "-q", "--bare", "-b", "main", hub.to_str().unwrap()],
+        );
+        let pc = clone(&tmp, &hub, "pc");
+        std::fs::write(pc.join("a.md"), "a\n").unwrap();
+        sh(&pc, &["add", "."]);
+        sh(&pc, &["commit", "-qm", "start"]);
+        // Not on the remote yet: nothing to compare with.
+        assert!(outgoing(&pc, "origin", "main").is_empty());
+        sh(&pc, &["push", "-q", "origin", "main"]);
+        std::fs::write(pc.join("b.md"), "b\n").unwrap();
+        std::fs::write(pc.join("a.md"), "a2\n").unwrap();
+        sh(&pc, &["add", "."]);
+        sh(&pc, &["commit", "-qm", "more"]);
+        assert_eq!(outgoing(&pc, "origin", "main"), ["a.md", "b.md"]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

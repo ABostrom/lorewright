@@ -42,8 +42,10 @@ the same tab, also after a restart or in a saved workspace. In the app, the Plug
    `workspace::ANY`), and `UiPlugin::workspaces()` brings workspaces of the plugin's own.
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
-   saved, files reloaded), `trait_colour`, `heading_font`, `map_point` / `set_map_point` (the last point clicked on
-   the world map), `run` (make a change as one checked, undoable transaction) and `run_warned` (the
+   saved, files reloaded), `trait_colour`, `heading_font`, `hand` / `take` (give another view a `Handoff`, such as a query
+   to show, naming it by a `views::` constant), `shared_value` (values views share by type, through
+   `lorewright_plugin_ui::share` and `shared`: the map shares its last clicked point as a
+   `lorewright_map_data::MapPoint`, and Generate reads it), `run` (make a change as one checked, undoable transaction) and `run_warned` (the
    same, for a change the user was warned about, like deleting a linked note), `open_in_tab`,
    `findings` (the checker's findings for a note), `saved_views` / `edit_views` / `choose_view` (the
    vault's saved views, shared by the Outliner and the content browser) and `ask` (the app's own new

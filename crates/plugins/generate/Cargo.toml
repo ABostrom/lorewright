@@ -7,11 +7,12 @@ license.workspace = true
 
 [features]
 # The desktop panel. Without it the crate is the map placement helper only.
-ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
+ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:lorewright-map-data"]
 
 [dependencies]
 lorewright-core = { path = "../../core" }
 lorewright-gen = { path = "../../gen" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
+lorewright-map-data = { path = "../map/data", optional = true }
 gpui-kit = { version = "1", optional = true }

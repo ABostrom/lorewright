@@ -20,17 +20,10 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-/// The components that make a note a place, one a map can hold.
-pub const PLACES: &[&str] = &[
-    "settlement",
-    "landmark",
-    "region",
-    "continent",
-    "range",
-    "waterway",
-    "feature",
-    "realm",
-];
+/// The point last clicked on the world map, as fractions of the image. The map view shares it
+/// with the other views (`lorewright_plugin_ui::share`), and Generate can make a place there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapPoint(pub [f64; 2]);
 
 /// The map part of `.lorewright/build.toml` (its `[[step]]`s are the build's own).
 #[derive(Deserialize, Default)]

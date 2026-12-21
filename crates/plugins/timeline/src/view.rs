@@ -21,7 +21,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::query;
 
-use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
+use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, views};
 
 mod extras;
 mod head;
@@ -57,7 +57,7 @@ impl Lanes {
 
 const OTHER: &str = "Other";
 /// The panel's name, which other views hand queries to.
-pub const PANEL: &str = "TimelineView";
+pub const PANEL: &str = views::TIMELINE.0;
 
 fn lane_keys(m: &Mark, mode: Lanes) -> Vec<String> {
     match mode {
@@ -139,7 +139,7 @@ impl TimelineView {
             Box::new(move |e, cx| {
                 let _ = me.update(cx, |this, cx| {
                     if e == HostEvent::QueryHandedOver
-                        && let Some(q) = this.host.clone().take_query(PANEL, cx)
+                        && let Some(Handoff::Query(q)) = this.host.clone().take(views::TIMELINE, cx)
                     {
                         this.incoming = Some(q);
                     }
@@ -894,7 +894,9 @@ impl Render for TimelineView {
                         .tooltip("Open what the strip shows in the content browser")
                         .on_click(cx.listener(|this, _, _, cx| {
                             let q = this.filter.clone();
-                            this.host.clone().hand_query("ContentBrowser", q, cx);
+                            this.host
+                                .clone()
+                                .hand(views::CONTENT_BROWSER, Handoff::Query(q), cx);
                         })),
                 )
             })
