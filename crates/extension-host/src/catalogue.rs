@@ -73,6 +73,9 @@ pub struct Entry {
     /// What it brings, for the Plugins page: "2 checks", "1 export format"...
     #[serde(default)]
     pub provides: Vec<String>,
+    /// What it may do beyond reading notes (`repo`), shown before install.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
     pub archive: String,
     pub sha256: String,
 }
@@ -368,6 +371,7 @@ pub fn pack(dir: &Path, out: &Path) -> Result<Entry, String> {
             .unwrap_or_default()
             .to_string(),
         provides: provides(&m, dir),
+        capabilities: m.capabilities.clone(),
         archive,
         sha256: sha256_hex(&bytes),
     };

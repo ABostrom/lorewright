@@ -208,3 +208,123 @@ fn exporters_join_the_registry() {
     assert_eq!(names, vec!["csv"]);
     assert_eq!(p.info().kind.name(), "tool");
 }
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+/// A code repository with its wiki kept as its own repository inside it (git-ignored), as the
+/// wikis this extension is for are.
+fn code_and_wiki() -> (tempfile::TempDir, PathBuf) {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    let w = |rel: &str, text: &str| {
+        let p = r.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    git(r, &["init", "-q", "-b", "main"]);
+    w("Source/Ball/Ball.cpp", "a\n");
+    w("Source/Ball/Ball.h", "a\n");
+    w("Source/Turn/Turn.cpp", "a\n");
+    w("Source/Loose/Loose.cpp", "a\n");
+    w(".gitignore", "docs/\n");
+    git(r, &["add", "-A"]);
+    git(r, &["commit", "-qm", "one"]);
+    let v1 = git(r, &["rev-parse", "HEAD"]);
+    w("Source/Ball/Ball.cpp", "b\n");
+    git(r, &["commit", "-qam", "two"]);
+    let v2 = git(r, &["rev-parse", "HEAD"]);
+    let wiki = r.join("docs/wiki");
+    w(
+        "docs/wiki/ball.md",
+        &format!(
+            "---\ntitle: Ball\ncovers:\n  - Source/Ball/**\n  - Source/Gone/*.cpp\nverified_at: {v1}\n---\n# Ball\n"
+        ),
+    );
+    w(
+        "docs/wiki/turn.md",
+        &format!("---\ntitle: Turn\ncovers:\n  - Source/Turn/**\nverified_at: {v2}\n---\n# Turn\n"),
+    );
+    w(
+        "docs/wiki/odd.md",
+        "---\ntitle: Odd\ncovers:\n  - Source/Turn/*.cpp\nverified_at: deadbeef1\n---\n",
+    );
+    w("docs/wiki/.lorewright/repo.toml", "root = \"../..\"\n");
+    git(&wiki, &["init", "-q", "-b", "master"]);
+    (d, wiki)
+}
+
+#[test]
+fn code_wiki_reads_the_repository() {
+    let Some(ext) = built("code-wiki") else {
+        return;
+    };
+    let (_d, wiki) = code_and_wiki();
+    let v = Vault::open(&wiki).unwrap();
+    let stale = ext.run_check("stale-page", &v, None).unwrap();
+    assert_eq!(stale.len(), 1, "{stale:?}");
+    assert_eq!(stale[0].0, "ball");
+    assert!(stale[0].1.contains("Source/Ball/Ball.cpp"), "{}", stale[0].1);
+    assert!(!stale[0].1.contains("Ball.h"), "{}", stale[0].1);
+    let dead = ext.run_check("dead-cover", &v, None).unwrap();
+    assert_eq!(
+        dead,
+        vec![(
+            "ball".into(),
+            "covers `Source/Gone/*.cpp`, which matches no file".into()
+        )]
+    );
+    let unknown = ext.run_check("unknown-verified", &v, None).unwrap();
+    assert_eq!(unknown.len(), 1);
+    assert_eq!(unknown[0].0, "odd");
+
+    let out = ext
+        .run_command(
+            "pages",
+            &["Source/Ball/Ball.h".into(), "Source/Turn/Turn.cpp".into()],
+            false,
+            &v,
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        out,
+        "Source/Ball/Ball.h  <- ball\nSource/Turn/Turn.cpp  <- odd, turn"
+    );
+    let out = ext
+        .run_command("uncovered", &["Source".into()], false, &v, None)
+        .unwrap();
+    assert_eq!(out, "1 source files no page covers:\nSource/Loose/Loose.cpp");
+    // A path that tries to leave the repository is refused by the host.
+    let err = ext
+        .run_command("uncovered", &["../x".into()], false, &v, None)
+        .unwrap_err();
+    assert!(err.contains("isn't a folder inside the repository"), "{err}");
+}
+
+#[test]
+fn repo_needs_the_capability() {
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let (_d, wiki) = code_and_wiki();
+    let v = Vault::open(&wiki).unwrap();
+    let err = ext.run_command("repo-root", &[], false, &v, None).unwrap_err();
+    assert!(err.contains("didn't ask for the 'repo' capability"), "{err}");
+}

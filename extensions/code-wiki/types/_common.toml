@@ -1,0 +1,7 @@
+# Fields every page of a code wiki may have.
+name = "_common"
+
+[fields]
+title = { type = "text" }
+covers = { type = "list<text>", note = "path globs of the code this page describes: Source/Ball/**" }
+verified_at = { type = "text", note = "the commit the page was last checked against" }

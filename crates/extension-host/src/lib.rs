@@ -14,6 +14,7 @@
 pub mod catalogue;
 mod host;
 pub mod manifest;
+pub mod repo;
 pub mod store;
 
 use std::path::{Path, PathBuf};
@@ -59,7 +60,11 @@ impl Extension {
             let wasm = self
                 .wasm_path()
                 .ok_or_else(|| format!("extension '{}' has no extension.wasm", self.manifest.id))?;
-            *slot = Some(host::Runtime::start(&self.manifest.id, &wasm)?);
+            *slot = Some(host::Runtime::start(
+                &self.manifest.id,
+                &wasm,
+                self.manifest.wants("repo"),
+            )?);
         }
         let rt = slot.as_mut().expect("started above");
         let out = f(rt);

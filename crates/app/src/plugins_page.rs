@@ -283,7 +283,7 @@ fn card(cx: &App) -> Div {
 }
 
 /// What every extension can and can't do today, shown before installing.
-const SANDBOX: &str = "Reads this vault's notes. Can't change files, reach the network or see other vaults.";
+const SANDBOX: &str = "Extensions read this vault's notes. They can't change files, reach the network or see other vaults; anything more is listed on the extension as \"Also\".";
 
 impl PluginsPage {
     /// A plugin's row on the Installed tab: its switch for this vault, and for an extension, its
@@ -317,6 +317,15 @@ impl PluginsPage {
                     bits.push(format!("by {}", m.authors.join(", ")));
                 }
                 text = text.child(small(bits.join(" · "), cx));
+            }
+            for c in &m.capabilities {
+                text = text.child(small(
+                    format!(
+                        "Also: {}",
+                        lorewright_extension_host::manifest::capability_words(c)
+                    ),
+                    cx,
+                ));
             }
             if let Some(entry) = self.entry(id).cloned()
                 && let Status::UpdateAvailable { installed } = catalogue::status(&entry)
@@ -532,6 +541,15 @@ impl PluginsPage {
                     )
                     .child(small(e.description.clone(), cx))
                     .when(!bits.is_empty(), |d| d.child(small(bits.join(" · "), cx)))
+                    .children(e.capabilities.iter().map(|c| {
+                        small(
+                            format!(
+                                "Also: {}",
+                                lorewright_extension_host::manifest::capability_words(c)
+                            ),
+                            cx,
+                        )
+                    }))
                     .when(!e.repository.is_empty(), |d| {
                         d.child(small(e.repository.clone(), cx))
                     }),

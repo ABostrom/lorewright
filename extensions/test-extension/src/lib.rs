@@ -30,6 +30,10 @@ impl Extension for Test {
     }
 
     fn run_command(&self, command: &str, args: &[String], _json: bool) -> Result<String, String> {
+        if command == "repo-root" {
+            // Not asked for in extension.toml: the host must refuse.
+            return lw::repo::root();
+        }
         if command != "echo" {
             return Err(format!("no command called '{command}'"));
         }

@@ -1,0 +1,124 @@
+//! The `repo` capability: the code repository a vault documents, read through git, read-only.
+//!
+//! The repository is the git repository holding the vault, unless the vault's
+//! `.lorewright/repo.toml` names another folder (`root = "../.."`, relative to the vault): for a
+//! wiki kept as its own repository inside the code it describes.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(root).args(args);
+    // Paths are paths: no `*` or `:(magic)` from an extension's argument.
+    cmd.env("GIT_LITERAL_PATHSPECS", "1");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| format!("can't run git (is it installed?): {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "git {}: {}",
+            args.first().copied().unwrap_or(""),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn lines(s: String) -> Vec<String> {
+    s.lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The repository root for a vault.
+pub fn root(vault: &Path) -> Result<PathBuf, String> {
+    #[derive(serde::Deserialize)]
+    struct RepoFile {
+        root: PathBuf,
+    }
+    let file = vault.join(".lorewright").join("repo.toml");
+    let start = match std::fs::read_to_string(&file) {
+        Ok(text) => {
+            let r: RepoFile = toml::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+            vault.join(r.root)
+        }
+        Err(_) => vault.to_path_buf(),
+    };
+    let top = git(&start, &["rev-parse", "--show-toplevel"])
+        .map_err(|_| format!("{} isn't in a git repository", start.display()))?;
+    Ok(PathBuf::from(top.trim()))
+}
+
+/// A revision an extension passed: a hash, branch or tag, never an option.
+fn safe_rev(rev: &str) -> Result<&str, String> {
+    let ok = !rev.is_empty()
+        && !rev.starts_with('-')
+        && rev
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/^~-".contains(c));
+    if ok {
+        Ok(rev)
+    } else {
+        Err(format!("'{rev}' isn't a commit name"))
+    }
+}
+
+pub fn head(root: &Path) -> Result<String, String> {
+    Ok(git(root, &["rev-parse", "HEAD"])?.trim().to_string())
+}
+
+pub fn has_commit(root: &Path, rev: &str) -> bool {
+    safe_rev(rev).is_ok_and(|r| git(root, &["cat-file", "-e", &format!("{r}^{{commit}}")]).is_ok())
+}
+
+/// Files under a folder of the repository: tracked, plus new ones not ignored.
+pub fn files(root: &Path, prefix: &str) -> Result<Vec<String>, String> {
+    let p = prefix.trim_matches('/');
+    if p.split('/').any(|s| s == "..") || prefix.starts_with('/') || prefix.contains('\\') {
+        return Err(format!("'{prefix}' isn't a folder inside the repository"));
+    }
+    let mut args = vec![
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--deduplicate",
+        "--",
+    ];
+    if !p.is_empty() {
+        args.push(p);
+    }
+    Ok(lines(git(root, &args)?))
+}
+
+/// Files changed in the commits after `rev`, up to HEAD.
+pub fn changed_since(root: &Path, rev: &str) -> Result<Vec<String>, String> {
+    let r = safe_rev(rev)?;
+    if !has_commit(root, r) {
+        return Err(format!("no commit '{rev}' in the repository"));
+    }
+    // Commits HEAD has and `rev` hasn't: work merged in from other branches counts, work only
+    // on `rev`'s side doesn't.
+    let mut out = lines(git(
+        root,
+        &[
+            "log",
+            "--no-renames",
+            "--name-only",
+            "--format=",
+            &format!("{r}..HEAD"),
+            "--",
+        ],
+    )?);
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
