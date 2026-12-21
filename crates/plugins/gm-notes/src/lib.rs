@@ -25,6 +25,7 @@ impl Plugin for GmNotes {
             about: "\"Behind the screen\" sections and callouts stay off the site, handouts and player exports",
             kind: Kind::Rules,
             on_by_default: true,
+            experimental: false,
         }
     }
 

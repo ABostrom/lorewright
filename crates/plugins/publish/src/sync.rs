@@ -304,10 +304,15 @@ pub fn sync_once(root: &Path, round: &Round, errors: &dyn Fn(&Path) -> usize) ->
         } else if s.behind > 0 {
             rep.waiting
                 .push("not published: changes elsewhere need bringing in first".into());
+        } else if let Err(e) = git::before_push(root, &[]) {
+            rep.waiting.push(e);
         } else {
             let ahead = s.ahead;
             match run(root, &["push", &remote, &format!("HEAD:refs/heads/{}", s.branch)]) {
-                Ok(_) => rep.pushed = ahead,
+                Ok(_) => {
+                    rep.pushed = ahead;
+                    git::after_push(root, &[]);
+                }
                 Err(e) => rep.waiting.push(format!("not published: {e}")),
             }
         }

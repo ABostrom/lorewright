@@ -21,6 +21,7 @@ impl Plugin for RolesPlugin {
             about: "Characters' titles, worded from their role, what it's of and .lorewright/roles.toml",
             kind: Kind::Tool,
             on_by_default: true,
+            experimental: false,
         }
     }
 

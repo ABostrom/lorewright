@@ -4,6 +4,7 @@ pub mod action;
 pub mod browse;
 pub mod check;
 pub mod fm;
+pub mod hook;
 pub mod note;
 pub mod ops;
 pub mod query;

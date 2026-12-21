@@ -14,6 +14,17 @@ use crate::wikilinks;
 
 actions!(note_editor, [GoToHeading, NoteFromSelection]);
 
+/// Run a plugin's action on the selected text: what the right-click menu's plugin entries send.
+#[derive(Clone, PartialEq, serde::Deserialize, Action)]
+#[action(namespace = note_editor, no_json)]
+pub struct RunOnSelection {
+    pub id: String,
+    /// The selection when the menu opened (byte offsets into the editor's text): picking the entry
+    /// can move the cursor before the action runs.
+    pub start: usize,
+    pub end: usize,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Preview,
@@ -456,6 +467,78 @@ impl NoteEditor {
             });
         });
         crate::switcher::open_for_selection(self.lore.clone(), &name, body, on_pick, window, cx);
+    }
+
+    /// The plugins' actions offered on the current selection, and the selection.
+    fn selection_actions(&self, cx: &App) -> (Vec<lorewright_core::Action>, std::ops::Range<usize>) {
+        let range = self.editor.read(cx).selected_range();
+        if range.is_empty() || self.mode == Mode::Preview {
+            return (Vec::new(), range);
+        }
+        let l = self.lore.read(cx);
+        let Some(v) = l.vault.as_ref() else {
+            return (Vec::new(), range);
+        };
+        let mut acx = lorewright_core::ActionCx::new(v, l.schema.as_ref(), self.note, "");
+        acx.selection = Some(range.clone());
+        (lorewright_core::action::offered(&acx), range)
+    }
+
+    /// Run a plugin's action on the selected text as one checked, undoable change. The note is
+    /// saved first, so the action sees the text on screen; the selection is passed as offsets
+    /// into the note's body.
+    fn run_on_selection(&mut self, id: &str, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
+        let (Some(a), Some(i)) = (lorewright_core::action::get(id), self.note) else {
+            return;
+        };
+        self.save_now(cx);
+        let text = self.text(cx);
+        let start = {
+            let l = self.lore.read(cx);
+            l.vault.as_ref().and_then(|v| {
+                let body = &v.notes[i].body;
+                text.ends_with(body.as_str()).then(|| text.len() - body.len())
+            })
+        };
+        let sel = match start {
+            None => {
+                self.status = "Save the note first, then try again.".into();
+                cx.notify();
+                return;
+            }
+            Some(s) if range.start < s => {
+                self.status = "Select words in the note's text, not its fields.".into();
+                cx.notify();
+                return;
+            }
+            Some(s) => range.start - s..range.end - s,
+        };
+        let mut said = String::new();
+        let result = self.lore.update(cx, |l, cx| {
+            l.run(
+                &a.label,
+                |ops| {
+                    let vault = ops.vault();
+                    let mut acx = lorewright_core::ActionCx::new(vault, ops.schema(), Some(i), a.id);
+                    acx.selection = Some(sel.clone());
+                    said = lorewright_core::action::run(&a, &acx, ops)?;
+                    Ok(())
+                },
+                cx,
+            )
+        });
+        self.status = match result {
+            Ok(done) => {
+                if said.is_empty() {
+                    done
+                } else {
+                    said
+                }
+            }
+            Err(e) => format!("{}: {e}", a.label),
+        }
+        .into();
+        cx.notify();
     }
 
     pub fn go_to_heading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -982,6 +1065,7 @@ impl Render for NoteEditor {
         // Ctrl+click (Cmd+click on a Mac) on a link in the Markdown opens the note it names.
         let me = cx.entity().downgrade();
         let source = || {
+            let menu_me = me.clone();
             let me = me.clone();
             div()
                 .size_full()
@@ -990,7 +1074,35 @@ impl Render for NoteEditor {
                         let _ = me.update(cx, |this, cx| this.follow_at_cursor(window, cx));
                     }
                 })
-                .child(Editor::new(&self.editor).bordered(false).h_full())
+                .child(Editor::new(&self.editor).bordered(false).h_full().context_menu({
+                    // The plugins' actions offered on the selection first (make it a claim...),
+                    // then the usual Cut, Copy, Paste.
+                    let me = menu_me.clone();
+                    move |mut menu, _window, cx| {
+                        let (offered, range) = me
+                            .upgrade()
+                            .map(|e| e.read(cx).selection_actions(cx))
+                            .unwrap_or_default();
+                        let selected = !range.is_empty();
+                        for a in &offered {
+                            menu = menu.menu(
+                                a.label.clone(),
+                                Box::new(RunOnSelection {
+                                    id: a.id.to_string(),
+                                    start: range.start,
+                                    end: range.end,
+                                }),
+                            );
+                        }
+                        if !offered.is_empty() {
+                            menu = menu.separator();
+                        }
+                        gpui_kit::component::input::default_context_menu(
+                            menu,
+                            gpui_kit::base::input::InputContextMenuCapabilities::new().selection(selected),
+                        )
+                    }
+                }))
         };
         let content = match mode {
             Mode::Preview => div().size_full().child(self.preview(cx)).into_any_element(),
@@ -1010,6 +1122,9 @@ impl Render for NoteEditor {
             .on_action(
                 cx.listener(|this, _: &NoteFromSelection, window, cx| this.note_from_selection(window, cx)),
             )
+            .on_action(cx.listener(|this, a: &RunOnSelection, _window, cx| {
+                this.run_on_selection(&a.id, a.start..a.end, cx)
+            }))
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(content))
     }

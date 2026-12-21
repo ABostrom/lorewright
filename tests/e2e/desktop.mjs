@@ -12,6 +12,8 @@ const app = process.env.LOREWRIGHT_APP || join(repo, "target", "debug", "lorewri
 const W = 1600, H = 1000;
 const display = `:${90 + (process.pid % 9)}`;
 const vault = freshVault("desktop-vault");
+// The experimental claim tools, for the right-click test.
+execFileSync(cli, ["--root", vault, "plugins", "--on", "claim-tools"], { stdio: "ignore" });
 // A fresh home each run: the app restores the last session's tabs and layout from it.
 const home = join(out, "desktop-home");
 rmSync(home, { recursive: true, force: true });
@@ -267,6 +269,30 @@ await test("the Content Browser picks several notes and sets a field on them fro
   while (Date.now() < end && !files.every((f) => readFileSync(f, "utf8").includes("status: canon"))) await sleep(200);
   for (const f of files) assert(readFileSync(f, "utf8").includes("status: canon"), `${f} wasn't changed`);
   grab("desktop-browser-menu");
+});
+
+await test("right-click on selected words makes them a claim", async () => {
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  key("Escape");
+  // Open it from the Outliner, then bring its tab to the front (another view may be on top).
+  await clickText("Greyvale", { before: 330 });
+  await sleep(500);
+  await clickText("Greyvale", { right: 340, before: 1180, below: 55 });
+  await clickText("Markdown", { right: 340 });
+  const at = await waitFor("market town", 15000, { right: 340 });
+  // Select the line with the keyboard; the right-click menu offers the knowledge plugin's
+  // actions first.
+  click(at.left + 10, at.y);
+  key("Home");
+  key("shift+End");
+  await sleep(300);
+  x("click", "3");
+  await clickText("Make it a false claim");
+  const end = Date.now() + 5000;
+  while (Date.now() < end && !readFileSync(file, "utf8").includes("> [!claim] A market town")) await sleep(200);
+  const text = readFileSync(file, "utf8");
+  assert(text.includes("> [!claim] A market town") && text.includes("> truth:: false"), text);
+  grab("desktop-claim-from-selection");
 });
 
 await test("the app logged no errors", async () => {

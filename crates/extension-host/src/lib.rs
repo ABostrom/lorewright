@@ -23,7 +23,8 @@ use std::sync::Mutex;
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::{Schema, Vault};
 use lorewright_plugin::{
-    Action, ActionCx, CheckRule, Command, CommandCx, ExportCx, Exporter, Info, Kind, OutFile, Plugin,
+    Action, ActionCx, Audience, Callout, CheckRule, Command, CommandCx, ExportCx, Exporter, Hidden, ImportCx,
+    Imported, Importer, Info, Kind, Order, OutFile, Plugin,
 };
 
 /// A finding as an extension reports it: the note by name, the message, the actions it names.
@@ -87,6 +88,23 @@ impl Extension {
         schema: Option<&Schema>,
     ) -> Result<Vec<host::Finding>, String> {
         self.with_runtime(|rt| rt.run_check(check, vault, schema))
+    }
+
+    /// Ask the extension which lines of a body to hide (`[visibility] code = true`).
+    pub fn run_visibility(&self, body: &str) -> Result<Vec<host::Hidden>, String> {
+        self.with_runtime(|rt| rt.run_visibility(body))
+    }
+
+    /// Run one of the extension's importers on files read for it.
+    pub fn run_import(
+        &self,
+        importer: &str,
+        files: &[host::InFile],
+        options: &[(String, String)],
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<host::ImportedNote>, String> {
+        self.with_runtime(|rt| rt.run_import(importer, files, options, vault, schema))
     }
 
     /// Run one of the extension's actions: the edits it asks for, and its line.
@@ -163,6 +181,7 @@ impl ExtensionPlugin {
             },
             // Installing an extension is the user's choice to use it.
             on_by_default: true,
+            experimental: m.experimental,
         };
         let types = m.types(&ext.dir).into_iter().map(|t| leak(&t)).collect();
         let actions: &'static [&'static str] = Box::leak(
@@ -201,6 +220,17 @@ impl Plugin for ExtensionPlugin {
         self.info
     }
 
+    fn order(&self) -> Order {
+        let m = &self.ext.manifest;
+        let list = |v: &[String]| -> &'static [&'static str] {
+            Box::leak(v.iter().map(|s| leak(s)).collect::<Vec<_>>().into_boxed_slice())
+        };
+        Order {
+            after: list(&m.after),
+            before: list(&m.before),
+        }
+    }
+
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
         self.rules.clone()
     }
@@ -211,6 +241,77 @@ impl Plugin for ExtensionPlugin {
 
     fn exporters(&self) -> Vec<Exporter> {
         self.exporter_list()
+    }
+
+    fn callouts(&self) -> Vec<Callout> {
+        self.ext
+            .manifest
+            .callouts
+            .iter()
+            .map(|(name, c)| Callout {
+                name: leak(name),
+                label: leak(&c.label),
+                about: leak(&c.about),
+                colour: leak(&c.colour),
+                icon: leak(&c.icon),
+            })
+            .collect()
+    }
+
+    fn visibility(&self, body: &str) -> Vec<Hidden> {
+        let m = &self.ext.manifest;
+        let mut out = Vec::new();
+        if !m.hide.is_empty() {
+            for b in lorewright_core::visibility::blocks(body) {
+                for h in &m.hide {
+                    let by_type = h
+                        .callout
+                        .as_deref()
+                        .is_some_and(|c| b.callout().is_some_and(|k| k.eq_ignore_ascii_case(c)));
+                    let by_title = h
+                        .title
+                        .as_deref()
+                        .is_some_and(|t| b.title().trim().eq_ignore_ascii_case(t.trim()));
+                    if by_type || by_title {
+                        out.push(Hidden {
+                            lines: b.lines.clone(),
+                            from: audience(&h.from),
+                        });
+                    }
+                }
+            }
+        }
+        if m.visibility.code {
+            match self.ext.run_visibility(body) {
+                Ok(list) => out.extend(list.into_iter().map(|h| Hidden {
+                    lines: h.start as usize..h.end as usize,
+                    from: match h.from {
+                        host::lorewright::extension::types::Audience::Public => Audience::Public,
+                        host::lorewright::extension::types::Audience::Players => Audience::Players,
+                        host::lorewright::extension::types::Audience::Gm => Audience::Gm,
+                    },
+                })),
+                // A secret-keeper that fails keeps the whole body from the table.
+                Err(_) => out.push(Hidden {
+                    lines: 0..body.split('\n').count(),
+                    from: Audience::Players,
+                }),
+            }
+        }
+        out
+    }
+
+    fn importers(&self) -> Vec<Importer> {
+        self.ext
+            .manifest
+            .importers
+            .iter()
+            .map(|(name, d)| Importer {
+                name: leak(name),
+                about: leak(&d.about),
+                run: run_extension_import,
+            })
+            .collect()
     }
 
     fn actions(&self) -> Vec<Action> {
@@ -258,6 +359,108 @@ impl ExtensionPlugin {
             })
             .collect()
     }
+}
+
+/// `public`, `players` or `gm` (the manifest checked it).
+fn audience(word: &str) -> Audience {
+    match word {
+        "public" => Audience::Public,
+        "gm" => Audience::Gm,
+        _ => Audience::Players,
+    }
+}
+
+/// The most an importer is handed in one go.
+const IMPORT_LIMIT: u64 = 64 << 20;
+
+/// Every extension importer runs through here: read the files under the source (the ones its
+/// manifest asks for), hand them over, and turn its notes into [`Imported`].
+fn run_extension_import(cx: &ImportCx) -> Result<Vec<Imported>, String> {
+    let ext = MADE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .rev()
+        .copied()
+        .find(|e| e.manifest.importers.contains_key(cx.importer))
+        .ok_or_else(|| format!("no extension has an importer called '{}'", cx.importer))?;
+    let want = &ext.manifest.importers[cx.importer].files;
+    let files = read_source(cx.source, want)?;
+    let options: Vec<(String, String)> = cx.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let notes = ext.run_import(cx.importer, &files, &options, cx.vault, cx.schema)?;
+    Ok(notes
+        .into_iter()
+        .map(|n| Imported {
+            name: n.name,
+            traits: n.traits,
+            folder: n.folder,
+            fields: n.fields,
+            body: n.body,
+        })
+        .collect())
+}
+
+/// The files under a source (or the one file), `/`-separated from it, skipping hidden folders.
+fn read_source(source: &Path, want: &[String]) -> Result<Vec<host::InFile>, String> {
+    let fits = |p: &Path| {
+        want.is_empty()
+            || p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| want.iter().any(|w| w.eq_ignore_ascii_case(e)))
+    };
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    let mut take = |path: &Path, rel: String| -> Result<(), String> {
+        let contents = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        total += contents.len() as u64;
+        if total > IMPORT_LIMIT {
+            return Err(format!(
+                "more than {} MB to import at once: name a smaller folder",
+                IMPORT_LIMIT >> 20
+            ));
+        }
+        out.push(host::InFile { path: rel, contents });
+        Ok(())
+    };
+    if source.is_file() {
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        take(source, name)?;
+        return Ok(out);
+    }
+    if !source.is_dir() {
+        return Err(format!("{}: no such file or folder", source.display()));
+    }
+    let mut stack = vec![source.to_path_buf()];
+    let mut found = Vec::new();
+    while let Some(dir) = stack.pop() {
+        let entries = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for e in entries.flatten() {
+            let p = e.path();
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if p.is_dir() {
+                stack.push(p);
+            } else if fits(&p) {
+                found.push(p);
+            }
+        }
+    }
+    found.sort();
+    for p in found {
+        let rel = p
+            .strip_prefix(source)
+            .unwrap_or(&p)
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        take(&p, rel)?;
+    }
+    Ok(out)
 }
 
 /// Every extension exporter runs through here, found by the name it was asked for.

@@ -26,6 +26,24 @@
 //! about = "set status to canon"
 //! traits = ["character"]         # offered only on notes with one of these (default: any note)
 //! selection = false              # offered only with text selected (default false)
+//!
+//! [importers.scrivener]          # `lorewright import scrivener <source>`
+//! about = "a Scrivener project's documents"
+//! files = ["rtf", "txt"]         # which files under the source it is given (default: all)
+//!
+//! [callouts.rumour]              # a callout type it gives meaning to (`> [!rumour]`)
+//! label = "Rumour"
+//! about = "something people say"
+//! colour = "#C08A3E"
+//! icon = "message-circle"
+//!
+//! [[hide]]                       # what an audience mustn't read, as data
+//! callout = "rumour"             # every callout of this type, and/or
+//! title = "Spoilers"             # every section or callout with this title
+//! from = "players"               # public, players or gm (default players)
+//!
+//! [visibility]
+//! code = true                    # also ask run-visibility for each body
 //! ```
 
 use std::collections::BTreeMap;
@@ -57,6 +75,14 @@ pub struct Manifest {
     /// repository the vault documents (files and git history), read-only.
     #[serde(default)]
     pub capabilities: Vec<String>,
+    /// Plugin ids this one runs after, and before, at every hook point.
+    #[serde(default)]
+    pub after: Vec<String>,
+    #[serde(default)]
+    pub before: Vec<String>,
+    /// Still being tried out: shown as experimental.
+    #[serde(default)]
+    pub experimental: bool,
     #[serde(default)]
     pub checks: BTreeMap<String, CheckDecl>,
     #[serde(default)]
@@ -65,6 +91,67 @@ pub struct Manifest {
     pub exporters: BTreeMap<String, ExporterDecl>,
     #[serde(default)]
     pub actions: BTreeMap<String, ActionDecl>,
+    #[serde(default)]
+    pub importers: BTreeMap<String, ImporterDecl>,
+    #[serde(default)]
+    pub callouts: BTreeMap<String, CalloutDecl>,
+    #[serde(default)]
+    pub hide: Vec<HideDecl>,
+    #[serde(default)]
+    pub visibility: VisibilityDecl,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImporterDecl {
+    #[serde(default)]
+    pub about: String,
+    /// File extensions (no dot) it is given; empty: every file.
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CalloutDecl {
+    pub label: String,
+    #[serde(default)]
+    pub about: String,
+    /// `#RRGGBB`.
+    #[serde(default = "grey")]
+    pub colour: String,
+    /// A Lucide icon name.
+    #[serde(default = "info")]
+    pub icon: String,
+}
+
+fn grey() -> String {
+    "#8A8A8A".into()
+}
+
+fn info() -> String {
+    "info".into()
+}
+
+/// A hiding rule: callouts of a type and/or sections and callouts with a title, kept from an
+/// audience (and every audience less trusted).
+#[derive(Debug, Clone, Deserialize)]
+pub struct HideDecl {
+    #[serde(default)]
+    pub callout: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default = "players")]
+    pub from: String,
+}
+
+fn players() -> String {
+    "players".into()
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct VisibilityDecl {
+    /// Ask the extension's `run-visibility` for each body too.
+    #[serde(default)]
+    pub code: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -157,9 +244,25 @@ impl Manifest {
             .chain(self.commands.keys())
             .chain(self.exporters.keys())
             .chain(self.actions.keys())
+            .chain(self.importers.keys())
+            .chain(self.callouts.keys())
         {
             if !valid_id(c) {
                 return Err(format!("'{c}' should be lowercase letters, digits and hyphens"));
+            }
+        }
+        for c in self.callouts.values() {
+            let hex = c.colour.strip_prefix('#').unwrap_or("");
+            if hex.len() != 6 || !hex.chars().all(|x| x.is_ascii_hexdigit()) {
+                return Err(format!("callout colour '{}' should be #RRGGBB", c.colour));
+            }
+        }
+        for h in &self.hide {
+            if h.callout.is_none() && h.title.is_none() {
+                return Err("a [[hide]] rule needs a callout or a title".into());
+            }
+            if !matches!(h.from.as_str(), "public" | "players" | "gm") {
+                return Err(format!("[[hide]] from = '{}': public, players or gm", h.from));
             }
         }
         for c in &self.capabilities {

@@ -21,6 +21,7 @@ impl Plugin for Details {
             about: "The current note's traits and fields as a form, with its problems, backlinks and unlinked mentions",
             kind: Kind::View,
             on_by_default: true,
+            experimental: false,
         }
     }
 }

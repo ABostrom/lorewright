@@ -35,6 +35,7 @@ impl Plugin for MapPlugin {
             about: "The world map and maps of places, with every placed note on them; light map editing",
             kind: Kind::View,
             on_by_default: true,
+            experimental: false,
         }
     }
 
