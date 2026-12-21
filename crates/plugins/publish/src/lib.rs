@@ -1,10 +1,13 @@
 //! The publish plugin: keep a vault in step with its git remote. What changed, pick what to send,
-//! commit and push it; pull in what changed elsewhere. [`git`] is the plumbing (used by the CLI's
-//! `status`, `pull` and `publish`); the desktop panel is in [`view`] behind the `ui` feature.
+//! commit and push it; pull in what changed elsewhere. [`git`] and [`sync`] are plain git for any
+//! host, [`github`] is GitHub's own part, [`commands`] are the CLI's `status`, `pull`, `publish` and
+//! `sync`, and the desktop panel is in [`view`] behind the `ui` feature.
 
-use lorewright_plugin::{Info, Kind, Plugin};
+use lorewright_plugin::{Command, Info, Kind, Plugin};
 
+pub mod commands;
 pub mod git;
+pub mod github;
 pub mod sync;
 #[cfg(feature = "ui")]
 pub mod view;
@@ -19,10 +22,14 @@ impl Plugin for Publish {
         Info {
             id: "publish",
             name: "Publish and pull",
-            about: "Publish the vault to GitHub, and pull in changes made elsewhere (uses your own git)",
+            about: "Publish the vault to its git remote (GitHub or any other), and pull in changes made elsewhere (uses your own git)",
             kind: Kind::Tool,
             on_by_default: true,
         }
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        commands::all()
     }
 }
 

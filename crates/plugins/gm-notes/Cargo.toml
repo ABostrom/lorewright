@@ -1,0 +1,10 @@
+[package]
+name = "lorewright-gm-notes"
+description = "Lorewright plugin: \"Behind the screen\" sections and callouts, kept from the players"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }

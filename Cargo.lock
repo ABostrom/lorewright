@@ -4313,23 +4313,16 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "lorewright-build",
- "lorewright-calendar",
  "lorewright-core",
- "lorewright-export",
  "lorewright-extension-host",
  "lorewright-gen",
- "lorewright-graph",
  "lorewright-handout",
  "lorewright-knowledge",
  "lorewright-lineage",
- "lorewright-lore-rules",
- "lorewright-map",
  "lorewright-plugin",
  "lorewright-publish",
- "lorewright-roles",
- "lorewright-rpg-pack",
+ "lorewright-registry",
  "lorewright-site",
- "lorewright-ties",
  "lorewright-timeline",
  "serde_json",
 ]
@@ -4343,23 +4336,10 @@ dependencies = [
  "gpui-kit",
  "jiff 1.1.1",
  "log",
- "lorewright-calendar",
  "lorewright-core",
- "lorewright-export",
  "lorewright-extension-host",
- "lorewright-generate",
- "lorewright-graph",
- "lorewright-handout",
- "lorewright-knowledge",
- "lorewright-lineage",
- "lorewright-lore-rules",
- "lorewright-map",
  "lorewright-plugin-ui",
- "lorewright-publish",
- "lorewright-roles",
- "lorewright-rpg-pack",
- "lorewright-ties",
- "lorewright-timeline",
+ "lorewright-registry",
  "lsp-types",
  "notify",
  "regex",
@@ -4416,6 +4396,8 @@ name = "lorewright-export"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-gm-notes",
+ "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-site",
  "regex",
@@ -4469,6 +4451,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-gm-notes"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+]
+
+[[package]]
 name = "lorewright-graph"
 version = "0.1.0"
 dependencies = [
@@ -4487,6 +4477,8 @@ dependencies = [
  "image",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-gm-notes",
+ "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-site",
@@ -4516,6 +4508,7 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-ties",
+ "lorewright-vault-rules",
  "serde_json",
 ]
 
@@ -4568,7 +4561,33 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde",
+ "serde_json",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-registry"
+version = "0.1.0"
+dependencies = [
+ "lorewright-calendar",
+ "lorewright-export",
+ "lorewright-extension-host",
+ "lorewright-generate",
+ "lorewright-gm-notes",
+ "lorewright-graph",
+ "lorewright-handout",
+ "lorewright-knowledge",
+ "lorewright-lineage",
+ "lorewright-lore-rules",
+ "lorewright-map",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
+ "lorewright-publish",
+ "lorewright-roles",
+ "lorewright-rpg-pack",
+ "lorewright-ties",
+ "lorewright-timeline",
+ "lorewright-vault-rules",
 ]
 
 [[package]]
@@ -4623,6 +4642,15 @@ dependencies = [
  "lorewright-plugin-ui",
  "serde",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-vault-rules"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "regex",
 ]
 
 [[package]]

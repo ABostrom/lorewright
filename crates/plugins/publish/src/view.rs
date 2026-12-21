@@ -189,7 +189,7 @@ impl SyncView {
         cx.spawn(async move |this, cx| {
             let r2 = root.clone();
             let out = cx
-                .background_spawn(async move { sync::sync_once(&r2, &round, &check_errors) })
+                .background_spawn(async move { sync::sync_once(&r2, &round, &sync::checker_errors) })
                 .await;
             cx.update(|cx| {
                 tasks::finish(
@@ -362,24 +362,9 @@ impl SyncView {
         }
         self.run(
             "Connecting…",
-            move |root| git::set_github_remote(&root, &url).map(|_| "Will publish there.".into()),
+            move |root| crate::github::connect(&root, &url).map(|_| "Will publish there.".into()),
             cx,
         );
-    }
-}
-
-/// Errors the checker finds in the vault on disk, for sync's push gate.
-fn check_errors(root: &std::path::Path) -> usize {
-    let Ok(v) = lorewright_core::Vault::open(root) else {
-        return 1;
-    };
-    match lorewright_core::Schema::load(&root.join(".types")) {
-        Ok(s) => lorewright_core::check(&v, &s)
-            .values()
-            .flatten()
-            .filter(|f| !f.warning)
-            .count(),
-        Err(_) => 0,
     }
 }
 
@@ -435,7 +420,10 @@ impl Render for SyncView {
             Some(Ok(s)) => s.clone(),
         };
 
-        let on_github = s.remote.as_ref().is_some_and(|(_, u)| u.contains("github.com"));
+        let on_github = s
+            .remote
+            .as_ref()
+            .is_some_and(|(_, u)| crate::github::is_github(u));
         let where_to = match &s.remote {
             Some((n, u)) => format!("Branch {} → {n} ({u})", s.branch),
             None => format!("Branch {}: no remote yet", s.branch),

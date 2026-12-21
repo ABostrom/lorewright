@@ -13,19 +13,11 @@ use lorewright_core::{Note, Vault, vault::Target};
 use regex::Regex;
 
 static CALLOUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*>\s*\[!(\w+)\][-+]?\s*(.*)$").unwrap());
-static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,6})\s+(.*?)\s*#*\s*$").unwrap());
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
 static EMBED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[\[([^\[\]|#^]+)").unwrap());
 
 /// The handout component's name.
 pub const COMPONENT: &str = "handout";
-
-/// A section or callout with this title is the GM's and never printed.
-fn is_secret_title(t: &str) -> bool {
-    t.trim()
-        .trim_end_matches(':')
-        .eq_ignore_ascii_case("behind the screen")
-}
 
 fn is_players_title(t: &str) -> bool {
     t.trim()
@@ -126,72 +118,12 @@ fn field(note: &Note, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The note with everything the GM keeps back cut out: `%% comments %%`, "Behind the Screen"
-/// sections and callouts, and `[!truth]` callouts. At any depth of quoting: a secret callout or
-/// heading inside the "For the players" callout is cut just the same.
+/// The note with everything the GM keeps back cut out: `%% comments %%`, and whatever the
+/// switched-on plugins hide from the players ("Behind the Screen" sections and callouts, secret
+/// `[!truth]` callouts, who lies), at any depth of quoting.
 pub fn cut_hidden(md: &str) -> String {
     let md = COMMENT.replace_all(md, "");
-    let lines: Vec<&str> = md.split('\n').collect();
-    let mut out: Vec<&str> = Vec::with_capacity(lines.len());
-    let mut fenced = false;
-    let mut i = 0;
-    while i < lines.len() {
-        let l = lines[i];
-        let (depth, inner) = unquote(l);
-        if inner.trim_start().starts_with("```") || inner.trim_start().starts_with("~~~") {
-            fenced = !fenced;
-        }
-        if !fenced {
-            if depth > 0
-                && let Some(c) = CALLOUT.captures(&format!("> {inner}"))
-                && (c[1].eq_ignore_ascii_case("truth") || is_secret_title(&c[2]))
-            {
-                // The callout runs while lines stay quoted at least this deep.
-                i += 1;
-                while i < lines.len() && unquote(lines[i]).0 >= depth {
-                    i += 1;
-                }
-                continue;
-            }
-            if let Some(h) = HEADING.captures(inner)
-                && is_secret_title(&h[2])
-            {
-                // The section runs to the next heading as big at the same depth, or to where the
-                // quote it sits in ends.
-                let level = h[1].len();
-                i += 1;
-                while i < lines.len() {
-                    let (d, text) = unquote(lines[i]);
-                    if d < depth
-                        || (d == depth && HEADING.captures(text).is_some_and(|h2| h2[1].len() <= level))
-                    {
-                        break;
-                    }
-                    i += 1;
-                }
-                continue;
-            }
-        }
-        out.push(l);
-        i += 1;
-    }
-    out.join("\n")
-}
-
-/// How deeply a line is quoted (`> > x` is 2), and its text inside the quotes.
-fn unquote(line: &str) -> (usize, &str) {
-    let mut depth = 0;
-    let mut rest = line;
-    loop {
-        let t = rest.trim_start();
-        match t.strip_prefix('>') {
-            Some(r) => {
-                depth += 1;
-                rest = r;
-            }
-            None => return (depth, if depth == 0 { line } else { t }),
-        }
-    }
+    lorewright_core::visibility::cut(&md, lorewright_core::visibility::Audience::Players)
 }
 
 /// The paper's text and the lead before it, when the note has a "For the players" callout: the
@@ -244,8 +176,18 @@ fn drop_title(md: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The hiders a vault has by default: GM notes and knowledge.
+    fn hiders() {
+        lorewright_plugin::Plugins::new(vec![
+            &lorewright_gm_notes::GM_NOTES,
+            &lorewright_knowledge::KNOWLEDGE,
+        ])
+        .install_visibility(&Default::default());
+    }
+
     #[test]
     fn cuts_what_the_gm_keeps() {
+        hiders();
         let md = "# Title\n\nOpen.\n%% note to self %%\n> [!warning] Behind the screen\n> Secret.\n\n> [!truth] ^t1\n> The real story.\n\n## Behind the Screen\n- hidden\n### still hidden\n\n## After\nShown.";
         let out = cut_hidden(md);
         assert!(out.contains("Open.") && out.contains("Shown.") && out.contains("## After"));
@@ -258,6 +200,7 @@ mod tests {
     /// Behind the Screen heading in the quote. The quote around them goes on.
     #[test]
     fn cuts_secrets_inside_the_players_callout() {
+        hiders();
         let md = "> [!quote] For the players\n> Dear friend.\n>\n> > [!note] Behind the Screen\n> > One.\n>\n\
                   > > [!truth]\n> > Two.\n>\n> ## Behind the Screen\n> Three.\n> > Three and a half.\n>\n\
                   > ## Signed\n> *A friend*\n\nAfter.";
@@ -277,6 +220,7 @@ mod tests {
 
     #[test]
     fn players_callout_wins() {
+        hiders();
         let md = "# The Summons\n\n*Sealed in wax.*\n\n> [!quote] For the players\n> Dear friend,\n>\n> Come.\n\n## Gods\n| a |\n\n## Behind the Screen\nNo.";
         let (text, rest) = players_text(&cut_hidden(md)).unwrap();
         assert_eq!(text, "Dear friend,\n\nCome.\n\n\n## Gods\n| a |");

@@ -1,6 +1,12 @@
 use super::*;
 
 fn vault(files: &[(&str, &str)]) -> (std::path::PathBuf, Vault) {
+    // The hiders a vault has by default: GM notes and knowledge.
+    lorewright_plugin::Plugins::new(vec![
+        &lorewright_gm_notes::GM_NOTES,
+        &lorewright_knowledge::KNOWLEDGE,
+    ])
+    .install_visibility(&Default::default());
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let k = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("lw-export-{}-{k}", std::process::id()));

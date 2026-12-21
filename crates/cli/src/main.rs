@@ -383,6 +383,15 @@ enum Cmd {
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
     #[command(after_help = "Examples:\n  lorewright rules --json")]
     Rules,
+    /// The callout types the switched-on plugins give meaning to (`[!truth]`...).
+    #[command(
+        after_help = "Examples:\n  lorewright callouts\n  lorewright callouts --css > .obsidian/snippets/lorewright.css"
+    )]
+    Callouts {
+        /// Print an Obsidian CSS snippet that colours them instead.
+        #[arg(long)]
+        css: bool,
+    },
     /// Extensions: plugins other people write, run sandboxed (docs/Extensions.md).
     #[command(subcommand)]
     Extension(ExtCmd),
@@ -543,40 +552,6 @@ enum Cmd {
     Maps {
         #[command(subcommand)]
         action: MapCmd,
-    },
-    /// What has changed in the vault's git repository, and how far it is from the remote.
-    #[command(after_help = "Examples:\n  lorewright status --json")]
-    Status,
-    /// Bring in what changed on the remote (fast-forward, or merge).
-    #[command(after_help = "Examples:\n  lorewright pull")]
-    Pull,
-    /// Commit the given files (paths from the vault's root) and push them to the remote.
-    /// Without files, pushes what is already committed. Other changes stay uncommitted.
-    #[command(after_help = "Examples:\n  lorewright publish -m \"Add Millford\" docs/Places/Millford.md")]
-    Publish {
-        /// The commit message.
-        #[arg(short, long, default_value = "Edits in Lorewright")]
-        message: String,
-        /// Files to commit, as paths from the vault's root.
-        files: Vec<String>,
-    },
-    /// One sync round: move stale git locks aside, bring in what changed elsewhere (leaving a
-    /// safety ref), commit the given files, and push if the checker finds no errors. Never forces.
-    #[command(
-        after_help = "Examples:\n  lorewright sync -m \"Notes from session 4\" docs/Places/Millford.md\n  lorewright sync --no-push\n  lorewright sync --refs"
-    )]
-    Sync {
-        /// The commit message (default: one naming the files).
-        #[arg(short, long, default_value = "")]
-        message: String,
-        /// Only bring changes in; don't push.
-        #[arg(long)]
-        no_push: bool,
-        /// List the safety refs left before changes came in, instead of syncing.
-        #[arg(long)]
-        refs: bool,
-        /// Files to commit (paths from the vault's root). Nothing else is committed.
-        files: Vec<String>,
     },
     /// Dated notes in order (ages, events, lives), in the world's own dates.
     #[command(
@@ -786,35 +761,9 @@ fn lift_globals(cli: &mut Cli) {
     *words = kept;
 }
 
-/// The plugins built into the CLI: the ones with no UI.
-fn built_in_plugins() -> Vec<&'static dyn lorewright_plugin::Plugin> {
-    vec![
-        // First, so its map steps run first in `lorewright build`.
-        &lorewright_map::MAP,
-        &lorewright_lore_rules::LORE_RULES,
-        &lorewright_publish::PUBLISH,
-        &lorewright_lineage::LINEAGE,
-        &lorewright_ties::TIES,
-        &lorewright_graph::GRAPH,
-        &lorewright_roles::ROLES,
-        &lorewright_knowledge::KNOWLEDGE,
-        &lorewright_timeline::TIMELINE,
-        &lorewright_export::EXPORT,
-        &lorewright_handout::HANDOUT,
-        &lorewright_calendar::CALENDAR,
-        &lorewright_rpg_pack::RPG_PACK,
-    ]
-}
-
+/// Every plugin: the built-in ones (one list, shared with the app) and installed extensions.
 fn plugins() -> lorewright_plugin::Plugins {
-    let mut list = built_in_plugins();
-    // Then every extension installed on this computer, as plugins like the rest.
-    list.extend(
-        lorewright_extension_host::all()
-            .into_iter()
-            .map(|e| e as &'static dyn lorewright_plugin::Plugin),
-    );
-    lorewright_plugin::Plugins::new(list)
+    lorewright_registry::all()
 }
 
 fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
@@ -1162,6 +1111,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Mentions { note, link, limit } => cmd_mentions(&cx, &note, link, limit),
         Cmd::Stats => cmd_stats(&cx),
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
+        Cmd::Callouts { css } => cmd_callouts(&cx, css),
         Cmd::Rules => cmd_rules(&cx),
         Cmd::Extension(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
             unreachable!("handled before the vault opens")
@@ -1182,29 +1132,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
             let out = (command.run)(&pcx, args)?;
             if !out.is_empty() {
                 println!("{}", out.trim_end());
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Status => {
-            need(&cx.root, "publish")?;
-            let s = lorewright_publish::git::status(&cx.root)?;
-            if cx.json {
-                let changes: Vec<Json> = s
-                    .changes
-                    .iter()
-                    .map(|c| serde_json::json!({"path": c.path, "change": c.word()}))
-                    .collect();
-                println!(
-                    "{}",
-                    serde_json::json!({"branch": s.branch, "remote": s.remote.map(|r| r.0),
-                        "ahead": s.ahead, "behind": s.behind, "changes": changes})
-                );
-            } else {
-                let remote = s.remote.map(|r| r.0).unwrap_or_else(|| "no remote".into());
-                println!("{} -> {remote}: {} ahead, {} behind", s.branch, s.ahead, s.behind);
-                for c in &s.changes {
-                    println!("{:8} {}", c.word(), c.path);
-                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1528,63 +1455,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Dates { action } => {
             need(&cx.root, "timeline")?;
             timeline::cmd_dates(&cx, action)
-        }
-        Cmd::Pull => {
-            println!("{}", {
-                need(&cx.root, "publish")?;
-                lorewright_publish::git::pull(&cx.root)?
-            });
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Publish { message, files } => {
-            println!("{}", {
-                need(&cx.root, "publish")?;
-                lorewright_publish::git::publish(&cx.root, &files, &message)?
-            });
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Sync {
-            message,
-            no_push,
-            refs,
-            files,
-        } => {
-            need(&cx.root, "publish")?;
-            use lorewright_publish::sync;
-            if refs {
-                let r = sync::safety_refs(&cx.root);
-                if cx.json {
-                    println!("{}", json!(r));
-                } else if r.is_empty() {
-                    println!("no safety refs yet");
-                } else {
-                    for (name, sha, subject) in r {
-                        println!("{name}  {sha}  {subject}");
-                    }
-                }
-                return Ok(ExitCode::SUCCESS);
-            }
-            let round = sync::Round {
-                commit: files,
-                message,
-                push: !no_push,
-            };
-            let rep = sync::sync_once(&cx.root, &round, &|root| {
-                let Ok(v) = Vault::open(root) else { return 1 };
-                match Schema::load(&root.join(".types")) {
-                    Ok(s) => check(&v, &s).values().flatten().filter(|f| !f.warning).count(),
-                    Err(_) => 0,
-                }
-            })?;
-            if cx.json {
-                println!("{}", serde_json::to_string(&rep).map_err(|e| e.to_string())?);
-            } else {
-                println!("{}", rep.line());
-                if let Some(r) = &rep.safety_ref {
-                    println!("before: {r} (lorewright sync --refs)");
-                }
-            }
-            Ok(ExitCode::SUCCESS)
         }
         Cmd::History { limit } => {
             let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
@@ -2340,6 +2210,24 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn cmd_callouts(cx: &Ctx, css: bool) -> Res<ExitCode> {
+    let list = lorewright_plugin::callouts();
+    if css {
+        print!("{}", lorewright_plugin::obsidian_css(&list));
+    } else if cx.json {
+        let o: Vec<Json> = list
+            .iter()
+            .map(|c| json!({"name": c.name, "label": c.label, "colour": c.colour, "icon": c.icon, "about": c.about}))
+            .collect();
+        println!("{}", json!({"callouts": o}));
+    } else {
+        for c in &list {
+            println!("[!{:<9}] {:<14} {}", c.name, c.label, c.about);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
     let all = plugins();
     let mut settings = lorewright_plugin::Settings::load(&cx.root)?;
@@ -2933,11 +2821,14 @@ fn catalogue(cli: &Cli, generic: bool) -> Vec<agents::Entry> {
         settings_or_default(&cli.root)
     };
     let all = if generic {
-        lorewright_plugin::Plugins::new(built_in_plugins())
+        lorewright_plugin::Plugins::new(lorewright_registry::built_in())
     } else {
         plugins()
     };
-    let built_in: Vec<&str> = built_in_plugins().iter().map(|p| p.info().id).collect();
+    let built_in: Vec<&str> = lorewright_registry::built_in()
+        .iter()
+        .map(|p| p.info().id)
+        .collect();
     let mut list = agents::catalogue(&Cli::command(), &all, &settings, &|id| !built_in.contains(&id));
     if generic {
         list.retain(|e| e.on);

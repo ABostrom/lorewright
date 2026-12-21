@@ -1,0 +1,42 @@
+[package]
+name = "lorewright-registry"
+description = "Every plugin built into Lorewright, listed once for the CLI and the app"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# The plugins' panels, for the desktop app. Without it the list is the same plugins, headless.
+ui = [
+    "dep:lorewright-plugin-ui",
+    "lorewright-map/ui",
+    "lorewright-graph/ui",
+    "lorewright-lineage/ui",
+    "lorewright-knowledge/ui",
+    "lorewright-generate/ui",
+    "lorewright-timeline/ui",
+    "lorewright-handout/ui",
+    "lorewright-calendar/ui",
+    "lorewright-publish/ui",
+]
+
+[dependencies]
+lorewright-plugin = { path = "../plugin" }
+lorewright-plugin-ui = { path = "../plugin-ui", optional = true }
+lorewright-extension-host = { path = "../extension-host" }
+lorewright-map = { path = "../plugins/map" }
+lorewright-vault-rules = { path = "../plugins/vault-rules" }
+lorewright-lore-rules = { path = "../plugins/lore-rules" }
+lorewright-gm-notes = { path = "../plugins/gm-notes" }
+lorewright-publish = { path = "../plugins/publish" }
+lorewright-lineage = { path = "../plugins/lineage" }
+lorewright-ties = { path = "../plugins/ties" }
+lorewright-graph = { path = "../plugins/graph" }
+lorewright-roles = { path = "../plugins/roles" }
+lorewright-knowledge = { path = "../plugins/knowledge" }
+lorewright-generate = { path = "../plugins/generate" }
+lorewright-timeline = { path = "../plugins/timeline" }
+lorewright-export = { path = "../plugins/export" }
+lorewright-handout = { path = "../plugins/handout" }
+lorewright-calendar = { path = "../plugins/calendar" }
+lorewright-rpg-pack = { path = "../plugins/rpg-pack" }

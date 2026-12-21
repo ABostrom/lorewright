@@ -43,6 +43,7 @@ date (`LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill` rewrites it).
 | `stats` | counts by trait, status, folder; checker errors |
 | `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
 | `check --profile` | how long reading the vault and each rule takes, slowest first ([Performance.md](Performance.md)) |
+| `callouts [--css]` | the callout types the switched-on plugins give meaning to; `--css` prints an Obsidian snippet that colours them |
 | `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
 | `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`), and the commands they add |
 | `history`, `undo [--forget]` | the journal; `--forget` drops the newest step without writing (when its files were edited since) |
@@ -207,6 +208,8 @@ and Save commits the file to that repository on `--branch` (default `master`).
 
 ## Git
 
+These are the Publish plugin's commands: switch it off (`lorewright plugins --off publish`) and they go.
+
 | Command | What it does |
 |---|---|
 | `status` | Branch, remote, commits ahead/behind, and each changed file (`--json` too). |
@@ -215,7 +218,7 @@ and Save commits the file to that repository on `--branch` (default `master`).
 | `sync [-m "<message>"] [--no-push] [<files…>]` | One safe round: move stale `.git/*.lock` files aside, fetch, pull if behind (keeping a safety ref under `refs/lorewright/before-sync/` first), commit only the files named, then push. It never force-pushes, and holds the push while the checker reports errors or the pull could not merge. Offline, it commits and waits. |
 | `sync --refs` | List the safety refs, newest first (`git reset --hard <ref>` goes back to one). |
 
-The remote is the one called `github`, else one on github.com, else the branch's upstream, else `origin`.
+The remote is the one `.lorewright/sync.toml` names (`remote = "origin"`), else the GitHub one (called `github`, or any on github.com), else the branch's upstream, else `origin`. Any git host works; only the app's "paste a GitHub address" box is GitHub's own.
 It uses your own `git` and its sign-in. The app's **Publish** button (bottom bar) does the same.
 
 In the app, the Publish panel's **Sync automatically** pulls when the vault opens and runs a sync round every few minutes (`.lorewright/sync.toml`: `auto`, `every_minutes`, `commit`, `push`). A round commits only the notes saved in the app since the last one; edits made in other programs wait for Publish. **Sync now** runs a round at once.

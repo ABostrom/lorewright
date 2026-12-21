@@ -105,14 +105,10 @@ fn audience(public: bool) -> Audience {
     if public { Audience::Public } else { Audience::Gm }
 }
 
-/// Who the export is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Audience {
-    /// The wiki's hiding rules: no `Story/`, no `publish: false`, no secrets.
-    Public,
-    /// Everything but `%% comments %%`.
-    Gm,
-}
+/// Who the export is for: the plugin host's, shared with the site and handouts. `Public` follows
+/// the wiki's hiding rules (no `Story/`, no `publish: false`, no secrets); `Gm` gets everything but
+/// `%% comments %%`.
+pub use lorewright_plugin::Audience;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -209,9 +205,8 @@ pub fn clean_body(md: &str, audience: Audience) -> String {
     if audience == Audience::Gm {
         return md.trim().to_string();
     }
-    // The site's rule, so the two never drift: Behind the screen, secret `[!truth]` callouts and
-    // the stance lines of claims and accounts all go.
-    render::strip_secrets(&md).trim().to_string()
+    // What the switched-on plugins hide, as on the site, so the two never drift.
+    lorewright_core::visibility::cut(&md, audience).trim().to_string()
 }
 
 /// `Target#heading|text` split into the target and the words shown.
@@ -330,7 +325,7 @@ pub fn to_json(sel: &Selection) -> Value {
     json!({
         "format": "lorewright-export",
         "version": 1,
-        "audience": match sel.audience { Audience::Public => "public", Audience::Gm => "gm" },
+        "audience": match sel.audience { Audience::Public => "public", Audience::Players => "players", Audience::Gm => "gm" },
         "traits": traits,
         "notes": notes,
     })

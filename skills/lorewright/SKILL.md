@@ -151,6 +151,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright check [--summary] [--only <path>] [--profile]`: Check notes against the trait schemas
 - `lorewright plugins [--on <ids>] [--off <ids>]`: The plugins built into this CLI that the vault has on (.lorewright/plugins.toml) *(changes with a flag)*
 - `lorewright rules`: Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml)
+- `lorewright callouts [--css]`: The callout types the switched-on plugins give meaning to (`[!truth]`...)
 - `lorewright types-rust [--out <path>]`: Typed field access for Rust code that reads notes: writes a module with a function per field of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile where it is read *(changes with a flag)*
 - `lorewright fix [<ids>...] [--all]`: Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first fixer, `fix one-way-link:3f9a2c1b=unlist` picks one *(changes notes)*
 
@@ -175,13 +176,9 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright maps find <name>`: Which maps a note is on, and where
 - `lorewright maps fill <at> [--map <place>] [--spread <n>] [--save <note>]`: Smart region fill: the outline of the painted region around "x,y" (map fractions), as an area's corners *(changes with a flag)*
 
-### Git and publishing
+### Website
 
 - `lorewright site [--out <path>] [--public] [--title <title>] [--repo <repo>] [--branch <branch>]`: Write the vault as a website: the browser app, every note as HTML, the map and pictures *(writes files)*
-- `lorewright status`: What has changed in the vault's git repository, and how far it is from the remote
-- `lorewright pull`: Bring in what changed on the remote (fast-forward, or merge) *(git)*
-- `lorewright publish [<files>...] [--message <text>]`: Commit the given files (paths from the vault's root) and push them to the remote *(git)*
-- `lorewright sync [<files>...] [--message <text>] [--no-push] [--refs]`: One sync round: move stale git locks aside, bring in what changed elsewhere (leaving a safety ref), commit the given files, and push if the checker finds no errors *(git)*
 
 ### Extensions
 
@@ -194,6 +191,13 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright extension get <id>`: Install (or update) an extension from the catalogue by id *(installs)*
 - `lorewright extension update`: Install every catalogue update for the extensions installed here *(installs)*
 - `lorewright extension pack <dir> --out <path>`: Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs) *(installs)*
+
+### Publish and pull (plugin)
+
+- `lorewright status`: what has changed in the vault's git repository, and how far it is from the remote
+- `lorewright pull`: bring in what changed on the remote (fast-forward, or merge) *(git)*
+- `lorewright publish [-m <message>] [<files>...]`: commit the given files and push them to the remote *(git)*
+- `lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]`: one safe round of pull, commit and push *(git)*
 
 ### Lineage (plugin)
 
