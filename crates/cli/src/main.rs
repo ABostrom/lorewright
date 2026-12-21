@@ -786,35 +786,9 @@ fn lift_globals(cli: &mut Cli) {
     *words = kept;
 }
 
-/// The plugins built into the CLI: the ones with no UI.
-fn built_in_plugins() -> Vec<&'static dyn lorewright_plugin::Plugin> {
-    vec![
-        // First, so its map steps run first in `lorewright build`.
-        &lorewright_map::MAP,
-        &lorewright_lore_rules::LORE_RULES,
-        &lorewright_publish::PUBLISH,
-        &lorewright_lineage::LINEAGE,
-        &lorewright_ties::TIES,
-        &lorewright_graph::GRAPH,
-        &lorewright_roles::ROLES,
-        &lorewright_knowledge::KNOWLEDGE,
-        &lorewright_timeline::TIMELINE,
-        &lorewright_export::EXPORT,
-        &lorewright_handout::HANDOUT,
-        &lorewright_calendar::CALENDAR,
-        &lorewright_rpg_pack::RPG_PACK,
-    ]
-}
-
+/// Every plugin: the built-in ones (one list, shared with the app) and installed extensions.
 fn plugins() -> lorewright_plugin::Plugins {
-    let mut list = built_in_plugins();
-    // Then every extension installed on this computer, as plugins like the rest.
-    list.extend(
-        lorewright_extension_host::all()
-            .into_iter()
-            .map(|e| e as &'static dyn lorewright_plugin::Plugin),
-    );
-    lorewright_plugin::Plugins::new(list)
+    lorewright_registry::all()
 }
 
 fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
@@ -2933,11 +2907,11 @@ fn catalogue(cli: &Cli, generic: bool) -> Vec<agents::Entry> {
         settings_or_default(&cli.root)
     };
     let all = if generic {
-        lorewright_plugin::Plugins::new(built_in_plugins())
+        lorewright_plugin::Plugins::new(lorewright_registry::built_in())
     } else {
         plugins()
     };
-    let built_in: Vec<&str> = built_in_plugins().iter().map(|p| p.info().id).collect();
+    let built_in: Vec<&str> = lorewright_registry::built_in().iter().map(|p| p.info().id).collect();
     let mut list = agents::catalogue(&Cli::command(), &all, &settings, &|id| !built_in.contains(&id));
     if generic {
         list.retain(|e| e.on);
