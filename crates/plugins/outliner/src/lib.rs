@@ -47,7 +47,7 @@ impl Plugin for Outliner {
             takes: None,
             keys: &[],
             was: &["Outliner"],
-            make: panel::make,
+            make: &panel::make,
         }]
     }
 }

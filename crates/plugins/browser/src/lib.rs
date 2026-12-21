@@ -50,7 +50,7 @@ impl Plugin for Browser {
             }),
             keys: panel::KEYS,
             was: &["ContentBrowser"],
-            make: panel::make,
+            make: &panel::make,
         }]
     }
 }

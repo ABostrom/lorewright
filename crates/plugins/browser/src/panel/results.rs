@@ -99,7 +99,7 @@ impl Browser {
             None => row([text(crate::notes::monogram(&n.stem)).style("heading2").muted()])
                 .align("center")
                 .prop("justify", "center")
-                .background("muted"),
+                .background("surface"),
         };
         let name = text(n.stem.clone()).style("small").prop("lines", 1);
         item(
@@ -112,7 +112,7 @@ impl Browser {
         .prop("clicks", true)
         .prop("drag", carried(cx, i))
         .prop("strong", cx.note == Some(i))
-        .prop("border", true)
+        .prop("border", "border")
         .prop("rounded", true)
     }
 
@@ -207,7 +207,10 @@ impl Browser {
                     s.filters.clear();
                 });
             }
-            "rename" => cx.ask("rename", "note", vault.notes[first].rel.clone()),
+            "rename" => cx.ask(
+                "rename",
+                Props::new().with("note", vault.notes[first].rel.clone()),
+            ),
             "move" => self.ask(What::Move, cx),
             "set" => self.ask(What::Set, cx),
             "add" => self.ask(What::Add, cx),

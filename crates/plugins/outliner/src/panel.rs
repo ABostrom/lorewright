@@ -212,8 +212,8 @@ impl Outliner {
         let rel = match place {
             Place::Folder(f) => {
                 return match what {
-                    "new" => cx.ask("new-note", "folder", f),
-                    "rename" => cx.ask("move-folder", "folder", f),
+                    "new" => cx.ask("new-note", Props::new().with("folder", f)),
+                    "rename" => cx.ask("move-folder", Props::new().with("folder", f)),
                     _ => {}
                 };
             }
@@ -226,11 +226,11 @@ impl Outliner {
             "open" => cx.open_as(i, false, true),
             "tab" => cx.open_as(i, true, false),
             "copy" => cx.copy(format!("[[{}]]", cx.vault.notes[i].stem)),
-            "move" => cx.ask("move", "note", rel),
+            "move" => cx.ask("move", Props::new().with("note", rel)),
             // These two are about the note on show.
             "rename" | "delete" => {
                 cx.open_as(i, false, true);
-                cx.ask(what, "note", rel);
+                cx.ask(what, Props::new().with("note", rel));
             }
             _ => {}
         }
