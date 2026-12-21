@@ -80,10 +80,7 @@ them. One that changes notes goes through the core's transactions like every oth
 `import` command does): `CommandCx::dry_run` and `CommandCx::force` carry `--dry-run` and
 `--force`, which the CLI takes out of a plugin command's words wherever they are written.
 
-## Generator rules and world packs
-
-`Plugin::add_rules` adds generators, validators and fixers to a generator run (see
-[Generators](Generators.md)).
+## Traits and world packs
 
 `Plugin::types` brings traits: each item is the text of a `.types` file, usually
 `include_str!("../types/claim.toml")`. They join the vault's own traits when the schema loads, and
@@ -179,8 +176,8 @@ edits are checked together and undone together. Steps are mechanical: a build ne
 The map plugin's `maps` step is the map work that used to be built in. The plugin owns the drawing
 (`lorewright_map::draw`, `render`; the app's map Save calls it too) and the map files: those sit in
 `crates/plugins/map/data` (`lorewright-map-data`, re-exported by `lorewright-map`), a crate of their
-own only because the generator engine reads them and plugin crates sit on top of the engine. The
-vault's own `[[step]]` scripts are the CLI's. With the map plugin off, a build draws no maps.
+own so the generator engine can read them without the plugin. The vault's own `[[step]]` scripts are
+the CLI's. With the map plugin off, a build draws no maps.
 
 The lineage plugin's `kin-pairs` is the first: where one note names a spouse, parent, child or
 friend who doesn't name it back, it writes the other side. A list gains the link; a single-value

@@ -30,7 +30,6 @@ share without a new Lorewright release, write an extension instead ([[Write an e
    | `check_rules()` | checker rules (`lorewright_core::check::Rule`); a vault can set their levels |
    | `types()` | traits, as `.types` file text (`include_str!`) |
    | `build_steps()` | steps for `lorewright build`, each with name, parts, about and `run` |
-   | `add_rules()` | generators, validators and fixers for generator runs |
    | `exporters()` | export formats |
    | `actions()` | [[Actions]]: `id`, `label`, `about`, `when` (which notes it fits), `run(&ActionCx, &mut Ops)` returning a line saying what it did |
    | `callouts()` | callout types it gives meaning to: name, label, colour, Lucide icon |
