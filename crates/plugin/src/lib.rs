@@ -164,6 +164,12 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
+    /// Panels made of plain data (docs/Panels.md), which Lorewright draws. They replace the gpui
+    /// views of `lorewright-plugin-ui`, one role at a time, on the way to 2.0.
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        Vec::new()
+    }
+
     /// Where it runs among the other plugins. See [`Order`].
     fn order(&self) -> Order {
         Order::default()
