@@ -11,6 +11,7 @@ ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 
 [dependencies]
 lorewright-core = { path = "../../core" }
+lorewright-panel = { path = "../../panel" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-lineage-api = { path = "api" }
 lorewright-knowledge-api = { path = "../knowledge/api" }

@@ -4716,6 +4716,7 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde_json",
@@ -4788,6 +4789,7 @@ dependencies = [
  "lorewright-knowledge",
  "lorewright-knowledge-api",
  "lorewright-lineage-api",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-ties-graph",
@@ -4868,6 +4870,14 @@ dependencies = [
  "lorewright-core",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-panel-view"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-panel",
 ]
 
 [[package]]
