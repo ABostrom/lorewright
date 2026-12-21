@@ -4381,6 +4381,7 @@ dependencies = [
  "serde",
  "serde_json",
  "similar",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "walkdir 3.1.1",
 ]
@@ -4628,6 +4629,7 @@ dependencies = [
  "lorewright-roles",
  "lorewright-rpg-pack",
  "lorewright-site-plugin",
+ "lorewright-stamp",
  "lorewright-ties",
  "lorewright-timeline",
  "lorewright-vault-rules",
@@ -4677,6 +4679,15 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-site",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-stamp"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "tempfile",
 ]
 
 [[package]]

@@ -22,6 +22,7 @@ impl Plugin for Lineage {
             about: "Family trees and kinship, worked out from parents, children and partners",
             kind: Kind::View,
             on_by_default: true,
+            experimental: false,
         }
     }
 

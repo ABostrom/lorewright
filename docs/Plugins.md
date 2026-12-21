@@ -189,6 +189,46 @@ field (`spouse`) takes it only when empty, so a clash is left for the checker to
 `Cx::shared` lets a plugin's checker rules share work: a value built once per check (the knowledge
 plugin's model of every claim) and handed to each rule that asks for the same type.
 
+## Hook points and order
+
+Plugins step in at named points (`lorewright hooks` lists them, with who answers each, in order):
+
+| Point | Kind | When |
+|---|---|---|
+| `note.before-save` | gate | before any save is written; `Err(reason)` refuses the whole change |
+| `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small) |
+| `note.saved` | event | after a save; edits made into the `Ops` are one more checked, undoable change |
+| `render.body` | pipeline | a body's Markdown before it becomes HTML (site, exports, handouts) |
+| `publish.before` | gate | before `publish` or a sync pushes |
+| `publish.done` | event | after `publish` or a sync pushed |
+
+The trait's list methods (`check_rules`, `callouts`, `actions`, `build_steps`...) are the
+**collect** points: every plugin adds, in plugin order.
+
+```rust
+fn hooks(&self) -> Vec<Hook> {
+    vec![Hook { point: hook::NOTE_SAVING, run: Handler::Pipeline(stamp) }]
+}
+fn order(&self) -> Order {
+    Order { after: &["vault-rules"], before: &[] }   // ids not installed are ignored
+}
+```
+
+The order everywhere is the registry's, rearranged so each plugin runs after its `after` ids and
+before its `before` ids. A loop is reported (`lorewright plugins`, `lorewright hooks`) and those
+plugins keep registry order. A point doesn't fire again while it is running on the same thread,
+so an event's own save doesn't loop. A handler that panics is skipped; a pipeline or event that
+fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is reported under
+`lorewright hooks`. Extensions set `after`, `before` and `experimental` in `extension.toml`.
+
+`crates/plugins/stamp` (Updated dates, experimental, off by default) is the example: it keeps a
+note's `updated:` date current at `note.saving`.
+
+## Experimental plugins
+
+`Info::experimental` marks a plugin still being tried out: the Plugins page and `lorewright
+plugins` say so. Ship these off by default, for the user to switch on and test.
+
 ## Moving features out of the core
 
 What stays in the core: notes and the vault, types, queries (`core::browse`, `core::views`),

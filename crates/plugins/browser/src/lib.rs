@@ -21,6 +21,7 @@ impl Plugin for Browser {
             about: "Notes by trait, narrowed by clicking or a typed query, as tiles or a table; saved views",
             kind: Kind::View,
             on_by_default: true,
+            experimental: false,
         }
     }
 }

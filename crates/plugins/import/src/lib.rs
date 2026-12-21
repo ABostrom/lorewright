@@ -29,6 +29,7 @@ impl Plugin for Import {
             about: "Bring notes in from elsewhere (a folder of Markdown, a JSON export) as one undoable change",
             kind: Kind::Tool,
             on_by_default: true,
+            experimental: false,
         }
     }
 

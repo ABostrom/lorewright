@@ -18,6 +18,7 @@ impl Plugin for CalendarPlugin {
             about: "The world's own calendar: weekdays, festivals and moons on any day, date maths, and a month view",
             kind: Kind::View,
             on_by_default: true,
+            experimental: false,
         }
     }
 

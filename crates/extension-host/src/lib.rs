@@ -24,7 +24,7 @@ use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::{Schema, Vault};
 use lorewright_plugin::{
     Action, ActionCx, Audience, Callout, CheckRule, Command, CommandCx, ExportCx, Exporter, Hidden, ImportCx,
-    Imported, Importer, Info, Kind, OutFile, Plugin,
+    Imported, Importer, Info, Kind, Order, OutFile, Plugin,
 };
 
 /// A finding as an extension reports it: the note by name, the message, the actions it names.
@@ -181,6 +181,7 @@ impl ExtensionPlugin {
             },
             // Installing an extension is the user's choice to use it.
             on_by_default: true,
+            experimental: m.experimental,
         };
         let types = m.types(&ext.dir).into_iter().map(|t| leak(&t)).collect();
         let actions: &'static [&'static str] = Box::leak(
@@ -217,6 +218,17 @@ impl ExtensionPlugin {
 impl Plugin for ExtensionPlugin {
     fn info(&self) -> Info {
         self.info
+    }
+
+    fn order(&self) -> Order {
+        let m = &self.ext.manifest;
+        let list = |v: &[String]| -> &'static [&'static str] {
+            Box::leak(v.iter().map(|s| leak(s)).collect::<Vec<_>>().into_boxed_slice())
+        };
+        Order {
+            after: list(&m.after),
+            before: list(&m.before),
+        }
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {

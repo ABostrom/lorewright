@@ -279,6 +279,7 @@ pub fn commit(root: &Path, paths: &[String], message: &str) -> Result<(), String
 /// Commit exactly `paths` (new, changed or deleted files; nothing else that has changed), then
 /// bring in the remote's changes and push. With no paths, pushes what is already committed.
 pub fn publish(root: &Path, paths: &[String], message: &str) -> Result<String, String> {
+    before_push(root, paths)?;
     let mut said = Vec::new();
     if !paths.is_empty() {
         commit(root, paths, message)?;
@@ -292,7 +293,45 @@ pub fn publish(root: &Path, paths: &[String], message: &str) -> Result<String, S
     }
     run(root, &["push", &name, &format!("HEAD:refs/heads/{}", s.branch)])?;
     said.push(format!("Published to {name}."));
+    after_push(root, paths);
     Ok(said.join(" "))
+}
+
+/// Ask the plugins' `publish.before` gates; a refusal stops the push.
+pub fn before_push(root: &Path, paths: &[String]) -> Result<(), String> {
+    use lorewright_core::hook::{self, HookCx};
+    let cx = HookCx {
+        root: Some(root),
+        files: paths,
+        ..HookCx::new(hook::PUBLISH_BEFORE)
+    };
+    hook::gate(&cx).map_err(|r| format!("not published: {r}"))
+}
+
+/// Tell the plugins' `publish.done` hooks; their edits are one undoable change (not pushed).
+pub fn after_push(root: &Path, paths: &[String]) {
+    use lorewright_core::hook::{self, HookCx};
+    if !hook::listening(hook::PUBLISHED) {
+        return;
+    }
+    let Ok(vault) = lorewright_core::Vault::open(root) else {
+        return;
+    };
+    let schema = lorewright_core::Schema::load(&root.join(".types")).ok();
+    let mut ops = lorewright_core::ops::Ops::new(&vault, schema.as_ref(), "after publishing");
+    let cx = HookCx {
+        root: Some(root),
+        vault: Some(&vault),
+        schema: schema.as_ref(),
+        files: paths,
+        ..HookCx::new(hook::PUBLISHED)
+    };
+    if hook::event(&cx, &mut ops) {
+        let plan = ops.plan();
+        if !plan.is_empty() {
+            let _ = plan.commit(lorewright_core::Gate::Block, None);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -25,6 +25,7 @@ impl lorewright_plugin::Plugin for TimelinePlugin {
             about: "Ages, dates in the world's own form, and every dated note on one zoomable strip",
             kind: lorewright_plugin::Kind::View,
             on_by_default: true,
+            experimental: false,
         }
     }
 }

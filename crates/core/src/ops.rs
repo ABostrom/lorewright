@@ -42,6 +42,14 @@ pub struct Ops<'a> {
     moved: Vec<(String, String)>,
 }
 
+/// What [`Ops::mark`] remembers.
+pub struct Mark {
+    staged: std::collections::BTreeMap<String, Option<String>>,
+    log: usize,
+    created: usize,
+    moved: usize,
+}
+
 /// Field values to set: (field, values).
 pub type Fields = Vec<(String, Vec<String>)>;
 
@@ -101,6 +109,24 @@ impl<'a> Ops<'a> {
             rel = to.clone();
         }
         rel
+    }
+
+    /// A point to come back to with [`Ops::back_to`]: what is staged and logged so far.
+    pub fn mark(&self) -> Mark {
+        Mark {
+            staged: self.tx.staged(),
+            log: self.log.len(),
+            created: self.created.len(),
+            moved: self.moved.len(),
+        }
+    }
+
+    /// Take back everything done since `mark` (a hook that failed half-way).
+    pub fn back_to(&mut self, mark: Mark) {
+        self.tx.restore(mark.staged);
+        self.log.truncate(mark.log);
+        self.created.truncate(mark.created);
+        self.moved.truncate(mark.moved);
     }
 
     /// Finish: the edits, their diff and the checker's verdict. Commit it or drop it.

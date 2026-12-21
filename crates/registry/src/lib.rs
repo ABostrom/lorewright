@@ -27,6 +27,8 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         &lorewright_handout::HANDOUT,
         &lorewright_calendar::CALENDAR,
         &lorewright_rpg_pack::RPG_PACK,
+        // Experimental, off by default.
+        &lorewright_stamp::STAMP,
         // The core panels: plugins like the rest, so a vault can switch any of them off.
         &lorewright_outliner::OUTLINER,
         &lorewright_details::DETAILS,

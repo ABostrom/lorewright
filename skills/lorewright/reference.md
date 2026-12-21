@@ -1035,6 +1035,23 @@ lorewright extension pack <dir> --out <path>
 
 Changes: what is installed on this computer. From: built-in.
 
+## Other
+
+### hooks
+
+The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
+
+```
+lorewright hooks
+```
+
+```
+lorewright hooks
+lorewright hooks --json
+```
+
+Changes: nothing (read only). From: built-in.
+
 ## Publish and pull (plugin)
 
 ### status
