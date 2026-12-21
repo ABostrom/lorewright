@@ -53,6 +53,9 @@ struct State {
     repo_allowed: bool,
     /// Git answers, by question, for the commit checked out when they were asked.
     repo_cache: std::collections::HashMap<String, Result<Vec<String>, String>>,
+    /// The repository root and checked-out commit, found once per call (git can be slow to
+    /// start on a big repository).
+    repo_now: Option<Result<(std::path::PathBuf, String), String>>,
 }
 
 impl WasiView for State {
@@ -185,13 +188,24 @@ impl lorewright::extension::vault::Host for State {
 }
 
 impl State {
-    /// The repository root, when this extension may read it.
-    fn repo_root(&self) -> Result<std::path::PathBuf, String> {
+    /// The repository root and the commit checked out, when this extension may read them.
+    fn repo_now(&mut self) -> Result<(std::path::PathBuf, String), String> {
         if !self.repo_allowed {
             return Err("this extension didn't ask for the 'repo' capability in its extension.toml".into());
         }
-        let v = self.vault().ok_or("no vault")?;
-        crate::repo::root(&v.root)
+        if self.repo_now.is_none() {
+            let v = self.vault().ok_or("no vault")?;
+            let found = crate::repo::root(&v.root).and_then(|root| {
+                let head = crate::repo::head(&root)?;
+                Ok((root, head))
+            });
+            self.repo_now = Some(found);
+        }
+        self.repo_now.clone().expect("set above")
+    }
+
+    fn repo_root(&mut self) -> Result<std::path::PathBuf, String> {
+        self.repo_now().map(|(root, _)| root)
     }
 
     /// One git answer, kept until the checked-out commit changes.
@@ -201,8 +215,7 @@ impl State {
         arg: &str,
         f: impl FnOnce(&std::path::Path) -> Result<Vec<String>, String>,
     ) -> Result<Vec<String>, String> {
-        let root = self.repo_root()?;
-        let head = crate::repo::head(&root)?;
+        let (root, head) = self.repo_now()?;
         let key = format!("{kind}\0{}\0{head}\0{arg}", root.display());
         if let Some(r) = self.repo_cache.get(&key) {
             return r.clone();
@@ -222,12 +235,19 @@ impl lorewright::extension::repo::Host for State {
     }
 
     fn head(&mut self) -> Result<String, String> {
-        crate::repo::head(&self.repo_root()?)
+        self.repo_now().map(|(_, head)| head)
     }
 
     fn has_commit(&mut self, rev: String) -> bool {
-        self.repo_root()
-            .is_ok_and(|root| crate::repo::has_commit(&root, &rev))
+        let r = rev.clone();
+        self.cached("has", &rev, move |root| {
+            Ok(if crate::repo::has_commit(root, &r) {
+                vec![r]
+            } else {
+                Vec::new()
+            })
+        })
+        .is_ok_and(|v| !v.is_empty())
     }
 
     fn files(&mut self, prefix: String) -> Result<Vec<String>, String> {
@@ -272,6 +292,7 @@ impl Runtime {
             log: Vec::new(),
             repo_allowed,
             repo_cache: Default::default(),
+            repo_now: None,
         };
         let mut store = Store::new(engine, state);
         store.limiter(|s| &mut s.limits);
@@ -308,6 +329,7 @@ impl Runtime {
         schema: Option<&Schema>,
         f: impl FnOnce(&Extension, &mut Store<State>) -> wasmtime::Result<Result<T, String>>,
     ) -> Result<T, String> {
+        self.store.data_mut().repo_now = None;
         self.store.data_mut().lent = Some(Lent {
             vault,
             schema: schema.map_or(std::ptr::null(), |s| s),
