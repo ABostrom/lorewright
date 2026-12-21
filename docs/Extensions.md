@@ -325,7 +325,14 @@ reads as it was before the rename, and the edits join the rename's own change.
 The vault can be read at events only. A gate that fails (an error, a crash, no fuel left)
 counts as the point says: a refusal at `publish.before`, because what is published can't be
 taken back, and let through at `note.before-save`; both are reported. A
-pipeline or event that fails changes nothing. Each call has the usual fuel and memory limits.
+pipeline or event that fails changes nothing.
+
+In the app, `note.before-save` and `note.saving` together get one second. After that the note is
+saved as it was typed, and the late answer is dropped. So is a pipeline's rewrite when more was
+typed while it ran; the next save asks again. Undo asks the gates, but no pipeline: it puts back
+exactly what was there. `note.saved` is told afterwards, in the background; its edits aren't written
+if someone is typing in a note they touch.
+Each call has the usual fuel and memory limits.
 
 ## Renderers and completions
 
