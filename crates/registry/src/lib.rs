@@ -1,43 +1,71 @@
 //! Every plugin built into Lorewright, listed once. The CLI and the app both take their plugins
-//! from here, so a plugin added to [`BUILT_IN`] is a command, a check, a build step and (with the
+//! from here, so a plugin added to [`list`] is a command, a check, a build step and (with the
 //! `ui` feature) a panel everywhere at once.
 
 use lorewright_plugin::{Plugin, Plugins};
 
-/// The built-in plugins, in the order their build steps run.
-pub fn built_in() -> Vec<&'static dyn Plugin> {
+/// What a plugin with panels is listed as. Without the `ui` feature its panels aren't built, so it
+/// is a plugin like the rest.
+#[cfg(feature = "ui")]
+type WithPanels = dyn lorewright_plugin_ui::UiPlugin;
+#[cfg(not(feature = "ui"))]
+type WithPanels = dyn Plugin;
+
+/// One line of the list: a plugin, and whether it has panels.
+enum Entry {
+    Plain(&'static dyn Plugin),
+    Panels(&'static WithPanels),
+}
+
+/// The one list of built-in plugins. Its order is the order everything runs and is shown in: checks,
+/// build steps, commands, and the panels' buttons. (A plugin's own `order` and `requires` can still
+/// move it, see [`lorewright_plugin::ordered`]; the buttons keep this order.)
+fn list() -> Vec<Entry> {
+    use Entry::{Panels, Plain};
     vec![
         // The structural checks first, so their findings head the report.
-        &lorewright_vault_rules::VAULT_RULES,
+        Plain(&lorewright_vault_rules::VAULT_RULES),
+        // The core panels: plugins like the rest, so a vault can switch any of them off. Before the
+        // other panels, as the ☰ menu's Panels list keeps them at its head, after the note.
+        Panels(&lorewright_outliner::OUTLINER),
+        Panels(&lorewright_details::DETAILS),
+        Panels(&lorewright_browser::BROWSER),
         // Before the other build steps, so its map steps run first in `lorewright build`.
-        &lorewright_map::MAP,
-        &lorewright_lore_rules::LORE_RULES,
-        &lorewright_gm_notes::GM_NOTES,
-        &lorewright_publish::PUBLISH,
-        &lorewright_publish::HISTORY,
-        &lorewright_lineage::LINEAGE,
-        &lorewright_ties::TIES,
-        &lorewright_graph::GRAPH,
-        &lorewright_roles::ROLES,
-        &lorewright_knowledge::KNOWLEDGE,
-        &lorewright_knowledge::CLAIM_TOOLS,
-        &lorewright_generate::GENERATE,
-        &lorewright_timeline::TIMELINE,
-        &lorewright_export::EXPORT,
-        &lorewright_import::IMPORT,
-        &lorewright_site_plugin::SITE,
-        &lorewright_handout::HANDOUT,
-        &lorewright_calendar::CALENDAR,
-        &lorewright_rpg_pack::RPG_PACK,
+        Panels(&lorewright_map::MAP),
+        Plain(&lorewright_lore_rules::LORE_RULES),
+        Plain(&lorewright_gm_notes::GM_NOTES),
+        Panels(&lorewright_graph::GRAPH),
+        Plain(&lorewright_ties::TIES),
+        Panels(&lorewright_lineage::LINEAGE),
+        Plain(&lorewright_roles::ROLES),
+        Panels(&lorewright_knowledge::KNOWLEDGE),
+        Plain(&lorewright_knowledge::CLAIM_TOOLS),
+        Panels(&lorewright_generate::GENERATE),
+        Panels(&lorewright_timeline::TIMELINE),
+        Panels(&lorewright_handout::HANDOUT),
+        Panels(&lorewright_calendar::CALENDAR),
+        Panels(&lorewright_publish::PUBLISH),
+        Panels(&lorewright_publish::HISTORY),
+        Plain(&lorewright_export::EXPORT),
+        Plain(&lorewright_import::IMPORT),
+        Plain(&lorewright_site_plugin::SITE),
+        Plain(&lorewright_rpg_pack::RPG_PACK),
         // Experimental, off by default.
-        &lorewright_stamp::STAMP,
-        &lorewright_writing_aids::WRITING_AIDS,
-        &lorewright_ext_panels::EXT_PANELS,
-        // The core panels: plugins like the rest, so a vault can switch any of them off.
-        &lorewright_outliner::OUTLINER,
-        &lorewright_details::DETAILS,
-        &lorewright_browser::BROWSER,
+        Plain(&lorewright_stamp::STAMP),
+        Plain(&lorewright_writing_aids::WRITING_AIDS),
+        Panels(&lorewright_ext_panels::EXT_PANELS),
     ]
+}
+
+/// The built-in plugins, in the list's order.
+pub fn built_in() -> Vec<&'static dyn Plugin> {
+    list()
+        .into_iter()
+        .map(|e| match e {
+            Entry::Plain(p) => p,
+            Entry::Panels(p) => p as &'static dyn Plugin,
+        })
+        .collect()
 }
 
 /// Every plugin: the built-in ones, then each extension installed on this computer.
@@ -54,28 +82,19 @@ pub fn all() -> Plugins {
 /// The plugins with panels, in the order their buttons appear.
 #[cfg(feature = "ui")]
 pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
-    vec![
-        // The core panels first: the ☰ menu's Panels list keeps them at its head, after the note.
-        &lorewright_outliner::OUTLINER,
-        &lorewright_details::DETAILS,
-        &lorewright_browser::BROWSER,
-        &lorewright_map::MAP,
-        &lorewright_graph::GRAPH,
-        &lorewright_lineage::LINEAGE,
-        &lorewright_knowledge::KNOWLEDGE,
-        &lorewright_generate::GENERATE,
-        &lorewright_timeline::TIMELINE,
-        &lorewright_handout::HANDOUT,
-        &lorewright_calendar::CALENDAR,
-        &lorewright_publish::PUBLISH,
-        &lorewright_publish::HISTORY,
-        &lorewright_ext_panels::EXT_PANELS,
-    ]
+    list()
+        .into_iter()
+        .filter_map(|e| match e {
+            Entry::Plain(_) => None,
+            Entry::Panels(p) => Some(p),
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lorewright_plugin::Kind;
 
     #[test]
     fn ids_are_unique() {
@@ -86,14 +105,27 @@ mod tests {
         assert_eq!(ids.len(), n);
     }
 
+    #[test]
+    fn view_plugins_are_listed_with_their_panels() {
+        for e in list() {
+            if let Entry::Plain(p) = e {
+                let info = p.info();
+                assert!(
+                    info.kind != Kind::View,
+                    "{} is a view, so list it as Panels",
+                    info.id
+                );
+            }
+        }
+    }
+
     #[cfg(feature = "ui")]
     #[test]
-    fn every_panel_plugin_is_listed() {
-        let ids: Vec<_> = built_in().iter().map(|p| p.info().id).collect();
+    fn every_panel_plugin_has_a_view() {
         for p in with_views() {
             assert!(
-                ids.contains(&p.info().id),
-                "{} has panels but is not built in",
+                !p.views().is_empty(),
+                "{} is listed as Panels but has none",
                 p.info().id
             );
         }

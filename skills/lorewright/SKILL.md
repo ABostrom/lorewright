@@ -195,12 +195,12 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright settings [<plugin>] [--set <set>] [--reset]`: Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
 - `lorewright hooks`: The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
 
-### Publish and pull (plugin)
+### Graph (plugin)
 
-- `lorewright status`: what has changed in the vault's git repository, and how far it is from the remote
-- `lorewright pull`: bring in what changed on the remote (fast-forward, or merge) *(git)*
-- `lorewright publish [-m <message>] [<files>...]`: commit the given files and push them to the remote *(git)*
-- `lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]`: one safe round of pull, commit and push *(git)*
+- `lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]`: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
+- `lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]`: every note within n steps, by distance and trait
+- `lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]`: the ways a and b are linked, shortest first, quoting text links
+- `lorewright find <words> [--where q | --view v] [--limit n] [--body]`: every line holding all the words, with its note and heading; "two words" in quotes must appear together
 
 ### Ties (plugin)
 
@@ -215,13 +215,6 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 - `lorewright family <note> [--steps N]`: a family chart as a ```mermaid block (Obsidian draws it)
 
-### Graph (plugin)
-
-- `lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]`: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
-- `lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]`: every note within n steps, by distance and trait
-- `lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]`: the ways a and b are linked, shortest first, quoting text links
-- `lorewright find <words> [--where q | --view v] [--limit n] [--body]`: every line holding all the words, with its note and heading; "two words" in quotes must appear together
-
 ### Roles (plugin)
 
 - `lorewright titles [note]`: characters' titles ("Reeve of Old Ashstead"); without a note, every character with a role
@@ -234,6 +227,22 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright who-knows <Note#^id>`: every holder's stance on one claim
 - `lorewright view-as <holder> <note>`: the note as that holder would read it
 
+### Handouts (plugin)
+
+- `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]`: write a handout for the players *(writes files)*
+- `lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all *(changes with a flag)*
+
+### Calendar (plugin)
+
+- `lorewright calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]`: the world's calendar and date maths
+
+### Publish and pull (plugin)
+
+- `lorewright status`: what has changed in the vault's git repository, and how far it is from the remote
+- `lorewright pull`: bring in what changed on the remote (fast-forward, or merge) *(git)*
+- `lorewright publish [-m <message>] [<files>...]`: commit the given files and push them to the remote *(git)*
+- `lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]`: one safe round of pull, commit and push *(git)*
+
 ### Export (plugin)
 
 - `lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`: write the notes for another tool (json, foundry, or a format an extension adds) *(writes files)*
@@ -245,12 +254,3 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 ### Website (plugin)
 
 - `lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*
-
-### Handouts (plugin)
-
-- `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]`: write a handout for the players *(writes files)*
-- `lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all *(changes with a flag)*
-
-### Calendar (plugin)
-
-- `lorewright calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]`: the world's calendar and date maths
