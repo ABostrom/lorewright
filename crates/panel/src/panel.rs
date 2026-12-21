@@ -9,7 +9,7 @@ use lorewright_core::{Schema, Vault, views};
 use crate::canvas::{Point, Shape};
 use crate::event::{Camera, Event, Request};
 use crate::node::Node;
-use crate::value::{Props, Value};
+use crate::value::Props;
 
 /// Where a panel goes while the user hasn't put it anywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
