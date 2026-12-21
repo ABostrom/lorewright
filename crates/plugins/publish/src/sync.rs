@@ -248,8 +248,21 @@ pub fn sync_once(root: &Path, round: &Round, errors: &dyn Fn(&Path) -> usize) ->
     let mut s = git::status(root)?;
     let mut committed_first = false;
     if fetched && s.behind > 0 {
-        let name = format!("refs/lorewright/before-sync/{}", stamp());
-        let marked = run(root, &["update-ref", &name, "HEAD"]).is_ok();
+        // Stamps are to the second, and two rounds can fall in one: never reuse (and so
+        // overwrite, or later delete) an earlier round's ref.
+        let base = format!("refs/lorewright/before-sync/{}", stamp());
+        let name = (0..)
+            .map(|k| {
+                if k == 0 {
+                    base.clone()
+                } else {
+                    format!("{base}-{k}")
+                }
+            })
+            .find(|n| run(root, &["rev-parse", "--verify", "--quiet", n]).is_err())
+            .unwrap_or(base);
+        // `update-ref <ref> <new> ""` refuses if the ref appeared in the meantime.
+        let marked = run(root, &["update-ref", &name, "HEAD", ""]).is_ok();
         let behind = s.behind;
         let mut pulled = git::pull(root);
         if pulled.is_err() {
