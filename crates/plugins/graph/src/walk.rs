@@ -197,7 +197,7 @@ fn hits(v: &Vault, line: &str, to: usize) -> Vec<usize> {
 }
 
 /// The sentence of `line` round byte `at`.
-fn sentence(line: &str, at: usize) -> String {
+pub(crate) fn sentence(line: &str, at: usize) -> String {
     // A full stop (or ! ?) followed by a space, or at the end of the line, ends a sentence.
     let stop = |k: usize, c: char| {
         let after = k + c.len_utf8();
@@ -282,6 +282,9 @@ pub struct Reach {
     pub via: usize,
     /// A hub or avoided note: reached, but not walked on from.
     pub stop: bool,
+    /// Reached along frontmatter fields only, every step of the way. A note reached through a
+    /// link in some note's text is a looser tie: "mentioned near", not "belongs to".
+    pub by_fields: bool,
 }
 
 /// Reference chains: the notes that link to `to`, the notes that link to those, and so on, `depth`
@@ -306,24 +309,45 @@ fn spread(
     let wide = hub_size(v);
     let mut seen = BTreeSet::from([c]);
     let mut out: Vec<Reach> = Vec::new();
-    let mut q = VecDeque::from([(c, 0usize)]);
-    while let Some((x, d)) = q.pop_front() {
-        if d >= depth || (x != c && !walk.through(l, x, wide)) {
-            continue;
+    // Level by level, so a note reachable at the same distance both ways is credited to the
+    // field route rather than to whichever text link happened to be found first.
+    let mut level: Vec<(usize, bool)> = vec![(c, true)];
+    for d in 0..depth {
+        let mut found: BTreeMap<usize, (usize, bool)> = BTreeMap::new();
+        for &(x, strong) in &level {
+            if x != c && !walk.through(l, x, wide) {
+                continue;
+            }
+            for j in next(x) {
+                if seen.contains(&j) || !walk.step(l, x, j) {
+                    continue;
+                }
+                let by_fields = strong && l.typed(x, j);
+                match found.get(&j) {
+                    Some(&(_, true)) => {}
+                    Some(_) if !by_fields => {}
+                    _ => {
+                        found.insert(j, (x, by_fields));
+                    }
+                }
+            }
         }
-        let mut step: Vec<usize> = next(x)
-            .into_iter()
-            .filter(|&j| walk.step(l, x, j) && seen.insert(j))
-            .collect();
-        step.sort_by_key(|&j| (crate::first_trait(v, j), v.notes[j].stem.to_lowercase()));
-        for j in step {
+        let mut step: Vec<(usize, usize, bool)> = found.into_iter().map(|(j, (x, f))| (j, x, f)).collect();
+        step.sort_by_key(|&(j, _, f)| (!f, crate::first_trait(v, j), v.notes[j].stem.to_lowercase()));
+        level.clear();
+        for (j, x, f) in step {
+            seen.insert(j);
             out.push(Reach {
                 i: j,
                 dist: d + 1,
                 via: x,
                 stop: !walk.through(l, j, wide),
+                by_fields: f,
             });
-            q.push_back((j, d + 1));
+            level.push((j, f));
+        }
+        if level.is_empty() {
+            break;
         }
     }
     out
@@ -437,7 +461,9 @@ mod tests {
     use super::*;
 
     fn vault(files: &[(&str, &str)]) -> (std::path::PathBuf, Vault) {
-        let root = std::env::temp_dir().join(format!("lw-walk-{}-{}", std::process::id(), files.len()));
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("lw-walk-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         for (name, text) in files {
@@ -467,6 +493,29 @@ mod tests {
         assert_eq!(r[0].from, ix("Ash"));
         assert_eq!(r[0].fields, ["province"]);
         assert_eq!(r[1].quote.as_deref(), Some("Youth: He fled to the vale at nine."));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn around_credits_the_field_route_over_text() {
+        // Centre names Aaa in its text and Keep in a field; both link Zed by field. Zed is two
+        // steps out either way, and should be credited to the field route through Keep.
+        let (root, v) = vault(&[
+            (
+                "Centre",
+                "---\ncomponents: [faction]\nseats_of_power: \"[[Keep]]\"\n---\nSee [[Aaa]].\n",
+            ),
+            ("Aaa", "---\ncomponents: [essay]\nabout: \"[[Zed]]\"\n---\n"),
+            ("Keep", "---\ncomponents: [settlement]\nruler: \"[[Zed]]\"\n---\n"),
+            ("Zed", "---\ncomponents: [character]\n---\n"),
+        ]);
+        let l = Links::of(&v);
+        let ix = |n: &str| find(&v, n).unwrap();
+        let all = around(&v, &l, ix("Centre"), 2, &Walk::all());
+        let zed = all.iter().find(|r| r.i == ix("Zed")).unwrap();
+        assert_eq!((zed.dist, zed.via, zed.by_fields), (2, ix("Keep"), true));
+        let aaa = all.iter().find(|r| r.i == ix("Aaa")).unwrap();
+        assert!(!aaa.by_fields);
         let _ = std::fs::remove_dir_all(&root);
     }
 

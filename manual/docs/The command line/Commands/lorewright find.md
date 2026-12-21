@@ -1,0 +1,44 @@
+---
+components: [command]
+status: done
+summary: "Every line holding all the words, with its note and heading; \"two words\" in quotes must appear together"
+area: "[[The command line]]"
+plugin: "[[Graph]]"
+usage: "lorewright find <words> [--where q | --view v] [--limit n] [--body]"
+group: find
+writes: "no"
+in_app: "[[Search]]"
+see_also:
+  - "[[Search]]"
+  - "[[Find anything]]"
+---
+# lorewright find
+
+Every line holding all the words, with its note and heading; "two words" in quotes must appear together.
+
+## Usage
+
+%% help: start %%
+`lorewright find <words> [--where q | --view v] [--limit n] [--body]`
+
+| Argument | What |
+|---|---|
+| `<words>` | words to find in a line, case ignored ("salt road" in quotes: a whole phrase) |
+| `--where <q>` | only in notes this query matches |
+| `--view <v>` | the same, with a saved view |
+| `--body` | only the text, not frontmatter fields |
+| `--limit <n>` | at most n lines (default 60) |
+
+Lines come grouped by note, each under the heading it sits beneath; a frontmatter hit shows as its field. Apostrophes don't matter: lions finds Lion's. Use it for exact words and prose nothing links to; `refs` and `chains` for how notes are tied.
+%% help: end %%
+
+## Examples
+
+```
+lorewright find "salt road"
+lorewright find tilsim --where faction
+```
+
+## Notes
+
+See [[Search]], [[Find anything]].

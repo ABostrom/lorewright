@@ -1,5 +1,6 @@
-//! The graph's CLI commands: `refs`, `around` and `chains`. Short answers, so a reader (or Claude)
-//! can follow links through the vault without opening notes one by one.
+//! The graph's CLI commands: `refs`, `around`, `chains` and `find`. Short answers, so a reader (or
+//! Claude) can follow links through the vault without opening notes one by one. `find` is the way
+//! in for words nothing links to: each line that holds them, with its note and heading.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,6 +49,8 @@ pub fn commands() -> Vec<Command> {
                 "  --no-text         don't walk links in the body\n",
                 "  --through-hubs    also walk through hub notes (realm, continent...)\n",
                 "  --limit n         at most n notes (default 300)\n",
+                "Notes tied by frontmatter fields all the way come first; those reached through some\n",
+                "note's text are listed after them as \"through text\" (looser ties).\n",
                 "Examples:\n",
                 "  lorewright around \"Lord Ashen\" --depth 2 --where character\n",
                 "  lorewright around \"Millford\" --fields province,inside --json"
@@ -76,11 +79,32 @@ pub fn commands() -> Vec<Command> {
             ),
             run: run_chains,
         },
+        Command {
+            name: "find",
+            about: "<words> [--where q | --view v] [--limit n] [--body]: every line holding all the words, with its note and heading; \"two words\" in quotes must appear together",
+            help: concat!(
+                "Arguments:\n",
+                "  <words>       words to find in a line, case ignored (\"salt road\" in quotes: a whole phrase)\n",
+                "Options:\n",
+                "  --where q     only in notes this query matches\n",
+                "  --view v      the same, with a saved view\n",
+                "  --body        only the text, not frontmatter fields\n",
+                "  --limit n     at most n lines (default 60)\n",
+                "Lines come grouped by note, each under the heading it sits beneath; a frontmatter hit\n",
+                "shows as its field. Apostrophes don't matter: lions finds Lion's. Use it for exact words\n",
+                "and prose nothing links to; `refs` and `chains` for how notes are tied.\n",
+                "Examples:\n",
+                "  lorewright find \"salt road\"\n",
+                "  lorewright find toll bridge --where settlement\n",
+                "  lorewright find ferry --body --json"
+            ),
+            run: run_find,
+        },
     ]
 }
 
 const VALUED: &[&str] = &["depth", "where", "view", "limit", "fields", "max", "len", "avoid"];
-const SWITCHES: &[&str] = &["no-text", "through-hubs", "short"];
+const SWITCHES: &[&str] = &["no-text", "through-hubs", "short", "body"];
 
 /// Split words into plain arguments, `--flag value` options and `--switch`es.
 fn parse<'a>(
@@ -333,7 +357,8 @@ fn run_around(cx: &CommandCx, args: &[String]) -> Res {
             .map(|r| {
                 let hop = Hop::of(&l, r.via, r.i);
                 json!({"name": name(v, r.i), "trait": first_trait(v, r.i), "dist": r.dist, "via": name(v, r.via),
-                       "fwd": fields_json(&hop.fwd), "back": fields_json(&hop.back), "hub": r.stop})
+                       "fwd": fields_json(&hop.fwd), "back": fields_json(&hop.back), "hub": r.stop,
+                       "by_fields": r.by_fields})
             })
             .collect();
         return Ok(
@@ -360,7 +385,9 @@ fn run_around(cx: &CommandCx, args: &[String]) -> Res {
             continue;
         }
         out.push_str(&format!("{d} step{}:\n", plural(d)));
-        let mut by_trait: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        // Per trait, the notes tied by fields all the way, then those reached through some
+        // note's text, which are looser ties.
+        let mut by_trait: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
         for r in here.iter().take(left) {
             let hop = Hop::of(&l, r.via, r.i);
             let item = if d == 1 {
@@ -368,11 +395,21 @@ fn run_around(cx: &CommandCx, args: &[String]) -> Res {
             } else {
                 format!("{} (via {})", name(v, r.i), name(v, r.via))
             };
-            by_trait.entry(first_trait(v, r.i)).or_default().push(item);
+            let e = by_trait.entry(first_trait(v, r.i)).or_default();
+            if d == 1 || r.by_fields {
+                e.0.push(item);
+            } else {
+                e.1.push(item);
+            }
         }
         left = left.saturating_sub(here.len());
-        for (t, items) in by_trait {
-            out.push_str(&format!("  {t}: {}\n", items.join("; ")));
+        for (t, (fields, text)) in by_trait {
+            if !fields.is_empty() {
+                out.push_str(&format!("  {t}: {}\n", fields.join("; ")));
+            }
+            if !text.is_empty() {
+                out.push_str(&format!("  {t}, through text: {}\n", text.join("; ")));
+            }
         }
     }
     if shown.len() > limit {
@@ -482,6 +519,175 @@ fn run_chains(cx: &CommandCx, args: &[String]) -> Res {
     Ok(out.trim_end().to_string())
 }
 
+/// Where line `line` (1-based, frontmatter counted) of a note's file sits: the frontmatter field it
+/// belongs to, or the heading it sits beneath (empty above the first heading).
+enum Place {
+    Field(String),
+    Heading(String),
+}
+
+fn place(text: &str, line: usize) -> Place {
+    let mut in_fm = text.starts_with("---");
+    let mut field = String::new();
+    let mut heading = String::new();
+    let mut fence = false;
+    for (k, l) in text.lines().enumerate().take(line) {
+        if in_fm {
+            if k > 0 && l.trim() == "---" {
+                in_fm = false;
+            } else if !l.starts_with([' ', '-', '\t'])
+                && let Some((f, _)) = l.split_once(':')
+            {
+                field = f.trim().to_string();
+            }
+            if k + 1 == line {
+                return Place::Field(field);
+            }
+            continue;
+        }
+        let t = l.trim();
+        if t.starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if !fence && let Some(h) = t.strip_prefix('#').filter(|h| h.starts_with(['#', ' '])) {
+            heading = lorewright_core::note::plain_links(h.trim_start_matches('#').trim())
+                .replace("**", "")
+                .replace("__", "");
+        }
+    }
+    Place::Heading(heading)
+}
+
+fn run_find(cx: &CommandCx, args: &[String]) -> Res {
+    let usage = "usage: lorewright find <words> [--where q | --view v] [--limit n] [--body]";
+    let (p, o) = parse(args, &["where", "view", "limit", "body"], usage)?;
+    if p.is_empty() {
+        return Err(usage.into());
+    }
+    // The shell has already taken the quotes off: a word with a space in it was a phrase.
+    let query: String = p
+        .iter()
+        .map(|w| {
+            if w.contains(char::is_whitespace) {
+                format!("\"{w}\"")
+            } else {
+                w.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let v = cx.vault;
+    let limit = number(&o, "limit", 60, usage)?;
+    let body_only = o.contains_key("body");
+    let narrow = narrowing(cx, &o)?;
+    let keep = |i: usize| {
+        narrow
+            .as_ref()
+            .is_none_or(|(_, e)| query::matches(e, &v.notes[i], cx.schema))
+    };
+    let mut texts: BTreeMap<usize, String> = BTreeMap::new();
+    let mut hits: Vec<(usize, usize, Place, String)> = Vec::new();
+    for h in lorewright_core::search::search(v, &query, usize::MAX) {
+        if !keep(h.note) {
+            continue;
+        }
+        let text = texts.entry(h.note).or_insert_with(|| {
+            std::fs::read_to_string(v.docs.join(&v.notes[h.note].rel)).unwrap_or_default()
+        });
+        let at = place(text, h.line);
+        if body_only && matches!(at, Place::Field(_)) {
+            continue;
+        }
+        let raw = text.lines().nth(h.line - 1).unwrap_or("");
+        let words = match at {
+            Place::Field(_) => h.text.clone(),
+            Place::Heading(_) if raw.trim_start().starts_with('#') => "(the heading itself)".to_string(),
+            Place::Heading(_) => {
+                // The sentence round the first word asked for, when it can be found as written;
+                // else the search's own cut of the line.
+                let first = lorewright_core::search::terms(&query)
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default();
+                let low = raw.to_lowercase();
+                match low.find(&first).filter(|_| low.len() == raw.len()) {
+                    Some(at) => lorewright_core::note::shorten(
+                        &lorewright_core::search::readable(&walk::sentence(raw, at)),
+                        240,
+                    ),
+                    None => lorewright_core::search::readable(&h.text),
+                }
+            }
+        };
+        hits.push((h.note, h.line, at, words));
+    }
+    let notes: BTreeSet<usize> = hits.iter().map(|h| h.0).collect();
+    if cx.json {
+        let list: Vec<Json> = hits
+            .iter()
+            .take(limit)
+            .map(|(i, line, at, words)| {
+                let (field, heading) = match at {
+                    Place::Field(f) => (Json::from(f.as_str()), Json::Null),
+                    Place::Heading(h) => (Json::Null, Json::from(h.as_str())),
+                };
+                json!({"name": name(v, *i), "trait": first_trait(v, *i), "path": v.notes[*i].rel,
+                       "line": line, "field": field, "heading": heading, "text": words})
+            })
+            .collect();
+        return Ok(
+            json!({"query": query, "narrowed_by": narrow.map(|n| n.0), "lines": hits.len(),
+                         "notes": notes.len(), "hits": list})
+            .to_string(),
+        );
+    }
+    let mut out = format!(
+        "{query}: {} line{} in {} note{}",
+        hits.len(),
+        plural(hits.len()),
+        notes.len(),
+        plural(notes.len())
+    );
+    if let Some((q, _)) = &narrow {
+        out.push_str(&format!(" matching {q}"));
+    }
+    out.push('\n');
+    let mut last = None;
+    for (i, _, at, words) in hits.iter().take(limit) {
+        if last != Some(*i) {
+            out.push_str(&format!("{}\n", labelled(v, *i)));
+            last = Some(*i);
+        }
+        match at {
+            Place::Field(f) => out.push_str(&format!(
+                "  field {f}: {}\n",
+                words.trim_start_matches(&format!("{f}:")).trim()
+            )),
+            Place::Heading(h) if h.is_empty() => out.push_str(&format!("  {words}\n")),
+            Place::Heading(h) => out.push_str(&format!("  {h}: {words}\n")),
+        }
+    }
+    if hits.len() > limit {
+        out.push_str(&format!("… {} more lines (--limit)\n", hits.len() - limit));
+    }
+    Ok(out.trim_end().to_string())
+}
+
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn place_names_the_field_or_heading() {
+        let text = "---\nprovince: \"[[Vale]]\"\ntags:\n  - salt\n---\nIntro line.\n## The **Road**\nSalt carts pass.\n";
+        assert!(matches!(place(text, 2), Place::Field(f) if f == "province"));
+        assert!(matches!(place(text, 4), Place::Field(f) if f == "tags"));
+        assert!(matches!(place(text, 6), Place::Heading(h) if h.is_empty()));
+        assert!(matches!(place(text, 8), Place::Heading(h) if h == "The Road"));
+    }
 }

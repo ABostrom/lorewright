@@ -172,16 +172,21 @@ Changes: nothing (read only). From: built-in.
 Notes that name this one (or an alias) in plain text without linking it
 
 ```
-lorewright mentions <note> [--link] [--limit <n>]
+lorewright mentions [<note>] [--all] [--first] [--link] [--limit <n>]
 ```
 
-- `<note>`: The note whose name to look for
+With --all, every note named somewhere without a link, most-mentioned first: the links still to make
+
+- `<note>`: The note whose name to look for (leave out with --all)
+- `--all`: Every note in the vault, counted: how often each is named without a link. Counts only mentions written with a capital, so a note called Nature isn't credited with "nature"
+- `--first`: Only the first mention in each note, written with a capital, and only in notes that don't link it anywhere yet (the wiki habit: link a name the first time a note uses it)
 - `--link`: Turn every mention listed into a link
 - `--limit <n>`: How many to list (default 50)
 
 ```
 lorewright mentions Greyvale
-lorewright mentions Greyvale --link --dry-run
+lorewright mentions Greyvale --first --link --dry-run
+lorewright mentions --all --limit 20
 ```
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --link; otherwise nothing. From: built-in.
@@ -1364,6 +1369,8 @@ Options:
   --no-text         don't walk links in the body
   --through-hubs    also walk through hub notes (realm, continent...)
   --limit n         at most n notes (default 300)
+Notes tied by frontmatter fields all the way come first; those reached through some
+note's text are listed after them as "through text" (looser ties).
 ```
 
 ```
@@ -1399,6 +1406,35 @@ Shortest chains first, fewest text-only steps leading. `-province->` is a field 
 ```
 lorewright chains "Lord Ashen" "Millford"
 lorewright chains "Lord Ashen" "Millford" --no-text --max 3 --json
+```
+
+Changes: nothing (read only). From: plugin graph.
+
+### find
+
+every line holding all the words, with its note and heading; "two words" in quotes must appear together
+
+```
+lorewright find <words> [--where q | --view v] [--limit n] [--body]
+```
+
+```
+Arguments:
+  <words>       words to find in a line, case ignored ("salt road" in quotes: a whole phrase)
+Options:
+  --where q     only in notes this query matches
+  --view v      the same, with a saved view
+  --body        only the text, not frontmatter fields
+  --limit n     at most n lines (default 60)
+Lines come grouped by note, each under the heading it sits beneath; a frontmatter hit
+shows as its field. Apostrophes don't matter: lions finds Lion's. Use it for exact words
+and prose nothing links to; `refs` and `chains` for how notes are tied.
+```
+
+```
+lorewright find "salt road"
+lorewright find toll bridge --where settlement
+lorewright find ferry --body --json
 ```
 
 Changes: nothing (read only). From: plugin graph.
