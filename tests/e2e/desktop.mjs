@@ -346,7 +346,7 @@ await test("shortcuts still work after a view covers the note being typed in", a
   type("Millford");
   await sleep(300);
   key("Return");
-  await waitFor("Geography/Millford.md", 15000, { right: 1230 });
+  await waitFor("Three mills", 15000, { right: 340 });
 });
 
 await test("a plugin's panel goes when it is switched off and comes back in its place", async () => {
