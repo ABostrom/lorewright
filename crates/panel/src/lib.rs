@@ -21,5 +21,5 @@ pub use canvas::{
 pub use driver::Driver;
 pub use event::{Answer, Camera, Click, Drag, Drop, Event, Mods, Request};
 pub use node::*;
-pub use panel::{Cx, Dock, Panel, PanelSpec, Saved, Slot, Status, Takes};
+pub use panel::{Around, Cx, Dock, Panel, PanelSpec, SAVED_VIEWS, Saved, Slot, Status, Taker, Takes};
 pub use value::{Props, Value};

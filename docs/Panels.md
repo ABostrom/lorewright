@@ -33,6 +33,7 @@ makes it. Layouts and hand-overs find a panel by its **role** (`map`, `graph`), 
 | `view` | after every event, unless the event called `cx.same()` |
 | `layer` | when a canvas layer's `rev` changes |
 | `rows` | when rows of a list or table come into view |
+| `keys` | when a Shift click or Ctrl A chooses rows that were never drawn |
 | `blob` | once per name, for a picture the panel makes itself |
 | `event` | whenever something happens |
 | `save` | when the panel shuts, and now and then before |
@@ -40,6 +41,11 @@ makes it. Layouts and hand-overs find a panel by its **role** (`map`, `graph`), 
 `cx` has the vault, its types and the open note. In `event` it also takes requests: change notes
 (`cx.change`), open one, hand a query to another panel, start a job. They are done after `event`
 returns, and a change's or a job's outcome arrives as `Event::Done`.
+
+`cx` also knows a little of the panels around it. `cx.takers()` lists the ones a query can be handed
+to, for "Show on timeline" buttons. `cx.shared(topic)` reads a value any panel may `share`, and
+everyone hears `Event::Shared` when it changes. The vault's saved views are such a value:
+`cx.saved_views()` and `cx.edit_views(..)`, and Lorewright writes the list to the vault.
 
 ## Widgets
 
@@ -55,7 +61,28 @@ Three rules:
   tree gives back replaces it only when it differs from what was last sent.
 
 Dialogs and popovers are widgets too: put a `dialog` in the tree to open it, leave it out to shut it.
+An input is also done when the user leaves it, on the way to Cancel perhaps, so never act on that:
+give the button that acts `enter`, and Enter presses it.
 `note` links open their note by themselves.
+
+## Lists
+
+A `list`, `table` or tree says how many rows it has, and Lorewright asks `rows` for the ones on
+screen. Raise its `rev` when the rows change. With `select`, Lorewright does the arrow keys, Home and
+End, Ctrl and Shift clicks and Ctrl A, and sends what is chosen; the panel gives it back as
+`selected`.
+
+| The user | The panel hears |
+|---|---|
+| clicks a row, or moves with the arrows | `Selected`, the row clicked last at the end |
+| clicks a row with `clicks` | `Selected`, then `Clicked` with the row's key, the keys held and the count |
+| double-clicks a row | `Opened`, or `Clicked` with a count of 2 if it has `clicks` |
+| presses Enter or Space on a row | `Opened` |
+| middle-clicks a row with `clicks` | `Clicked` with `middle`, and nothing is chosen |
+| clicks the arrow of a row that folds, or presses Left or Right on it | `Folded`: change the rows to match |
+| right-clicks a row | `Selected` if it wasn't chosen, then the menu from the tree that comes back |
+| picks from the menu | `Changed` on the `context-menu` |
+| drags a row with `drag` | nothing; the widget it lands on hears `Dropped`, with every chosen row's `drag` |
 
 ## The canvas
 
@@ -77,8 +104,13 @@ d.click("add");
 assert!(d.shows("1 so far"));
 ```
 
-`d.set` gives a control a value, `d.drag_shape` drags, `d.asked()` returns the requests made, and
-`d.done` answers one.
+`d.set` gives a control a value, `d.typing` types without finishing and `d.enter` presses Enter.
+`d.drag_shape` drags a shape. `d.asked()` returns the requests made, and `d.done` answers one.
+
+A row is clicked by its key like anything else, and chosen as the app would choose it;
+`d.click_as` holds Ctrl or Shift. `d.right_click(row, "rename")` picks from its menu, `d.drag_onto`
+drags one widget to another, and `d.double_click`, `d.open_row`, `d.fold`, `d.choose` and
+`d.choose_all` do the rest. Each fails the test where the app would have done nothing.
 
 ## Moving an old gpui panel across
 

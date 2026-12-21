@@ -98,24 +98,24 @@ widgets! {
     "image": "A picture: a file of the vault's (`path`), or one the panel sent (`blob`); `fit`: contain, cover, none" ["path", "blob", "fit"];
     "progress": "How far along something is, 0 to 1; without `part`, that it is busy" ["part"];
     // Controls
-    "button" (keyed): "`style`: plain, primary, ghost, danger, link" ["text", "icon", "style", "small", "disabled", "selected", "keys"];
+    "button" (keyed): "`style`: plain, primary, ghost, danger, link; `enter`: Enter presses it, from an input beside it or anywhere in its dialog" ["text", "icon", "style", "small", "disabled", "selected", "keys", "enter"];
     "switch" (keyed): "On or off" ["on", "text", "disabled"];
     "checkbox" (keyed): "On or off, in a list" ["on", "text", "disabled"];
     "choice" (keyed): "Buttons in a row, one of them on; children are options" ["value", "small", "disabled"];
     "select" (keyed): "A drop-down; children are options" ["value", "placeholder", "disabled", "search"];
-    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; children are suggestions" ["value", "placeholder", "mode", "live", "error", "disabled", "small", "focus"];
+    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; `clear`: a × that empties it; `mono`: fixed-width text; children are suggestions" ["value", "placeholder", "mode", "live", "error", "disabled", "small", "focus", "clear", "mono"];
     "slider" (keyed): "A number between two ends" ["value", "min", "max", "step", "disabled"];
     "colour" (keyed): "A colour picker" ["value", "disabled"];
     "option": "One entry of a choice, select, menu or suggestion list; `value` is what is sent" ["value", "text", "icon", "about", "disabled", "checked", "keys", "danger"];
     "menu" (keyed): "A button that opens a menu; children are options, dividers and more menus" ["text", "icon", "style", "small", "disabled"];
-    "context-menu" (keyed): "The menu a right click on its parent opens; children as in a menu. In a list or table it is every row's, and the row clicked is chosen first" [];
+    "context-menu" (keyed): "The menu a right click on its parent opens; children as in a menu. In a list or table it is every row's, and the row clicked is chosen first; a row may hold its own instead" [];
     "tabs" (keyed): "Tabs across the top; children are tabs" ["value"];
     "tab": "One tab of tabs: its contents are its children, needed only while it is on" ["value", "text", "icon"];
     // Lists: Lorewright asks for the rows on screen, see `Panel::rows`
     "list" (keyed): "`count` rows of `row-height`, or tiles side by side with `tile-width`; `select`: none, one or many; `selected`: the rows' keys. Dragging a chosen row carries every chosen one" ["count", "row-height", "tile-width", "select", "selected", "reveal", "rev", "columns"];
     "table" (keyed): "A list with headings; children are columns" ["count", "row-height", "select", "selected", "reveal", "rev", "sort", "descending"];
-    "column-head": "One column of a table" ["value", "text", "sortable", "resizable", "end"];
-    "item" (keyed): "One row; in a table it has a child per column. `depth` and `open` make a tree (`open` only on rows that fold)" ["depth", "open", "strong"];
+    "column-head": "One column of a table; children, such as a filter box, go under its heading. A sortable one needs a key, and a click on it is `Clicked` with that" ["value", "text", "sortable", "resizable", "end"];
+    "item" (keyed): "One row; in a table it has a child per column, and may end with a context-menu. `depth` and `open` make a tree (`open` only on rows that fold)" ["depth", "open", "strong"];
     // Drawing
     "canvas" (keyed): "Shapes the user pans and zooms; children are layers. See `canvas`" [
         "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside"];
@@ -250,7 +250,8 @@ impl Node {
                 format!("{} '{}'", n.kind, n.key)
             };
             if n.key.is_empty() {
-                let answers = n.props.flag("clicks") || n.props.get("accept").is_some();
+                let answers =
+                    ["clicks", "sortable"].iter().any(|p| n.props.flag(p)) || n.props.get("accept").is_some();
                 if spec.keyed || answers {
                     out.push(format!("{at} needs a key"));
                 }

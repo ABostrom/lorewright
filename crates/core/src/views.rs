@@ -60,7 +60,8 @@ pub fn free_name(views: &[View], name: &str) -> String {
 /// A vault's saved views as an app keeps them while it runs: the list, the one the content browser
 /// has loaded (by name, so a rename or reload keeps it), and the last one deleted, so it can be put
 /// back. The Outliner lists them and the content browser changes them; both share this one copy.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Saved {
     pub list: Vec<View>,
     /// The view last loaded or saved in the content browser, by name.

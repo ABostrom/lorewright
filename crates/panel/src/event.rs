@@ -25,6 +25,8 @@ pub struct Click {
     /// 1, or 2 for a double click (its first click is sent too).
     pub count: u8,
     pub right: bool,
+    /// The middle button: by custom, open it in a new tab.
+    pub middle: bool,
     pub mods: Mods,
 }
 
@@ -76,17 +78,21 @@ pub enum Event {
         value: Value,
         done: bool,
     },
-    /// The rows now chosen in a list, or the shapes in a box drawn on a canvas.
+    /// The rows now chosen in a list, or the shapes in a box drawn on a canvas. The row clicked or
+    /// moved to last comes last, where it is still chosen. A right click on a row that isn't chosen
+    /// chooses it alone first.
     Selected {
         key: String,
         keys: Vec<String>,
     },
-    /// A row was opened: double click, or Enter.
+    /// A row was opened: double click, Enter or Space. A row with `clicks` gets its double click as
+    /// `Clicked`, with a count of 2, and only the keys as this.
     Opened {
         key: String,
         row: String,
     },
-    /// A tree's row was folded (`open` false) or unfolded.
+    /// A tree's row was folded (`open` false) or unfolded, by its arrow or the arrow keys. It is
+    /// the panel that folds it, in its next rows.
     Folded {
         key: String,
         row: String,
@@ -116,7 +122,13 @@ pub enum Event {
     VaultChanged,
     /// Another panel handed over a query to show ([`crate::PanelSpec::takes`]).
     Query(String),
-    /// A value other panels share changed: its topic, and it as JSON (None: cleared).
+    /// A saved view was chosen for this panel to show. `name` finds it, with its order and layout, in
+    /// [`crate::Cx::saved_views`]; a panel that only takes queries can go by `query`.
+    View {
+        name: String,
+        query: String,
+    },
+    /// A shared value ([`crate::Cx::shared`]) changed, whoever changed it, this panel included: its topic, and it as JSON (None: cleared).
     Shared {
         topic: String,
         json: Option<String>,
@@ -169,7 +181,8 @@ pub enum Request {
         tab: bool,
         front: bool,
     },
-    /// Open one of Lorewright's own dialogs: `new-note`, `rename`, `move`, `move-folder`, `delete`.
+    /// Open one of Lorewright's own dialogs: `new-note` (`folder`, or `like`: a note to start
+    /// from), `rename`, `move`, `delete` (`note`), `move-folder` (`folder`). Notes are given by path.
     Ask {
         what: String,
         props: Props,
@@ -177,6 +190,12 @@ pub enum Request {
     /// Give a query to another panel that takes them, and bring it forward.
     Hand {
         to: String,
+        query: String,
+    },
+    /// Have another panel show a saved view, and bring it forward.
+    HandView {
+        to: String,
+        name: String,
         query: String,
     },
     /// Share a value with the other panels, or clear it.
@@ -204,7 +223,7 @@ pub enum Request {
     Focus {
         key: String,
     },
-    /// Scroll a list to a row.
+    /// Scroll a list just far enough to show a row, once the tree that follows this event is up.
     Reveal {
         key: String,
         row: usize,
