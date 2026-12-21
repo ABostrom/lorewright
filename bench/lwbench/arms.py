@@ -1,0 +1,309 @@
+"""Arms: ways an agent could answer a task. Each runs real commands in the vault and keeps every
+command and its output, so cost is measured on what an agent would have read.
+
+  grep        the careful baseline: find, grep and cat, used the way a good agent uses them
+              (narrow patterns, -l where it only needs file names, reading only what it must)
+  lorewright  the Lorewright CLI, reading its --json output (more verbose than its text output,
+              so this arm's cost is if anything overstated)
+
+An arm answers from the outputs alone, with perfect reasoning: the benchmark measures what the
+tools let an agent find and what it costs to read, not how well a model reasons. (A live-agent
+arm, where a model drives the tools itself, is the next layer; see bench/README.md.)
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+
+
+@dataclass
+class Call:
+    cmd: str
+    out: str
+    secs: float
+
+
+@dataclass
+class Run:
+    answer: object = None
+    calls: list = field(default_factory=list)
+    failed: str | None = None
+
+
+class Shell:
+    def __init__(self, root: Path, run: Run):
+        self.root, self.run = root, run
+
+    def __call__(self, cmd: str) -> str:
+        t = time.perf_counter()
+        p = subprocess.run(["bash", "-c", cmd], cwd=self.root, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        out = p.stdout + p.stderr
+        self.run.calls.append(Call(cmd, out, time.perf_counter() - t))
+        return out
+
+
+def q(s: str) -> str:
+    return shlex.quote(s)
+
+
+def stem(path: str) -> str:
+    return Path(path.strip()).stem
+
+
+def frontmatter(text: str) -> dict[str, list[str]]:
+    """Field -> link targets, read from a note's text as an agent would."""
+    out: dict[str, list[str]] = {}
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return out
+    key = None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        if not line.startswith((" ", "-")) and ":" in line:
+            key, val = line.split(":", 1)
+            out[key] = [m.group(1) for m in LINK.finditer(val)]
+        elif key:
+            out[key] += [m.group(1) for m in LINK.finditer(line)]
+    return out
+
+
+def body_links(text: str) -> list[str]:
+    parts = text.split("\n---\n", 1)
+    return [m.group(1) for m in LINK.finditer(parts[1] if len(parts) > 1 else text)]
+
+
+# --- grep ------------------------------------------------------------------------------------
+
+class Grep:
+    name = "grep"
+    MAX_CALLS = 400
+
+    def __init__(self, root: Path):
+        self.root = root
+        self._paths = None
+
+    def find(self, sh: Shell, name: str) -> str | None:
+        out = sh(f"find docs -name {q(name + '.md')}").strip().split("\n")
+        return out[0] if out and out[0] else None
+
+    def run(self, task) -> Run:
+        r = Run()
+        sh = Shell(self.root, r)
+        try:
+            r.answer = getattr(self, task.family)(sh, **task.args)
+        except Exception as e:  # an arm that breaks scores zero on that task
+            r.failed = f"{type(e).__name__}: {e}"
+        return r
+
+    def lookup(self, sh, note, field):
+        p = self.find(sh, note)
+        out = sh(f"grep -A20 -E {q('^' + field + ':')} {q(p)}")
+        vals = frontmatter("---\n" + out.split("\n---")[0] + "\n---").get(field, [])
+        return frozenset(vals)
+
+    def refs(self, sh, note):
+        p = self.find(sh, note)
+        pat = r"\[\[" + re.escape(note) + r"(\||#|\]\])"
+        out = sh(f"grep -rliE --include='*.md' {q(pat)} docs")
+        return frozenset(stem(x) for x in out.split("\n") if x.strip() and stem(x) != note)
+
+    def _links(self, sh, name, fields_only):
+        """Neighbours of a note, both ways: read it, and grep for notes that link to it."""
+        p = self.find(sh, name)
+        out = set()
+        if p:
+            text = sh(f"cat {q(p)}")
+            fm = frontmatter(text)
+            out |= {t for vs in fm.values() for t in vs}
+            if not fields_only:
+                out |= set(body_links(text))
+        if fields_only:
+            pat = r'^(\s+- |[a-z_]+: )"\[\[' + re.escape(name) + r'(\||\]\])'
+        else:
+            pat = r"\[\[" + re.escape(name) + r"(\||#|\]\])"
+        back = sh(f"grep -rliE --include='*.md' {q(pat)} docs")
+        out |= {stem(x) for x in back.split("\n") if x.strip()}
+        return {x for x in out if x.lower() != name.lower()}
+
+    def path(self, sh, a, b):
+        seen, frontier, d = {a.lower()}, [a], 0
+        while frontier and len(sh.run.calls) < self.MAX_CALLS:
+            d += 1
+            nxt = []
+            for x in frontier:
+                for y in self._links(sh, x, fields_only=False):
+                    if y.lower() == b.lower():
+                        return d
+                    if y.lower() not in seen:
+                        seen.add(y.lower())
+                        nxt.append(y)
+                if len(sh.run.calls) >= self.MAX_CALLS:
+                    break
+            frontier = nxt
+        return None
+
+    def neighbourhood(self, sh, note, kind, depth):
+        seen, frontier = {note}, {note}
+        for _ in range(depth):
+            frontier = {y for x in frontier for y in self._links(sh, x, fields_only=True)} - seen
+            seen |= frontier
+        cand = sorted(seen - {note})
+        if not cand:
+            return frozenset()
+        files = [p for p in (self._paths_of(sh, cand)) if p]
+        out = sh("grep -l -F " + q(f"components: [{kind}]") + " " + " ".join(q(f) for f in files)) if files else ""
+        return frozenset(stem(x) for x in out.split("\n") if x.strip())
+
+    def _paths_of(self, sh, names):
+        # One listing of every note, read once, then matched by name (as an agent would keep it).
+        if self._paths is None:
+            listing = sh("find docs -name '*.md'")
+            self._paths = {stem(x).lower(): x for x in listing.split("\n") if x.strip()}
+        return [self._paths.get(n.lower()) for n in names]
+
+    def filter(self, sh, kind, f1, x, f2, y):
+        p1 = "^" + f1 + r': "\[\[' + re.escape(x) + r'(\||\]\])'
+        files = sh(f"grep -rlE --include='*.md' {q(p1)} docs").split()
+        files = [f for f in sh(f"grep -rlE --include='*.md' {q(p1)} docs").split("\n") if f.strip()]
+        if not files:
+            return frozenset()
+        out = sh(f"grep -H -A12 -E {q('^(components|' + f2 + '):')} " + " ".join(q(f) for f in files))
+        hits = set()
+        cur, in_f2, kind_ok = None, False, {}
+        for line in out.split("\n"):
+            m = re.match(r"^(.*\.md)[:-](.*)$", line)
+            if not m:
+                continue
+            f, rest = m.group(1), m.group(2)
+            if rest.startswith("components:"):
+                kind_ok[f] = f"[{kind}]" in rest
+                in_f2 = False
+            elif rest.startswith(f2 + ":"):
+                in_f2 = True
+                if f"[[{y}]]" in rest:
+                    hits.add(f)
+            elif in_f2 and rest.startswith("  - "):
+                if f"[[{y}]]" in rest:
+                    hits.add(f)
+            else:
+                in_f2 = False
+        return frozenset(stem(f) for f in hits if kind_ok.get(f))
+
+    def ancestors(self, sh, note, field, depth):
+        up, frontier = set(), [note]
+        for _ in range(depth):
+            nxt = []
+            for x in frontier:
+                p = self.find(sh, x)
+                if not p:
+                    continue
+                vals = frontmatter(sh(f"cat {q(p)}")).get(field, [])
+                nxt += [v for v in vals if v not in up]
+                up |= set(vals)
+            frontier = nxt
+        return frozenset(up)
+
+    def missing(self, sh):
+        out = sh("comm -23 <(grep -rhoE --include='*.md' '\\[\\[[^]|#]+' docs | sed 's/\\[\\[//' "
+                 "| sort -u) <(find docs -name '*.md' -printf '%f\\n' | sed 's/\\.md$//' | sort -u)")
+        return frozenset(x for x in out.split("\n") if x.strip())
+
+    def unlinked(self, sh, note):
+        out = sh(f"grep -rnwF --include='*.md' {q(note)} docs | grep -vF {q('[[' + note)}")
+        return frozenset(stem(l.split(":", 1)[0]) for l in out.split("\n")
+                         if l.strip() and stem(l.split(":", 1)[0]) != note
+                         and not l.split(":", 2)[-1].startswith("# "))
+
+    def phrase(self, sh, phrase):
+        out = sh(f"grep -rliF --include='*.md' {q(phrase)} docs")
+        return frozenset(stem(x) for x in out.split("\n") if x.strip())
+
+
+# --- lorewright ------------------------------------------------------------------------------
+
+class Lorewright:
+    name = "lorewright"
+
+    def __init__(self, root: Path, exe: str):
+        self.root, self.exe = root, exe
+
+    def run(self, task) -> Run:
+        r = Run()
+        sh = Shell(self.root, r)
+        self.sh = sh
+        try:
+            r.answer = getattr(self, task.family)(**task.args)
+        except Exception as e:
+            r.failed = f"{type(e).__name__}: {e}"
+        return r
+
+    def lw(self, *args) -> dict | list:
+        out = self.sh(" ".join([q(self.exe)] + [q(a) for a in args] + ["--json"]))
+        return json.loads(out)
+
+    @staticmethod
+    def names(vals):
+        return [m.group(1) for v in vals for m in LINK.finditer(v)] if isinstance(vals, list) else \
+            [m.group(1) for m in LINK.finditer(vals or "")]
+
+    def lookup(self, note, field):
+        return frozenset(self.names(self.lw("get", note, "--fields", field)["fields"].get(field) or []))
+
+    def refs(self, note):
+        return frozenset(r["name"] for r in self.lw("refs", note, "--limit", "1000000")["refs"])
+
+    def path(self, a, b):
+        c = self.lw("chains", a, b, "--max", "1", "--len", "12", "--short", "--through-hubs")["chains"]
+        return len(c[0]) if c else None
+
+    def neighbourhood(self, note, kind, depth):
+        d = self.lw("around", note, "--depth", str(depth), "--no-text", "--through-hubs",
+                    "--where", kind, "--limit", "1000000")
+        return frozenset(n["name"] for n in d["notes"])
+
+    def filter(self, kind, f1, x, f2, y):
+        rows = self.lw("query", f"{kind} && {f1} == [[{x}]] && {f2} contains [[{y}]]", "--limit", "1000000")
+        return frozenset(r["name"] for r in rows)
+
+    def ancestors(self, note, field, depth):
+        up, frontier = set(), [note]
+        for _ in range(depth):
+            nxt = []
+            for x in frontier:
+                vals = self.names(self.lw("get", x, "--fields", field)["fields"].get(field) or [])
+                nxt += [v for v in vals if v not in up]
+                up |= set(vals)
+            frontier = nxt
+        return frozenset(up)
+
+    def missing(self):
+        return frozenset(m["name"] for m in self.lw("missing", "--limit", "1000000")["missing"])
+
+    def unlinked(self, note):
+        return frozenset(m["name"] for m in self.lw("mentions", note, "--limit", "1000000"))
+
+    def phrase(self, phrase):
+        return frozenset(h["name"] for h in self.lw("find", phrase, "--body", "--limit", "1000000")["hits"])
+
+
+def lorewright_exe() -> str | None:
+    """$LOREWRIGHT, else the workspace's own build, else lorewright on PATH."""
+    env = os.environ.get("LOREWRIGHT")
+    if env:
+        return env
+    here = Path(__file__).resolve().parents[2] / "target"
+    for p in (here / "release" / "lorewright", here / "debug" / "lorewright"):
+        if p.exists():
+            return str(p)
+    from shutil import which
+    return which("lorewright")
