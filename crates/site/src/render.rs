@@ -31,7 +31,7 @@ pub fn is_public(rel: &str, publish: Option<&str>) -> bool {
 /// hook): "Behind the screen" sections and callouts (GM notes), secret `[!truth]` callouts and the
 /// stance lines of claims (knowledge)... The site knows none of that markup itself.
 pub fn strip_secrets(md: &str) -> String {
-    lorewright_core::visibility::cut(md, lorewright_core::visibility::Audience::Public)
+    lorewright_core::visibility::cut(md, lorewright_core::visibility::Trust::Public)
 }
 
 pub fn escape(s: &str) -> String {
@@ -274,7 +274,7 @@ mod tests {
                 .filter(|b| b.title().eq_ignore_ascii_case("behind the screen"))
                 .map(|b| lorewright_core::visibility::Hidden {
                     lines: b.lines,
-                    from: lorewright_core::visibility::Audience::Public,
+                    from: lorewright_core::visibility::Trust::Public,
                 })
                 .collect()
         }

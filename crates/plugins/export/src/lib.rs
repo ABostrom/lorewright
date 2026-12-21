@@ -105,14 +105,14 @@ fn export_foundry(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
     Ok(files)
 }
 
-fn audience(public: bool) -> Audience {
-    if public { Audience::Public } else { Audience::Gm }
+fn audience(public: bool) -> Trust {
+    if public { Trust::Public } else { Trust::Full }
 }
 
 /// Who the export is for: the plugin host's, shared with the site and handouts. `Public` follows
-/// the wiki's hiding rules (no `Story/`, no `publish: false`, no secrets); `Gm` gets everything but
+/// the wiki's hiding rules (no `Story/`, no `publish: false`, no secrets); `Full` gets everything but
 /// `%% comments %%`.
-pub use lorewright_plugin::Audience;
+pub use lorewright_core::visibility::Trust;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -133,7 +133,7 @@ impl Format {
 /// The notes an export holds and how it treats everything else.
 pub struct Selection<'a> {
     pub vault: &'a Vault,
-    pub audience: Audience,
+    pub audience: Trust,
     /// Indices of the exported notes, sorted by name.
     pub notes: Vec<usize>,
     set: BTreeSet<usize>,
@@ -144,7 +144,7 @@ impl<'a> Selection<'a> {
     pub fn new(
         vault: &'a Vault,
         schema: Option<&Schema>,
-        audience: Audience,
+        audience: Trust,
         filter: Option<&str>,
     ) -> Result<Self, String> {
         let expr = filter.map(query::parse).transpose()?;
@@ -171,7 +171,7 @@ impl<'a> Selection<'a> {
     }
 
     /// A selection of notes already picked (indices sorted by name).
-    pub fn of(vault: &'a Vault, audience: Audience, notes: Vec<usize>) -> Self {
+    pub fn of(vault: &'a Vault, audience: Trust, notes: Vec<usize>) -> Self {
         let set = notes.iter().copied().collect();
         Selection {
             vault,
@@ -194,9 +194,9 @@ impl<'a> Selection<'a> {
     }
 }
 
-fn visible(v: &Vault, audience: Audience, i: usize) -> bool {
+fn visible(v: &Vault, audience: Trust, i: usize) -> bool {
     let n = &v.notes[i];
-    audience == Audience::Gm || render::is_public(&n.rel, n.field("publish"))
+    audience == Trust::Full || render::is_public(&n.rel, n.field("publish"))
 }
 
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
@@ -204,9 +204,9 @@ static BLANKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[ \t]*(\n[ \t]*
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]]+?)\]\]").unwrap());
 
 /// A note's body with what the audience mustn't see cut out. Links are left as they are.
-pub fn clean_body(md: &str, audience: Audience) -> String {
+pub fn clean_body(md: &str, audience: Trust) -> String {
     let md = COMMENT.replace_all(md, "");
-    if audience == Audience::Gm {
+    if audience == Trust::Full {
         return md.trim().to_string();
     }
     // What the switched-on plugins hide, as on the site, so the two never drift.
@@ -286,7 +286,7 @@ fn fields(sel: &Selection, i: usize) -> (serde_json::Map<String, Value>, serde_j
     let mut fields = serde_json::Map::new();
     let mut links = serde_json::Map::new();
     for (k, raw) in &n.meta {
-        if k == "components" || (sel.audience == Audience::Public && k == "publish") {
+        if k == "components" || (sel.audience == Trust::Public && k == "publish") {
             continue;
         }
         if let Some((v, l)) = field_value(raw, sel) {
@@ -329,7 +329,7 @@ pub fn to_json(sel: &Selection) -> Value {
     json!({
         "format": "lorewright-export",
         "version": 1,
-        "audience": match sel.audience { Audience::Public => "public", Audience::Players => "players", Audience::Gm => "gm" },
+        "audience": match sel.audience { Trust::Public => "public", Trust::Shared => "players", Trust::Full => "gm" },
         "traits": traits,
         "notes": notes,
     })
@@ -508,7 +508,7 @@ pub fn run(
         vault: sel.vault,
         schema,
         notes: &sel.notes,
-        public: sel.audience == Audience::Public,
+        public: sel.audience == Trust::Public,
         bundle: &bundle,
         exporter: exporter.name,
         options,
@@ -553,7 +553,7 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let mut format: Option<String> = None;
     let mut out = None;
     let mut filter: Option<String> = None;
-    let mut audience = Audience::Public;
+    let mut audience = Trust::Public;
     let mut options = std::collections::BTreeMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -576,8 +576,8 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             }
             "--audience" => {
                 audience = match val()?.as_str() {
-                    "public" => Audience::Public,
-                    "gm" => Audience::Gm,
+                    "public" => Trust::Public,
+                    "gm" => Trust::Full,
                     other => return Err(format!("unknown audience '{other}' (public or gm)")),
                 }
             }
