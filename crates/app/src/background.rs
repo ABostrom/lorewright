@@ -25,6 +25,23 @@ pub async fn within<T: Unpin + 'static>(mut job: Task<T>, mut limit: Task<()>) -
     .await
 }
 
+/// Run a plugin's code on a thread of its own, with what is installed now. None if it crashed. A
+/// plugin may take seconds, or never come back, so it gets neither the window's thread nor one of
+/// the few that the app's own background work shares.
+pub fn away<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> impl Future<Output = Option<T>> + 'static {
+    let plugins = lorewright_core::snapshot::current();
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let started = std::thread::Builder::new().name("plugin".into()).spawn(move || {
+        let _ = tx.send(lorewright_core::snapshot::with(plugins, f));
+    });
+    if let Err(e) = started {
+        log::warn!("couldn't start a thread: {e}");
+    }
+    async move { rx.await.ok() }
+}
+
 /// Lets one job of a kind run at a time, so a slow one isn't asked again on every key press.
 #[derive(Clone, Default)]
 pub struct OneAtATime(Arc<AtomicBool>);

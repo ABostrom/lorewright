@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::ops::Ops;
 
-use crate::state::Lore;
+use crate::state::{Change, Lore};
 
 /// How many traits show as buttons; the rest are behind "More…".
 const SHOWN: usize = 12;
@@ -29,6 +29,8 @@ pub struct NewNote {
     /// The folder last suggested, so a folder the user typed isn't overwritten.
     suggested: String,
     error: Option<String>,
+    /// The note is being made.
+    making: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -119,6 +121,7 @@ impl NewNote {
             chosen,
             suggested: String::new(),
             error: None,
+            making: false,
             _subs: subs,
         };
         this.suggest_folder(window, cx);
@@ -177,31 +180,43 @@ impl NewNote {
         let folder = self.folder.read(cx).value().trim().trim_matches('/').to_string();
         let traits = self.chosen.clone();
         let from = self.from.clone().filter(|_| self.use_from && !traits.is_empty());
-        let result = self.lore.update(cx, |l, cx| {
-            l.run(
-                &format!("new {name}"),
-                |ops| {
-                    ops.create_from(&traits, &name, &folder, vec![], from.as_deref())
-                        .map(|_| ())
-                },
-                cx,
-            )
-        });
-        match result {
-            Ok(msg) => {
-                window.close_dialog(cx);
-                self.lore.update(cx, |l, cx| {
-                    if let Some(i) = l.current {
-                        l.edit_note(i, cx);
-                    }
-                });
-                window.push_notification(msg, cx);
-            }
-            Err(e) => {
-                self.error = Some(e);
-                cx.notify();
-            }
+        // Enter twice is still one note.
+        if std::mem::replace(&mut self.making, true) {
+            return;
         }
+        let change = Change::new(format!("new {name}"));
+        let f = move |ops: &mut lorewright_core::ops::Ops| {
+            ops.create_from(&traits, &name, &folder, vec![], from.as_deref())
+                .map(|_| ())
+        };
+        let me = cx.weak_entity();
+        let lore = self.lore.clone();
+        crate::note_actions::make(
+            &self.lore,
+            change,
+            f,
+            window,
+            cx,
+            move |result, window, cx| match result {
+                Ok(made) => {
+                    // Unless it was closed meanwhile.
+                    if me.upgrade().is_some() {
+                        window.close_dialog(cx);
+                    }
+                    if let Some(i) = made.opened {
+                        lore.update(cx, |l, cx| l.edit_note(i, cx));
+                    }
+                    window.push_notification(made.summary, cx);
+                }
+                Err(e) => {
+                    let _ = me.update(cx, |this, cx| {
+                        this.making = false;
+                        this.error = Some(e.to_string());
+                        cx.notify();
+                    });
+                }
+            },
+        );
     }
 
     fn more_traits(&mut self, window: &mut Window, cx: &mut Context<Self>) {
