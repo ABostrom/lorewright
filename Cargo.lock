@@ -4983,6 +4983,7 @@ dependencies = [
  "lorewright-lore-rules",
  "lorewright-map",
  "lorewright-outliner",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-plugin-ui",

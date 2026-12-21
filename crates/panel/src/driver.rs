@@ -85,12 +85,17 @@ impl Driver {
         schema: Option<Schema>,
     ) -> Self {
         let panel = make(&Cx::new(&vault, schema.as_ref(), None), saved);
+        // As the app has them: the vault's own, where it has a folder.
+        let mut around = Around::default();
+        if vault.root.join(".lorewright").is_dir() {
+            around.views.list = lorewright_core::views::load(&vault.root);
+        }
         let mut d = Driver {
             panel,
             vault,
             schema,
             note: None,
-            around: Around::default(),
+            around,
             plugin: "plugin".into(),
             tree: Node::default(),
             shapes: Vec::new(),

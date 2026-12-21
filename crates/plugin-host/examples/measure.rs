@@ -13,10 +13,7 @@ use lorewright_plugin_host::Package;
 fn memory() -> f64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let line = status.lines().find(|l| l.starts_with("VmRSS")).unwrap_or("0");
-    let kb: f64 = line
-        .split_whitespace()
-        .find_map(|w| w.parse().ok())
-        .unwrap_or(0.);
+    let kb: f64 = line.split_whitespace().find_map(|w| w.parse().ok()).unwrap_or(0.);
     kb / 1024.
 }
 
