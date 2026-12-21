@@ -78,7 +78,7 @@ pub fn expand(md: &str) -> String {
             continue;
         };
         let code = lines[i + 1..end].join("\n");
-        let drawn = std::panic::catch_unwind(|| (r.run)(lang, &code));
+        let drawn = crate::crash::catch(|| (r.run)(lang, &code));
         match drawn {
             Ok(Ok(text)) => out.push(text),
             Ok(Err(e)) => {
