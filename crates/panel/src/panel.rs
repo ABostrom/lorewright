@@ -340,11 +340,11 @@ impl<'a> Cx<'a> {
         });
     }
 
-    /// Open one of Lorewright's own dialogs ([`Request::Ask`]): `cx.ask("rename", "note", rel)`.
-    pub fn ask(&mut self, what: &str, prop: &str, value: impl Into<Value>) {
+    /// Open one of Lorewright's own dialogs: see [`Request::Ask`].
+    pub fn ask(&mut self, what: &str, props: Props) {
         self.request(Request::Ask {
             what: what.into(),
-            props: Props::new().with(prop, value),
+            props,
         });
     }
 
