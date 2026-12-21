@@ -975,7 +975,7 @@ mod tests {
         let journal = crate::tx::Journal::open(d.path().join("journal")).unwrap();
         let hook = Hook {
             point: NOTE_SAVING,
-            run: Handler::Pipeline(stall),
+            run: Handler::Pipeline(&stall),
         };
         let installed = Snapshot {
             hooks: vec![Installed { plugin: "slow", hook }],

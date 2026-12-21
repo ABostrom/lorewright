@@ -282,7 +282,7 @@ fn stall_typing(cx: &HookCx, text: &mut String) -> Result<(), String> {
 fn stalling_plugins_hold_up_nothing(cx: &mut TestAppContext) {
     let hook = Hook {
         point: hook::NOTE_SAVING,
-        run: Handler::Pipeline(stall_typing),
+        run: Handler::Pipeline(&stall_typing),
     };
     let mut d = desk("stall", &[hook], cx);
     d.type_("ab");
@@ -354,11 +354,11 @@ fn a_hooks_rewrite_shows_unless_more_was_typed(cx: &mut TestAppContext) {
     let hooks = [
         Hook {
             point: hook::NOTE_SAVING,
-            run: Handler::Pipeline(shout),
+            run: Handler::Pipeline(&shout),
         },
         Hook {
             point: hook::NOTE_BEFORE_SAVE,
-            run: Handler::Gate(refuse, hook::OnFailure::Allow),
+            run: Handler::Gate(&refuse, hook::OnFailure::Allow),
         },
     ];
     let mut d = desk("rewrite", &hooks, cx);
@@ -405,7 +405,7 @@ fn index(cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
 fn an_answer_to_a_save_arrives_later(cx: &mut TestAppContext) {
     let hook = Hook {
         point: hook::NOTE_SAVED,
-        run: Handler::Event(index),
+        run: Handler::Event(&index),
     };
     let mut d = desk("answer", &[hook], cx);
     d.type_("a");
