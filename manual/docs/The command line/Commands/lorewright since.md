@@ -7,6 +7,7 @@ usage: "lorewright since <when>"
 group: other
 writes: "no"
 plugin: "[[History plugin]]"
+in_app: "[[Note history]]"
 ---
 # lorewright since
 

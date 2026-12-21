@@ -7,6 +7,7 @@ usage: "lorewright versions <note> [--limit n]"
 group: other
 writes: "no"
 plugin: "[[History plugin]]"
+in_app: "[[Note history]]"
 ---
 # lorewright versions
 

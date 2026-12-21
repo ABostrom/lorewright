@@ -7,6 +7,7 @@ usage: "lorewright deleted"
 group: other
 writes: "no"
 plugin: "[[History plugin]]"
+in_app: "[[Note history]]"
 ---
 # lorewright deleted
 

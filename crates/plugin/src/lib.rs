@@ -325,10 +325,6 @@ pub struct CommandCx<'a> {
     pub quiet: bool,
     /// The command's name as typed, so one `run` can serve several commands (an extension's).
     pub command: &'a str,
-    /// `--dry-run`: a command that changes notes shows the change and writes nothing.
-    pub dry_run: bool,
-    /// `--force`: write a change even if the checker finds more errors after it.
-    pub force: bool,
 }
 
 impl CommandCx<'_> {

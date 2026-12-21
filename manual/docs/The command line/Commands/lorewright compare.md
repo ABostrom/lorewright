@@ -7,6 +7,7 @@ usage: "lorewright compare <note> [<older>] [<newer>]"
 group: other
 writes: "no"
 plugin: "[[History plugin]]"
+in_app: "[[Note history]]"
 ---
 # lorewright compare
 

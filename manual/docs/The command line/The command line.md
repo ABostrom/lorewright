@@ -80,6 +80,7 @@ pages:
   - "[[lorewright restore]]"
   - "[[lorewright since]]"
   - "[[lorewright versions]]"
+  - "[[lorewright import]]"
 ---
 # The command line
 

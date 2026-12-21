@@ -7,6 +7,7 @@ usage: "lorewright restore <note> <version> | --deleted <name>"
 group: other
 writes: "yes"
 plugin: "[[History plugin]]"
+in_app: "[[Note history]]"
 ---
 # lorewright restore
 

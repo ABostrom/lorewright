@@ -35,6 +35,7 @@ PLUGIN_NOTE = {
     "map": "Map plugin", "generate": "Generate plugin", "handout": "Handout plugin",
     "export": "Export plugin", "publish": "Publish plugin", "lore-rules": "Lore rules",
     "rpg": "RPG world pack", "vault-rules": "Vault rules", "gm-notes": "GM notes",
+    "history": "History plugin",
 }
 # Built-in (clap) commands whose code lives in a plugin crate.
 BUILT_IN_PLUGIN = {
@@ -69,6 +70,7 @@ WRITES = {
     "set", "add", "remove", "rename", "move", "move-folder", "new", "write", "retype", "apply",
     "undo", "fix", "act", "build", "gen", "maps", "date", "dates", "publish", "pull", "sync", "plugins",
     "extension", "views", "mentions", "site", "export", "handout", "handouts", "types-rust",
+    "restore",
 }
 PANEL = {
     "act": "Command palette", "actions": "Command palette",
@@ -87,6 +89,8 @@ PANEL = {
     "gen": "Generate panel", "handout": "Handout panel", "handouts": "Handout panel",
     "status": "Publish and Pull", "pull": "Publish and Pull", "publish": "Publish and Pull",
     "sync": "Publish and Pull", "plugins": "Plugins page", "extension": "Plugins page",
+    "versions": "Note history", "compare": "Note history", "restore": "Note history",
+    "deleted": "Note history", "since": "Note history",
 }
 # The page that explains the idea behind a command.
 SEE = {
@@ -129,7 +133,8 @@ PLUGIN_CMD = {
     "sides": "ties", "tensions": "ties", "refs": "graph", "around": "graph", "chains": "graph",
     "titles": "roles", "claims": "knowledge", "lies": "knowledge", "believes": "knowledge",
     "who-knows": "knowledge", "view-as": "knowledge", "export": "export", "handout": "handout",
-    "handouts": "handout", "calendar": "calendar",
+    "handouts": "handout", "calendar": "calendar", "versions": "history", "compare": "history",
+    "restore": "history", "deleted": "history", "since": "history",
 }
 # Starting examples for a new page (the page keeps its own once written).
 EXAMPLES = {

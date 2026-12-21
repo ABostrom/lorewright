@@ -1121,8 +1121,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 force: cx.force,
                 quiet: cx.quiet,
                 command: name,
-                dry_run: cx.dry_run,
-                force: cx.force,
             };
             let out = (command.run)(&pcx, args)?;
             if !out.is_empty() {
