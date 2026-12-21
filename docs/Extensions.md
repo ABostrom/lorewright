@@ -21,6 +21,7 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Hiding text from players or the public | `[[hide]] callout = "...", title = "...", from = "players"`; `[visibility] code = true` for more | `Extension::run_visibility` |
 | Build steps | `[build_steps.<name>] about = "..."` | `Extension::run_build_step` |
 | Hook points | `hooks = ["note.saving", "publish.before", ...]` (top level) | `Extension::run_hook` |
+| Settings | `[settings.<key>] label, help, type = "flag/number/text/choice/note/colour", default, choices, min, max` | `lorewright_extension_api::setting(key)` |
 | Order among plugins | `after = [...]`, `before = [...]` (plugin ids), `experimental = true` | nothing: data only |
 | Importers | `[importers.<name>] about = "...", files = ["txt"]` | `Extension::run_import` |
 | Reading the code repository | `capabilities = ["repo"]` | `lorewright_extension_api::repo` |
@@ -273,6 +274,24 @@ fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<
 
 The vault can be read at events only. A gate that fails is let through and reported; a
 pipeline or event that fails changes nothing. Each call has the usual fuel and memory limits.
+
+## Settings
+
+Declare what the user can tweak; the Settings page draws it in the extension's own section and
+`lorewright settings <id> --set key=value` changes it. Read a value (or its default) with
+`setting`:
+
+```toml
+[settings.max-words]
+label = "Longest stub"
+help = "a stub with more words than this is flagged"
+type = "number"     # flag, number, text, choice (with choices = [...]), note, colour
+default = 50
+```
+
+```rust
+let max: usize = lw::setting("max-words").and_then(|v| v.parse().ok()).unwrap_or(50);
+```
 
 ## Building and installing
 

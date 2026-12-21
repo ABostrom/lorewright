@@ -25,7 +25,7 @@ use lorewright_core::{Schema, Vault};
 use lorewright_plugin::{
     Action, ActionCx, Audience, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, ExportCx,
     Exporter, Handler, Hidden, Hook, HookCx, ImportCx, Imported, Importer, Info, Kind, Order, OutFile,
-    Plugin,
+    Plugin, Setting, SettingKind,
 };
 
 /// A finding as an extension reports it: the note by name, the message, the actions it names.
@@ -348,6 +348,37 @@ impl Plugin for ExtensionPlugin {
                 parts: &[],
                 about: leak(&d.about),
                 run: run_extension_build_step,
+            })
+            .collect()
+    }
+
+    fn settings(&self) -> Vec<Setting> {
+        self.ext
+            .manifest
+            .settings
+            .iter()
+            .map(|(key, d)| Setting {
+                key: leak(key),
+                label: leak(if d.label.is_empty() { key } else { &d.label }),
+                help: leak(&d.help),
+                kind: match d.kind.as_str() {
+                    "flag" => SettingKind::Flag,
+                    "number" => SettingKind::Number {
+                        min: d.min,
+                        max: d.max,
+                    },
+                    "choice" => SettingKind::Choice(Box::leak(
+                        d.choices
+                            .iter()
+                            .map(|c| leak(c))
+                            .collect::<Vec<_>>()
+                            .into_boxed_slice(),
+                    )),
+                    "note" => SettingKind::Note,
+                    "colour" => SettingKind::Colour,
+                    _ => SettingKind::Text,
+                },
+                default: leak(&d.default_text()),
             })
             .collect()
     }

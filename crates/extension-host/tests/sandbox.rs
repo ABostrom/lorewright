@@ -475,6 +475,8 @@ fn an_extension_answers_at_hook_points() {
     assert_eq!(p.hooks().len(), 3);
     let plugins = lorewright_plugin::Plugins::new(vec![p]);
     plugins.install_hooks(&lorewright_plugin::Settings::default());
+    let none = tempfile::tempdir().unwrap();
+    plugins.install_settings(&lorewright_plugin::Settings::default(), none.path());
 
     // A gate.
     let secret = ["Secret plans.md".to_string()];
@@ -496,4 +498,53 @@ fn an_extension_answers_at_hook_points() {
     assert!(ping.ends_with("the bell\n"), "{ping}");
     assert_eq!(c.followed.len(), 1, "{:?}", hook::troubles());
     assert_eq!(c.followed, ["Ashford.md"]);
+    an_extension_has_settings();
+}
+
+/// Part of `an_extension_answers_at_hook_points`: settings and hooks share global state.
+fn an_extension_has_settings() {
+    use lorewright_plugin::{SettingKind, config};
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let s = p.settings();
+    assert_eq!(s.len(), 2);
+    let strict = s.iter().find(|s| s.key == "strict").unwrap();
+    assert_eq!(
+        (strict.kind, strict.default, strict.label),
+        (SettingKind::Flag, "false", "strict")
+    );
+    let typo = s.iter().find(|s| s.key == "typo").unwrap();
+    assert_eq!(typo.default, "teh");
+    let (d, _v) = vault();
+    config::set(d.path(), "test-extension", &s, "typo", "hte").unwrap();
+    let plugins = lorewright_plugin::Plugins::new(vec![p]);
+    plugins.install_settings(&lorewright_plugin::Settings::default(), d.path());
+    // The extension reads it back from inside the sandbox.
+    let cx = lorewright_core::hook::HookCx::new(lorewright_core::hook::NOTE_SAVING);
+    let out = p_text(&plugins, &cx, "hte cat");
+    assert_eq!(out, "the cat");
+    config::reset(d.path(), "test-extension").unwrap();
+    assert_eq!(p_text(&plugins, &cx, "teh cat"), "the cat");
+}
+
+/// Run the plugin's note.saving hook on `text`.
+fn p_text(plugins: &lorewright_plugin::Plugins, cx: &lorewright_core::hook::HookCx, text: &str) -> String {
+    let p = plugins.get("test-extension").unwrap();
+    let h = p
+        .hooks()
+        .into_iter()
+        .find(|h| h.point == lorewright_core::hook::NOTE_SAVING)
+        .unwrap();
+    let lorewright_core::hook::Handler::Pipeline(run) = h.run else {
+        panic!("not a pipeline")
+    };
+    let mut t = text.to_string();
+    let cx = lorewright_core::hook::HookCx {
+        plugin: "test-extension",
+        ..*cx
+    };
+    run(&cx, &mut t).unwrap();
+    t
 }

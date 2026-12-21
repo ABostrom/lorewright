@@ -391,6 +391,21 @@ enum Cmd {
         #[arg(long)]
         css: bool,
     },
+    /// Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml);
+    /// change one with --set, put a plugin back to its defaults with --reset.
+    #[command(
+        after_help = "Examples:\n  lorewright settings\n  lorewright settings stamp --set field=modified\n  lorewright settings stamp --reset"
+    )]
+    Settings {
+        /// Only this plugin.
+        plugin: Option<String>,
+        /// key=value, checked against the setting (needs a plugin).
+        #[arg(long)]
+        set: Vec<String>,
+        /// Put the plugin back to its defaults (needs a plugin).
+        #[arg(long)]
+        reset: bool,
+    },
     /// The hook points where plugins step in, and which plugins answer at each, in the order
     /// they run; then any trouble (a hook that crashed, failed or ran slow).
     #[command(after_help = "Examples:\n  lorewright hooks\n  lorewright hooks --json")]
@@ -934,7 +949,14 @@ fn run(cli: Cli) -> Res<ExitCode> {
     }
     let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
     // The vault's switched-on plugins add their checker rules and traits.
-    plugins().install(&lorewright_plugin::Settings::load(&cli.root)?);
+    {
+        let switches = lorewright_plugin::Settings::load(&cli.root)?;
+        let all = plugins();
+        all.install(&switches);
+        for e in all.install_settings(&switches, &cli.root) {
+            eprintln!("warning: {e}");
+        }
+    }
     let types = cli.root.join(".types");
     let schema = if types.is_dir() || lorewright_core::types::world_pack() {
         Some(Schema::load(&types)?)
@@ -1107,6 +1129,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
         Cmd::Callouts { css } => cmd_callouts(&cx, css),
         Cmd::Hooks => cmd_hooks(&cx),
+        Cmd::Settings { plugin, set, reset } => cmd_settings(&cx, plugin.as_deref(), &set, reset),
         Cmd::Rules => cmd_rules(&cx),
         Cmd::Extension(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
             unreachable!("handled before the vault opens")
@@ -2323,6 +2346,98 @@ fn build_scripts(root: &std::path::Path) -> Res<Vec<String>> {
         lines.push(format!("{}: ok", s.name));
     }
     Ok(lines)
+}
+
+fn cmd_settings(cx: &Ctx, only: Option<&str>, set: &[String], reset: bool) -> Res<ExitCode> {
+    use lorewright_plugin::config;
+    let all = plugins();
+    let switches = lorewright_plugin::Settings::load(&cx.root)?;
+    if !set.is_empty() || reset {
+        let id = only.ok_or("name the plugin: lorewright settings <plugin> --set key=value")?;
+        let p = all.get(id).ok_or_else(|| format!("no plugin called '{id}'"))?;
+        let schema = p.settings();
+        if reset {
+            if !cx.dry_run {
+                config::reset(&cx.root, id)?;
+            }
+            println!("{id}: back to its defaults");
+        }
+        for kv in set {
+            let (k, v) = kv
+                .split_once('=')
+                .ok_or_else(|| format!("'{kv}': write key=value"))?;
+            if cx.dry_run {
+                let s = schema
+                    .iter()
+                    .find(|s| s.key == k.trim())
+                    .ok_or_else(|| format!("{id} has no setting '{}'", k.trim()))?;
+                println!("{id}.{} would be {}", k.trim(), s.kind.check(v)?);
+            } else {
+                let stored = config::set(&cx.root, id, &schema, k.trim(), v)?;
+                println!("{id}.{} = {stored}", k.trim());
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut out = Vec::new();
+    for p in all.all() {
+        let info = p.info();
+        if only.is_some_and(|o| o != info.id) || p.settings().is_empty() {
+            continue;
+        }
+        let values = config::load(&cx.root, info.id)?;
+        let rows: Vec<_> = p
+            .settings()
+            .into_iter()
+            .map(|s| {
+                let v = values.get(s.key).cloned();
+                (s, v)
+            })
+            .collect();
+        out.push((info, switches.is_on(&info), rows));
+    }
+    if cx.json {
+        let o: Vec<Json> = out
+            .iter()
+            .map(|(i, on, rows)| {
+                let r: Vec<Json> = rows
+                    .iter()
+                    .map(|(s, v)| {
+                        let choices = match s.kind {
+                            lorewright_plugin::SettingKind::Choice(c) => c.to_vec(),
+                            _ => Vec::new(),
+                        };
+                        json!({"key": s.key, "label": s.label, "help": s.help, "kind": s.kind.word(),
+                               "choices": choices, "default": s.default,
+                               "value": v.clone().unwrap_or_else(|| s.default.to_string()), "set": v.is_some()})
+                    })
+                    .collect();
+                json!({"plugin": i.id, "on": on, "settings": r})
+            })
+            .collect();
+        println!("{}", json!({"plugins": o}));
+        return Ok(ExitCode::SUCCESS);
+    }
+    if out.is_empty() {
+        println!(
+            "{}",
+            match only {
+                Some(id) => format!("{id} has no settings"),
+                None => "no plugin has settings".into(),
+            }
+        );
+    }
+    for (i, on, rows) in &out {
+        println!("{}{}", i.id, if *on { "" } else { " (off)" });
+        for (s, v) in rows {
+            let shown = match v {
+                Some(v) => v.clone(),
+                None => format!("{} (default)", s.default),
+            };
+            println!("  {:<14} {:<18} {}", s.key, shown, s.help);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_callouts(cx: &Ctx, css: bool) -> Res<ExitCode> {

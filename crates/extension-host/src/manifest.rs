@@ -32,6 +32,12 @@
 //!
 //! hooks = ["note.saving", "publish.before"]   # hook points it answers (`lorewright hooks`)
 //!
+//! [settings.max-words]           # drawn on the Settings page; read with `setting("max-words")`
+//! label = "Longest stub"
+//! help = "a stub with more words than this is flagged"
+//! type = "number"                # flag, number, text, choice (+ choices = [...]), note, colour
+//! default = 50
+//!
 //! [importers.scrivener]          # `lorewright import scrivener <source>`
 //! about = "a Scrivener project's documents"
 //! files = ["rtf", "txt"]         # which files under the source it is given (default: all)
@@ -103,6 +109,9 @@ pub struct Manifest {
     /// Hook points it answers, by name: `note.saving`, `publish.before`...
     #[serde(default)]
     pub hooks: Vec<String>,
+    /// What the user can tweak, drawn on the Settings page; read with `setting(key)`.
+    #[serde(default)]
+    pub settings: BTreeMap<String, SettingDecl>,
     #[serde(default)]
     pub callouts: BTreeMap<String, CalloutDecl>,
     #[serde(default)]
@@ -162,6 +171,46 @@ pub struct VisibilityDecl {
     /// Ask the extension's `run-visibility` for each body too.
     #[serde(default)]
     pub code: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SettingDecl {
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub help: String,
+    /// flag, number, text, choice, note or colour.
+    #[serde(rename = "type", default = "text_word")]
+    pub kind: String,
+    /// The value when the vault says nothing: a string, number or true/false.
+    #[serde(default)]
+    pub default: Option<toml::Value>,
+    /// For `type = "choice"`.
+    #[serde(default)]
+    pub choices: Vec<String>,
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+}
+
+fn text_word() -> String {
+    "text".into()
+}
+
+impl SettingDecl {
+    /// The default as text.
+    pub fn default_text(&self) -> String {
+        match &self.default {
+            None => match self.kind.as_str() {
+                "flag" => "false".into(),
+                "choice" => self.choices.first().cloned().unwrap_or_default(),
+                _ => String::new(),
+            },
+            Some(toml::Value::String(s)) => s.clone(),
+            Some(v) => v.to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -262,6 +311,7 @@ impl Manifest {
             .chain(self.actions.keys())
             .chain(self.importers.keys())
             .chain(self.build_steps.keys())
+            .chain(self.settings.keys())
             .chain(self.callouts.keys())
         {
             if !valid_id(c) {
@@ -272,6 +322,20 @@ impl Manifest {
             let hex = c.colour.strip_prefix('#').unwrap_or("");
             if hex.len() != 6 || !hex.chars().all(|x| x.is_ascii_hexdigit()) {
                 return Err(format!("callout colour '{}' should be #RRGGBB", c.colour));
+            }
+        }
+        for (k, d) in &self.settings {
+            if !matches!(
+                d.kind.as_str(),
+                "flag" | "number" | "text" | "choice" | "note" | "colour"
+            ) {
+                return Err(format!(
+                    "setting '{k}': type '{}' should be flag, number, text, choice, note or colour",
+                    d.kind
+                ));
+            }
+            if d.kind == "choice" && d.choices.is_empty() {
+                return Err(format!("setting '{k}': a choice needs choices = [...]"));
             }
         }
         for h in &self.hooks {

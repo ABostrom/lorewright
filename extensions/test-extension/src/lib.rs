@@ -71,7 +71,15 @@ impl Extension for Test {
     /// Ashford `rung`.
     fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<HookResult, String> {
         Ok(match point {
-            "note.saving" => HookResult::Text(text.unwrap_or_default().replace("teh", "the")),
+            "note.saving" => {
+                let typo = lw::setting("typo").unwrap_or_default();
+                let text = text.unwrap_or_default();
+                HookResult::Text(if typo.is_empty() {
+                    text.to_string()
+                } else {
+                    text.replace(&typo, "the")
+                })
+            }
             "publish.before" if files.iter().any(|f| f.starts_with("Secret")) => {
                 HookResult::Refuse("Secret notes stay home".into())
             }

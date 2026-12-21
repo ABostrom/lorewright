@@ -192,6 +192,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Other
 
+- `lorewright settings [<plugin>] [--set <set>] [--reset]`: Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
 - `lorewright hooks`: The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
 
 ### Publish and pull (plugin)

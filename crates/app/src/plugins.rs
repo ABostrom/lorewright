@@ -27,7 +27,12 @@ pub fn settings(root: &std::path::Path) -> lorewright_plugin_ui::Settings {
 
 /// Give the checker the rules of the plugins this vault has on. Call before the first check.
 pub fn install(root: &std::path::Path) {
-    all().install(&settings(root));
+    let s = settings(root);
+    let all = all();
+    all.install(&s);
+    for e in all.install_settings(&s, root) {
+        log::warn!("plugin settings: {e}");
+    }
 }
 
 /// The app's side of the plugin interface: a thin wrapper round [`Lore`].

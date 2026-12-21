@@ -224,6 +224,28 @@ fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is 
 `crates/plugins/stamp` (Updated dates, experimental, off by default) is the example: it keeps a
 note's `updated:` date current at `note.saving`.
 
+## Settings
+
+A plugin lists what the user can tweak; the Settings page draws a section for each switched-on
+plugin that has any (flags and choices as buttons, the rest as boxes), with Reset to defaults.
+Values live in the vault, one file per plugin, `.lorewright/plugins/<id>.toml`, holding only what
+differs from the default. `lorewright settings [<plugin>] [--set key=value] [--reset]` does the
+same from the CLI.
+
+```rust
+fn settings(&self) -> Vec<Setting> {
+    vec![Setting {
+        key: "field",
+        label: "Date field",
+        help: "the frontmatter field to keep current",
+        kind: SettingKind::Text,        // Flag, Number { min, max }, Text, Choice(&[..]), Note, Colour
+        default: "updated",
+    }]
+}
+// anywhere in the plugin, for the open vault:
+let field = lorewright_plugin::config::value("stamp", "field");   // flag(), number() too
+```
+
 ## Experimental plugins
 
 `Info::experimental` marks a plugin still being tried out: the Plugins page and `lorewright

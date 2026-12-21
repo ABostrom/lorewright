@@ -137,6 +137,12 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
+    /// What a user can tweak, drawn by the Settings page in a section of its own and changed by
+    /// `lorewright settings`. Read the values with [`config::value`].
+    fn settings(&self) -> Vec<Setting> {
+        Vec::new()
+    }
+
     /// Where it runs among the other plugins. See [`Order`].
     fn order(&self) -> Order {
         Order::default()
@@ -150,6 +156,9 @@ pub trait Plugin: Sync {
 }
 
 pub use lorewright_core::hook::{Handler, Hook, HookCx};
+
+pub mod config;
+pub use config::{Setting, SettingKind};
 
 pub use lorewright_core::action::{Action, ActionCx};
 pub use lorewright_core::visibility::{Audience, Hidden};
@@ -589,6 +598,25 @@ impl Plugins {
         self.install_visibility(settings);
         self.install_actions(settings);
         self.install_hooks(settings);
+    }
+
+    /// Load the switched-on plugins' settings for the vault at `root`, for [`config::value`].
+    /// A file that won't read leaves that plugin on its defaults, and is reported.
+    pub fn install_settings(&self, settings: &Settings, root: &Path) -> Vec<String> {
+        let mut trouble = Vec::new();
+        let list = self
+            .enabled(settings)
+            .map(|p| {
+                let id = p.info().id;
+                let values = config::load(root, id).unwrap_or_else(|e| {
+                    trouble.push(e);
+                    config::Values::new()
+                });
+                (id, p.settings(), values)
+            })
+            .collect();
+        config::install(list);
+        trouble
     }
 
     /// Hand the switched-on plugins' hooks to the core, in run order.
