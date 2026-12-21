@@ -349,7 +349,7 @@ pub fn running(point: &str) -> bool {
 fn call<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Option<R> {
     #[cfg(not(target_arch = "wasm32"))]
     let start = std::time::Instant::now();
-    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    let out = crate::crash::catch(f);
     #[cfg(not(target_arch = "wasm32"))]
     {
         let ms = start.elapsed().as_millis();
@@ -365,12 +365,7 @@ fn call<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Opti
     let _ = kind;
     match out {
         Ok(r) => Some(r),
-        Err(e) => {
-            let why = e
-                .downcast_ref::<&str>()
-                .map(|s| s.to_string())
-                .or_else(|| e.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "a panic".into());
+        Err(why) => {
             report(point, plugin, format!("crashed ({why}); skipped"));
             None
         }

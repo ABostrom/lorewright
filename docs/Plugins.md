@@ -224,6 +224,21 @@ fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is 
 `crates/plugins/stamp` (Updated dates, experimental, off by default) is the example: it keeps a
 note's `updated:` date current at `note.saving`.
 
+## When a plugin crashes
+
+A panic in a plugin stops that plugin's part, not Lorewright. The core calls everything a plugin
+runs through `lorewright_core::crash`:
+
+| What crashed | What happens |
+|---|---|
+| a checker rule | it becomes one finding ("rule 'x' crashed (why)"); every other rule still runs. A change that newly breaks an error-level rule counts as making the vault worse |
+| a command, exporter or importer | an ordinary error, naming it and why |
+| a build step or action | the same, and its half-made edits are dropped |
+| `visibility` | the whole note is hidden from players and the public |
+
+Code that runs a plugin's part should use `call` on `Command`, `BuildStep`, `Exporter` and
+`Importer`, and `action::run`, never the `run` field directly. The web build can't catch a panic.
+
 ## Renderers and completions
 
 A renderer draws a fenced code block of its own language as Markdown (never HTML), so the

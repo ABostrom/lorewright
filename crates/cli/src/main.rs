@@ -1172,7 +1172,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 quiet: cx.quiet,
                 command: name,
             };
-            let out = (command.run)(&pcx, args)?;
+            let out = command.call(&pcx, args)?;
             if !out.is_empty() {
                 println!("{}", out.trim_end());
             }
@@ -2372,7 +2372,7 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
         for s in p.build_steps() {
             let bcx = lorewright_plugin::BuildCx { step: s.name, ..base };
             if bcx.runs(&s) {
-                for l in (s.run)(&bcx, &mut ops)? {
+                for l in s.call(&bcx, &mut ops)? {
                     println!("{l}");
                 }
             }
