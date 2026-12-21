@@ -399,6 +399,11 @@ Extensions live in the app's data folder (`%LOCALAPPDATA%\Lorewright\extensions`
 `LOREWRIGHT_EXTENSIONS_DIR` moves it. A dev extension takes the place of an installed one with
 the same id. After rebuilding a dev extension, restart the app (the CLI picks it up at once).
 
+An extension's id, and each name it declares (commands, exporters, importers, build steps,
+actions, panels, renderers), belongs to one extension only. One whose id is a built-in plugin's,
+or whose id or names another loaded extension already has, is left out and reported
+(`extension not loaded: ...`, and in `lorewright hooks`); the app and the CLI still start.
+
 ## The Plugins page
 
 Menu, Plugins (Ctrl Shift X), as in Zed's Extensions page:

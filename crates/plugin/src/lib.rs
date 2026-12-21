@@ -820,15 +820,25 @@ pub fn ordered(list: Vec<&'static dyn Plugin>) -> (Vec<&'static dyn Plugin>, Vec
 }
 
 impl Plugins {
-    /// Panics on two plugins with one id: that's a build mistake, not a vault one. The plugins
-    /// are put in run order ([`ordered`]).
+    /// The plugins, put in run order ([`ordered`]). Of two with one id the first is kept and the
+    /// other left out, which [`Plugins::order_problems`] reports: an extension named like
+    /// another plugin must never stop the app from starting.
     pub fn new(all: Vec<&'static dyn Plugin>) -> Self {
         let mut seen = std::collections::BTreeSet::new();
-        for p in &all {
-            let id = p.info().id;
-            assert!(seen.insert(id), "two plugins are called '{id}'");
-        }
-        let (all, loops) = ordered(all);
+        let mut dropped = Vec::new();
+        let all: Vec<_> = all
+            .into_iter()
+            .filter(|p| {
+                let id = p.info().id;
+                let first = seen.insert(id);
+                if !first {
+                    dropped.push(format!("two plugins are called '{id}': the second is left out"));
+                }
+                first
+            })
+            .collect();
+        let (all, mut loops) = ordered(all);
+        loops.extend(dropped);
         Plugins { all, loops }
     }
 
@@ -1214,9 +1224,13 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
     fn one_id_per_plugin() {
-        Plugins::new(vec![&A, &A]);
+        let p = Plugins::new(vec![&A, &B, &A]);
+        assert_eq!(p.all().len(), 2);
+        assert_eq!(
+            p.order_problems(),
+            ["two plugins are called 'a': the second is left out"]
+        );
     }
 }
 
