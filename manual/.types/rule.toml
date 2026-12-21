@@ -1,0 +1,14 @@
+# One checker rule.
+name = "rule"
+body = ["What it finds", "Fixing it"]
+
+[fields]
+area = { type = "link", to = ["area"] }
+rule_id = { type = "text", note = "the id .lorewright/rules.toml uses" }
+level = { type = "enum", values = ["error", "warning", "off"], note = "its level unless the vault says otherwise" }
+plugin = { type = "link", to = ["plugin"], note = "the plugin that brings it; empty for the core" }
+fixers = { type = "list<text>", note = "what lorewright fix can do about it" }
+
+[relations]
+area = { inverse = "area.pages" }
+plugin = { inverse = "plugin.rules" }

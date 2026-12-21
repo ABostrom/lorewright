@@ -273,7 +273,76 @@ pub fn parse_components(raw: &str) -> Vec<String> {
 ///
 /// A plain scan rather than a regex: every checker rule reads links, often on several threads
 /// at once, and a shared regex makes them queue for its cache.
+///
+/// Links inside code are examples, not links: fenced blocks (```` ``` ```` or `~~~`) and inline
+/// code spans are skipped, as Obsidian does.
 pub fn links(text: &str) -> Vec<String> {
+    if text.contains('`') || text.contains("~~~") {
+        return scan_links(&without_code(text));
+    }
+    scan_links(text)
+}
+
+/// The text with every code block and inline code span blanked out (link scanning only).
+fn without_code(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut fence: Option<&str> = None;
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        if let Some(f) = fence {
+            if t.starts_with(f) {
+                fence = None;
+            }
+            out.push('\n');
+            continue;
+        }
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = Some(&t[..3]);
+            out.push('\n');
+            continue;
+        }
+        // Inline code: a run of n backticks opens a span that only the next run of n closes.
+        let b = line.as_bytes();
+        let mut i = 0;
+        let mut kept = 0;
+        while i < b.len() {
+            if b[i] != b'`' {
+                i += 1;
+                continue;
+            }
+            let run = b[i..].iter().take_while(|&&c| c == b'`').count();
+            let ticks = &line[i..i + run];
+            let after = i + run;
+            let mut j = after;
+            let close = loop {
+                match line[j..].find(ticks) {
+                    Some(off) => {
+                        let at = j + off;
+                        let n = b[at..].iter().take_while(|&&c| c == b'`').count();
+                        if n == run {
+                            break Some(at);
+                        }
+                        j = at + n;
+                    }
+                    None => break None,
+                }
+            };
+            match close {
+                Some(at) => {
+                    out.push_str(&line[kept..i]);
+                    out.push(' ');
+                    i = at + run;
+                    kept = i;
+                }
+                None => i = after,
+            }
+        }
+        out.push_str(&line[kept..]);
+    }
+    out
+}
+
+fn scan_links(text: &str) -> Vec<String> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -301,6 +370,12 @@ pub fn links(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_in_code_are_examples() {
+        let body = "See [[A]] and `[[B]]`.\n```\n[[C]]\n```\n~~~md\n[[D]]\n~~~\n`` `[[E]]` `` then [[F]]\nUnclosed ` [[G]]\n";
+        assert_eq!(links(body), vec!["A", "F", "G"]);
+    }
 
     #[test]
     fn empty_frontmatter() {

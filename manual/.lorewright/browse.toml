@@ -1,0 +1,37 @@
+# How the content browser shows this manual's traits.
+[trait.command]
+columns = ["summary", "plugin", "group", "writes"]
+chips = ["plugin", "group", "writes"]
+order = "group"
+
+[trait.command.phrases]
+plugin = "from {}"
+group = "that {}"
+
+[trait.panel]
+columns = ["summary", "plugin", "opens_with", "on_web"]
+chips = ["plugin", "dock", "on_web"]
+
+[trait.panel.phrases]
+plugin = "from {}"
+
+[trait.guide]
+columns = ["summary", "audience", "area"]
+chips = ["audience", "area"]
+before = ["audience"]
+
+[trait.concept]
+columns = ["summary", "area"]
+chips = ["area"]
+
+[trait.plugin]
+columns = ["summary", "id", "kind", "default"]
+chips = ["kind", "default"]
+
+[trait.file]
+columns = ["path", "summary", "plugin", "written_by"]
+chips = ["format", "plugin", "written_by"]
+
+[trait.rule]
+columns = ["rule_id", "level", "plugin"]
+chips = ["level", "plugin"]

@@ -1,0 +1,19 @@
+# A plugin built into Lorewright (an extension is its own trait).
+name = "plugin"
+body = ["What it does", "Switching it off", "Under the hood"]
+
+[fields]
+area = { type = "link", to = ["area"] }
+id = { type = "text", note = "the id .lorewright/plugins.toml uses" }
+crate = { type = "text", note = "the Rust crate it lives in" }
+kind = { type = "enum", values = ["view", "tool", "rules", "world"] }
+default = { type = "enum", values = ["on", "off"], note = "whether a vault has it before it says otherwise" }
+panels = { type = "list<link>", to = ["panel"] }
+commands = { type = "list<link>", to = ["command"] }
+rules = { type = "list<link>", to = ["rule"] }
+files = { type = "list<link>", to = ["file"], note = "vault files it reads" }
+build_steps = { type = "list<text>", note = "steps it adds to lorewright build" }
+traits = { type = "list<text>", note = "traits it brings to the schema" }
+
+[relations]
+area = { inverse = "area.pages" }

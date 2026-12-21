@@ -1,0 +1,45 @@
+---
+components: [concept]
+status: done
+summary: A child names its parent; the parent's list is kept in step
+area: "[[Traits and fields]]"
+see_also:
+  - "[[One-way link]]"
+  - "[[Transactions]]"
+aliases:
+  - Relations
+covers:
+  - crates/core/src/ops.rs
+  - crates/core/src/types.rs
+verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+---
+# Two-way links
+
+## In short
+
+When a settlement says `province: "[[Vasir]]"`, Vasir's `settlements:` list should hold the
+settlement. A trait declares that pairing in `[relations]`, and from then on every change keeps
+both sides in step.
+
+## Details
+
+```toml
+# .types/settlement.toml
+[relations]
+province = { inverse = "region.settlements" }
+continent = { inverse = "continent.cities" }
+```
+
+- **Setting** the child's field adds it to the new parent's list and takes it out of the old one's,
+  in the same change: in [[Details]], with `lorewright set`, from a generator, anywhere.
+- **Renaming** either side rewrites both.
+- **The checker** reports any pair that only goes one way ([[One-way link]]), and `lorewright fix`
+  can mend it either way: list the child on the parent (`list-it`), give the child its parent
+  (`link-back`) or drop the stray list item (`unlist`).
+- Kin works both ways too (`spouse` with `spouse`, `parents` with `children`), through the lineage
+  plugin's build step rather than relations ([[Lineage]]).
+
+## Examples
+
+This manual's own: a guide's `area` is listed in its area's `pages`, and a command's `plugin` in
+that plugin's `commands`. See [[Types folder]].

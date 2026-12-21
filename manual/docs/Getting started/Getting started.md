@@ -1,0 +1,29 @@
+---
+components: [area]
+status: done
+summary: Install the app, open a vault, take the tour
+order: 1
+pages:
+  - "[[Coming from Obsidian]]"
+  - "[[Install Lorewright]]"
+  - "[[Make your first typed note]]"
+  - "[[Open a vault]]"
+  - "[[Take the tour]]"
+---
+# Getting started
+
+## Overview
+
+Lorewright runs on Windows as a desktop app, and on Windows and Linux as a command-line tool. A
+vault is any folder of Markdown notes; Lorewright adds nothing to it until you ask, and never reads
+or writes Obsidian's `.obsidian` folder, so both apps can share a vault.
+
+## Start here
+
+1. [[Install Lorewright]]
+2. [[Open a vault]]
+3. [[Take the tour]]
+4. [[Make your first typed note]]
+
+Then, depending on what you came for: [[Coming from Obsidian]], [[Design your own traits]],
+[[Put your world on a map]] or [[Use Lorewright from scripts and agents]].

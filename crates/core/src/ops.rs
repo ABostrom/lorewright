@@ -170,9 +170,11 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
+    /// A field's type: from the note's traits, else from the fields every note may have
+    /// (`_common.toml`), so `set <note> tags x` writes a list as the schema says.
     fn field_kind(&self, note: &Note, field: &str) -> String {
         self.schema
-            .and_then(|s| s.field(&note.components, field))
+            .and_then(|s| s.field_or_common(&note.components, field))
             .map(|f| f.kind.clone())
             .unwrap_or_default()
     }
@@ -1173,6 +1175,20 @@ mod tests {
 
     use super::*;
     use crate::tx::Gate;
+
+    #[test]
+    fn common_fields_keep_their_shape() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests-fixture");
+        let vault = crate::Vault::open(&root).unwrap();
+        let mut schema = crate::Schema::load(&root.join(".types")).unwrap();
+        let common: crate::types::Field = toml::from_str("type = \"list<text>\"").unwrap();
+        schema.common.insert("covers".into(), common);
+        let mut ops = super::Ops::new(&vault, Some(&schema), "t");
+        ops.set("Ashwick", "covers", &["src/**".into()]).ok();
+        ops.set("Greyvale", "covers", &["src/**".into()]).unwrap();
+        let text = ops.text("Greyvale.md").unwrap();
+        assert!(text.contains("covers:\n  - src/**\n"), "{text}");
+    }
 
     fn fixture(name: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("lw-ops-{name}-{}", std::process::id()));
