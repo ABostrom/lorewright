@@ -457,7 +457,49 @@ pub struct Command {
     /// The rest of `lorewright <name> --help`: each argument and option, what it prints, and
     /// examples. Empty is allowed; agents read it through `lorewright commands --json`.
     pub help: &'static str,
+    /// What it changes, for `lorewright commands` and the agent skill.
+    pub effect: Effect,
+    /// The heading it is listed under (`"Timeline"`); empty for one named after the plugin.
+    pub group: &'static str,
     pub run: fn(&CommandCx, &[String]) -> Result<String, String>,
+}
+
+/// What a command changes. The `With` ones change something only when given that flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// Nothing: it only reads.
+    Reads,
+    /// Notes in the vault, through the journal (`lorewright undo` takes it back).
+    Writes,
+    WritesWith(&'static str),
+    /// Files outside the notes.
+    Files,
+    FilesWith(&'static str),
+    /// The vault's git repository.
+    Git,
+    /// What is installed on this computer.
+    Computer,
+}
+
+impl Effect {
+    /// `read`, `write`, `files`, `git` or `computer`, as `lorewright commands --json` says it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Effect::Reads => "read",
+            Effect::Writes | Effect::WritesWith(_) => "write",
+            Effect::Files | Effect::FilesWith(_) => "files",
+            Effect::Git => "git",
+            Effect::Computer => "computer",
+        }
+    }
+
+    /// The flag it needs before it changes anything.
+    pub fn flag(self) -> Option<&'static str> {
+        match self {
+            Effect::WritesWith(f) | Effect::FilesWith(f) => Some(f),
+            _ => None,
+        }
+    }
 }
 
 impl Command {

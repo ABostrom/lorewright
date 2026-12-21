@@ -2,7 +2,7 @@
 //! worded for who they are and what the role is of by the vault's `.lorewright/roles.toml`
 //! ("Reeve of Old Ashstead"). [`wording`] is the maths; the plugin adds the CLI's `titles`.
 
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 
 pub mod wording;
 
@@ -38,6 +38,8 @@ impl Plugin for RolesPlugin {
                 "  lorewright titles\n",
                 "  lorewright titles \"Aldric Vey\" --json"
             ),
+            effect: Effect::Reads,
+            group: "",
             run: cmd_titles,
         }]
     }

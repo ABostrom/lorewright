@@ -11,6 +11,7 @@
 use std::path::Path;
 
 use clap::{Arg, ArgAction, Command as ClapCommand};
+use lorewright_plugin::Effect;
 use serde_json::{Value as Json, json};
 
 /// One command as an agent sees it.
@@ -26,11 +27,8 @@ pub struct Entry {
     pub details: String,
     pub args: Vec<ArgInfo>,
     pub examples: Vec<String>,
-    /// `read`, `write` (notes in the vault, journalled: `undo` takes it back), `files` (writes
-    /// files outside the notes), `git` or `computer` (installs on this computer).
-    pub effect: &'static str,
-    /// When it only changes something with a flag (`gen` with `--lock`), that flag.
-    pub effect_with: Option<&'static str>,
+    /// What it changes.
+    pub effect: Effect,
     /// `built-in`, or the plugin or extension that brings it.
     pub source: String,
     /// The group it is listed under.
@@ -52,36 +50,21 @@ pub struct ArgInfo {
     pub repeatable: bool,
 }
 
-/// What a built-in command changes, and with which flag if only with one.
-fn built_in_effect(name: &str) -> (&'static str, Option<&'static str>) {
+/// What a built-in command changes. A plugin's says so itself ([`lorewright_plugin::Command`]).
+fn built_in_effect(name: &str) -> Effect {
     match name {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "undo" | "fix" | "build" | "date set" | "dates migrate" | "maps new" | "maps place"
-        | "views save" | "views rm" | "act" => ("write", None),
-        "mentions" => ("write", Some("--link")),
-        "gen" => ("write", Some("--lock")),
-        "maps fill" => ("write", Some("--save")),
-        "plugins" => ("write", Some("--on/--off")),
-        "agents" => ("files", Some("--write")),
-        "types-rust" => ("files", Some("--out")),
-        n if n.starts_with("extension ") => match n {
-            "extension list" | "extension catalogue" => ("read", None),
-            _ => ("computer", None),
-        },
-        _ => ("read", None),
-    }
-}
-
-fn plugin_effect(name: &str) -> (&'static str, Option<&'static str>) {
-    match name {
-        "export" => ("files", None),
-        "import" => ("write", None),
-        "handout" => ("files", None),
-        "handouts" => ("files", Some("--export")),
-        "site" => ("files", None),
-        "pull" | "publish" | "sync" => ("git", None),
-        "restore" => ("write", None),
-        _ => ("read", None),
+        | "views save" | "views rm" | "act" => Effect::Writes,
+        "mentions" => Effect::WritesWith("--link"),
+        "gen" => Effect::WritesWith("--lock"),
+        "maps fill" => Effect::WritesWith("--save"),
+        "plugins" => Effect::WritesWith("--on/--off"),
+        "agents" => Effect::FilesWith("--write"),
+        "types-rust" => Effect::FilesWith("--out"),
+        "extension list" | "extension catalogue" => Effect::Reads,
+        n if n.starts_with("extension ") => Effect::Computer,
+        _ => Effect::Reads,
     }
 }
 
@@ -129,7 +112,6 @@ pub fn catalogue(
                 .trim_end()
                 .to_string();
             let (details, examples) = split_examples(c.help);
-            let (effect, effect_with) = plugin_effect(c.name);
             let extension = is_extension(info.id);
             out.push(Entry {
                 name: c.name.to_string(),
@@ -138,18 +120,21 @@ pub fn catalogue(
                 args: parse_help_args(&details),
                 details,
                 examples,
-                effect,
-                effect_with,
+                effect: c.effect,
                 source: if extension {
                     format!("extension {}", info.id)
                 } else {
                     format!("plugin {}", info.id)
                 },
-                group: format!(
-                    "{} ({})",
-                    info.name,
-                    if extension { "extension" } else { "plugin" }
-                ),
+                group: if c.group.is_empty() {
+                    format!(
+                        "{} ({})",
+                        info.name,
+                        if extension { "extension" } else { "plugin" }
+                    )
+                } else {
+                    c.group.to_string()
+                },
                 on,
             });
         }
@@ -200,15 +185,13 @@ fn walk(cmd: &ClapCommand, prefix: &str, inherited: &[String], out: &mut Vec<Ent
         .filter(|a| !a.is_global_set() && !a.is_hide_set() && a.get_id() != "help")
         .map(|a| arg_info(&name, a))
         .collect();
-    let (effect, effect_with) = built_in_effect(&name);
     out.push(Entry {
         usage: usage(&name, &args),
         summary,
         details,
         args,
         examples,
-        effect,
-        effect_with,
+        effect: built_in_effect(&name),
         source: "built-in".into(),
         group: group_of(&name).into(),
         on: true,
@@ -451,8 +434,8 @@ pub fn to_json(e: &Entry) -> Json {
             j
         }).collect::<Vec<_>>(),
         "examples": e.examples,
-        "effect": e.effect,
-        "effect_with": e.effect_with,
+        "effect": e.effect.name(),
+        "effect_with": e.effect.flag(),
         "source": e.source,
         "group": e.group,
         "on": e.on,
@@ -557,16 +540,15 @@ fn arg_help(a: &ArgInfo) -> String {
 
 fn effect_words(e: &Entry) -> String {
     let what = match e.effect {
-        "read" => "nothing (read only)",
-        "write" => {
+        Effect::Reads => "nothing (read only)",
+        Effect::Writes | Effect::WritesWith(_) => {
             "notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff)"
         }
-        "files" => "files outside the notes",
-        "git" => "the git repository (commits, pulls or pushes)",
-        "computer" => "what is installed on this computer",
-        _ => e.effect,
+        Effect::Files | Effect::FilesWith(_) => "files outside the notes",
+        Effect::Git => "the git repository (commits, pulls or pushes)",
+        Effect::Computer => "what is installed on this computer",
     };
-    match e.effect_with {
+    match e.effect.flag() {
         Some(flag) => format!("{what}, only with {flag}; otherwise nothing"),
         None => what.to_string(),
     }
@@ -605,13 +587,13 @@ pub fn skill_md(list: &[Entry], vault_name: Option<&str>) -> String {
     for g in groups(list) {
         s.push_str(&format!("\n### {g}\n\n"));
         for e in list.iter().filter(|e| e.group == g && e.on) {
-            let mark = match (e.effect, e.effect_with) {
-                ("read", _) => "",
-                (_, Some(_)) => " *(changes with a flag)*",
-                ("write", None) => " *(changes notes)*",
-                ("files", None) => " *(writes files)*",
-                ("git", None) => " *(git)*",
-                _ => " *(installs)*",
+            let mark = match e.effect {
+                Effect::Reads => "",
+                Effect::WritesWith(_) | Effect::FilesWith(_) => " *(changes with a flag)*",
+                Effect::Writes => " *(changes notes)*",
+                Effect::Files => " *(writes files)*",
+                Effect::Git => " *(git)*",
+                Effect::Computer => " *(installs)*",
             };
             s.push_str(&format!("- `{}`: {}{mark}\n", e.usage, e.summary));
         }

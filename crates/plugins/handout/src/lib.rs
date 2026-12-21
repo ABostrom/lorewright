@@ -12,7 +12,7 @@ pub mod page;
 pub mod view;
 
 use lorewright_core::{Vault, vault::Target};
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 
 pub use handout::{Handout, is_handout};
 
@@ -53,6 +53,8 @@ impl Plugin for HandoutPlugin {
                     "  lorewright handout \"The Reeve's Summons\" --check --json\n",
                     "  lorewright handout \"The Reeve's Summons\" --out summons.pdf"
                 ),
+                effect: Effect::Files,
+                group: "",
                 run: run_handout,
             },
             Command {
@@ -67,6 +69,8 @@ impl Plugin for HandoutPlugin {
                     "  lorewright handouts --json\n",
                     "  lorewright handouts --from \"Session 3\" --export pdf"
                 ),
+                effect: Effect::FilesWith("--export"),
+                group: "",
                 run: run_list,
             },
         ]
