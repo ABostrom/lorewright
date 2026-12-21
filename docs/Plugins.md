@@ -38,6 +38,8 @@ the same tab, also after a restart or in a saved workspace. In the app, the Plug
 3. Implement `Plugin` (its `Info`) and, under `ui`, `UiPlugin::views()` returning one `ViewSpec`
    per panel. The panel name in a `ViewSpec` is how saved layouts find it: never rename it, and
    give each panel to one plugin only, whose switch it follows.
+   Its `slots` place it in the built-in workspaces (`Slot::new(workspace::EVERYTHING, dock)`, or
+   `workspace::ANY`), and `UiPlugin::workspaces()` brings workspaces of the plugin's own.
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
    saved, files reloaded), `trait_colour`, `heading_font`, `map_point` / `set_map_point` (the last point clicked on
@@ -85,6 +87,15 @@ the name and returns what to print (JSON when `--json` was given). `lorewright p
 them. Its `effect` says what it changes (`Effect::Reads`, `Writes`, `Files`, `Git`, or
 `WritesWith("--lock")` when only a flag makes it change anything) and its `group` the heading it is
 listed under (empty: the plugin's own name); `lorewright commands` and the agent skill read both.
+
+A command with more than a word or two of arguments can declare them instead of reading its words
+itself: `args: Some(Args { clap: WhenArgs::command, effects: &[] })`, where `WhenArgs` derives
+`clap::Parser` (from `lorewright_plugin::clap`). The CLI then checks the words and writes `--help`
+as it does for a built-in command, and `run` reads them with `CommandCx::parse`. `effects` names the
+sub-commands that change something else than the command's own `effect` says. The Timeline plugin's
+`cli.rs` is an example. `CommandCx::report_change` answers a change the way `lorewright set` does,
+and `CommandCx::exit` sets another exit code than 0.
+
 One that changes notes goes through the core's transactions like every other change (the
 `import` command does): `CommandCx::dry_run` and `CommandCx::force` carry `--dry-run` and
 `--force`, which the CLI takes out of a plugin command's words wherever they are written.
@@ -340,7 +351,7 @@ One at a time, each as its own change:
 | Import (new) | tool | `crates/plugins/import`: `lorewright import` (a folder of Markdown, a JSON export), see [Importers](#importers) |
 | Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
-| Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |
+| Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the web strip uses its model; the web build takes it without the plugin glue (`default-features = false`) |
 | Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from the Ties plugin's graph, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
 | Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage builds its families on the same graph; switching Ties off removes only the commands |
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Old Ashstead"), and the CLI's `titles` |
@@ -355,5 +366,5 @@ One at a time, each as its own change:
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
 | Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and bottom-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
-| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |
+| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`; it brings the Map workspace too, which goes when it's off |
 | Outliner, Details, Content Browser | view | moved: `crates/plugins/outliner`, `details` and `browser`, on by default. Only the panels moved; what they show is worked out in the core. Saved layouts find them by their old panel names (`Outliner`, `Details`, `ContentBrowser`), and the app still gives them the side docks, the head of the ☰ menu's Panels list (not the Views menu) and the F6 order. Switched off, a panel leaves the screen and its dock keeps its place |

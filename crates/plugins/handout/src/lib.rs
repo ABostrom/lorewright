@@ -55,6 +55,7 @@ impl Plugin for HandoutPlugin {
                 ),
                 effect: Effect::Files,
                 group: "",
+                args: None,
                 run: run_handout,
             },
             Command {
@@ -71,6 +72,7 @@ impl Plugin for HandoutPlugin {
                 ),
                 effect: Effect::FilesWith("--export"),
                 group: "",
+                args: None,
                 run: run_list,
             },
         ]
@@ -85,6 +87,7 @@ impl lorewright_plugin_ui::UiPlugin for HandoutPlugin {
             label: "Handout",
             tooltip: "The open handout as the players will get it: print it, or export a PDF or a picture",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: &[],
             make: view::make,
         }]
     }

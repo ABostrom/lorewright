@@ -42,6 +42,7 @@ impl Plugin for CalendarPlugin {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run,
         }]
     }
@@ -55,6 +56,7 @@ impl lorewright_plugin_ui::UiPlugin for CalendarPlugin {
             label: "Calendar",
             tooltip: "The world's calendar: a month at a time, with festivals, moons and what happened each day",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: &[],
             make: crate::view::make,
         }]
     }
@@ -349,6 +351,7 @@ mod tests {
             force: false,
             quiet: false,
             command: "",
+            exit: Default::default(),
         };
         let args: Vec<String> = words.split_whitespace().map(String::from).collect();
         run(&cx, &args).unwrap()

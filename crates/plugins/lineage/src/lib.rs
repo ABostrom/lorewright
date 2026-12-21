@@ -55,6 +55,7 @@ impl Plugin for Lineage {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: cmd_family,
         }]
     }
@@ -205,6 +206,7 @@ impl lorewright_plugin_ui::UiPlugin for Lineage {
             label: "Family",
             tooltip: "The current character's family tree",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: &[],
             make: view::make,
         }]
     }

@@ -36,7 +36,8 @@ share without a new Lorewright release, write an extension instead ([[Write an e
    | `visibility(body)` | the lines of a body an audience mustn't read: `Hidden { lines, from }`, with `from` = `Public`, `Players` or `Gm` (`lorewright_core::visibility::blocks` finds callouts and sections to choose from) |
 
 4. **A panel**: under `ui`, `UiPlugin::views()` returns a `ViewSpec` per panel. The panel name in
-   it is how saved layouts find it: never rename it. The panel talks only to the `Host`: `vault`,
+   it is how saved layouts find it: never rename it. Its `slots` place it in the built-in
+   workspaces, and `UiPlugin::workspaces()` brings workspaces of your own. The panel talks only to the `Host`: `vault`,
    `root`, `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe`, `trait_colour`,
    `map_point`, and `run` (one checked, undoable change). Long jobs report to the bottom bar with
    `lorewright_plugin_ui::tasks`.

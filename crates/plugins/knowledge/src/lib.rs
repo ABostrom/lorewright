@@ -110,6 +110,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_claims,
             },
             Command {
@@ -123,6 +124,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_lies,
             },
             Command {
@@ -139,6 +141,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_believes,
             },
             Command {
@@ -153,6 +156,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_who_knows,
             },
             Command {
@@ -169,6 +173,7 @@ impl Plugin for KnowledgePlugin {
                 ),
                 effect: Effect::Reads,
                 group: "",
+                args: None,
                 run: cmd_view_as,
             },
         ]
@@ -239,6 +244,14 @@ impl lorewright_plugin_ui::UiPlugin for KnowledgePlugin {
             label: "Claims",
             tooltip: "The open note's claims: what is true, and who lies or is fooled",
             home: lorewright_plugin_ui::DockPlacement::Right,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::EVERYTHING,
+                    lorewright_plugin_ui::DockPlacement::Right,
+                )
+                .under(300.)
+                .order(2)]
+            },
             make: view::make,
         }]
     }

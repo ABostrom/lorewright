@@ -35,6 +35,12 @@ impl lorewright_plugin_ui::UiPlugin for Outliner {
             label: "Outliner",
             tooltip: "The vault's folders and notes",
             home: lorewright_plugin_ui::DockPlacement::Left,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::ANY,
+                    lorewright_plugin_ui::DockPlacement::Left,
+                )]
+            },
             make: view::make,
         }]
     }

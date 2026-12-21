@@ -20,6 +20,7 @@ pub fn all() -> Vec<Command> {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: run_status,
         },
         Command {
@@ -32,6 +33,7 @@ pub fn all() -> Vec<Command> {
             ),
             effect: Effect::Git,
             group: "",
+            args: None,
             run: run_pull,
         },
         Command {
@@ -49,6 +51,7 @@ pub fn all() -> Vec<Command> {
             ),
             effect: Effect::Git,
             group: "",
+            args: None,
             run: run_publish,
         },
         Command {
@@ -69,6 +72,7 @@ pub fn all() -> Vec<Command> {
             ),
             effect: Effect::Git,
             group: "",
+            args: None,
             run: run_sync,
         },
     ]
@@ -92,6 +96,7 @@ pub fn history() -> Vec<Command> {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: run_versions,
         },
         Command {
@@ -111,6 +116,7 @@ pub fn history() -> Vec<Command> {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: run_compare,
         },
         Command {
@@ -130,6 +136,7 @@ pub fn history() -> Vec<Command> {
             ),
             effect: Effect::Writes,
             group: "",
+            args: None,
             run: run_restore,
         },
         Command {
@@ -143,6 +150,7 @@ pub fn history() -> Vec<Command> {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: run_deleted,
         },
         Command {
@@ -159,6 +167,7 @@ pub fn history() -> Vec<Command> {
             ),
             effect: Effect::Reads,
             group: "",
+            args: None,
             run: run_since,
         },
     ]

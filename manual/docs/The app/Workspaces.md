@@ -21,6 +21,9 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 | Map | The map in the middle, with the note and its details beside it |
 | Focus | Only the note |
 
+Plugins say where their panels go in these, and can bring workspaces of their own: Map comes with
+the [[Map plugin]] and goes when it is off.
+
 ## Using it
 
 **Save workspace as…** keeps where every panel sits now under a name; using an existing name

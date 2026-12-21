@@ -669,6 +669,8 @@ impl Workspace {
                         .iter()
                         .map(|p| (p.title, p.is_shown(area, cx)))
                         .collect();
+                    let built_in: Vec<&'static str> =
+                        workspaces::built_in(&w.panels).iter().map(|w| w.name).collect();
                     let active = w.saved.active.clone();
                     let saved: Vec<String> = w.saved.saved.keys().cloned().collect();
                     let weak = ws.downgrade();
@@ -705,11 +707,12 @@ impl Workspace {
                     }
                     {
                         let weak = weak.clone();
+                        let built_in = built_in.clone();
                         menu = menu.submenu("Workspaces", window, cx, move |mut m, _, _| {
-                            for (name, _) in workspaces::BUILT_IN {
+                            for name in built_in.iter().copied() {
                                 let weak = weak.clone();
-                                let on = active.as_deref() == Some(*name);
-                                m = m.item(PopupMenuItem::new(*name).checked(on).on_click(
+                                let on = active.as_deref() == Some(name);
+                                m = m.item(PopupMenuItem::new(name).checked(on).on_click(
                                     move |_, window, cx| {
                                         let _ = weak.update(cx, |w, cx| w.use_workspace(name, window, cx));
                                     },
@@ -884,9 +887,9 @@ impl Workspace {
                 }),
             });
         }
-        let names: Vec<String> = workspaces::BUILT_IN
+        let names: Vec<String> = workspaces::built_in(&self.panels)
             .iter()
-            .map(|(n, _)| n.to_string())
+            .map(|w| w.name.to_string())
             .chain(self.saved.saved.keys().cloned())
             .collect();
         for name in names {

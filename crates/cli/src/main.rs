@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod agents;
-mod timeline;
 
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
@@ -579,59 +578,6 @@ enum Cmd {
         #[command(subcommand)]
         action: MapCmd,
     },
-    /// Dated notes in order (ages, events, lives), in the world's own dates.
-    #[command(
-        after_help = "Examples:\n  lorewright timeline --where character --from '2A 400' --to '2A 500' --json"
-    )]
-    Timeline {
-        /// Only notes this query matches.
-        #[arg(long = "where")]
-        where_: Option<String>,
-        /// From this date or note.
-        #[arg(long)]
-        from: Option<String>,
-        /// Up to this date or note.
-        #[arg(long)]
-        to: Option<String>,
-    },
-    /// When a note happened: its date in world form, the absolute year, and how sure it is.
-    #[command(after_help = "Examples:\n  lorewright when \"Fall of Ashford\" --json")]
-    When {
-        /// A dated note.
-        note: String,
-    },
-    /// What happened between two dates or notes.
-    #[command(after_help = "Examples:\n  lorewright between \"Fall of Ashford\" \"2A 500\" --where event")]
-    Between {
-        /// A date (`2A 450`, `11500`) or a dated note.
-        a: String,
-        /// Another date or dated note.
-        b: String,
-        /// Only notes this query matches.
-        #[arg(long = "where")]
-        where_: Option<String>,
-    },
-    /// Who was alive at a date (or during a note's span).
-    #[command(after_help = "Examples:\n  lorewright alive '2A 450' --where 'house == [[House Vey]]'")]
-    Alive {
-        /// A date (`2A 450`) or a note, for its span.
-        date: String,
-        /// Only people this query matches.
-        #[arg(long = "where")]
-        where_: Option<String>,
-    },
-    /// Change a note's date.
-    #[command(after_help = "Examples:\n  lorewright date set \"Fall of Ashford\" '2A 452' --dry-run")]
-    Date {
-        #[command(subcommand)]
-        action: timeline::DateCmd,
-    },
-    /// Work on dates across the vault.
-    #[command(after_help = "Examples:\n  lorewright dates migrate --dry-run")]
-    Dates {
-        #[command(subcommand)]
-        action: timeline::DatesCmd,
-    },
 }
 
 #[derive(Subcommand)]
@@ -723,14 +669,42 @@ struct Ctx {
     quiet: bool,
 }
 
+impl Ctx {
+    /// The same, as a plugin's command `name` gets it.
+    fn plugin<'a>(&'a self, name: &'a str) -> lorewright_plugin::CommandCx<'a> {
+        lorewright_plugin::CommandCx {
+            root: &self.root,
+            vault: &self.vault,
+            schema: self.schema.as_ref(),
+            json: self.json,
+            dry_run: self.dry_run,
+            force: self.force,
+            quiet: self.quiet,
+            command: name,
+            exit: Default::default(),
+        }
+    }
+}
+
 fn main() -> ExitCode {
     use clap::{CommandFactory, FromArgMatches};
-    // The plugins' commands aren't clap's, so name them under the built-in ones.
+    // The plugins' commands that declare their arguments join the built-in ones, so clap checks them
+    // and writes their help; the others are named under them.
     let mut extra = String::from(
         "Plugin commands (`lorewright <command> --help` for one; `lorewright plugins` for all):\n",
     );
-    for p in plugins().all() {
+    let all = plugins();
+    let mut command = Cli::command();
+    let mut declared = Vec::new();
+    for p in all.all() {
         for c in p.commands() {
+            if let Some(args) = c.args
+                && command.find_subcommand(c.name).is_none()
+            {
+                command = command.subcommand((args.clap)());
+                declared.push(c.name);
+                continue;
+            }
             let first = c.about.split(": ").last().unwrap_or(c.about);
             extra.push_str(&format!(
                 "  {:<12} {}\n",
@@ -739,8 +713,14 @@ fn main() -> ExitCode {
             ));
         }
     }
-    let matches = Cli::command().after_help(extra).get_matches();
-    let mut cli = match Cli::from_arg_matches(&matches) {
+    let matches = command.after_help(extra).get_matches();
+    let parsed = if matches.subcommand_name().is_some_and(|n| declared.contains(&n)) {
+        // Its words are good; `run` gets them as they are, like any plugin command's.
+        Cli::try_parse()
+    } else {
+        Cli::from_arg_matches(&matches)
+    };
+    let mut cli = match parsed {
         Ok(c) => c,
         Err(e) => e.exit(),
     };
@@ -770,6 +750,10 @@ fn lift_globals(cli: &mut Cli) {
     let mut it = std::mem::take(words).into_iter();
     while let Some(w) = it.next() {
         match w.as_str() {
+            "--" => {
+                kept.push(w);
+                kept.extend(it.by_ref());
+            }
             "--json" => cli.json = true,
             "--dry-run" => cli.dry_run = true,
             "--force" => cli.force = true,
@@ -924,19 +908,6 @@ fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
-}
-
-/// Stop with a clear message when a command's plugin is switched off for this vault.
-fn need(root: &std::path::Path, id: &str) -> Res<()> {
-    let all = plugins();
-    let p = all.get(id).ok_or_else(|| format!("no plugin called '{id}'"))?;
-    if lorewright_plugin::Settings::load(root)?.is_on(&p.info()) {
-        Ok(())
-    } else {
-        Err(format!(
-            "the {id} plugin is off for this vault (lorewright plugins --on {id})"
-        ))
-    }
 }
 
 fn run(cli: Cli) -> Res<ExitCode> {
@@ -1159,24 +1130,25 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Plugin(words) => {
             let (name, args) = words.split_first().ok_or("no command given")?;
             let settings = lorewright_plugin::Settings::load(&cx.root)?;
-            let command = plugins()
-                .command(&settings, name)
-                .ok_or_else(|| format!("no command '{name}' (lorewright --help, lorewright plugins)"))?;
-            let pcx = lorewright_plugin::CommandCx {
-                root: &cx.root,
-                vault: &cx.vault,
-                schema: cx.schema.as_ref(),
-                json: cx.json,
-                dry_run: cx.dry_run,
-                force: cx.force,
-                quiet: cx.quiet,
-                command: name,
-            };
+            let all = plugins();
+            let command = all.command(&settings, name).ok_or_else(|| {
+                let owner = all
+                    .all()
+                    .iter()
+                    .find(|p| p.commands().iter().any(|c| c.name == name));
+                match owner.map(|p| p.info().id) {
+                    Some(id) => {
+                        format!("the {id} plugin is off for this vault (lorewright plugins --on {id})")
+                    }
+                    None => format!("no command '{name}' (lorewright --help, lorewright plugins)"),
+                }
+            })?;
+            let pcx = cx.plugin(name);
             let out = command.call(&pcx, args)?;
             if !out.is_empty() {
                 println!("{}", out.trim_end());
             }
-            Ok(ExitCode::SUCCESS)
+            Ok(ExitCode::from(pcx.exit.get()))
         }
         Cmd::TypesRust { out } => {
             let schema = cx.schema.as_ref().ok_or("no .types/ folder")?;
@@ -1524,30 +1496,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
             println!("{}", serde_json::to_string(&pts).unwrap());
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Timeline { where_, from, to } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_timeline(&cx, where_.as_deref(), from.as_deref(), to.as_deref())
-        }
-        Cmd::When { note } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_when(&cx, &note)
-        }
-        Cmd::Between { a, b, where_ } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_between(&cx, &a, &b, where_.as_deref())
-        }
-        Cmd::Alive { date, where_ } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_alive(&cx, &date, where_.as_deref())
-        }
-        Cmd::Date { action } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_date(&cx, action)
-        }
-        Cmd::Dates { action } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_dates(&cx, action)
-        }
         Cmd::History { limit } => {
             let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
             let entries: Vec<_> = journal.entries().into_iter().rev().take(limit).collect();
@@ -1635,67 +1583,9 @@ fn parse_sets(sets: &[String]) -> Res<Vec<(String, Vec<String>)>> {
 
 /// Plan a change, show it, and (unless --dry-run) commit it through the journal.
 fn change(cx: &Ctx, label: &str, f: impl FnOnce(&mut Ops) -> Res<()>) -> Res<ExitCode> {
-    let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), label);
-    f(&mut ops)?;
-    let log = std::mem::take(&mut ops.log);
-    let plan = ops.plan();
-    let files: Vec<String> = plan.edits.iter().map(|e| e.rel.clone()).collect();
-    let (before, after) = (plan.errors_before, plan.errors_after);
-    if plan.is_empty() {
-        report(cx, "unchanged", &log, &files, before, after, None);
-        return Ok(ExitCode::SUCCESS);
-    }
-    if cx.dry_run {
-        let diff = plan.diff();
-        report(cx, "dry-run", &log, &files, before, after, Some(&diff));
-        return Ok(ExitCode::SUCCESS);
-    }
-    let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
-    let gate = if cx.force { Gate::Warn } else { Gate::Block };
-    match plan.commit(gate, Some(&journal)) {
-        Ok(_) => {
-            report(cx, "written", &log, &files, before, after, None);
-            Ok(ExitCode::SUCCESS)
-        }
-        Err(e) => {
-            report(cx, "refused", &log, &files, before, after, None);
-            eprintln!("{e}");
-            Ok(ExitCode::from(1))
-        }
-    }
-}
-
-fn report(
-    cx: &Ctx,
-    status: &str,
-    log: &[String],
-    files: &[String],
-    before: usize,
-    after: usize,
-    diff: Option<&str>,
-) {
-    if cx.json {
-        let mut o = json!({"status": status, "files": files, "did": log, "errors_before": before, "errors_after": after});
-        if let Some(d) = diff {
-            o["diff"] = json!(d);
-        }
-        println!("{o}");
-        return;
-    }
-    if let Some(d) = diff {
-        print!("{d}");
-    }
-    if !cx.quiet {
-        for l in log {
-            println!("{l}");
-        }
-    }
-    let delta = if after != before {
-        format!(", errors {before} -> {after}")
-    } else {
-        String::new()
-    };
-    println!("{status}: {} file(s){delta}", files.len());
+    let pcx = cx.plugin("");
+    println!("{}", pcx.report_change(label, f)?);
+    Ok(ExitCode::from(pcx.exit.get()))
 }
 
 #[derive(Default)]
@@ -1870,31 +1760,7 @@ fn f_note(vault: &Vault, f: &Finding) -> Option<usize> {
 }
 
 fn find<'c>(cx: &'c Ctx, name: &str) -> Res<&'c Note> {
-    let t = links(name)
-        .first()
-        .cloned()
-        .unwrap_or_else(|| name.trim().to_string());
-    if let Some(i) = cx.vault.index_of(&t) {
-        return Ok(&cx.vault.notes[i]);
-    }
-    match cx.vault.resolve(&t) {
-        Some(Target::Note(i)) => Ok(&cx.vault.notes[i]),
-        _ => {
-            let lower = t.to_lowercase();
-            cx.vault
-                .notes
-                .iter()
-                .find(|n| {
-                    n.field("aliases")
-                        .map(|a| list_items(a).iter().any(|x| x.to_lowercase() == lower))
-                        .unwrap_or(false)
-                })
-                .ok_or_else(|| match cx.vault.suggest(&t) {
-                    Some(s) => format!("no note called '{t}' (did you mean '{s}'?)"),
-                    None => format!("no note called '{t}'"),
-                })
-        }
-    }
+    lorewright_plugin::find_note(&cx.vault, name).map(|i| &cx.vault.notes[i])
 }
 
 fn field_json(raw: &str) -> Json {
@@ -3130,6 +2996,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn words_after_a_double_dash_are_left_alone() {
+        let mut cli = Cli::parse_from(["lorewright", "when", "-q", "--", "--json"]);
+        lift_globals(&mut cli);
+        assert!(cli.quiet && !cli.json);
+        let Cmd::Plugin(words) = &cli.cmd else {
+            panic!("when is a plugin's command")
+        };
+        assert_eq!(words, &["when", "--", "--json"]);
+    }
+
+    #[test]
     fn global_options_after_a_plugin_command_are_lifted() {
         let mut cli = Cli::parse_from([
             "lorewright",
@@ -3343,7 +3220,7 @@ mod agent_tests {
             if e.summary.is_empty() {
                 missing.push(format!("{}: no summary", e.name));
             }
-            if e.source == "built-in" {
+            if e.declared {
                 for a in &e.args {
                     if a.help.trim().is_empty() {
                         missing.push(format!("{}: {} has no help", e.name, a.name));
@@ -3361,6 +3238,28 @@ mod agent_tests {
             }
         }
         assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    /// A plugin command that declares its arguments is named as its clap definition is, and the
+    /// sub-commands it gives an effect exist.
+    #[test]
+    fn declared_plugin_commands_match_their_definitions() {
+        for p in lorewright_registry::built_in() {
+            for c in p.commands() {
+                let Some(args) = c.args else { continue };
+                let clap = (args.clap)();
+                assert_eq!(clap.get_name(), c.name);
+                assert!(
+                    Cli::command().find_subcommand(c.name).is_none(),
+                    "{} is built in too",
+                    c.name
+                );
+                for (sub, _) in args.effects {
+                    assert!(clap.find_subcommand(sub).is_some(), "{} has no '{sub}'", c.name);
+                }
+                clap.debug_assert();
+            }
+        }
     }
 
     /// `skills/lorewright/` in the repository is the skill for any vault, written by

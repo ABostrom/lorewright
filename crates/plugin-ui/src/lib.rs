@@ -232,13 +232,86 @@ pub struct ViewSpec {
     pub tooltip: &'static str,
     /// Where it goes when it's opened and has no place yet.
     pub home: DockPlacement,
+    /// Where it sits in the built-in workspaces, for each it belongs in. In the others it stays
+    /// out until it's opened.
+    pub slots: &'static [Slot],
     /// Makes the panel: when the plugin is switched on, or a vault that has it on opens. The panel
     /// is dropped when the plugin is switched off, so it must start from what the [`Host`] has
     /// open, and hold the host's subscription and its own tasks itself.
     pub make: fn(HostRef, &mut Window, &mut App) -> MadeView,
 }
 
+/// A view's place in a built-in workspace. Each dock is one or more stacks of tabs, top to bottom.
+#[derive(Clone, Copy, Debug)]
+pub struct Slot {
+    /// The workspace's name ([`workspace::EVERYTHING`], or one a plugin brings), or
+    /// [`workspace::ANY`] for every one the view has no slot of its own in.
+    pub workspace: &'static str,
+    pub dock: DockPlacement,
+    /// Which stack of tabs in the dock, from the top: 0, 1...
+    pub stack: usize,
+    /// Its place among the stack's tabs, lowest first; views with the same one go in button order.
+    pub order: i32,
+    /// The stack's height in pixels, for a stack below another; the first view to give one sets it.
+    pub height: Option<f32>,
+}
+
+impl Slot {
+    /// In the top stack of `dock`.
+    pub const fn new(workspace: &'static str, dock: DockPlacement) -> Self {
+        Slot {
+            workspace,
+            dock,
+            stack: 0,
+            order: 0,
+            height: None,
+        }
+    }
+
+    /// In a stack of its own (or shared) under the first, `height` pixels tall.
+    pub const fn under(self, height: f32) -> Self {
+        Slot {
+            stack: 1,
+            height: Some(height),
+            ..self
+        }
+    }
+
+    pub const fn order(self, order: i32) -> Self {
+        Slot { order, ..self }
+    }
+}
+
+/// The names of the app's own workspaces.
+pub mod workspace {
+    pub const WRITING: &str = "Writing";
+    pub const EVERYTHING: &str = "Everything";
+    pub const FOCUS: &str = "Focus";
+    /// Every workspace (see [`super::Slot::workspace`]).
+    pub const ANY: &str = "*";
+}
+
+/// A built-in workspace: where the note goes and which side docks are open. What else is in it is
+/// the views' to say, with their [`Slot`]s.
+#[derive(Clone, Copy, Debug)]
+pub struct WorkspaceSpec {
+    /// Its name in the Workspaces menu. Unique, and never one a user can save over.
+    pub name: &'static str,
+    pub about: &'static str,
+    /// The dock the note sits in, at the head of its top stack.
+    pub note: DockPlacement,
+    /// Whether the left, right and bottom docks start open.
+    pub open: [bool; 3],
+    /// The left and right docks' width and the bottom one's height, in pixels.
+    pub sizes: [f32; 3],
+}
+
 /// A plugin with views. Plugins without views only implement [`Plugin`].
 pub trait UiPlugin: Plugin {
     fn views(&self) -> Vec<ViewSpec>;
+
+    /// Workspaces the plugin brings, offered while one of its views is on.
+    fn workspaces(&self) -> Vec<WorkspaceSpec> {
+        Vec::new()
+    }
 }
