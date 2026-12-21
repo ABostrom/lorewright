@@ -67,15 +67,8 @@ fn try_site(root: &Path, extra: &[&str]) -> Result<String, String> {
     let mut args = vec!["--out".to_string(), out.path().display().to_string()];
     args.extend(extra.iter().map(|s| s.to_string()));
     let cx = CommandCx {
-        root,
-        vault: &vault,
-        schema: None,
-        json: false,
-        dry_run: false,
-        force: false,
         quiet: true,
-        command: "site",
-        exit: Default::default(),
+        ..CommandCx::new(root, &vault, None, "site")
     };
     lorewright_site_plugin::SITE.commands()[0].call(&cx, &args)
 }
@@ -85,7 +78,7 @@ struct Off(&'static dyn Plugin);
 
 impl visibility::Hider for Off {
     fn hidden(&self, body: &str) -> Vec<visibility::Hidden> {
-        self.0.visibility(body)
+        self.0.hides().map_or_else(Vec::new, |f| f(body))
     }
 }
 
