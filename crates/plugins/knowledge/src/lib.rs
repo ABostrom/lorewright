@@ -6,7 +6,7 @@
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::vault::{Target, Vault};
-use lorewright_core::visibility::{Audience, Hidden, blocks};
+use lorewright_core::visibility::{Hidden, Trust, blocks};
 use lorewright_knowledge_api::{Claims, ClaimsService, SecretLink};
 use lorewright_plugin::{
     Action, ActionCx, Callout, CheckRule, Command, CommandCx, Effect, Info, Kind, Plugin,
@@ -228,12 +228,12 @@ impl Plugin for KnowledgePlugin {
             if secret {
                 out.push(Hidden {
                     lines: b.lines,
-                    from: Audience::Players,
+                    from: Trust::Shared,
                 });
             } else {
                 out.extend(fields.into_iter().map(|(i, _, _)| Hidden {
                     lines: i..i + 1,
-                    from: Audience::Players,
+                    from: Trust::Shared,
                 }));
             }
         }

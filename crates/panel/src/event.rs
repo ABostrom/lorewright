@@ -1,0 +1,235 @@
+//! What happens to a panel ([`Event`]), and what it may ask for in answer ([`Request`]).
+
+use lorewright_core::ops::Change;
+
+use crate::canvas::Point;
+use crate::value::{Props, Value};
+
+/// The keys held down during a click or a drag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub shift: bool,
+    /// Ctrl, or Cmd on a Mac.
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+/// A click on a widget, a shape, or bare canvas (then `key` is the canvas's and `shape` empty).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Click {
+    pub key: String,
+    /// The shape clicked, on a canvas.
+    pub shape: String,
+    /// Where, in the canvas's units.
+    pub at: Point,
+    /// 1, or 2 for a double click (its first click is sent too).
+    pub count: u8,
+    pub right: bool,
+    pub mods: Mods,
+}
+
+/// A shape, or bare canvas with `pick` set to `draw`, being dragged. Lorewright moves the shape on
+/// screen by itself; `ended` is the drop.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Drag {
+    pub canvas: String,
+    pub shape: String,
+    pub from: Point,
+    pub to: Point,
+    pub ended: bool,
+    pub mods: Mods,
+}
+
+/// Something dropped on a widget or shape that accepts its kind.
+///
+/// What is carried is `<kind>:<what>`: `note:Edda Vey`, `folder:People/Dwarves`, or a kind of the
+/// panel's own. `accept` lists kinds (`["note", "folder"]`). Notes dragged from other panels, and
+/// files from the desktop (`file:<path>`), come the same way; several come as several items.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Drop {
+    pub items: Vec<String>,
+    /// The widget, or the canvas, dropped on.
+    pub key: String,
+    pub shape: String,
+    pub at: Point,
+}
+
+/// Which part of a canvas is on screen: its middle, in the canvas's units, and how many pixels one
+/// unit takes along each axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Camera {
+    pub x: f32,
+    pub y: f32,
+    pub zoom_x: f32,
+    pub zoom_y: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// Buttons, menu options, `clicks` widgets, shapes, table headings.
+    /// A menu option comes as `Changed` on the menu, with the option's value.
+    Clicked(Click),
+    /// A control has a new value: an input, a switch, a choice, tabs, a chosen menu option.
+    /// `done` is false for typing still going on in a `live` input.
+    Changed {
+        key: String,
+        value: Value,
+        done: bool,
+    },
+    /// The rows now chosen in a list, or the shapes in a box drawn on a canvas.
+    Selected {
+        key: String,
+        keys: Vec<String>,
+    },
+    /// A row was opened: double click, or Enter.
+    Opened {
+        key: String,
+        row: String,
+    },
+    /// A tree's row was folded (`open` false) or unfolded.
+    Folded {
+        key: String,
+        row: String,
+        open: bool,
+    },
+    Dragged(Drag),
+    Dropped(Drop),
+    /// The pointer came to a shape, left it (`shape` empty) or moved, on a canvas with `hover`.
+    Hovered {
+        canvas: String,
+        shape: String,
+        at: Point,
+    },
+    Camera {
+        canvas: String,
+        camera: Camera,
+    },
+    /// A dialog or popover was closed without a button.
+    Dismissed {
+        key: String,
+    },
+    /// One of the panel's own keyboard commands ([`crate::PanelSpec::keys`]).
+    Command(String),
+    /// Another note became the open one ([`crate::Cx::note`] already says which).
+    NoteOpened,
+    /// Notes changed: `cx.vault` is the new vault, so indexes kept from before are no good.
+    VaultChanged,
+    /// Another panel handed over a query to show ([`crate::PanelSpec::takes`]).
+    Query(String),
+    /// A value other panels share changed: its topic, and it as JSON (None: cleared).
+    Shared {
+        topic: String,
+        json: Option<String>,
+    },
+    /// A [`Request`] with a key is done: a line to show, or why not.
+    Done {
+        key: String,
+        result: Result<Answer, String>,
+    },
+    /// How far a job has got: a line, and 0 to 1 when it knows.
+    Progress {
+        key: String,
+        line: String,
+        part: Option<f32>,
+    },
+    /// Something this version of the kit doesn't know. Ignore it.
+    Other {
+        name: String,
+        props: Props,
+    },
+}
+
+/// What a finished request gives back.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Answer {
+    /// The change's summary, the job's message, the path picked.
+    pub line: String,
+    /// A job's result.
+    pub json: Option<String>,
+}
+
+/// Something a panel asks of Lorewright, done after the event is answered. The [`crate::Cx`]
+/// methods make them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    /// Check a change and write it, as one step the user can undo. `Done` with `key` says how it
+    /// went. `warned`: the user was told it breaks something, so new checker errors don't stop it.
+    Change {
+        key: String,
+        change: Change,
+        warned: bool,
+    },
+    /// Take back the last change.
+    Undo {
+        key: String,
+    },
+    /// Make a note the open one. `tab`: in a new tab; `front`: bring the note panel forward.
+    OpenNote {
+        note: String,
+        tab: bool,
+        front: bool,
+    },
+    /// Open one of Lorewright's own dialogs: `new-note`, `rename`, `move`, `move-folder`, `delete`.
+    Ask {
+        what: String,
+        props: Props,
+    },
+    /// Give a query to another panel that takes them, and bring it forward.
+    Hand {
+        to: String,
+        query: String,
+    },
+    /// Share a value with the other panels, or clear it.
+    Share {
+        topic: String,
+        json: Option<String>,
+    },
+    /// Start one of the plugin's jobs in the background; `Progress` and `Done` come with `key`.
+    Start {
+        key: String,
+        job: String,
+        json: String,
+    },
+    /// Stop the job started with `key`.
+    Stop {
+        key: String,
+    },
+    /// Move a canvas: show the points given, or go to `camera`.
+    Show {
+        canvas: String,
+        points: Vec<Point>,
+        camera: Option<Camera>,
+    },
+    /// Put the keyboard in a widget.
+    Focus {
+        key: String,
+    },
+    /// Scroll a list to a row.
+    Reveal {
+        key: String,
+        row: usize,
+    },
+    /// Put text on the clipboard.
+    Copy(String),
+    /// Open a web page, or a file of the vault in its own program.
+    OpenUrl(String),
+    OpenFile(String),
+    /// Let the user pick a file or folder outside the vault. `Done` gives a name for it that a job
+    /// may read or write through, and nothing else about their disk.
+    Pick {
+        key: String,
+        save: bool,
+        folder: bool,
+        name: String,
+    },
+    /// Say something for a moment. `error` shows it as one.
+    Say {
+        line: String,
+        error: bool,
+    },
+    /// Something a later version adds.
+    Other {
+        name: String,
+        props: Props,
+    },
+}

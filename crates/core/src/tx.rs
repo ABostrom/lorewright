@@ -128,6 +128,10 @@ impl<'a> Tx<'a> {
             .clone()
     }
 
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
     /// Current text of a note: staged if changed, else from disk.
     pub fn read(&self, rel: &str) -> Option<String> {
         match self.staged.get(rel) {

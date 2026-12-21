@@ -11,6 +11,7 @@ these (see [Extensions](Extensions.md)).
 | Crate | What it holds |
 |---|---|
 | `crates/plugin` (`lorewright-plugin`) | `Plugin`, `Info`, `Kind`, the `Plugins` registry and a vault's `Settings`. No UI, so the CLI and the web build can use it. |
+| `crates/panel` (`lorewright-panel`) | What a 2.0 panel is made of: widgets, canvas, events and a test driver, as plain data. See [Panels](Panels.md). |
 | `crates/plugin-ui` (`lorewright-plugin-ui`) | How a plugin adds a panel: the `Host` a view talks to, `ViewSpec`, `MadeView`, `UiPlugin`. |
 | `crates/plugins/<name>` | One plugin each. Its headless part is always built; its panel sits behind a `ui` feature. |
 | `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain` or `Panels`. `built_in()`, `all()` (with installed extensions) and, under `ui`, `with_views()` all read it. |
@@ -161,11 +162,12 @@ and `lorewright callouts --css` prints an Obsidian snippet that does the same th
 
 ## Visibility: what each audience may read
 
-`Plugin::visibility(body)` returns the lines of a note's body an audience mustn't read, as data:
-`Hidden { lines, from }`, where `from` is `Public`, `Players` or `Gm` (least trusted first; a line
-hidden from the players is hidden from the public too). The core cuts them
+`Plugin::visibility(body)` returns the lines of a note's body some readers mustn't see, as data:
+`Hidden { lines, from }`, where `from` is a level of `Trust`: `Public` (anyone), `Shared` (the people
+it is shared with, a game's players) or `Full` (its keeper, the GM), least trusted first; a line hidden
+from `Shared` is hidden from `Public` too. The core cuts them
 (`lorewright_core::visibility::cut`), the same way for the public site and exports (`Public`) and
-handouts (`Players`), so none of those knows any plugin's markup. `visibility::blocks` finds a body's
+handouts (`Shared`), so none of those knows any plugin's markup. `visibility::blocks` finds a body's
 callouts and sections (at any depth of quoting, not in code) for a plugin to choose from.
 
 Two plugins use it today: GM notes (`gm-notes`: "Behind the screen" sections and callouts) and

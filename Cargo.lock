@@ -4863,6 +4863,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-panel"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-pictures"
 version = "0.1.0"
 dependencies = [
@@ -4875,6 +4884,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "lorewright-core",
+ "lorewright-panel",
  "serde",
  "serde_json",
  "tempfile",

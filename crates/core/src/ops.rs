@@ -43,6 +43,35 @@ pub struct Ops<'a> {
     moved: Vec<(String, String)>,
 }
 
+/// A change worked out but not yet checked or written, as plain data: what a plugin in its sandbox
+/// hands back ([`Ops::into_change`]) for Lorewright to stage ([`Ops::stage`]), check and write.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Change {
+    pub label: String,
+    /// Each file's text before and after: `before` is how a change that has gone stale is told.
+    pub edits: Vec<crate::tx::Edit>,
+    /// Notes renamed or moved: old path, new path.
+    pub moved: Vec<(String, String)>,
+    /// Notes made: name, path.
+    pub created: Vec<(String, String)>,
+    /// One line per thing done, for the summary.
+    pub log: Vec<String>,
+}
+
+impl Change {
+    pub fn is_empty(&self) -> bool {
+        self.edits.is_empty()
+    }
+
+    /// Whether `rel` is the new name in a rename that only changes letter case. Its `before` is
+    /// None though a case-insensitive disk finds the old file there.
+    fn is_case_rename(&self, rel: &str) -> bool {
+        self.moved
+            .iter()
+            .any(|(from, to)| to == rel && from != to && from.to_lowercase() == to.to_lowercase())
+    }
+}
+
 /// What [`Ops::mark`] remembers.
 pub struct Mark {
     staged: std::collections::BTreeMap<String, Option<String>>,
@@ -114,6 +143,41 @@ impl<'a> Ops<'a> {
         self.log.truncate(mark.log);
         self.created.truncate(mark.created);
         self.moved.truncate(mark.moved);
+    }
+
+    /// Finish without checking or writing: the change as data, for whoever will (see [`Change`]).
+    pub fn into_change(self) -> Change {
+        let label = self.tx.label().to_string();
+        let plan = self.tx.plan(None);
+        Change {
+            label,
+            edits: plan.edits,
+            moved: self.moved,
+            created: self.created,
+            log: self.log,
+        }
+    }
+
+    /// Stage a change worked out elsewhere, against this vault. Refused, staging nothing, when a
+    /// file it touches isn't as it was then.
+    pub fn stage(&mut self, change: Change) -> Result<(), String> {
+        if let Some(e) = change
+            .edits
+            .iter()
+            .find(|e| self.tx.read(&e.rel) != e.before && !change.is_case_rename(&e.rel))
+        {
+            return Err(crate::tx::TxError::Conflict(e.rel.clone()).to_string());
+        }
+        for e in change.edits {
+            match e.after {
+                Some(text) => self.tx.write(&e.rel, text),
+                None => self.tx.delete(&e.rel),
+            }
+        }
+        self.moved.extend(change.moved);
+        self.created.extend(change.created);
+        self.log.extend(change.log);
+        Ok(())
     }
 
     /// Finish: the edits, their diff and the checker's verdict. Commit it or drop it.
@@ -1084,6 +1148,56 @@ pub fn section_edit(body: &str, heading: Option<&str>, text: &str, mode: Write) 
     let mut s = out.join("\n");
     s.push('\n');
     s
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+
+    fn vault(name: &str) -> (std::path::PathBuf, Vault) {
+        let root = std::env::temp_dir().join(format!("lw-change-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/Edda.md"), "---\nrace: dwarf\n---\nSmith.\n").unwrap();
+        std::fs::write(root.join("docs/Kin.md"), "Of [[Edda]].\n").unwrap();
+        let v = Vault::open(&root).unwrap();
+        (root, v)
+    }
+
+    #[test]
+    fn a_change_carried_as_data_is_the_same_change() {
+        let (root, v) = vault("same");
+        let make = || {
+            let mut ops = Ops::new(&v, None, "rename");
+            ops.set("Edda", "race", &["human".into()]).unwrap();
+            ops.rename("Edda", "Edda Vey", false).unwrap();
+            ops
+        };
+        let json = serde_json::to_string(&make().into_change()).unwrap();
+        let change: Change = serde_json::from_str(&json).unwrap();
+        assert_eq!(change.moved.len(), 1);
+        let mut ops = Ops::new(&v, None, change.label.clone());
+        ops.stage(change).unwrap();
+        let (there, here) = (ops.plan(), make().plan());
+        assert_eq!(there.edits, here.edits);
+        assert_eq!(there.moved, here.moved);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_change_gone_stale_is_refused_whole() {
+        let (root, v) = vault("stale");
+        let mut ops = Ops::new(&v, None, "set");
+        ops.set("Edda", "race", &["human".into()]).unwrap();
+        ops.set("Kin", "of", &["Edda".into()]).unwrap();
+        let change = ops.into_change();
+        std::fs::write(root.join("docs/Edda.md"), "typed since\n").unwrap();
+        let mut ops = Ops::new(&v, None, "set");
+        let why = ops.stage(change).unwrap_err();
+        assert!(why.contains("Edda.md changed"), "{why}");
+        assert!(ops.plan().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]

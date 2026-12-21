@@ -123,7 +123,7 @@ fn field(note: &Note, key: &str) -> String {
 /// `[!truth]` callouts, who lies), at any depth of quoting.
 pub fn cut_hidden(md: &str) -> String {
     let md = COMMENT.replace_all(md, "");
-    lorewright_core::visibility::cut(&md, lorewright_core::visibility::Audience::Players)
+    lorewright_core::visibility::cut(&md, lorewright_core::visibility::Trust::Shared)
 }
 
 /// The paper's text and the lead before it, when the note has a "For the players" callout: the
