@@ -9,9 +9,12 @@ use lorewright_ties::graph::{CHILDREN, PARENTS, PARTNERS};
 pub use lorewright_ties::kin::{Family, Step};
 
 /// The whole vault's families, with the secret ties the Knowledge plugin finds (`parents::
-/// [[X]]` inside a `[!truth]` callout) added and marked.
+/// [[X]]` inside a `[!truth]` callout) added and marked; none while that plugin is off.
 pub fn family(v: &Vault) -> Family {
     let mut f = Family::of(v);
+    if !lorewright_plugin::is_running("knowledge") {
+        return f;
+    }
     let fields: Vec<&str> = PARENTS
         .iter()
         .chain(&CHILDREN)

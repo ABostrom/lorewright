@@ -11,7 +11,7 @@ use gpui_kit::*;
 
 use super::ContentBrowser;
 use lorewright_plugin_ui::dialog::{folder as folder_dialog, text as text_dialog};
-use lorewright_plugin_ui::{Ask, HostRef};
+use lorewright_plugin_ui::{Ask, Handoff, HostRef, views};
 
 /// The picked notes: index, path and name.
 type Picked = Rc<Vec<(usize, String, String)>>;
@@ -147,7 +147,7 @@ fn build(
                 .map(|(_, _, s)| format!("name == \"{}\"", s.replace('"', "\\\"")))
                 .collect::<Vec<_>>()
                 .join(" || ");
-            h.hand_query("TimelineView", q, cx);
+            h.hand(views::TIMELINE, Handoff::Query(q), cx);
         }),
     );
     let kinds = {

@@ -8,6 +8,7 @@
 pub mod dialog;
 pub mod tasks;
 
+use std::any::{Any, TypeId};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -36,7 +37,7 @@ pub enum HostEvent {
     NoteSaved,
     /// Files changed underneath (a command, undo, another program).
     Reloaded,
-    /// Another view handed a query over (see [`Host::take_query`]).
+    /// Another view handed something over (see [`Host::take`]).
     QueryHandedOver,
     /// The saved views changed (see [`Host::saved_views`]).
     ViewsChanged,
@@ -85,17 +86,17 @@ pub trait Host: 'static {
     /// Take back the last change made through the journal (the app's Ctrl Z for changes).
     /// Returns the change's label.
     fn undo(&self, cx: &mut App) -> Result<String, String>;
-    /// The point last clicked on the world map, as fractions of the image, if any.
-    fn map_point(&self, cx: &App) -> Option<[f64; 2]>;
-    /// Remember a clicked point on the world map (the map view does, so Generate can make a
-    /// place there).
-    fn set_map_point(&self, at: Option<[f64; 2]>, cx: &mut App);
-    /// Show `query` in another view, by its panel name ("ContentBrowser" for the content
-    /// browser), and bring that view forward.
-    fn hand_query(&self, panel: &str, query: String, cx: &mut App);
-    /// The query another view handed to `panel`, if one is waiting (after
-    /// [`HostEvent::QueryHandedOver`]).
-    fn take_query(&self, panel: &str, cx: &mut App) -> Option<String>;
+    /// Hand something to another view, and bring that view forward. It picks it up with
+    /// [`Host::take`] when it hears [`HostEvent::QueryHandedOver`].
+    fn hand(&self, to: ViewId, what: Handoff, cx: &mut App);
+    /// What another view handed to `me`, if anything is waiting.
+    fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff>;
+    /// A value one view shares with the others, by its type (see [`share`] and [`shared`]):
+    /// the map's last clicked point is a `lorewright_map_data::MapPoint`. The type is agreed
+    /// between the plugins, as with services, so the host knows nothing of maps or points.
+    fn shared_value(&self, ty: TypeId, cx: &App) -> Option<Rc<dyn Any>>;
+    /// Set or clear (None) the shared value of type `ty`. Views that read it are redrawn.
+    fn set_shared_value(&self, ty: TypeId, value: Option<Rc<dyn Any>>, cx: &mut App);
     /// Open note `i` in a new note tab, beside the note panel in use (Ctrl click).
     fn open_in_tab(&self, i: usize, cx: &mut App) {
         self.open_note(i, cx);
@@ -283,6 +284,43 @@ impl Slot {
 }
 
 /// The names of the app's own workspaces.
+/// A view's identity when views hand things to each other: its gpui panel name. The views
+/// that take hand-offs have theirs here, so a sender names them in code, not as loose strings,
+/// and the receiving plugin's [`ViewSpec::panel`] uses the same constant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ViewId(pub &'static str);
+
+/// The views that take hand-offs.
+pub mod views {
+    use super::ViewId;
+    /// The content browser (the browser plugin).
+    pub const CONTENT_BROWSER: ViewId = ViewId("ContentBrowser");
+    /// The timeline (the timeline plugin).
+    pub const TIMELINE: ViewId = ViewId("TimelineView");
+    /// The graph (the graph plugin).
+    pub const GRAPH: ViewId = ViewId("GraphView");
+}
+
+/// What one view hands another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Handoff {
+    /// Show the notes this query finds.
+    Query(String),
+}
+
+/// Share `value` with the other views (None clears it). The type is the key.
+pub fn share<T: Any>(host: &dyn Host, value: Option<T>, cx: &mut App) {
+    host.set_shared_value(TypeId::of::<T>(), value.map(|v| Rc::new(v) as Rc<dyn Any>), cx);
+}
+
+/// The value of type `T` another view shared, if any.
+pub fn shared<T: Any + Clone>(host: &dyn Host, cx: &App) -> Option<T> {
+    host.shared_value(TypeId::of::<T>(), cx)?
+        .downcast_ref::<T>()
+        .cloned()
+}
+
 pub mod workspace {
     pub const WRITING: &str = "Writing";
     pub const EVERYTHING: &str = "Everything";

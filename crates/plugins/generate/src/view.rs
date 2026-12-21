@@ -107,9 +107,14 @@ impl GenView {
         self.host.current(cx).map(|i| v.notes[i].stem.clone())
     }
 
+    /// The point last clicked on the world map, if the map shared one.
+    fn map_point(&self, cx: &App) -> Option<[f64; 2]> {
+        lorewright_plugin_ui::shared::<lorewright_map_data::MapPoint>(&*self.host, cx).map(|p| p.0)
+    }
+
     /// Start a new run of `id`, from the note that is open.
     fn start(&mut self, id: &str, cx: &mut Context<Self>) {
-        let at = self.host.map_point(cx).filter(|_| self.at_point);
+        let at = self.map_point(cx).filter(|_| self.at_point);
         let req = Request {
             run: id.to_string(),
             // Made at a map point, it reads the land there instead of an open note.
@@ -257,7 +262,7 @@ impl Render for GenView {
         }
 
         let from = self.current_name(cx);
-        let point = self.host.map_point(cx);
+        let point = self.map_point(cx);
         if let Some([x, y]) = point {
             let on = self.at_point;
             page = page.child(

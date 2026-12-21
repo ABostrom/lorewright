@@ -10,9 +10,10 @@ use std::sync::LazyLock;
 
 use lorewright_core::Vault;
 use lorewright_core::tx::Tx;
+use lorewright_core::types::Schema;
 use regex::Regex;
 
-use crate::{Config, PLACES, atlas, map, render};
+use crate::{Config, atlas, map, render};
 
 pub struct Outcome {
     /// One line per thing worth saying.
@@ -53,6 +54,7 @@ fn set_block(text: &str, image: Option<&str>) -> String {
 /// Run the map steps on `vault`, staging note edits in `tx`. Images are written unless `dry_run`.
 pub fn maps(
     vault: &Vault,
+    schema: Option<&Schema>,
     tx: &mut Tx,
     only: &[String],
     dry_run: bool,
@@ -210,10 +212,8 @@ pub fn maps(
         let targets: Vec<usize> = if only.is_empty() {
             (0..vault.notes.len())
                 .filter(|&i| {
-                    vault.notes[i]
-                        .components
-                        .iter()
-                        .any(|c| PLACES.contains(&c.as_str()))
+                    // The traits marked `place = true` in the vault's types.
+                    schema.is_some_and(|s| s.is_place(&vault.notes[i].components))
                 })
                 .collect()
         } else {

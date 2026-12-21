@@ -42,8 +42,10 @@ the same tab, also after a restart or in a saved workspace. In the app, the Plug
    `workspace::ANY`), and `UiPlugin::workspaces()` brings workspaces of the plugin's own.
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
-   saved, files reloaded), `trait_colour`, `heading_font`, `map_point` / `set_map_point` (the last point clicked on
-   the world map), `run` (make a change as one checked, undoable transaction) and `run_warned` (the
+   saved, files reloaded), `trait_colour`, `heading_font`, `hand` / `take` (give another view a `Handoff`, such as a query
+   to show, naming it by a `views::` constant), `shared_value` (values views share by type, through
+   `lorewright_plugin_ui::share` and `shared`: the map shares its last clicked point as a
+   `lorewright_map_data::MapPoint`, and Generate reads it), `run` (make a change as one checked, undoable transaction) and `run_warned` (the
    same, for a change the user was warned about, like deleting a linked note), `open_in_tab`,
    `findings` (the checker's findings for a note), `saved_views` / `edit_views` / `choose_view` (the
    vault's saved views, shared by the Outliner and the content browser) and `ask` (the app's own new
@@ -346,6 +348,28 @@ let g = lorewright_plugin::service::<lorewright_ties::GraphService>("ties.graph"
 Lineage requires Ties and builds its family graph through Ties' `ties.graph` service. The
 service's type still lives in the offering crate; moving shared types into their own crate is
 part of the 1.0 restructure.
+
+### One plugin crate using another
+
+A plugin crate may depend on another plugin's crate in one of two ways, and a registry test
+(`plugin_crates_depend_on_each_other_openly`) fails the build when it does neither:
+
+- **It requires that plugin** (`requires()`), and is off whenever that one is off. Lineage
+  requires Ties.
+- **It uses the crate as a library**, listed in its `Cargo.toml`, and leaves that part out while
+  the plugin is off, by asking `lorewright_plugin::is_running("<id>")`:
+
+  ```toml
+  [package.metadata.lorewright]
+  uses = ["lorewright-lineage", "lorewright-map"]
+  ```
+
+  The website draws family lists with Lineage's code and maps with the Map's, but a vault with
+  Lineage off gets a site without family lists, not no site. A map handout's picture needs the
+  Map on; secret kin ties need Knowledge on.
+
+Crates that aren't plugins (the core, `lorewright-gen`, `lorewright-site`, the Map's
+`lorewright-map-data`) are free to depend on. Dev-dependencies don't count.
 
 ## Experimental plugins
 

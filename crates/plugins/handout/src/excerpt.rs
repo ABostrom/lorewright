@@ -9,6 +9,9 @@ const SIZE: u32 = 1600;
 
 /// A JPEG of the world map around `names`; an error says why there is none.
 pub fn jpeg(vault: &Vault, names: &[String]) -> Result<Vec<u8>, String> {
+    if !lorewright_plugin::is_running("map") {
+        return Err("the Map plugin is off".into());
+    }
     let root = &vault.root;
     let files = lorewright_map::Config::load(root)?
         .map_files(root)

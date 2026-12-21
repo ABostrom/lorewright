@@ -5,6 +5,11 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
+[package.metadata.lorewright]
+# Plugin crates used as libraries: family, claims, handout pages and maps each appear on
+# the site only while their plugin is on (lorewright_plugin::is_running).
+uses = ["lorewright-handout", "lorewright-knowledge", "lorewright-lineage", "lorewright-map"]
+
 [dependencies]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }

@@ -72,8 +72,9 @@ pub struct Lore {
     watcher: Option<crate::watch::Watch>,
     /// When we last wrote, so our own writes don't count as outside changes.
     pub last_write: std::time::Instant,
-    /// The last spot clicked on the world map (fractions of the image), for making things there.
-    pub map_point: Option<[f64; 2]>,
+    /// Values views share with each other, by type ([`lorewright_plugin_ui::share`]): the map's
+    /// last clicked point, for Generate to make a place there.
+    pub shared: std::collections::HashMap<std::any::TypeId, std::rc::Rc<dyn std::any::Any>>,
     /// The note panel in use (the last one clicked or typed in), when there are several; `None`
     /// means the main one. Opening a note shows it there.
     pub active_editor: Option<gpui_kit::WeakEntity<crate::editor::NoteEditor>>,
@@ -100,7 +101,7 @@ impl Lore {
             handoff: None,
             watcher: None,
             last_write: std::time::Instant::now(),
-            map_point: None,
+            shared: Default::default(),
             active_editor: None,
         }
     }

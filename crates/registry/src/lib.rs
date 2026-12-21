@@ -130,4 +130,68 @@ mod tests {
             );
         }
     }
+
+    /// The views that take hand-offs are named by constants: each must be a real panel.
+    #[cfg(feature = "ui")]
+    #[test]
+    fn hand_off_views_exist() {
+        use lorewright_plugin_ui::views;
+        let panels: Vec<_> = with_views()
+            .iter()
+            .flat_map(|p| p.views())
+            .map(|v| v.panel)
+            .collect();
+        for v in [views::CONTENT_BROWSER, views::TIMELINE, views::GRAPH] {
+            assert!(panels.contains(&v.0), "no plugin has the panel {}", v.0);
+        }
+    }
+
+    /// A plugin crate that depends on another plugin crate either requires that plugin (and is
+    /// off while it is off) or lists the crate under `[package.metadata.lorewright] uses`: it
+    /// uses the code as a library and leaves that part out while the plugin is off
+    /// (`lorewright_plugin::is_running`). Dev-dependencies don't count.
+    #[test]
+    fn plugin_crates_depend_on_each_other_openly() {
+        use std::collections::BTreeMap;
+        let plugins_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+        // Which plugin ids each crate brings, from the plugins' type paths.
+        let mut ids: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        let mut requires: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        for p in built_in() {
+            let krate = p.type_path().split("::").next().unwrap().replace('_', "-");
+            ids.entry(krate.clone()).or_default().push(p.info().id);
+            requires.entry(krate).or_default().extend(p.requires());
+        }
+        let mut wrong = Vec::new();
+        for dir in std::fs::read_dir(&plugins_dir).unwrap().flatten() {
+            let Ok(text) = std::fs::read_to_string(dir.path().join("Cargo.toml")) else {
+                continue;
+            };
+            let manifest: toml::Table = text.parse().unwrap();
+            let name = manifest["package"]["name"].as_str().unwrap().to_string();
+            let uses: Vec<&str> = manifest["package"]
+                .get("metadata")
+                .and_then(|m| m.get("lorewright"))
+                .and_then(|l| l.get("uses"))
+                .and_then(|u| u.as_array())
+                .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+                .unwrap_or_default();
+            let deps = manifest.get("dependencies").and_then(|d| d.as_table());
+            for dep in deps.into_iter().flat_map(|d| d.keys()) {
+                let Some(dep_ids) = ids.get(dep) else {
+                    continue; // not a plugin crate: the core, an engine, a model crate
+                };
+                if dep == &name || uses.contains(&dep.as_str()) {
+                    continue;
+                }
+                let req = requires.get(&name).cloned().unwrap_or_default();
+                if !dep_ids.iter().any(|id| req.contains(id)) {
+                    wrong.push(format!(
+                        "{name} depends on {dep} but neither requires {dep_ids:?} nor lists it in [package.metadata.lorewright] uses"
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }

@@ -5,6 +5,11 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
+[package.metadata.lorewright]
+# The calendar file format and the dated world live in the timeline crate; the Calendar
+# uses them as a library and works with the Timeline panel off.
+uses = ["lorewright-timeline"]
+
 [features]
 default = ["plugin"]
 # The CLI command and the app's entry. The web build leaves it out and uses the model alone.

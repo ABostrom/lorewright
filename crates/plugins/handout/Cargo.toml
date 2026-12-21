@@ -5,6 +5,11 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
+[package.metadata.lorewright]
+# Plugin crates used as libraries; each part is left out while that plugin is off
+# (lorewright_plugin::is_running). The map handout's picture needs the Map plugin on.
+uses = ["lorewright-map"]
+
 [features]
 # The desktop panel.
 ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
