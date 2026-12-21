@@ -4488,6 +4488,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-import"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-export",
+ "lorewright-plugin",
+ "serde_json",
+ "walkdir 3.1.1",
+]
+
+[[package]]
 name = "lorewright-knowledge"
 version = "0.1.0"
 dependencies = [
@@ -4576,6 +4587,7 @@ dependencies = [
  "lorewright-gm-notes",
  "lorewright-graph",
  "lorewright-handout",
+ "lorewright-import",
  "lorewright-knowledge",
  "lorewright-lineage",
  "lorewright-lore-rules",

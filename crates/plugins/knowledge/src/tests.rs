@@ -65,6 +65,8 @@ fn cx<'a>(v: &'a Vault, root: &'a PathBuf, json: bool) -> CommandCx<'a> {
         vault: v,
         schema: None,
         json,
+        dry_run: false,
+        force: false,
         command: "",
     }
 }

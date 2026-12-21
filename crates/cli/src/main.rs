@@ -1148,6 +1148,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 vault: &cx.vault,
                 schema: cx.schema.as_ref(),
                 json: cx.json,
+                dry_run: cx.dry_run,
+                force: cx.force,
                 command: name,
             };
             let out = (command.run)(&pcx, args)?;

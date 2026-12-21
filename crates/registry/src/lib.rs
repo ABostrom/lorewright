@@ -22,6 +22,7 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         &lorewright_generate::GENERATE,
         &lorewright_timeline::TIMELINE,
         &lorewright_export::EXPORT,
+        &lorewright_import::IMPORT,
         &lorewright_handout::HANDOUT,
         &lorewright_calendar::CALENDAR,
         &lorewright_rpg_pack::RPG_PACK,

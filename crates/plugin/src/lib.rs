@@ -116,6 +116,13 @@ pub trait Plugin: Sync {
     fn actions(&self) -> Vec<Action> {
         Vec::new()
     }
+
+    /// Sources for `lorewright import <name>`: an Obsidian folder, an export's `lore.json`... An
+    /// importer only reads its source and returns notes as data; the import plugin makes them one
+    /// checked, undoable change.
+    fn importers(&self) -> Vec<Importer> {
+        Vec::new()
+    }
 }
 
 pub use lorewright_core::action::{Action, ActionCx};
@@ -221,6 +228,51 @@ pub fn exporters() -> Vec<Exporter> {
     EXPORTERS.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// What an importer is handed: where to read from, and the vault the notes are going into.
+pub struct ImportCx<'a> {
+    pub vault: &'a lorewright_core::Vault,
+    pub schema: Option<&'a lorewright_core::Schema>,
+    /// The file or folder the user named.
+    pub source: &'a Path,
+    /// `--opt key=value` settings, for the importer to read as it likes.
+    pub options: &'a BTreeMap<String, String>,
+    /// The importer's name as asked for, so one `run` can serve several (an extension's).
+    pub importer: &'a str,
+}
+
+/// One note an importer brings in, as data: created if the vault has no note of that name, or
+/// (with `--update`) set over the one it has.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Imported {
+    pub name: String,
+    /// Its traits (`components:`), first one first.
+    pub traits: Vec<String>,
+    /// The folder under `docs/` it goes in (`/` separated); empty for where its first trait's
+    /// notes usually live.
+    pub folder: String,
+    /// Frontmatter fields: a scalar is one value, a list any number. Links as names or `[[Name]]`.
+    pub fields: Vec<(String, Vec<String>)>,
+    /// Markdown after the frontmatter; empty keeps the trait's template headings.
+    pub body: String,
+}
+
+/// A source for `lorewright import`: a folder of Markdown, a JSON export...
+#[derive(Clone, Copy)]
+pub struct Importer {
+    /// What `lorewright import <name>` calls it.
+    pub name: &'static str,
+    /// One line for `lorewright plugins` and `lorewright import --help`.
+    pub about: &'static str,
+    pub run: fn(&ImportCx) -> Result<Vec<Imported>, String>,
+}
+
+static IMPORTERS: std::sync::RwLock<Vec<Importer>> = std::sync::RwLock::new(Vec::new());
+
+/// The switched-on plugins' importers, as [`Plugins::install`] last set them.
+pub fn importers() -> Vec<Importer> {
+    IMPORTERS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// A `lorewright build` step a plugin adds. `run` stages its edits in the build's transaction
 /// and returns lines to print. Keep steps mechanical: a build never invents lore.
 #[derive(Clone, Copy)]
@@ -264,6 +316,10 @@ pub struct CommandCx<'a> {
     pub schema: Option<&'a lorewright_core::Schema>,
     /// `--json` was given: print JSON.
     pub json: bool,
+    /// `--dry-run` was given: a command that changes notes shows the change and writes nothing.
+    pub dry_run: bool,
+    /// `--force` was given: a change that adds checker errors is written anyway.
+    pub force: bool,
     /// The command's name as typed, so one `run` can serve several commands (an extension's).
     pub command: &'a str,
 }
@@ -403,6 +459,12 @@ impl Plugins {
         *EXPORTERS.write().unwrap_or_else(|e| e.into_inner()) = list;
     }
 
+    /// Make the switched-on plugins' importers the ones `lorewright import` offers.
+    pub fn install_importers(&self, settings: &Settings) {
+        let list = self.enabled(settings).flat_map(|p| p.importers()).collect();
+        *IMPORTERS.write().unwrap_or_else(|e| e.into_inner()) = list;
+    }
+
     /// Make the switched-on plugins' callout types the known ones.
     pub fn install_callouts(&self, settings: &Settings) {
         let list = self.enabled(settings).flat_map(|p| p.callouts()).collect();
@@ -443,6 +505,7 @@ impl Plugins {
         self.install_check_rules(settings);
         self.install_types(settings);
         self.install_exporters(settings);
+        self.install_importers(settings);
         self.install_callouts(settings);
         self.install_visibility(settings);
         self.install_actions(settings);

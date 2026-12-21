@@ -76,6 +76,7 @@ fn built_in_effect(name: &str) -> (&'static str, Option<&'static str>) {
 fn plugin_effect(name: &str) -> (&'static str, Option<&'static str>) {
     match name {
         "export" => ("files", None),
+        "import" => ("write", None),
         "handout" => ("files", None),
         "handouts" => ("files", Some("--export")),
         "pull" | "publish" | "sync" => ("git", None),

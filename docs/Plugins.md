@@ -71,8 +71,9 @@ another note's alias (`alias-clash`), and a frontmatter field that links a note 
 `Plugin::commands` adds `lorewright <name> ...` commands without touching the CLI's own code:
 each `Command` has a name, a one-line `about`, and a `run` that gets the vault and the words after
 the name and returns what to print (JSON when `--json` was given). `lorewright plugins` lists
-them. They are read-only for now; one that changes notes should go through the core's
-transactions like every other change.
+them. One that changes notes goes through the core's transactions like every other change (the
+`import` command does): `CommandCx::dry_run` and `CommandCx::force` carry `--dry-run` and
+`--force`, which the CLI takes out of a plugin command's words wherever they are written.
 
 ## Generator rules and world packs
 
@@ -95,6 +96,36 @@ cuts what the audience mustn't see, then hands each `Exporter` an `ExportCx` (th
 chosen notes, audience, `--opt` settings and the shared JSON bundle); the exporter returns
 `OutFile`s, which are written inside `--out`. JSON and Foundry are the export plugin's own
 exporters; extensions can add more. See [Export.md](Export.md).
+
+## Importers
+
+`Plugin::importers` adds sources to `lorewright import`, the import plugin's command
+(`crates/plugins/import`, id `import`). An `Importer` (`name`, `about`, `run`) is handed an
+`ImportCx` (the vault, schema, `source` path the user gave, `--opt` settings and its own name) and
+only reads: it returns `Imported` notes as data (`name`, `traits`, `folder`, empty for where the
+first trait's notes usually live, `fields` as `(field, values)`, and `body`). The import plugin
+makes them one transaction: a new name is created from its traits' templates (`Ops::create`, or
+by hand when the vault doesn't know a trait), then its fields are set as given, links shaped by
+the schema, and its body written (`Ops::set_body`). Fields are taken as the source has them, with
+no two-way links added, so a sound source comes back sound. A name the vault has is reported and
+skipped, or with `--update` set over. The change is checked and journalled like any other:
+`--dry-run` shows the diff, and `lorewright undo` takes the whole import back.
+
+The import plugin's own importers are `markdown` (a folder of `.md` files, such as an Obsidian
+vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
+`components:`) and `json` (`lore.json` from `lorewright export json`, so an export comes back in).
+
+```rust
+fn importers(&self) -> Vec<Importer> {
+    vec![Importer { name: "csv", about: "one note per row", run: csv }]
+}
+
+fn csv(cx: &ImportCx) -> Result<Vec<Imported>, String> {
+    let text = std::fs::read_to_string(cx.source).map_err(|e| e.to_string())?;
+    // ... one Imported per row
+    Ok(vec![])
+}
+```
 
 ## Callout types
 
@@ -161,6 +192,7 @@ One at a time, each as its own change:
 
 | Feature | Kind | State |
 |---|---|---|
+| Import (new) | tool | `crates/plugins/import`: `lorewright import` (a folder of Markdown, a JSON export), see [Importers](#importers) |
 | Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |

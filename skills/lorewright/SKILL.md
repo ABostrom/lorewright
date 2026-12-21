@@ -236,6 +236,10 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 - `lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`: write the notes for another tool (json, foundry, or a format an extension adds) *(writes files)*
 
+### Import (plugin)
+
+- `lorewright import <importer> <source> [--opt key=value] [--update]`: bring notes in from a folder or file (markdown, json, or an importer an extension adds) *(changes notes)*
+
 ### Handouts (plugin)
 
 - `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]`: write a handout for the players *(writes files)*
