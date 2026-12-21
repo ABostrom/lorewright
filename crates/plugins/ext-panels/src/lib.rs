@@ -10,7 +10,7 @@ use std::path::Path;
 
 use lorewright_core::{Schema, Vault};
 use lorewright_extension_host::{ExtensionPlugin, UiKind, UiNode};
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin, Settings};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin, Settings};
 
 #[cfg(feature = "ui")]
 pub mod view;
@@ -40,13 +40,16 @@ impl Plugin for ExtPanels {
                 "  <panel>            the panel's id, or extension:panel when two share an id\n",
                 "Options:\n",
                 "  --note <note>      the note it is drawn for (the panel's open note)\n",
-                "With no panel, lists every panel the switched-on extensions declare. With one, prints its lines as the app draws them: headings, text, [[note]] links, field: value, and [action] buttons.\n",
+                "With no panel, lists every panel the switched-on extensions declare. With one, prints its lines as the app draws them: headings, text, `[[note]]` links, field: value, and [action] buttons.\n",
                 "Examples:\n",
                 "  lorewright panel\n",
                 "  lorewright panel roster --note Millford\n",
                 "  lorewright panel roster --json"
             ),
-            run: run_panel_command,
+            effect: Effect::Reads,
+            group: "",
+            args: None,
+            run: &run_panel_command,
         }]
     }
 }
@@ -199,6 +202,8 @@ impl lorewright_plugin_ui::UiPlugin for ExtPanels {
             label: "Extensions",
             tooltip: "Panels that installed extensions bring",
             home: lorewright_plugin_ui::DockPlacement::Right,
+            slots: &[],
+            takes: None,
             make: view::make,
         }]
     }

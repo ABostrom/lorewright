@@ -2,8 +2,6 @@
 //! (links, headings, fields). A completer looks at the line up to the cursor and answers with
 //! what to put in place of its end.
 
-use std::sync::RwLock;
-
 use crate::types::Schema;
 use crate::vault::Vault;
 
@@ -40,22 +38,21 @@ pub struct Completion {
 #[derive(Clone, Copy)]
 pub struct Completer {
     pub name: &'static str,
-    pub run: fn(&CompleteCx) -> Vec<Completion>,
+    pub run: &'static (dyn Fn(&CompleteCx) -> Vec<Completion> + Sync),
 }
 
-static COMPLETERS: RwLock<Vec<(&'static str, Completer)>> = RwLock::new(Vec::new());
-
-pub fn set_completers(list: Vec<(&'static str, Completer)>) {
-    *COMPLETERS.write().unwrap_or_else(|e| e.into_inner()) = list;
+/// Whether any plugin offers completions.
+pub fn any() -> bool {
+    !crate::snapshot::current().completers.is_empty()
 }
 
 /// Every completer's suggestions, in plugin order. One that crashes is skipped and reported.
 pub fn complete(cx: &CompleteCx) -> Vec<Completion> {
-    let list = COMPLETERS.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let now = crate::snapshot::current();
     let mut out = Vec::new();
-    for (plugin, c) in list {
+    for &(plugin, c) in &now.completers {
         let one = CompleteCx { plugin, ..*cx };
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (c.run)(&one))) {
+        match crate::crash::catch(|| (c.run)(&one)) {
             Ok(mut v) => {
                 v.retain(|x| x.replace <= cx.line.len());
                 out.extend(v);

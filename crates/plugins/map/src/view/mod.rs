@@ -26,9 +26,6 @@ use lorewright_core::vault::Target;
 
 use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
 
-/// Fields that say where a note that isn't on the map itself is, in the order they are tried.
-const STAND_IN_FIELDS: [&str; 3] = ["location", "inside", "province"];
-
 mod edit;
 mod nav;
 mod panels;
@@ -202,7 +199,8 @@ fn kind_of(p: &Place) -> &'static str {
 
 /// Makes the panel for the app.
 pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
-    MadeView::new(cx.new(|cx| MapView::new(host, cx)))
+    let view = cx.new(|cx| MapView::new(host, cx));
+    MadeView::new(view.clone()).with_unsaved(&view, |v| !v.changed.is_empty() || v.drawing.is_some())
 }
 
 impl MapView {
@@ -359,7 +357,7 @@ impl MapView {
     }
 
     /// The note the map shows for note `i`: itself when it is on a map, otherwise the first placed
-    /// note its `location`, `inside` or `province` links to, so an event or a person shows where
+    /// note a field marked `place = true` in the types links to (`location`, `inside`...), so an event or a person shows where
     /// it happened or lives.
     pub(super) fn stand_in(&self, i: usize, cx: &App) -> usize {
         let Some(v) = self.host.vault(cx) else { return i };
@@ -374,7 +372,8 @@ impl MapView {
         if placed(i) {
             return i;
         }
-        STAND_IN_FIELDS
+        let fields = self.host.schema(cx).map(|s| s.place_fields()).unwrap_or_default();
+        fields
             .iter()
             .flat_map(|f| v.linked(i, f))
             .find(|&k| k != i && placed(k))
@@ -491,7 +490,7 @@ fn preview(image: &Path) -> Result<(PathBuf, (f32, f32)), String> {
     if let Ok((w, h)) = image::image_dimensions(&out) {
         return Ok((out, (w as f32, h as f32)));
     }
-    let (w, h) = crate::preview(image, &out, PREVIEW)?;
+    let (w, h) = lorewright_pictures::shrink(image, &out, PREVIEW)?;
     Ok((out, (w as f32, h as f32)))
 }
 
@@ -1265,7 +1264,11 @@ impl Render for MapView {
                                 // A plain click remembers the spot, so Generate can make a place there.
                                 if let Some(at) = this.frac(e.position) {
                                     let at = round(at);
-                                    this.host.set_map_point(Some(at), cx);
+                                    lorewright_plugin_ui::share(
+                                        &*this.host,
+                                        Some(lorewright_map_data::MapPoint(at)),
+                                        cx,
+                                    );
                                 }
                             }
                             cx.notify();

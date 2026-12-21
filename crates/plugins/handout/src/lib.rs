@@ -4,7 +4,6 @@
 //! `lorewright handout` and `lorewright handouts`; the app gets the Handout panel ([`view`],
 //! behind the `ui` feature).
 
-pub mod excerpt;
 pub mod export;
 pub mod handout;
 pub mod page;
@@ -12,7 +11,7 @@ pub mod page;
 pub mod view;
 
 use lorewright_core::{Vault, vault::Target};
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 
 pub use handout::{Handout, is_handout};
 
@@ -33,11 +32,15 @@ impl Plugin for HandoutPlugin {
         }
     }
 
+    fn services(&self) -> Vec<lorewright_plugin::Service> {
+        vec![lorewright_handout_api::PAGES.offer(&PAGES)]
+    }
+
     fn commands(&self) -> Vec<Command> {
         vec![
             Command {
                 name: "handout",
-                about: "<note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]: write a handout for the players",
+                about: "<note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]: write a handout for the players",
                 help: concat!(
                     "Arguments:\n",
                     "  <note>            a handout note (or any note: then its whole public text)\n",
@@ -48,12 +51,16 @@ impl Plugin for HandoutPlugin {
                     "  --out FILE        where to write; the extension picks PDF, PNG or HTML\n",
                     "  --pdf|--png|--html  the kind, when --out is left out (default PDF, written beside the vault, kept out of git)\n",
                     "  --check           write nothing; report names the players aren't meant to see yet, missing pictures\n",
+                    "  --allow-unhidden  write it even though a switched-off plugin (GM notes, Knowledge) would have kept part of it back\n",
                     "Needs Chrome or Edge for PDF and PNG. The players' part is the \"For the players\" callout.\n",
                     "Examples:\n",
                     "  lorewright handout \"The Reeve's Summons\" --check --json\n",
                     "  lorewright handout \"The Reeve's Summons\" --out summons.pdf"
                 ),
-                run: run_handout,
+                effect: Effect::Files,
+                group: "",
+                args: None,
+                run: &run_handout,
             },
             Command {
                 name: "handouts",
@@ -67,7 +74,10 @@ impl Plugin for HandoutPlugin {
                     "  lorewright handouts --json\n",
                     "  lorewright handouts --from \"Session 3\" --export pdf"
                 ),
-                run: run_list,
+                effect: Effect::FilesWith("--export"),
+                group: "",
+                args: None,
+                run: &run_list,
             },
         ]
     }
@@ -81,9 +91,23 @@ impl lorewright_plugin_ui::UiPlugin for HandoutPlugin {
             label: "Handout",
             tooltip: "The open handout as the players will get it: print it, or export a PDF or a picture",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: &[],
+            takes: None,
             make: view::make,
         }]
     }
+}
+
+/// The service other plugins read (`handout.pages`).
+static PAGES: lorewright_handout_api::PageService = lorewright_handout_api::PageService {
+    is_handout,
+    html: |v, i| own_page(v, &Handout::read(v, i)),
+};
+
+/// A handout as its page: its own style, titled as that style is, on the vault's paper.
+fn own_page(vault: &Vault, h: &Handout) -> String {
+    let style = page::style_for(&h.format);
+    page::html(vault, h, style, titled(style), page::paper(&vault.root))
 }
 
 /// Whether a style prints the note's name at the top unless told otherwise: notices, guides and
@@ -116,8 +140,7 @@ pub fn export_one(
     kind: export::Kind,
 ) -> Result<std::path::PathBuf, String> {
     let h = Handout::read(vault, i);
-    let style = page::style_for(&h.format);
-    let html = page::html(vault, &h, style, titled(style), page::paper(root));
+    let html = own_page(vault, &h);
     export::keep_out_of_git(root);
     export::write(
         &html,
@@ -189,6 +212,7 @@ fn run_handout(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let mut out = None;
     let mut kind = None;
     let mut check = false;
+    let mut allow_unhidden = false;
     let mut paper = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -205,6 +229,7 @@ fn run_handout(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             "--png" => kind = Some(export::Kind::Png),
             "--html" => kind = Some(export::Kind::Html),
             "--check" => check = true,
+            "--allow-unhidden" => allow_unhidden = true,
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             s if name.is_none() => name = Some(s.to_string()),
             s => return Err(format!("one note at a time ({s}?)")),
@@ -213,6 +238,13 @@ fn run_handout(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let name = name.ok_or("which note? lorewright handout <note>")?;
     let i = find(cx.vault, &name)?;
     let h = Handout::read(cx.vault, i);
+    if !allow_unhidden && !h.unkept.is_empty() && !check {
+        return Err(format!(
+            "refusing to write a handout: {} is off, so the players would read what it keeps back in {}.\nSwitch it back on (the Plugins page, or .lorewright/plugins.toml), or pass --allow-unhidden to print it anyway.",
+            h.unkept.join(" and "),
+            h.name
+        ));
+    }
     let style = style.unwrap_or_else(|| page::style_for(&h.format).to_string());
     if !page::styles(cx.root).contains(&style) {
         return Err(format!(
@@ -231,6 +263,7 @@ fn run_handout(cx: &CommandCx, args: &[String]) -> Result<String, String> {
                 "unrevealed": h.unrevealed,
                 "hidden": h.hidden,
                 "missing_pictures": h.missing,
+                "unkept": h.unkept,
                 "warning": (!is_handout(&cx.vault.notes[i])).then_some("not a handout note"),
             })
             .to_string();
@@ -251,6 +284,12 @@ fn run_handout(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             s.push_str(&format!(
                 "\n  pictures not in the vault (left off the page): {}",
                 some(&h.missing)
+            ));
+        }
+        if !h.unkept.is_empty() {
+            s.push_str(&format!(
+                "\n  {} is off: part of what prints is kept from the players while it is on",
+                h.unkept.join(" and ")
             ));
         }
         if !h.hidden.is_empty() {

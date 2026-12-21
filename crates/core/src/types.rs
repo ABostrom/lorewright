@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::RwLock;
 
 use serde::Deserialize;
 
@@ -18,6 +17,14 @@ pub struct Field {
     /// How the field is generated (see `gen`): a picker, e.g. `gen = { table = { minor = 4, notable = 1 } }`.
     #[serde(default)]
     pub r#gen: Option<toml::Value>,
+    /// A note made from another copies this field from it, when both have it (see
+    /// [`crate::ops::Ops::context`]): the country a town and its tavern are both in.
+    #[serde(default)]
+    pub inherit: bool,
+    /// The field says where the note is: `location`, `inside`, `province`... A note made from a
+    /// place gets that place in it, and the map shows a note that isn't on it at the place it names.
+    #[serde(default)]
+    pub place: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,10 +41,25 @@ pub struct Trait {
     pub template: Option<String>,
     #[serde(default)]
     pub body: Vec<String>,
+    /// Notes of this kind are places: one made from such a note gets it in its `place` field.
+    #[serde(default)]
+    pub place: bool,
+    /// The colour links to these notes wear, and their dots and bars in the panels.
+    #[serde(default)]
+    pub colour: Option<Colour>,
     #[serde(default)]
     pub fields: BTreeMap<String, Field>,
     #[serde(default)]
     pub relations: BTreeMap<String, Relation>,
+}
+
+/// A trait's colour, as `#rrggbb`: `colour = "#86CF86"`, or one for dark themes and one for light
+/// (`colour = { dark = "#86CF86", light = "#2A692A" }`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Colour {
+    One(String),
+    PerTheme { dark: String, light: String },
 }
 
 /// One relation, child side to parent side.
@@ -62,27 +84,9 @@ struct Common {
     fields: BTreeMap<String, Field>,
 }
 
-/// Trait schemas the switched-on plugins bring, as `.types` file text. Set by the host (the app,
-/// the CLI) from the vault's plugin switches.
-static BUNDLED: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
-
-/// Set the trait schemas plugins bring. A vault's own `.types` file for the same trait wins, so a
-/// vault can always reshape a plugin's trait.
-pub fn set_bundled(texts: Vec<&'static str>) {
-    *BUNDLED.write().unwrap_or_else(|e| e.into_inner()) = texts;
-}
-
-/// A world pack is on: its traits type a vault even when the vault has no `.types` folder.
-static WORLD_PACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Say whether a switched-on world pack brings traits (the plugin host does, with `set_bundled`).
-pub fn set_world_pack(on: bool) {
-    WORLD_PACK.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// Is a world pack on, so a vault without `.types` is still typed?
 pub fn world_pack() -> bool {
-    WORLD_PACK.load(std::sync::atomic::Ordering::Relaxed)
+    crate::snapshot::current().world_pack
 }
 
 /// Add the plugins' traits the vault doesn't define itself.
@@ -92,7 +96,7 @@ fn add_bundled(
     traits: &mut BTreeMap<String, Trait>,
     common: &mut BTreeMap<String, Field>,
 ) -> Result<(), String> {
-    for text in BUNDLED.read().unwrap_or_else(|e| e.into_inner()).iter() {
+    for text in &crate::snapshot::current().types {
         let t: Trait = toml::from_str(text).map_err(|e| format!("a plugin's trait: {e}"))?;
         if t.name == COMMON {
             for (k, f) in t.fields {
@@ -173,6 +177,31 @@ impl Schema {
         out
     }
 
+    /// Every field some trait marks as saying where its notes are (`place = true` on the field),
+    /// by name.
+    pub fn place_fields(&self) -> BTreeSet<&str> {
+        let own = self.traits.values().flat_map(|t| &t.fields);
+        own.chain(&self.common)
+            .filter(|(_, f)| f.place)
+            .map(|(k, _)| k.as_str())
+            .collect()
+    }
+
+    /// The field in which notes with these traits say where they are, if one is marked.
+    pub fn place_field(&self, traits: &[String]) -> Option<&str> {
+        traits
+            .iter()
+            .filter_map(|t| self.traits.get(t))
+            .flat_map(|t| &t.fields)
+            .find(|(_, f)| f.place)
+            .map(|(k, _)| k.as_str())
+    }
+
+    /// Whether any of these traits is a place (`place = true` in its `.types` file).
+    pub fn is_place(&self, traits: &[String]) -> bool {
+        traits.iter().any(|t| self.traits.get(t).is_some_and(|t| t.place))
+    }
+
     /// The definition of `field` on any of these traits.
     pub fn field(&self, traits: &[String], field: &str) -> Option<&Field> {
         traits.iter().find_map(|t| self.traits.get(t)?.fields.get(field))
@@ -199,5 +228,74 @@ impl Schema {
             }
         }
         out
+    }
+
+    /// Two-way links that only one side holds, for each relation in turn: the child sides whose
+    /// parent doesn't list them, then the parents' lists naming a child that doesn't link back.
+    pub fn one_sided(&self, vault: &crate::Vault) -> Vec<OneSided> {
+        let mut out = Vec::new();
+        for r in self.two_way() {
+            let child = (&r.child, &r.child_field);
+            let parent = (&r.parent, &r.parent_field);
+            for ((here, field), (there, back), from_child) in [(child, parent, true), (parent, child, false)]
+            {
+                for (note, n) in vault.notes.iter().enumerate() {
+                    if !n.components.contains(here) {
+                        continue;
+                    }
+                    for to in vault.linked(note, field) {
+                        if vault.notes[to].components.contains(there)
+                            && !vault.linked(to, back).contains(&note)
+                        {
+                            out.push(OneSided {
+                                note,
+                                field: field.clone(),
+                                to,
+                                back: back.clone(),
+                                from_child,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// A link that should go both ways and doesn't: `note`'s `field` names `to`, whose `back` field
+/// doesn't name `note` (see [`Schema::one_sided`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OneSided {
+    /// Indices into the vault's notes, as is `to`.
+    pub note: usize,
+    pub field: String,
+    pub to: usize,
+    pub back: String,
+    /// `note` is the relation's child side (its field names its parent).
+    pub from_child: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trait_has_one_colour_or_one_per_theme() {
+        let s = Schema::from_texts([
+            "name = \"a\"\ncolour = \"#112233\"\n",
+            "name = \"b\"\ncolour = { dark = \"#aabbcc\", light = \"#102030\" }\n",
+            "name = \"c\"\n",
+        ])
+        .unwrap();
+        assert_eq!(s.traits["a"].colour, Some(Colour::One("#112233".into())));
+        assert_eq!(
+            s.traits["b"].colour,
+            Some(Colour::PerTheme {
+                dark: "#aabbcc".into(),
+                light: "#102030".into()
+            })
+        );
+        assert_eq!(s.traits["c"].colour, None);
     }
 }

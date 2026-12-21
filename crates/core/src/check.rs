@@ -1,7 +1,7 @@
 //! The checker: a list of rules, each reporting one kind of finding.
 //!
 //! The core runs rules; it has none of its own. Every rule comes from a plugin through
-//! [`set_plugin_rules`]: the structural ones (names, components, links, two-way links) are the
+//! the installed [`snapshot`]: the structural ones (names, components, links, two-way links) are the
 //! `vault-rules` plugin, on by default. A vault sets how loud each rule is in
 //! `.lorewright/rules.toml`, by the rule's id (its kind, as a slug):
 //!
@@ -11,11 +11,13 @@
 //! ```
 //!
 //! Errors block a transaction that would add more of them; warnings are a to-do list.
+//!
+//! A rule that crashes becomes one finding of its own kind saying so, and the rest still run.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::RwLock;
 
+use crate::snapshot;
 use crate::types::Schema;
 use crate::vault::Vault;
 
@@ -107,8 +109,16 @@ pub struct Finding {
     pub fixes: Vec<Fix>,
     /// Installed actions that mend it, by id (see [`crate::action::for_finding`]).
     pub actions: Vec<&'static str>,
+    /// Its fixes rest on a guess (a did-you-mean), so they wait for someone to pick them:
+    /// `fix --all` leaves them alone.
+    pub guess: bool,
     /// A to-do rather than an error. Set by the checker from the rule's level.
     pub warning: bool,
+    /// Not about a note: the rule itself broke, so what it would have found is missing.
+    pub crashed: bool,
+    /// It broke only by running out of time (`crashed` too): how busy the computer was may be all
+    /// that is wrong, so it says nothing about the notes.
+    pub timed_out: bool,
 }
 
 /// One way to mend a finding: a single field edit on one note.
@@ -131,7 +141,26 @@ impl Finding {
             message,
             fixes: Vec::new(),
             actions: Vec::new(),
+            guess: false,
             warning: false,
+            crashed: false,
+            timed_out: false,
+        }
+    }
+
+    /// The finding that stands in for a rule that broke.
+    pub fn crash(message: String) -> Self {
+        Finding {
+            crashed: true,
+            ..Finding::new("", message)
+        }
+    }
+
+    /// The finding that stands in for a rule that was stopped for taking too long.
+    pub fn out_of_time(message: String) -> Self {
+        Finding {
+            timed_out: true,
+            ..Finding::crash(message)
         }
     }
 
@@ -154,16 +183,9 @@ impl Finding {
 
 pub type Findings = BTreeMap<&'static str, Vec<Finding>>;
 
-static PLUGIN_RULES: RwLock<Vec<&'static dyn Rule>> = RwLock::new(Vec::new());
-
-/// The rules plugins add, replacing any set before (the app calls this when a vault opens).
-pub fn set_plugin_rules(rules: Vec<&'static dyn Rule>) {
-    *PLUGIN_RULES.write().unwrap_or_else(|e| e.into_inner()) = rules;
-}
-
 /// Every rule the switched-on plugins gave, in their order.
 pub fn rules() -> Vec<&'static dyn Rule> {
-    PLUGIN_RULES.read().unwrap_or_else(|e| e.into_inner()).clone()
+    crate::snapshot::current().rules.clone()
 }
 
 /// Finding kinds in report order: the order the plugins' rules were added.
@@ -204,7 +226,8 @@ pub fn levels(root: &Path) -> Result<BTreeMap<String, Level>, String> {
 /// default (the CLI's `rules` command shows the error).
 pub fn check(vault: &Vault, schema: &Schema) -> Findings {
     let levels = levels(&vault.root).unwrap_or_default();
-    run(&rules(), &levels, vault, schema)
+    // One snapshot from start to finish, whatever is switched meanwhile.
+    snapshot::with(snapshot::current(), || run(&rules(), &levels, vault, schema))
 }
 
 /// Run these rules at these levels.
@@ -276,7 +299,13 @@ type RuleResult = (Vec<Finding>, std::time::Duration);
 fn run_one(r: &dyn Rule, cx: &Cx) -> RuleResult {
     let start = std::time::Instant::now();
     let mut found = Vec::new();
-    r.check(cx, &mut found);
+    if let Err(why) = crate::crash::catch(|| r.check(cx, &mut found)) {
+        // Whatever it had found so far goes too: half a list reads like a whole one.
+        found = vec![Finding::crash(format!(
+            "rule '{}' crashed ({why})",
+            slug(r.kind())
+        ))];
+    }
     (found, start.elapsed())
 }
 
@@ -294,16 +323,19 @@ fn run_rules(active: &[(&'static dyn Rule, Level)], cx: &Cx) -> Vec<RuleResult> 
     }
     let next = AtomicUsize::new(0);
     let slots: Vec<Mutex<Option<RuleResult>>> = active.iter().map(|_| Mutex::new(None)).collect();
+    let work = || {
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some((r, _)) = active.get(i) else { break };
+            let result = run_one(*r, cx);
+            *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+        }
+    };
+    // The rules ask what is installed as this thread would.
+    let now = snapshot::current();
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    let Some((r, _)) = active.get(i) else { break };
-                    let result = run_one(*r, cx);
-                    *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
-                }
-            });
+            scope.spawn(|| snapshot::with(now.clone(), work));
         }
     });
     slots
@@ -324,6 +356,29 @@ fn run_rules(active: &[(&'static dyn Rule, Level)], cx: &Cx) -> Vec<RuleResult> 
 /// Errors only: what a transaction counts.
 pub fn error_count(findings: &Findings) -> usize {
     findings.values().flatten().filter(|f| !f.warning).count()
+}
+
+/// Errors before and after a change, for deciding whether it makes the vault worse. A rule that
+/// was already broken before the change can't be compared, so it counts on neither side: its
+/// crash never holds up the edit that mends it. A rule the change breaks counts as one error
+/// more than it had, so a change can't slip past a rule by crashing it. A rule that ran out of
+/// time on either side counts on neither: the same notes may pass on the next try.
+pub fn error_counts(before: &Findings, after: &Findings) -> (usize, usize) {
+    let errors =
+        |f: &Findings, kind: &str| f.get(kind).map_or(0, |l| l.iter().filter(|f| !f.warning).count());
+    let broke = |f: &Findings, kind: &str| f.get(kind).is_some_and(|l| l.iter().any(|f| f.crashed));
+    let kinds: std::collections::BTreeSet<&str> = before.keys().chain(after.keys()).copied().collect();
+    let mut out = (0, 0);
+    for kind in kinds {
+        let late = after.get(kind).is_some_and(|l| l.iter().any(|f| f.timed_out));
+        if broke(before, kind) || late {
+            continue;
+        }
+        let (b, a) = (errors(before, kind), errors(after, kind));
+        out.0 += b;
+        out.1 += if a > 0 && broke(after, kind) { b + 1 } else { a };
+    }
+    out
 }
 
 #[cfg(test)]
@@ -390,6 +445,57 @@ mod tests {
         std::fs::write(levels_path(&root), "[rules]\nto-do = \"loud\"\n").unwrap();
         assert!(levels(&root).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Crashes on a note called Bad, after finding something.
+    struct Fragile;
+    impl Rule for Fragile {
+        fn kind(&self) -> &'static str {
+            "fragile (rule)"
+        }
+        fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+            for n in &cx.vault.notes {
+                out.push(Finding::new(&n.rel, "seen".into()));
+                assert!(n.stem != "Bad", "can't read {}", n.stem);
+            }
+        }
+    }
+
+    #[test]
+    fn a_crashing_rule_is_one_finding_and_the_rest_still_run() {
+        let mut vault = Vault::empty();
+        let text = "---\ncomponents: [thing]\n---\nText.\n";
+        for n in ["A.md", "B.md"] {
+            vault.put_many([(n, Some(text))]);
+        }
+        let mut bad = vault.clone();
+        bad.put_many([("Bad.md", Some(text))]);
+        let schema = Schema::default();
+        let rules: Vec<&'static dyn Rule> = vec![&Fragile, &Every, &Todo];
+        let look = |v: &Vault| run(&rules, &BTreeMap::new(), v, &schema);
+
+        let (fine, broken) = (look(&vault), look(&bad));
+        assert_eq!(fine["fragile (rule)"].len(), 2);
+        let crash = &broken["fragile (rule)"];
+        assert_eq!(crash.len(), 1);
+        assert!(crash[0].crashed && !crash[0].warning);
+        assert_eq!(crash[0].message, "rule 'fragile-rule' crashed (can't read Bad)");
+        assert_eq!(broken["every note"].len(), 3, "the other rules still ran");
+        assert_eq!(broken["to do"].len(), 3);
+
+        // Breaking a rule makes things worse, though its two findings became one; a rule broken
+        // already is left out, so mending it is never refused.
+        assert_eq!(error_counts(&fine, &broken), (4, 6));
+        assert_eq!(error_counts(&broken, &fine), (3, 2));
+        assert_eq!(error_counts(&fine, &fine), (4, 4));
+
+        // One that only ran out of time isn't the change's doing, whichever side it was on.
+        let mut late = fine.clone();
+        late.insert("fragile (rule)", vec![Finding::out_of_time("too slow".into())]);
+        assert_eq!(error_counts(&fine, &late), (2, 2));
+        assert_eq!(error_counts(&late, &fine), (2, 2));
+        // The check itself still says so.
+        assert_eq!(error_count(&late), 3);
     }
 
     #[test]

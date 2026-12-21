@@ -131,7 +131,7 @@ impl NewNote {
         let (Some(vault), Some(first)) = (l.vault.as_ref(), self.chosen.first()) else {
             return (String::new(), Vec::new());
         };
-        let ops = Ops::new(vault, l.schema.as_ref(), "new note");
+        let ops = Ops::new(vault, l.schema.as_deref(), "new note");
         if self.use_from
             && let Some(from) = &self.from
             && let Ok((dir, fields)) = ops.context(first, from)

@@ -23,8 +23,8 @@ use std::sync::Mutex;
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::{Schema, Vault};
 use lorewright_plugin::{
-    Action, ActionCx, Audience, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, ExportCx,
-    Exporter, Handler, Hidden, Hook, HookCx, ImportCx, Imported, Importer, Info, Kind, Order, OutFile,
+    Action, ActionCx, Audience, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, Effect, ExportCx,
+    Exporter, Handler, Hidden, Hides, Hook, HookCx, ImportCx, Imported, Importer, Info, Kind, Order, OutFile,
     Plugin, Setting, SettingKind,
 };
 
@@ -51,12 +51,35 @@ pub use manifest::Manifest;
 pub use store::{Installed, Source, dev_install, extensions_dir, install_dir, installed, uninstall};
 
 /// One loaded extension. Its code is compiled and started the first time it is called.
+///
+/// A call never waits for another: each takes an instance that is free, or starts one more. So a
+/// slow check in the background can't hold up a completion, a preview or a save's hook, and the
+/// time limit on a call is all the time it can take.
 pub struct Extension {
     pub manifest: Manifest,
     pub dir: PathBuf,
     pub source: Source,
-    runtime: Mutex<Option<host::Runtime>>,
+    pool: Mutex<Pool>,
 }
+
+/// An extension's instances that are not in a call.
+#[derive(Default)]
+struct Pool {
+    /// The code they start from, compiled.
+    component: Option<wasmtime::component::Component>,
+    /// Last used last: calls made one after another keep getting the same one.
+    idle: Vec<host::Runtime>,
+    /// How many times the extension was stopped. An instance that was in a call at the time is
+    /// dropped when the call ends.
+    stops: u64,
+    /// Lines written with `log`, from every instance.
+    log: Vec<String>,
+}
+
+/// How many free instances an extension keeps: one for the window, one for background work.
+const KEEP_IDLE: usize = 2;
+/// How many log lines are kept until someone asks for them.
+const KEEP_LOG: usize = 1000;
 
 impl Extension {
     /// Read an extension folder: its manifest and, if present, `extension.wasm`.
@@ -66,7 +89,7 @@ impl Extension {
             manifest,
             dir: dir.to_path_buf(),
             source,
-            runtime: Mutex::new(None),
+            pool: Mutex::default(),
         })
     }
 
@@ -76,24 +99,60 @@ impl Extension {
         p.is_file().then_some(p)
     }
 
-    /// Run `f` on the started extension, starting it first if needed.
+    /// The pool. Held only to take something out or put it back, never during a call.
+    fn pool(&self) -> std::sync::MutexGuard<'_, Pool> {
+        self.pool.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Stop the extension's instances, freeing their memory. The next call starts it again.
+    pub fn stop(&self) {
+        let mut pool = self.pool();
+        pool.stops += 1;
+        pool.component = None;
+        let idle = std::mem::take(&mut pool.idle);
+        drop(pool);
+        drop(idle);
+    }
+
+    /// An instance that isn't in a call, started if there is none, and the pool's `stops` then.
+    fn free_runtime(&self) -> Result<(host::Runtime, u64), String> {
+        let (component, stops) = {
+            let mut pool = self.pool();
+            if let Some(rt) = pool.idle.pop() {
+                return Ok((rt, pool.stops));
+            }
+            (pool.component.clone(), pool.stops)
+        };
+        let id = &self.manifest.id;
+        let component = match component {
+            Some(c) => c,
+            None => {
+                let wasm = self
+                    .wasm_path()
+                    .ok_or_else(|| format!("extension '{id}' has no extension.wasm"))?;
+                let c = host::compiled(id, &wasm)?;
+                let mut pool = self.pool();
+                if pool.stops == stops {
+                    pool.component = Some(c.clone());
+                }
+                c
+            }
+        };
+        let rt = host::Runtime::start(id, &component, self.manifest.wants("repo"))?;
+        Ok((rt, stops))
+    }
+
+    /// Run `f` on an instance of the extension that nothing else is using.
     fn with_runtime<T>(&self, f: impl FnOnce(&mut host::Runtime) -> Result<T, String>) -> Result<T, String> {
-        let mut slot = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.is_none() {
-            let wasm = self
-                .wasm_path()
-                .ok_or_else(|| format!("extension '{}' has no extension.wasm", self.manifest.id))?;
-            *slot = Some(host::Runtime::start(
-                &self.manifest.id,
-                &wasm,
-                self.manifest.wants("repo"),
-            )?);
-        }
-        let rt = slot.as_mut().expect("started above");
-        let out = f(rt);
-        if out.is_err() && rt.is_broken() {
-            // A trap leaves the instance unusable: start afresh next time.
-            *slot = None;
+        let (mut rt, stops) = self.free_runtime()?;
+        let out = f(&mut rt);
+        let mut pool = self.pool();
+        pool.log.extend(rt.take_log());
+        let over = pool.log.len().saturating_sub(KEEP_LOG);
+        pool.log.drain(..over);
+        // A trap leaves the instance unusable: the next call starts afresh.
+        if !rt.is_broken() && pool.stops == stops && pool.idle.len() < KEEP_IDLE {
+            pool.idle.push(rt);
         }
         out
     }
@@ -105,7 +164,23 @@ impl Extension {
         vault: &Vault,
         schema: Option<&Schema>,
     ) -> Result<Vec<host::Finding>, String> {
-        self.with_runtime(|rt| rt.run_check(check, vault, schema))
+        self.check(check, vault, schema).map_err(|(why, _)| why)
+    }
+
+    /// [`Extension::run_check`], saying with an error whether it was only out of time.
+    fn check(
+        &self,
+        check: &str,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<host::Finding>, (String, bool)> {
+        let mut late = false;
+        self.with_runtime(|rt| {
+            let found = rt.run_check(check, vault, schema);
+            late = rt.timed_out();
+            found
+        })
+        .map_err(|why| (why, late))
     }
 
     /// Ask the extension which lines of a body to hide (`[visibility] code = true`).
@@ -213,8 +288,7 @@ impl Extension {
 
     /// Lines the extension wrote with `log` since this was last asked.
     pub fn take_log(&self) -> Vec<String> {
-        let mut slot = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
-        slot.as_mut().map(|rt| rt.take_log()).unwrap_or_default()
+        std::mem::take(&mut self.pool().log)
     }
 }
 
@@ -228,9 +302,82 @@ fn leak(s: &str) -> &'static str {
 pub struct ExtensionPlugin {
     pub ext: &'static Extension,
     info: Info,
+    requires: &'static [&'static str],
+    order: Order,
+    // What it adds, worked out once: the plugin lists are asked for again and again, and each
+    // name in them is leaked.
     types: Vec<&'static str>,
     rules: Vec<&'static dyn CheckRule>,
-    actions: &'static [&'static str],
+    actions: Vec<Action>,
+    callouts: Vec<Callout>,
+    exporters: Vec<Exporter>,
+    importers: Vec<Importer>,
+    renderers: Vec<lorewright_core::render::Renderer>,
+    completers: Vec<lorewright_core::complete::Completer>,
+    hides: Option<Hides>,
+    build_steps: Vec<BuildStep>,
+    settings: Vec<Setting>,
+    commands: Vec<Command>,
+    /// What the folder held when it was loaded, so [`reload`] keeps an unchanged extension.
+    stamp: Stamp,
+}
+
+/// The lines an extension hides: the callouts and headings its manifest names, and its code's say.
+fn hidden_by(ext: &Extension, body: &str) -> Vec<Hidden> {
+    let m = &ext.manifest;
+    let mut out = Vec::new();
+    if !m.hide.is_empty() {
+        for b in lorewright_core::visibility::blocks(body) {
+            for h in &m.hide {
+                let by_type = h
+                    .callout
+                    .as_deref()
+                    .is_some_and(|c| b.callout().is_some_and(|k| k.eq_ignore_ascii_case(c)));
+                let by_title = h
+                    .title
+                    .as_deref()
+                    .is_some_and(|t| b.title().trim().eq_ignore_ascii_case(t.trim()));
+                if by_type || by_title {
+                    out.push(Hidden {
+                        lines: b.lines.clone(),
+                        from: audience(&h.from),
+                    });
+                }
+            }
+        }
+    }
+    if m.visibility.code {
+        match ext.run_visibility(body) {
+            Ok(list) => out.extend(list.into_iter().map(|h| Hidden {
+                lines: h.start as usize..h.end as usize,
+                from: match h.from {
+                    host::lorewright::extension::types::Audience::Public => Audience::Public,
+                    host::lorewright::extension::types::Audience::Players => Audience::Players,
+                    host::lorewright::extension::types::Audience::Gm => Audience::Gm,
+                },
+            })),
+            // A secret-keeper that fails keeps the whole body from the table.
+            Err(_) => out.push(Hidden {
+                lines: 0..body.split('\n').count(),
+                from: Audience::Players,
+            }),
+        }
+    }
+    out
+}
+
+/// The manifest's text and the wasm's size and time: what makes a loaded extension stale.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Stamp(String, Option<(u64, Option<std::time::SystemTime>)>);
+
+impl Stamp {
+    fn of(dir: &Path) -> Stamp {
+        let manifest = std::fs::read_to_string(dir.join("extension.toml")).unwrap_or_default();
+        let wasm = std::fs::metadata(dir.join("extension.wasm"))
+            .ok()
+            .map(|m| (m.len(), m.modified().ok()));
+        Stamp(manifest, wasm)
+    }
 }
 
 impl ExtensionPlugin {
@@ -253,13 +400,22 @@ impl ExtensionPlugin {
             experimental: m.experimental,
         };
         let types = m.types(&ext.dir).into_iter().map(|t| leak(&t)).collect();
-        let actions: &'static [&'static str] = Box::leak(
+        let action_ids: &'static [&'static str] = Box::leak(
             m.actions
                 .keys()
                 .map(|a| leak(a))
                 .collect::<Vec<_>>()
                 .into_boxed_slice(),
         );
+        let names = |v: &[String]| -> &'static [&'static str] {
+            Box::leak(v.iter().map(|s| leak(s)).collect::<Vec<_>>().into_boxed_slice())
+        };
+        let requires = names(&m.requires);
+        let order = Order {
+            after: names(&m.after),
+            before: names(&m.before),
+        };
+        let stamp = Stamp::of(&ext.dir);
         let rules = m
             .checks
             .iter()
@@ -269,64 +425,12 @@ impl ExtensionPlugin {
                     id: leak(id),
                     kind: leak(&c.kind),
                     level: c.level,
-                    actions,
+                    actions: action_ids,
                 }));
                 r
             })
             .collect();
-        Box::leak(Box::new(ExtensionPlugin {
-            ext,
-            info,
-            types,
-            rules,
-            actions,
-        }))
-    }
-}
-
-impl Plugin for ExtensionPlugin {
-    fn info(&self) -> Info {
-        self.info
-    }
-
-    fn requires(&self) -> &'static [&'static str] {
-        Box::leak(
-            self.ext
-                .manifest
-                .requires
-                .iter()
-                .map(|s| leak(s))
-                .collect::<Vec<_>>()
-                .into_boxed_slice(),
-        )
-    }
-
-    fn order(&self) -> Order {
-        let m = &self.ext.manifest;
-        let list = |v: &[String]| -> &'static [&'static str] {
-            Box::leak(v.iter().map(|s| leak(s)).collect::<Vec<_>>().into_boxed_slice())
-        };
-        Order {
-            after: list(&m.after),
-            before: list(&m.before),
-        }
-    }
-
-    fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
-        self.rules.clone()
-    }
-
-    fn types(&self) -> Vec<&'static str> {
-        self.types.clone()
-    }
-
-    fn exporters(&self) -> Vec<Exporter> {
-        self.exporter_list()
-    }
-
-    fn callouts(&self) -> Vec<Callout> {
-        self.ext
-            .manifest
+        let callouts = m
             .callouts
             .iter()
             .map(|(name, c)| Callout {
@@ -336,105 +440,45 @@ impl Plugin for ExtensionPlugin {
                 colour: leak(&c.colour),
                 icon: leak(&c.icon),
             })
-            .collect()
-    }
-
-    fn visibility(&self, body: &str) -> Vec<Hidden> {
-        let m = &self.ext.manifest;
-        let mut out = Vec::new();
-        if !m.hide.is_empty() {
-            for b in lorewright_core::visibility::blocks(body) {
-                for h in &m.hide {
-                    let by_type = h
-                        .callout
-                        .as_deref()
-                        .is_some_and(|c| b.callout().is_some_and(|k| k.eq_ignore_ascii_case(c)));
-                    let by_title = h
-                        .title
-                        .as_deref()
-                        .is_some_and(|t| b.title().trim().eq_ignore_ascii_case(t.trim()));
-                    if by_type || by_title {
-                        out.push(Hidden {
-                            lines: b.lines.clone(),
-                            from: audience(&h.from),
-                        });
-                    }
-                }
-            }
-        }
-        if m.visibility.code {
-            match self.ext.run_visibility(body) {
-                Ok(list) => out.extend(list.into_iter().map(|h| Hidden {
-                    lines: h.start as usize..h.end as usize,
-                    from: match h.from {
-                        host::lorewright::extension::types::Audience::Public => Audience::Public,
-                        host::lorewright::extension::types::Audience::Players => Audience::Players,
-                        host::lorewright::extension::types::Audience::Gm => Audience::Gm,
-                    },
-                })),
-                // A secret-keeper that fails keeps the whole body from the table.
-                Err(_) => out.push(Hidden {
-                    lines: 0..body.split('\n').count(),
-                    from: Audience::Players,
-                }),
-            }
-        }
-        out
-    }
-
-    fn importers(&self) -> Vec<Importer> {
-        self.ext
-            .manifest
+            .collect();
+        let exporters = m
+            .exporters
+            .iter()
+            .map(|(name, e)| Exporter {
+                name: leak(name),
+                about: leak(&e.about),
+                run: &run_extension_export,
+            })
+            .collect();
+        let importers = m
             .importers
             .iter()
             .map(|(name, d)| Importer {
                 name: leak(name),
                 about: leak(&d.about),
-                run: run_extension_import,
+                run: &run_extension_import,
             })
-            .collect()
-    }
-
-    fn renderers(&self) -> Vec<lorewright_core::render::Renderer> {
-        self.ext
-            .manifest
+            .collect();
+        let renderers = m
             .renderers
             .iter()
             .map(|(lang, d)| lorewright_core::render::Renderer {
                 lang: leak(lang),
                 about: leak(&d.about),
-                run: run_extension_render,
+                run: &run_extension_render,
             })
-            .collect()
-    }
-
-    fn completions(&self) -> Vec<lorewright_core::complete::Completer> {
-        if !self.ext.manifest.completions {
-            return Vec::new();
-        }
-        vec![lorewright_core::complete::Completer {
-            name: leak(&self.ext.manifest.id),
-            run: run_extension_complete,
-        }]
-    }
-
-    fn build_steps(&self) -> Vec<BuildStep> {
-        self.ext
-            .manifest
+            .collect();
+        let build_steps = m
             .build_steps
             .iter()
             .map(|(name, d)| BuildStep {
                 name: leak(name),
                 parts: &[],
                 about: leak(&d.about),
-                run: run_extension_build_step,
+                run: &run_extension_build_step,
             })
-            .collect()
-    }
-
-    fn settings(&self) -> Vec<Setting> {
-        self.ext
-            .manifest
+            .collect();
+        let settings = m
             .settings
             .iter()
             .map(|(key, d)| Setting {
@@ -460,31 +504,21 @@ impl Plugin for ExtensionPlugin {
                 },
                 default: leak(&d.default_text()),
             })
-            .collect()
-    }
-
-    fn hooks(&self) -> Vec<Hook> {
-        use lorewright_core::hook::{Kind as HookKind, POINTS};
-        self.ext
-            .manifest
-            .hooks
+            .collect();
+        let commands = m
+            .commands
             .iter()
-            .filter_map(|name| {
-                let p = POINTS.iter().find(|p| p.name == name)?;
-                let run = match p.kind {
-                    HookKind::Pipeline => Handler::Pipeline(extension_pipeline),
-                    HookKind::Gate => Handler::Gate(extension_gate),
-                    HookKind::Event => Handler::Event(extension_event),
-                    HookKind::Collect => return None,
-                };
-                Some(Hook { point: p.name, run })
+            .map(|(name, c)| Command {
+                name: leak(name),
+                about: leak(&c.about),
+                help: leak(&c.help),
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &run_extension_command,
             })
-            .collect()
-    }
-
-    fn actions(&self) -> Vec<Action> {
-        let m = &self.ext.manifest;
-        self.actions
+            .collect();
+        let actions = action_ids
             .iter()
             .filter_map(|id| {
                 let d = m.actions.get(*id)?;
@@ -492,40 +526,127 @@ impl Plugin for ExtensionPlugin {
                     id,
                     label: d.label.clone(),
                     about: leak(&d.about),
-                    when: extension_action_offered,
-                    run: run_extension_action,
+                    when: &extension_action_offered,
+                    run: &run_extension_action,
                 })
             })
-            .collect()
-    }
-
-    fn commands(&self) -> Vec<Command> {
-        let ext = self.ext;
-        ext.manifest
-            .commands
-            .iter()
-            .map(|(name, c)| Command {
-                name: leak(name),
-                about: leak(&c.about),
-                help: leak(&c.help),
-                run: run_extension_command,
-            })
-            .collect()
+            .collect();
+        let hides = (!m.hide.is_empty() || m.visibility.code)
+            .then(|| -> Hides { Box::leak(Box::new(move |body: &str| hidden_by(ext, body))) });
+        let completers = if m.completions {
+            vec![lorewright_core::complete::Completer {
+                name: info.id,
+                run: &run_extension_complete,
+            }]
+        } else {
+            Vec::new()
+        };
+        Box::leak(Box::new(ExtensionPlugin {
+            ext,
+            info,
+            requires,
+            order,
+            types,
+            rules,
+            actions,
+            callouts,
+            exporters,
+            importers,
+            renderers,
+            completers,
+            hides,
+            build_steps,
+            settings,
+            commands,
+            stamp,
+        }))
     }
 }
 
-impl ExtensionPlugin {
-    fn exporter_list(&self) -> Vec<Exporter> {
+impl Plugin for ExtensionPlugin {
+    fn info(&self) -> Info {
+        self.info
+    }
+
+    fn is_extension(&self) -> bool {
+        true
+    }
+
+    fn requires(&self) -> &'static [&'static str] {
+        self.requires
+    }
+
+    fn order(&self) -> Order {
+        self.order
+    }
+
+    fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
+        self.rules.clone()
+    }
+
+    fn types(&self) -> Vec<&'static str> {
+        self.types.clone()
+    }
+
+    fn exporters(&self) -> Vec<Exporter> {
+        self.exporters.clone()
+    }
+
+    fn callouts(&self) -> Vec<Callout> {
+        self.callouts.clone()
+    }
+
+    fn hides(&self) -> Option<Hides> {
+        self.hides
+    }
+
+    fn importers(&self) -> Vec<Importer> {
+        self.importers.clone()
+    }
+
+    fn renderers(&self) -> Vec<lorewright_core::render::Renderer> {
+        self.renderers.clone()
+    }
+
+    fn completions(&self) -> Vec<lorewright_core::complete::Completer> {
+        self.completers.clone()
+    }
+
+    fn build_steps(&self) -> Vec<BuildStep> {
+        self.build_steps.clone()
+    }
+
+    fn settings(&self) -> Vec<Setting> {
+        self.settings.clone()
+    }
+
+    fn hooks(&self) -> Vec<Hook> {
+        use lorewright_core::hook::Kind as HookKind;
         self.ext
             .manifest
-            .exporters
+            .hooks
             .iter()
-            .map(|(name, e)| Exporter {
-                name: leak(name),
-                about: leak(&e.about),
-                run: run_extension_export,
+            .map(|name| {
+                // The core's points and the switched-on plugins' (installed, or being gathered with these hooks).
+                let point = lorewright_core::hook::point(name);
+                let run = match point.map(|p| (p.kind, p.on_failure)) {
+                    Some((HookKind::Pipeline, _)) => Handler::Pipeline(&extension_pipeline),
+                    Some((HookKind::Gate, on_failure)) => Handler::Gate(&extension_gate, on_failure),
+                    // A hook at no point (its plugin is off) or a collect point can't run, but it
+                    // is still handed over: installing drops it and says why.
+                    Some((HookKind::Event | HookKind::Collect, _)) | None => Handler::Event(&extension_event),
+                };
+                Hook { point: name, run }
             })
             .collect()
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        self.actions.clone()
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        self.commands.clone()
     }
 }
 
@@ -544,12 +665,8 @@ const IMPORT_LIMIT: u64 = 64 << 20;
 /// Every extension importer runs through here: read the files under the source (the ones its
 /// manifest asks for), hand them over, and turn its notes into [`Imported`].
 fn run_extension_import(cx: &ImportCx) -> Result<Vec<Imported>, String> {
-    let ext = MADE
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .rev()
-        .copied()
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.importers.contains_key(cx.importer))
         .ok_or_else(|| format!("no extension has an importer called '{}'", cx.importer))?;
     let want = &ext.manifest.importers[cx.importer].files;
@@ -633,9 +750,8 @@ fn read_source(source: &Path, want: &[String]) -> Result<Vec<host::InFile>, Stri
 
 /// Every extension exporter runs through here, found by the name it was asked for.
 fn run_extension_export(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
-    let ext = all()
-        .iter()
-        .map(|p| p.ext)
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.exporters.contains_key(cx.exporter))
         .ok_or_else(|| format!("no extension has an exporter called '{}'", cx.exporter))?;
     let options: Vec<(String, String)> = cx.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -649,24 +765,40 @@ fn run_extension_export(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
 /// Every extension command runs through here: find the extension that declares the command by
 /// the name it was called with, and call into it.
 fn run_extension_command(cx: &CommandCx, args: &[String]) -> Result<String, String> {
-    let ext = all()
-        .iter()
-        .map(|p| p.ext)
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.commands.contains_key(cx.command))
         .ok_or_else(|| format!("no extension has a command called '{}'", cx.command))?;
     ext.run_command(cx.command, args, cx.json, cx.vault, cx.schema)
 }
 
-/// Every extension made into a plugin this run, newest last (a reload makes them again).
+/// Every extension made into a plugin this run and still running, newest last (a reload makes
+/// them again). Calls into extensions find their extension here, by what it declares; loading
+/// leaves out an extension whose names clash with another's, so the one found is the owner.
 static MADE: std::sync::RwLock<Vec<&'static Extension>> = std::sync::RwLock::new(Vec::new());
 
-/// The extension that declares an action, and how it declares it: the newest one made.
-fn action_decl(id: &str) -> Option<(&'static Extension, &'static manifest::ActionDecl)> {
+/// The running extensions, newest first.
+fn live() -> Vec<&'static Extension> {
     MADE.read()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
         .rev()
-        .find_map(|e| e.manifest.actions.get(id).map(|d| (*e, d)))
+        .copied()
+        .collect()
+}
+
+/// An extension stopped, replaced or left out: calls no longer reach it.
+fn forget(ext: &'static Extension) {
+    MADE.write()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|e| !std::ptr::eq(*e, ext));
+}
+
+/// The extension that declares an action, and how it declares it: the newest one made.
+fn action_decl(id: &str) -> Option<(&'static Extension, &'static manifest::ActionDecl)> {
+    live()
+        .into_iter()
+        .find_map(|e| e.manifest.actions.get(id).map(|d| (e, d)))
 }
 
 /// Whether an extension's action is offered here: on a note with one of its traits, and with
@@ -745,22 +877,13 @@ fn apply_edits(
 
 /// The newest extension made into a plugin with this id.
 fn made(id: &str) -> Option<&'static Extension> {
-    MADE.read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .rev()
-        .copied()
-        .find(|e| e.manifest.id == id)
+    live().into_iter().find(|e| e.manifest.id == id)
 }
 
 /// Every extension renderer runs through here: the newest extension drawing that language.
 fn run_extension_render(lang: &str, code: &str) -> Result<String, String> {
-    let ext = MADE
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .rev()
-        .copied()
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.renderers.keys().any(|k| k.eq_ignore_ascii_case(lang)))
         .ok_or_else(|| format!("no extension draws '{lang}' blocks"))?;
     ext.run_render(lang, code)
@@ -803,12 +926,8 @@ fn run_extension_build_step(
     cx: &BuildCx,
     ops: &mut lorewright_core::ops::Ops,
 ) -> Result<Vec<String>, String> {
-    let ext = MADE
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .rev()
-        .copied()
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.build_steps.contains_key(cx.step))
         .ok_or_else(|| format!("no extension has a build step called '{}'", cx.step))?;
     let done = ext.run_build_step(cx.step, cx.notes, ops.vault(), ops.schema())?;
@@ -844,14 +963,14 @@ fn extension_pipeline(cx: &HookCx, text: &mut String) -> Result<(), String> {
 }
 
 fn extension_gate(cx: &HookCx) -> Result<(), String> {
+    let on_failure = lorewright_core::hook::on_failure(cx.point);
     match ask_at_hook(cx, None) {
         Ok(host::HookResult::Refuse(why)) => Err(why),
-        // A gate that breaks doesn't hold everyone up: it is reported and let through.
-        Ok(_) => Ok(()),
-        Err(e) => {
-            lorewright_core::hook::note_trouble(cx.point, cx.plugin, format!("failed: {e}"));
-            Ok(())
-        }
+        Ok(host::HookResult::Pass) => Ok(()),
+        // An error, a crash, no fuel left or a muddled answer: refused or let through as the
+        // point says, like a built-in gate that breaks.
+        Ok(_) => cx.gate_failed(on_failure, "failed (a gate answers with refuse or pass)"),
+        Err(e) => cx.gate_failed(on_failure, &format!("failed ({e})")),
     }
 }
 
@@ -883,7 +1002,7 @@ impl Rule for ExtensionRule {
     }
 
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
-        match self.ext.run_check(self.id, cx.vault, Some(cx.schema)) {
+        match self.ext.check(self.id, cx.vault, Some(cx.schema)) {
             Ok(found) => {
                 for f in found {
                     let rel = match cx.vault.resolve(&f.note) {
@@ -899,10 +1018,14 @@ impl Rule for ExtensionRule {
                     out.push(finding);
                 }
             }
-            Err(e) => out.push(Finding::new(
-                "",
-                format!("extension '{}' failed: {e}", self.ext.manifest.id),
-            )),
+            Err((why, late)) => {
+                let what = format!("extension '{}' failed: {why}", self.ext.manifest.id);
+                out.push(if late {
+                    Finding::out_of_time(what)
+                } else {
+                    Finding::crash(what)
+                });
+            }
         }
     }
 }
@@ -910,15 +1033,98 @@ impl Rule for ExtensionRule {
 /// Every installed and dev extension, as plugins, in id order. Problems loading one are
 /// returned beside the rest, so one broken extension never hides the others.
 pub fn load_all() -> (Vec<&'static ExtensionPlugin>, Vec<String>) {
+    let loaded = LOADED
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default();
+    load_keeping(&loaded)
+}
+
+/// As [`load_all`], keeping each extension in `before` whose folder hasn't changed (same
+/// manifest, same wasm), so reloading costs nothing and its started instance carries on.
+fn load_keeping(before: &[&'static ExtensionPlugin]) -> (Vec<&'static ExtensionPlugin>, Vec<String>) {
     let mut out = Vec::new();
     let mut problems = Vec::new();
     for i in installed() {
+        if let Some(p) = before
+            .iter()
+            .find(|p| p.ext.dir == i.dir && p.ext.source == i.source && p.stamp == Stamp::of(&i.dir))
+        {
+            out.push(*p);
+            continue;
+        }
         match Extension::load(&i.dir, i.source) {
             Ok(e) => out.push(ExtensionPlugin::new(e)),
             Err(e) => problems.push(format!("{}: {e}", i.dir.display())),
         }
     }
-    (out, problems)
+    // Calls into an extension find it by what it declares (a command's name, an exporter's...),
+    // so each id and each name may belong to one extension only: a later one that clashes is
+    // left out, and said so, rather than having the first one's code run in its name.
+    let mut kept: Vec<&'static ExtensionPlugin> = Vec::new();
+    for p in out {
+        match clash(&kept, &p.ext.manifest) {
+            Some(why) => {
+                problems.push(format!("{}: {why}", p.ext.dir.display()));
+                forget(p.ext);
+            }
+            None => kept.push(p),
+        }
+    }
+    (kept, problems)
+}
+
+/// What an extension's manifest has that an extension already kept has too, if anything.
+fn clash(kept: &[&'static ExtensionPlugin], m: &manifest::Manifest) -> Option<String> {
+    for k in kept {
+        let o = &k.ext.manifest;
+        if o.id == m.id {
+            return Some(format!(
+                "another extension is called '{}' ({})",
+                m.id,
+                k.ext.dir.display()
+            ));
+        }
+        let same = |what: &str, a: Vec<&String>, b: Vec<&String>| {
+            a.into_iter()
+                .find(|x| b.iter().any(|y| y.eq_ignore_ascii_case(x)))
+                .map(|x| format!("its {what} '{x}' is '{}''s too", o.id))
+        };
+        let names = [
+            same(
+                "command",
+                m.commands.keys().collect(),
+                o.commands.keys().collect(),
+            ),
+            same(
+                "exporter",
+                m.exporters.keys().collect(),
+                o.exporters.keys().collect(),
+            ),
+            same(
+                "importer",
+                m.importers.keys().collect(),
+                o.importers.keys().collect(),
+            ),
+            same(
+                "build step",
+                m.build_steps.keys().collect(),
+                o.build_steps.keys().collect(),
+            ),
+            same("action", m.actions.keys().collect(), o.actions.keys().collect()),
+            same("panel", m.panels.keys().collect(), o.panels.keys().collect()),
+            same(
+                "renderer",
+                m.renderers.keys().collect(),
+                o.renderers.keys().collect(),
+            ),
+        ];
+        if let Some(why) = names.into_iter().flatten().next() {
+            return Some(why);
+        }
+    }
+    None
 }
 
 static LOADED: std::sync::RwLock<Option<Vec<&'static ExtensionPlugin>>> = std::sync::RwLock::new(None);
@@ -933,12 +1139,24 @@ pub fn all() -> Vec<&'static ExtensionPlugin> {
 }
 
 /// Look at the extensions folder again, after an install, update or removal, so the change
-/// takes effect without a restart. Extensions loaded before stay in memory (they are small) but
-/// leave the list.
+/// takes effect without a restart. An unchanged extension is kept as it was. One that changed
+/// or went is stopped, which frees its memory; only its small description stays behind, since
+/// plugin lists may still hold it.
 pub fn reload() -> Vec<&'static ExtensionPlugin> {
-    let (list, problems) = load_all();
+    let before = LOADED
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default();
+    let (list, problems) = load_keeping(&before);
     for p in problems {
         eprintln!("extension not loaded: {p}");
+    }
+    for old in &before {
+        if !list.iter().any(|p| std::ptr::eq(*p, *old)) {
+            old.ext.stop();
+            forget(old.ext);
+        }
     }
     *LOADED.write().unwrap_or_else(|e| e.into_inner()) = Some(list.clone());
     list
@@ -946,4 +1164,4 @@ pub fn reload() -> Vec<&'static ExtensionPlugin> {
 
 /// The versions of `lorewright:extension` this host runs. Like Zed, a new version gets its own
 /// `wit/since_vX` folder and the host keeps running extensions built for the older ones.
-pub const API_VERSIONS: &[&str] = &["0.1.0"];
+pub const API_VERSIONS: &[&str] = &["0.1.0", "0.1.1"];

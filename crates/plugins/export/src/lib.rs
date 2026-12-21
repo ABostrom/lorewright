@@ -9,7 +9,7 @@ use lorewright_core::fm::list_items;
 use lorewright_core::note::scalar;
 use lorewright_core::vault::Target;
 use lorewright_core::{Schema, Vault, query};
-use lorewright_plugin::{Command, CommandCx, ExportCx, Exporter, Info, Kind, OutFile, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, ExportCx, Exporter, Info, Kind, OutFile, Plugin};
 use lorewright_site::render;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -41,13 +41,17 @@ impl Plugin for Export {
                 "  --where <query>     only notes this query matches\n",
                 "  --view <name>       only notes a saved view finds\n",
                 "  --audience public|gm  public (default) keeps the wiki's hiding rules; gm exports everything\n",
+                "  --allow-unhidden    export for the public even though a switched-off plugin's secrets would show\n",
                 "  --opt key=value     a setting for the exporter (repeatable)\n",
                 "Writes files outside docs/; nothing in the vault changes. Shapes: docs/Export.md.\n",
                 "Examples:\n",
                 "  lorewright export json --out out/json\n",
                 "  lorewright export foundry --out out/foundry --audience gm --where \"character\""
             ),
-            run: cmd_export,
+            effect: Effect::Files,
+            group: "",
+            args: None,
+            run: &cmd_export,
         }]
     }
 
@@ -56,12 +60,12 @@ impl Plugin for Export {
             Exporter {
                 name: "json",
                 about: "lore.json: every note with its fields, links and text, for game engines and scripts",
-                run: export_json,
+                run: &export_json,
             },
             Exporter {
                 name: "foundry",
                 about: "Foundry VTT journal entries, one per note, and an import.js macro",
-                run: export_foundry,
+                run: &export_foundry,
             },
         ]
     }
@@ -102,14 +106,14 @@ fn export_foundry(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
     Ok(files)
 }
 
-fn audience(public: bool) -> Audience {
-    if public { Audience::Public } else { Audience::Gm }
+fn audience(public: bool) -> Trust {
+    if public { Trust::Public } else { Trust::Full }
 }
 
 /// Who the export is for: the plugin host's, shared with the site and handouts. `Public` follows
-/// the wiki's hiding rules (no `Story/`, no `publish: false`, no secrets); `Gm` gets everything but
+/// the wiki's hiding rules (no `Story/`, no `publish: false`, no secrets); `Full` gets everything but
 /// `%% comments %%`.
-pub use lorewright_plugin::Audience;
+pub use lorewright_core::visibility::Trust;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -130,7 +134,7 @@ impl Format {
 /// The notes an export holds and how it treats everything else.
 pub struct Selection<'a> {
     pub vault: &'a Vault,
-    pub audience: Audience,
+    pub audience: Trust,
     /// Indices of the exported notes, sorted by name.
     pub notes: Vec<usize>,
     set: BTreeSet<usize>,
@@ -141,7 +145,7 @@ impl<'a> Selection<'a> {
     pub fn new(
         vault: &'a Vault,
         schema: Option<&Schema>,
-        audience: Audience,
+        audience: Trust,
         filter: Option<&str>,
     ) -> Result<Self, String> {
         let expr = filter.map(query::parse).transpose()?;
@@ -168,7 +172,7 @@ impl<'a> Selection<'a> {
     }
 
     /// A selection of notes already picked (indices sorted by name).
-    pub fn of(vault: &'a Vault, audience: Audience, notes: Vec<usize>) -> Self {
+    pub fn of(vault: &'a Vault, audience: Trust, notes: Vec<usize>) -> Self {
         let set = notes.iter().copied().collect();
         Selection {
             vault,
@@ -191,9 +195,9 @@ impl<'a> Selection<'a> {
     }
 }
 
-fn visible(v: &Vault, audience: Audience, i: usize) -> bool {
+fn visible(v: &Vault, audience: Trust, i: usize) -> bool {
     let n = &v.notes[i];
-    audience == Audience::Gm || render::is_public(&n.rel, n.field("publish"))
+    audience == Trust::Full || render::is_public(&n.rel, n.field("publish"))
 }
 
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
@@ -201,9 +205,9 @@ static BLANKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[ \t]*(\n[ \t]*
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]]+?)\]\]").unwrap());
 
 /// A note's body with what the audience mustn't see cut out. Links are left as they are.
-pub fn clean_body(md: &str, audience: Audience) -> String {
+pub fn clean_body(md: &str, audience: Trust) -> String {
     let md = COMMENT.replace_all(md, "");
-    if audience == Audience::Gm {
+    if audience == Trust::Full {
         return md.trim().to_string();
     }
     // What the switched-on plugins hide, as on the site, so the two never drift.
@@ -283,7 +287,7 @@ fn fields(sel: &Selection, i: usize) -> (serde_json::Map<String, Value>, serde_j
     let mut fields = serde_json::Map::new();
     let mut links = serde_json::Map::new();
     for (k, raw) in &n.meta {
-        if k == "components" || (sel.audience == Audience::Public && k == "publish") {
+        if k == "components" || (sel.audience == Trust::Public && k == "publish") {
             continue;
         }
         if let Some((v, l)) = field_value(raw, sel) {
@@ -326,7 +330,7 @@ pub fn to_json(sel: &Selection) -> Value {
     json!({
         "format": "lorewright-export",
         "version": 1,
-        "audience": match sel.audience { Audience::Public => "public", Audience::Players => "players", Audience::Gm => "gm" },
+        "audience": match sel.audience { Trust::Public => "public", Trust::Shared => "players", Trust::Full => "gm" },
         "traits": traits,
         "notes": notes,
     })
@@ -505,12 +509,12 @@ pub fn run(
         vault: sel.vault,
         schema,
         notes: &sel.notes,
-        public: sel.audience == Audience::Public,
+        public: sel.audience == Trust::Public,
         bundle: &bundle,
         exporter: exporter.name,
         options,
     };
-    let files = (exporter.run)(&cx)?;
+    let files = exporter.call(&cx)?;
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     save(&files, out)?;
     Ok(files.len())
@@ -550,7 +554,8 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let mut format: Option<String> = None;
     let mut out = None;
     let mut filter: Option<String> = None;
-    let mut audience = Audience::Public;
+    let mut audience = Trust::Public;
+    let mut allow_unhidden = false;
     let mut options = std::collections::BTreeMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -573,8 +578,8 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             }
             "--audience" => {
                 audience = match val()?.as_str() {
-                    "public" => Audience::Public,
-                    "gm" => Audience::Gm,
+                    "public" => Trust::Public,
+                    "gm" => Trust::Full,
                     other => return Err(format!("unknown audience '{other}' (public or gm)")),
                 }
             }
@@ -583,6 +588,7 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
                 let (k, v) = kv.split_once('=').unwrap_or((kv.as_str(), "true"));
                 options.insert(k.trim().to_string(), v.trim().to_string());
             }
+            "--allow-unhidden" => allow_unhidden = true,
             "--help" | "-h" => return Ok(usage()),
             f if format.is_none() && !f.starts_with('-') => format = Some(f.to_string()),
             other => return Err(format!("unexpected '{other}'\n{}", usage())),
@@ -597,6 +603,13 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         .ok_or_else(|| format!("unknown format '{format}' ({})", names()))?;
     let filter = filter.filter(|f| !f.trim().is_empty());
     let sel = Selection::new(cx.vault, cx.schema, audience, filter.as_deref())?;
+    if audience != Trust::Full && !allow_unhidden {
+        let notes = sel.notes.iter().map(|&i| {
+            let n = &cx.vault.notes[i];
+            (n.stem.as_str(), n.body.as_str())
+        });
+        lorewright_core::visibility::refuse_unkept(notes, audience, "a public export", "--allow-unhidden")?;
+    }
     let out = std::path::PathBuf::from(out);
     let files = run(&exporter, &sel, cx.schema, &options, &out)?;
     let n = sel.notes.len();

@@ -25,6 +25,7 @@ ui = [
 ]
 
 [dependencies]
+lorewright-core = { path = "../core" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-plugin-ui = { path = "../plugin-ui", optional = true }
 lorewright-extension-host = { path = "../extension-host" }
@@ -52,3 +53,6 @@ lorewright-site-plugin = { path = "../plugins/site" }
 lorewright-handout = { path = "../plugins/handout" }
 lorewright-calendar = { path = "../plugins/calendar" }
 lorewright-rpg-pack = { path = "../plugins/rpg-pack" }
+
+[dev-dependencies]
+toml.workspace = true

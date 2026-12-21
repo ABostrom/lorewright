@@ -125,15 +125,15 @@ impl Generators {
         for m in &out.drafts {
             let d = &m.draft;
             if d.name.is_empty()
-                || !d
-                    .traits
-                    .iter()
-                    .any(|t| lorewright_map_data::PLACES.contains(&t.as_str()))
+                || !ops.schema().is_some_and(|s| s.is_place(&d.traits))
                 || !atlas.holding(&d.name).is_empty()
             {
                 continue;
             }
-            let parents: Vec<String> = ["inside", "settlement", "location", "province"]
+            let parents: Vec<String> = ops
+                .schema()
+                .map(|s| s.place_fields())
+                .unwrap_or_default()
                 .iter()
                 .filter_map(|f| d.get(f))
                 .flatten()

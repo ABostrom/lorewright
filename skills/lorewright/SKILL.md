@@ -48,9 +48,6 @@ one go and records it so `lorewright undo` takes it back.
 Find something:
 ```
 lorewright query 'settlement && province == [[Greyvale]]' --select size,controlled_by --json
-lorewright refs "Greyvale" --json            # who links to it, and the sentence for each mention
-lorewright around "Greyvale" --depth 2 --where character
-lorewright chains "Aldric Vey" "Millford"    # how two notes are connected
 lorewright mentions "Greyvale"               # named in text but not linked
 lorewright missing --limit 20                # linked but not written yet
 ```
@@ -90,6 +87,14 @@ Check and mend:
 lorewright check --summary
 lorewright check --only Places --json        # each finding has an id and its fixers
 lorewright fix <id> --dry-run                # or fix <id>=<fixer>, or fix --all
+```
+
+With the Graph plugin on:
+```
+lorewright refs "Greyvale" --json            # who links to it, and the sentence for each mention
+lorewright around "Greyvale" --depth 2 --where character
+lorewright chains "Aldric Vey" "Millford"    # how two notes are connected
+lorewright find "salt road"                  # every line with these words, and its heading
 ```
 
 ## Queries
@@ -154,29 +159,14 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright plugins [--on <ids>] [--off <ids>]`: The plugins built into this CLI that the vault has on (.lorewright/plugins.toml) *(changes with a flag)*
 - `lorewright rules`: Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml)
 - `lorewright callouts [--css]`: The callout types the switched-on plugins give meaning to (`[!truth]`...)
+- `lorewright settings [<plugin>] [--set <set>] [--reset]`: Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset *(changes with a flag)*
+- `lorewright hooks`: The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
 - `lorewright types-rust [--out <path>]`: Typed field access for Rust code that reads notes: writes a module with a function per field of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile where it is read *(changes with a flag)*
 - `lorewright fix [<ids>...] [--all]`: Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first fixer, `fix one-way-link:3f9a2c1b=unlist` picks one *(changes notes)*
 
-### Timeline
+### Build
 
-- `lorewright timeline [--where <query>] [--from <date or note>] [--to <date or note>]`: Dated notes in order (ages, events, lives), in the world's own dates
-- `lorewright when <note>`: When a note happened: its date in world form, the absolute year, and how sure it is
-- `lorewright between <a> <b> [--where <query>]`: What happened between two dates or notes
-- `lorewright alive <date> [--where <query>]`: Who was alive at a date (or during a note's span)
-- `lorewright date set <note> <date> [--end]`: Set a note's date (or with --end, when it ended) *(changes notes)*
-- `lorewright dates migrate`: Copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in the world's own form *(changes notes)*
-
-### Maps, generators and build
-
-- `lorewright build [--steps <a,b>] [--note <notes>]`: Bring generated parts up to date: the map at the top of each placed note, the World Map note, a report of where the map and notes disagree, then the vault's own steps (.lorewright/build.toml) *(changes notes)*
-- `lorewright gen [<run>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--reroll <key>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]`: Make notes with the vault's generators and pipelines (the generators plugin) *(changes with a flag)*
-- `lorewright here <at>`: What the world map knows about a point ("x,y" fractions): the region, rivers, coast, mountains and settlements around it
-- `lorewright trace <from> <to> [--map <place>]`: Follow the painted map from one point to another (map fractions "x,y"), along pixels like those at the two ends: prints the corners as JSON, ready for the map file
-- `lorewright maps list`: Every map, nested under the map it sits in, with how many places each has
-- `lorewright maps new <place> <picture>`: Give a place a map of its own from a picture: copies it to images/maps/ and starts maps/<place>.json (same format as the world map, keyed by note name) *(changes notes)*
-- `lorewright maps place <map> <name> [--at <x,y>] [--near <x,y>]`: Put a note on a place's map as a point: at "x,y" (map fractions), or on a free spot of dry land near the middle (or near --near "x,y") *(changes notes)*
-- `lorewright maps find <name>`: Which maps a note is on, and where
-- `lorewright maps fill <at> [--map <place>] [--spread <n>] [--save <note>]`: Smart region fill: the outline of the painted region around "x,y" (map fractions), as an area's corners *(changes with a flag)*
+- `lorewright build [--steps <a,b>] [--note <notes>]`: Bring generated parts up to date: runs each switched-on plugin's build steps (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one checked change *(changes notes)*
 
 ### Extensions
 
@@ -190,17 +180,22 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright extension update`: Install every catalogue update for the extensions installed here *(installs)*
 - `lorewright extension pack <dir> --out <path>`: Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs) *(installs)*
 
-### Other
+### Maps
 
-- `lorewright settings [<plugin>] [--set <set>] [--reset]`: Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
-- `lorewright hooks`: The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
+- `lorewright here <at>`: What the world map knows about a point ("x,y" fractions): the region, rivers, coast, mountains and settlements around it
+- `lorewright trace <from> <to> [--map <place>]`: Follow the painted map from one point to another (map fractions "x,y"), along pixels like those at the two ends: prints the corners as JSON, ready for the map file
+- `lorewright maps list`: Every map, nested under the map it sits in, with how many places each has
+- `lorewright maps new <place> <picture>`: Give a place a map of its own from a picture: copies it to images/maps/ and starts maps/<place>.json (same format as the world map, keyed by note name) *(changes notes)*
+- `lorewright maps place <map> <name> [--at <x,y>] [--near <x,y>]`: Put a note on a place's map as a point: at "x,y" (map fractions), or on a free spot of dry land near the middle (or near --near "x,y") *(changes notes)*
+- `lorewright maps find <name>`: Which maps a note is on, and where
+- `lorewright maps fill <at> [--map <place>] [--spread <n>] [--save <note>]`: Smart region fill: the outline of the painted region around "x,y" (map fractions), as an area's corners *(changes with a flag)*
 
-### Publish and pull (plugin)
+### Graph (plugin)
 
-- `lorewright status`: what has changed in the vault's git repository, and how far it is from the remote
-- `lorewright pull`: bring in what changed on the remote (fast-forward, or merge) *(git)*
-- `lorewright publish [-m <message>] [<files>...]`: commit the given files and push them to the remote *(git)*
-- `lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]`: one safe round of pull, commit and push *(git)*
+- `lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]`: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
+- `lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]`: every note within n steps, by distance and trait
+- `lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]`: the ways a and b are linked, shortest first, quoting text links
+- `lorewright find <words> [--where q | --view v] [--limit n] [--body]`: every line holding all the words, with its note and heading; "two words" in quotes must appear together
 
 ### Ties (plugin)
 
@@ -215,13 +210,6 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 - `lorewright family <note> [--steps N]`: a family chart as a ```mermaid block (Obsidian draws it)
 
-### Graph (plugin)
-
-- `lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]`: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
-- `lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]`: every note within n steps, by distance and trait
-- `lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]`: the ways a and b are linked, shortest first, quoting text links
-- `lorewright find <words> [--where q | --view v] [--limit n] [--body]`: every line holding all the words, with its note and heading; "two words" in quotes must appear together
-
 ### Roles (plugin)
 
 - `lorewright titles [note]`: characters' titles ("Reeve of Old Ashstead"); without a note, every character with a role
@@ -234,6 +222,35 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright who-knows <Note#^id>`: every holder's stance on one claim
 - `lorewright view-as <holder> <note>`: the note as that holder would read it
 
+### Generators
+
+- `lorewright gen [<run>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--reroll <key>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]`: Make notes with the vault's generators and pipelines (the generators plugin) *(changes with a flag)*
+
+### Timeline
+
+- `lorewright timeline [--where <query>] [--from <date or note>] [--to <date or note>]`: Dated notes in order (ages, events, lives), in the world's own dates
+- `lorewright when <note>`: When a note happened: its date in world form, the absolute year, and how sure it is
+- `lorewright between <a> <b> [--where <query>]`: What happened between two dates or notes
+- `lorewright alive <date> [--where <query>]`: Who was alive at a date (or during a note's span)
+- `lorewright date set <note> <date> [--end]`: Set a note's date (or with --end, when it ended) *(changes notes)*
+- `lorewright dates migrate`: Copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in the world's own form *(changes notes)*
+
+### Handouts (plugin)
+
+- `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]`: write a handout for the players *(writes files)*
+- `lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all *(changes with a flag)*
+
+### Calendar (plugin)
+
+- `lorewright calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]`: the world's calendar and date maths
+
+### Publish and pull (plugin)
+
+- `lorewright status`: what has changed in the vault's git repository, and how far it is from the remote
+- `lorewright pull`: bring in what changed on the remote (fast-forward, or merge) *(git)*
+- `lorewright publish [-m <message>] [<files>...]`: commit the given files and push them to the remote *(git)*
+- `lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]`: one safe round of pull, commit and push *(git)*
+
 ### Export (plugin)
 
 - `lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`: write the notes for another tool (json, foundry, or a format an extension adds) *(writes files)*
@@ -244,13 +261,4 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Website (plugin)
 
-- `lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*
-
-### Handouts (plugin)
-
-- `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]`: write a handout for the players *(writes files)*
-- `lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all *(changes with a flag)*
-
-### Calendar (plugin)
-
-- `lorewright calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]`: the world's calendar and date maths
+- `lorewright site [--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*

@@ -54,9 +54,13 @@ tests don't hard-code where anything is:
 
 - the vault opens, and Go to note opens a note;
 - an edit typed in Markdown view reaches the file on Ctrl S;
+- a broken link written by another program shows in the problem count, and goes when it is mended;
 - the timeline and the map show;
 - dragging a place on the map in Edit map, then Save, moves it in `maps/world.json`;
 - Generate, household, Lock it in writes two new people and leaves the vault with no problems;
+- shortcuts still work after a view covers the note being typed in;
+- switching Lineage off on the Plugins page takes the Family panel away, and switching it on puts it
+  back in the same tab;
 - the app logs no errors.
 
 Each suite prints `ok` or `FAIL` per flow and exits non-zero if any failed. Pictures and diffs go to

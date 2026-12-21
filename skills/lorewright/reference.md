@@ -621,6 +621,41 @@ lorewright callouts --css > .obsidian/snippets/lorewright.css
 
 Changes: nothing (read only). From: built-in.
 
+### settings
+
+Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
+
+```
+lorewright settings [<plugin>] [--set <set>] [--reset]
+```
+
+- `<plugin>`: Only this plugin
+- `--set <set>`: key=value, checked against the setting (needs a plugin) (repeatable)
+- `--reset`: Put the plugin back to its defaults (needs a plugin)
+
+```
+lorewright settings
+lorewright settings stamp --set field=modified
+lorewright settings stamp --reset
+```
+
+Changes: files outside the notes, only with --set/--reset; otherwise nothing. From: built-in.
+
+### hooks
+
+The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
+
+```
+lorewright hooks
+```
+
+```
+lorewright hooks
+lorewright hooks --json
+```
+
+Changes: nothing (read only). From: built-in.
+
 ### types-rust
 
 Typed field access for Rust code that reads notes: writes a module with a function per field of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile where it is read
@@ -647,7 +682,7 @@ Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` u
 lorewright fix [<ids>...] [--all]
 ```
 
-`--all` mends every finding that has a fixer, with its first. With --dry-run, shows the diff only
+`--all` mends every finding that has a fixer, with its first, leaving out fixes that are only a guess. With --dry-run, shows the diff only
 
 - `<ids>`: Finding ids from `check --json`, each optionally `=<fixer>` (a fix or an action the finding names) (repeatable)
 - `--all`: Every finding that has a fixer, with its first
@@ -661,279 +696,25 @@ lorewright fix --all --dry-run
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
 
-## Timeline
-
-### timeline
-
-Dated notes in order (ages, events, lives), in the world's own dates
-
-```
-lorewright timeline [--where <query>] [--from <date or note>] [--to <date or note>]
-```
-
-- `--where <query>`: Only notes this query matches
-- `--from <date or note>`: From this date or note
-- `--to <date or note>`: Up to this date or note
-
-```
-lorewright timeline --where character --from '2A 400' --to '2A 500' --json
-```
-
-Changes: nothing (read only). From: built-in.
-
-### when
-
-When a note happened: its date in world form, the absolute year, and how sure it is
-
-```
-lorewright when <note>
-```
-
-- `<note>`: A dated note
-
-```
-lorewright when "Fall of Ashford" --json
-```
-
-Changes: nothing (read only). From: built-in.
-
-### between
-
-What happened between two dates or notes
-
-```
-lorewright between <a> <b> [--where <query>]
-```
-
-- `<a>`: A date (`2A 450`, `11500`) or a dated note
-- `<b>`: Another date or dated note
-- `--where <query>`: Only notes this query matches
-
-```
-lorewright between "Fall of Ashford" "2A 500" --where event
-```
-
-Changes: nothing (read only). From: built-in.
-
-### alive
-
-Who was alive at a date (or during a note's span)
-
-```
-lorewright alive <date> [--where <query>]
-```
-
-- `<date>`: A date (`2A 450`) or a note, for its span
-- `--where <query>`: Only people this query matches
-
-```
-lorewright alive '2A 450' --where 'house == [[House Vey]]'
-```
-
-Changes: nothing (read only). From: built-in.
-
-### date set
-
-Set a note's date (or with --end, when it ended)
-
-```
-lorewright date set <note> <date> [--end]
-```
-
-Writes back to the field the date came from where it can, else `date` / `end`
-
-- `<note>`: The note
-- `<date>`: The date in the world's form (`2A 450`, `c. 450`, `after [[Event]]`)
-- `--end`: Set when it ended instead
-
-```
-lorewright date set "Fall of Ashford" '2A 452' --dry-run
-```
-
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
-
-### dates migrate
-
-Copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in the world's own form
-
-```
-lorewright dates migrate
-```
-
-The old keys stay, for the Obsidian plugin
-
-```
-lorewright dates migrate --dry-run
-```
-
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
-
-## Maps, generators and build
+## Build
 
 ### build
 
-Bring generated parts up to date: the map at the top of each placed note, the World Map note, a report of where the map and notes disagree, then the vault's own steps (.lorewright/build.toml)
+Bring generated parts up to date: runs each switched-on plugin's build steps (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one checked change
 
 ```
 lorewright build [--steps <a,b>] [--note <notes>]
 ```
 
-- `--steps <a,b>`: Only these steps: maps (or its parts place-maps, world-map, map-report), scripts, and other plugins' steps such as kin-pairs (`lorewright plugins` lists them) (repeatable)
-- `--note <notes>`: Only redraw these notes' maps (repeatable)
+- `--steps <a,b>`: Only these steps: a plugin's by name, or one of its parts (`lorewright plugins` lists them), and scripts for the vault's own (repeatable)
+- `--note <notes>`: Only these notes, for the steps that can work on some (repeatable)
 
 ```
 lorewright build --dry-run
-lorewright build --steps place-maps --note Millford
+lorewright build --steps scripts
 ```
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
-
-### gen
-
-Make notes with the vault's generators and pipelines (the generators plugin)
-
-```
-lorewright gen [<run>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--reroll <key>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
-```
-
-Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix
-
-- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them; `check` checks the vault's generator files
-- `--from <note>`: The note to start from (a city, a house...)
-- `--seed <n>`: Random seed, for a draft you can make again
-- `--off <stage>`: Switch an optional stage off (repeatable) (repeatable)
-- `--pin <key.field=value>`: Give a field by hand: key.field=value (values split on ';'). Repeatable (repeatable)
-- `--reroll <key>`: Reroll one draft by key (repeatable) (repeatable)
-- `--fix <conflict=fixer>`: Apply a conflict's fixer: conflict=fixer (repeatable) (repeatable)
-- `--request <file.json>`: Start from a saved request (JSON)
-- `--save <file.json>`: Save the request (after the changes above) to a file
-- `--lock`: Write the drafts as notes, in one transaction
-- `--at <x,y>`: Make it at a point on the world map ("x,y" fractions): it reads its surroundings there, and locking in places it on the map
-- `--each <trait>`: Dry-run it from every note with this trait and list the gaps in the lore it ran into
-
-```
-lorewright gen list
-lorewright gen village --from Greyvale --seed 7 --save draft.json
-lorewright gen --request draft.json --reroll inn --save draft.json
-lorewright gen --request draft.json --lock
-```
-
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --lock; otherwise nothing. From: built-in.
-
-### here
-
-What the world map knows about a point ("x,y" fractions): the region, rivers, coast, mountains and settlements around it
-
-```
-lorewright here <at>
-```
-
-What a generator made there reads as `{here.*}`
-
-- `<at>`: A point on the world map, "x,y" fractions of the picture (from the left, from the top)
-
-```
-lorewright here 0.42,0.31 --json
-```
-
-Changes: nothing (read only). From: built-in.
-
-### trace
-
-Follow the painted map from one point to another (map fractions "x,y"), along pixels like those at the two ends: prints the corners as JSON, ready for the map file
-
-```
-lorewright trace <from> <to> [--map <place>]
-```
-
-- `<from>`: Start point, "x,y" map fractions
-- `<to>`: End point, "x,y" map fractions
-- `--map <place>`: The place whose map to follow (default: the world map)
-
-```
-lorewright trace 0.40,0.30 0.47,0.52
-```
-
-Changes: nothing (read only). From: built-in.
-
-### maps list
-
-Every map, nested under the map it sits in, with how many places each has
-
-```
-lorewright maps list
-```
-
-```
-lorewright maps list
-```
-
-Changes: nothing (read only). From: built-in.
-
-### maps new
-
-Give a place a map of its own from a picture: copies it to images/maps/ and starts maps/<place>.json (same format as the world map, keyed by note name)
-
-```
-lorewright maps new <place> <picture>
-```
-
-- `<place>`: The note the map is of
-- `<picture>`: The picture file
-
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
-
-### maps place
-
-Put a note on a place's map as a point: at "x,y" (map fractions), or on a free spot of dry land near the middle (or near --near "x,y")
-
-```
-lorewright maps place <map> <name> [--at <x,y>] [--near <x,y>]
-```
-
-- `<map>`: The place whose map it goes on
-- `<name>`: The note to place
-- `--at <x,y>`: Exactly here, "x,y" map fractions
-- `--near <x,y>`: On free dry land near "x,y"
-
-```
-lorewright maps place Greyvale "Old Gate" --near 0.5,0.5
-```
-
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
-
-### maps find
-
-Which maps a note is on, and where
-
-```
-lorewright maps find <name>
-```
-
-- `<name>`: The note to look for
-
-```
-lorewright maps find Millford
-```
-
-Changes: nothing (read only). From: built-in.
-
-### maps fill
-
-Smart region fill: the outline of the painted region around "x,y" (map fractions), as an area's corners
-
-```
-lorewright maps fill <at> [--map <place>] [--spread <n>] [--save <note>]
-```
-
-With --save NAME it is written to the map as NAME's area
-
-- `<at>`: A point inside the region, "x,y" map fractions
-- `--map <place>`: The place whose map to fill on (default: the world map)
-- `--spread <n>`: How far the fill spreads into different colours (default 30) (default 30)
-- `--save <note>`: Write the outline as this note's area
-
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --save; otherwise nothing. From: built-in.
 
 ## Extensions
 
@@ -1040,130 +821,240 @@ lorewright extension pack <dir> --out <path>
 
 Changes: what is installed on this computer. From: built-in.
 
-## Other
+## Maps
 
-### settings
+### here
 
-Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
-
-```
-lorewright settings [<plugin>] [--set <set>] [--reset]
-```
-
-- `<plugin>`: Only this plugin
-- `--set <set>`: key=value, checked against the setting (needs a plugin) (repeatable)
-- `--reset`: Put the plugin back to its defaults (needs a plugin)
+What the world map knows about a point ("x,y" fractions): the region, rivers, coast, mountains and settlements around it
 
 ```
-lorewright settings
-lorewright settings stamp --set field=modified
-lorewright settings stamp --reset
+lorewright here <at>
 ```
 
-Changes: nothing (read only). From: built-in.
+What a generator made there reads as `{here.*}`
 
-### hooks
-
-The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
+- `<at>`: A point on the world map, "x,y" fractions of the picture (from the left, from the top)
 
 ```
-lorewright hooks
+lorewright here 0.42,0.31 --json
 ```
 
-```
-lorewright hooks
-lorewright hooks --json
-```
+Changes: nothing (read only). From: plugin map.
 
-Changes: nothing (read only). From: built-in.
+### trace
 
-## Publish and pull (plugin)
-
-### status
-
-what has changed in the vault's git repository, and how far it is from the remote
+Follow the painted map from one point to another (map fractions "x,y"), along pixels like those at the two ends: prints the corners as JSON, ready for the map file
 
 ```
-lorewright status
+lorewright trace <from> <to> [--map <place>]
 ```
 
+- `<from>`: Start point, "x,y" map fractions
+- `<to>`: End point, "x,y" map fractions
+- `--map <place>`: The place whose map to follow (default: the world map)
+
 ```
-Prints the branch, the remote, commits ahead and behind (as of the last fetch), and each changed file.
+lorewright trace 0.40,0.30 0.47,0.52
+```
+
+Changes: nothing (read only). From: plugin map.
+
+### maps list
+
+Every map, nested under the map it sits in, with how many places each has
+
+```
+lorewright maps list
 ```
 
 ```
-lorewright status
-lorewright status --json
+lorewright maps list
 ```
 
-Changes: nothing (read only). From: plugin publish.
+Changes: nothing (read only). From: plugin map.
 
-### pull
+### maps new
 
-bring in what changed on the remote (fast-forward, or merge)
-
-```
-lorewright pull
-```
+Give a place a map of its own from a picture: copies it to images/maps/ and starts maps/<place>.json (same format as the world map, keyed by note name)
 
 ```
-A merge that can't go cleanly is aborted, leaving nothing changed.
+lorewright maps new <place> <picture>
 ```
 
+- `<place>`: The note the map is of
+- `<picture>`: The picture file
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin map.
+
+### maps place
+
+Put a note on a place's map as a point: at "x,y" (map fractions), or on a free spot of dry land near the middle (or near --near "x,y")
+
 ```
-lorewright pull
+lorewright maps place <map> <name> [--at <x,y>] [--near <x,y>]
 ```
 
-Changes: the git repository (commits, pulls or pushes). From: plugin publish.
-
-### publish
-
-commit the given files and push them to the remote
+- `<map>`: The place whose map it goes on
+- `<name>`: The note to place
+- `--at <x,y>`: Exactly here, "x,y" map fractions
+- `--near <x,y>`: On free dry land near "x,y"
 
 ```
-lorewright publish [-m <message>] [<files>...]
+lorewright maps place Greyvale "Old Gate" --near 0.5,0.5
+```
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin map.
+
+### maps find
+
+Which maps a note is on, and where
+
+```
+lorewright maps find <name>
+```
+
+- `<name>`: The note to look for
+
+```
+lorewright maps find Millford
+```
+
+Changes: nothing (read only). From: plugin map.
+
+### maps fill
+
+Smart region fill: the outline of the painted region around "x,y" (map fractions), as an area's corners
+
+```
+lorewright maps fill <at> [--map <place>] [--spread <n>] [--save <note>]
+```
+
+With --save NAME it is written to the map as NAME's area
+
+- `<at>`: A point inside the region, "x,y" map fractions
+- `--map <place>`: The place whose map to fill on (default: the world map)
+- `--spread <n>`: How far the fill spreads into different colours (default 30) (default 30)
+- `--save <note>`: Write the outline as this note's area
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --save; otherwise nothing. From: plugin map.
+
+## Graph (plugin)
+
+### refs
+
+who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
+
+```
+lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]
 ```
 
 ```
 Arguments:
-  <files>...         files to commit, as paths from the vault's root
+  <note>        the note being referred to
 Options:
-  -m, --message m    the commit message (default "Edits in Lorewright")
-Without files, pushes what is already committed. Other changes stay uncommitted. Pulls first if the remote moved on.
+  --depth n     1 (default): who links to it; 2 or 3: also who links to those
+  --where q     list only referrers this query matches (the walk still goes through anything)
+  --view v      the same, with a saved view
+  --limit n     at most n referrers (default 200)
+Field links come grouped by field; each text mention is quoted with its sentence and heading.
+The quickest way to learn what the vault says about something.
 ```
 
 ```
-lorewright publish -m "Add Millford" docs/Places/Millford.md
-lorewright publish
+lorewright refs Greyvale
+lorewright refs Greyvale --depth 2 --where character --json
 ```
 
-Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+Changes: nothing (read only). From: plugin graph.
 
-### sync
+### around
 
-one safe round of pull, commit and push
+every note within n steps, by distance and trait
 
 ```
-lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]
+lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]
 ```
 
 ```
 Arguments:
-  <files>...         files to commit (paths from the vault's root); nothing else is committed
+  <note>            where to start
 Options:
-  -m, --message m    the commit message (default: one naming the files)
-  --no-push          only bring changes in; don't push
-  --refs             list the safety refs left before changes came in, instead of syncing
-Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref under refs/lorewright/before-sync/), commits the files named, and pushes if the checker finds no errors. Never forces.
+  --depth n         how many links out, either way (default 1)
+  --where q         list only notes this query matches
+  --view v          the same, with a saved view
+  --fields a,b      walk only these fields (`text` = links in the body)
+  --no-text         don't walk links in the body
+  --through-hubs    also walk through hub notes (realm, continent...)
+  --limit n         at most n notes (default 300)
+Notes tied by frontmatter fields all the way come first; those reached through some
+note's text are listed after them as "through text" (looser ties).
 ```
 
 ```
-lorewright sync -m "Notes from session 4" docs/Places/Millford.md
-lorewright sync --no-push
-lorewright sync --refs
+lorewright around "Lord Ashen" --depth 2 --where character
+lorewright around "Millford" --fields province,inside --json
 ```
 
-Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+Changes: nothing (read only). From: plugin graph.
+
+### chains
+
+the ways a and b are linked, shortest first, quoting text links
+
+```
+lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]
+```
+
+```
+Arguments:
+  <a> <b>           two notes
+Options:
+  --max n           how many chains (default 5)
+  --len n           longest chain, in steps (default 6)
+  --fields a,b      walk only these fields (`text` = links in the body)
+  --no-text         don't walk links in the body
+  --through-hubs    also walk through hub notes (realm, continent...)
+  --avoid x,y       never pass through these notes
+  --short           don't quote the sentence behind each text step
+Shortest chains first, fewest text-only steps leading. `-province->` is a field link out,
+`<-settlements-` one in, `-text->` a link in the body.
+```
+
+```
+lorewright chains "Lord Ashen" "Millford"
+lorewright chains "Lord Ashen" "Millford" --no-text --max 3 --json
+```
+
+Changes: nothing (read only). From: plugin graph.
+
+### find
+
+every line holding all the words, with its note and heading; "two words" in quotes must appear together
+
+```
+lorewright find <words> [--where q | --view v] [--limit n] [--body]
+```
+
+```
+Arguments:
+  <words>       words to find in a line, case ignored ("salt road" in quotes: a whole phrase)
+Options:
+  --where q     only in notes this query matches
+  --view v      the same, with a saved view
+  --body        only the text, not frontmatter fields
+  --limit n     at most n lines (default 60)
+Lines come grouped by note, each under the heading it sits beneath; a frontmatter hit
+shows as its field. Apostrophes don't matter: lions finds Lion's. Use it for exact words
+and prose nothing links to; `refs` and `chains` for how notes are tied.
+```
+
+```
+lorewright find "salt road"
+lorewright find toll bridge --where settlement
+lorewright find ferry --body --json
+```
+
+Changes: nothing (read only). From: plugin graph.
 
 ## Ties (plugin)
 
@@ -1321,124 +1212,6 @@ lorewright family "Aldric Vey" --steps 2
 
 Changes: nothing (read only). From: plugin lineage.
 
-## Graph (plugin)
-
-### refs
-
-who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
-
-```
-lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]
-```
-
-```
-Arguments:
-  <note>        the note being referred to
-Options:
-  --depth n     1 (default): who links to it; 2 or 3: also who links to those
-  --where q     list only referrers this query matches (the walk still goes through anything)
-  --view v      the same, with a saved view
-  --limit n     at most n referrers (default 200)
-Field links come grouped by field; each text mention is quoted with its sentence and heading.
-The quickest way to learn what the vault says about something.
-```
-
-```
-lorewright refs Greyvale
-lorewright refs Greyvale --depth 2 --where character --json
-```
-
-Changes: nothing (read only). From: plugin graph.
-
-### around
-
-every note within n steps, by distance and trait
-
-```
-lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]
-```
-
-```
-Arguments:
-  <note>            where to start
-Options:
-  --depth n         how many links out, either way (default 1)
-  --where q         list only notes this query matches
-  --view v          the same, with a saved view
-  --fields a,b      walk only these fields (`text` = links in the body)
-  --no-text         don't walk links in the body
-  --through-hubs    also walk through hub notes (realm, continent...)
-  --limit n         at most n notes (default 300)
-Notes tied by frontmatter fields all the way come first; those reached through some
-note's text are listed after them as "through text" (looser ties).
-```
-
-```
-lorewright around "Lord Ashen" --depth 2 --where character
-lorewright around "Millford" --fields province,inside --json
-```
-
-Changes: nothing (read only). From: plugin graph.
-
-### chains
-
-the ways a and b are linked, shortest first, quoting text links
-
-```
-lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]
-```
-
-```
-Arguments:
-  <a> <b>           two notes
-Options:
-  --max n           how many chains (default 5)
-  --len n           longest chain, in steps (default 6)
-  --fields a,b      walk only these fields (`text` = links in the body)
-  --no-text         don't walk links in the body
-  --through-hubs    also walk through hub notes (realm, continent...)
-  --avoid x,y       never pass through these notes
-  --short           don't quote the sentence behind each text step
-Shortest chains first, fewest text-only steps leading. `-province->` is a field link out,
-`<-settlements-` one in, `-text->` a link in the body.
-```
-
-```
-lorewright chains "Lord Ashen" "Millford"
-lorewright chains "Lord Ashen" "Millford" --no-text --max 3 --json
-```
-
-Changes: nothing (read only). From: plugin graph.
-
-### find
-
-every line holding all the words, with its note and heading; "two words" in quotes must appear together
-
-```
-lorewright find <words> [--where q | --view v] [--limit n] [--body]
-```
-
-```
-Arguments:
-  <words>       words to find in a line, case ignored ("salt road" in quotes: a whole phrase)
-Options:
-  --where q     only in notes this query matches
-  --view v      the same, with a saved view
-  --body        only the text, not frontmatter fields
-  --limit n     at most n lines (default 60)
-Lines come grouped by note, each under the heading it sits beneath; a frontmatter hit
-shows as its field. Apostrophes don't matter: lions finds Lion's. Use it for exact words
-and prose nothing links to; `refs` and `chains` for how notes are tied.
-```
-
-```
-lorewright find "salt road"
-lorewright find toll bridge --where settlement
-lorewright find ferry --body --json
-```
-
-Changes: nothing (read only). From: plugin graph.
-
 ## Roles (plugin)
 
 ### titles
@@ -1569,92 +1342,146 @@ lorewright view-as "Aldric Vey" "Fall of Ashford"
 
 Changes: nothing (read only). From: plugin knowledge.
 
-## Export (plugin)
+## Generators
 
-### export
+### gen
 
-write the notes for another tool (json, foundry, or a format an extension adds)
-
-```
-lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]
-```
+Make notes with the vault's generators and pipelines (the generators plugin)
 
 ```
-Arguments:
-  <format>            json, foundry, or one an extension adds (`lorewright plugins` lists them)
-Options:
-  --out <dir>         folder to write into (required)
-  --where <query>     only notes this query matches
-  --view <name>       only notes a saved view finds
-  --audience public|gm  public (default) keeps the wiki's hiding rules; gm exports everything
-  --opt key=value     a setting for the exporter (repeatable)
-Writes files outside docs/; nothing in the vault changes. Shapes: docs/Export.md.
+lorewright gen [<run>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--reroll <key>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
 ```
 
-```
-lorewright export json --out out/json
-lorewright export foundry --out out/foundry --audience gm --where "character"
-```
+Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix
 
-Changes: files outside the notes. From: plugin export.
-
-## Import (plugin)
-
-### import
-
-bring notes in from a folder or file (markdown, json, or an importer an extension adds)
-
-```
-lorewright import <importer> <source> [--opt key=value] [--update]
-```
+- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them; `check` checks the vault's generator files
+- `--from <note>`: The note to start from (a city, a house...)
+- `--seed <n>`: Random seed, for a draft you can make again
+- `--off <stage>`: Switch an optional stage off (repeatable) (repeatable)
+- `--pin <key.field=value>`: Give a field by hand: key.field=value (values split on ';'). Repeatable (repeatable)
+- `--reroll <key>`: Reroll one draft by key (repeatable) (repeatable)
+- `--fix <conflict=fixer>`: Apply a conflict's fixer: conflict=fixer (repeatable) (repeatable)
+- `--request <file.json>`: Start from a saved request (JSON)
+- `--save <file.json>`: Save the request (after the changes above) to a file
+- `--lock`: Write the drafts as notes, in one transaction
+- `--at <x,y>`: Make it at a point on the world map ("x,y" fractions): it reads its surroundings there, and locking in places it on the map
+- `--each <trait>`: Dry-run it from every note with this trait and list the gaps in the lore it ran into
 
 ```
-Arguments:
-  <importer>          markdown, json, or one an extension adds (`lorewright plugins` lists them)
-  <source>            the file or folder to read from
-Options:
-  --opt key=value     a setting for the importer (repeatable)
-  --update            set the fields and replace the text of notes the vault already has (otherwise they are skipped)
-  --dry-run           show the change as a diff and write nothing
-  --force             write even if the import adds checker errors
-Settings: markdown takes trait=<trait> (the trait for notes with no components:) and flat=yes (put notes where their trait usually lives, not in the source's folders); json takes flat=yes.
-Everything goes in as one change: checked first, refused if it adds checker errors, and `lorewright undo` takes it back.
+lorewright gen list
+lorewright gen village --from Greyvale --seed 7 --save draft.json
+lorewright gen --request draft.json --reroll inn --save draft.json
+lorewright gen --request draft.json --lock
 ```
 
-```
-lorewright import markdown ../old-notes --opt trait=character --dry-run
-lorewright import json out/json/lore.json
-lorewright import json out/json --update
-```
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --lock; otherwise nothing. From: plugin generate.
 
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin import.
+## Timeline
 
-## Website (plugin)
+### timeline
 
-### site
-
-write the vault as a website (the browser app, every note as HTML, the map and pictures)
+Dated notes in order (ages, events, lives), in the world's own dates
 
 ```
-lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]
+lorewright timeline [--where <query>] [--from <date or note>] [--to <date or note>]
 ```
 
-```
-`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no "Behind the screen" callouts).
-Options:
-  --out <dir>             folder to write the site into (default "site")
-  --public                keep the wiki's hiding rules (for a site others will read)
-  --title <t>             the site's title (default: the vault folder's name)
-  --repo <owner/name>     GitHub repository the app's Edit button saves to
-  --branch <b>            the branch the Edit button commits to (default "master")
-```
+- `--where <query>`: Only notes this query matches
+- `--from <date or note>`: From this date or note
+- `--to <date or note>`: Up to this date or note
 
 ```
-lorewright site --out site
-lorewright site --out public --public --repo owner/name
+lorewright timeline --where character --from '2A 400' --to '2A 500' --json
 ```
 
-Changes: files outside the notes. From: plugin site.
+Changes: nothing (read only). From: plugin timeline.
+
+### when
+
+When a note happened: its date in world form, the absolute year, and how sure it is
+
+```
+lorewright when <note>
+```
+
+- `<note>`: A dated note
+
+```
+lorewright when "Fall of Ashford" --json
+```
+
+Changes: nothing (read only). From: plugin timeline.
+
+### between
+
+What happened between two dates or notes
+
+```
+lorewright between <a> <b> [--where <query>]
+```
+
+- `<a>`: A date (`2A 450`, `11500`) or a dated note
+- `<b>`: Another date or dated note
+- `--where <query>`: Only notes this query matches
+
+```
+lorewright between "Fall of Ashford" "2A 500" --where event
+```
+
+Changes: nothing (read only). From: plugin timeline.
+
+### alive
+
+Who was alive at a date (or during a note's span)
+
+```
+lorewright alive <date> [--where <query>]
+```
+
+- `<date>`: A date (`2A 450`) or a note, for its span
+- `--where <query>`: Only people this query matches
+
+```
+lorewright alive '2A 450' --where 'house == [[House Vey]]'
+```
+
+Changes: nothing (read only). From: plugin timeline.
+
+### date set
+
+Set a note's date (or with --end, when it ended)
+
+```
+lorewright date set <note> <date> [--end]
+```
+
+Writes back to the field the date came from where it can, else `date` / `end`
+
+- `<note>`: The note
+- `<date>`: The date in the world's form (`2A 450`, `c. 450`, `after [[Event]]`)
+- `--end`: Set when it ended instead
+
+```
+lorewright date set "Fall of Ashford" '2A 452' --dry-run
+```
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin timeline.
+
+### dates migrate
+
+Copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in the world's own form
+
+```
+lorewright dates migrate
+```
+
+The old keys stay, for the Obsidian plugin
+
+```
+lorewright dates migrate --dry-run
+```
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin timeline.
 
 ## Handouts (plugin)
 
@@ -1663,7 +1490,7 @@ Changes: files outside the notes. From: plugin site.
 write a handout for the players
 
 ```
-lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]
+lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]
 ```
 
 ```
@@ -1676,6 +1503,7 @@ Options:
   --out FILE        where to write; the extension picks PDF, PNG or HTML
   --pdf|--png|--html  the kind, when --out is left out (default PDF, written beside the vault, kept out of git)
   --check           write nothing; report names the players aren't meant to see yet, missing pictures
+  --allow-unhidden  write it even though a switched-off plugin (GM notes, Knowledge) would have kept part of it back
 Needs Chrome or Edge for PDF and PNG. The players' part is the "For the players" callout.
 ```
 
@@ -1736,3 +1564,180 @@ lorewright calendar add "<date>" 40 days
 ```
 
 Changes: nothing (read only). From: plugin calendar.
+
+## Publish and pull (plugin)
+
+### status
+
+what has changed in the vault's git repository, and how far it is from the remote
+
+```
+lorewright status
+```
+
+```
+Prints the branch, the remote, commits ahead and behind (as of the last fetch), and each changed file.
+```
+
+```
+lorewright status
+lorewright status --json
+```
+
+Changes: nothing (read only). From: plugin publish.
+
+### pull
+
+bring in what changed on the remote (fast-forward, or merge)
+
+```
+lorewright pull
+```
+
+```
+A merge that can't go cleanly is aborted, leaving nothing changed.
+```
+
+```
+lorewright pull
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+
+### publish
+
+commit the given files and push them to the remote
+
+```
+lorewright publish [-m <message>] [<files>...]
+```
+
+```
+Arguments:
+  <files>...         files to commit, as paths from the vault's root
+Options:
+  -m, --message m    the commit message (default "Edits in Lorewright")
+Without files, pushes what is already committed. Other changes stay uncommitted. Pulls first if the remote moved on.
+```
+
+```
+lorewright publish -m "Add Millford" docs/Places/Millford.md
+lorewright publish
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+
+### sync
+
+one safe round of pull, commit and push
+
+```
+lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]
+```
+
+```
+Arguments:
+  <files>...         files to commit (paths from the vault's root); nothing else is committed
+Options:
+  -m, --message m    the commit message (default: one naming the files)
+  --no-push          only bring changes in; don't push
+  --refs             list the safety refs left before changes came in, instead of syncing
+Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref under refs/lorewright/before-sync/), commits the files named, and pushes if the checker finds no errors. Never forces.
+```
+
+```
+lorewright sync -m "Notes from session 4" docs/Places/Millford.md
+lorewright sync --no-push
+lorewright sync --refs
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+
+## Export (plugin)
+
+### export
+
+write the notes for another tool (json, foundry, or a format an extension adds)
+
+```
+lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]
+```
+
+```
+Arguments:
+  <format>            json, foundry, or one an extension adds (`lorewright plugins` lists them)
+Options:
+  --out <dir>         folder to write into (required)
+  --where <query>     only notes this query matches
+  --view <name>       only notes a saved view finds
+  --audience public|gm  public (default) keeps the wiki's hiding rules; gm exports everything
+  --allow-unhidden    export for the public even though a switched-off plugin's secrets would show
+  --opt key=value     a setting for the exporter (repeatable)
+Writes files outside docs/; nothing in the vault changes. Shapes: docs/Export.md.
+```
+
+```
+lorewright export json --out out/json
+lorewright export foundry --out out/foundry --audience gm --where "character"
+```
+
+Changes: files outside the notes. From: plugin export.
+
+## Import (plugin)
+
+### import
+
+bring notes in from a folder or file (markdown, json, or an importer an extension adds)
+
+```
+lorewright import <importer> <source> [--opt key=value] [--update]
+```
+
+```
+Arguments:
+  <importer>          markdown, json, or one an extension adds (`lorewright plugins` lists them)
+  <source>            the file or folder to read from
+Options:
+  --opt key=value     a setting for the importer (repeatable)
+  --update            set the fields and replace the text of notes the vault already has (otherwise they are skipped)
+  --dry-run           show the change as a diff and write nothing
+  --force             write even if the import adds checker errors
+Settings: markdown takes trait=<trait> (the trait for notes with no components:) and flat=yes (put notes where their trait usually lives, not in the source's folders); json takes flat=yes.
+Everything goes in as one change: checked first, refused if it adds checker errors, and `lorewright undo` takes it back.
+```
+
+```
+lorewright import markdown ../old-notes --opt trait=character --dry-run
+lorewright import json out/json/lore.json
+lorewright import json out/json --update
+```
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin import.
+
+## Website (plugin)
+
+### site
+
+write the vault as a website (the browser app, every note as HTML, the map and pictures)
+
+```
+lorewright site [--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]
+```
+
+```
+`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, and what the switched-on plugins hide: "Behind the screen" with GM notes, secret `[!truth]` callouts with Knowledge). While a plugin that hides secrets is off, a public site that would carry them is refused.
+Options:
+  --out <dir>             folder to write the site into (default "site")
+  --public                keep the wiki's hiding rules (for a site others will read)
+  --allow-unhidden        with --public: write it even though a switched-off plugin's secrets would show
+  --title <t>             the site's title (default: the vault folder's name)
+  --repo <owner/name>     GitHub repository the app's Edit button saves to
+  --branch <b>            the branch the Edit button commits to (default "master")
+```
+
+```
+lorewright site --out site
+lorewright site --out public --public --repo owner/name
+```
+
+Changes: files outside the notes. From: plugin site.

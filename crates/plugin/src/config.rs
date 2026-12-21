@@ -3,11 +3,15 @@
 //! plugin: `.lorewright/plugins/<id>.toml`. Only values that differ from the default are written.
 //!
 //! A plugin reads its values with [`value`] (or [`flag`], [`number`]): the registry loads them
-//! for the open vault with [`crate::Plugins::install_settings`].
+//! for the open vault with everything else the plugins add ([`crate::Plugins::install`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::Arc;
+
+use lorewright_core::snapshot;
+
+use crate::Offers;
 
 /// What kind of value a setting takes, which decides how the Settings page draws it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -165,60 +169,53 @@ pub fn set(root: &Path, plugin: &str, schema: &[Setting], key: &str, value: &str
     let mut values = load(root, plugin)?;
     values.insert(key.to_string(), v.clone());
     save(root, plugin, schema, &values)?;
-    INSTALLED
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(plugin.to_string())
-        .or_default()
-        .insert(key.to_string(), v.clone());
+    change(plugin, |values| {
+        values.insert(key.to_string(), v.clone());
+    });
     Ok(v)
 }
 
 /// Put a plugin back to its defaults (removes its file).
 pub fn reset(root: &Path, plugin: &str) -> Result<(), String> {
     save(root, plugin, &[], &Values::new())?;
-    INSTALLED
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(plugin);
+    change(plugin, Values::clear);
     Ok(())
 }
 
-/// Every installed plugin's settings (schema) and the vault's values, by plugin id.
-static SCHEMAS: RwLock<BTreeMap<String, Vec<Setting>>> = RwLock::new(BTreeMap::new());
-static INSTALLED: RwLock<BTreeMap<String, Values>> = RwLock::new(BTreeMap::new());
+/// A running plugin's settings: what it declares, and the open vault's values.
+#[derive(Clone, Debug, Default)]
+pub struct PluginSettings {
+    pub schema: Vec<Setting>,
+    pub values: Values,
+}
 
-pub(crate) fn install(list: Vec<(&'static str, Vec<Setting>, Values)>) {
-    let mut schemas = BTreeMap::new();
-    let mut values = BTreeMap::new();
-    for (id, s, v) in list {
-        schemas.insert(id.to_string(), s);
-        values.insert(id.to_string(), v);
-    }
-    *SCHEMAS.write().unwrap_or_else(|e| e.into_inner()) = schemas;
-    *INSTALLED.write().unwrap_or_else(|e| e.into_inner()) = values;
+/// Change a running plugin's values in what is installed; nothing to do for one that is off.
+fn change(plugin: &str, f: impl FnOnce(&mut Values)) {
+    snapshot::update(|s| {
+        let Some(offers) = s.host.as_ref().and_then(|h| h.downcast_ref::<Offers>()) else {
+            return;
+        };
+        let mut offers = offers.clone();
+        if let Some(p) = offers.settings.get_mut(plugin) {
+            f(&mut p.values);
+            s.host = Some(Arc::new(offers));
+        }
+    });
 }
 
 /// A plugin's setting for the open vault: its value, else its default. None for an unknown key.
 pub fn value(plugin: &str, key: &str) -> Option<String> {
-    if let Some(v) = INSTALLED
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(plugin)
-        .and_then(|vals| vals.get(key))
-    {
-        return Some(v.clone());
-    }
-    SCHEMAS
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(plugin)?
-        .iter()
-        .find(|s| s.key == key)
-        .map(|s| s.default.to_string())
+    let offers = crate::offers()?;
+    let p = offers.settings.get(plugin)?;
+    p.values.get(key).cloned().or_else(|| {
+        p.schema
+            .iter()
+            .find(|s| s.key == key)
+            .map(|s| s.default.to_string())
+    })
 }
 
-/// A flag setting: on unless it says false.
+/// A flag setting: on when it says true (its value, else its default).
 pub fn flag(plugin: &str, key: &str) -> bool {
     value(plugin, key).is_some_and(|v| v == "true")
 }
@@ -226,6 +223,34 @@ pub fn flag(plugin: &str, key: &str) -> bool {
 /// A number setting.
 pub fn number(plugin: &str, key: &str) -> Option<f64> {
     value(plugin, key)?.parse().ok()
+}
+
+/// A plugin's own settings, read through its id: `config::of("stamp").text("field")`. A plugin
+/// reads only its own; another plugin's settings are that plugin's business, offered through a
+/// service if at all.
+#[derive(Clone, Copy, Debug)]
+pub struct Of(pub &'static str);
+
+/// The settings of plugin `id` (pass your own [`crate::Info::id`]).
+pub fn of(id: &'static str) -> Of {
+    Of(id)
+}
+
+impl Of {
+    /// A text setting, or its default; None for a key the plugin doesn't declare.
+    pub fn text(self, key: &str) -> Option<String> {
+        value(self.0, key)
+    }
+    pub fn flag(self, key: &str) -> bool {
+        flag(self.0, key)
+    }
+    pub fn number(self, key: &str) -> Option<f64> {
+        number(self.0, key)
+    }
+    /// Any setting parsed as `T` (a whole number, a choice's own enum...).
+    pub fn get<T: std::str::FromStr>(self, key: &str) -> Option<T> {
+        value(self.0, key)?.parse().ok()
+    }
 }
 
 #[cfg(test)]
@@ -269,7 +294,19 @@ mod tests {
     #[test]
     fn values_are_checked_saved_and_read_back() {
         let d = tempfile::tempdir().unwrap();
-        install(vec![("p", SCHEMA.to_vec(), Values::new())]);
+        let settings = PluginSettings {
+            schema: SCHEMA.to_vec(),
+            values: Values::new(),
+        };
+        let offers = Offers {
+            settings: [("p", settings)].into(),
+            ..Default::default()
+        };
+        let installed = snapshot::Snapshot {
+            host: Some(Arc::new(offers)),
+            ..Default::default()
+        };
+        let _pinned = snapshot::pin(installed.settled());
         assert_eq!(value("p", "field").as_deref(), Some("updated"));
         assert_eq!(value("p", "nope"), None);
         assert!(set(d.path(), "p", SCHEMA, "size", "11").is_err());
@@ -287,6 +324,8 @@ mod tests {
         assert!(!text.contains("field"));
         assert!(flag("p", "loud"));
         assert_eq!(number("p", "size"), Some(4.0));
+        assert_eq!(of("p").get::<u32>("size"), Some(4));
+        assert_eq!(of("p").text("mode").as_deref(), Some("night"));
         let back = load(d.path(), "p").unwrap();
         assert_eq!(back.get("loud").map(String::as_str), Some("true"));
         reset(d.path(), "p").unwrap();

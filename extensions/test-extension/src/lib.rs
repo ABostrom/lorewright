@@ -19,6 +19,10 @@ impl Extension for Test {
                 }
             }
             "panics" => panic!("on purpose"),
+            // Slow by the clock but light on fuel: the work is the host's.
+            "dawdles" => loop {
+                std::hint::black_box(vault::query("status == canon")?);
+            },
             "linked" => Ok(vault::note_names()
                 .into_iter()
                 .flat_map(|n| {
@@ -36,6 +40,17 @@ impl Extension for Test {
         if command == "repo-root" {
             // Not asked for in extension.toml: the host must refuse.
             return lw::repo::root();
+        }
+        if command == "rows" {
+            let (expr, fields) = args.split_first().ok_or("usage: rows <query> <field>...")?;
+            let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+            return Ok(vault::rows(expr, &fields)?
+                .into_iter()
+                .map(|r| {
+                    let vals: Vec<String> = r.fields.iter().map(|f| f.join(",")).collect();
+                    format!("{}: {}\n", r.note, vals.join(" | "))
+                })
+                .collect());
         }
         if command != "echo" {
             return Err(format!("no command called '{command}'"));
@@ -110,7 +125,8 @@ impl Extension for Test {
         Ok(ActionResult::new(format!("{} places", places.len()), edits))
     }
 
-    /// Saving mends "teh"; publishing refuses a file called `Secret*`; a save of `Ping` marks
+    /// Saving mends "teh"; publishing refuses a file called `Secret*` and
+    /// breaks on `Unsure`, `Panic` and `Forever`; a save of `Ping` marks
     /// Ashford `rung`.
     fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<HookResult, String> {
         Ok(match point {
@@ -126,6 +142,12 @@ impl Extension for Test {
             "publish.before" if files.iter().any(|f| f.starts_with("Secret")) => {
                 HookResult::Refuse("Secret notes stay home".into())
             }
+            // A gate that breaks, three ways.
+            "publish.before" if files.iter().any(|f| f == "Unsure.md") => return Err("can't tell".into()),
+            "publish.before" if files.iter().any(|f| f == "Panic.md") => panic!("on purpose"),
+            "publish.before" if files.iter().any(|f| f == "Forever.md") => loop {
+                std::hint::black_box(());
+            },
             "note.saved" if files.iter().any(|f| f == "Ping.md") => {
                 HookResult::Edits(vec![Edit::set("Ashford", "rung", &["yes"])])
             }

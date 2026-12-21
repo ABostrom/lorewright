@@ -33,16 +33,35 @@ impl Plugin for Graph {
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
         cli::commands()
     }
+
+    fn recipes(&self) -> &'static str {
+        r#"lorewright refs "Greyvale" --json            # who links to it, and the sentence for each mention
+lorewright around "Greyvale" --depth 2 --where character
+lorewright chains "Aldric Vey" "Millford"    # how two notes are connected
+lorewright find "salt road"                  # every line with these words, and its heading"#
+    }
 }
 
 #[cfg(feature = "ui")]
 impl lorewright_plugin_ui::UiPlugin for Graph {
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
         vec![lorewright_plugin_ui::ViewSpec {
-            panel: "GraphView",
+            panel: view::PANEL,
             label: "Graph",
             tooltip: "What the current note links to, and what links to it",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::EVERYTHING,
+                    lorewright_plugin_ui::DockPlacement::Left,
+                )
+                .under(320.)]
+            },
+            takes: Some(lorewright_plugin_ui::Takes {
+                place: "in graph",
+                about: "Narrow the Graph to these notes: its rings, references and the notes chains pass through",
+                picked: false,
+            }),
             make: view::make,
         }]
     }

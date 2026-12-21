@@ -9,8 +9,19 @@ license.workspace = true
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-site = { path = "../../site" }
-lorewright-map = { path = "../map" }
-lorewright-lineage = { path = "../lineage" }
-lorewright-knowledge = { path = "../knowledge" }
-lorewright-handout = { path = "../handout" }
+lorewright-pictures = { path = "../../pictures" }
+# What other plugins offer the site: their contracts, not their code.
+lorewright-map-api = { path = "../map/api" }
+lorewright-lineage-api = { path = "../lineage/api" }
+lorewright-knowledge-api = { path = "../knowledge/api" }
+lorewright-handout-api = { path = "../handout/api" }
 serde_json.workspace = true
+
+[dev-dependencies]
+lorewright-gm-notes = { path = "../gm-notes" }
+lorewright-handout = { path = "../handout" }
+lorewright-knowledge = { path = "../knowledge" }
+lorewright-lineage = { path = "../lineage" }
+lorewright-map = { path = "../map" }
+lorewright-ties = { path = "../ties" }
+tempfile = "3"

@@ -1,9 +1,8 @@
 //! The plugin glue: the `calendar` command and the app's panel entry.
 
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
-use lorewright_timeline::Calendar;
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 
-use crate::{Day, Days, Unit, World};
+use lorewright_calendar_model::{Calendar, Day, Days, Unit, World, world};
 
 pub struct CalendarPlugin;
 
@@ -40,7 +39,10 @@ impl Plugin for CalendarPlugin {
                 "  lorewright calendar day \"<date>\" --json\n",
                 "  lorewright calendar add \"<date>\" 40 days"
             ),
-            run,
+            effect: Effect::Reads,
+            group: "",
+            args: None,
+            run: &run,
         }]
     }
 }
@@ -53,6 +55,8 @@ impl lorewright_plugin_ui::UiPlugin for CalendarPlugin {
             label: "Calendar",
             tooltip: "The world's calendar: a month at a time, with festivals, moons and what happened each day",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: &[],
+            takes: None,
             make: crate::view::make,
         }]
     }
@@ -116,7 +120,7 @@ fn run(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             let on = w.on_days(&days);
             let mut s = format!(
                 "{}  ({} days)",
-                lorewright_timeline::world(&w.tl.ages, &[], d.year as f64),
+                world(&w.tl.ages, &[], d.year as f64),
                 days.year_len()
             );
             for (k, mo) in w.cal.months.iter().enumerate() {
@@ -338,16 +342,7 @@ mod tests {
     }
 
     fn say(v: &Vault, root: &std::path::Path, words: &str) -> String {
-        let cx = CommandCx {
-            root,
-            vault: v,
-            schema: None,
-            json: false,
-            dry_run: false,
-            force: false,
-            quiet: false,
-            command: "",
-        };
+        let cx = CommandCx::new(root, v, None, "");
         let args: Vec<String> = words.split_whitespace().map(String::from).collect();
         run(&cx, &args).unwrap()
     }
@@ -384,7 +379,7 @@ mod tests {
         // A note dated to a year alone isn't put on its first day.
         assert!(!say(&v, &root, "month 2A 300 Thaw").contains("The Flood"));
         // ...but it is listed under its year, and a note dated to the day is not.
-        let w = crate::World::load(&v).unwrap();
+        let w = World::load(&v).unwrap();
         let year = |t: &str| w.year_of(&v.notes, t).unwrap().floor() as i64;
         let names = |y: i64| -> Vec<String> { w.in_year(y).into_iter().map(|(_, n, _)| n).collect() };
         assert_eq!(names(year("2A 300")), ["The Flood"]);

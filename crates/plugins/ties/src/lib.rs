@@ -1,32 +1,20 @@
 //! Tracing ties between notes, for people and for agents reasoning about the world: who is whose
 //! kin, how two notes are connected, who stands on which side, and where ties pull against each
-//! other. [`graph`] is the maths (read-only, frontmatter links both ways); the plugin adds the CLI's
-//! `kin`, `relation`, `path`, `ties`, `sides` and `tensions` commands. The Lineage plugin's Family
-//! panel is built on the same [`graph::Graph`].
+//! other. The maths (read-only, frontmatter links both ways) is `lorewright-ties-graph`'s, which the
+//! Lineage plugin builds its Family panel on too; the plugin adds the CLI's
+//! `kin`, `relation`, `path`, `ties`, `sides` and `tensions` commands.
 
 use std::collections::BTreeMap;
 
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 use serde_json::{Value as Json, json};
 
-pub mod graph;
-pub mod kin;
+use lorewright_ties_graph::graph::{self, Graph};
+use lorewright_ties_graph::{GRAPH, GraphService};
 
-pub use graph::Graph;
-
-/// The Ties plugin's service `ties.graph`: build the tie graph for a vault.
-pub struct GraphService {
-    pub build: for<'a> fn(&'a lorewright_core::Vault) -> Graph<'a>,
-}
-
-/// The service's name.
-pub const GRAPH_SERVICE: &str = "ties.graph";
-
-fn build(v: &lorewright_core::Vault) -> Graph<'_> {
-    Graph::build(v)
-}
-
-static GRAPH: GraphService = GraphService { build };
+static GRAPHS: GraphService = GraphService {
+    build: |v| Graph::build(v),
+};
 
 pub struct Ties;
 
@@ -48,10 +36,7 @@ impl Plugin for Ties {
     }
 
     fn services(&self) -> Vec<lorewright_plugin::Service> {
-        vec![lorewright_plugin::Service {
-            name: GRAPH_SERVICE,
-            value: &GRAPH,
-        }]
+        vec![GRAPH.offer(&GRAPHS)]
     }
 
     fn commands(&self) -> Vec<Command> {
@@ -70,7 +55,10 @@ impl Plugin for Ties {
                     "  lorewright kin \"Aldric Vey\"\n",
                     "  lorewright kin \"Aldric Vey\" --up 4 --down 0 --json"
                 ),
-                run: run_kin,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &run_kin,
             },
             Command {
                 name: "relation",
@@ -83,7 +71,10 @@ impl Plugin for Ties {
                     "  lorewright relation \"Aldric Vey\" \"Mira Vey\"\n",
                     "  lorewright relation \"Aldric Vey\" \"Mira Vey\" --json"
                 ),
-                run: run_relation,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &run_relation,
             },
             Command {
                 name: "path",
@@ -98,7 +89,10 @@ impl Plugin for Ties {
                     "  lorewright path \"Lord Ashen\" \"Millford\"\n",
                     "  lorewright path \"Mira Vey\" \"House Vey\" --via affiliation,house"
                 ),
-                run: run_path,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &run_path,
             },
             Command {
                 name: "ties",
@@ -112,7 +106,10 @@ impl Plugin for Ties {
                     "  lorewright ties \"Millford\"\n",
                     "  lorewright ties \"Millford\" --json"
                 ),
-                run: run_ties,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &run_ties,
             },
             Command {
                 name: "sides",
@@ -125,7 +122,10 @@ impl Plugin for Ties {
                     "  lorewright sides \"House Vey\"\n",
                     "  lorewright sides \"House Vey\" \"House Orien\" --json"
                 ),
-                run: run_sides,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &run_sides,
             },
             Command {
                 name: "tensions",
@@ -135,7 +135,10 @@ impl Plugin for Ties {
                     "Example:\n",
                     "  lorewright tensions --json"
                 ),
-                run: run_tensions,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &run_tensions,
             },
         ]
     }

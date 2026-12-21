@@ -1,5 +1,7 @@
 name = "realm"
 body = ["Overview", "Nature", "Inhabitants", "Connections", "History"]
+place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
 parent_realm = { type = "link", to = ["realm"], note = "the realm this one is part of, e.g. a plane of water inside the elemental planes" }

@@ -7,6 +7,7 @@
 //! callout, a `[!truth]` callout and `%% comments %%` never reach the page, and links print as
 //! plain words.
 
+use lorewright_core::visibility::Trust;
 use std::sync::LazyLock;
 
 use lorewright_core::{Note, Vault, vault::Target};
@@ -47,6 +48,9 @@ pub struct Handout {
     pub hidden: Vec<String>,
     /// Pictures the text shows (`![[x.png]]`) that aren't in the vault: they'd be left off the page.
     pub missing: Vec<String>,
+    /// Switched-off plugins that would keep part of the printed text from the players (GM notes,
+    /// Knowledge), by name: while they are off, that part prints.
+    pub unkept: Vec<String>,
 }
 
 impl Handout {
@@ -92,7 +96,13 @@ impl Handout {
                 missing.push(t);
             }
         }
+        let unkept =
+            lorewright_core::visibility::unkept_in([(note.stem.as_str(), text.as_str())], Trust::Shared)
+                .into_iter()
+                .map(|u| u.name.to_string())
+                .collect();
         Handout {
+            unkept,
             missing,
             name: note.stem.clone(),
             format: field(note, "format"),
@@ -123,7 +133,7 @@ fn field(note: &Note, key: &str) -> String {
 /// `[!truth]` callouts, who lies), at any depth of quoting.
 pub fn cut_hidden(md: &str) -> String {
     let md = COMMENT.replace_all(md, "");
-    lorewright_core::visibility::cut(&md, lorewright_core::visibility::Audience::Players)
+    lorewright_core::visibility::cut(&md, lorewright_core::visibility::Trust::Shared)
 }
 
 /// The paper's text and the lead before it, when the note has a "For the players" callout: the
@@ -182,7 +192,7 @@ mod tests {
             &lorewright_gm_notes::GM_NOTES,
             &lorewright_knowledge::KNOWLEDGE,
         ])
-        .install_visibility(&Default::default());
+        .install(&Default::default(), None);
     }
 
     #[test]

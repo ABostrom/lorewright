@@ -13,8 +13,8 @@ ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-site = { path = "../../site" }
-lorewright-map = { path = "../map" }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+lorewright-handout-api = { path = "api" }
+lorewright-map-api = { path = "../map/api" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }
 regex.workspace = true

@@ -30,19 +30,23 @@ share without a new Lorewright release, write an extension instead ([[Write an e
    | `check_rules()` | checker rules (`lorewright_core::check::Rule`); a vault can set their levels |
    | `types()` | traits, as `.types` file text (`include_str!`) |
    | `build_steps()` | steps for `lorewright build`, each with name, parts, about and `run` |
-   | `add_rules()` | generators, validators and fixers for generator runs |
    | `exporters()` | export formats |
    | `actions()` | [[Actions]]: `id`, `label`, `about`, `when` (which notes it fits), `run(&ActionCx, &mut Ops)` returning a line saying what it did |
    | `callouts()` | callout types it gives meaning to: name, label, colour, Lucide icon |
-   | `visibility(body)` | the lines of a body an audience mustn't read: `Hidden { lines, from }`, with `from` = `Public`, `Players` or `Gm` (`lorewright_core::visibility::blocks` finds callouts and sections to choose from) |
+   | `hides()` | a function from a body to the lines an audience mustn't read: `Hidden { lines, from }`, with `from` = `Trust::Public`, `Shared` (the players) or `Full` (the GM) (`lorewright_core::visibility::blocks` finds callouts and sections to choose from) |
+   | `contracts()` | what it does for other plugins, as plain data |
+   | `jobs()` | long work its panels start, with progress and a stop button |
+   | `needs()` | folders of the vault it uses besides the notes |
 
 4. **A panel**: under `ui`, `UiPlugin::views()` returns a `ViewSpec` per panel. The panel name in
-   it is how saved layouts find it: never rename it. The panel talks only to the `Host`: `vault`,
+   it is how saved layouts find it: never rename it. Its `slots` place it in the built-in
+   workspaces, and `UiPlugin::workspaces()` brings workspaces of your own. The panel talks only to the `Host`: `vault`,
    `root`, `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe`, `trait_colour`,
-   `map_point`, and `run` (one checked, undoable change). Long jobs report to the bottom bar with
+   `hand`/`take` (pass a query to another view), `share`/`shared` (values views share by type,
+   like the map's last clicked point), and `run` (one checked, undoable change). Long jobs report to the bottom bar with
    `lorewright_plugin_ui::tasks`.
 5. **Register it** in the workspace and in `crates/registry`: its dependency (and its `ui` feature
-   in the registry's `ui` list), `built_in()`, and `with_views()` if it has panels. The CLI and the
-   app both take their plugins from there.
+   in the registry's `ui` list) and one line in `list()`: `Panels(&X)` if it has panels, `Plain(&X)`
+   if not. The CLI and the app both take their plugins from there.
 6. **Document it** here: a plugin note in [[Plugins and extensions]], and its panels, commands and
    rules as notes of their own, linked to it.

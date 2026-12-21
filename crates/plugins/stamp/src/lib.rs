@@ -36,7 +36,7 @@ impl Plugin for Stamp {
     fn hooks(&self) -> Vec<Hook> {
         vec![Hook {
             point: hook::NOTE_SAVING,
-            run: Handler::Pipeline(stamp),
+            run: Handler::Pipeline(&stamp),
         }]
     }
 }
@@ -45,7 +45,9 @@ fn stamp(cx: &HookCx, text: &mut String) -> Result<(), String> {
     if !cx.files.iter().all(|f| f.ends_with(".md")) {
         return Ok(());
     }
-    let field = lorewright_plugin::config::value("stamp", "field").unwrap_or_else(|| "updated".into());
+    let field = lorewright_plugin::config::of("stamp")
+        .text("field")
+        .unwrap_or_else(|| "updated".into());
     if let Some(t) = with_date(text, &field, &lorewright_core::ops::today()) {
         *text = t;
     }
@@ -124,11 +126,10 @@ mod tests {
         let plugins = lorewright_plugin::Plugins::new(vec![&STAMP]);
         let mut s = lorewright_plugin::Settings::default();
         s.set(&STAMP.info(), true);
-        plugins.install_hooks(&s);
+        let _pinned = lorewright_core::snapshot::pin(plugins.installed(&s, None).into_snapshot().settled());
         let mut tx = lorewright_core::Tx::new(&v, "edit");
         tx.write("A.md", "---\nupdated: 2020-01-01\n---\nNew\n");
         tx.plan(None).commit(Gate::Warn, None).unwrap();
-        lorewright_core::hook::set_hooks(Vec::new());
         let now = std::fs::read_to_string(d.path().join("docs/A.md")).unwrap();
         assert_eq!(
             now,

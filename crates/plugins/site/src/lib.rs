@@ -1,14 +1,16 @@
 //! The website plugin: `lorewright site`, the vault written out as a website (the browser app,
 //! every note as HTML, the maps and pictures). The writing itself is `lorewright-site`'s, which
-//! the web build shares; this crate is the command, the maps it hands over (from the Map
-//! plugin's files) and what other plugins add to a note's page ([`extras`]).
+//! the web build shares; this crate is the command, the maps it hands over and what
+//! other plugins add to a note's page ([`extras`]). Maps, families, claims and handouts come
+//! through those plugins' services, so none of them is linked in here.
 
 mod extras;
 
 use std::path::{Path, PathBuf};
 
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
-use serde_json::{Value as Json, json};
+use lorewright_core::visibility;
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
+use serde_json::json;
 
 pub struct SitePlugin;
 
@@ -30,12 +32,13 @@ impl Plugin for SitePlugin {
     fn commands(&self) -> Vec<Command> {
         vec![Command {
             name: "site",
-            about: "[--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]: write the vault as a website (the browser app, every note as HTML, the map and pictures)",
+            about: "[--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]: write the vault as a website (the browser app, every note as HTML, the map and pictures)",
             help: concat!(
-                "`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no \"Behind the screen\" callouts).\n",
+                "`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, and what the switched-on plugins hide: \"Behind the screen\" with GM notes, secret `[!truth]` callouts with Knowledge). While a plugin that hides secrets is off, a public site that would carry them is refused.\n",
                 "Options:\n",
                 "  --out <dir>             folder to write the site into (default \"site\")\n",
                 "  --public                keep the wiki's hiding rules (for a site others will read)\n",
+                "  --allow-unhidden        with --public: write it even though a switched-off plugin's secrets would show\n",
                 "  --title <t>             the site's title (default: the vault folder's name)\n",
                 "  --repo <owner/name>     GitHub repository the app's Edit button saves to\n",
                 "  --branch <b>            the branch the Edit button commits to (default \"master\")\n",
@@ -43,7 +46,10 @@ impl Plugin for SitePlugin {
                 "  lorewright site --out site\n",
                 "  lorewright site --out public --public --repo owner/name"
             ),
-            run: run_site,
+            effect: Effect::Files,
+            group: "",
+            args: None,
+            run: &run_site,
         }]
     }
 }
@@ -53,6 +59,7 @@ impl Plugin for SitePlugin {
 struct Args {
     out: PathBuf,
     public: bool,
+    allow_unhidden: bool,
     title: Option<String>,
     repo: Option<String>,
     branch: String,
@@ -62,6 +69,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
     let mut a = Args {
         out: PathBuf::from("site"),
         public: false,
+        allow_unhidden: false,
         title: None,
         repo: None,
         branch: "master".into(),
@@ -84,6 +92,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--repo" => a.repo = Some(value("--repo")?),
             "--branch" => a.branch = value("--branch")?,
             "--public" if inline.is_none() => a.public = true,
+            "--allow-unhidden" if inline.is_none() => a.allow_unhidden = true,
             _ if flag.starts_with('-') => return Err(format!("unknown option {w}")),
             _ => return Err(format!("unexpected argument {w} (see `lorewright site --help`)")),
         }
@@ -93,6 +102,20 @@ fn parse(args: &[String]) -> Result<Args, String> {
 
 fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let a = parse(args)?;
+    if a.public && !a.allow_unhidden {
+        let notes = cx
+            .vault
+            .notes
+            .iter()
+            .filter(|n| lorewright_site::is_public(&n.rel, n.field("publish")))
+            .map(|n| (n.stem.as_str(), n.body.as_str()));
+        visibility::refuse_unkept(
+            notes,
+            visibility::Trust::Public,
+            "a public site",
+            "--allow-unhidden",
+        )?;
+    }
     let out = a.out.as_path();
     let title = a.title.unwrap_or_else(|| {
         let root = cx.root.canonicalize().unwrap_or_else(|_| cx.root.to_path_buf());
@@ -108,7 +131,7 @@ fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         repo: a.repo,
         branch: a.branch,
         thumbnail: Some(Box::new(|from, to, max| {
-            lorewright_map::preview(from, to, max).map(|_| ())
+            lorewright_pictures::shrink(from, to, max).map(|_| ())
         })),
         extras: Some(extras::extras(cx.vault, out, a.public)?),
     };
@@ -140,26 +163,27 @@ fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     ))
 }
 
-/// Every map: the world map, then maps of single places, each picture shrunk into files/.
+/// Every map, from the Map plugin's service, each picture shrunk into files/. None while that
+/// plugin is off.
 fn maps(root: &Path, out: &Path) -> Result<Vec<lorewright_site::Map>, String> {
-    let atlas = lorewright_map::atlas::Atlas::load(root);
+    let Some(service) = lorewright_map_api::MAPS.get() else {
+        return Ok(Vec::new());
+    };
     let mut maps = Vec::new();
-    for (k, m) in atlas.maps.iter().enumerate() {
-        let text = std::fs::read_to_string(&m.data).map_err(|e| format!("{}: {e}", m.data.display()))?;
-        let v: Json = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", m.data.display()))?;
+    for (k, m) in (service.all)(root)?.into_iter().enumerate() {
         let file = if k == 0 {
             "files/world-map.jpg".to_string()
         } else {
             format!("files/map-{k}.jpg")
         };
-        let size = lorewright_map::preview(&m.image, &out.join(&file), 4096)?;
+        let size = lorewright_pictures::shrink(&m.image, &out.join(&file), 4096)?;
         maps.push(lorewright_site::Map {
-            name: m.name.clone(),
-            of: m.of.clone(),
+            name: m.name,
+            of: m.of,
             parent: m.parent,
             image: file,
             size,
-            features: v.get("features").cloned().unwrap_or(Json::Null),
+            features: m.features,
         });
     }
     Ok(maps)
@@ -184,6 +208,7 @@ mod tests {
             Args {
                 out: PathBuf::from("public"),
                 public: true,
+                allow_unhidden: false,
                 title: Some("Lore".into()),
                 repo: Some("o/n".into()),
                 branch: "main".into(),

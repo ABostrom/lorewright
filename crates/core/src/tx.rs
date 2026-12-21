@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::check::{check, error_count};
+use crate::check::check;
 use crate::hook::{self, HookCx};
 use crate::types::Schema;
 use crate::vault::Vault;
@@ -86,7 +86,13 @@ pub struct Tx<'a> {
 }
 
 fn read_disk(docs: &Path, rel: &str) -> Option<String> {
-    std::fs::read(docs.join(rel))
+    // `..` is taken off here rather than by the system: a plugin's sandbox opens docs/ and the
+    // folders beside it one by one, and a path may not climb out of one.
+    let path = match (rel.strip_prefix("../"), docs.parent()) {
+        (Some(beside), Some(up)) => up.join(beside),
+        _ => docs.join(rel),
+    };
+    std::fs::read(path)
         .ok()
         .map(|b| String::from_utf8_lossy(&b).into_owned())
 }
@@ -107,6 +113,10 @@ impl<'a> Tx<'a> {
             label: label.into(),
             staged: BTreeMap::new(),
         }
+    }
+
+    pub fn label(&self) -> &str {
+        &self.label
     }
 
     /// Current text of a note: staged if changed, else from disk.
@@ -161,7 +171,8 @@ impl<'a> Tx<'a> {
             Some(schema) if !edits.is_empty() => {
                 let mut next = self.vault.clone();
                 next.put_many(edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
-                (count_errors(self.vault, schema), count_errors(&next, schema))
+                next.plan_files(edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
+                crate::check::error_counts(&check(self.vault, schema), &check(&next, schema))
             }
             _ => (0, 0),
         };
@@ -169,6 +180,7 @@ impl<'a> Tx<'a> {
             label: self.label,
             docs: self.vault.docs.clone(),
             edits,
+            moved: Vec::new(),
             errors_before,
             errors_after,
         }
@@ -183,16 +195,14 @@ fn case_twin(rel: &str, deleted: &[String]) -> bool {
         .any(|d| d != rel && d.to_lowercase() == rel.to_lowercase())
 }
 
-fn count_errors(vault: &Vault, schema: &Schema) -> usize {
-    error_count(&check(vault, schema))
-}
-
 /// A worked-out transaction: look at it, then commit it or drop it.
 #[derive(Debug)]
 pub struct Plan {
     pub label: String,
     docs: PathBuf,
     pub edits: Vec<Edit>,
+    /// Notes renamed or moved by it (old path, new path), for the journal's history of names.
+    pub(crate) moved: Vec<(String, String)>,
     pub errors_before: usize,
     pub errors_after: usize,
 }
@@ -331,7 +341,7 @@ impl Plan {
             }
         }
         if let Some(j) = journal {
-            j.record(&self.label, &self.edits)?;
+            j.record(&self.label, &self.edits, &self.moved)?;
         }
         let files: Vec<String> = self.edits.iter().map(|e| e.rel.clone()).collect();
         let followed = hook::after_save(&self.docs, &files, journal);
@@ -364,6 +374,42 @@ pub struct Entry {
     pub at: u64,
     pub label: String,
     pub edits: Vec<Edit>,
+    /// Notes it renamed or moved (old path, new path). Entries from before this was kept have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<(String, String)>,
+}
+
+/// What one journal entry did to notes' names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NameChanges {
+    /// Notes renamed: (old name, new name).
+    pub renamed: Vec<(String, String)>,
+    /// Names of notes deleted.
+    pub deleted: Vec<String>,
+}
+
+impl Entry {
+    fn name_changes(&self) -> NameChanges {
+        let stem = |rel: &str| {
+            let file = rel.rsplit('/').next().unwrap_or(rel);
+            file.strip_suffix(".md").unwrap_or(file).to_string()
+        };
+        NameChanges {
+            renamed: self
+                .moved
+                .iter()
+                .map(|(from, to)| (stem(from), stem(to)))
+                .filter(|(from, to)| from != to)
+                .collect(),
+            deleted: self
+                .edits
+                .iter()
+                .filter(|e| e.after.is_none() && e.rel.ends_with(".md"))
+                .filter(|e| !self.moved.iter().any(|(from, _)| *from == e.rel))
+                .map(|e| stem(&e.rel))
+                .collect(),
+        }
+    }
 }
 
 /// Committed transactions, newest last, one JSON file each. Lives outside the vault (the app's own
@@ -430,11 +476,54 @@ impl Journal {
             .collect()
     }
 
+    /// The renames and deletes of notes in the journal, oldest first. Entries hold whole files, so
+    /// each is read once and remembered until its file changes.
+    pub fn name_changes(&self) -> Vec<NameChanges> {
+        type Seen = BTreeMap<PathBuf, (Option<SystemTime>, u64, NameChanges)>;
+        static SEEN: std::sync::Mutex<Seen> = std::sync::Mutex::new(BTreeMap::new());
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<(u64, NameChanges)> = Vec::new();
+        for f in std::fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+        {
+            let path = f.path();
+            let id = path
+                .file_name()
+                .and_then(|n| n.to_str()?.strip_suffix(".json")?.parse().ok());
+            let (Some(id), Ok(meta)) = (id, f.metadata()) else {
+                continue;
+            };
+            let stamp = (meta.modified().ok(), meta.len());
+            if let Some((at, len, known)) = seen.get(&path)
+                && (*at, *len) == stamp
+            {
+                out.push((id, known.clone()));
+                continue;
+            }
+            let Some(entry) = std::fs::read(&path)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Entry>(&b).ok())
+            else {
+                continue;
+            };
+            let changes = entry.name_changes();
+            seen.insert(path, (stamp.0, stamp.1, changes.clone()));
+            out.push((id, changes));
+        }
+        out.sort_by_key(|(id, _)| *id);
+        out.into_iter()
+            .map(|(_, c)| c)
+            .filter(|c| *c != NameChanges::default())
+            .collect()
+    }
+
     pub fn last(&self) -> Option<Entry> {
         self.entries().pop()
     }
 
-    fn record(&self, label: &str, edits: &[Edit]) -> std::io::Result<()> {
+    fn record(&self, label: &str, edits: &[Edit], moved: &[(String, String)]) -> std::io::Result<()> {
         let t = now();
         if let Some(mut last) = self.last()
             && last.label == label
@@ -454,6 +543,7 @@ impl Journal {
             at: t,
             label: label.to_string(),
             edits: edits.to_vec(),
+            moved: moved.to_vec(),
         })
     }
 
@@ -494,6 +584,7 @@ impl Journal {
                     after: e.before.clone(),
                 })
                 .collect(),
+            moved: Vec::new(),
             errors_before: 0,
             errors_after: 0,
         };
@@ -605,6 +696,32 @@ mod tests {
             std::fs::read_to_string(root.join("docs/A.md")).unwrap(),
             "changed elsewhere"
         );
+    }
+
+    #[test]
+    fn journal_knows_renames_and_deletes_until_undone() {
+        let (root, _) = temp_vault("names");
+        let journal = Journal::open(root.join("journal")).unwrap();
+        let run = |f: &dyn Fn(&mut crate::ops::Ops)| {
+            let vault = Vault::open(&root).unwrap();
+            let mut ops = crate::ops::Ops::new(&vault, None, "change");
+            f(&mut ops);
+            ops.plan().commit(Gate::Warn, Some(&journal)).unwrap();
+        };
+        run(&|ops| ops.rename("B", "C", false).unwrap());
+        run(&|ops| ops.move_to("C", "Places").unwrap());
+        run(&|ops| ops.delete("C").unwrap());
+        let renamed = NameChanges {
+            renamed: vec![("B".into(), "C".into())],
+            deleted: vec![],
+        };
+        let deleted = NameChanges {
+            renamed: vec![],
+            deleted: vec!["C".into()],
+        };
+        assert_eq!(journal.name_changes(), [renamed.clone(), deleted]);
+        journal.undo(&Vault::open(&root).unwrap()).unwrap();
+        assert_eq!(journal.name_changes(), [renamed]);
     }
 
     #[test]

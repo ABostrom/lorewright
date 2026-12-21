@@ -1,5 +1,7 @@
 name = "continent"
 body = ["Overview", "Geography", "Cultures and Inhabitants", "History"]
+place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
 terrain = { type = "list<text>" }

@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use gpui_kit::component::input::{CompletionProvider, Rope, RopeExt as _};
-use gpui_kit::{App, Task, Window};
+use gpui_kit::{App, AppContext as _, Task, Window};
 use lsp_types::{
     CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit, Range,
     TextEdit,
@@ -37,7 +37,12 @@ pub struct LinkCompletions {
     pub fields: Fields,
     /// For plugins' completers, which read the vault.
     pub lore: gpui_kit::Entity<crate::state::Lore>,
+    /// Whether the plugins are being asked now.
+    pub asking: crate::background::OneAtATime,
 }
+
+/// How long the list waits for the plugins' suggestions before it shows without them.
+const PLUGIN_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Keys any note may carry.
 const COMMON_KEYS: &[&str] = &["status", "aliases", "tags", "created", "updated", "publish"];
@@ -134,7 +139,6 @@ impl CompletionProvider for LinkCompletions {
         _: &mut Window,
         cx: &mut App,
     ) -> Task<Result<CompletionResponse>> {
-        let empty = || Task::ready(Ok(CompletionResponse::Array(vec![])));
         let line_start = rope
             .slice(..offset)
             .to_string()
@@ -160,11 +164,17 @@ impl CompletionProvider for LinkCompletions {
                 Some(fm) => self.frontmatter_items(rope, offset, &line, fm, &traits, &field),
                 None => Vec::new(),
             };
-            items.extend(self.plugin_items(rope, offset, &line, fm.is_some(), cx));
-            if items.is_empty() {
-                return empty();
-            }
-            return Task::ready(Ok(CompletionResponse::Array(items)));
+            let Some(asked) = self.ask_plugins(&line, fm.is_some(), cx) else {
+                return Task::ready(Ok(CompletionResponse::Array(items)));
+            };
+            let rope = rope.clone();
+            let limit = cx.background_executor().timer(PLUGIN_WAIT);
+            return cx.spawn(async move |_| {
+                if let Some(found) = crate::background::within(asked, limit).await {
+                    items.extend(plugin_items(&rope, offset, &line, found));
+                }
+                Ok(CompletionResponse::Array(items))
+            });
         };
         // In a link field, notes of the kinds it takes come first.
         let wanted: Vec<String> = fm
@@ -262,49 +272,38 @@ impl CompletionProvider for LinkCompletions {
 }
 
 impl LinkCompletions {
-    /// What the switched-on plugins suggest here.
-    fn plugin_items(
+    /// Ask the switched-on plugins what they suggest here, off the window's thread: an
+    /// extension's completer may be slow. None when there is nobody to ask, or the last asking is
+    /// still under way.
+    fn ask_plugins(
         &self,
-        rope: &Rope,
-        offset: usize,
         line: &str,
         frontmatter: bool,
         cx: &App,
-    ) -> Vec<CompletionItem> {
+    ) -> Option<Task<Vec<lorewright_core::complete::Completion>>> {
+        if !lorewright_core::complete::any() {
+            return None;
+        }
+        let turn = self.asking.take()?;
         let lore = self.lore.read(cx);
+        let (vault, schema) = (lore.vault.clone(), lore.schema.clone());
         let note = lore
             .current
-            .and_then(|i| lore.vault.as_ref().map(|v| v.notes[i].stem.clone()));
-        let found = lorewright_core::complete::complete(&lorewright_core::complete::CompleteCx {
-            plugin: "",
-            vault: lore.vault.as_ref(),
-            schema: lore.schema.as_ref(),
-            note: note.as_deref(),
-            line,
-            frontmatter,
-        });
-        found
-            .into_iter()
-            .take(40)
-            .map(|c| {
-                let start = offset - c.replace.min(line.len());
-                let range = Range {
-                    start: rope.offset_to_position(start),
-                    end: rope.offset_to_position(offset),
-                };
-                CompletionItem {
-                    label: c.label,
-                    filter_text: Some(line[line.len() - c.replace.min(line.len())..].to_string()),
-                    kind: Some(CompletionItemKind::SNIPPET),
-                    detail: Some(c.detail),
-                    text_edit: Some(CompletionTextEdit::Edit(TextEdit {
-                        range,
-                        new_text: c.insert,
-                    })),
-                    ..Default::default()
-                }
-            })
-            .collect()
+            .and_then(|i| vault.as_ref().map(|v| v.notes[i].stem.clone()));
+        let line = line.to_string();
+        let plugins = lorewright_core::snapshot::current();
+        Some(cx.background_spawn(async move {
+            let _turn = turn;
+            let cx = lorewright_core::complete::CompleteCx {
+                plugin: "",
+                vault: vault.as_deref(),
+                schema: schema.as_deref(),
+                note: note.as_deref(),
+                line: &line,
+                frontmatter,
+            };
+            lorewright_core::snapshot::with(plugins, || lorewright_core::complete::complete(&cx))
+        }))
     }
 
     /// Field names on a new frontmatter line, and an enum field's values after `key: `.
@@ -390,6 +389,37 @@ impl LinkCompletions {
         }
         out
     }
+}
+
+/// The plugins' suggestions as the list shows them.
+fn plugin_items(
+    rope: &Rope,
+    offset: usize,
+    line: &str,
+    found: Vec<lorewright_core::complete::Completion>,
+) -> Vec<CompletionItem> {
+    found
+        .into_iter()
+        .take(40)
+        .map(|c| {
+            let replace = c.replace.min(line.len());
+            let range = Range {
+                start: rope.offset_to_position(offset - replace),
+                end: rope.offset_to_position(offset),
+            };
+            CompletionItem {
+                label: c.label,
+                filter_text: Some(line.get(line.len() - replace..).unwrap_or_default().to_string()),
+                kind: Some(CompletionItemKind::SNIPPET),
+                detail: Some(c.detail),
+                text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                    range,
+                    new_text: c.insert,
+                })),
+                ..Default::default()
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

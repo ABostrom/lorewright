@@ -28,7 +28,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::Vault;
 use lorewright_core::query;
-use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
+use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, ViewId};
 
 use crate::walk::{self, Hop, Walk};
 use crate::{BODY, Links, first_trait};
@@ -111,7 +111,7 @@ impl GraphView {
                         this.keep_dirty = true;
                     }
                     if ev == HostEvent::QueryHandedOver
-                        && let Some(q) = this.host.clone().take_query(PANEL, cx)
+                        && let Some(Handoff::Query(q)) = this.host.clone().take(ViewId(PANEL), cx)
                     {
                         this.incoming = Some(q);
                     }

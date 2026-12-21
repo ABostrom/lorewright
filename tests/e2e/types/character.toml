@@ -2,14 +2,15 @@
 name = "character"
 template = "templates/Character.md"
 body = ["Appearance", "Personality", "History", "Connections"]
+colour = { dark = "#7FB2E5", light = "#2160A0" }
 
 [fields]
-race = { type = "link", to = ["race"] }
-culture = { type = "text" }
+race = { type = "link", to = ["race"], inherit = true }
+culture = { type = "text", inherit = true }
 affiliation = { type = "list<link>", to = ["faction", "house", "organisation"] }
 house = { type = "text" }
-location = { type = "text" }
-continent = { type = "link", to = ["continent"] }
+location = { type = "text", place = true }
+continent = { type = "link", to = ["continent"], inherit = true }
 era = { type = "text" }
 era_of_birth = { type = "text" }
 era_of_death = { type = "text" }

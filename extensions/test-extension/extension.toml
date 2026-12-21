@@ -15,12 +15,18 @@ kind = "never finishes"
 [checks.panics]
 kind = "always panics"
 
+[checks.dawdles]
+kind = "takes too long"
+
 [checks.linked]
 kind = "links to a missing note"
 level = "error"
 
 [commands.echo]
 about = "echo <note> <field>: a field's values and the note's links"
+
+[commands.rows]
+about = "rows <query> <field>...: each matching note and the fields asked for (API 0.1.1)"
 
 [commands.repo-root]
 about = "repo-root: tries to read the repository without asking for the capability"

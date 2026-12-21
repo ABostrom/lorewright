@@ -9,20 +9,23 @@
 //! - **Gate**: each plugin may refuse, with a reason (before a save, before publishing). The
 //!   first refusal stops the rest.
 //! - **Event**: something has happened (notes saved, vault published). Each plugin may answer
-//!   with edits, which are made afterwards as one more checked, undoable change.
+//!   with edits, which are made afterwards as one more checked, undoable change (a rename's join
+//!   the rename itself, [`NOTE_RENAMED`]).
 //!
 //! The order is the registry's plugin order, rearranged so every plugin runs after the ones it
 //! names in `after` and before the ones in `before` (see `lorewright_plugin::Order`). Firing a
 //! point while the same point is already running on this thread does nothing, so an event's own
-//! edits don't set it off again. A handler that panics is skipped and reported; one that fails
-//! leaves no edits behind. Native handlers can't be stopped part-way, so one that runs past its
+//! edits don't set it off again; a gate that refuses when it breaks refuses then too. A handler that panics is skipped and reported; one that fails
+//! leaves no edits behind. A gate that breaks can't say yes or no, so it declares which to take
+//! ([`OnFailure`]). Native handlers can't be stopped part-way, so one that runs past its
 //! budget is reported (`lorewright hooks`) rather than cut off.
 
 use std::cell::RefCell;
 use std::path::Path;
-use std::sync::{Mutex, RwLock};
+use std::sync::Mutex;
 
 use crate::ops::Ops;
+use crate::snapshot;
 use crate::tx::Edit;
 use crate::types::Schema;
 use crate::vault::Vault;
@@ -47,12 +50,37 @@ impl Kind {
     }
 }
 
-/// A named place plugins can step in.
+/// A named place plugins can step in. The core has its own ([`POINTS`]); a plugin adds the
+/// points of the runs it owns (`Plugin::points`: Publish has `publish.before` and
+/// `publish.done`), and other plugins hook into them the same way.
 #[derive(Clone, Copy, Debug)]
 pub struct Point {
     pub name: &'static str,
     pub kind: Kind,
     pub about: &'static str,
+    /// For a gate: what a handler that breaks counts as, unless the handler says otherwise.
+    /// Refuse where a wrong yes can't be taken back (publishing); otherwise Allow.
+    pub on_failure: OnFailure,
+}
+
+impl Point {
+    /// A point of this kind; a gate's breakdowns are let through ([`Point::refusing`] changes it).
+    pub const fn new(name: &'static str, kind: Kind, about: &'static str) -> Point {
+        Point {
+            name,
+            kind,
+            about,
+            on_failure: OnFailure::Allow,
+        }
+    }
+
+    /// A gate whose handler that breaks counts as a refusal.
+    pub const fn refusing(self) -> Point {
+        Point {
+            on_failure: OnFailure::Refuse,
+            ..self
+        }
+    }
 }
 
 /// Pipeline over each note's new text as it is written (any save: the editor, the CLI, actions).
@@ -62,105 +90,164 @@ pub const NOTE_SAVING: &str = "note.saving";
 pub const NOTE_BEFORE_SAVE: &str = "note.before-save";
 /// Event after a save is written; edits made here are one more undoable change.
 pub const NOTE_SAVED: &str = "note.saved";
+/// Event as a note is renamed, once its links are rewritten and before anything is written: for
+/// data kept by note name. `files` is the old path, then the new one ([`HookCx::renamed`]). Unlike
+/// the other events, the edits made here join the rename's own change, so they show in its diff
+/// and one undo takes back both. `vault` is still the vault from before the change; read through
+/// the `Ops` for what is staged. Moving a note to another folder keeps its name, so doesn't fire.
+pub const NOTE_RENAMED: &str = "note.renamed";
 /// Pipeline over a note body's Markdown before it becomes HTML (website, exports, handouts).
 pub const RENDER_BODY: &str = "render.body";
-/// Gate before `publish` or a sync pushes.
-pub const PUBLISH_BEFORE: &str = "publish.before";
-/// Event after a publish or sync pushed.
-pub const PUBLISHED: &str = "publish.done";
-
-/// Every point, in roughly the order a run meets them.
+/// The core's own points, in roughly the order a run meets them. Plugins add theirs
+/// (`Plugin::points`); [`points`] lists both.
 pub const POINTS: &[Point] = &[
-    Point {
-        name: "types",
-        kind: Kind::Collect,
-        about: "traits each plugin brings (Plugin::types)",
-    },
-    Point {
-        name: "check.rules",
-        kind: Kind::Collect,
-        about: "checker rules (Plugin::check_rules); findings come out in this order",
-    },
-    Point {
-        name: "callouts",
-        kind: Kind::Collect,
-        about: "callout types (Plugin::callouts)",
-    },
-    Point {
-        name: "visibility",
-        kind: Kind::Collect,
-        about: "what each audience mustn't read (Plugin::visibility)",
-    },
-    Point {
-        name: "actions",
-        kind: Kind::Collect,
-        about: "undoable changes (Plugin::actions); an id given twice keeps the first",
-    },
-    Point {
-        name: "commands",
-        kind: Kind::Collect,
-        about: "CLI commands (Plugin::commands); a name given twice keeps the first",
-    },
-    Point {
-        name: "build.steps",
-        kind: Kind::Collect,
-        about: "`lorewright build` steps (Plugin::build_steps), run in this order",
-    },
-    Point {
-        name: "renderers",
-        kind: Kind::Collect,
-        about: "code-block languages drawn as Markdown (Plugin::renderers); a language given twice keeps the first",
-    },
-    Point {
-        name: "completions",
-        kind: Kind::Collect,
-        about: "suggestions while typing (Plugin::completions), in this order",
-    },
-    Point {
-        name: "exporters",
-        kind: Kind::Collect,
-        about: "export formats (Plugin::exporters)",
-    },
-    Point {
-        name: "importers",
-        kind: Kind::Collect,
-        about: "import sources (Plugin::importers)",
-    },
-    Point {
-        name: NOTE_BEFORE_SAVE,
-        kind: Kind::Gate,
-        about: "before a save is written: refuse with a reason",
-    },
-    Point {
-        name: NOTE_SAVING,
-        kind: Kind::Pipeline,
-        about: "each saved note's new text, as it is written",
-    },
-    Point {
-        name: NOTE_SAVED,
-        kind: Kind::Event,
-        about: "after a save: edits here are one more undoable change",
-    },
-    Point {
-        name: RENDER_BODY,
-        kind: Kind::Pipeline,
-        about: "a body's Markdown before it becomes HTML",
-    },
-    Point {
-        name: PUBLISH_BEFORE,
-        kind: Kind::Gate,
-        about: "before publish or sync pushes: refuse with a reason",
-    },
-    Point {
-        name: PUBLISHED,
-        kind: Kind::Event,
-        about: "after publish or sync pushed",
-    },
+    Point::new(
+        "types",
+        Kind::Collect,
+        "traits each plugin brings (Plugin::types)",
+    ),
+    Point::new(
+        "check.rules",
+        Kind::Collect,
+        "checker rules (Plugin::check_rules); findings come out in this order",
+    ),
+    Point::new("callouts", Kind::Collect, "callout types (Plugin::callouts)"),
+    Point::new(
+        "visibility",
+        Kind::Collect,
+        "what each audience mustn't read (Plugin::visibility)",
+    ),
+    Point::new(
+        "actions",
+        Kind::Collect,
+        "undoable changes (Plugin::actions); an id given twice keeps the first",
+    ),
+    Point::new(
+        "commands",
+        Kind::Collect,
+        "CLI commands (Plugin::commands); a name given twice keeps the first",
+    ),
+    Point::new(
+        "build.steps",
+        Kind::Collect,
+        "`lorewright build` steps (Plugin::build_steps), run in this order",
+    ),
+    Point::new(
+        "renderers",
+        Kind::Collect,
+        "code-block languages drawn as Markdown (Plugin::renderers); a language given twice keeps the first",
+    ),
+    Point::new(
+        "completions",
+        Kind::Collect,
+        "suggestions while typing (Plugin::completions), in this order",
+    ),
+    Point::new("exporters", Kind::Collect, "export formats (Plugin::exporters)"),
+    Point::new("importers", Kind::Collect, "import sources (Plugin::importers)"),
+    Point::new(
+        NOTE_RENAMED,
+        Kind::Event,
+        "as a note is renamed (files: old path, new path): edits here join the same change",
+    ),
+    Point::new(
+        NOTE_BEFORE_SAVE,
+        Kind::Gate,
+        "before a save is written: refuse with a reason",
+    ),
+    Point::new(
+        NOTE_SAVING,
+        Kind::Pipeline,
+        "each saved note's new text, as it is written",
+    ),
+    Point::new(
+        NOTE_SAVED,
+        Kind::Event,
+        "after a save: edits here are one more undoable change",
+    ),
+    Point::new(
+        RENDER_BODY,
+        Kind::Pipeline,
+        "a body's Markdown before it becomes HTML",
+    ),
 ];
 
-/// A point by name.
-pub fn point(name: &str) -> Option<&'static Point> {
-    POINTS.iter().find(|p| p.name == name)
+/// Drop what can't stand, reporting it, as a snapshot is made ready
+/// ([`crate::snapshot::Snapshot::settled`]): a point whose name the core or an earlier plugin
+/// already has, then a hook at no point (nobody declares it, or the plugin that does is off) or
+/// of another kind than its point.
+pub(crate) fn settle(points: &mut Vec<(&'static str, Point)>, hooks: &mut Vec<Installed>) {
+    let mut names: Vec<&'static str> = POINTS.iter().map(|p| p.name).collect();
+    points.retain(|(plugin, p)| {
+        let new = !names.contains(&p.name);
+        if new {
+            names.push(p.name);
+        } else {
+            report(p.name, plugin, "this point is already defined".into());
+        }
+        new
+    });
+    hooks.retain(|h| {
+        let (at, kind) = (h.hook.point, h.hook.run.kind());
+        match find(points, at) {
+            Some(p) if p.kind == kind => return true,
+            Some(p) => report(
+                at,
+                h.plugin,
+                format!("is a {} point, but this hook is a {}", p.kind.word(), kind.word()),
+            ),
+            None => report(
+                at,
+                h.plugin,
+                "no such point, or the plugin that has it is off".into(),
+            ),
+        }
+        false
+    });
+}
+
+/// A point by name among the core's and these.
+fn find(points: &[(&'static str, Point)], name: &str) -> Option<Point> {
+    POINTS
+        .iter()
+        .chain(points.iter().map(|(_, p)| p))
+        .find(|p| p.name == name)
+        .copied()
+}
+
+/// Every point: the core's, then the plugins', each with its owner (`""` for the core).
+pub fn points() -> Vec<(&'static str, Point)> {
+    POINTS
+        .iter()
+        .map(|p| ("", *p))
+        .chain(snapshot::current().points.iter().copied())
+        .collect()
+}
+
+/// A point by name, the core's or a plugin's.
+pub fn point(name: &str) -> Option<Point> {
+    find(&snapshot::current().points, name)
+}
+
+/// What a gate that breaks (a panic, an error in an extension) counts as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnFailure {
+    /// Stop: for a gate that keeps secrets in, where a wrong yes can't be taken back.
+    Refuse,
+    /// Carry on, reporting it: for a gate whose wrong no would lose someone's typing.
+    Allow,
+}
+
+impl OnFailure {
+    /// The safer of two answers: Refuse if either says so.
+    pub fn stricter(self, other: OnFailure) -> OnFailure {
+        if self == OnFailure::Refuse { self } else { other }
+    }
+}
+
+/// What a gate at this point should declare unless it knows better, and what an extension's
+/// gate gets: the point's own answer ([`Point::on_failure`]), or Allow for an unknown point.
+pub fn on_failure(point: &str) -> OnFailure {
+    self::point(point).map_or(OnFailure::Allow, |p| p.on_failure)
 }
 
 /// What a handler is given.
@@ -193,24 +280,52 @@ impl<'a> HookCx<'a> {
             edits: &[],
         }
     }
+
+    /// The old and new names at [`NOTE_RENAMED`]; None at any other point.
+    pub fn renamed(&self) -> Option<(&'a str, &'a str)> {
+        let [old, new] = self.files else { return None };
+        let stem = |rel: &'a str| {
+            let file = rel.rsplit('/').next().unwrap_or(rel);
+            file.strip_suffix(".md").unwrap_or(file)
+        };
+        (self.point == NOTE_RENAMED).then(|| (stem(old), stem(new)))
+    }
+
+    /// The answer of a gate that broke: reported, then refused or let through as it declared.
+    pub fn gate_failed(&self, on_failure: OnFailure, why: &str) -> Result<(), String> {
+        match on_failure {
+            OnFailure::Refuse => {
+                report(self.point, self.plugin, format!("{why}; refused, to be safe"));
+                Err(format!(
+                    "its check {why}, so this was stopped to be safe. Switch the plugin off to go on without it"
+                ))
+            }
+            OnFailure::Allow => {
+                report(self.point, self.plugin, format!("{why}; let through"));
+                Ok(())
+            }
+        }
+    }
 }
 
 /// A plugin's answer at one point. The kind must match the point's.
 #[derive(Clone, Copy)]
 pub enum Handler {
     /// Change the text in place.
-    Pipeline(fn(&HookCx, &mut String) -> Result<(), String>),
-    /// `Err(reason)` refuses.
-    Gate(fn(&HookCx) -> Result<(), String>),
+    Pipeline(&'static (dyn Fn(&HookCx, &mut String) -> Result<(), String> + Sync)),
+    /// `Err(reason)` refuses. The second part says what a crash counts as ([`on_failure`] has
+    /// each point's usual answer). It can only be stricter than the point: at a point that
+    /// refuses, a crash refuses whatever the handler says.
+    Gate(&'static (dyn Fn(&HookCx) -> Result<(), String> + Sync), OnFailure),
     /// Make edits into the open change; they're checked and committed afterwards.
-    Event(fn(&HookCx, &mut Ops) -> Result<(), String>),
+    Event(&'static (dyn Fn(&HookCx, &mut Ops) -> Result<(), String> + Sync)),
 }
 
 impl Handler {
     pub fn kind(&self) -> Kind {
         match self {
             Handler::Pipeline(_) => Kind::Pipeline,
-            Handler::Gate(_) => Kind::Gate,
+            Handler::Gate(..) => Kind::Gate,
             Handler::Event(_) => Kind::Event,
         }
     }
@@ -230,35 +345,10 @@ pub struct Installed {
     pub hook: Hook,
 }
 
-static HOOKS: RwLock<Vec<Installed>> = RwLock::new(Vec::new());
-
-/// Make these the hooks, in the order they run (the registry passes them in plugin order).
-/// A hook at an unknown point, or whose kind doesn't match its point's, is dropped and reported.
-pub fn set_hooks(list: Vec<Installed>) {
-    let mut keep = Vec::new();
-    for h in list {
-        match point(h.hook.point) {
-            Some(p) if p.kind == h.hook.run.kind() => keep.push(h),
-            Some(p) => report(
-                h.hook.point,
-                h.plugin,
-                format!(
-                    "is a {} point, but this hook is a {}",
-                    p.kind.word(),
-                    h.hook.run.kind().word()
-                ),
-            ),
-            None => report(h.hook.point, h.plugin, "no such point".into()),
-        }
-    }
-    *HOOKS.write().unwrap_or_else(|e| e.into_inner()) = keep;
-}
-
 /// The hooks at a point, in the order they run.
 pub fn at(point: &str) -> Vec<Installed> {
-    HOOKS
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
+    snapshot::current()
+        .hooks
         .iter()
         .filter(|h| h.hook.point == point)
         .copied()
@@ -267,11 +357,7 @@ pub fn at(point: &str) -> Vec<Installed> {
 
 /// Whether anything listens at a point (so the caller can skip loading what it would need).
 pub fn listening(point: &str) -> bool {
-    HOOKS
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .any(|h| h.hook.point == point)
+    snapshot::current().hooks.iter().any(|h| h.hook.point == point)
 }
 
 /// Something that went wrong at a point: a panic, a failure, a hook over its budget.
@@ -347,9 +433,20 @@ pub fn running(point: &str) -> bool {
 
 /// Run one handler: catch a panic (reported, None) and time it.
 fn call<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Option<R> {
+    match timed(point, plugin, kind, f) {
+        Ok(r) => Some(r),
+        Err(why) => {
+            report(point, plugin, format!("crashed ({why}); skipped"));
+            None
+        }
+    }
+}
+
+/// Run one handler, timing it: a panic is `Err` with its message, for the caller to report.
+fn timed<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Result<R, String> {
     #[cfg(not(target_arch = "wasm32"))]
     let start = std::time::Instant::now();
-    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    let out = crate::crash::catch(f);
     #[cfg(not(target_arch = "wasm32"))]
     {
         let ms = start.elapsed().as_millis();
@@ -363,18 +460,7 @@ fn call<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Opti
     }
     #[cfg(target_arch = "wasm32")]
     let _ = kind;
-    match out {
-        Ok(r) => Some(r),
-        Err(e) => {
-            let why = e
-                .downcast_ref::<&str>()
-                .map(|s| s.to_string())
-                .or_else(|| e.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "a panic".into());
-            report(point, plugin, format!("crashed ({why}); skipped"));
-            None
-        }
-    }
+    out
 }
 
 /// Pass `text` through every pipeline hook at `point`. A hook that fails or crashes leaves the
@@ -420,24 +506,30 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// Ask every gate hook at the point; the first to refuse stops it. A crashing gate is skipped
-/// (reported), not taken as a refusal.
+/// Ask every gate hook at the point; the first to refuse stops it. A crashing gate is reported,
+/// and refuses or not as it or its point declared, whichever is stricter ([`OnFailure`]). Asked
+/// again from inside one of its own hooks, the gates can't be run, so the point answers as if
+/// they had broken: a publish started inside `publish.before` doesn't slip past them.
 pub fn gate(cx: &HookCx) -> Result<(), Refused> {
     let point = cx.point;
     let hooks = at(point);
     if hooks.is_empty() {
         return Ok(());
     }
+    let at_point = on_failure(point);
     guard(point, || {
         for h in hooks {
-            let Handler::Gate(run) = h.hook.run else {
+            let Handler::Gate(run, declared) = h.hook.run else {
                 continue;
             };
             let hcx = HookCx {
                 plugin: h.plugin,
                 ..*cx
             };
-            if let Some(Err(reason)) = call(point, h.plugin, Kind::Gate, || run(&hcx)) {
+            let answer = timed(point, h.plugin, Kind::Gate, || run(&hcx)).unwrap_or_else(|why| {
+                hcx.gate_failed(at_point.stricter(declared), &format!("crashed ({why})"))
+            });
+            if let Err(reason) = answer {
                 return Err(Refused {
                     plugin: h.plugin.to_string(),
                     reason,
@@ -446,7 +538,19 @@ pub fn gate(cx: &HookCx) -> Result<(), Refused> {
         }
         Ok(())
     })
-    .unwrap_or(Ok(()))
+    .unwrap_or_else(|| match at_point {
+        OnFailure::Allow => Ok(()),
+        OnFailure::Refuse => {
+            let owner = points().into_iter().find(|(_, p)| p.name == point);
+            let plugin = owner.map_or("", |(o, _)| o);
+            let what = "asked again from inside one of its own checks";
+            report(point, plugin, format!("{what}; refused, to be safe"));
+            Err(Refused {
+                plugin: if plugin.is_empty() { "core" } else { plugin }.to_string(),
+                reason: format!("{point} was {what}, so this was stopped to be safe"),
+            })
+        }
+    })
 }
 
 /// Tell every event hook at the point, each making its edits into `ops`. A hook that fails or
@@ -529,10 +633,10 @@ pub fn after_save(docs: &Path, files: &[String], journal: Option<&crate::tx::Jou
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::snapshot::Snapshot;
     use crate::tx::{Gate, Tx, TxError};
 
-    // Hooks are global and other tests in this crate commit too, so these only act on files
-    // whose names start `hooktest`.
+    // These only act on files whose names start `hooktest`.
     fn ours(cx: &HookCx) -> bool {
         cx.files.iter().any(|f| f.starts_with("hooktest"))
     }
@@ -545,6 +649,13 @@ mod tests {
                 .any(|e| e.after.as_deref().is_some_and(|t| t.contains("forbidden")))
         {
             return Err("no forbidden words".into());
+        }
+        Ok(())
+    }
+
+    fn broken_gate(cx: &HookCx) -> Result<(), String> {
+        if ours(cx) {
+            panic!("on purpose");
         }
         Ok(())
     }
@@ -581,6 +692,23 @@ mod tests {
         Ok(())
     }
 
+    fn keep_index(cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
+        let Some((old, new)) = cx.renamed().filter(|_| ours(cx)) else {
+            return Ok(());
+        };
+        let text = ops.tx_mut().read("hooktest-index.md").unwrap_or_default();
+        ops.tx_mut().write("hooktest-index.md", text.replace(old, new));
+        Ok(())
+    }
+
+    fn half_index(cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
+        if ours(cx) {
+            ops.tx_mut().write("hooktest-index.md", "half-done");
+            return Err("gave up".into());
+        }
+        Ok(())
+    }
+
     #[test]
     fn points_run_in_order_and_guard_themselves() {
         let d = tempfile::tempdir().unwrap();
@@ -590,15 +718,61 @@ mod tests {
             plugin,
             hook: Hook { point, run },
         };
-        set_hooks(vec![
-            mk("gatekeeper", NOTE_BEFORE_SAVE, Handler::Gate(refuse)),
-            mk("broken", NOTE_SAVING, Handler::Pipeline(broken)),
-            mk("crashy", NOTE_SAVING, Handler::Pipeline(crashes)),
-            mk("shouter", NOTE_SAVING, Handler::Pipeline(shout)),
-            mk("logger", NOTE_SAVED, Handler::Event(log_saves)),
+        // A plugin's own point, as Publish brings `publish.before`; one that takes a core
+        // point's name is refused.
+        const PUBLISH_BEFORE: &str = "test.publish-before";
+        let points = vec![
+            (
+                "pusher",
+                Point::new(PUBLISH_BEFORE, Kind::Gate, "before pushing").refusing(),
+            ),
+            ("thief", Point::new(NOTE_SAVED, Kind::Event, "taken")),
+        ];
+        let hooks = vec![
+            // Crashes on every save here; it declared Allow, so the gatekeeper is still asked.
+            mk(
+                "shaky",
+                NOTE_BEFORE_SAVE,
+                Handler::Gate(&broken_gate, OnFailure::Allow),
+            ),
+            mk(
+                "gatekeeper",
+                NOTE_BEFORE_SAVE,
+                Handler::Gate(&refuse, OnFailure::Allow),
+            ),
+            mk(
+                "secrets",
+                PUBLISH_BEFORE,
+                Handler::Gate(&broken_gate, OnFailure::Refuse),
+            ),
+            // No such point: dropped.
+            mk("lost", "nowhere.at-all", Handler::Pipeline(&shout)),
+            mk("broken", NOTE_SAVING, Handler::Pipeline(&broken)),
+            mk("crashy", NOTE_SAVING, Handler::Pipeline(&crashes)),
+            mk("shouter", NOTE_SAVING, Handler::Pipeline(&shout)),
+            mk("logger", NOTE_SAVED, Handler::Event(&log_saves)),
+            mk("indexer", NOTE_RENAMED, Handler::Event(&keep_index)),
+            mk("half-indexer", NOTE_RENAMED, Handler::Event(&half_index)),
             // Wrong kind for its point: dropped.
-            mk("muddled", NOTE_SAVED, Handler::Gate(refuse)),
-        ]);
+            mk("muddled", NOTE_SAVED, Handler::Gate(&refuse, OnFailure::Allow)),
+        ];
+        let installed = Snapshot {
+            points,
+            hooks,
+            ..Default::default()
+        };
+        let _pinned = snapshot::pin(installed.settled());
+        assert_eq!(
+            point(PUBLISH_BEFORE).map(|p| p.on_failure),
+            Some(OnFailure::Refuse)
+        );
+        assert_eq!(
+            super::points()
+                .iter()
+                .filter(|(_, p)| p.name == NOTE_SAVED)
+                .count(),
+            1
+        );
         assert_eq!(at(NOTE_SAVED).len(), 1);
 
         let mut tx = Tx::new(&v, "write");
@@ -629,10 +803,97 @@ mod tests {
                 .any(|t| t.plugin == "crashy" && t.what.contains("crashed"))
         );
         assert!(t.iter().any(|t| t.plugin == "muddled"));
+        assert!(
+            t.iter()
+                .any(|t| t.plugin == "lost" && t.what.starts_with("no such point"))
+        );
+        assert!(t.iter().any(|t| t.plugin == "thief"));
+        assert!(
+            t.iter()
+                .any(|t| t.plugin == "shaky" && t.what == "crashed (on purpose); let through")
+        );
+
+        // A gate that keeps secrets in refuses when it breaks.
+        let files = ["hooktest-a.md".to_string()];
+        let cx = HookCx {
+            files: &files,
+            ..HookCx::new(PUBLISH_BEFORE)
+        };
+        let r = gate(&cx).unwrap_err();
+        assert_eq!(r.plugin, "secrets");
+        assert!(r.reason.contains("crashed (on purpose)"), "{r}");
+        assert_eq!(on_failure(PUBLISH_BEFORE), OnFailure::Refuse);
+        assert_eq!(on_failure(NOTE_BEFORE_SAVE), OnFailure::Allow);
+
+        // A rename's event joins the rename: one change, one undo. A failing hook's edits don't.
+        std::fs::write(d.path().join("docs/hooktest-index.md"), "hooktest-a: 1\n").unwrap();
+        let v = Vault::open(d.path()).unwrap();
+        let journal = crate::tx::Journal::open(d.path().join("journal")).unwrap();
+        let mut ops = Ops::new(&v, None, "rename");
+        ops.rename("hooktest-a", "hooktest-b", false).unwrap();
+        let c = ops.plan().commit(Gate::Warn, Some(&journal)).unwrap();
+        assert!(c.files.contains(&"hooktest-index.md".to_string()), "{c:?}");
+        assert_eq!(read("hooktest-index.md"), "hooktest-b: 1\n");
+        assert!(troubles().iter().any(|t| t.plugin == "half-indexer"));
+        journal.undo(&Vault::open(d.path()).unwrap()).unwrap(); // the save log's
+        journal.undo(&Vault::open(d.path()).unwrap()).unwrap();
+        assert_eq!(read("hooktest-index.md"), "hooktest-a: 1\n");
+        assert!(d.path().join("docs/hooktest-a.md").exists());
 
         // No re-entry: a point already running here does nothing.
         let inner = guard(RENDER_BODY, || guard(RENDER_BODY, || 1));
         assert_eq!(inner, Some(None));
-        set_hooks(Vec::new());
+    }
+
+    const STRICT: &str = "test.strict";
+    const EASY: &str = "test.easy";
+
+    /// A gate that starts the run it guards again.
+    fn asks_again(cx: &HookCx) -> Result<(), String> {
+        gate(&HookCx::new(cx.point)).map_err(|r| r.to_string())
+    }
+
+    fn crash_always(_: &HookCx) -> Result<(), String> {
+        panic!("on purpose")
+    }
+
+    /// The gates' answer with one hook at a point of its own.
+    fn answer(
+        point: &'static str,
+        run: &'static (dyn Fn(&HookCx) -> Result<(), String> + Sync),
+        declared: OnFailure,
+    ) -> bool {
+        let p = Point::new(point, Kind::Gate, "");
+        let hook = Hook {
+            point,
+            run: Handler::Gate(run, declared),
+        };
+        let installed = Snapshot {
+            points: vec![("owner", if point == STRICT { p.refusing() } else { p })],
+            hooks: vec![Installed { plugin: "p", hook }],
+            ..Default::default()
+        };
+        snapshot::with(installed.settled(), || gate(&HookCx::new(point))).is_ok()
+    }
+
+    #[test]
+    fn a_gate_asked_from_inside_itself_answers_as_its_point_does() {
+        // Whatever the hook declares: it is the point that says what a missing answer means.
+        assert!(!answer(STRICT, &asks_again, OnFailure::Allow));
+        assert!(answer(EASY, &asks_again, OnFailure::Refuse));
+        assert!(
+            troubles()
+                .iter()
+                .any(|t| t.point == STRICT && t.plugin == "owner" && t.what.contains("inside"))
+        );
+    }
+
+    #[test]
+    fn a_crashing_gate_takes_the_stricter_of_its_answer_and_the_points() {
+        use OnFailure::{Allow, Refuse};
+        assert!(!answer(STRICT, &crash_always, Allow));
+        assert!(!answer(STRICT, &crash_always, Refuse));
+        assert!(!answer(EASY, &crash_always, Refuse));
+        assert!(answer(EASY, &crash_always, Allow));
     }
 }

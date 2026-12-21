@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use lorewright_core::Vault;
 use lorewright_core::query;
-use lorewright_plugin::{Command, CommandCx};
+use lorewright_plugin::{Command, CommandCx, Effect};
 use serde_json::{Value as Json, json};
 
 use crate::walk::{self, Hop, Reach, Walk};
@@ -33,7 +33,10 @@ pub fn commands() -> Vec<Command> {
                 "  lorewright refs Greyvale\n",
                 "  lorewright refs Greyvale --depth 2 --where character --json"
             ),
-            run: run_refs,
+            effect: Effect::Reads,
+            group: "",
+            args: None,
+            run: &run_refs,
         },
         Command {
             name: "around",
@@ -55,7 +58,10 @@ pub fn commands() -> Vec<Command> {
                 "  lorewright around \"Lord Ashen\" --depth 2 --where character\n",
                 "  lorewright around \"Millford\" --fields province,inside --json"
             ),
-            run: run_around,
+            effect: Effect::Reads,
+            group: "",
+            args: None,
+            run: &run_around,
         },
         Command {
             name: "chains",
@@ -77,7 +83,10 @@ pub fn commands() -> Vec<Command> {
                 "  lorewright chains \"Lord Ashen\" \"Millford\"\n",
                 "  lorewright chains \"Lord Ashen\" \"Millford\" --no-text --max 3 --json"
             ),
-            run: run_chains,
+            effect: Effect::Reads,
+            group: "",
+            args: None,
+            run: &run_chains,
         },
         Command {
             name: "find",
@@ -98,7 +107,10 @@ pub fn commands() -> Vec<Command> {
                 "  lorewright find toll bridge --where settlement\n",
                 "  lorewright find ferry --body --json"
             ),
-            run: run_find,
+            effect: Effect::Reads,
+            group: "",
+            args: None,
+            run: &run_find,
         },
     ]
 }

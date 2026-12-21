@@ -1,0 +1,11 @@
+[package]
+name = "lorewright-panel-view"
+description = "Draws 2.0 panels: a widget tree on the window, with the panel itself on a thread of its own"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-panel = { path = "../panel" }
+gpui-kit = "1"
+

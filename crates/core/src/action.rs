@@ -6,13 +6,12 @@
 //! a dry run if asked, checks it and commits it as one undoable transaction. So every action can
 //! be previewed and undone, whoever wrote it.
 //!
-//! Plugins hand theirs over through `Plugin::actions`; the registry installs the switched-on
-//! plugins' actions here with [`set_actions`]. A checker finding names the actions that mend it
+//! Plugins hand theirs over through `Plugin::actions`; the switched-on plugins' are part of
+//! the installed [`crate::snapshot`]. A checker finding names the actions that mend it
 //! by id ([`Finding::actions`]), beside its plain field [`Fix`]es, which run as actions too
 //! ([`for_finding`]).
 
 use std::ops::Range;
-use std::sync::RwLock;
 
 use crate::check::{Finding, Fix};
 use crate::ops::Ops;
@@ -53,7 +52,7 @@ impl<'a> ActionCx<'a> {
 }
 
 /// Make the change into `ops` and say what was done, in a line.
-pub type Run = fn(&ActionCx, &mut Ops) -> Result<String, String>;
+pub type Run = &'static (dyn Fn(&ActionCx, &mut Ops) -> Result<String, String> + Sync);
 
 /// One undoable change with a name.
 #[derive(Clone)]
@@ -65,7 +64,7 @@ pub struct Action {
     /// One line on what it does, for the palette and `lorewright actions`.
     pub about: &'static str,
     /// Whether it is offered here (a note's traits, a selection). [`always`] when it always is.
-    pub when: fn(&ActionCx) -> bool,
+    pub when: &'static (dyn Fn(&ActionCx) -> bool + Sync),
     pub run: Run,
 }
 
@@ -93,23 +92,15 @@ pub fn with_selection(cx: &ActionCx) -> bool {
     cx.note.is_some() && cx.selection.as_ref().is_some_and(|r| !r.is_empty())
 }
 
-static ACTIONS: RwLock<Vec<Action>> = RwLock::new(Vec::new());
-
-/// The switched-on plugins' actions, replacing any set before (done when a vault opens).
-pub fn set_actions(list: Vec<Action>) {
-    *ACTIONS.write().unwrap_or_else(|e| e.into_inner()) = list;
-}
-
 /// Every installed action.
 pub fn all() -> Vec<Action> {
-    ACTIONS.read().unwrap_or_else(|e| e.into_inner()).clone()
+    crate::snapshot::current().actions.clone()
 }
 
 /// An installed action by id.
 pub fn get(id: &str) -> Option<Action> {
-    ACTIONS
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
+    crate::snapshot::current()
+        .actions
         .iter()
         .find(|a| a.id == id)
         .cloned()
@@ -126,7 +117,7 @@ pub fn offered(cx: &ActionCx) -> Vec<Action> {
                 selection: cx.selection.clone(),
                 ..*cx
             };
-            (a.when)(&here)
+            is_offered(a, &here)
         })
         .collect()
 }
@@ -166,8 +157,8 @@ pub fn fix_action(fix: &Fix) -> Action {
         id: fix.name,
         label: what,
         about: "a field edit that mends this finding",
-        when: always,
-        run: run_fix,
+        when: &always,
+        run: &run_fix,
     }
 }
 
@@ -201,17 +192,30 @@ pub fn apply_fix(fix: &Fix, ops: &mut Ops) -> Result<(), String> {
     }
 }
 
-/// Run an action into an open change: the one way every caller runs one.
+/// Whether an action's `when` says yes here. One that crashes isn't offered, and is reported.
+fn is_offered(a: &Action, cx: &ActionCx) -> bool {
+    crate::crash::catch(|| (a.when)(cx)).unwrap_or_else(|why| {
+        crate::hook::note_trouble("actions", a.id, format!("crashed deciding if it applies ({why})"));
+        false
+    })
+}
+
+/// Run an action into an open change: the one way every caller runs one. An action that crashes
+/// is an error like any other, and leaves none of its edits behind.
 pub fn run(action: &Action, cx: &ActionCx, ops: &mut Ops) -> Result<String, String> {
     let here = ActionCx {
         action: action.id,
         selection: cx.selection.clone(),
         ..*cx
     };
-    if !(action.when)(&here) {
+    if !is_offered(action, &here) {
         return Err(format!("'{}' isn't offered here", action.id));
     }
-    (action.run)(&here, ops)
+    let mark = ops.mark();
+    crate::crash::catch(|| (action.run)(&here, ops)).unwrap_or_else(|why| {
+        ops.back_to(mark);
+        Err(format!("the action '{}' crashed ({why})", action.id))
+    })
 }
 
 #[cfg(test)]
@@ -228,6 +232,38 @@ mod tests {
         Ok(format!("{name} is a stub"))
     }
 
+    fn half_done(cx: &ActionCx, ops: &mut Ops) -> Result<String, String> {
+        stub(cx, ops)?;
+        panic!("on purpose");
+    }
+
+    fn cannot_say(_: &ActionCx) -> bool {
+        panic!("on purpose");
+    }
+
+    #[test]
+    fn a_crashing_action_fails_alone() {
+        let vault = Vault::open(&fixture()).unwrap();
+        let schema = Schema::load(&fixture().join(".types")).unwrap();
+        let action = |id, when, run| Action {
+            id,
+            label: id.into(),
+            about: "",
+            when,
+            run,
+        };
+        let i = vault.notes.iter().position(|n| n.stem == "Millford").unwrap();
+        let cx = ActionCx::new(&vault, Some(&schema), Some(i), "");
+        let mut ops = Ops::new(&vault, Some(&schema), "t");
+        ops.set("Millford", "tags", &["kept".into()]).unwrap();
+        let e = run(&action("half", &always, &half_done), &cx, &mut ops).unwrap_err();
+        assert_eq!(e, "the action 'half' crashed (on purpose)");
+        // The one after it still runs, and the crashed one's half-made edit is gone.
+        run(&action("unsure", &cannot_say, &stub), &cx, &mut ops).unwrap_err();
+        let diff = ops.plan().diff();
+        assert!(diff.contains("kept") && !diff.contains("status: stub"), "{diff}");
+    }
+
     #[test]
     fn an_action_plans_a_change_and_a_fix_runs_as_one() {
         let vault = Vault::open(&fixture()).unwrap();
@@ -236,8 +272,8 @@ mod tests {
             id: "mark-stub",
             label: "Mark as a stub".into(),
             about: "",
-            when: on_a_note,
-            run: stub,
+            when: &on_a_note,
+            run: &stub,
         };
         let i = vault.notes.iter().position(|n| n.stem == "Millford").unwrap();
         let mut ops = Ops::new(&vault, Some(&schema), "t");

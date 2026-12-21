@@ -11,7 +11,7 @@ use gpui_kit::*;
 
 use super::ContentBrowser;
 use lorewright_plugin_ui::dialog::{folder as folder_dialog, text as text_dialog};
-use lorewright_plugin_ui::{Ask, HostRef};
+use lorewright_plugin_ui::{Ask, Handoff, HostRef, ViewId};
 
 /// The picked notes: index, path and name.
 type Picked = Rc<Vec<(usize, String, String)>>;
@@ -134,22 +134,18 @@ fn build(
 
     // ---- seeing them elsewhere ----
     menu = menu.separator();
-    let (h, p) = (host.clone(), picked.clone());
-    menu = menu.item(
-        PopupMenuItem::new(if n == 1 {
-            "Show on timeline".to_string()
-        } else {
-            format!("Show {n} on timeline")
-        })
-        .on_click(move |_, _, cx| {
+    let takers = host.takers(cx).into_iter();
+    for t in takers.filter(|t| t.takes.picked && t.view != ViewId(super::PANEL)) {
+        let (h, p) = (host.clone(), picked.clone());
+        menu = menu.item(PopupMenuItem::new(t.label(n)).on_click(move |_, _, cx| {
             let q = p
                 .iter()
                 .map(|(_, _, s)| format!("name == \"{}\"", s.replace('"', "\\\"")))
                 .collect::<Vec<_>>()
                 .join(" || ");
-            h.hand_query("TimelineView", q, cx);
-        }),
-    );
+            h.hand(t.view, Handoff::Query(q), cx);
+        }));
+    }
     let kinds = {
         host.vault(cx)
             .and_then(|v| v.notes.get(first))

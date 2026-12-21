@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use lorewright_core::check::{Cx, Level};
-use lorewright_core::{Schema, Vault};
+use lorewright_core::{Schema, Vault, snapshot};
 use lorewright_extension_host::{Extension, ExtensionPlugin, Source, store};
 use lorewright_plugin::Plugin;
 
@@ -15,14 +15,43 @@ fn ext_dir(name: &str) -> PathBuf {
 }
 
 /// Build an in-tree extension, or None when this machine can't build wasm32-wasip2.
+///
+/// Each extension is built once per test run, one build at a time: tests run in parallel, and
+/// a build rewrites extension.wasm, so a second build could hand another test a half-written
+/// file.
 fn built(name: &str) -> Option<Extension> {
-    match store::build(&ext_dir(name)) {
-        Ok(_) => Some(Extension::load(&ext_dir(name), Source::Dev).unwrap()),
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static BUILT: OnceLock<Mutex<HashMap<String, Result<(), String>>>> = OnceLock::new();
+    let mut done = BUILT
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let result = done
+        .entry(name.to_string())
+        .or_insert_with(|| store::build(&ext_dir(name)).map(|_| ()))
+        .clone();
+    drop(done);
+    match result {
+        Ok(()) => Some(Extension::load(&ext_dir(name), Source::Dev).unwrap()),
         Err(e) if e.contains("rustup target add") || e.contains("can't run cargo") => {
             eprintln!("skipped: {e}");
             None
         }
         Err(e) => panic!("{e}"),
+    }
+}
+
+/// Copy a folder and everything in it.
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if src.is_dir() {
+            copy_dir(&src, &dst);
+        } else {
+            std::fs::copy(&src, &dst).unwrap();
+        }
     }
 }
 
@@ -99,6 +128,84 @@ fn reads_fields_links_and_queries() {
         missing,
         vec![("Kas".into(), "links to Nowhere, which has no note".into())]
     );
+    // API 0.1.1: many notes and fields in one call.
+    let rows = ext
+        .run_command(
+            "rows",
+            &["".into(), "components".into(), "status".into()],
+            false,
+            &v,
+            None,
+        )
+        .unwrap();
+    // In vault order, which is the folder's: compare as a set.
+    let mut rows: Vec<&str> = rows.lines().collect();
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            "Ashford: place | canon",
+            "Empire: faction | draft",
+            "Kas: character | stub"
+        ]
+    );
+    let rows = ext
+        .run_command(
+            "rows",
+            &["character".into(), "affiliation".into()],
+            false,
+            &v,
+            None,
+        )
+        .unwrap();
+    assert_eq!(rows, "Kas: Empire,Ashford\n");
+}
+
+/// A released interface never changes: new things go in a new `since_v` folder.
+#[test]
+fn released_interfaces_are_frozen() {
+    use sha2::{Digest, Sha256};
+    let wit = |v: &str| {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../extension-api/wit/since_v{v}/extension.wit"));
+        // As committed: a Windows checkout may have turned line ends into \r\n.
+        let text = std::fs::read_to_string(p).unwrap().replace("\r\n", "\n");
+        format!("{:x}", Sha256::digest(text))
+    };
+    assert_eq!(
+        wit("0.1.0"),
+        "27a17e383d41b147114ce8f93611cb05eb09ed4e376b7c714b403205a19066c0",
+        "since_v0.1.0 is released: put changes in a new version"
+    );
+}
+
+/// An extension built against an older API keeps working: each frozen version has one built
+/// extension under tests/compat/v<version>/, never rebuilt.
+#[test]
+fn extensions_built_for_older_apis_still_run() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/compat");
+    let mut versions = 0;
+    for v in std::fs::read_dir(&root).unwrap().flatten() {
+        let version = v
+            .file_name()
+            .to_string_lossy()
+            .trim_start_matches('v')
+            .to_string();
+        assert!(
+            lorewright_extension_host::API_VERSIONS.contains(&version.as_str()),
+            "{version} is tested but no longer listed as supported"
+        );
+        versions += 1;
+        let ext = Extension::load(&v.path().join("status-checks"), Source::Dev).unwrap();
+        let (_d, vault) = vault();
+        let found = pairs(ext.run_check("grown-stub", &vault, None).unwrap());
+        assert_eq!(
+            found,
+            vec![("Kas".into(), "marked as a stub but has 62 words: draft?".into())],
+            "API {version}"
+        );
+    }
+    assert!(versions >= 1);
 }
 
 #[test]
@@ -113,6 +220,54 @@ fn a_runaway_or_crashing_extension_stops_with_an_error() {
     assert!(e.contains("crashed"), "{e}");
     // It starts afresh after a trap.
     assert!(ext.run_check("linked", &v, None).is_ok());
+}
+
+/// A slow check in the background holds nothing up, and running out of time isn't the notes' fault.
+#[test]
+fn a_slow_check_blocks_nothing_and_counts_for_nothing() {
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let (_d, v) = vault();
+    let schema = Schema::default();
+    // Compiled and started, so what is timed below is only the waiting.
+    p.ext.run_render("shout", "warm").unwrap();
+    let rule = p
+        .check_rules()
+        .into_iter()
+        .find(|r| r.kind() == "takes too long")
+        .unwrap();
+    let (started, start) = std::sync::mpsc::channel();
+    let mut found = Vec::new();
+    std::thread::scope(|s| {
+        let slow = s.spawn(|| {
+            let mut out = Vec::new();
+            started.send(()).unwrap();
+            rule.check(&Cx::new(&v, &schema), &mut out);
+            out
+        });
+        start.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        for _ in 0..3 {
+            assert_eq!(p.ext.run_render("shout", "hi").unwrap(), "**HI**");
+            assert_eq!(p.ext.run_complete(None, "@Ka", false, &v, None).unwrap().len(), 1);
+            assert!(p.ext.run_panel("links", Some("Kas"), &v, None).is_ok());
+        }
+        assert!(!slow.is_finished(), "the quick calls waited for the slow one");
+        found = slow.join().unwrap();
+    });
+    assert_eq!(found.len(), 1);
+    assert!(found[0].message.contains("took too long"), "{}", found[0].message);
+    assert!(found[0].crashed && found[0].timed_out);
+    // The same check, fine before and late after: no worse.
+    let fine = lorewright_core::Findings::new();
+    let late = lorewright_core::Findings::from([(rule.kind(), found)]);
+    assert_eq!(lorewright_core::check::error_counts(&fine, &late), (0, 0));
+
+    // Stopped in the middle of nothing: the next call starts it again.
+    p.ext.stop();
+    assert_eq!(p.ext.run_render("shout", "hi").unwrap(), "**HI**");
 }
 
 #[test]
@@ -139,6 +294,40 @@ fn an_extension_is_a_plugin() {
     assert_eq!(out[0].rel, "Kas.md");
 }
 
+/// The lists are asked for on every switch and by every page that shows plugins, and their names
+/// are leaked, so asking again must hand back the same ones.
+#[test]
+fn asking_an_extension_what_it_adds_leaks_nothing() {
+    // Read from the manifests alone: nothing needs building.
+    for name in ["test-extension", "status-checks", "csv-export"] {
+        let p = ExtensionPlugin::new(Extension::load(&ext_dir(name), Source::Dev).unwrap());
+        let names = || -> Vec<*const u8> {
+            let mut out: Vec<&'static str> = p.types();
+            out.extend(p.check_rules().iter().map(|r| r.kind()));
+            out.extend(p.actions().iter().flat_map(|a| [a.id, a.about]));
+            out.extend(p.exporters().iter().flat_map(|e| [e.name, e.about]));
+            out.extend(p.importers().iter().flat_map(|i| [i.name, i.about]));
+            out.extend(p.renderers().iter().flat_map(|r| [r.lang, r.about]));
+            out.extend(p.completions().iter().map(|c| c.name));
+            out.extend(p.build_steps().iter().flat_map(|b| [b.name, b.about]));
+            out.extend(p.commands().iter().flat_map(|c| [c.name, c.about, c.help]));
+            for c in p.callouts() {
+                out.extend([c.name, c.label, c.about, c.colour, c.icon]);
+            }
+            for s in p.settings() {
+                out.extend([s.key, s.label, s.help, s.default]);
+                if let lorewright_plugin::SettingKind::Choice(list) = s.kind {
+                    out.extend(list);
+                }
+            }
+            out.iter().map(|s| s.as_ptr()).collect()
+        };
+        let first = names();
+        assert!(!first.is_empty());
+        assert_eq!(first, names(), "{name}");
+    }
+}
+
 #[test]
 fn an_extension_action_mends_its_finding_as_one_change() {
     let Some(ext) = built("status-checks") else {
@@ -148,7 +337,13 @@ fn an_extension_action_mends_its_finding_as_one_change() {
     let actions = p.actions();
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].id, "mark-draft");
-    lorewright_core::action::set_actions(actions);
+    let _pinned = snapshot::pin(
+        snapshot::Snapshot {
+            actions,
+            ..Default::default()
+        }
+        .settled(),
+    );
     let (_d, v) = vault();
     let schema = Schema::default();
     let rule = p
@@ -176,7 +371,7 @@ fn dev_install_lists_and_uninstalls() {
         return;
     }
     let home = tempfile::tempdir().unwrap();
-    // SAFETY: the only test that reads or sets this variable.
+    // SAFETY: the only test that sets this variable. The others only read it, for the cache folder.
     unsafe { std::env::set_var("LOREWRIGHT_EXTENSIONS_DIR", home.path()) };
     let m = store::dev_install(&ext_dir("status-checks")).unwrap();
     assert_eq!(m.id, "status-checks");
@@ -186,6 +381,43 @@ fn dev_install_lists_and_uninstalls() {
     let copy = store::install_built(&ext_dir("test-extension")).unwrap();
     assert!(store::install_dir(&copy.id).join("types/beast.toml").is_file());
     assert_eq!(store::installed().len(), 2);
+    // Reloading keeps an unchanged extension as it was, and its lists are worked out once.
+    let first = lorewright_extension_host::reload();
+    let again = lorewright_extension_host::reload();
+    assert_eq!(first.len(), 2);
+    for (a, b) in first.iter().zip(&again) {
+        assert!(std::ptr::eq(*a, *b), "{} was loaded again", a.ext.manifest.id);
+        assert!(std::ptr::eq(a.requires(), a.requires()));
+    }
+    // Starting one compiles it once, into the cache the next run reads.
+    let (_d, v) = vault();
+    let t = first
+        .iter()
+        .find(|p| p.ext.manifest.id == "test-extension")
+        .unwrap();
+    assert!(t.ext.run_check("linked", &v, None).is_ok());
+    // Only its own file: the other tests run at the same time and share the folder.
+    let wasm = std::fs::read(t.ext.wasm_path().unwrap()).unwrap();
+    let sha = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&wasm));
+    let cached = std::fs::read_dir(home.path().join("compiled"))
+        .unwrap()
+        .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|f| f.starts_with(&sha) && f.ends_with(".cwasm"))
+        .count();
+    assert_eq!(cached, 1);
+    // A second folder with the same id (and so the same command names) is left out, and said
+    // so: calls find their extension by name, so a name may have one owner only.
+    let twin = store::install_dir("twin");
+    copy_dir(&store::install_dir(&copy.id), &twin);
+    let (list, problems) = lorewright_extension_host::load_all();
+    assert_eq!(list.len(), 2);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("another extension is called 'test-extension'")),
+        "{problems:?}"
+    );
+    std::fs::remove_dir_all(&twin).unwrap();
     assert_eq!(store::uninstall("status-checks").unwrap(), Source::Dev);
     assert_eq!(store::uninstall("test-extension").unwrap(), Source::Installed);
     assert!(store::installed().is_empty());
@@ -379,11 +611,8 @@ fn an_extension_brings_callouts_and_hides_lines() {
     assert_eq!(callouts.len(), 1);
     assert_eq!(callouts[0].name, "whisper");
     assert_eq!(callouts[0].colour, "#7A5FA8");
-    let mut hidden: Vec<_> = p
-        .visibility(body)
-        .into_iter()
-        .map(|h| (h.lines, h.from))
-        .collect();
+    let hides = p.hides().unwrap();
+    let mut hidden: Vec<_> = hides(body).into_iter().map(|h| (h.lines, h.from)).collect();
     hidden.sort_by_key(|(l, _)| l.start);
     assert_eq!(
         hidden,
@@ -394,7 +623,7 @@ fn an_extension_brings_callouts_and_hides_lines() {
         ]
     );
     // An extension that can't say keeps the whole body from the players.
-    let failed = p.visibility("FAIL\nmore");
+    let failed = hides("FAIL\nmore");
     assert_eq!(failed.len(), 1);
     assert_eq!(
         (failed[0].lines.clone(), failed[0].from),
@@ -464,6 +693,8 @@ fn an_extension_adds_a_build_step() {
     assert!(after.contains("seen:") && after.contains("yes"), "{after}");
 }
 
+const PUBLISH_BEFORE: &str = "publish.before";
+
 #[test]
 fn an_extension_answers_at_hook_points() {
     use lorewright_core::hook::{self, HookCx};
@@ -472,36 +703,81 @@ fn an_extension_answers_at_hook_points() {
         return;
     };
     let p = ExtensionPlugin::new(ext);
+    // `publish.before` is the Publish plugin's point; this stands in for it.
+    struct Publisher;
+    impl Plugin for Publisher {
+        fn info(&self) -> lorewright_plugin::Info {
+            lorewright_plugin::Info {
+                id: "publish",
+                name: "Publish",
+                about: "",
+                kind: lorewright_plugin::Kind::Tool,
+                on_by_default: true,
+                experimental: false,
+            }
+        }
+        fn points(&self) -> Vec<hook::Point> {
+            vec![hook::Point::new(PUBLISH_BEFORE, hook::Kind::Gate, "before pushing").refusing()]
+        }
+    }
+    static PUBLISHER: Publisher = Publisher;
+    let plugins = lorewright_plugin::Plugins::new(vec![&PUBLISHER, p]);
+    let mut switches = lorewright_plugin::Settings::default();
+    // With Publish off its point is gone: the hook there is dropped, and that is reported.
+    switches.set(&PUBLISHER.info(), false);
+    plugins.installed(&switches, None).with(|| {
+        assert_eq!(hook::at(PUBLISH_BEFORE).len(), 0);
+        assert_eq!(hook::at(hook::NOTE_SAVING).len(), 1);
+    });
+    assert!(
+        hook::troubles().iter().any(|t| t.point == PUBLISH_BEFORE
+            && t.plugin == "test-extension"
+            && t.what.starts_with("no such point")),
+        "{:?}",
+        hook::troubles()
+    );
+    switches.set(&PUBLISHER.info(), true);
+    let _pinned = snapshot::pin(plugins.installed(&switches, None).into_snapshot().settled());
     assert_eq!(p.hooks().len(), 3);
-    let plugins = lorewright_plugin::Plugins::new(vec![p]);
-    plugins.install_hooks(&lorewright_plugin::Settings::default());
-    let none = tempfile::tempdir().unwrap();
-    plugins.install_settings(&lorewright_plugin::Settings::default(), none.path());
+    assert_eq!(hook::at(PUBLISH_BEFORE).len(), 1);
 
     // A gate.
     let secret = ["Secret plans.md".to_string()];
     let cx = HookCx {
         files: &secret,
-        ..HookCx::new(hook::PUBLISH_BEFORE)
+        ..HookCx::new(PUBLISH_BEFORE)
     };
     let refused = hook::gate(&cx).unwrap_err();
     assert_eq!(refused.reason, "Secret notes stay home");
-    assert!(hook::gate(&HookCx::new(hook::PUBLISH_BEFORE)).is_ok());
+    assert!(hook::gate(&HookCx::new(PUBLISH_BEFORE)).is_ok());
+    // One that breaks can't have looked for secrets, so nothing is published.
+    for (file, why) in [
+        ("Unsure.md", "can't tell"),
+        ("Panic.md", "crashed"),
+        // The fuel or the time limit, whichever this machine reaches first.
+        ("Forever.md", "too "),
+    ] {
+        let files = [file.to_string()];
+        let cx = HookCx {
+            files: &files,
+            ..HookCx::new(PUBLISH_BEFORE)
+        };
+        let r = hook::gate(&cx).unwrap_err();
+        assert!(r.reason.contains(why), "{file}: {r}");
+    }
 
     // A pipeline and an event, through an ordinary save.
     let (d, v) = vault();
     let mut tx = Tx::new(&v, "write");
     tx.write("Ping.md", "---\ncomponents: [place]\n---\nteh bell\n");
     let c = tx.plan(None).commit(Gate::Warn, None).unwrap();
-    hook::set_hooks(Vec::new());
     let ping = std::fs::read_to_string(d.path().join("Ping.md")).unwrap();
     assert!(ping.ends_with("the bell\n"), "{ping}");
     assert_eq!(c.followed.len(), 1, "{:?}", hook::troubles());
     assert_eq!(c.followed, ["Ashford.md"]);
-    an_extension_has_settings();
 }
 
-/// Part of `an_extension_answers_at_hook_points`: settings and hooks share global state.
+#[test]
 fn an_extension_has_settings() {
     use lorewright_plugin::{SettingKind, config};
     let Some(ext) = built("test-extension") else {
@@ -520,7 +796,8 @@ fn an_extension_has_settings() {
     let (d, _v) = vault();
     config::set(d.path(), "test-extension", &s, "typo", "hte").unwrap();
     let plugins = lorewright_plugin::Plugins::new(vec![p]);
-    plugins.install_settings(&lorewright_plugin::Settings::default(), d.path());
+    let installed = plugins.installed(&lorewright_plugin::Settings::default(), Some(d.path()));
+    let _pinned = snapshot::pin(installed.into_snapshot().settled());
     // The extension reads it back from inside the sandbox.
     let cx = lorewright_core::hook::HookCx::new(lorewright_core::hook::NOTE_SAVING);
     let out = p_text(&plugins, &cx, "hte cat");

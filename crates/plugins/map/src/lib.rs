@@ -7,17 +7,24 @@
 //! The plugin owns the maps: the map files (`maps/*.json`, maps of single places, tracing; in
 //! `lorewright-map-data`, re-exported here, which the generator engine reads too), the drawing
 //! behind the `maps` step of `lorewright build` (the place maps, the World Map note, the map
-//! report: [`draw`], [`render`]), filling an area from the painted map ([`fill`]), and the view.
+//! report: [`draw`], [`render`]), filling an area from the painted map ([`fill`]), carrying places over
+//! when their note is renamed and finding the ones left behind ([`rename`]), the `maps`, `here` and
+//! `trace` commands ([`cli`]), and the view. Other plugins read the maps through its service
+//! (`lorewright-map-api`).
 
-use lorewright_plugin::{BuildCx, BuildStep, Info, Kind, Plugin};
+use lorewright_core::hook::{self, Handler, Hook};
+use lorewright_plugin::{Action, BuildCx, BuildStep, CheckRule, Info, Kind, Plugin};
 
-pub use lorewright_map_data::{Config, MapConfig, MapFiles, PLACES, atlas, map, trace};
+pub use lorewright_map_data::{Config, MapConfig, MapFiles, atlas, map, trace};
 
+pub mod cli;
 pub mod draw;
 pub mod fill;
+pub mod rename;
 pub mod render;
+mod service;
 
-pub use draw::{Outcome, maps, preview};
+pub use draw::{Outcome, maps};
 
 #[cfg(feature = "ui")]
 pub mod view;
@@ -39,12 +46,35 @@ impl Plugin for MapPlugin {
         }
     }
 
+    fn commands(&self) -> Vec<lorewright_plugin::Command> {
+        cli::commands()
+    }
+
+    fn services(&self) -> Vec<lorewright_plugin::Service> {
+        vec![lorewright_map_api::MAPS.offer(&service::MAPS)]
+    }
+
     fn build_steps(&self) -> Vec<BuildStep> {
         vec![BuildStep {
             name: "maps",
             parts: &["place-maps", "world-map", "map-report"],
             about: "the map at the top of each placed note, the World Map note, and where map and notes disagree",
-            run: maps_step,
+            run: &maps_step,
+        }]
+    }
+
+    fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
+        vec![&rename::StalePin]
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        vec![rename::relink()]
+    }
+
+    fn hooks(&self) -> Vec<Hook> {
+        vec![Hook {
+            point: hook::NOTE_RENAMED,
+            run: Handler::Event(&rename::follow),
         }]
     }
 }
@@ -58,18 +88,44 @@ fn maps_step(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<St
         all.into_iter().filter(|p| cx.steps.contains(p)).collect()
     };
     let vault = ops.vault();
-    let out = draw::maps(vault, ops.tx_mut(), cx.notes, cx.dry_run, &parts)?;
+    let schema = ops.schema();
+    let out = draw::maps(vault, schema, ops.tx_mut(), cx.notes, cx.dry_run, &parts)?;
     Ok(out.lines)
 }
 
+/// The workspace built round the map.
+#[cfg(feature = "ui")]
+const WORKSPACE: &str = "Map";
+
 #[cfg(feature = "ui")]
 impl lorewright_plugin_ui::UiPlugin for MapPlugin {
+    fn workspaces(&self) -> Vec<lorewright_plugin_ui::WorkspaceSpec> {
+        vec![lorewright_plugin_ui::WorkspaceSpec {
+            name: WORKSPACE,
+            about: "The map in the middle, with the note and its details beside it",
+            note: lorewright_plugin_ui::DockPlacement::Right,
+            open: [false, true, false],
+            sizes: [240., 440., 220.],
+        }]
+    }
+
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
         vec![lorewright_plugin_ui::ViewSpec {
             panel: "MapView",
             label: "Map",
             tooltip: "The world map: every placed note, click to open",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: const {
+                &[
+                    lorewright_plugin_ui::Slot::new(
+                        lorewright_plugin_ui::workspace::EVERYTHING,
+                        lorewright_plugin_ui::DockPlacement::Center,
+                    )
+                    .order(1),
+                    lorewright_plugin_ui::Slot::new(WORKSPACE, lorewright_plugin_ui::DockPlacement::Center),
+                ]
+            },
+            takes: None,
             make: view::make,
         }]
     }

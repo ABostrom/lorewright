@@ -6,13 +6,24 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::fm::{self, Value, as_link, list_items, same_item};
+use crate::hook::{self, HookCx};
 use crate::note::{Note, links, scalar, split_frontmatter};
 use crate::tx::{Plan, Tx};
 use crate::types::Schema;
 use crate::vault::{Target, Vault};
 
+static TODAY: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Say what day it is, for a plugin's sandbox: its host tells it.
+pub fn set_today(day: Option<String>) {
+    *TODAY.write().unwrap_or_else(|e| e.into_inner()) = day;
+}
+
 /// Today as `YYYY-MM-DD` (UTC).
 pub fn today() -> String {
+    if let Some(day) = TODAY.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        return day;
+    }
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -42,6 +53,35 @@ pub struct Ops<'a> {
     moved: Vec<(String, String)>,
 }
 
+/// A change worked out but not yet checked or written, as plain data: what a plugin in its sandbox
+/// hands back ([`Ops::into_change`]) for Lorewright to stage ([`Ops::stage`]), check and write.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Change {
+    pub label: String,
+    /// Each file's text before and after: `before` is how a change that has gone stale is told.
+    pub edits: Vec<crate::tx::Edit>,
+    /// Notes renamed or moved: old path, new path.
+    pub moved: Vec<(String, String)>,
+    /// Notes made: name, path.
+    pub created: Vec<(String, String)>,
+    /// One line per thing done, for the summary.
+    pub log: Vec<String>,
+}
+
+impl Change {
+    pub fn is_empty(&self) -> bool {
+        self.edits.is_empty()
+    }
+
+    /// Whether `rel` is the new name in a rename that only changes letter case. Its `before` is
+    /// None though a case-insensitive disk finds the old file there.
+    fn is_case_rename(&self, rel: &str) -> bool {
+        self.moved
+            .iter()
+            .any(|(from, to)| to == rel && from != to && from.to_lowercase() == to.to_lowercase())
+    }
+}
+
 /// What [`Ops::mark`] remembers.
 pub struct Mark {
     staged: std::collections::BTreeMap<String, Option<String>>,
@@ -52,20 +92,6 @@ pub struct Mark {
 
 /// Field values to set: (field, values).
 pub type Fields = Vec<(String, Vec<String>)>;
-
-/// Traits that are places: a note made from one of these is `location`ed there.
-const PLACES: &[&str] = &[
-    "settlement",
-    "landmark",
-    "region",
-    "continent",
-    "feature",
-    "range",
-    "waterway",
-    "realm",
-];
-/// Fields a new note copies from the note it was made from, when both have them.
-const INHERIT: &[&str] = &["realm", "continent", "province", "race", "culture"];
 
 // The display part keeps a `\` before its `|`: `[[Name\|shown]]` is a link inside a table row.
 static LINK_RE: LazyLock<Regex> =
@@ -129,9 +155,46 @@ impl<'a> Ops<'a> {
         self.moved.truncate(mark.moved);
     }
 
+    /// Finish without checking or writing: the change as data, for whoever will (see [`Change`]).
+    pub fn into_change(self) -> Change {
+        let label = self.tx.label().to_string();
+        let plan = self.tx.plan(None);
+        Change {
+            label,
+            edits: plan.edits,
+            moved: self.moved,
+            created: self.created,
+            log: self.log,
+        }
+    }
+
+    /// Stage a change worked out elsewhere, against this vault. Refused, staging nothing, when a
+    /// file it touches isn't as it was then.
+    pub fn stage(&mut self, change: Change) -> Result<(), String> {
+        if let Some(e) = change
+            .edits
+            .iter()
+            .find(|e| self.tx.read(&e.rel) != e.before && !change.is_case_rename(&e.rel))
+        {
+            return Err(crate::tx::TxError::Conflict(e.rel.clone()).to_string());
+        }
+        for e in change.edits {
+            match e.after {
+                Some(text) => self.tx.write(&e.rel, text),
+                None => self.tx.delete(&e.rel),
+            }
+        }
+        self.moved.extend(change.moved);
+        self.created.extend(change.created);
+        self.log.extend(change.log);
+        Ok(())
+    }
+
     /// Finish: the edits, their diff and the checker's verdict. Commit it or drop it.
     pub fn plan(self) -> Plan {
-        self.tx.plan(self.schema)
+        let mut plan = self.tx.plan(self.schema);
+        plan.moved = self.moved;
+        plan
     }
 
     /// A note by name, alias-free link target, or vault path. Follows renames made in this transaction.
@@ -464,7 +527,8 @@ impl<'a> Ops<'a> {
         out
     }
 
-    /// Rename a note and rewrite every link to it (display text is kept). The old name can stay as an alias.
+    /// Rename a note and rewrite every link to it (display text is kept). The old name can stay as an
+    /// alias. Fires [`hook::NOTE_RENAMED`], whose edits join this transaction.
     pub fn rename(&mut self, name: &str, new_name: &str, keep_alias: bool) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let old_stem = Self::stem(&rel);
@@ -516,79 +580,23 @@ impl<'a> Ops<'a> {
         }
         self.tx.delete(&rel);
         self.tx.write(&new_rel, text);
-        self.moved.push((rel, new_rel.clone()));
-        let maps = self.rename_on_maps(&old_stem, new_name);
+        self.moved.push((rel.clone(), new_rel.clone()));
         self.log.push(format!(
-            "renamed {old_stem} -> {new_name} ({touched} notes relinked{})",
-            if maps > 0 {
-                format!(", {maps} maps")
-            } else {
-                String::new()
-            }
+            "renamed {old_stem} -> {new_name} ({touched} notes relinked)"
         ));
-        Ok(())
-    }
-
-    /// Carry a renamed note's places on the vault's maps (`maps/*.json`, keyed by note name) over to
-    /// the new name, and a map of its own (`maps/<Old>.json`, `"of": "Old"`) with it. The files are
-    /// edited as text so their layout, and so their diffs, stay as they were.
-    fn rename_on_maps(&mut self, old: &str, new: &str) -> usize {
-        let dir = self.vault.root.join("maps");
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return 0;
-        };
-        // Paths in the transaction are relative to docs/; the maps sit beside it.
-        let up = if self.vault.docs == self.vault.root {
-            ""
-        } else {
-            "../"
-        };
-        let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
-        let (qo, qn) = (q(old), q(new));
-        let mut files: Vec<String> = entries
-            .filter_map(|e| e.ok()?.file_name().into_string().ok())
-            .filter(|f| f.ends_with(".json"))
-            .collect();
-        files.sort();
-        let own = crate::map_file_name(old);
-        let mut changed = 0;
-        for f in files {
-            let rel = format!("{up}maps/{f}");
-            let Some(text) = self.tx.read(&rel) else { continue };
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
-                continue;
+        // Plugins carry the new name into what they keep by note name, as part of this change.
+        if hook::listening(hook::NOTE_RENAMED) {
+            let vault = self.vault;
+            let cx = HookCx {
+                root: Some(&vault.root),
+                vault: Some(vault),
+                schema: self.schema,
+                files: &[rel, new_rel],
+                ..HookCx::new(hook::NOTE_RENAMED)
             };
-            let Some(feats) = v.get("features").and_then(|f| f.as_object()) else {
-                continue;
-            };
-            let mut out = text.clone();
-            if feats.contains_key(old) && !feats.contains_key(new) {
-                // The place's key: the only `"Old": {` or `"Old":{` that opens an object.
-                let re = regex::Regex::new(&format!(r#"(?m)^(\s*){}(\s*:\s*\{{)"#, regex::escape(&qo)))
-                    .expect("escaped");
-                out = re
-                    .replace(&out, |c: &regex::Captures| format!("{}{qn}{}", &c[1], &c[2]))
-                    .into_owned();
-            }
-            if v.get("of").and_then(|s| s.as_str()) == Some(old) {
-                let re =
-                    regex::Regex::new(&format!(r#""of"(\s*:\s*){}"#, regex::escape(&qo))).expect("escaped");
-                out = re
-                    .replace(&out, |c: &regex::Captures| format!("\"of\"{}{qn}", &c[1]))
-                    .into_owned();
-            }
-            let renamed = f == own && !dir.join(crate::map_file_name(new)).exists();
-            if renamed {
-                self.tx.delete(&rel);
-                self.tx
-                    .write(&format!("{up}maps/{}", crate::map_file_name(new)), out);
-                changed += 1;
-            } else if out != text {
-                self.tx.write(&rel, out);
-                changed += 1;
-            }
+            hook::event(&cx, self);
         }
-        changed
+        Ok(())
     }
 
     /// Refuse a field the note's traits don't have (or every note has, from `_common.toml`), unless
@@ -970,19 +978,18 @@ impl<'a> Ops<'a> {
         let src = self.note(&rel)?;
         let link = format!("[[{}]]", src.stem);
         let mut fields: Vec<(String, Vec<String>)> = Vec::new();
-        if let Some(t) = self.schema.and_then(|s| s.traits.get(trait_)) {
+        if let Some((schema, t)) = self.schema.and_then(|s| Some((s, s.traits.get(trait_)?))) {
+            let from_place = schema.is_place(&src.components);
             for (name, f) in &t.fields {
                 let points_here = f.kind.contains("link") && f.to.iter().any(|k| src.components.contains(k));
                 let named_after = !f.kind.contains("link") && src.components.iter().any(|c| c == name);
-                let place = name == "location"
-                    && src.components.iter().any(|c| PLACES.contains(&c.as_str()))
-                    && !f.kind.contains("link");
+                let place = f.place && from_place && !f.kind.contains("link");
                 if points_here || named_after || place {
                     fields.push((name.clone(), vec![link.clone()]));
                     continue;
                 }
-                // Inherit where it sits: continent, province, realm, race...
-                if INHERIT.contains(&name.as_str())
+                // Fields marked `inherit = true`: where it sits, what it belongs to.
+                if f.inherit
                     && let Some(v) = src.field(name)
                 {
                     let items = list_items(v);
@@ -1154,6 +1161,56 @@ pub fn section_edit(body: &str, heading: Option<&str>, text: &str, mode: Write) 
 }
 
 #[cfg(test)]
+mod change_tests {
+    use super::*;
+
+    fn vault(name: &str) -> (std::path::PathBuf, Vault) {
+        let root = std::env::temp_dir().join(format!("lw-change-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/Edda.md"), "---\nrace: dwarf\n---\nSmith.\n").unwrap();
+        std::fs::write(root.join("docs/Kin.md"), "Of [[Edda]].\n").unwrap();
+        let v = Vault::open(&root).unwrap();
+        (root, v)
+    }
+
+    #[test]
+    fn a_change_carried_as_data_is_the_same_change() {
+        let (root, v) = vault("same");
+        let make = || {
+            let mut ops = Ops::new(&v, None, "rename");
+            ops.set("Edda", "race", &["human".into()]).unwrap();
+            ops.rename("Edda", "Edda Vey", false).unwrap();
+            ops
+        };
+        let json = serde_json::to_string(&make().into_change()).unwrap();
+        let change: Change = serde_json::from_str(&json).unwrap();
+        assert_eq!(change.moved.len(), 1);
+        let mut ops = Ops::new(&v, None, change.label.clone());
+        ops.stage(change).unwrap();
+        let (there, here) = (ops.plan(), make().plan());
+        assert_eq!(there.edits, here.edits);
+        assert_eq!(there.moved, here.moved);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_change_gone_stale_is_refused_whole() {
+        let (root, v) = vault("stale");
+        let mut ops = Ops::new(&v, None, "set");
+        ops.set("Edda", "race", &["human".into()]).unwrap();
+        ops.set("Kin", "of", &["Edda".into()]).unwrap();
+        let change = ops.into_change();
+        std::fs::write(root.join("docs/Edda.md"), "typed since\n").unwrap();
+        let mut ops = Ops::new(&v, None, "set");
+        let why = ops.stage(change).unwrap_err();
+        assert!(why.contains("Edda.md changed"), "{why}");
+        assert!(ops.plan().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::{Write, section_edit};
 
@@ -1219,6 +1276,44 @@ mod tests {
 
     use super::*;
     use crate::tx::Gate;
+
+    /// What is copied, and what counts as a place, is the types' to say, whatever they're called.
+    #[test]
+    fn context_follows_the_types_marks() {
+        let root = std::env::temp_dir().join(format!("lw-ops-marks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(
+            root.join("docs/Lab.md"),
+            "---\ncomponents: [room]\nsite: \"[[Leeds]]\"\nowner: \"[[Mo]]\"\n---\n",
+        )
+        .unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let types = |place: &str, inherit: &str, at: &str| {
+            let room = format!("name = \"room\"\n{place}\n[fields]\nsite = {{ type = \"link\" }}\n");
+            let machine = format!(
+                "name = \"machine\"\n[fields]\nsite = {{ type = \"link\"{inherit} }}\n\
+                 owner = {{ type = \"link\" }}\nbench = {{ type = \"text\"{at} }}\n"
+            );
+            Schema::from_texts([room.as_str(), machine.as_str()]).unwrap()
+        };
+        let context = |s: &Schema| {
+            Ops::new(&vault, Some(s), "t")
+                .context("machine", "Lab")
+                .unwrap()
+                .1
+        };
+        assert_eq!(
+            context(&types("place = true", ", inherit = true", ", place = true")),
+            vec![
+                ("bench".to_string(), vec!["[[Lab]]".to_string()]),
+                ("site".to_string(), vec!["[[Leeds]]".to_string()]),
+            ]
+        );
+        assert!(context(&types("place = true", "", "")).is_empty());
+        assert!(context(&types("", "", ", place = true")).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn common_fields_keep_their_shape() {
@@ -1328,26 +1423,6 @@ mod tests {
             n.contains("| [[Grey Vale\\|the vale]] | ![[Grey Vale#Borders]] |"),
             "{n}"
         );
-    }
-
-    #[test]
-    fn rename_carries_map_places() {
-        let root = fixture("rename-maps");
-        std::fs::create_dir_all(root.join("maps")).unwrap();
-        let world = "{\n  \"features\": {\n    \"Greyvale\": {\n      \"kind\": \"point\",\n      \"at\": [0.1, 0.2]\n    },\n    \"Millford\": {\n      \"kind\": \"point\",\n      \"at\": [0.3, 0.4]\n    }\n  }\n}\n";
-        std::fs::write(root.join("maps/world.json"), world).unwrap();
-        let own = "{\n  \"of\": \"Greyvale\",\n  \"features\": {}\n}\n";
-        std::fs::write(root.join("maps/Greyvale.json"), own).unwrap();
-        let vault = Vault::open(&root).unwrap();
-        let schema = Schema::load(&root.join(".types")).unwrap();
-        let mut ops = Ops::new(&vault, Some(&schema), "rename");
-        ops.rename("Greyvale", "Grey Vale", false).unwrap();
-        ops.plan().commit(Gate::Block, None).unwrap();
-        let w = std::fs::read_to_string(root.join("maps/world.json")).unwrap();
-        assert_eq!(w, world.replace("\"Greyvale\"", "\"Grey Vale\""));
-        assert!(!root.join("maps/Greyvale.json").exists());
-        let o = std::fs::read_to_string(root.join("maps/Grey Vale.json")).unwrap();
-        assert!(o.contains("\"of\": \"Grey Vale\""), "{o}");
     }
 
     #[test]

@@ -42,6 +42,9 @@ pub struct PluginsPage {
     /// How the last action went: text, and whether it failed.
     note: Option<(String, bool)>,
     fetched_once: bool,
+    /// What each plugin leaves out because another has its name: the plugin's id, and a line
+    /// saying so. Worked out when the vault or its plugins change, not on every draw.
+    clashes: Vec<(&'static str, String)>,
     _subs: Vec<Subscription>,
 }
 
@@ -55,12 +58,14 @@ impl PluginsPage {
                     cx.notify();
                 }
             }),
-            cx.subscribe(&lore, |_: &mut Self, _, ev: &LoreEvent, cx| {
+            cx.subscribe(&lore, |this: &mut Self, lore, ev: &LoreEvent, cx| {
                 if matches!(ev, LoreEvent::VaultOpened | LoreEvent::PluginsChanged) {
+                    this.clashes = clashes(lore.read(cx).root().as_deref());
                     cx.notify();
                 }
             }),
         ];
+        let clashes = clashes(lore.read(cx).root().as_deref());
         PluginsPage {
             focus_handle: cx.focus_handle(),
             lore,
@@ -75,6 +80,7 @@ impl PluginsPage {
             queue: Vec::new(),
             note: None,
             fetched_once: false,
+            clashes,
             _subs: subs,
         }
     }
@@ -263,6 +269,22 @@ impl Panel for PluginsPage {
     }
 }
 
+/// The name clashes between the plugins on in the vault at `root`, each under the plugin that
+/// lost its name.
+fn clashes(root: Option<&std::path::Path>) -> Vec<(&'static str, String)> {
+    let settings = root.map(crate::plugins::settings).unwrap_or_default();
+    let all = crate::plugins::all();
+    let clashes = all.installed(&settings, None).clashes;
+    clashes
+        .into_iter()
+        .map(|c| {
+            let kept = all.get(c.kept).map_or(c.kept, |p| p.info().name);
+            let line = format!("Its {} '{}' is left out: {kept} has that name", c.what, c.name);
+            (c.dropped, line)
+        })
+        .collect()
+}
+
 fn small(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_xs()
@@ -315,7 +337,13 @@ impl PluginsPage {
                     }),
             )
             .child(small(info.about, cx))
-            .when_some(needs, |d, n| d.child(small(n, cx)));
+            .when_some(needs, |d, n| d.child(small(n, cx)))
+            .children(
+                self.clashes
+                    .iter()
+                    .filter(|(dropped, _)| *dropped == id)
+                    .map(|(_, line)| small(line.clone(), cx).text_color(cx.theme().warning)),
+            );
         let mut buttons = h_flex().gap_2();
         if let Some(e) = ext {
             let m = &e.ext.manifest;

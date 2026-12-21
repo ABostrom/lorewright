@@ -7,8 +7,10 @@ license.workspace = true
 
 [dependencies]
 lorewright-core = { path = "../core" }
-lorewright-gen = { path = "../gen" }
+lorewright-panel = { path = "../panel" }
+clap.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]

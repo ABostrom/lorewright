@@ -31,10 +31,21 @@ impl lorewright_plugin_ui::UiPlugin for Browser {
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
         vec![lorewright_plugin_ui::ViewSpec {
             // Saved layouts find the panel by this name: never change it.
-            panel: "ContentBrowser",
+            panel: view::PANEL,
             label: "Content Browser",
             tooltip: "Notes by trait, filter and query",
             home: lorewright_plugin_ui::DockPlacement::Bottom,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::ANY,
+                    lorewright_plugin_ui::DockPlacement::Bottom,
+                )]
+            },
+            takes: Some(lorewright_plugin_ui::Takes {
+                place: "in browser",
+                about: "List these notes in the content browser",
+                picked: false,
+            }),
             make: view::make,
         }]
     }

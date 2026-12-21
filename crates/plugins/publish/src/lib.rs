@@ -5,7 +5,8 @@
 //! experimental plugin from the same crate: a note's versions from git ([`history`]; its panel is
 //! in `history_view`).
 
-use lorewright_plugin::{Command, Info, Kind, Plugin};
+use lorewright_core::hook::Kind as HookKind;
+use lorewright_plugin::{Command, Info, Kind, Plugin, Point};
 
 pub mod commands;
 pub mod git;
@@ -37,7 +38,25 @@ impl Plugin for Publish {
     fn commands(&self) -> Vec<Command> {
         commands::all()
     }
+
+    fn points(&self) -> Vec<Point> {
+        vec![
+            // A wrong yes can't be taken back once pushed: a gate that breaks refuses.
+            Point::new(
+                PUBLISH_BEFORE,
+                HookKind::Gate,
+                "before publish or sync pushes: refuse with a reason",
+            )
+            .refusing(),
+            Point::new(PUBLISHED, HookKind::Event, "after publish or sync pushed"),
+        ]
+    }
 }
+
+/// Gate before `publish` or a sync pushes.
+pub const PUBLISH_BEFORE: &str = "publish.before";
+/// Event after a publish or sync pushed.
+pub const PUBLISHED: &str = "publish.done";
 
 /// Note history: a note's versions from git, deleted notes, and what changed lately. Its own
 /// plugin while it is experimental (off until a vault switches it on); it shares this crate's git
@@ -71,6 +90,8 @@ impl lorewright_plugin_ui::UiPlugin for History {
             label: "History",
             tooltip: "Every saved version of the open note, deleted notes, and what changed lately",
             home: lorewright_plugin_ui::DockPlacement::Right,
+            slots: &[],
+            takes: None,
             make: history_view::make,
         }]
     }
@@ -79,21 +100,21 @@ impl lorewright_plugin_ui::UiPlugin for History {
 #[cfg(feature = "ui")]
 impl lorewright_plugin_ui::UiPlugin for Publish {
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![
-            lorewright_plugin_ui::ViewSpec {
-                panel: "SyncView",
-                label: "Publish and Pull",
-                tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
-                home: lorewright_plugin_ui::DockPlacement::Center,
-                make: view::make,
+        vec![lorewright_plugin_ui::ViewSpec {
+            panel: "SyncView",
+            label: "Publish and Pull",
+            tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
+            home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::EVERYTHING,
+                    lorewright_plugin_ui::DockPlacement::Right,
+                )
+                .under(300.)
+                .order(3)]
             },
-            lorewright_plugin_ui::ViewSpec {
-                panel: "HistoryView",
-                label: "History",
-                tooltip: "Every saved version of the open note, deleted notes, and what changed lately",
-                home: lorewright_plugin_ui::DockPlacement::Right,
-                make: history_view::make,
-            },
-        ]
+            takes: None,
+            make: view::make,
+        }]
     }
 }

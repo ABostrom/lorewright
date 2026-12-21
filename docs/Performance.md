@@ -38,6 +38,13 @@ What changed:
   file it touched, which made a bulk edit quadratic.
 - **The app checks once per save.** Typing never blocks a save, so the save skips the gate's
   before-and-after checks and uses the last check as "before".
+- **Every recheck in the app runs in the background**, the one after a save too. The last problems
+  stay up until the new ones are ready. One check runs at a time: whatever changes meanwhile, it
+  runs once more when it ends. (A command, such as a rename, still checks before it writes, since it
+  may be refused.)
+- **Plugins' suggestions, the preview's code blocks and extension panels are asked for in the
+  background.** The suggestion list waits half a second for them at most, a preview 20 ms per
+  change.
 
 ## Next, if a vault outgrows this
 
@@ -45,4 +52,3 @@ What changed:
   design's watch-based reruns describe. A full check at 10k notes is already under the edit budget,
   so this waits until a vault or a plugin's rules need it.
 - Read the vault in parallel on open (130 ms at 10k notes, all of it parsing).
-- Run the app's recheck off the UI thread.

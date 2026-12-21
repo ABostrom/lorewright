@@ -8,8 +8,9 @@ use std::path::Path;
 use lorewright_core::fm::{self, Value, as_link};
 use lorewright_core::note::{scalar, split_frontmatter};
 use lorewright_core::ops::Ops;
-use lorewright_core::{Gate, Journal};
-use lorewright_plugin::{Command, CommandCx, ImportCx, Imported, Importer, Info, Kind, Plugin};
+use lorewright_plugin::{
+    Command, CommandCx, Effect, ImportCx, Imported, Importer, Info, Kind, Outcome, Plugin, Terms,
+};
 use serde_json::json;
 
 mod json;
@@ -53,7 +54,10 @@ impl Plugin for Import {
                 "  lorewright import json out/json/lore.json\n",
                 "  lorewright import json out/json --update"
             ),
-            run: cmd_import,
+            effect: Effect::Writes,
+            group: "",
+            args: None,
+            run: &cmd_import,
         }]
     }
 
@@ -62,12 +66,12 @@ impl Plugin for Import {
             Importer {
                 name: "markdown",
                 about: "a folder of .md files (an Obsidian vault, a notes folder): each file a note, keeping its frontmatter",
-                run: import_markdown,
+                run: &import_markdown,
             },
             Importer {
                 name: "json",
                 about: "lore.json as `lorewright export json` writes it, so an export comes back in",
-                run: import_json,
+                run: &import_json,
             },
         ]
     }
@@ -303,7 +307,7 @@ pub fn read(
         options,
         importer: importer.name,
     };
-    (importer.run)(&cx)
+    importer.call(&cx)
 }
 
 /// Is an option set to yes (`flat=yes`, `flat=true`, `flat`)?
@@ -357,24 +361,25 @@ fn cmd_import(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 
     let mut ops = Ops::new(cx.vault, cx.schema, format!("import {name}"));
     let report = stage(&mut ops, &items, update);
-    let plan = ops.plan();
-    let files: Vec<String> = plan.edits.iter().map(|e| e.rel.clone()).collect();
-    let (before, after) = (plan.errors_before, plan.errors_after);
+    let terms = Terms { dry_run, force };
+    let done = cx.writer.apply(cx.vault, cx.schema, ops.into_change(), terms)?;
+    let files = &done.files;
+    let (before, after) = (done.errors_before, done.errors_after);
     let skipped: Vec<_> = report
         .skipped
         .iter()
         .map(|(n, why)| json!({"name": n, "why": why}))
         .collect();
-    let out = |status: &str, diff: Option<String>| {
-        if cx.json {
-            let mut o = json!({"status": status, "importer": name, "created": report.created,
-                "updated": report.updated, "skipped": skipped, "files": files,
-                "errors_before": before, "errors_after": after});
-            if let Some(d) = diff {
-                o["diff"] = json!(d);
-            }
-            return o.to_string();
+    let status = done.outcome.word();
+    let out = if cx.json {
+        let mut o = json!({"status": status, "importer": name, "created": report.created,
+            "updated": report.updated, "skipped": skipped, "files": files,
+            "errors_before": before, "errors_after": after});
+        if done.outcome == Outcome::Shown {
+            o["diff"] = json!(done.diff);
         }
+        o.to_string()
+    } else {
         let delta = if after != before {
             format!(", errors {before} -> {after}")
         } else {
@@ -382,23 +387,14 @@ fn cmd_import(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         };
         format!(
             "{}{}{status}: {} file(s){delta}",
-            diff.unwrap_or_default(),
+            done.diff,
             report.lines(),
             files.len()
         )
     };
-    if plan.is_empty() {
-        return Ok(out("unchanged", None));
-    }
-    if dry_run {
-        let diff = plan.diff();
-        return Ok(out("dry-run", Some(diff)));
-    }
-    let journal = Journal::for_vault(cx.root).map_err(|e| e.to_string())?;
-    let gate = if force { Gate::Warn } else { Gate::Block };
-    match plan.commit(gate, Some(&journal)) {
-        Ok(_) => Ok(out("written", None)),
-        Err(e) => Err(format!("{e}\n{}", out("refused", None))),
+    match done.outcome {
+        Outcome::Refused => Err(format!("{}\n{out}", done.why)),
+        _ => Ok(out),
     }
 }
 

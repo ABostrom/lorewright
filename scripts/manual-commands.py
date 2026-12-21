@@ -37,12 +37,6 @@ PLUGIN_NOTE = {
     "rpg": "RPG world pack", "vault-rules": "Vault rules", "gm-notes": "GM notes",
     "history": "History plugin",
 }
-# Built-in (clap) commands whose code lives in a plugin crate.
-BUILT_IN_PLUGIN = {
-    "status": "publish", "pull": "publish", "publish": "publish", "sync": "publish",
-    "timeline": "timeline", "when": "timeline", "between": "timeline", "alive": "timeline",
-    "date": "timeline", "dates": "timeline", "maps": "map", "trace": "map", "here": "map",
-}
 GROUP = {
     "get": "read", "outline": "read", "context": "read", "stats": "read", "history": "read",
     "query": "find", "missing": "find", "orphans": "find", "mentions": "find", "views": "find",
@@ -127,8 +121,7 @@ SEE = {
     "context": ["Use Lorewright from scripts and agents"], "missing": ["Keep a vault clean"],
     "orphans": ["Keep a vault clean"],
 }
-# Plugin commands, by the plugin that brings them (`lorewright plugins` lists them, but not by
-# plugin).
+# Plugin commands, by the plugin that brings them, for a CLI that has no `commands --json` to say so.
 PLUGIN_CMD = {
     "family": "lineage", "kin": "ties", "relation": "ties", "path": "ties", "ties": "ties",
     "sides": "ties", "tensions": "ties", "refs": "graph", "around": "graph", "chains": "graph",
@@ -136,6 +129,10 @@ PLUGIN_CMD = {
     "who-knows": "knowledge", "view-as": "knowledge", "export": "export", "handout": "handout",
     "handouts": "handout", "calendar": "calendar", "versions": "history", "compare": "history",
     "restore": "history", "deleted": "history", "since": "history",
+    "status": "publish", "pull": "publish", "publish": "publish", "sync": "publish",
+    "timeline": "timeline", "when": "timeline", "between": "timeline", "alive": "timeline",
+    "date": "timeline", "dates": "timeline", "maps": "map", "trace": "map", "here": "map",
+    "gen": "generate",
 }
 # Starting examples for a new page (the page keeps its own once written).
 EXAMPLES = {
@@ -249,7 +246,7 @@ def from_json(cli):
     cmds = []
     for name, [c] in sorted(tops.items()):
         src = c.get("source", "")
-        plugin = src.split(" ", 1)[1] if src.startswith("plugin ") else BUILT_IN_PLUGIN.get(name)
+        plugin = src.split(" ", 1)[1] if src.startswith("plugin ") else None
         writes = c.get("effect") not in (None, "read") or bool(c.get("effect_with"))
         for sc in subs.get(name, []):
             writes = writes or sc.get("effect") not in (None, "read")
@@ -355,7 +352,7 @@ def from_help(cli):
             help_text = "\n".join(l for l in h.strip().splitlines() if not GLOBAL.match(l))
         cmds.append({"name": name, "about": about.strip(), "usage": usage.strip(),
                      "help": help_text.strip(), "examples": [],
-                     "plugin": PLUGIN_CMD.get(name) if section == "plugin" else BUILT_IN_PLUGIN.get(name),
+                     "plugin": PLUGIN_CMD.get(name),
                      "writes": None})
     return cmds
 

@@ -2,7 +2,7 @@
 //! exports leave it out for the players, through the core's visibility hook. Switch the plugin off
 //! in `.lorewright/plugins.toml` (`gm-notes = false`) to print them.
 
-use lorewright_core::visibility::{Audience, Hidden, blocks};
+use lorewright_core::visibility::{Hidden, Trust, blocks};
 use lorewright_plugin::{Info, Kind, Plugin};
 
 pub struct GmNotes;
@@ -29,16 +29,20 @@ impl Plugin for GmNotes {
         }
     }
 
-    fn visibility(&self, body: &str) -> Vec<Hidden> {
-        blocks(body)
-            .into_iter()
-            .filter(|b| is_gm_title(b.title()))
-            .map(|b| Hidden {
-                lines: b.lines,
-                from: Audience::Players,
-            })
-            .collect()
+    fn hides(&self) -> Option<lorewright_plugin::Hides> {
+        Some(&hidden)
     }
+}
+
+fn hidden(body: &str) -> Vec<Hidden> {
+    blocks(body)
+        .into_iter()
+        .filter(|b| is_gm_title(b.title()))
+        .map(|b| Hidden {
+            lines: b.lines,
+            from: Trust::Shared,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -48,8 +52,8 @@ mod tests {
     #[test]
     fn hides_sections_and_callouts_titled_behind_the_screen() {
         let md = "Open.\n> [!warning] Behind the screen\n> Secret.\n\n## Behind the Screen\n- hidden\n### still hidden\n\n## After\nShown.";
-        let h = GM_NOTES.visibility(md);
-        let cut = lorewright_core::visibility::cut_with(md, Audience::Public, &h);
+        let h = hidden(md);
+        let cut = lorewright_core::visibility::cut_with(md, Trust::Public, &h);
         assert_eq!(cut, "Open.\n\n## After\nShown.");
     }
 }

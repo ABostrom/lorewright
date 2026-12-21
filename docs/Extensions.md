@@ -31,13 +31,54 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Traits | `types/*.toml` (no code) | nothing: data only |
 
 It reads the vault through `lorewright_extension_api::vault`: note names, paths, components,
-fields (raw or as values), body, links, and queries. It cannot write files, reach the network,
-read the clock or the environment, or see other vaults. Each call gets a fuel and memory budget:
-a loop that never ends stops with "ran out of fuel", a panic stops with "crashed", and the
-extension starts afresh on its next call.
+fields (raw or as values), body, links, queries, and `rows(query, fields)` for many notes at once. It cannot write files, reach the network,
+read the clock or the environment, or see other vaults. Each call gets a fuel, memory and time
+budget: a loop that never ends stops with "ran out of fuel", a call slower than 5 seconds by the
+clock (2 minutes for commands, exports, imports and build steps) stops with "took too long", a
+panic stops with "crashed", and the extension starts afresh on its next call. A check that took
+too long is reported, but never counts as a new error against a change: the same notes may pass
+on the next try.
+
+Calls to one extension can overlap (a check in the background while you type), and none waits for
+another: each gets its own instance, started when none is free. So `self` is not one place to keep
+things: use it for a cache at most, never to pass something from one call to the next.
+
+An extension is compiled once: Lorewright keeps the compiled code in the extensions folder's
+`compiled/` (by the wasm's SHA-256 and the engine's version), so later runs start it in
+milliseconds. Deleting the folder is safe; it fills again.
+
+Names belong to one plugin: an extension's command, action, exporter, importer, renderer, callout or
+build step named like a built-in plugin's is left out, and `lorewright plugins` says so. Give yours
+names of their own.
 
 An extension never writes a file: an action returns the edits it wants, and Lorewright makes
 them (see Actions below). Generators come in a later API version.
+
+## Native plugins and extensions side by side
+
+What a plugin compiled into Lorewright (a Rust crate under `crates/plugins`) can do, and what an
+extension can. The gaps are planned for later API versions, as additions (see Versions below).
+
+| Part | Native plugin | Extension (API 0.1.1) |
+|---|---|---|
+| Checker rules, commands, exporters, importers, build steps | yes | yes |
+| Actions (undoable edits), callouts, hiding text | yes | yes |
+| Renderers and completions | yes | yes |
+| Traits (`.types`) and world packs | yes | traits yes; a world pack, no |
+| Settings | yes (`config::of(id)`) | yes (`setting(key)`) |
+| `requires`, `after`, `before`, experimental | yes | yes |
+| Answering hook points | all kinds | pipelines, gates and events; not collect points |
+| Defining its own hook points | yes (`points()`) | no, planned |
+| Offering or using services | yes (`services()`, `service::<T>`) | no, planned |
+| Writing to the vault | through `Ops` (checked, undoable) | by returning edits, which Lorewright makes the same way |
+| Reading the vault | everything | notes, fields, bodies, links, queries, `rows` |
+| Panels | any gpui view, plus workspace slots | a declarative tree inside the experimental Extensions panel |
+| Hand-offs between views, shared values | yes (`Host::hand`, `share`) | no |
+| Generators | yes | no, planned |
+| The network, the clock, files | yes (it is Rust) | no: sandboxed; reading the code repository with the `repo` capability |
+
+Switching either kind off takes away everything it adds; a test checks that for every
+built-in plugin (`a_plugin_switched_off_leaves_nothing_behind` in `crates/registry`).
 
 ## Capabilities
 
@@ -48,12 +89,12 @@ before install ("Also: ...").
   (`lorewright_extension_api::repo`: `root`, `head`, `has_commit`, `files(prefix)`,
   `changed_since(rev)`). The repository is the one holding the vault, or the folder named by
   `root` in the vault's `.lorewright/repo.toml`. File names and history only, never contents;
-  paths can't leave the repository. For wikis that document code: `extensions/code-wiki`.
+  paths can't leave the repository. Git runs with fsmonitor and hooks switched off, and a
+  repository holding the home folder is refused. For wikis that document code: `extensions/code-wiki`.
   `lorewright_extension_api::glob` matches path globs (`*`, `**`, `?`) the way such wikis write
   them.
 
-API 0.1 isn't frozen until the public catalogue opens: until then it grows in place, and the
-first change after that gets `since_v0.2.0`.
+A released API version never changes: see [Versions](#versions) for how the interface grows.
 
 ## Writing one
 
@@ -240,7 +281,8 @@ fn run_import(&self, importer: &str, files: &[InFile], options: &BTreeMap<String
 ## Build steps
 
 `[build_steps.<name>]` adds a step to `lorewright build` (and `--steps <name>`). It answers like
-an action, with edits and a line for the report; the edits join the build's one checked change.
+an action, with edits and a line for the report; the edits join the build's one checked change. A
+step that answers with an error is left out, and the build's other steps carry on.
 
 ```rust
 fn run_build_step(&self, step: &str, notes: &[String]) -> Result<ActionResult, String> {
@@ -253,7 +295,9 @@ fn run_build_step(&self, step: &str, notes: &[String]) -> Result<ActionResult, S
 
 ## Hook points
 
-List the points to answer at the top of `extension.toml` (`lorewright hooks` lists them all):
+List the points to answer at the top of `extension.toml` (`lorewright hooks` lists them all,
+with whose each is). A point another plugin owns, such as Publish's `publish.before`, works
+only while that plugin is switched on; otherwise the hook is reported and skipped.
 
 ```toml
 hooks = ["note.saving", "publish.before", "note.saved"]
@@ -275,7 +319,12 @@ fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<
 }
 ```
 
-The vault can be read at events only. A gate that fails is let through and reported; a
+`note.renamed` is an event too: `files` is the note's old path, then its new one, the vault still
+reads as it was before the rename, and the edits join the rename's own change.
+
+The vault can be read at events only. A gate that fails (an error, a crash, no fuel left)
+counts as the point says: a refusal at `publish.before`, because what is published can't be
+taken back, and let through at `note.before-save`; both are reported. A
 pipeline or event that fails changes nothing. Each call has the usual fuel and memory limits.
 
 ## Renderers and completions
@@ -363,6 +412,11 @@ Extensions live in the app's data folder (`%LOCALAPPDATA%\Lorewright\extensions`
 `LOREWRIGHT_EXTENSIONS_DIR` moves it. A dev extension takes the place of an installed one with
 the same id. After rebuilding a dev extension, restart the app (the CLI picks it up at once).
 
+An extension's id, and each name it declares (commands, exporters, importers, build steps,
+actions, panels, renderers), belongs to one extension only. One whose id is a built-in plugin's,
+or whose id or names another loaded extension already has, is left out and reported
+(`extension not loaded: ...`, and in `lorewright hooks`); the app and the CLI still start.
+
 ## The Plugins page
 
 Menu, Plugins (Ctrl Shift X), as in Zed's Extensions page:
@@ -370,7 +424,7 @@ Menu, Plugins (Ctrl Shift X), as in Zed's Extensions page:
 - **Installed:** every plugin, built in or extension, with its switch for this vault. Extensions
   also show their version, what they bring, an **Update** button when the catalogue has a newer
   one ("Update all" at the top), and **Remove** (a dev extension is only unloaded; its folder
-  stays).
+  stays). A plugin that lost a name to another says which, and to whom.
 - **Browse:** the catalogue, searchable, with **Install**.
 - **Install from folder…:** a folder with Rust code is built and loaded from there (a dev
   extension); a built folder (`extension.toml` + `extension.wasm`) is copied in.
@@ -402,11 +456,30 @@ is the one the index named.
 
 ## Versions
 
-The interface is `crates/extension-api/wit/since_v0.1.0/extension.wit`, package
-`lorewright:extension@0.1.0`. As in Zed, a change to the interface is a new `since_vX` folder,
-and the host keeps running extensions built for the older ones (`API_VERSIONS` in
-`lorewright-extension-host`). `schema_version` in `extension.toml` versions the manifest the same
-way.
+The interface lives in `crates/extension-api/wit/since_v<version>/extension.wit`, one folder per
+version, as in Zed. The extension API crate builds against the newest (`API_VERSION`, now
+`0.1.1`); the host lists every version it runs in `API_VERSIONS` (`0.1.0`, `0.1.1`).
+
+| Version | What it added |
+|---|---|
+| 0.1.0 | checks, commands, actions, exporters, importers, callouts and hiding, build steps, hook points, renderers, completions, settings, panels, the vault and `repo` reads |
+| 0.1.1 | `vault::rows(query, fields)`: many notes and fields in one call |
+
+The rules:
+
+- **A released version never changes.** Its folder is frozen; a test fails if
+  `since_v0.1.0/extension.wit` differs by a byte.
+- **Adding is a patch version** (0.1.0 to 0.1.1): new imports (functions the host offers) and new
+  types. An extension built against 0.1.0 runs on a 0.1.1 host unchanged, because its imports
+  resolve to the newer ones by semver.
+- **Anything else is a minor version** (0.1 to 0.2): a new or changed export, or a changed
+  signature. The host then binds both worlds and keeps running the older one.
+- **Every version is tested with a real old binary.** `tests/compat/v<version>/` holds one
+  extension built against that version and never rebuilt; CI loads it and runs a check.
+- An old version is dropped only in a major Lorewright release, and `lorewright extension list`
+  says which installed extensions it would break.
+
+`schema_version` in `extension.toml` versions the manifest the same way.
 
 ## How it is built
 

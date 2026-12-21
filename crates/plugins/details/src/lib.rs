@@ -35,6 +35,18 @@ impl lorewright_plugin_ui::UiPlugin for Details {
             label: "Details",
             tooltip: "The current note's traits, fields and links",
             home: lorewright_plugin_ui::DockPlacement::Right,
+            // Under the note in the Map workspace; at the side everywhere else.
+            slots: const {
+                &[
+                    lorewright_plugin_ui::Slot::new(
+                        lorewright_plugin_ui::workspace::ANY,
+                        lorewright_plugin_ui::DockPlacement::Right,
+                    ),
+                    lorewright_plugin_ui::Slot::new("Map", lorewright_plugin_ui::DockPlacement::Right)
+                        .under(280.),
+                ]
+            },
+            takes: None,
             make: view::make,
         }]
     }

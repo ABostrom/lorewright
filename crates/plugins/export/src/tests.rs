@@ -6,7 +6,7 @@ fn vault(files: &[(&str, &str)]) -> (std::path::PathBuf, Vault) {
         &lorewright_gm_notes::GM_NOTES,
         &lorewright_knowledge::KNOWLEDGE,
     ])
-    .install_visibility(&Default::default());
+    .install(&Default::default(), None);
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let k = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("lw-export-{}-{k}", std::process::id()));
@@ -42,7 +42,7 @@ const FILES: &[(&str, &str)] = &[
 #[test]
 fn public_json_hides_what_the_wiki_hides() {
     let (dir, v) = vault(FILES);
-    let sel = Selection::new(&v, None, Audience::Public, None).unwrap();
+    let sel = Selection::new(&v, None, Trust::Public, None).unwrap();
     let j = to_json(&sel);
     let names: Vec<&str> = j["notes"]
         .as_array()
@@ -75,7 +75,7 @@ fn public_json_hides_what_the_wiki_hides() {
 #[test]
 fn gm_keeps_everything_but_comments() {
     let (dir, v) = vault(FILES);
-    let sel = Selection::new(&v, None, Audience::Gm, Some("settlement || faction")).unwrap();
+    let sel = Selection::new(&v, None, Trust::Full, Some("settlement || faction")).unwrap();
     let j = to_json(&sel);
     assert_eq!(j["notes"].as_array().unwrap().len(), 2);
     let g = &j["notes"][0];
@@ -95,7 +95,7 @@ fn gm_keeps_everything_but_comments() {
 #[test]
 fn foundry_entries_link_by_fixed_ids() {
     let (dir, v) = vault(FILES);
-    let sel = Selection::new(&v, None, Audience::Public, None).unwrap();
+    let sel = Selection::new(&v, None, Trust::Public, None).unwrap();
     let docs = to_foundry(&sel);
     assert_eq!(docs.len(), 2);
     let (name, g) = &docs[0];
@@ -132,7 +132,7 @@ fn foundry_entries_link_by_fixed_ids() {
 #[test]
 fn exporters_get_a_bundle_and_cannot_write_outside() {
     let (dir, v) = vault(FILES);
-    let sel = Selection::new(&v, None, Audience::Public, None).unwrap();
+    let sel = Selection::new(&v, None, Trust::Public, None).unwrap();
     let b = bundle(&sel);
     assert_eq!(b["audience"], json!("public"));
     let g = b["notes"]

@@ -34,7 +34,7 @@ use std::sync::OnceLock;
 wit_bindgen::generate!({
     // `register_extension!` exports this itself, so it can make the extension first.
     skip: ["init-extension"],
-    path: "./wit/since_v0.1.0",
+    path: "./wit/since_v0.1.1",
 });
 
 pub use lorewright::extension::types::{Audience, BodyEdit, Edit, FieldEdit, Level, NewNote, UiKind};
@@ -105,7 +105,7 @@ impl OutFile {
 }
 
 /// The version of the interface this crate builds against.
-pub const API_VERSION: &str = "0.1.0";
+pub const API_VERSION: &str = "0.1.1";
 
 /// Read the vault. Notes are named by their name, which is unique across a vault.
 /// The code repository the vault documents, through git, read-only. Needs
@@ -263,6 +263,16 @@ pub mod vault {
     pub fn query(expr: &str) -> Result<Vec<String>, String> {
         host::query(expr)
     }
+
+    /// Every note matching a query (`""` for all), with the fields asked for, in one call:
+    /// much faster than `query` and a `field_values` per note. `"components"` as a field gives
+    /// the note's components. Needs Lorewright with API 0.1.1.
+    pub fn rows(expr: &str, fields: &[&str]) -> Result<Vec<Row>, String> {
+        let fields: Vec<String> = fields.iter().map(|f| f.to_string()).collect();
+        host::rows(expr, &fields)
+    }
+
+    pub use host::Row;
 }
 
 impl Finding {

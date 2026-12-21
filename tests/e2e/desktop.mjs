@@ -153,6 +153,17 @@ await test("edits a note and saves it to disk (Ctrl S)", async () => {
   assert(readFileSync(file, "utf8").includes("Its bridge is new."), "the edit never reached the file");
 });
 
+await test("checks in the background when files change outside the app", async () => {
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  const text = readFileSync(file, "utf8");
+  await waitFor("No problems");
+  // As another program would: a link to a note that isn't there, then mended again.
+  writeFileSync(file, `${text}\nSee [[Nowhere at all]].\n`);
+  await waitFor("1 problems", 10000);
+  writeFileSync(file, text);
+  await waitFor("No problems", 10000);
+});
+
 await test("shows the timeline", async () => {
   await openView("Timeline");
   await waitFor("Long Frost");
@@ -318,6 +329,77 @@ await test("right-click on selected words makes them a claim", async () => {
   const text = readFileSync(file, "utf8");
   assert(text.includes("> [!claim] A market town") && text.includes("> truth:: false"), text);
   grab("desktop-claim-from-selection");
+});
+
+await test("shortcuts still work after a view covers the note being typed in", async () => {
+  // The keyboard is in the note's text, then the Calendar takes the note's place on screen.
+  await clickText("Greyvale", { before: 330 });
+  await sleep(500);
+  await clickText("Greyvale", { right: 340, before: 1180, below: 55 });
+  await clickText("Markdown", { right: 340 });
+  const at = await waitFor("market town", 15000, { right: 340 });
+  click(at.x, at.y);
+  await openView("Calendar");
+  await sleep(500);
+  key("ctrl+k");
+  await sleep(400);
+  type("Millford");
+  await sleep(300);
+  key("Return");
+  await waitFor("Three mills", 15000, { right: 340 });
+});
+
+await test("a plugin's panel goes when it is switched off and comes back in its place", async () => {
+  // The tabs along the top of the middle, so the Plugins page's own words don't count.
+  const inTabs = (phrase) => {
+    const strip = join(out, "tab-strip.png");
+    execFileSync("convert", [grab(), "-crop", `${W}x50+0+30`, "+repage", strip]);
+    return find(phrase, { from: strip });
+  };
+  const until = async (what, ok, ms = 15000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const got = ok();
+      if (got) return got;
+      await sleep(400);
+    }
+    throw new Error(what);
+  };
+  // The Family panel, with the Plugins page's tab after it.
+  await openView("Family");
+  const before = await until("no Family tab", () => inTabs("Family"));
+  // The ☰ menu, at the left end of the top bar.
+  const outliner = await waitFor("Outliner");
+  const views = await waitFor("Views");
+  click(outliner.left + 5, views.y);
+  await sleep(500);
+  await clickText("Plugins", { below: views.y + 10, before: 340 });
+  const top = await waitFor("Built in");
+  // Down the list to its row, wherever that is.
+  x("mousemove", String(top.x), String(top.y));
+  let last = null;
+  const name = await until("no Lineage row on the Plugins page", () => {
+    const at = find("Lineage", { right: 335, below: 90 });
+    if (!at) x("click", "--repeat", "2", "5");
+    // Seen twice in the same spot: the scrolling has stopped.
+    const still = at && last && at.y === last.y;
+    last = at;
+    return still && at;
+  }, 40000);
+  // The switch, by the list's left edge: the name's own can be off, as OCR may read the switch
+  // as a letter in front of it.
+  const flip = () => click(top.left + 29, name.y);
+  flip();
+  await until("the Family tab stayed after its plugin went off", () => !inTabs("Family") && inTabs("Plugins"));
+  assert(/lineage = false/.test(readFileSync(join(vault, ".lorewright", "plugins.toml"), "utf8")), "the switch wasn't saved");
+  grab("desktop-family-off");
+  flip();
+  const after = await until("the Family tab never came back", () => inTabs("Family"));
+  assert(Math.abs(after.x - before.x) <= 3, `the Family tab moved (${before.x} -> ${after.x})`);
+  // It's a working panel, not just a tab.
+  click(after.x, after.y + 30);
+  await waitFor("Succession");
+  grab("desktop-family-on");
 });
 
 await test("the app logged no errors", async () => {

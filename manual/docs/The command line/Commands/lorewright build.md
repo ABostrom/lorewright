@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Bring generated parts up to date: the map at the top of each placed note, the World Map note, a report of where the map and notes disagree, then the vault's own steps (.lorewright/build.toml)"
+summary: "Bring generated parts up to date: runs each switched-on plugin's build steps (lorewright plugins lists them), then the vault's own (.lorewright/build.toml), as one checked change"
 area: "[[The command line]]"
 usage: "lorewright build [--steps <a,b>] [--note <notes>]"
 group: build
@@ -21,8 +21,8 @@ Bring generated parts up to date: the map at the top of each placed note, the Wo
 
 | Argument | What |
 |---|---|
-| `--steps <a,b>` | Only these steps: maps (or its parts place-maps, world-map, map-report), scripts, and other plugins' steps such as kin-pairs (`lorewright plugins` lists them) |
-| `--note <notes>` | Only redraw these notes' maps |
+| `--steps <a,b>` | Only these steps: a plugin's by name, or one of its parts (`lorewright plugins` lists them), and scripts for the vault's own |
+| `--note <notes>` | Only these notes, for the steps that can work on some |
 
 *It changes the vault.*
 %% help: end %%

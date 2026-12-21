@@ -142,6 +142,8 @@ struct Site<'a> {
     browse: lorewright_core::browse::Config,
     views: Vec<lorewright_core::views::View>,
     types: Vec<String>,
+    /// Fields that say where a note is (`place = true` in the types), for notes not on the map.
+    place_fields: Vec<String>,
     /// The vault's calendar file (TOML text, empty when there is none), for the timeline.
     calendar: String,
 }
@@ -313,6 +315,9 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         maps,
         browse: lorewright_core::browse::Config::load(&vault.root),
         views: lorewright_core::views::load(&vault.root),
+        place_fields: lorewright_core::Schema::load(&vault.root.join(".types"))
+            .map(|s| s.place_fields().into_iter().map(str::to_string).collect())
+            .unwrap_or_default(),
         types: std::fs::read_dir(vault.root.join(".types"))
             .map(|d| {
                 let mut paths: Vec<_> = d
@@ -328,7 +333,8 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
                     .collect()
             })
             .unwrap_or_default(),
-        calendar: std::fs::read_to_string(vault.root.join(lorewright_timeline::CALENDAR)).unwrap_or_default(),
+        calendar: std::fs::read_to_string(vault.root.join(lorewright_calendar_model::CALENDAR))
+            .unwrap_or_default(),
     };
     let json = serde_json::to_string(&site).map_err(|e| e.to_string())?;
     let write =

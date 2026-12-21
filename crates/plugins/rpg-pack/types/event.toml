@@ -1,11 +1,12 @@
 name = "event"
 body = ["What Happened", "Causes", "Consequences", "Sources"]
+colour = { dark = "#E0A070", light = "#8E4E1F" }
 
 [fields]
 date = { type = "text", note = "when it began, in the world's own dating" }
 end = { type = "text", note = "when it ended" }
 era = { type = "text" }
-location = { type = "text" }
+location = { type = "text", place = true }
 participants = { type = "list<text>" }
 caused_by = { type = "list<text>" }
 caused = { type = "list<text>" }

@@ -11,6 +11,7 @@
 use std::path::Path;
 
 use clap::{Arg, ArgAction, Command as ClapCommand};
+use lorewright_plugin::Effect;
 use serde_json::{Value as Json, json};
 
 /// One command as an agent sees it.
@@ -26,17 +27,17 @@ pub struct Entry {
     pub details: String,
     pub args: Vec<ArgInfo>,
     pub examples: Vec<String>,
-    /// `read`, `write` (notes in the vault, journalled: `undo` takes it back), `files` (writes
-    /// files outside the notes), `git` or `computer` (installs on this computer).
-    pub effect: &'static str,
-    /// When it only changes something with a flag (`gen` with `--lock`), that flag.
-    pub effect_with: Option<&'static str>,
+    /// What it changes.
+    pub effect: Effect,
     /// `built-in`, or the plugin or extension that brings it.
     pub source: String,
     /// The group it is listed under.
     pub group: String,
     /// Whether the vault has its plugin switched on (built-ins always are).
     pub on: bool,
+    /// Its arguments are declared with clap, so `args` holds them; otherwise `details` spells them
+    /// out too.
+    pub declared: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -52,38 +53,32 @@ pub struct ArgInfo {
     pub repeatable: bool,
 }
 
-/// What a built-in command changes, and with which flag if only with one.
-fn built_in_effect(name: &str) -> (&'static str, Option<&'static str>) {
+/// What a built-in command changes. A plugin's says so itself ([`lorewright_plugin::Command`]).
+fn built_in_effect(name: &str) -> Effect {
     match name {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
-        | "apply" | "undo" | "fix" | "build" | "date set" | "dates migrate" | "maps new" | "maps place"
-        | "views save" | "views rm" | "act" => ("write", None),
-        "mentions" => ("write", Some("--link")),
-        "gen" => ("write", Some("--lock")),
-        "maps fill" => ("write", Some("--save")),
-        "plugins" => ("write", Some("--on/--off")),
-        "agents" => ("files", Some("--write")),
-        "types-rust" => ("files", Some("--out")),
-        n if n.starts_with("extension ") => match n {
-            "extension list" | "extension catalogue" => ("read", None),
-            _ => ("computer", None),
-        },
-        _ => ("read", None),
+        | "apply" | "undo" | "fix" | "build" | "views save" | "views rm" | "act" => Effect::Writes,
+        "mentions" => Effect::WritesWith("--link"),
+        "plugins" => Effect::WritesWith("--on/--off"),
+        "agents" => Effect::FilesWith("--write"),
+        "settings" => Effect::FilesWith("--set/--reset"),
+        "types-rust" => Effect::FilesWith("--out"),
+        "extension list" | "extension catalogue" => Effect::Reads,
+        n if n.starts_with("extension ") => Effect::Computer,
+        _ => Effect::Reads,
     }
 }
 
-fn plugin_effect(name: &str) -> (&'static str, Option<&'static str>) {
-    match name {
-        "export" => ("files", None),
-        "import" => ("write", None),
-        "handout" => ("files", None),
-        "handouts" => ("files", Some("--export")),
-        "site" => ("files", None),
-        "pull" | "publish" | "sync" => ("git", None),
-        "restore" => ("write", None),
-        _ => ("read", None),
-    }
-}
+/// The groups the CLI's own commands are listed under, in reading order.
+const BUILT_IN_GROUPS: &[&str] = &[
+    "Start here",
+    "Read and find",
+    "Change notes",
+    "Check and mend",
+    "Build",
+    "Extensions",
+    "Other",
+];
 
 fn group_of(name: &str) -> &'static str {
     let first = name.split(' ').next().unwrap_or(name);
@@ -94,9 +89,10 @@ fn group_of(name: &str) -> &'static str {
         }
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "history" | "undo" | "actions" | "act" => "Change notes",
-        "check" | "rules" | "fix" | "plugins" | "callouts" | "types-rust" => "Check and mend",
-        "timeline" | "when" | "between" | "alive" | "date" | "dates" => "Timeline",
-        "gen" | "here" | "trace" | "maps" | "build" => "Maps, generators and build",
+        "check" | "rules" | "fix" | "plugins" | "settings" | "hooks" | "callouts" | "types-rust" => {
+            "Check and mend"
+        }
+        "build" => "Build",
         "extension" => "Extensions",
         _ => "Other",
     }
@@ -107,57 +103,85 @@ pub fn catalogue(
     cli: &ClapCommand,
     plugins: &lorewright_plugin::Plugins,
     settings: &lorewright_plugin::Settings,
-    is_extension: &dyn Fn(&str) -> bool,
 ) -> Vec<Entry> {
     let mut out = Vec::new();
     for sub in cli.get_subcommands() {
         if sub.get_name() == "help" || sub.is_hide_set() {
             continue;
         }
-        walk(sub, "", &[], &mut out);
+        let from = Origin {
+            source: "built-in".into(),
+            group: group_of(sub.get_name()).into(),
+            effect: &built_in_effect,
+            on: true,
+        };
+        walk(sub, "", &[], &from, &mut out);
     }
     let built_in: std::collections::BTreeSet<String> = out.iter().map(|e| e.name.clone()).collect();
-    for p in plugins.all() {
+    for (p, c) in plugins.all_commands() {
         let info = p.info();
         let on = settings.is_on(&info);
-        for c in p.commands() {
-            if built_in.contains(c.name) {
-                continue; // a built-in of the same name wins
-            }
-            let (args_part, summary) = c.usage_and_summary();
-            let usage = format!("lorewright {} {}", c.name, args_part)
-                .trim_end()
-                .to_string();
-            let (details, examples) = split_examples(c.help);
-            let (effect, effect_with) = plugin_effect(c.name);
-            let extension = is_extension(info.id);
-            out.push(Entry {
-                name: c.name.to_string(),
-                usage,
-                summary: summary.clone(),
-                args: parse_help_args(&details),
-                details,
-                examples,
-                effect,
-                effect_with,
-                source: if extension {
-                    format!("extension {}", info.id)
-                } else {
-                    format!("plugin {}", info.id)
-                },
-                group: format!(
-                    "{} ({})",
-                    info.name,
-                    if extension { "extension" } else { "plugin" }
-                ),
-                on,
-            });
+        if built_in.contains(c.name) {
+            continue; // a built-in of the same name wins
         }
+        let extension = p.is_extension();
+        let source = if extension {
+            format!("extension {}", info.id)
+        } else {
+            format!("plugin {}", info.id)
+        };
+        let group = match c.group {
+            "" if extension => format!("{} (extension)", info.name),
+            "" => format!("{} (plugin)", info.name),
+            g => g.to_string(),
+        };
+        if let Some(args) = c.args {
+            let effect = |name: &str| {
+                args.effects
+                    .iter()
+                    .find(|(sub, _)| name.strip_prefix(c.name).is_some_and(|r| r.trim_start() == *sub))
+                    .map_or(c.effect, |(_, e)| *e)
+            };
+            let from = Origin {
+                source,
+                group,
+                effect: &effect,
+                on,
+            };
+            walk(&(args.clap)(), "", &[], &from, &mut out);
+            continue;
+        }
+        let (args_part, summary) = c.usage_and_summary();
+        let usage = format!("lorewright {} {}", c.name, args_part)
+            .trim_end()
+            .to_string();
+        let (details, examples) = split_examples(c.help);
+        out.push(Entry {
+            name: c.name.to_string(),
+            usage,
+            summary: summary.clone(),
+            args: parse_help_args(&details),
+            details,
+            examples,
+            effect: c.effect,
+            source,
+            group,
+            on,
+            declared: false,
+        });
     }
     out
 }
 
-fn walk(cmd: &ClapCommand, prefix: &str, inherited: &[String], out: &mut Vec<Entry>) {
+/// Where a clap command comes from: what its entries say beyond what clap knows.
+struct Origin<'a> {
+    source: String,
+    group: String,
+    effect: &'a dyn Fn(&str) -> Effect,
+    on: bool,
+}
+
+fn walk(cmd: &ClapCommand, prefix: &str, inherited: &[String], from: &Origin, out: &mut Vec<Entry>) {
     let name = if prefix.is_empty() {
         cmd.get_name().to_string()
     } else {
@@ -171,7 +195,7 @@ fn walk(cmd: &ClapCommand, prefix: &str, inherited: &[String], out: &mut Vec<Ent
     if !subs.is_empty() {
         // A group's examples go to the subcommands they use.
         for s in subs {
-            walk(s, &name, &examples, out);
+            walk(s, &name, &examples, from, out);
         }
         return;
     }
@@ -198,20 +222,19 @@ fn walk(cmd: &ClapCommand, prefix: &str, inherited: &[String], out: &mut Vec<Ent
     let args: Vec<ArgInfo> = cmd
         .get_arguments()
         .filter(|a| !a.is_global_set() && !a.is_hide_set() && a.get_id() != "help")
-        .map(|a| arg_info(&name, a))
+        .map(arg_info)
         .collect();
-    let (effect, effect_with) = built_in_effect(&name);
     out.push(Entry {
         usage: usage(&name, &args),
         summary,
         details,
         args,
         examples,
-        effect,
-        effect_with,
-        source: "built-in".into(),
-        group: group_of(&name).into(),
-        on: true,
+        effect: (from.effect)(&name),
+        source: from.source.clone(),
+        group: from.group.clone(),
+        on: from.on,
+        declared: true,
         name,
     });
 }
@@ -230,52 +253,16 @@ fn first_sentence(s: &str) -> String {
     s.trim_end_matches('.').to_string()
 }
 
-fn arg_info(cmd: &str, a: &Arg) -> ArgInfo {
+fn arg_info(a: &Arg) -> ArgInfo {
     let positional = a.is_positional();
     let takes_value = matches!(a.get_action(), ArgAction::Set | ArgAction::Append);
     let id = a.get_id().as_str().trim_end_matches('_');
-    let special = match (cmd, id) {
-        ("timeline", "from" | "to") => Some("date or note"),
-        ("maps fill", "save") => Some("note"),
-        ("gen", "off") => Some("stage"),
-        ("gen", "reroll") => Some("key"),
-        ("gen", "each") => Some("trait"),
-        ("plugins", "on" | "off") => Some("ids"),
-        _ => None,
-    };
+    // What a value is called comes from the argument itself: its `value_name`, or its own name.
     let value = (takes_value && !positional).then(|| {
-        if let Some(v) = special {
-            return v.to_string();
-        }
-        match id {
-            "where" => "query",
-            "fields" | "select" | "on" | "off" | "add" | "drop" | "steps" => "a,b",
-            "section" => "heading",
-            "in" => "folder",
-            "limit" | "seed" => "n",
-            "at" | "near" => "x,y",
-            "out" => "path",
-            "sets" => "field=value",
-            "from" | "to" if !positional => "note",
-            "for" => "claude,codex,gemini",
-            "view" => "name",
-            "only" => "path",
-            "pin" => "key.field=value",
-            "fix" => "conflict=fixer",
-            "request" | "save" => "file.json",
-            "spread" => "n",
-            "map" => "place",
-            "message" => "text",
-            "root" => "path",
-            _ => {
-                return a
-                    .get_value_names()
-                    .and_then(|v| v.first())
-                    .map(|v| v.to_string().to_lowercase())
-                    .unwrap_or_else(|| id.to_string());
-            }
-        }
-        .to_string()
+        a.get_value_names()
+            .and_then(|v| v.first())
+            .map(|v| v.to_string().to_lowercase())
+            .unwrap_or_else(|| id.to_string())
     });
     let default: Vec<String> = a
         .get_default_values()
@@ -414,7 +401,7 @@ fn parse_help_args(help: &str) -> Vec<ArgInfo> {
             let mut words = lhs.split_whitespace();
             let Some(flag) = words.next() else { continue };
             let flag = flag.trim_end_matches(',');
-            let value: Option<String> = words.next().map(|v| v.to_string());
+            let value: Option<String> = words.next().map(|v| v.trim_matches(['<', '>']).to_string());
             let default = help
                 .split("(default ")
                 .nth(1)
@@ -451,8 +438,8 @@ pub fn to_json(e: &Entry) -> Json {
             j
         }).collect::<Vec<_>>(),
         "examples": e.examples,
-        "effect": e.effect,
-        "effect_with": e.effect_with,
+        "effect": e.effect.name(),
+        "effect_with": e.effect.flag(),
         "source": e.source,
         "group": e.group,
         "on": e.on,
@@ -463,7 +450,7 @@ pub fn to_json(e: &Entry) -> Json {
 pub fn global_options(cli: &ClapCommand) -> Vec<ArgInfo> {
     cli.get_arguments()
         .filter(|a| a.is_global_set())
-        .map(|a| arg_info("", a))
+        .map(arg_info)
         .collect()
 }
 
@@ -484,6 +471,8 @@ pub fn text_list(list: &[Entry]) -> String {
     s
 }
 
+/// The groups, in the order they are listed: the built-in commands' own in reading order, then
+/// the ones the plugins' commands name, in the plugins' order.
 fn groups(list: &[Entry]) -> Vec<String> {
     let mut g: Vec<String> = Vec::new();
     for e in list {
@@ -491,17 +480,12 @@ fn groups(list: &[Entry]) -> Vec<String> {
             g.push(e.group.clone());
         }
     }
-    // The built-in groups in reading order, then the plugins'.
-    let order = [
-        "Start here",
-        "Read and find",
-        "Change notes",
-        "Check and mend",
-        "Timeline",
-        "Maps, generators and build",
-        "Extensions",
-    ];
-    g.sort_by_key(|x| order.iter().position(|o| o == x).unwrap_or(order.len()));
+    g.sort_by_key(|x| {
+        BUILT_IN_GROUPS
+            .iter()
+            .position(|o| o == x)
+            .unwrap_or(BUILT_IN_GROUPS.len())
+    });
     g
 }
 
@@ -511,7 +495,7 @@ pub fn full_text(e: &Entry) -> String {
     if !e.details.is_empty() {
         s.push_str(&format!("\n{}\n", e.details));
     }
-    if e.source == "built-in" && !e.args.is_empty() {
+    if e.declared && !e.args.is_empty() {
         s.push('\n');
         for a in &e.args {
             s.push_str(&format!("  {:<22} {}\n", arg_label(a), arg_help(a)));
@@ -557,16 +541,15 @@ fn arg_help(a: &ArgInfo) -> String {
 
 fn effect_words(e: &Entry) -> String {
     let what = match e.effect {
-        "read" => "nothing (read only)",
-        "write" => {
+        Effect::Reads => "nothing (read only)",
+        Effect::Writes | Effect::WritesWith(_) => {
             "notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff)"
         }
-        "files" => "files outside the notes",
-        "git" => "the git repository (commits, pulls or pushes)",
-        "computer" => "what is installed on this computer",
-        _ => e.effect,
+        Effect::Files | Effect::FilesWith(_) => "files outside the notes",
+        Effect::Git => "the git repository (commits, pulls or pushes)",
+        Effect::Computer => "what is installed on this computer",
     };
-    match e.effect_with {
+    match e.effect.flag() {
         Some(flag) => format!("{what}, only with {flag}; otherwise nothing"),
         None => what.to_string(),
     }
@@ -591,8 +574,20 @@ pub fn distance(a: &str, b: &str) -> usize {
 /// Where each agent looks.
 pub const TARGETS: &[&str] = &["claude", "codex", "gemini"];
 
-/// The skill's main file.
-pub fn skill_md(list: &[Entry], vault_name: Option<&str>) -> String {
+/// The running plugins' own recipes for the skill, each with its plugin's name.
+pub fn plugin_recipes(
+    plugins: &lorewright_plugin::Plugins,
+    settings: &lorewright_plugin::Settings,
+) -> Vec<(&'static str, &'static str)> {
+    plugins
+        .enabled(settings)
+        .map(|p| (p.info().name, p.recipes()))
+        .filter(|(_, lines)| !lines.is_empty())
+        .collect()
+}
+
+/// The skill's main file. `recipes` are the running plugins' ([`plugin_recipes`]).
+pub fn skill_md(list: &[Entry], recipes: &[(&str, &str)], vault_name: Option<&str>) -> String {
     let mut s = String::new();
     s.push_str(SKILL_HEAD);
     if let Some(v) = vault_name {
@@ -601,17 +596,24 @@ pub fn skill_md(list: &[Entry], vault_name: Option<&str>) -> String {
         ));
     }
     s.push_str(SKILL_BODY);
+    for (plugin, lines) in recipes {
+        s.push_str(&format!(
+            "\nWith the {plugin} plugin on:\n```\n{}\n```\n",
+            lines.trim()
+        ));
+    }
+    s.push_str(SKILL_REST);
     s.push_str("\n## Every command\n\nOne line each; `lorewright <command> --help` or [reference.md](reference.md) for the rest.\n");
     for g in groups(list) {
         s.push_str(&format!("\n### {g}\n\n"));
         for e in list.iter().filter(|e| e.group == g && e.on) {
-            let mark = match (e.effect, e.effect_with) {
-                ("read", _) => "",
-                (_, Some(_)) => " *(changes with a flag)*",
-                ("write", None) => " *(changes notes)*",
-                ("files", None) => " *(writes files)*",
-                ("git", None) => " *(git)*",
-                _ => " *(installs)*",
+            let mark = match e.effect {
+                Effect::Reads => "",
+                Effect::WritesWith(_) | Effect::FilesWith(_) => " *(changes with a flag)*",
+                Effect::Writes => " *(changes notes)*",
+                Effect::Files => " *(writes files)*",
+                Effect::Git => " *(git)*",
+                Effect::Computer => " *(installs)*",
             };
             s.push_str(&format!("- `{}`: {}{mark}\n", e.usage, e.summary));
         }
@@ -645,13 +647,13 @@ pub fn reference_md(list: &[Entry], globals: &[ArgInfo]) -> String {
                 e.name, e.summary, e.usage
             ));
             if !e.details.is_empty() {
-                if e.source == "built-in" {
+                if e.declared {
                     s.push_str(&format!("\n{}\n", e.details));
                 } else {
                     s.push_str(&format!("\n```\n{}\n```\n", e.details));
                 }
             }
-            if e.source == "built-in" && !e.args.is_empty() {
+            if e.declared && !e.args.is_empty() {
                 s.push('\n');
                 for a in &e.args {
                     s.push_str(&format!("- `{}`: {}\n", arg_label(a), arg_help(a)));
@@ -806,9 +808,6 @@ one go and records it so `lorewright undo` takes it back.
 Find something:
 ```
 lorewright query 'settlement && province == [[Greyvale]]' --select size,controlled_by --json
-lorewright refs "Greyvale" --json            # who links to it, and the sentence for each mention
-lorewright around "Greyvale" --depth 2 --where character
-lorewright chains "Aldric Vey" "Millford"    # how two notes are connected
 lorewright mentions "Greyvale"               # named in text but not linked
 lorewright missing --limit 20                # linked but not written yet
 ```
@@ -849,7 +848,10 @@ lorewright check --summary
 lorewright check --only Places --json        # each finding has an id and its fixers
 lorewright fix <id> --dry-run                # or fix <id>=<fixer>, or fix --all
 ```
+"#;
 
+/// What follows the recipes.
+const SKILL_REST: &str = r#"
 ## Queries
 
 `settlement && province == [[Greyvale]] && population > 500`. A bare word is a trait test
@@ -869,6 +871,45 @@ list`) are named queries: `--view <name>` wherever `--where` is taken.
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_skills_own_recipes_use_built_in_commands_only() {
+        // A plugin's commands may be off: its recipes come from the plugin (`Plugin::recipes`).
+        let cli = <crate::Cli as clap::CommandFactory>::command();
+        for l in SKILL_BODY
+            .lines()
+            .chain(SKILL_REST.lines())
+            .filter_map(|l| l.strip_prefix("lorewright "))
+        {
+            let name = l.split(' ').next().unwrap();
+            assert!(
+                cli.find_subcommand(name).is_some(),
+                "`{name}` isn't a built-in command"
+            );
+        }
+    }
+
+    #[test]
+    fn plugin_recipes_use_the_plugins_own_commands_and_go_with_it() {
+        let plugins = lorewright_plugin::Plugins::new(lorewright_registry::built_in());
+        for p in plugins.all() {
+            let own: Vec<&str> = p.commands().iter().map(|c| c.name).collect();
+            for l in p.recipes().lines() {
+                let words = l.strip_prefix("lorewright ").unwrap_or_else(|| panic!("{l}"));
+                let ok = own
+                    .iter()
+                    .any(|c| words == *c || words.starts_with(&format!("{c} ")));
+                assert!(ok, "{}: {l}", p.info().id);
+            }
+        }
+        let mut settings = lorewright_plugin::Settings::default();
+        assert!(
+            skill_md(&[], &plugin_recipes(&plugins, &settings), None).contains("With the Graph plugin on:")
+        );
+        settings.set(&plugins.get("graph").unwrap().info(), false);
+        let off = skill_md(&[], &plugin_recipes(&plugins, &settings), None);
+        assert!(!off.contains("lorewright refs"));
+    }
 
     #[test]
     fn splice_replaces_an_earlier_block_and_keeps_the_rest() {

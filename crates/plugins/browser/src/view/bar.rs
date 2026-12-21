@@ -7,8 +7,9 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::browse::{self, Kind, Mode, Output, Part};
+use lorewright_plugin_ui::{Handoff, ViewId};
 
-use super::{Boxes, ContentBrowser, chip, link_style};
+use super::{Boxes, ContentBrowser, PANEL, chip, link_style};
 
 /// Most options an open field shows; Search finds the rest.
 const MAX_OPTIONS: usize = 60;
@@ -46,41 +47,30 @@ impl ContentBrowser {
                     .label("Save view")
                     .on_click(cx.listener(|this, _, _, cx| this.save_view(cx))),
             )
-            .child(
-                Button::new("show-on-timeline")
-                    .ghost()
-                    .small()
-                    .label("Show on timeline")
-                    .tooltip("Draw only these notes on the Timeline")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let q = {
-                            let (host, config) = (this.host.clone(), &this.config);
-                            let Some(vault) = host.vault(cx) else { return };
-                            browse::to_query(
-                                &browse::Ctx::new(&vault.notes, host.schema(cx), config),
-                                &this.state,
-                            )
-                        };
-                        this.host.hand_query("TimelineView", q, cx);
-                    })),
-            )
-            .child(
-                Button::new("show-in-graph")
-                    .ghost()
-                    .small()
-                    .label("Show in graph")
-                    .tooltip("Narrow the Graph to these notes: its rings, references and the notes chains pass through")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let q = {
-                            let (host, config) = (this.host.clone(), &this.config);
-                            let Some(vault) = host.vault(cx) else { return };
-                            browse::to_query(
-                                &browse::Ctx::new(&vault.notes, host.schema(cx), config),
-                                &this.state,
-                            )
-                        };
-                        this.host.hand_query("GraphView", q, cx);
-                    })),
+            // Each other view that takes a query: the timeline, the graph...
+            .children(
+                self.host
+                    .takers(cx)
+                    .into_iter()
+                    .filter(|t| t.view != ViewId(PANEL))
+                    .map(|t| {
+                        Button::new(SharedString::from(format!("show-in-{}", t.view.0)))
+                            .ghost()
+                            .small()
+                            .label(t.label(0))
+                            .tooltip(t.takes.about)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let q = {
+                                    let (host, config) = (this.host.clone(), &this.config);
+                                    let Some(vault) = host.vault(cx) else { return };
+                                    browse::to_query(
+                                        &browse::Ctx::new(&vault.notes, host.schema(cx), config),
+                                        &this.state,
+                                    )
+                                };
+                                this.host.hand(t.view, Handoff::Query(q), cx);
+                            }))
+                    }),
             )
             .child(
                 div()

@@ -13,8 +13,6 @@
 //! that shows notes can draw it. A block whose renderer fails is left as it was, and the trouble
 //! is reported under `lorewright hooks`.
 
-use std::sync::RwLock;
-
 /// One code-block language a plugin draws.
 #[derive(Clone, Copy)]
 pub struct Renderer {
@@ -22,27 +20,19 @@ pub struct Renderer {
     pub lang: &'static str,
     /// One line for `lorewright plugins`.
     pub about: &'static str,
-    /// The block's text (without the fences) to Markdown.
-    pub run: fn(lang: &str, code: &str) -> Result<String, String>,
+    /// The language and the block's text (without the fences) to Markdown.
+    pub run: &'static (dyn Fn(&str, &str) -> Result<String, String> + Sync),
 }
 
-static RENDERERS: RwLock<Vec<(&'static str, Renderer)>> = RwLock::new(Vec::new());
-
-/// Make these the renderers, with the plugin each came from. A language given twice keeps the
-/// first.
-pub fn set_renderers(list: Vec<(&'static str, Renderer)>) {
-    let mut keep: Vec<(&'static str, Renderer)> = Vec::new();
-    for (p, r) in list {
-        if !keep.iter().any(|(_, k)| k.lang.eq_ignore_ascii_case(r.lang)) {
-            keep.push((p, r));
-        }
-    }
-    *RENDERERS.write().unwrap_or_else(|e| e.into_inner()) = keep;
+/// Whether any plugin may change what [`prepare`] is given (so it isn't just a copy).
+pub fn draws(md: &str) -> bool {
+    crate::hook::listening(crate::hook::RENDER_BODY)
+        || ((md.contains("```") || md.contains("~~~")) && !crate::snapshot::current().renderers.is_empty())
 }
 
 /// The installed renderers, with the plugin each came from.
 pub fn renderers() -> Vec<(&'static str, Renderer)> {
-    RENDERERS.read().unwrap_or_else(|e| e.into_inner()).clone()
+    crate::snapshot::current().renderers.clone()
 }
 
 /// The Markdown with every code block that has a renderer drawn by it.
@@ -78,7 +68,7 @@ pub fn expand(md: &str) -> String {
             continue;
         };
         let code = lines[i + 1..end].join("\n");
-        let drawn = std::panic::catch_unwind(|| (r.run)(lang, &code));
+        let drawn = crate::crash::catch(|| (r.run)(lang, &code));
         match drawn {
             Ok(Ok(text)) => out.push(text),
             Ok(Err(e)) => {
@@ -112,6 +102,7 @@ pub fn prepare(md: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::snapshot::{Snapshot, pin};
 
     fn shout(_: &str, code: &str) -> Result<String, String> {
         if code.contains("bad") {
@@ -122,20 +113,31 @@ mod tests {
 
     #[test]
     fn draws_its_blocks_and_leaves_the_rest() {
-        set_renderers(vec![(
-            "t",
-            Renderer {
-                lang: "shouttest",
-                about: "",
-                run: shout,
-            },
-        )]);
+        let renderer = |plugin, run| {
+            (
+                plugin,
+                Renderer {
+                    lang: "shouttest",
+                    about: "",
+                    run,
+                },
+            )
+        };
+        let installed = Snapshot {
+            // A language given twice keeps the first.
+            renderers: vec![
+                renderer("t", &shout),
+                renderer("late", &|_, _| Err("never asked".into())),
+            ],
+            ..Default::default()
+        };
+        let _pinned = pin(installed.settled());
+        assert!(draws("```shouttest\nhi\n```") && !draws("plain"));
         let md =
             "a\n```shouttest\nhi\nthere\n```\n```rust\nfn x\n```\n~~~shouttest\nbad\n~~~\n```shouttest\nopen";
         assert_eq!(
             expand(md),
             "a\n**HI\nTHERE**\n```rust\nfn x\n```\n~~~shouttest\nbad\n~~~\n```shouttest\nopen"
         );
-        set_renderers(Vec::new());
     }
 }

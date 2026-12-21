@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod agents;
-mod timeline;
 
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
@@ -30,7 +29,7 @@ use serde_json::{Value as Json, json};
 )]
 struct Cli {
     /// The vault's repo root (holds docs/ and .types/).
-    #[arg(long, global = true, default_value = ".")]
+    #[arg(long, global = true, default_value = ".", value_name = "path")]
     root: PathBuf,
     /// Machine-readable output.
     #[arg(long, global = true)]
@@ -87,7 +86,7 @@ enum ExtCmd {
         /// The built extension's folder.
         dir: PathBuf,
         /// The catalogue folder.
-        #[arg(long)]
+        #[arg(long, value_name = "path")]
         out: PathBuf,
     },
 }
@@ -117,10 +116,10 @@ enum Cmd {
         #[arg(long)]
         write: bool,
         /// Which agents to write for: claude, codex, gemini (default: all three).
-        #[arg(long = "for", value_delimiter = ',')]
+        #[arg(long = "for", value_delimiter = ',', value_name = "claude,codex,gemini")]
         for_: Vec<String>,
         /// Instead, write SKILL.md and reference.md into this folder.
-        #[arg(long)]
+        #[arg(long, value_name = "path")]
         out: Option<PathBuf>,
         /// Leave out what this vault's plugins and extensions add: only the built-in commands and
         /// the plugins switched on by default (for a skill that ships with Lorewright).
@@ -136,7 +135,7 @@ enum Cmd {
         #[arg(long)]
         summary: bool,
         /// Only findings whose path contains this text.
-        #[arg(long, default_value = "")]
+        #[arg(long, default_value = "", value_name = "path")]
         only: String,
         /// Time loading the vault and each rule, slowest first, instead of listing findings.
         #[arg(long)]
@@ -150,10 +149,10 @@ enum Cmd {
         /// The note's name (or an alias). Case and apostrophes are forgiven.
         note: String,
         /// Comma-separated fields to show (default: all).
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         fields: Vec<String>,
         /// Show only this section of the body (heading text).
-        #[arg(long)]
+        #[arg(long, value_name = "heading")]
         section: Option<String>,
         /// Include the whole body.
         #[arg(long)]
@@ -180,16 +179,16 @@ enum Cmd {
         #[arg(default_value = "")]
         expr: String,
         /// Run a saved view instead (by name).
-        #[arg(long)]
+        #[arg(long, value_name = "name")]
         view: Option<String>,
         /// Comma-separated fields to print for each match.
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         select: Vec<String>,
         /// Print only how many match.
         #[arg(long)]
         count: bool,
         /// At most this many matches (0: all).
-        #[arg(long, default_value_t = 0)]
+        #[arg(long, default_value_t = 0, value_name = "n")]
         limit: usize,
     },
     /// Set a field (lists take several values). Two-way links are kept in step.
@@ -202,7 +201,7 @@ enum Cmd {
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Add items to a list field. `add <note> <field> <items...>` or with --where.
@@ -214,7 +213,7 @@ enum Cmd {
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Remove items from a list field (or clear a scalar). Like `add`.
@@ -227,7 +226,7 @@ enum Cmd {
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Rename a note and fix every link to it.
@@ -250,7 +249,7 @@ enum Cmd {
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Rename or move a folder (under docs/) with every note in it. `move-folder Places World/Places`
@@ -274,12 +273,12 @@ enum Cmd {
         #[arg(long = "in", default_value = "")]
         folder: String,
         /// field=value, one or more (`--set race=Leonin house="House Medani"`); lists split on ';'.
-        #[arg(long = "set", num_args = 1..)]
+        #[arg(long = "set", num_args = 1.., value_name = "field=value")]
         sets: Vec<String>,
         /// Make it in the context of this note: a character from a house gets the house and
         /// affiliation, a settlement from a region gets the province and continent, and the
         /// folder is where that kind of note already lives nearest it.
-        #[arg(long)]
+        #[arg(long, value_name = "note")]
         from: Option<String>,
     },
     /// Write a note's text: one section (`--section Description`, sub-sections included), or the
@@ -292,7 +291,7 @@ enum Cmd {
         /// The note to write in.
         note: String,
         /// The heading whose section to write (its words, with or without the #s).
-        #[arg(long)]
+        #[arg(long, value_name = "heading")]
         section: Option<String>,
         /// Add to the end of the section (or body) instead of replacing it.
         #[arg(long)]
@@ -312,13 +311,13 @@ enum Cmd {
         #[arg(required_unless_present = "where_")]
         note: Option<String>,
         /// Comma-separated traits to add (their empty fields come with them).
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         add: Vec<String>,
         /// Comma-separated traits to drop.
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         drop: Vec<String>,
         /// Every note this query matches.
-        #[arg(long = "where")]
+        #[arg(long = "where", value_name = "query")]
         where_: Option<String>,
     },
     /// Run many commands as one change: a JSON-lines file (or - for stdin), one object a line,
@@ -339,14 +338,14 @@ enum Cmd {
     #[command(after_help = "Examples:\n  lorewright missing --limit 10 --json")]
     Missing {
         /// How many to list.
-        #[arg(long, default_value_t = 30)]
+        #[arg(long, default_value_t = 30, value_name = "n")]
         limit: usize,
     },
     /// Notes nothing links to.
     #[command(after_help = "Examples:\n  lorewright orphans --only Places")]
     Orphans {
         /// Only notes whose path contains this text.
-        #[arg(long, default_value = "")]
+        #[arg(long, default_value = "", value_name = "path")]
         only: String,
     },
     /// Notes that name this one (or an alias) in plain text without linking it. With --all, every
@@ -370,7 +369,7 @@ enum Cmd {
         #[arg(long)]
         link: bool,
         /// How many to list.
-        #[arg(long, default_value_t = 50)]
+        #[arg(long, default_value_t = 50, value_name = "n")]
         limit: usize,
     },
     /// Counts by trait, status and folder.
@@ -383,10 +382,10 @@ enum Cmd {
     )]
     Plugins {
         /// Switch these on (plugin ids).
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "ids")]
         on: Vec<String>,
         /// Switch these off.
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "ids")]
         off: Vec<String>,
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
@@ -426,18 +425,16 @@ enum Cmd {
     /// A command a plugin adds (`lorewright plugins` lists them).
     #[command(external_subcommand)]
     Plugin(Vec<String>),
-    /// Bring generated parts up to date: the map at the top of each placed note, the World Map
-    /// note, a report of where the map and notes disagree, then the vault's own steps
-    /// (.lorewright/build.toml).
-    #[command(
-        after_help = "Examples:\n  lorewright build --dry-run\n  lorewright build --steps place-maps --note Millford"
-    )]
+    /// Bring generated parts up to date: runs each switched-on plugin's build steps
+    /// (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one
+    /// checked change.
+    #[command(after_help = "Examples:\n  lorewright build --dry-run\n  lorewright build --steps scripts")]
     Build {
-        /// Only these steps: maps (or its parts place-maps, world-map, map-report), scripts, and
-        /// other plugins' steps such as kin-pairs (`lorewright plugins` lists them).
-        #[arg(long, value_delimiter = ',')]
+        /// Only these steps: a plugin's by name, or one of its parts (`lorewright plugins` lists
+        /// them), and scripts for the vault's own.
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         steps: Vec<String>,
-        /// Only redraw these notes' maps.
+        /// Only these notes, for the steps that can work on some.
         #[arg(long = "note")]
         notes: Vec<String>,
     },
@@ -453,7 +450,7 @@ enum Cmd {
     #[command(after_help = "Examples:\n  lorewright history --limit 5")]
     History {
         /// How many changes to list.
-        #[arg(long, default_value_t = 20)]
+        #[arg(long, default_value_t = 20, value_name = "n")]
         limit: usize,
     },
     /// Undo the newest change. Refuses if a file it touched has changed since.
@@ -470,12 +467,12 @@ enum Cmd {
     #[command(after_help = "Examples:\n  lorewright types-rust --out src/fields.rs")]
     TypesRust {
         /// Write the module to this file instead of printing it.
-        #[arg(long)]
+        #[arg(long, value_name = "path")]
         out: Option<PathBuf>,
     },
     /// Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
     /// fixer, `fix one-way-link:3f9a2c1b=unlist` picks one. `--all` mends every finding that has a
-    /// fixer, with its first. With --dry-run, shows the diff only.
+    /// fixer, with its first, leaving out fixes that are only a guess. With --dry-run, shows the diff only.
     #[command(
         after_help = "Examples:\n  lorewright check --json\n  lorewright fix one-way-link:3f9a2c1b --dry-run\n  lorewright fix one-way-link:3f9a2c1b=unlist\n  lorewright fix --all --dry-run"
     )]
@@ -504,181 +501,8 @@ enum Cmd {
         #[arg(long)]
         note: Option<String>,
         /// Text in the note's body to act on, as if selected (the first place it appears).
-        #[arg(long)]
+        #[arg(long, value_name = "a,b")]
         select: Option<String>,
-    },
-    /// Make notes with the vault's generators and pipelines (the generators plugin). Shows the draft
-    /// and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and
-    /// --request, changing it with --pin, --reroll, --off and --fix.
-    #[command(
-        after_help = "Examples:\n  lorewright gen list\n  lorewright gen village --from Greyvale --seed 7 --save draft.json\n  lorewright gen --request draft.json --reroll inn --save draft.json\n  lorewright gen --request draft.json --lock"
-    )]
-    Gen {
-        /// A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name).
-        /// `list` lists them; `check` checks the vault's generator files.
-        run: Option<String>,
-        /// The note to start from (a city, a house...).
-        #[arg(long)]
-        from: Option<String>,
-        /// Random seed, for a draft you can make again.
-        #[arg(long)]
-        seed: Option<u64>,
-        /// Switch an optional stage off (repeatable).
-        #[arg(long)]
-        off: Vec<String>,
-        /// Give a field by hand: key.field=value (values split on ';'). Repeatable.
-        #[arg(long)]
-        pin: Vec<String>,
-        /// Reroll one draft by key (repeatable).
-        #[arg(long)]
-        reroll: Vec<String>,
-        /// Apply a conflict's fixer: conflict=fixer (repeatable).
-        #[arg(long)]
-        fix: Vec<String>,
-        /// Start from a saved request (JSON).
-        #[arg(long)]
-        request: Option<PathBuf>,
-        /// Save the request (after the changes above) to a file.
-        #[arg(long)]
-        save: Option<PathBuf>,
-        /// Write the drafts as notes, in one transaction.
-        #[arg(long)]
-        lock: bool,
-        /// Make it at a point on the world map ("x,y" fractions): it reads its surroundings there,
-        /// and locking in places it on the map.
-        #[arg(long)]
-        at: Option<String>,
-        /// Dry-run it from every note with this trait and list the gaps in the lore it ran into.
-        #[arg(long)]
-        each: Option<String>,
-    },
-    /// What the world map knows about a point ("x,y" fractions): the region, rivers, coast,
-    /// mountains and settlements around it. What a generator made there reads as `{here.*}`.
-    #[command(after_help = "Examples:\n  lorewright here 0.42,0.31 --json")]
-    Here {
-        /// A point on the world map, "x,y" fractions of the picture (from the left, from the top).
-        at: String,
-    },
-    /// Follow the painted map from one point to another (map fractions "x,y"), along pixels like
-    /// those at the two ends: prints the corners as JSON, ready for the map file.
-    #[command(after_help = "Examples:\n  lorewright trace 0.40,0.30 0.47,0.52")]
-    Trace {
-        /// Start point, "x,y" map fractions.
-        from: String,
-        /// End point, "x,y" map fractions.
-        to: String,
-        /// The place whose map to follow (default: the world map).
-        #[arg(long)]
-        map: Option<String>,
-    },
-    /// The vault's maps: the world map, and maps of single places (a city, a district).
-    #[command(
-        after_help = "Examples:\n  lorewright maps list\n  lorewright maps find Millford\n  lorewright maps place Greyvale \"Old Gate\" --near 0.5,0.5"
-    )]
-    Maps {
-        #[command(subcommand)]
-        action: MapCmd,
-    },
-    /// Dated notes in order (ages, events, lives), in the world's own dates.
-    #[command(
-        after_help = "Examples:\n  lorewright timeline --where character --from '2A 400' --to '2A 500' --json"
-    )]
-    Timeline {
-        /// Only notes this query matches.
-        #[arg(long = "where")]
-        where_: Option<String>,
-        /// From this date or note.
-        #[arg(long)]
-        from: Option<String>,
-        /// Up to this date or note.
-        #[arg(long)]
-        to: Option<String>,
-    },
-    /// When a note happened: its date in world form, the absolute year, and how sure it is.
-    #[command(after_help = "Examples:\n  lorewright when \"Fall of Ashford\" --json")]
-    When {
-        /// A dated note.
-        note: String,
-    },
-    /// What happened between two dates or notes.
-    #[command(after_help = "Examples:\n  lorewright between \"Fall of Ashford\" \"2A 500\" --where event")]
-    Between {
-        /// A date (`2A 450`, `11500`) or a dated note.
-        a: String,
-        /// Another date or dated note.
-        b: String,
-        /// Only notes this query matches.
-        #[arg(long = "where")]
-        where_: Option<String>,
-    },
-    /// Who was alive at a date (or during a note's span).
-    #[command(after_help = "Examples:\n  lorewright alive '2A 450' --where 'house == [[House Vey]]'")]
-    Alive {
-        /// A date (`2A 450`) or a note, for its span.
-        date: String,
-        /// Only people this query matches.
-        #[arg(long = "where")]
-        where_: Option<String>,
-    },
-    /// Change a note's date.
-    #[command(after_help = "Examples:\n  lorewright date set \"Fall of Ashford\" '2A 452' --dry-run")]
-    Date {
-        #[command(subcommand)]
-        action: timeline::DateCmd,
-    },
-    /// Work on dates across the vault.
-    #[command(after_help = "Examples:\n  lorewright dates migrate --dry-run")]
-    Dates {
-        #[command(subcommand)]
-        action: timeline::DatesCmd,
-    },
-}
-
-#[derive(Subcommand)]
-enum MapCmd {
-    /// Every map, nested under the map it sits in, with how many places each has.
-    List,
-    /// Give a place a map of its own from a picture: copies it to images/maps/ and starts
-    /// maps/<place>.json (same format as the world map, keyed by note name).
-    New {
-        /// The note the map is of.
-        place: String,
-        /// The picture file.
-        picture: PathBuf,
-    },
-    /// Put a note on a place's map as a point: at "x,y" (map fractions), or on a free spot of dry
-    /// land near the middle (or near --near "x,y").
-    Place {
-        /// The place whose map it goes on.
-        map: String,
-        /// The note to place.
-        name: String,
-        /// Exactly here, "x,y" map fractions.
-        #[arg(long)]
-        at: Option<String>,
-        /// On free dry land near "x,y".
-        #[arg(long)]
-        near: Option<String>,
-    },
-    /// Which maps a note is on, and where.
-    Find {
-        /// The note to look for.
-        name: String,
-    },
-    /// Smart region fill: the outline of the painted region around "x,y" (map fractions), as an
-    /// area's corners. With --save NAME it is written to the map as NAME's area.
-    Fill {
-        /// A point inside the region, "x,y" map fractions.
-        at: String,
-        /// The place whose map to fill on (default: the world map).
-        #[arg(long)]
-        map: Option<String>,
-        /// How far the fill spreads into different colours (default 30).
-        #[arg(long, default_value_t = 30.)]
-        spread: f64,
-        /// Write the outline as this note's area.
-        #[arg(long)]
-        save: Option<String>,
     },
 }
 
@@ -691,10 +515,10 @@ enum ViewCmd {
         /// The view's name.
         name: String,
         /// Comma-separated fields to print for each match.
-        #[arg(long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',', value_name = "a,b")]
         select: Vec<String>,
         /// At most this many (0: all).
-        #[arg(long, default_value_t = 0)]
+        #[arg(long, default_value_t = 0, value_name = "n")]
         limit: usize,
     },
     /// Save a query as a view (replaces a view of the same name).
@@ -723,24 +547,53 @@ struct Ctx {
     quiet: bool,
 }
 
+impl Ctx {
+    /// The same, as a plugin's command `name` gets it.
+    fn plugin<'a>(&'a self, name: &'a str) -> lorewright_plugin::CommandCx<'a> {
+        lorewright_plugin::CommandCx {
+            json: self.json,
+            dry_run: self.dry_run,
+            force: self.force,
+            quiet: self.quiet,
+            ..lorewright_plugin::CommandCx::new(&self.root, &self.vault, self.schema.as_ref(), name)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     use clap::{CommandFactory, FromArgMatches};
-    // The plugins' commands aren't clap's, so name them under the built-in ones.
+    // The plugins' commands that declare their arguments join the built-in ones, so clap checks them
+    // and writes their help; the others are named under them.
     let mut extra = String::from(
         "Plugin commands (`lorewright <command> --help` for one; `lorewright plugins` for all):\n",
     );
-    for p in plugins().all() {
-        for c in p.commands() {
-            let first = c.about.split(": ").last().unwrap_or(c.about);
-            extra.push_str(&format!(
-                "  {:<12} {}\n",
-                c.name,
-                first.split(". ").next().unwrap_or(first)
-            ));
+    let all = plugins();
+    let mut command = Cli::command();
+    let mut declared = Vec::new();
+    for (_, c) in all.all_commands() {
+        if command.find_subcommand(c.name).is_some() {
+            continue; // that name is taken: `lorewright plugins` says by whom
         }
+        if let Some(args) = c.args {
+            command = command.subcommand((args.clap)());
+            declared.push(c.name);
+            continue;
+        }
+        let first = c.about.split(": ").last().unwrap_or(c.about);
+        extra.push_str(&format!(
+            "  {:<12} {}\n",
+            c.name,
+            first.split(". ").next().unwrap_or(first)
+        ));
     }
-    let matches = Cli::command().after_help(extra).get_matches();
-    let mut cli = match Cli::from_arg_matches(&matches) {
+    let matches = command.after_help(extra).get_matches();
+    let parsed = if matches.subcommand_name().is_some_and(|n| declared.contains(&n)) {
+        // Its words are good; `run` gets them as they are, like any plugin command's.
+        Cli::try_parse()
+    } else {
+        Cli::from_arg_matches(&matches)
+    };
+    let mut cli = match parsed {
         Ok(c) => c,
         Err(e) => e.exit(),
     };
@@ -770,6 +623,10 @@ fn lift_globals(cli: &mut Cli) {
     let mut it = std::mem::take(words).into_iter();
     while let Some(w) = it.next() {
         match w.as_str() {
+            "--" => {
+                kept.push(w);
+                kept.extend(it.by_ref());
+            }
             "--json" => cli.json = true,
             "--dry-run" => cli.dry_run = true,
             "--force" => cli.force = true,
@@ -926,19 +783,6 @@ fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Stop with a clear message when a command's plugin is switched off for this vault.
-fn need(root: &std::path::Path, id: &str) -> Res<()> {
-    let all = plugins();
-    let p = all.get(id).ok_or_else(|| format!("no plugin called '{id}'"))?;
-    if lorewright_plugin::Settings::load(root)?.is_on(&p.info()) {
-        Ok(())
-    } else {
-        Err(format!(
-            "the {id} plugin is off for this vault (lorewright plugins --on {id})"
-        ))
-    }
-}
-
 fn run(cli: Cli) -> Res<ExitCode> {
     if let Cmd::Extension(e) = &cli.cmd {
         return cmd_extension(e, cli.json);
@@ -962,8 +806,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     {
         let switches = lorewright_plugin::Settings::load(&cli.root)?;
         let all = plugins();
-        all.install(&switches);
-        for e in all.install_settings(&switches, &cli.root) {
+        for e in lorewright_registry::install(&all, &switches, Some(&cli.root)) {
             eprintln!("warning: {e}");
         }
     }
@@ -1158,25 +1001,29 @@ fn run(cli: Cli) -> Res<ExitCode> {
         }
         Cmd::Plugin(words) => {
             let (name, args) = words.split_first().ok_or("no command given")?;
-            let settings = lorewright_plugin::Settings::load(&cx.root)?;
-            let command = plugins()
-                .command(&settings, name)
-                .ok_or_else(|| format!("no command '{name}' (lorewright --help, lorewright plugins)"))?;
-            let pcx = lorewright_plugin::CommandCx {
-                root: &cx.root,
-                vault: &cx.vault,
-                schema: cx.schema.as_ref(),
-                json: cx.json,
-                dry_run: cx.dry_run,
-                force: cx.force,
-                quiet: cx.quiet,
-                command: name,
-            };
-            let out = (command.run)(&pcx, args)?;
+            let command = lorewright_plugin::command(name).ok_or_else(|| {
+                let commands = plugins().all_commands();
+                match commands
+                    .iter()
+                    .find(|(_, c)| c.name == name)
+                    .map(|(p, _)| p.info().id)
+                {
+                    Some(id) => {
+                        format!("the {id} plugin is off for this vault (lorewright plugins --on {id})")
+                    }
+                    None => format!("no command '{name}' (lorewright --help, lorewright plugins)"),
+                }
+            })?;
+            let pcx = cx.plugin(name);
+            let out = command.call(&pcx, args);
+            for line in pcx.warnings.take() {
+                eprintln!("{line}");
+            }
+            let out = out?;
             if !out.is_empty() {
                 println!("{}", out.trim_end());
             }
-            Ok(ExitCode::SUCCESS)
+            Ok(ExitCode::from(pcx.exit.get()))
         }
         Cmd::TypesRust { out } => {
             let schema = cx.schema.as_ref().ok_or("no .types/ folder")?;
@@ -1207,6 +1054,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
                     });
                     let fixer = match (want, all) {
                         (Some(x), _) => x,
+                        (None, true) if f.guess => continue,
                         (None, true) => None,
                         (None, false) => continue,
                     };
@@ -1292,261 +1140,6 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 ops.log.push(said);
                 Ok(())
             })
-        }
-        Cmd::Gen {
-            run,
-            from,
-            seed,
-            off,
-            pin,
-            reroll,
-            fix,
-            request,
-            save,
-            lock,
-            at,
-            each,
-        } => {
-            let g = lorewright_gen::Generators::new(&cx.root);
-            match run.as_deref() {
-                Some("list") => {
-                    let cat = g.catalog()?;
-                    if cx.json {
-                        println!("{}", serde_json::to_string(&cat).map_err(|e| e.to_string())?);
-                    } else {
-                        for e in cat {
-                            println!("{:<10} {:<24} {}", e.kind, e.id, e.description);
-                        }
-                    }
-                    return Ok(ExitCode::SUCCESS);
-                }
-                Some("check") => {
-                    let problems = g.check(cx.schema.as_ref())?;
-                    for p in &problems {
-                        println!("{p}");
-                    }
-                    return Ok(if problems.is_empty() {
-                        ExitCode::SUCCESS
-                    } else {
-                        ExitCode::from(1)
-                    });
-                }
-                _ => {}
-            }
-            let mut req: lorewright_gen::pipeline::Request = match &request {
-                Some(p) => serde_json::from_str(&std::fs::read_to_string(p).map_err(|e| e.to_string())?)
-                    .map_err(|e| format!("{}: {e}", p.display()))?,
-                None => lorewright_gen::pipeline::Request {
-                    seed: lorewright_gen::Rng::from_time().next_u64(),
-                    ..Default::default()
-                },
-            };
-            if let Some(r) = run {
-                req.run = r;
-            }
-            if req.run.is_empty() {
-                return Err("name a pipeline or generator (or `list`)".into());
-            }
-            if from.is_some() {
-                req.from = from;
-            }
-            if let Some(s) = seed {
-                req.seed = s;
-            }
-            if let Some(a) = &at {
-                req.at = Some(point(a)?);
-            }
-            for o in off {
-                if !req.off.contains(&o) {
-                    req.off.push(o);
-                }
-            }
-            for p in pin {
-                let (target, value) = p
-                    .split_once('=')
-                    .ok_or(format!("--pin wants key.field=value: {p}"))?;
-                let (key, field) = target
-                    .rsplit_once('.')
-                    .ok_or(format!("--pin wants key.field=value: {p}"))?;
-                let values = value
-                    .split(';')
-                    .map(|v| v.trim().to_string())
-                    .filter(|v| !v.is_empty())
-                    .collect();
-                req = lorewright_gen::pipeline::pin(&req, key, field, values);
-            }
-            for k in reroll {
-                req = g.reroll(&req, &k);
-            }
-            for f in fix {
-                let (c, fixer) = f
-                    .split_once('=')
-                    .ok_or(format!("--fix wants conflict=fixer: {f}"))?;
-                req = g.fix(&req, c, fixer)?;
-            }
-            if let Some(p) = &save {
-                std::fs::write(p, serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?;
-            }
-            if let Some(t) = &each {
-                // Every gap, with the notes that ran into it.
-                let mut gaps: std::collections::BTreeMap<String, Vec<String>> = Default::default();
-                let starts: Vec<String> = cx
-                    .vault
-                    .notes
-                    .iter()
-                    .filter(|n| n.components.iter().any(|c| c == t))
-                    .map(|n| n.stem.clone())
-                    .collect();
-                for s in &starts {
-                    let mut r = req.clone();
-                    r.from = Some(s.clone());
-                    let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "gen gaps");
-                    match g.run(&mut ops, &r) {
-                        Ok(out) => {
-                            for m in &out.drafts {
-                                for gap in &m.draft.gaps {
-                                    let e = gaps.entry(gap.clone()).or_default();
-                                    if !e.contains(s) {
-                                        e.push(s.clone());
-                                    }
-                                }
-                            }
-                        }
-                        Err(e) => gaps.entry(format!("can't run: {e}")).or_default().push(s.clone()),
-                    }
-                }
-                if cx.json {
-                    println!("{}", serde_json::to_string(&gaps).map_err(|e| e.to_string())?);
-                } else {
-                    for (gap, from) in &gaps {
-                        println!("{gap}  ({})", from.join(", "));
-                    }
-                    println!("{} gap(s) from {} {t} note(s)", gaps.len(), starts.len());
-                }
-                return Ok(ExitCode::SUCCESS);
-            }
-            if lock {
-                let label = format!("gen {}", req.run);
-                let gen_ref = &g;
-                let req_ref = &req;
-                return change(&cx, &label, move |ops| {
-                    let out = gen_ref.run(ops, req_ref)?;
-                    if let Some(c) = out.conflicts.iter().find(|c| c.rule == "unnamed") {
-                        return Err(format!("{}: name it or reroll it before locking in", c.message));
-                    }
-                    ops.log.push(format!(
-                        "made {}",
-                        out.drafts
-                            .iter()
-                            .map(|m| m.draft.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
-                    // On the maps in the same change, so --dry-run shows it and undo takes it back.
-                    let placed = gen_ref.place(ops, req_ref, &out)?;
-                    if !placed.is_empty() {
-                        ops.log.push(format!("placed {} on the map", placed.join(", ")));
-                    }
-                    Ok(())
-                });
-            }
-            let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "gen preview");
-            let out = g.run(&mut ops, &req)?;
-            let plan = ops.plan();
-            if cx.json {
-                println!(
-                    "{}",
-                    json!({"request": req, "drafts": out.drafts, "conflicts": out.conflicts,
-                           "errors_before": plan.errors_before, "errors_after": plan.errors_after})
-                );
-            } else {
-                for m in &out.drafts {
-                    let d = &m.draft;
-                    let name = if d.name.is_empty() {
-                        "(no name)"
-                    } else {
-                        d.name.as_str()
-                    };
-                    println!("{:<12} {name}  [{}] in {}", m.key, d.traits.join(", "), d.folder);
-                    for (k, v) in &d.fields {
-                        if k != "status" {
-                            println!("{:<12}   {k}: {}", "", v.join("; "));
-                        }
-                    }
-                }
-                for c in &out.conflicts {
-                    println!("! {}  {}  (fix: {})", c.id, c.message, c.fixers.join(", "));
-                }
-                let mut gaps: Vec<&String> = out.drafts.iter().flat_map(|m| &m.draft.gaps).collect();
-                gaps.sort();
-                gaps.dedup();
-                for g in gaps {
-                    println!("? gap: {g}");
-                }
-                if plan.errors_after > plan.errors_before {
-                    println!(
-                        "! vault check: {} new error(s) once written",
-                        plan.errors_after - plan.errors_before
-                    );
-                }
-                println!("seed {}. Nothing written: add --lock to write it.", req.seed);
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Here { at } => {
-            let at = point(&at)?;
-            let files = lorewright_map::Config::load(&cx.root)?
-                .map_files(&cx.root)
-                .ok_or("this vault has no world map")?;
-            let map = lorewright_map::map::load(&files.data)?;
-            let ops = Ops::new(&cx.vault, cx.schema.as_ref(), "here");
-            let img = lorewright_map::trace::open(&files.image).ok();
-            let h = lorewright_gen::here::here_with(&ops, &map, img.as_ref(), at);
-            if cx.json {
-                println!("{}", serde_json::to_string(&h.facts).map_err(|e| e.to_string())?);
-            } else {
-                for (k, v) in &h.facts {
-                    println!("{k}: {}", v.join("; "));
-                }
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Maps { action } => cmd_maps(&cx, action),
-        Cmd::Trace { from, to, map } => {
-            let (a, b) = (xy(&from)?, xy(&to)?);
-            let image = pick_map(&cx, map.as_deref())?.image;
-            let img = lorewright_map::trace::open(&image)?;
-            let pts: Vec<[f64; 2]> = lorewright_map::trace::trace(&img, a, b)
-                .into_iter()
-                .map(|p| [(p[0] * 1e4).round() / 1e4, (p[1] * 1e4).round() / 1e4])
-                .collect();
-            println!("{}", serde_json::to_string(&pts).unwrap());
-            Ok(ExitCode::SUCCESS)
-        }
-        Cmd::Timeline { where_, from, to } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_timeline(&cx, where_.as_deref(), from.as_deref(), to.as_deref())
-        }
-        Cmd::When { note } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_when(&cx, &note)
-        }
-        Cmd::Between { a, b, where_ } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_between(&cx, &a, &b, where_.as_deref())
-        }
-        Cmd::Alive { date, where_ } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_alive(&cx, &date, where_.as_deref())
-        }
-        Cmd::Date { action } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_date(&cx, action)
-        }
-        Cmd::Dates { action } => {
-            need(&cx.root, "timeline")?;
-            timeline::cmd_dates(&cx, action)
         }
         Cmd::History { limit } => {
             let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
@@ -1635,67 +1228,9 @@ fn parse_sets(sets: &[String]) -> Res<Vec<(String, Vec<String>)>> {
 
 /// Plan a change, show it, and (unless --dry-run) commit it through the journal.
 fn change(cx: &Ctx, label: &str, f: impl FnOnce(&mut Ops) -> Res<()>) -> Res<ExitCode> {
-    let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), label);
-    f(&mut ops)?;
-    let log = std::mem::take(&mut ops.log);
-    let plan = ops.plan();
-    let files: Vec<String> = plan.edits.iter().map(|e| e.rel.clone()).collect();
-    let (before, after) = (plan.errors_before, plan.errors_after);
-    if plan.is_empty() {
-        report(cx, "unchanged", &log, &files, before, after, None);
-        return Ok(ExitCode::SUCCESS);
-    }
-    if cx.dry_run {
-        let diff = plan.diff();
-        report(cx, "dry-run", &log, &files, before, after, Some(&diff));
-        return Ok(ExitCode::SUCCESS);
-    }
-    let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
-    let gate = if cx.force { Gate::Warn } else { Gate::Block };
-    match plan.commit(gate, Some(&journal)) {
-        Ok(_) => {
-            report(cx, "written", &log, &files, before, after, None);
-            Ok(ExitCode::SUCCESS)
-        }
-        Err(e) => {
-            report(cx, "refused", &log, &files, before, after, None);
-            eprintln!("{e}");
-            Ok(ExitCode::from(1))
-        }
-    }
-}
-
-fn report(
-    cx: &Ctx,
-    status: &str,
-    log: &[String],
-    files: &[String],
-    before: usize,
-    after: usize,
-    diff: Option<&str>,
-) {
-    if cx.json {
-        let mut o = json!({"status": status, "files": files, "did": log, "errors_before": before, "errors_after": after});
-        if let Some(d) = diff {
-            o["diff"] = json!(d);
-        }
-        println!("{o}");
-        return;
-    }
-    if let Some(d) = diff {
-        print!("{d}");
-    }
-    if !cx.quiet {
-        for l in log {
-            println!("{l}");
-        }
-    }
-    let delta = if after != before {
-        format!(", errors {before} -> {after}")
-    } else {
-        String::new()
-    };
-    println!("{status}: {} file(s){delta}", files.len());
+    let pcx = cx.plugin("");
+    println!("{}", pcx.report_change(label, f)?);
+    Ok(ExitCode::from(pcx.exit.get()))
 }
 
 #[derive(Default)]
@@ -1870,31 +1405,7 @@ fn f_note(vault: &Vault, f: &Finding) -> Option<usize> {
 }
 
 fn find<'c>(cx: &'c Ctx, name: &str) -> Res<&'c Note> {
-    let t = links(name)
-        .first()
-        .cloned()
-        .unwrap_or_else(|| name.trim().to_string());
-    if let Some(i) = cx.vault.index_of(&t) {
-        return Ok(&cx.vault.notes[i]);
-    }
-    match cx.vault.resolve(&t) {
-        Some(Target::Note(i)) => Ok(&cx.vault.notes[i]),
-        _ => {
-            let lower = t.to_lowercase();
-            cx.vault
-                .notes
-                .iter()
-                .find(|n| {
-                    n.field("aliases")
-                        .map(|a| list_items(a).iter().any(|x| x.to_lowercase() == lower))
-                        .unwrap_or(false)
-                })
-                .ok_or_else(|| match cx.vault.suggest(&t) {
-                    Some(s) => format!("no note called '{t}' (did you mean '{s}'?)"),
-                    None => format!("no note called '{t}'"),
-                })
-        }
-    }
+    lorewright_plugin::find_note(&cx.vault, name).map(|i| &cx.vault.notes[i])
 }
 
 fn field_json(raw: &str) -> Json {
@@ -2360,24 +1871,23 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
 fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     let want: Vec<&str> = steps.iter().map(String::as_str).collect();
     let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "build");
-    // Every step is a plugin's (the map plugin draws the maps), in one transaction.
-    let base = lorewright_plugin::BuildCx {
+    // Every step is a plugin's (the map plugin draws the maps), in one transaction. One that fails
+    // is left out, and said at the end.
+    let bcx = lorewright_plugin::BuildCx {
         step: "",
         steps: &want,
         notes,
         dry_run: cx.dry_run,
     };
-    let settings = lorewright_plugin::Settings::load(&cx.root)?;
-    for p in plugins().enabled(&settings) {
-        for s in p.build_steps() {
-            let bcx = lorewright_plugin::BuildCx { step: s.name, ..base };
-            if bcx.runs(&s) {
-                for l in (s.run)(&bcx, &mut ops)? {
-                    println!("{l}");
-                }
-            }
-        }
+    let steps = lorewright_plugin::build_steps();
+    let (lines, failed) = lorewright_plugin::run_build_steps(&steps, &bcx, &mut ops);
+    for l in lines {
+        println!("{l}");
     }
+    let mut trouble: Vec<String> = failed
+        .into_iter()
+        .map(|(step, why)| format!("step '{step}' failed and was left out: {why}"))
+        .collect();
     let plan = ops.plan();
     let files: Vec<String> = plan.edits.iter().map(|e| e.rel.clone()).collect();
     if plan.is_empty() {
@@ -2387,15 +1897,26 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     } else {
         let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
         let gate = if cx.force { Gate::Warn } else { Gate::Block };
-        plan.commit(gate, Some(&journal)).map_err(|e| e.to_string())?;
-        println!("notes: {} updated", files.len());
-    }
-    if !cx.dry_run && (want.is_empty() || want.contains(&"scripts")) {
-        for l in build_scripts(&cx.root)? {
-            println!("{l}");
+        match plan.commit(gate, Some(&journal)) {
+            Ok(_) => println!("notes: {} updated", files.len()),
+            Err(e) => {
+                // The scripts read the notes, so they don't run on ones that weren't brought up to date.
+                trouble.push(e.to_string());
+                return Err(trouble.join("\n"));
+            }
         }
     }
-    Ok(ExitCode::SUCCESS)
+    if !cx.dry_run
+        && (want.is_empty() || want.contains(&"scripts"))
+        && let Err(e) = build_scripts(&cx.root)
+    {
+        trouble.push(e);
+    }
+    if trouble.is_empty() {
+        Ok(ExitCode::SUCCESS)
+    } else {
+        Err(trouble.join("\n"))
+    }
 }
 
 /// The vault's own steps, `[[step]]` in `.lorewright/build.toml`:
@@ -2406,8 +1927,9 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
 /// run = "python scripts/export.py"
 /// ```
 ///
-/// Run in its root, in order, after the plugins' steps. Stops at the first failure.
-fn build_scripts(root: &std::path::Path) -> Res<Vec<String>> {
+/// Run in its root, in order, after the plugins' steps (even if one of those failed). Stops at the
+/// first script that fails, as a later one may need what it makes.
+fn build_scripts(root: &std::path::Path) -> Res<()> {
     #[derive(serde::Deserialize, Default)]
     struct Config {
         #[serde(default, rename = "step")]
@@ -2423,7 +1945,6 @@ fn build_scripts(root: &std::path::Path) -> Res<Vec<String>> {
         Ok(t) => toml::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))?,
         Err(_) => Config::default(),
     };
-    let mut lines = Vec::new();
     for s in cfg.steps {
         let (sh, flag) = if cfg!(windows) {
             ("cmd", "/C")
@@ -2439,9 +1960,9 @@ fn build_scripts(root: &std::path::Path) -> Res<Vec<String>> {
         if !st.success() {
             return Err(format!("step '{}' failed ({st})", s.name));
         }
-        lines.push(format!("{}: ok", s.name));
+        println!("{}: ok", s.name);
     }
-    Ok(lines)
+    Ok(())
 }
 
 fn cmd_settings(cx: &Ctx, only: Option<&str>, set: &[String], reset: bool) -> Res<ExitCode> {
@@ -2586,6 +2107,22 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         .iter()
         .map(|p| (p.info(), all.runs(&settings, p.info().id)))
         .collect();
+    let mut installed = all.installed(&settings, None);
+    // The CLI's own commands come before any plugin's.
+    let own = <Cli as clap::CommandFactory>::command();
+    let clashes = &mut installed.clashes;
+    installed.offers.commands.retain(|(plugin, c)| {
+        let free = own.find_subcommand(c.name).is_none();
+        if !free {
+            clashes.push(lorewright_plugin::Clash {
+                what: "command",
+                name: c.name.to_string(),
+                kept: "lorewright",
+                dropped: plugin,
+            });
+        }
+        free
+    });
     if cx.json {
         let o: Vec<Json> = rows
             .iter()
@@ -2593,7 +2130,12 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
                 "requires": all.get(i.id).map(|p| p.requires().to_vec()).unwrap_or_default(),
                 "waiting_for": all.needs_missing(&settings, i.id), "about": i.about}))
             .collect();
-        println!("{}", json!({"plugins": o}));
+        let clashes: Vec<Json> = installed
+            .clashes
+            .iter()
+            .map(|c| json!({"what": c.what, "name": c.name, "kept": c.kept, "dropped": c.dropped}))
+            .collect();
+        println!("{}", json!({"plugins": o, "clashes": clashes}));
     } else {
         for (i, on) in &rows {
             println!(
@@ -2620,11 +2162,15 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         for l in all.order_problems() {
             println!("note: {l}");
         }
-        for p in all.enabled(&settings) {
-            for c in p.commands() {
+        for c in &installed.clashes {
+            println!("note: {c}");
+        }
+        for (id, _) in &rows {
+            let id = id.id;
+            for (_, c) in installed.offers.commands.iter().filter(|(p, _)| *p == id) {
                 println!("     lorewright {:<10} {}", c.name, c.about);
             }
-            for s in p.build_steps() {
+            for (_, s) in installed.offers.build_steps.iter().filter(|(p, _)| *p == id) {
                 let parts = if s.parts.is_empty() {
                     String::new()
                 } else {
@@ -2642,22 +2188,22 @@ fn cmd_hooks(cx: &Ctx) -> Res<ExitCode> {
     let all = plugins();
     let settings = lorewright_plugin::Settings::load(&cx.root)?;
     let order: Vec<&str> = all.enabled(&settings).map(|p| p.info().id).collect();
-    let rows: Vec<(&hook::Point, Vec<String>)> = hook::POINTS
-        .iter()
-        .map(|p| {
+    let rows: Vec<(&str, hook::Point, Vec<String>)> = hook::points()
+        .into_iter()
+        .map(|(owner, p)| {
             let who = if p.kind == Kind::Collect {
                 Vec::new()
             } else {
                 hook::at(p.name).iter().map(|h| h.plugin.to_string()).collect()
             };
-            (p, who)
+            (owner, p, who)
         })
         .collect();
     let trouble = hook::troubles();
     if cx.json {
         let points: Vec<Json> = rows
             .iter()
-            .map(|(p, who)| json!({"point": p.name, "kind": p.kind.word(), "about": p.about, "plugins": who}))
+            .map(|(owner, p, who)| json!({"point": p.name, "kind": p.kind.word(), "about": p.about, "owner": if owner.is_empty() { "core" } else { owner }, "plugins": who}))
             .collect();
         let t: Vec<Json> = trouble
             .iter()
@@ -2673,20 +2219,18 @@ fn cmd_hooks(cx: &Ctx) -> Res<ExitCode> {
     for l in all.order_problems() {
         println!("note: {l}");
     }
-    for (p, who) in &rows {
+    for (owner, p, who) in &rows {
+        let about = if owner.is_empty() {
+            p.about.to_string()
+        } else {
+            format!("{} ({owner}'s)", p.about)
+        };
         let by = match p.kind {
             Kind::Collect => "every plugin, in the order above".to_string(),
             _ if who.is_empty() => "nobody yet".to_string(),
             _ => who.join(" -> "),
         };
-        println!(
-            "{:<18} {:<8} {}\n{:<27}{}",
-            p.name,
-            p.kind.word(),
-            p.about,
-            "",
-            by
-        );
+        println!("{:<18} {:<8} {}\n{:<27}{}", p.name, p.kind.word(), about, "", by);
     }
     for t in &trouble {
         println!("trouble at {}: {} {}", t.point, t.plugin, t.what);
@@ -2759,6 +2303,7 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
                                 "id": f.id(kind),
                                 "path": f.rel,
                                 "message": f.message,
+                                "guess": f.guess,
                                 "fixers": lorewright_core::action::for_finding(f).iter().map(|a| a.id).collect::<Vec<_>>(),
                             })
                         })
@@ -2833,186 +2378,6 @@ fn view_query(cx: &Ctx, name: &str) -> Res<String> {
         .find(|v| v.name.eq_ignore_ascii_case(name))
         .map(|v| v.query)
         .ok_or_else(|| format!("no saved view called {name:?} (see `lorewright views list`)"))
-}
-
-/// "x,y" as map fractions.
-fn xy(s: &str) -> Res<[f64; 2]> {
-    let v: Vec<f64> = s.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-    (v.len() == 2 && v.iter().all(|c| (0.0..=1.0).contains(c)))
-        .then(|| [v[0], v[1]])
-        .ok_or(format!("expected x,y as fractions of the map (0 to 1): {s}"))
-}
-
-/// The map of `place`, or the world map.
-fn pick_map(cx: &Ctx, place: Option<&str>) -> Res<lorewright_map::atlas::MapInfo> {
-    let atlas = lorewright_map::atlas::Atlas::load(&cx.root);
-    let i = match place {
-        Some(p) => atlas.of_place(p).ok_or(format!("{p} has no map of its own"))?,
-        None => 0,
-    };
-    atlas.maps.get(i).cloned().ok_or("this vault has no map".into())
-}
-
-fn cmd_maps(cx: &Ctx, action: MapCmd) -> Res<ExitCode> {
-    use lorewright_map::{atlas, fill, map};
-    let rel = |p: &std::path::Path| {
-        p.strip_prefix(&cx.root)
-            .unwrap_or(p)
-            .to_string_lossy()
-            .replace('\\', "/")
-    };
-    match action {
-        MapCmd::List => {
-            let a = atlas::Atlas::load(&cx.root);
-            if cx.json {
-                let out: Vec<Json> = a
-                    .maps
-                    .iter()
-                    .map(|m| {
-                        json!({"name": m.name, "of": m.of, "data": rel(&m.data), "image": rel(&m.image),
-                               "parent": m.parent.map(|p| a.maps[p].name.clone()), "places": m.names.len()})
-                    })
-                    .collect();
-                println!("{}", Json::Array(out));
-            } else {
-                fn show(a: &atlas::Atlas, i: usize, depth: usize, rel: &dyn Fn(&std::path::Path) -> String) {
-                    let m = &a.maps[i];
-                    println!(
-                        "{}{}  ({} places, {})",
-                        "  ".repeat(depth),
-                        m.name,
-                        m.names.len(),
-                        rel(&m.data)
-                    );
-                    for c in a.children(i) {
-                        show(a, c, depth + 1, rel);
-                    }
-                }
-                if !a.maps.is_empty() {
-                    show(&a, 0, 0, &rel);
-                }
-            }
-        }
-        MapCmd::New { place, picture } => {
-            if !matches!(
-                cx.vault.resolve(&place),
-                Some(lorewright_core::vault::Target::Note(_))
-            ) {
-                return Err(format!("no note called {place}: make the note first"));
-            }
-            if cx.dry_run {
-                println!(
-                    "would copy {} and write {}",
-                    picture.display(),
-                    rel(&atlas::file_for(&cx.root, &place))
-                );
-                return Ok(ExitCode::SUCCESS);
-            }
-            let data = atlas::create(&cx.root, &place, &picture)?;
-            println!("{place} has a map: {}", rel(&data));
-        }
-        MapCmd::Place {
-            map: of,
-            name,
-            at,
-            near,
-        } => {
-            let m = pick_map(cx, Some(&of))?;
-            let at = match at {
-                Some(a) => {
-                    let a = xy(&a)?;
-                    let mut feats = map::load(&m.data)?;
-                    if let Some(f) = feats.get(&name) {
-                        return Err(format!("{name} is already on {of}'s map, at {:?}", f.label_at()));
-                    }
-                    feats.insert(name.clone(), map::Feature::Point { at: a });
-                    if !cx.dry_run {
-                        map::save(&m.data, &feats)?;
-                    }
-                    a
-                }
-                None if cx.dry_run => {
-                    let feats = map::load(&m.data)?;
-                    let img = lorewright_map::trace::open(&m.image).ok();
-                    let near = near.as_deref().map(xy).transpose()?.unwrap_or([0.5, 0.5]);
-                    atlas::free_spot(&feats, img.as_ref(), near, 0.04)
-                }
-                None => {
-                    let near = near.as_deref().map(xy).transpose()?;
-                    atlas::place_new(&cx.root, &of, &name, near)?
-                }
-            };
-            println!(
-                "{name} on {of}'s map at {:.4},{:.4}{}",
-                at[0],
-                at[1],
-                if cx.dry_run { " (dry run)" } else { "" }
-            );
-        }
-        MapCmd::Find { name } => {
-            let a = atlas::Atlas::load(&cx.root);
-            let mut out = Vec::new();
-            for i in a.holding(&name) {
-                let feats = map::load(&a.maps[i].data)?;
-                if let Some(f) = feats.get(&name) {
-                    let at = f.label_at();
-                    out.push(json!({"map": a.maps[i].name, "at": [at[0], at[1]]}));
-                    if !cx.json {
-                        println!("{}: {:.4},{:.4}", a.maps[i].name, at[0], at[1]);
-                    }
-                }
-            }
-            if let Some(i) = a.of_place(&name)
-                && !cx.json
-            {
-                println!("has its own map: {}", rel(&a.maps[i].data));
-            }
-            if cx.json {
-                println!(
-                    "{}",
-                    json!({"on": out, "own_map": a.of_place(&name).map(|i| rel(&a.maps[i].data))})
-                );
-            } else if out.is_empty() && a.of_place(&name).is_none() {
-                println!("{name} is on no map");
-            }
-        }
-        MapCmd::Fill {
-            at,
-            map: of,
-            spread,
-            save,
-        } => {
-            let m = pick_map(cx, of.as_deref())?;
-            let img = lorewright_map::trace::open(&m.image)?;
-            let f = fill::fill(&img, xy(&at)?, spread, 0.35)?;
-            if let Some(name) = save {
-                let mut feats = map::load(&m.data)?;
-                let label = feats.get(&name).and_then(|f| match f {
-                    map::Feature::Area { label, .. } | map::Feature::Line { label, .. } => *label,
-                    _ => None,
-                });
-                feats.insert(
-                    name.clone(),
-                    map::Feature::Area {
-                        parts: vec![f.corners.clone()],
-                        label,
-                    },
-                );
-                if !cx.dry_run {
-                    map::save(&m.data, &feats)?;
-                }
-                println!(
-                    "{name}: {} corners, {:.1}% of the map{}",
-                    f.corners.len(),
-                    f.share * 100.,
-                    if cx.dry_run { " (dry run)" } else { "" }
-                );
-            } else {
-                println!("{}", serde_json::to_string(&f.corners).unwrap());
-            }
-        }
-    }
-    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_views(cx: &Ctx, action: ViewCmd) -> Res<ExitCode> {
@@ -3114,20 +2479,20 @@ fn cmd_views(cx: &Ctx, action: ViewCmd) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// "x,y" map fractions.
-fn point(s: &str) -> Result<[f64; 2], String> {
-    let (x, y) = s.split_once(',').ok_or(format!("a point is \"x,y\": {s}"))?;
-    let f = |v: &str| {
-        v.trim()
-            .parse::<f64>()
-            .map_err(|_| format!("a point is \"x,y\": {s}"))
-    };
-    Ok([f(x)?, f(y)?])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_after_a_double_dash_are_left_alone() {
+        let mut cli = Cli::parse_from(["lorewright", "when", "-q", "--", "--json"]);
+        lift_globals(&mut cli);
+        assert!(cli.quiet && !cli.json);
+        let Cmd::Plugin(words) = &cli.cmd else {
+            panic!("when is a plugin's command")
+        };
+        assert_eq!(words, &["when", "--", "--json"]);
+    }
 
     #[test]
     fn global_options_after_a_plugin_command_are_lifted() {
@@ -3156,23 +2521,23 @@ fn settings_or_default(root: &std::path::Path) -> lorewright_plugin::Settings {
     lorewright_plugin::Settings::load(root).unwrap_or_default()
 }
 
+/// The plugins the agent files describe and their switches: this vault's, or (`generic`) the
+/// built-in ones as they come.
+fn agent_plugins(cli: &Cli, generic: bool) -> (lorewright_plugin::Plugins, lorewright_plugin::Settings) {
+    if generic {
+        (
+            lorewright_plugin::Plugins::new(lorewright_registry::built_in()),
+            Default::default(),
+        )
+    } else {
+        (plugins(), settings_or_default(&cli.root))
+    }
+}
+
 fn catalogue(cli: &Cli, generic: bool) -> Vec<agents::Entry> {
     use clap::CommandFactory;
-    let settings = if generic {
-        lorewright_plugin::Settings::default()
-    } else {
-        settings_or_default(&cli.root)
-    };
-    let all = if generic {
-        lorewright_plugin::Plugins::new(lorewright_registry::built_in())
-    } else {
-        plugins()
-    };
-    let built_in: Vec<&str> = lorewright_registry::built_in()
-        .iter()
-        .map(|p| p.info().id)
-        .collect();
-    let mut list = agents::catalogue(&Cli::command(), &all, &settings, &|id| !built_in.contains(&id));
+    let (all, settings) = agent_plugins(cli, generic);
+    let mut list = agents::catalogue(&Cli::command(), &all, &settings);
     if generic {
         list.retain(|e| e.on);
     }
@@ -3253,7 +2618,8 @@ fn cmd_agents(
     use clap::CommandFactory;
     let list = catalogue(cli, generic);
     let vault = (!generic).then(|| agents::vault_name(&cli.root)).flatten();
-    let skill = agents::skill_md(&list, vault.as_deref());
+    let (all, settings) = agent_plugins(cli, generic);
+    let skill = agents::skill_md(&list, &agents::plugin_recipes(&all, &settings), vault.as_deref());
     let reference = agents::reference_md(&list, &agents::global_options(&Cli::command()));
     let files: Vec<(PathBuf, String)> = if let Some(dir) = out {
         vec![
@@ -3343,7 +2709,7 @@ mod agent_tests {
             if e.summary.is_empty() {
                 missing.push(format!("{}: no summary", e.name));
             }
-            if e.source == "built-in" {
+            if e.declared {
                 for a in &e.args {
                     if a.help.trim().is_empty() {
                         missing.push(format!("{}: {} has no help", e.name, a.name));
@@ -3363,15 +2729,40 @@ mod agent_tests {
         assert!(missing.is_empty(), "{}", missing.join("\n"));
     }
 
+    /// A plugin command that declares its arguments is named as its clap definition is, and the
+    /// sub-commands it gives an effect exist.
+    #[test]
+    fn declared_plugin_commands_match_their_definitions() {
+        for p in lorewright_registry::built_in() {
+            for c in p.commands() {
+                let Some(args) = c.args else { continue };
+                let clap = (args.clap)();
+                assert_eq!(clap.get_name(), c.name);
+                assert!(
+                    Cli::command().find_subcommand(c.name).is_none(),
+                    "{} is built in too",
+                    c.name
+                );
+                for (sub, _) in args.effects {
+                    assert!(clap.find_subcommand(sub).is_some(), "{} has no '{sub}'", c.name);
+                }
+                clap.debug_assert();
+            }
+        }
+    }
+
     /// `skills/lorewright/` in the repository is the skill for any vault, written by
     /// `lorewright agents --generic --out skills/lorewright`. Run the tests with
     /// `LOREWRIGHT_BLESS=1` to rewrite it after changing a command.
     #[test]
     fn shipped_skill_is_up_to_date() {
         let list = generic();
+        let cli = Cli::try_parse_from(["lorewright", "agents"]).unwrap();
+        let (all, settings) = agent_plugins(&cli, true);
+        let recipes = agents::plugin_recipes(&all, &settings);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/lorewright");
         let want = [
-            ("SKILL.md", agents::skill_md(&list, None)),
+            ("SKILL.md", agents::skill_md(&list, &recipes, None)),
             (
                 "reference.md",
                 agents::reference_md(&list, &agents::global_options(&Cli::command())),

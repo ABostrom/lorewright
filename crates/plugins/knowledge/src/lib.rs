@@ -6,8 +6,11 @@
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::vault::{Target, Vault};
-use lorewright_core::visibility::{Audience, Hidden, blocks};
-use lorewright_plugin::{Action, ActionCx, Callout, CheckRule, Command, CommandCx, Info, Kind, Plugin};
+use lorewright_core::visibility::{Hidden, Trust, blocks};
+use lorewright_knowledge_api::{Claims, ClaimsService, SecretLink};
+use lorewright_plugin::{
+    Action, ActionCx, Callout, CheckRule, Command, CommandCx, Effect, Info, Kind, Plugin,
+};
 use serde_json::{Value, json};
 
 pub mod model;
@@ -47,8 +50,8 @@ impl Plugin for ClaimTools {
             id,
             label: label.to_string(),
             about,
-            when: lorewright_core::action::with_selection,
-            run: claim_from_selection,
+            when: &lorewright_core::action::with_selection,
+            run: &claim_from_selection,
         };
         vec![
             one(
@@ -82,6 +85,10 @@ impl Plugin for KnowledgePlugin {
         }
     }
 
+    fn services(&self) -> Vec<lorewright_plugin::Service> {
+        vec![lorewright_knowledge_api::CLAIMS.offer(&CLAIMS)]
+    }
+
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
         vec![&BadTruth, &MixedStance, &UnknownClaim]
     }
@@ -106,7 +113,10 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright claims \"Fall of Ashford\" --json"
                 ),
-                run: cmd_claims,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &cmd_claims,
             },
             Command {
                 name: "lies",
@@ -117,7 +127,10 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright lies --by \"Lord Ashen\""
                 ),
-                run: cmd_lies,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &cmd_lies,
             },
             Command {
                 name: "believes",
@@ -131,7 +144,10 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright believes \"Aldric Vey\" --false"
                 ),
-                run: cmd_believes,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &cmd_believes,
             },
             Command {
                 name: "who-knows",
@@ -143,7 +159,10 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright who-knows \"Fall of Ashford#^fall\" --json"
                 ),
-                run: cmd_who_knows,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &cmd_who_knows,
             },
             Command {
                 name: "view-as",
@@ -157,7 +176,10 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright view-as \"Aldric Vey\" \"Fall of Ashford\""
                 ),
-                run: cmd_view_as,
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: &cmd_view_as,
             },
         ]
     }
@@ -188,35 +210,39 @@ impl Plugin for KnowledgePlugin {
         ]
     }
 
-    /// For the players: a secret claim (a `[!truth]`, or any claim marked `secret:: true`) goes
-    /// whole; of the rest, the `key:: value` lines go, since they say who lies and who is fooled.
-    /// The claim's own words stay.
-    fn visibility(&self, body: &str) -> Vec<Hidden> {
-        let mut out = Vec::new();
-        for b in blocks(body) {
-            let kind = match b.callout() {
-                Some(k @ ("truth" | "claim" | "account")) => k.to_string(),
-                _ => continue,
-            };
-            let fields = b.fields(body);
-            let secret = match fields.iter().find(|(_, k, _)| k.eq_ignore_ascii_case("secret")) {
-                Some((_, _, v)) => matches!(v.to_lowercase().as_str(), "true" | "yes"),
-                None => kind == "truth",
-            };
-            if secret {
-                out.push(Hidden {
-                    lines: b.lines,
-                    from: Audience::Players,
-                });
-            } else {
-                out.extend(fields.into_iter().map(|(i, _, _)| Hidden {
-                    lines: i..i + 1,
-                    from: Audience::Players,
-                }));
-            }
-        }
-        out
+    fn hides(&self) -> Option<lorewright_plugin::Hides> {
+        Some(&hidden)
     }
+}
+
+/// For the players: a secret claim (a `[!truth]`, or any claim marked `secret:: true`) goes
+/// whole; of the rest, the `key:: value` lines go, since they say who lies and who is fooled.
+/// The claim's own words stay.
+fn hidden(body: &str) -> Vec<Hidden> {
+    let mut out = Vec::new();
+    for b in blocks(body) {
+        let kind = match b.callout() {
+            Some(k @ ("truth" | "claim" | "account")) => k.to_string(),
+            _ => continue,
+        };
+        let fields = b.fields(body);
+        let secret = match fields.iter().find(|(_, k, _)| k.eq_ignore_ascii_case("secret")) {
+            Some((_, _, v)) => matches!(v.to_lowercase().as_str(), "true" | "yes"),
+            None => kind == "truth",
+        };
+        if secret {
+            out.push(Hidden {
+                lines: b.lines,
+                from: Trust::Shared,
+            });
+        } else {
+            out.extend(fields.into_iter().map(|(i, _, _)| Hidden {
+                lines: i..i + 1,
+                from: Trust::Shared,
+            }));
+        }
+    }
+    out
 }
 
 #[cfg(feature = "ui")]
@@ -227,6 +253,15 @@ impl lorewright_plugin_ui::UiPlugin for KnowledgePlugin {
             label: "Claims",
             tooltip: "The open note's claims: what is true, and who lies or is fooled",
             home: lorewright_plugin_ui::DockPlacement::Right,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::EVERYTHING,
+                    lorewright_plugin_ui::DockPlacement::Right,
+                )
+                .under(300.)
+                .order(2)]
+            },
+            takes: None,
             make: view::make,
         }]
     }
@@ -287,6 +322,27 @@ fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
     let had = args.iter().any(|a| a == flag);
     args.retain(|a| a != flag);
     had
+}
+
+/// The service other plugins read (`knowledge.claims`).
+static CLAIMS: ClaimsService = ClaimsService {
+    of: |v| Box::new(Knowledge::of(v)),
+};
+
+impl Claims for Knowledge {
+    fn on(&self, v: &Vault, note: usize) -> Vec<Value> {
+        Knowledge::on(self, note)
+            .into_iter()
+            .map(|c| claim_json(v, self, c))
+            .collect()
+    }
+
+    fn secret_links(&self, v: &Vault, fields: &[&str]) -> Vec<SecretLink> {
+        Knowledge::secret_links(self, v, fields)
+            .into_iter()
+            .map(|(note, field, to)| SecretLink { note, field, to })
+            .collect()
+    }
 }
 
 /// One claim as JSON, with every written stance and the case it makes (the CLI and the GM site).
