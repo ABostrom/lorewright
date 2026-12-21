@@ -63,6 +63,38 @@ interface types {
         edits: list<edit>,
     }
 
+    /// Who reads, least trusted first. Hidden from one audience is hidden from those before it.
+    enum audience {
+        public,
+        players,
+        gm,
+    }
+
+    /// Lines of a note's body (0-based, end excluded) an audience, and every audience less
+    /// trusted, mustn't read.
+    record hidden {
+        start: u32,
+        end: u32,
+        %from: audience,
+    }
+
+    /// A file handed to an importer: its `/`-separated path under the source the user named
+    /// (just its name when the source is one file), and its bytes.
+    record in-file {
+        path: string,
+        contents: list<u8>,
+    }
+
+    /// One note an importer brings in. `folder` empty: where its first trait's notes usually
+    /// live. `body` empty: the trait's template headings.
+    record imported-note {
+        name: string,
+        traits: list<string>,
+        folder: string,
+        fields: list<tuple<string, list<string>>>,
+        body: string,
+    }
+
     /// A file an exporter writes, at a `/`-separated path inside the export folder.
     record out-file {
         path: string,
@@ -113,7 +145,7 @@ interface repo {
 /// What every extension can do. An extension only answers for the checks and commands its
 /// extension.toml declares.
 world extension {
-    use types.{finding, out-file, action-context, action-result};
+    use types.{finding, out-file, action-context, action-result, hidden, in-file, imported-note};
 
     import vault;
     import repo;
@@ -130,6 +162,18 @@ world extension {
     /// Run one CLI command, by the name it has in extension.toml's `[commands]`. Returns what to
     /// print; `json` is set when `--json` was given.
     export run-command: func(command: string, args: list<string>, json: bool) -> result<string, string>;
+
+    /// The lines of a note's body an audience mustn't read, for an extension whose extension.toml
+    /// sets `[visibility] code = true`. Data only: Lorewright cuts them, for the site, handouts and
+    /// exports. The vault can't be read during this call; it gets the body alone. If it fails, the
+    /// whole body is kept from the players and the public.
+    export run-visibility: func(body: string) -> result<list<hidden>, string>;
+
+    /// Turn the files under a source the user named into notes, for the importer declared as
+    /// `[importers.<importer>]`. Lorewright reads the files (an extension can't) and makes the
+    /// notes as one change the user can preview and undo. `options` are the `--opt key=value`
+    /// settings.
+    export run-import: func(importer: string, files: list<in-file>, options: list<tuple<string, string>>) -> result<list<imported-note>, string>;
 
     /// Run one action, by the id it has in extension.toml's `[actions]`: say which edits to make.
     export run-action: func(action: string, cx: action-context) -> result<action-result, string>;

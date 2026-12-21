@@ -365,3 +365,76 @@ fn repo_needs_the_capability() {
     let err = ext.run_command("repo-root", &[], false, &v, None).unwrap_err();
     assert!(err.contains("didn't ask for the 'repo' capability"), "{err}");
 }
+
+#[test]
+fn an_extension_brings_callouts_and_hides_lines() {
+    use lorewright_core::visibility::Audience;
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let body = "Open text.\n> [!whisper] To Kas\n> The gate is unguarded.\nGM: the gate is a trap.\n## Behind the Screen\nNotes.\n";
+    assert_eq!(ext.run_visibility(body).unwrap().len(), 1);
+    let p = ExtensionPlugin::new(ext);
+    let callouts = p.callouts();
+    assert_eq!(callouts.len(), 1);
+    assert_eq!(callouts[0].name, "whisper");
+    assert_eq!(callouts[0].colour, "#7A5FA8");
+    let mut hidden: Vec<_> = p
+        .visibility(body)
+        .into_iter()
+        .map(|h| (h.lines, h.from))
+        .collect();
+    hidden.sort_by_key(|(l, _)| l.start);
+    assert_eq!(
+        hidden,
+        vec![
+            (1..3, Audience::Players),
+            (3..4, Audience::Players),
+            (4..7, Audience::Public),
+        ]
+    );
+    // An extension that can't say keeps the whole body from the players.
+    let failed = p.visibility("FAIL\nmore");
+    assert_eq!(failed.len(), 1);
+    assert_eq!(
+        (failed[0].lines.clone(), failed[0].from),
+        (0..2, Audience::Players)
+    );
+}
+
+#[test]
+fn an_extension_importer_reads_the_files_it_asked_for() {
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let importers = p.importers();
+    assert_eq!(importers.len(), 1);
+    assert_eq!(importers[0].name, "roster");
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("a.txt"), "Mira, Orien\nTal\n").unwrap();
+    std::fs::write(src.path().join("skip.md"), "Not, Read\n").unwrap();
+    std::fs::create_dir(src.path().join(".hidden")).unwrap();
+    std::fs::write(src.path().join(".hidden/b.txt"), "Ghost\n").unwrap();
+    let (_d, v) = vault();
+    let mut options = std::collections::BTreeMap::new();
+    options.insert("status".to_string(), "draft".to_string());
+    let cx = lorewright_plugin::ImportCx {
+        vault: &v,
+        schema: None,
+        source: src.path(),
+        options: &options,
+        importer: "roster",
+    };
+    let made = (importers[0].run)(&cx).unwrap();
+    let names: Vec<_> = made.iter().map(|n| n.name.as_str()).collect();
+    assert_eq!(names, ["Mira", "Tal"]);
+    assert_eq!(made[0].traits, ["character"]);
+    assert_eq!(
+        made[0].fields,
+        vec![
+            ("status".to_string(), vec!["draft".to_string()]),
+            ("house".to_string(), vec!["[[Orien]]".to_string()]),
+        ]
+    );
+}
