@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Build Lorewright's releases on this machine and publish them, without GitHub Actions.
+# Normally release.yml does this on every push to main; this is the fallback.
 # Runs on Linux (or WSL): the Windows app is cross-compiled with MinGW, and GPUI's Direct3D
 # shaders are compiled with Microsoft's own fxc.exe under Wine, so they come out byte for byte
 # the same as on a Windows runner.
@@ -19,13 +20,14 @@
 #     copies update to; pre-releases are v<a>.<b>.<c+1>-pre.<n>, just above the newest v* tag
 #   - Lorewright-windows-x64.zip and lorewright-linux-x64.tar.gz on the "latest" pre-release
 #
-# Where: $RELEASES_REPO (default ABostrom/lorewright-releases, where the app looks for updates).
+# Where: $RELEASES_REPO (default ABostrom/lorewright, where the app looks for updates).
 # GitHub access goes through `gh api`, so sign in with `gh auth login` (or set GH_TOKEN) first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 
-REPO="${RELEASES_REPO:-ABostrom/lorewright-releases}"
+REPO="${RELEASES_REPO:-ABostrom/lorewright}"
+OLD_REPO=ABostrom/lorewright-releases # where releases went before the repo was public
 TARGET=x86_64-pc-windows-gnu
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/lorewright-release"
 SDK_VERSION=10.0.28000.3231 # Microsoft.Windows.SDK.CPP on nuget.org, for fxc.exe
@@ -128,7 +130,8 @@ else
   last=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
   # The build number carries on from the newest pre-release already published (Actions' run
   # numbers, then these), so installed copies always see the new one as newer.
-  n=$(gh api "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' 2>/dev/null \
+  n=$( { gh api "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' 2>/dev/null
+         gh api "repos/$OLD_REPO/releases?per_page=100" --jq '.[].tag_name' 2>/dev/null || true; } \
     | sed -n 's/.*-pre\.\([0-9]*\)$/\1/p' | sort -n | tail -1)
   n=$(( ${n:-0} + 1 ))
   if [ -z "$last" ]; then
