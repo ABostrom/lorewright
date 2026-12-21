@@ -18,7 +18,6 @@ pub mod pack;
 mod panel;
 
 pub use adapter::Package;
-pub use engine::cache_in;
 pub use lorewright_plugin::manifest::Manifest;
 
 /// The functions `plugin.wit` describes, from the host's side.

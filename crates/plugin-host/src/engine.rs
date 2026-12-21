@@ -33,12 +33,9 @@ pub fn engine() -> &'static Engine {
     })
 }
 
-static CACHE: OnceLock<PathBuf> = OnceLock::new();
-
-/// Keep compiled packages in this folder, so that the next run needn't compile them again. Only the
-/// first call counts; without one they are kept for this run alone.
-pub fn cache_in(dir: PathBuf) {
-    let _ = CACHE.set(dir);
+/// Where compiled packages are kept, so that the next run needn't compile them again.
+fn cache() -> Option<PathBuf> {
+    Some(dirs::cache_dir()?.join("lorewright").join("plugins"))
 }
 
 /// A package's code, compiled. Compiling is the slow part of starting a plugin (up to seconds for a
@@ -65,7 +62,7 @@ pub fn compiled(wasm: &Path) -> Result<Component, String> {
     if let Some(c) = &*known {
         return Ok(c.clone());
     }
-    let file = CACHE.get().map(|dir| dir.join(format!("{key}.cwasm")));
+    let file = cache().map(|dir| dir.join(format!("{key}.cwasm")));
     let kept = file.as_ref().filter(|f| f.is_file()).and_then(|f| {
         // SAFETY: `keep` below wrote it, for an engine with the same compatibility hash (it is in
         // the name). It sits in the user's own app data beside the packages; anything able to change
@@ -96,5 +93,13 @@ fn keep(c: &Component, file: &Path) {
         && std::io::Write::write_all(&mut tmp, &bytes).is_ok()
     {
         let _ = tmp.persist(file);
+    }
+    // Each new version leaves the old one's file behind; one still wanted is only compiled again.
+    let month = Duration::from_secs(30 * 24 * 60 * 60);
+    for old in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let age = old.metadata().and_then(|m| m.modified()).map(|t| t.elapsed());
+        if matches!(age, Ok(Ok(age)) if age > month) {
+            let _ = std::fs::remove_file(old.path());
+        }
     }
 }

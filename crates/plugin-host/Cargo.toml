@@ -10,6 +10,7 @@ lorewright-core = { path = "../core" }
 lorewright-panel = { path = "../panel" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-plugin-wire = { path = "../plugin-wire" }
+dirs.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 tempfile = "3"

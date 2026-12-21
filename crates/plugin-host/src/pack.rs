@@ -11,53 +11,57 @@ use crate::instance::{Call, Instance, Place};
 
 const TARGET: &str = "wasm32-wasip2";
 
-/// Build the package crates in `dirs` (each a cdylib of `lorewright_plugin_kit::export!`) and write
-/// each one's package to `to/<id>`. They are built together, so they share the work.
-pub fn build(dirs: &[PathBuf], to: &Path) -> Result<Vec<Manifest>, String> {
-    let mut out = Vec::new();
-    for dir in dirs {
-        let toml = dir.join("Cargo.toml");
-        let done = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-            .args([
-                "build",
-                "--release",
-                "--target",
-                TARGET,
-                "--message-format=json-render-diagnostics",
-            ])
-            .arg("--manifest-path")
-            .arg(&toml)
-            .stderr(std::process::Stdio::inherit())
-            .output()
-            .map_err(|e| format!("can't run cargo (is Rust installed?): {e}"))?;
-        if !done.status.success() {
-            return Err(format!(
-                "{} didn't build (if the target is missing: rustup target add {TARGET})",
-                toml.display()
-            ));
-        }
-        let wasm = built(&String::from_utf8_lossy(&done.stdout))
-            .ok_or_else(|| format!("{} made no .wasm: is it a cdylib?", toml.display()))?;
-        out.push(package(&wasm, to)?);
+/// Build the package crate in `dir` (a cdylib of `lorewright_plugin_kit::export!`), or a workspace of
+/// them, and write each one's package to `to/<id>`.
+pub fn build(dir: &Path, to: &Path) -> Result<Vec<Manifest>, String> {
+    let toml = dir.join("Cargo.toml");
+    let done = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args([
+            "build",
+            "--release",
+            "--target",
+            TARGET,
+            "--message-format=json-render-diagnostics",
+        ])
+        .arg("--manifest-path")
+        .arg(&toml)
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .map_err(|e| format!("can't run cargo (is Rust installed?): {e}"))?;
+    if !done.status.success() {
+        return Err(format!(
+            "{} didn't build (if the target is missing: rustup target add {TARGET})",
+            toml.display()
+        ));
     }
-    Ok(out)
+    let built = built(&String::from_utf8_lossy(&done.stdout));
+    if built.is_empty() {
+        return Err(format!("{} made no .wasm: is it a cdylib?", toml.display()));
+    }
+    // Asking each for its manifest compiles it, which takes seconds: all at once.
+    std::thread::scope(|s| {
+        let all: Vec<_> = built.iter().map(|w| s.spawn(|| package(w, to))).collect();
+        all.into_iter()
+            .map(|t| t.join().unwrap_or_else(|_| Err("packaging failed".into())))
+            .collect()
+    })
 }
 
-/// The `.wasm` cargo says it made, last of all.
-fn built(messages: &str) -> Option<PathBuf> {
+/// The `.wasm` files cargo says it made for the crates themselves.
+fn built(messages: &str) -> Vec<PathBuf> {
     messages
         .lines()
-        .rev()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter(|m| m["reason"] == "compiler-artifact")
-        .find_map(|m| {
+        .filter(|m| m["reason"] == "compiler-artifact" && m["target"]["kind"][0] == "cdylib")
+        .filter_map(|m| {
             let files = m["filenames"].as_array()?;
-            let wasm = files
+            files
                 .iter()
                 .filter_map(|f| f.as_str())
-                .find(|f| f.ends_with(".wasm"))?;
-            Some(PathBuf::from(wasm))
+                .find(|f| f.ends_with(".wasm"))
+                .map(PathBuf::from)
         })
+        .collect()
 }
 
 /// Make the package of a built plugin in `to/<id>`, asking it for its manifest.

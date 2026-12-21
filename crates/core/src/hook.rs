@@ -444,10 +444,10 @@ fn call<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Opti
 
 /// Run one handler, timing it: a panic is `Err` with its message, for the caller to report.
 fn timed<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Result<R, String> {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     let start = std::time::Instant::now();
     let out = crate::crash::catch(f);
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     {
         let ms = start.elapsed().as_millis();
         if ms > budget_ms(kind) {
@@ -458,7 +458,7 @@ fn timed<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Res
             );
         }
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     let _ = kind;
     out
 }

@@ -4894,6 +4894,7 @@ dependencies = [
 name = "lorewright-plugin-host"
 version = "0.1.0"
 dependencies = [
+ "dirs 6.0.0",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
@@ -4972,6 +4973,7 @@ dependencies = [
  "lorewright-map",
  "lorewright-outliner",
  "lorewright-plugin",
+ "lorewright-plugin-host",
  "lorewright-plugin-ui",
  "lorewright-publish",
  "lorewright-roles",

@@ -2,6 +2,9 @@
 //! from here, so a plugin added to [`list`] is a command, a check, a build step and (with the
 //! `ui` feature) a panel everywhere at once.
 
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
 use lorewright_plugin::{Plugin, Plugins, Settings};
 
 /// What a plugin with panels is listed as. Without the `ui` feature its panels aren't built, so it
@@ -68,9 +71,53 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         .collect()
 }
 
-/// Every plugin: the built-in ones, then each extension installed on this computer.
+/// Where Lorewright's own plugins are as packages: `$LOREWRIGHT_PACKAGES`, or `packages` beside the
+/// program.
+fn packages_dir() -> Option<std::path::PathBuf> {
+    if let Some(dir) = std::env::var_os("LOREWRIGHT_PACKAGES") {
+        return (!dir.is_empty()).then(|| dir.into());
+    }
+    let dir = std::env::current_exe().ok()?.with_file_name("packages");
+    dir.is_dir().then_some(dir)
+}
+
+/// Lorewright's own plugins that are packages, by id; the same ones for as long as it runs.
+fn packages() -> &'static BTreeMap<&'static str, &'static dyn Plugin> {
+    static ALL: OnceLock<BTreeMap<&'static str, &'static dyn Plugin>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut out = BTreeMap::new();
+        for e in packages_dir()
+            .and_then(|d| std::fs::read_dir(d).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if !e.path().join("plugin.toml").is_file() {
+                continue;
+            }
+            match lorewright_plugin_host::Package::load(&e.path(), true) {
+                Ok(p) => {
+                    out.insert(p.info().id, p as &'static dyn Plugin);
+                }
+                Err(why) => eprintln!("package not loaded: {why}"),
+            }
+        }
+        out
+    })
+}
+
+/// Lorewright's own plugins as they run: the package of each that has one, or else the one built in.
+pub fn bundled() -> Vec<&'static dyn Plugin> {
+    let packages = packages();
+    built_in()
+        .into_iter()
+        .map(|p| packages.get(p.info().id).copied().unwrap_or(p))
+        .collect()
+}
+
+/// Every plugin: Lorewright's own, then each extension installed on this computer.
 pub fn all() -> Plugins {
-    let mut list = built_in();
+    let mut list = bundled();
     for e in lorewright_extension_host::all() {
         let id = e.info().id;
         // A built-in plugin's id is taken: such an extension is left out, never run in its name.
@@ -97,7 +144,7 @@ pub fn install(all: &Plugins, settings: &Settings, root: Option<&std::path::Path
 /// a switched-off extension's code is never run.
 pub fn keep_watch(all: &Plugins, settings: &Settings) {
     use lorewright_core::visibility::{Idle, set_idle};
-    let idle = built_in()
+    let idle = bundled()
         .into_iter()
         .filter(|p| !all.runs(settings, p.info().id))
         .filter_map(|p| {
