@@ -64,7 +64,7 @@ impl Plugin for Lineage {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: cmd_family,
+            run: &cmd_family,
         }]
     }
 
@@ -77,7 +77,7 @@ impl Plugin for Lineage {
             name: "kin-pairs",
             parts: &[],
             about: "write the other side of one-way kin links (spouse, parents and children, friends)",
-            run: kin_pairs,
+            run: &kin_pairs,
         }]
     }
 
@@ -86,8 +86,8 @@ impl Plugin for Lineage {
             id: "link-kin-both-ways",
             label: "Link kin both ways".into(),
             about: "write this note's one-way spouse, parent, child and friend links back on the other notes",
-            when: lorewright_core::action::on_a_note,
-            run: link_kin_action,
+            when: &lorewright_core::action::on_a_note,
+            run: &link_kin_action,
         }]
     }
 }

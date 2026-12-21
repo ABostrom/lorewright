@@ -91,7 +91,7 @@ A native exporter (in a crate of this repo or a plugin) is a plain function:
 
 ```rust
 fn exporters(&self) -> Vec<Exporter> {
-    vec![Exporter { name: "bible", about: "one book for a view", run: bible }]
+    vec![Exporter { name: "bible", about: "one book for a view", run: &bible }]
 }
 
 fn bible(cx: &ExportCx) -> Result<Vec<OutFile>, String> {

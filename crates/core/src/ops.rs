@@ -12,8 +12,18 @@ use crate::tx::{Plan, Tx};
 use crate::types::Schema;
 use crate::vault::{Target, Vault};
 
+static TODAY: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Say what day it is, for a plugin's sandbox: its host tells it.
+pub fn set_today(day: Option<String>) {
+    *TODAY.write().unwrap_or_else(|e| e.into_inner()) = day;
+}
+
 /// Today as `YYYY-MM-DD` (UTC).
 pub fn today() -> String {
+    if let Some(day) = TODAY.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        return day;
+    }
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

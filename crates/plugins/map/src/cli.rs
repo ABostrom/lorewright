@@ -23,10 +23,10 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: GROUP,
             args: Some(Args {
-                clap: HereArgs::command,
+                clap: &HereArgs::command,
                 effects: &[],
             }),
-            run: run_here,
+            run: &run_here,
         },
         Command {
             name: "trace",
@@ -35,10 +35,10 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: GROUP,
             args: Some(Args {
-                clap: TraceArgs::command,
+                clap: &TraceArgs::command,
                 effects: &[],
             }),
-            run: run_trace,
+            run: &run_trace,
         },
         Command {
             name: "maps",
@@ -47,14 +47,14 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: GROUP,
             args: Some(Args {
-                clap: MapsArgs::command,
+                clap: &MapsArgs::command,
                 effects: &[
                     ("new", Effect::Writes),
                     ("place", Effect::Writes),
                     ("fill", Effect::WritesWith("--save")),
                 ],
             }),
-            run: run_maps,
+            run: &run_maps,
         },
     ]
 }
@@ -377,15 +377,8 @@ mod tests {
         let vault = lorewright_core::Vault::open(root).unwrap();
         let run = |dry_run: bool, words: &[&str]| {
             let cx = CommandCx {
-                root,
-                vault: &vault,
-                schema: None,
-                json: false,
                 dry_run,
-                force: false,
-                quiet: false,
-                command: "maps",
-                exit: Default::default(),
+                ..CommandCx::new(root, &vault, None, "maps")
             };
             let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
             run_maps(&cx, &args)

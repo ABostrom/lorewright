@@ -38,7 +38,7 @@ pub struct Completion {
 #[derive(Clone, Copy)]
 pub struct Completer {
     pub name: &'static str,
-    pub run: fn(&CompleteCx) -> Vec<Completion>,
+    pub run: &'static (dyn Fn(&CompleteCx) -> Vec<Completion> + Sync),
 }
 
 /// Whether any plugin offers completions.

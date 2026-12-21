@@ -4873,6 +4873,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-panel-view"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-panel",
+]
+
+[[package]]
 name = "lorewright-pictures"
 version = "0.1.0"
 dependencies = [
