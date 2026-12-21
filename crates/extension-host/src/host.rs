@@ -56,6 +56,8 @@ struct State {
     /// The repository root and checked-out commit, found once per call (git can be slow to
     /// start on a big repository).
     repo_now: Option<Result<(std::path::PathBuf, String), String>>,
+    /// The extension's id, to look up its settings.
+    id: String,
 }
 
 impl WasiView for State {
@@ -265,6 +267,10 @@ impl ExtensionImports for State {
     fn log(&mut self, message: String) {
         self.log.push(message);
     }
+
+    fn setting(&mut self, key: String) -> Option<String> {
+        lorewright_plugin::config::value(&self.id, &key)
+    }
 }
 
 /// A started extension.
@@ -293,6 +299,7 @@ impl Runtime {
             repo_allowed,
             repo_cache: Default::default(),
             repo_now: None,
+            id: id.to_string(),
         };
         let mut store = Store::new(engine, state);
         store.limiter(|s| &mut s.limits);

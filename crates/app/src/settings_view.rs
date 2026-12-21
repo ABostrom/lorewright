@@ -44,6 +44,10 @@ pub struct SettingsView {
     /// One box per command for its keyboard shortcut, and what went wrong with the last change.
     keys: Vec<(&'static str, Entity<InputState>)>,
     key_note: Option<(&'static str, String)>,
+    /// Text boxes for plugin settings, by `plugin/key`, made the first time they're drawn.
+    plugin_inputs: std::collections::HashMap<String, Entity<InputState>>,
+    /// What went wrong with the last plugin setting change: (plugin/key, why).
+    plugin_note: Option<(String, String)>,
     _subs: Vec<Subscription>,
 }
 
@@ -185,6 +189,8 @@ impl SettingsView {
             colours,
             keys,
             key_note: None,
+            plugin_inputs: Default::default(),
+            plugin_note: None,
             _subs: subs,
         };
         v.reload(cx);
@@ -273,6 +279,158 @@ impl Panel for SettingsView {
     }
 }
 
+impl SettingsView {
+    /// Store one plugin setting for the vault, checked against its kind.
+    fn set_plugin(&mut self, plugin: &'static str, key: &'static str, value: &str, cx: &mut Context<Self>) {
+        let Some(root) = self.lore.read(cx).root() else {
+            return;
+        };
+        let Some(p) = crate::plugins::all().get(plugin) else {
+            return;
+        };
+        let id = format!("{plugin}/{key}");
+        match lorewright_plugin_ui::config::set(&root, plugin, &p.settings(), key, value) {
+            Ok(_) => {
+                if self.plugin_note.as_ref().is_some_and(|(k, _)| *k == id) {
+                    self.plugin_note = None;
+                }
+            }
+            Err(e) => self.plugin_note = Some((id, e)),
+        }
+        cx.notify();
+    }
+
+    fn reset_plugin(&mut self, plugin: &'static str, cx: &mut Context<Self>) {
+        if let Some(root) = self.lore.read(cx).root()
+            && let Err(e) = lorewright_plugin_ui::config::reset(&root, plugin)
+        {
+            self.plugin_note = Some((format!("{plugin}/"), e));
+        }
+        cx.notify();
+    }
+
+    /// One section per switched-on plugin that has settings, drawn from what it declares.
+    fn plugin_sections(
+        &mut self,
+        heading: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        use lorewright_plugin_ui::SettingKind;
+        let Some(root) = self.lore.read(cx).root() else {
+            return Vec::new();
+        };
+        let switches = crate::plugins::settings(&root);
+        let all = crate::plugins::all();
+        let theme = cx.theme().clone();
+        let mut out = Vec::new();
+        for p in all.enabled(&switches) {
+            let schema = p.settings();
+            if schema.is_empty() {
+                continue;
+            }
+            let info = p.info();
+            let id = info.id;
+            let values = lorewright_plugin_ui::config::load(&root, id).unwrap_or_default();
+            let mut body = v_flex().gap_3();
+            for (n, s) in schema.iter().enumerate() {
+                let key = s.key;
+                let now = values.get(key).cloned().unwrap_or_else(|| s.default.to_string());
+                let control: AnyElement = match s.kind {
+                    SettingKind::Flag => h_flex()
+                        .gap_2()
+                        .children([("On", "true"), ("Off", "false")].into_iter().map(|(label, v)| {
+                            Button::new(SharedString::from(format!("{id}-{key}-{v}")))
+                                .small()
+                                .map(|b| if now == v { b.primary() } else { b.outline() })
+                                .label(label)
+                                .on_click(cx.listener(move |this, _, _, cx| this.set_plugin(id, key, v, cx)))
+                        }))
+                        .into_any_element(),
+                    SettingKind::Choice(list) => h_flex()
+                        .gap_2()
+                        .flex_wrap()
+                        .children(list.iter().map(|c| {
+                            let c: &'static str = c;
+                            Button::new(SharedString::from(format!("{id}-{key}-{c}")))
+                                .small()
+                                .map(|b| if now == c { b.primary() } else { b.outline() })
+                                .label(c)
+                                .on_click(cx.listener(move |this, _, _, cx| this.set_plugin(id, key, c, cx)))
+                        }))
+                        .into_any_element(),
+                    _ => {
+                        let slot = format!("{id}/{key}");
+                        let input = match self.plugin_inputs.get(&slot) {
+                            Some(i) => i.clone(),
+                            None => {
+                                let default = s.default;
+                                let i = cx.new(|cx| InputState::new(window, cx).placeholder(default));
+                                self._subs.push(cx.subscribe(
+                                    &i,
+                                    move |this: &mut Self, st, ev: &InputEvent, cx| {
+                                        if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                                            let v = st.read(cx).value().to_string();
+                                            this.set_plugin(id, key, &v, cx);
+                                        }
+                                    },
+                                ));
+                                self.plugin_inputs.insert(slot.clone(), i.clone());
+                                i
+                            }
+                        };
+                        if !input.read(cx).focus_handle(cx).is_focused(window)
+                            && input.read(cx).value() != now
+                        {
+                            let v = now.clone();
+                            input.update(cx, |st, cx| st.set_value(v, window, cx));
+                        }
+                        div()
+                            .w(px(260.))
+                            .child(Input::new(&input).small())
+                            .into_any_element()
+                    }
+                };
+                let wrong = self
+                    .plugin_note
+                    .as_ref()
+                    .filter(|(k, _)| *k == format!("{id}/{key}"))
+                    .map(|(_, e)| e.clone());
+                body = body.child(
+                    v_flex()
+                        .id(("plugin-setting", n))
+                        .gap_1()
+                        .child(div().text_sm().child(s.label))
+                        .child(control)
+                        .when(!s.help.is_empty(), |d| {
+                            d.child(div().text_xs().text_color(theme.muted_foreground).child(s.help))
+                        })
+                        .when_some(wrong, |d, e| {
+                            d.child(div().text_xs().text_color(theme.danger).child(e))
+                        }),
+                );
+            }
+            let title = if info.experimental {
+                format!("{} (experimental)", info.name)
+            } else {
+                info.name.to_string()
+            };
+            out.push(
+                section(&title, heading.clone(), cx).child(body).child(
+                    h_flex().child(
+                        Button::new(SharedString::from(format!("{id}-reset")))
+                            .small()
+                            .outline()
+                            .label("Reset to defaults")
+                            .on_click(cx.listener(move |this, _, _, cx| this.reset_plugin(id, cx))),
+                    ),
+                ),
+            );
+        }
+        out
+    }
+}
+
 fn section(title: &str, heading: SharedString, cx: &App) -> Div {
     let theme = cx.theme();
     v_flex().gap_2().child(
@@ -316,6 +474,7 @@ impl Render for SettingsView {
         }
         let theme = cx.theme().clone();
         let heading = look::heading_font(cx);
+        let plugin_sections = self.plugin_sections(heading.clone(), window, cx);
         let has_vault = self.lore.read(cx).vault.is_some();
         let look = self.look.clone();
 
@@ -625,6 +784,7 @@ impl Render for SettingsView {
                     "Switch plugins on or off for this vault, and browse, install and update extensions.",
                 ),
             ))
+            .children(plugin_sections)
             .child(section("Keyboard shortcuts", heading.clone(), cx).child(shortcuts).child(
                 div().text_xs().text_color(theme.muted_foreground).child(
                     "Type keys like Ctrl Shift K and press Enter. Several: Ctrl K or Ctrl P. Empty: none. Saved for this computer, in the app's config.",

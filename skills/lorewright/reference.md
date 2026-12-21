@@ -1037,6 +1037,26 @@ Changes: what is installed on this computer. From: built-in.
 
 ## Other
 
+### settings
+
+Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
+
+```
+lorewright settings [<plugin>] [--set <set>] [--reset]
+```
+
+- `<plugin>`: Only this plugin
+- `--set <set>`: key=value, checked against the setting (needs a plugin) (repeatable)
+- `--reset`: Put the plugin back to its defaults (needs a plugin)
+
+```
+lorewright settings
+lorewright settings stamp --set field=modified
+lorewright settings stamp --reset
+```
+
+Changes: nothing (read only). From: built-in.
+
 ### hooks
 
 The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
@@ -1139,31 +1159,6 @@ lorewright sync --refs
 ```
 
 Changes: the git repository (commits, pulls or pushes). From: plugin publish.
-
-## Lineage (plugin)
-
-### family
-
-a family chart as a ```mermaid block (Obsidian draws it)
-
-```
-lorewright family <note> [--steps N]
-```
-
-```
-Arguments:
-  <note>      the person the chart is centred on
-Options:
-  --steps N   how many links out from them to draw (default 3)
-Prints a ```mermaid block to paste into a note; Obsidian and Lorewright draw it.
-```
-
-```
-lorewright family "Aldric Vey"
-lorewright family "Aldric Vey" --steps 2
-```
-
-Changes: nothing (read only). From: plugin lineage.
 
 ## Ties (plugin)
 
@@ -1295,6 +1290,31 @@ lorewright tensions --json
 ```
 
 Changes: nothing (read only). From: plugin ties.
+
+## Lineage (plugin)
+
+### family
+
+a family chart as a ```mermaid block (Obsidian draws it)
+
+```
+lorewright family <note> [--steps N]
+```
+
+```
+Arguments:
+  <note>      the person the chart is centred on
+Options:
+  --steps N   how many links out from them to draw (default 3)
+Prints a ```mermaid block to paste into a note; Obsidian and Lorewright draw it.
+```
+
+```
+lorewright family "Aldric Vey"
+lorewright family "Aldric Vey" --steps 2
+```
+
+Changes: nothing (read only). From: plugin lineage.
 
 ## Graph (plugin)
 

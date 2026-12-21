@@ -165,6 +165,10 @@ world extension {
     /// A line for Lorewright's log.
     import log: func(message: string);
 
+    /// One of the extension's settings (`[settings.<key>]` in extension.toml) for the open
+    /// vault: the value the user set, else its default. None for a key it doesn't declare.
+    import setting: func(key: string) -> option<string>;
+
     /// Called once, after the extension is loaded.
     export init-extension: func();
 

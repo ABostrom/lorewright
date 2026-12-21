@@ -48,3 +48,12 @@ files = ["txt"]
 [build_steps.mark-places]
 about = "sets seen: yes on every Place note"
 
+
+[settings.typo]
+label = "Typo to mend"
+help = "mended to 'the' as a note is saved"
+type = "text"
+default = "teh"
+
+[settings.strict]
+type = "flag"

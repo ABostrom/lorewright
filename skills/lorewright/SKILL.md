@@ -192,6 +192,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Other
 
+- `lorewright settings [<plugin>] [--set <set>] [--reset]`: Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
 - `lorewright hooks`: The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
 
 ### Publish and pull (plugin)
@@ -201,10 +202,6 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright publish [-m <message>] [<files>...]`: commit the given files and push them to the remote *(git)*
 - `lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]`: one safe round of pull, commit and push *(git)*
 
-### Lineage (plugin)
-
-- `lorewright family <note> [--steps N]`: a family chart as a ```mermaid block (Obsidian draws it)
-
 ### Ties (plugin)
 
 - `lorewright kin <note> [--up n] [--down n]`: parents, children and partners as a tree; siblings worked out
@@ -213,6 +210,10 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright ties <note>`: every link out, every link in (by field), and worked-out kin
 - `lorewright sides <faction> [<faction>]`: who stands with it; with two, who stands with both and kin across
 - `lorewright tensions`: partners, kin and friends on rival sides, with the rivalry
+
+### Lineage (plugin)
+
+- `lorewright family <note> [--steps N]`: a family chart as a ```mermaid block (Obsidian draws it)
 
 ### Graph (plugin)
 
