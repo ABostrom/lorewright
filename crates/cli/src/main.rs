@@ -472,7 +472,7 @@ enum Cmd {
     },
     /// Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
     /// fixer, `fix one-way-link:3f9a2c1b=unlist` picks one. `--all` mends every finding that has a
-    /// fixer, with its first. With --dry-run, shows the diff only.
+    /// fixer, with its first, leaving out fixes that are only a guess. With --dry-run, shows the diff only.
     #[command(
         after_help = "Examples:\n  lorewright check --json\n  lorewright fix one-way-link:3f9a2c1b --dry-run\n  lorewright fix one-way-link:3f9a2c1b=unlist\n  lorewright fix --all --dry-run"
     )]
@@ -1057,6 +1057,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
                     });
                     let fixer = match (want, all) {
                         (Some(x), _) => x,
+                        (None, true) if f.guess => continue,
                         (None, true) => None,
                         (None, false) => continue,
                     };
@@ -2306,6 +2307,7 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
                                 "id": f.id(kind),
                                 "path": f.rel,
                                 "message": f.message,
+                                "guess": f.guess,
                                 "fixers": lorewright_core::action::for_finding(f).iter().map(|a| a.id).collect::<Vec<_>>(),
                             })
                         })

@@ -18,6 +18,8 @@ pub struct Vault {
     by_stem: HashMap<String, Vec<usize>>,
     files: BTreeSet<String>,
     attachments: HashMap<String, PathBuf>,
+    /// Files that aren't notes, as a planned change would leave them: see [`Vault::read_file`].
+    planned: HashMap<String, Option<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,7 @@ impl Vault {
             by_stem: HashMap::new(),
             files: BTreeSet::new(),
             attachments: HashMap::new(),
+            planned: HashMap::new(),
         }
     }
 
@@ -90,7 +93,30 @@ impl Vault {
             by_stem,
             files,
             attachments,
+            planned: HashMap::new(),
         })
+    }
+
+    /// The text of a file that isn't a note, by its path from docs/ (`../maps/world.json`): as the
+    /// change being checked would leave it, else as it is on disk. Checker rules that read such
+    /// files use this, so a change is judged by its own result.
+    pub fn read_file(&self, rel: &str) -> Option<String> {
+        match self.planned.get(rel) {
+            Some(text) => text.clone(),
+            None => std::fs::read_to_string(self.docs.join(rel)).ok(),
+        }
+    }
+
+    /// Files that aren't notes and that the change being checked writes (true) or deletes (false).
+    pub fn planned_files(&self) -> impl Iterator<Item = (&str, bool)> {
+        self.planned.iter().map(|(rel, t)| (rel.as_str(), t.is_some()))
+    }
+
+    /// Hold a planned change's other files, for [`Vault::read_file`].
+    pub(crate) fn plan_files<'t>(&mut self, edits: impl IntoIterator<Item = (&'t str, Option<&'t str>)>) {
+        for (rel, text) in edits.into_iter().filter(|(rel, _)| !rel.ends_with(".md")) {
+            self.planned.insert(rel.to_string(), text.map(str::to_string));
+        }
     }
 
     /// Notes sharing a name (case-insensitive), in load order.

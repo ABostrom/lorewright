@@ -22,7 +22,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
   that place on it ([[Nested maps]]).
 
 Keys are note names. Renaming a note renames its key in every map file (while the Map
-plugin is on).
+plugin is on; [[Stale map pin]] finds the ones left behind).
 
 ## Format
 

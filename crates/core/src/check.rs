@@ -109,6 +109,9 @@ pub struct Finding {
     pub fixes: Vec<Fix>,
     /// Installed actions that mend it, by id (see [`crate::action::for_finding`]).
     pub actions: Vec<&'static str>,
+    /// Its fixes rest on a guess (a did-you-mean), so they wait for someone to pick them:
+    /// `fix --all` leaves them alone.
+    pub guess: bool,
     /// A to-do rather than an error. Set by the checker from the rule's level.
     pub warning: bool,
     /// Not about a note: the rule itself broke, so what it would have found is missing.
@@ -138,6 +141,7 @@ impl Finding {
             message,
             fixes: Vec::new(),
             actions: Vec::new(),
+            guess: false,
             warning: false,
             crashed: false,
             timed_out: false,
