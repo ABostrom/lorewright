@@ -21,8 +21,9 @@ files:
 build_steps: []
 traits: []
 summary: Ages, dates in the world's own form, and every dated note on one strip
-covers: crates/plugins/timeline/**
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/plugins/timeline/**
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Timeline plugin
 

@@ -8,7 +8,7 @@ see_also:
 covers:
   - crates/build/src/render.rs
   - crates/build/src/lib.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Place maps
 

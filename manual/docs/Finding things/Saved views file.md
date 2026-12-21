@@ -8,8 +8,9 @@ format: toml
 written_by: both
 see_also:
   - "[[Saved views]]"
-covers: crates/core/src/views.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/core/src/views.rs
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Saved views file
 

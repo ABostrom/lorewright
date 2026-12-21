@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Bring generated parts up to date: the map at the top of each placed note, the World Map note, a report of where the map and notes disagree, then the vault's own steps (.lorewright/build.toml)"
 area: "[[The command line]]"
-usage: "lorewright build"
+usage: "lorewright build [--steps <a,b>] [--note <notes>]"
 group: build
 writes: "yes"
 see_also:
@@ -17,15 +17,14 @@ Bring generated parts up to date: the map at the top of each placed note, the Wo
 ## Usage
 
 %% help: start %%
-```text
-Bring generated parts up to date: the map at the top of each placed note, the World Map note, a report of where the map and notes disagree, then the vault's own steps (.lorewright/build.toml)
+`lorewright build [--steps <a,b>] [--note <notes>]`
 
-Usage: lorewright build [OPTIONS]
+| Argument | What |
+|---|---|
+| `--steps <a,b>` | Only these steps: maps (or its parts place-maps, world-map, map-report), scripts, and other plugins' steps such as kin-pairs (`lorewright plugins` lists them) |
+| `--note <notes>` | Only redraw these notes' maps |
 
-Options:
-      --steps <STEPS>  Only these steps: maps (or its parts place-maps, world-map, map-report), scripts, and other plugins' steps such as kin-pairs (`lorewright plugins` lists them)
-      --note <NOTES>   Only redraw these notes' maps
-```
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

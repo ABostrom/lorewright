@@ -4,7 +4,7 @@ status: done
 summary: "Dated notes in order (ages, events, lives), in the world's own dates"
 area: "[[The command line]]"
 plugin: "[[Timeline plugin]]"
-usage: "lorewright timeline"
+usage: "lorewright timeline [--where <query>] [--from <date or note>] [--to <date or note>]"
 group: time
 writes: "no"
 in_app: "[[Timeline]]"
@@ -19,16 +19,13 @@ Dated notes in order (ages, events, lives), in the world's own dates.
 ## Usage
 
 %% help: start %%
-```text
-Dated notes in order (ages, events, lives), in the world's own dates
+`lorewright timeline [--where <query>] [--from <date or note>] [--to <date or note>]`
 
-Usage: lorewright timeline [OPTIONS]
-
-Options:
-      --where <WHERE>  Only notes this query matches
-      --from <FROM>    From this date or note
-      --to <TO>        Up to this date or note
-```
+| Argument | What |
+|---|---|
+| `--where <query>` | Only notes this query matches |
+| `--from <date or note>` | From this date or note |
+| `--to <date or note>` | Up to this date or note |
 %% help: end %%
 
 ## Examples

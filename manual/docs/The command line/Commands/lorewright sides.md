@@ -17,9 +17,13 @@ Who stands with it; with two, who stands with both and kin across.
 ## Usage
 
 %% help: start %%
-```text
-lorewright sides <faction> [<faction>]: who stands with it; with two, who stands with both and kin across
-```
+`lorewright sides <faction> [<faction>]`
+
+| Argument | What |
+|---|---|
+| `<faction>` | who stands with it (affiliation, house, parent factions) |
+| `<faction>` | who stands with both, and kin across the two |
+| `<faction>` | who stands with both, and kin across the two |
 %% help: end %%
 
 ## Examples

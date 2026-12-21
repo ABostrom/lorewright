@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Mend checker findings by id (from check --json): fix one-way-link:3f9a2c1b uses its first fixer, fix one-way-link:3f9a2c1b=unlist picks one"
 area: "[[The command line]]"
-usage: "lorewright fix [IDS]..."
+usage: "lorewright fix [<ids>...] [--all]"
 group: check
 writes: "yes"
 see_also:
@@ -17,17 +17,16 @@ Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` u
 ## Usage
 
 %% help: start %%
-```text
-Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first fixer, `fix one-way-link:3f9a2c1b=unlist` picks one. `--all` mends every finding that has a fixer, with its first. With --dry-run, shows the diff only
+`lorewright fix [<ids>...] [--all]`
 
-Usage: lorewright fix [OPTIONS] [IDS]...
+| Argument | What |
+|---|---|
+| `<ids>...` | Finding ids from `check --json`, each optionally `=<fixer>` |
+| `--all` | Every finding that has a fixer, with its first |
 
-Arguments:
-  [IDS]...  
+`--all` mends every finding that has a fixer, with its first. With --dry-run, shows the diff only
 
-Options:
-      --all
-```
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Notes that name this one (or an alias) in plain text without linking it"
 area: "[[The command line]]"
-usage: "lorewright mentions <NOTE>"
+usage: "lorewright mentions <note> [--link] [--limit <n>]"
 group: find
 writes: "yes"
 in_app: "[[Details]]"
@@ -17,18 +17,15 @@ Notes that name this one (or an alias) in plain text without linking it.
 ## Usage
 
 %% help: start %%
-```text
-Notes that name this one (or an alias) in plain text without linking it
+`lorewright mentions <note> [--link] [--limit <n>]`
 
-Usage: lorewright mentions [OPTIONS] <NOTE>
+| Argument | What |
+|---|---|
+| `<note>` | The note whose name to look for |
+| `--link` | Turn every mention listed into a link |
+| `--limit <n>` | How many to list (default 50) |
 
-Arguments:
-  <NOTE>  
-
-Options:
-      --link           Turn every mention listed into a link
-      --limit <LIMIT>  [default: 50]
-```
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

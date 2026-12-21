@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Link targets with no note yet, most-linked first: the to-do list"
 area: "[[The command line]]"
-usage: "lorewright missing"
+usage: "lorewright missing [--limit <n>]"
 group: find
 writes: "no"
 see_also:
@@ -16,14 +16,11 @@ Link targets with no note yet, most-linked first: the to-do list.
 ## Usage
 
 %% help: start %%
-```text
-Link targets with no note yet, most-linked first: the to-do list
+`lorewright missing [--limit <n>]`
 
-Usage: lorewright missing [OPTIONS]
-
-Options:
-      --limit <LIMIT>  [default: 30]
-```
+| Argument | What |
+|---|---|
+| `--limit <n>` | How many to list (default 30) |
 %% help: end %%
 
 ## Examples

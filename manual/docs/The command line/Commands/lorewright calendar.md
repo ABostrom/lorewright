@@ -4,7 +4,7 @@ status: done
 summary: "The world's calendar and date maths"
 area: "[[The command line]]"
 plugin: "[[Calendar plugin]]"
-usage: "lorewright calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> <date>]"
+usage: "lorewright calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]"
 group: time
 writes: "no"
 in_app: "[[Calendar]]"
@@ -19,9 +19,16 @@ The world's calendar and date maths.
 ## Usage
 
 %% help: start %%
-```text
-lorewright calendar calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> <date>]: the world's calendar and date maths
-```
+`lorewright calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]`
+
+With no arguments: the calendar's months, weeks, festivals and moons.
+Subcommands:
+  day <date>                  weekday, festivals, moon phases and events on a day
+  month <year> <month>        a month grid
+  year <year>                 the year's months, festivals and how many events each holds
+  add <date> <n> <unit>       a date n days|weeks|months|years later (negative n goes back)
+  between <date> and <date>   days between two dates
+A date is written in the world's form (as `lorewright when` prints it) or names a dated note.
 %% help: end %%
 
 ## Examples

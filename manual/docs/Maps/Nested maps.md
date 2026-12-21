@@ -5,8 +5,9 @@ summary: A city's map inside the world map, a district's inside the city's
 area: "[[Maps]]"
 see_also:
   - "[[Give a place its own map]]"
-covers: crates/build/src/atlas.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/build/src/atlas.rs
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Nested maps
 

@@ -18,9 +18,14 @@ A family chart as a ```mermaid block (Obsidian draws it).
 ## Usage
 
 %% help: start %%
-```text
-lorewright family <note> [--steps N]: a family chart as a ```mermaid block (Obsidian draws it)
-```
+`lorewright family <note> [--steps N]`
+
+| Argument | What |
+|---|---|
+| `<note>` | the person the chart is centred on |
+| `--steps <N>` | how many links out from them to draw (default 3) |
+
+Prints a ```mermaid block to paste into a note; Obsidian and Lorewright draw it.
 %% help: end %%
 
 ## Examples

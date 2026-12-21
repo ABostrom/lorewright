@@ -6,6 +6,10 @@ A typed, Obsidian-compatible Markdown vault editor in Rust. Notes stay plain `.m
 frontmatter and `[[wikilinks]]`; traits (schemas in the vault's `.types/` folder) add typed links,
 live checks, queries and generators on top. Spec: see the project's design doc.
 
+**The manual** is itself a Lorewright vault: open the [`manual/`](manual/) folder in the app, or
+build it as a website with `lorewright --root manual site --out manual-site`. Start at
+[manual/docs/Lorewright.md](manual/docs/Lorewright.md).
+
 ## Try it (Windows)
 
 Download `Lorewright-windows-x64.zip` from the **Latest build** release, unzip it anywhere and run

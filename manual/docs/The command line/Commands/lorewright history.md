@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "List recent changes made through Lorewright (newest first)"
 area: "[[The command line]]"
-usage: "lorewright history"
+usage: "lorewright history [--limit <n>]"
 group: read
 writes: "no"
 see_also:
@@ -16,14 +16,11 @@ List recent changes made through Lorewright (newest first).
 ## Usage
 
 %% help: start %%
-```text
-List recent changes made through Lorewright (newest first)
+`lorewright history [--limit <n>]`
 
-Usage: lorewright history [OPTIONS]
-
-Options:
-      --limit <LIMIT>  [default: 20]
-```
+| Argument | What |
+|---|---|
+| `--limit <n>` | How many changes to list (default 20) |
 %% help: end %%
 
 ## Examples

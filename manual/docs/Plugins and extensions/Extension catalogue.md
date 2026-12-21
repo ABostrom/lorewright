@@ -5,8 +5,9 @@ summary: A git repository of extensions, packed into release assets; no server
 area: "[[Plugins and extensions]]"
 see_also:
   - "[[Plugins page]]"
-covers: crates/extension-host/src/**
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/extension-host/src/**
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Extension catalogue
 

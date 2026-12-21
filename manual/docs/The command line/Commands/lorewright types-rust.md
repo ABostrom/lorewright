@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Typed field access for Rust code that reads notes: writes a module with a function per field of every trait (character::father(&note)), so a field renamed in .types/ fails to compile where it is read"
 area: "[[The command line]]"
-usage: "lorewright types-rust"
+usage: "lorewright types-rust [--out <path>]"
 group: build
 writes: "yes"
 see_also:
@@ -16,14 +16,15 @@ Typed field access for Rust code that reads notes: writes a module with a functi
 ## Usage
 
 %% help: start %%
-```text
-Typed field access for Rust code that reads notes: writes a module with a function per field of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile where it is read. Prints it, or writes it to --out
+`lorewright types-rust [--out <path>]`
 
-Usage: lorewright types-rust [OPTIONS]
+| Argument | What |
+|---|---|
+| `--out <path>` | Write the module to this file instead of printing it |
 
-Options:
-      --out <OUT>
-```
+Prints it, or writes it to --out
+
+*It writes files outside the notes.*
 %% help: end %%
 
 ## Examples

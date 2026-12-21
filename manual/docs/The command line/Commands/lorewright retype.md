@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Add or drop traits"
 area: "[[The command line]]"
-usage: "lorewright retype [NOTE]"
+usage: "lorewright retype [<note>] [--add <a,b>] [--drop <a,b>] [--where <query>]"
 group: change
 writes: "yes"
 in_app: "[[Details]]"
@@ -18,19 +18,16 @@ Add or drop traits.
 ## Usage
 
 %% help: start %%
-```text
-Add or drop traits
+`lorewright retype [<note>] [--add <a,b>] [--drop <a,b>] [--where <query>]`
 
-Usage: lorewright retype [OPTIONS] [NOTE]
+| Argument | What |
+|---|---|
+| `<note>` | The note (leave it out with --where) |
+| `--add <a,b>` | Comma-separated traits to add (their empty fields come with them) |
+| `--drop <a,b>` | Comma-separated traits to drop |
+| `--where <query>` | Every note this query matches |
 
-Arguments:
-  [NOTE]  
-
-Options:
-      --add <ADD>      
-      --drop <DROP>    
-      --where <WHERE>
-```
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

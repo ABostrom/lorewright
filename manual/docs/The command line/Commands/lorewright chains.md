@@ -18,9 +18,21 @@ The ways a and b are linked, shortest first, quoting text links.
 ## Usage
 
 %% help: start %%
-```text
-lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]: the ways a and b are linked, shortest first, quoting text links
-```
+`lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]`
+
+| Argument | What |
+|---|---|
+| `<a>` | two notes |
+| `<b>` | two notes |
+| `--max <n>` | how many chains (default 5) |
+| `--len <n>` | longest chain, in steps (default 6) |
+| `--fields <a,b>` | walk only these fields (`text` = links in the body) |
+| `--no-text` | don't walk links in the body |
+| `--through-hubs` | also walk through hub notes (realm, continent...) |
+| `--avoid <x,y>` | never pass through these notes |
+| `--short` | don't quote the sentence behind each text step |
+
+Shortest chains first, fewest text-only steps leading. `-province->` is a field link out, `<-settlements-` one in, `-text->` a link in the body.
 %% help: end %%
 
 ## Examples

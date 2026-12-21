@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Everything around a note in one go: fields, outline, links out, links in"
 area: "[[The command line]]"
-usage: "lorewright context <NOTE>"
+usage: "lorewright context <note>"
 group: read
 writes: "no"
 in_app: "[[Details]]"
@@ -17,16 +17,11 @@ Everything around a note in one go: fields, outline, links out, links in.
 ## Usage
 
 %% help: start %%
-```text
-Everything around a note in one go: fields, outline, links out, links in
+`lorewright context <note>`
 
-Usage: lorewright context [OPTIONS] <NOTE>
-
-Arguments:
-  <NOTE>  
-
-Options:
-```
+| Argument | What |
+|---|---|
+| `<note>` | The note's name |
 %% help: end %%
 
 ## Examples

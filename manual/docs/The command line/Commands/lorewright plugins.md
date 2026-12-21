@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "The plugins built into this CLI that the vault has on (.lorewright/plugins.toml)"
 area: "[[The command line]]"
-usage: "lorewright plugins"
+usage: "lorewright plugins [--on <ids>] [--off <ids>]"
 group: extensions
 writes: "yes"
 in_app: "[[Plugins page]]"
@@ -18,15 +18,16 @@ The plugins built into this CLI that the vault has on (.lorewright/plugins.toml)
 ## Usage
 
 %% help: start %%
-```text
-The plugins built into this CLI that the vault has on (.lorewright/plugins.toml). Views live in the app, so only plugins that work without it are listed
+`lorewright plugins [--on <ids>] [--off <ids>]`
 
-Usage: lorewright plugins [OPTIONS]
+| Argument | What |
+|---|---|
+| `--on <ids>` | Switch these on (plugin ids) |
+| `--off <ids>` | Switch these off |
 
-Options:
-      --on <ON>      Switch these on (plugin ids)
-      --off <OFF>    Switch these off
-```
+Views live in the app, so only plugins that work without it are listed
+
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

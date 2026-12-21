@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Run many commands as one change: a JSON-lines file (or - for stdin), one object a line, e.g"
 area: "[[The command line]]"
-usage: "lorewright apply <FILE>"
+usage: "lorewright apply <file>"
 group: change
 writes: "yes"
 see_also:
@@ -16,32 +16,15 @@ Run many commands as one change: a JSON-lines file (or - for stdin), one object 
 ## Usage
 
 %% help: start %%
-```text
-Run many commands as one change: a JSON-lines file (or - for stdin), one object a line, e.g. {"op":"set","note":"Millford","field":"province","values":["Greyvale"]}.
+`lorewright apply <file>`
+
+| Argument | What |
+|---|---|
+| `<file>` | The JSON-lines file, or `-` for stdin |
 
 Ops and their keys ("note" or "where" picks the notes, where it makes sense): set {field, values}; add / remove {field, items}; rename {note, to, alias?}; move {folder}; new {traits, name, in?, set: {field: value}}; retype {add?, drop?}; write {section?, text, append?, whole?}.
 
-Usage: lorewright apply [OPTIONS] <FILE>
-
-Arguments:
-  <FILE>
-          
-
-Options:
-          The vault's repo root (holds docs/ and .types/)
-          
-          [default: .]
-
-          Machine-readable output
-
-          Show what a change would do (a diff) and write nothing
-
-          Write even if the checker would report more errors afterwards
-
-          Only the essentials
-
-          Print help (see a summary with '-h')
-```
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

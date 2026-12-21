@@ -18,13 +18,9 @@ Bring in what changed on the remote (fast-forward, or merge).
 ## Usage
 
 %% help: start %%
-```text
-Bring in what changed on the remote (fast-forward, or merge)
+`lorewright pull`
 
-Usage: lorewright pull [OPTIONS]
-
-Options:
-```
+*It runs git.*
 %% help: end %%
 
 ## Examples

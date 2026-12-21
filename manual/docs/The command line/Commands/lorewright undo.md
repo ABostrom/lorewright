@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Undo the newest change"
 area: "[[The command line]]"
-usage: "lorewright undo"
+usage: "lorewright undo [--forget]"
 group: change
 writes: "yes"
 see_also:
@@ -16,14 +16,15 @@ Undo the newest change. Refuses if a file it touched has changed since.
 ## Usage
 
 %% help: start %%
-```text
-Undo the newest change. Refuses if a file it touched has changed since
+`lorewright undo [--forget]`
 
-Usage: lorewright undo [OPTIONS]
+| Argument | What |
+|---|---|
+| `--forget` | Drop the newest change from the undo list without writing anything (when its files were edited since, so undoing it would overwrite that) |
 
-Options:
-      --forget       Drop the newest change from the undo list without writing anything (when its files were edited since, so undoing it would overwrite that)
-```
+Refuses if a file it touched has changed since
+
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

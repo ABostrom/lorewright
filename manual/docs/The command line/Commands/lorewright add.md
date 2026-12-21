@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Add items to a list field"
 area: "[[The command line]]"
-usage: "lorewright add <ARGS>..."
+usage: "lorewright add <note> <field> <items>... | lorewright add <field> <items>... --where <query>"
 group: change
 writes: "yes"
 in_app: "[[Details]]"
@@ -17,17 +17,16 @@ Add items to a list field. `add <note> <field> <items...>` or with --where.
 ## Usage
 
 %% help: start %%
-```text
-Add items to a list field. `add <note> <field> <items...>` or with --where
+`lorewright add <note> <field> <items>... | lorewright add <field> <items>... --where <query>`
 
-Usage: lorewright add [OPTIONS] <ARGS>...
+| Argument | What |
+|---|---|
+| `<args>...` | `<note> <field> <items...>`, or `<field> <items...>` with --where |
+| `--where <query>` | Every note this query matches (then leave out the note) |
 
-Arguments:
-  <ARGS>...  
+`add <note> <field> <items...>` or with --where
 
-Options:
-      --where <WHERE>  Every note this query matches (then leave out the note)
-```
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

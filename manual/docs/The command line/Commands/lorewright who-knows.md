@@ -18,9 +18,13 @@ Every holder's stance on one claim.
 ## Usage
 
 %% help: start %%
-```text
-lorewright who-knows <Note#^id>: every holder's stance on one claim
-```
+`lorewright who-knows <Note#^id>`
+
+| Argument | What |
+|---|---|
+| `<Note#^id>` | one claim, by its note and block id |
+
+Every stance on the claim, then who holds it through their groups.
 %% help: end %%
 
 ## Examples

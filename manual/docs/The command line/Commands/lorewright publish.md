@@ -4,7 +4,7 @@ status: done
 summary: "Commit the given files (paths from the vault's root) and push them to the remote"
 area: "[[The command line]]"
 plugin: "[[Publish plugin]]"
-usage: "lorewright publish [FILES]..."
+usage: "lorewright publish [<files>...] [--message <text>]"
 group: share
 writes: "yes"
 in_app: "[[Publish and Pull]]"
@@ -18,17 +18,16 @@ Commit the given files (paths from the vault's root) and push them to the remote
 ## Usage
 
 %% help: start %%
-```text
-Commit the given files (paths from the vault's root) and push them to the remote. Without files, pushes what is already committed. Other changes stay uncommitted
+`lorewright publish [<files>...] [--message <text>]`
 
-Usage: lorewright publish [OPTIONS] [FILES]...
+| Argument | What |
+|---|---|
+| `--message <text>` | The commit message (default Edits in Lorewright) |
+| `<files>...` | Files to commit, as paths from the vault's root |
 
-Arguments:
-  [FILES]...  
+Without files, pushes what is already committed. Other changes stay uncommitted
 
-Options:
-  -m, --message <MESSAGE>  [default: "Edits in Lorewright"]
-```
+*It runs git.*
 %% help: end %%
 
 ## Examples

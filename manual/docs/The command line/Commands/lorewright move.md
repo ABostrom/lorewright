@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Move a note to another folder (under docs/)"
 area: "[[The command line]]"
-usage: "lorewright move <ARGS>..."
+usage: "lorewright move <note> <folder> | lorewright move <folder> --where <query>"
 group: change
 writes: "yes"
 in_app: "[[Outliner]]"
@@ -17,17 +17,16 @@ Move a note to another folder (under docs/). Links are by name, so none change.
 ## Usage
 
 %% help: start %%
-```text
-Move a note to another folder (under docs/). Links are by name, so none change
+`lorewright move <note> <folder> | lorewright move <folder> --where <query>`
 
-Usage: lorewright move [OPTIONS] <ARGS>...
+| Argument | What |
+|---|---|
+| `<args>...` | `<note> <folder>`, or just `<folder>` with --where |
+| `--where <query>` | Every note this query matches (then leave out the note) |
 
-Arguments:
-  <ARGS>...  `<note> <folder>`, or just `<folder>` with --where
+Links are by name, so none change
 
-Options:
-      --where <WHERE>
-```
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

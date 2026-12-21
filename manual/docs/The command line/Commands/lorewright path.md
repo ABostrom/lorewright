@@ -17,9 +17,15 @@ The shortest chain of links either way.
 ## Usage
 
 %% help: start %%
-```text
-lorewright path <a> <b> [--via f,g]: the shortest chain of links either way
-```
+`lorewright path <a> <b> [--via f,g]`
+
+| Argument | What |
+|---|---|
+| `<a>` | any two notes |
+| `<b>` | any two notes |
+| `--via <f,g>` | follow only these fields (and then hubs such as realms and continents are allowed) |
+
+Skips realm/continent/era notes and notes linked from very many others unless --via names them.
 %% help: end %%
 
 ## Examples

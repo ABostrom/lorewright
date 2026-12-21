@@ -5,8 +5,9 @@ summary: Every change is journalled outside the vault and can be taken back, eve
 area: "[[Writing notes]]"
 see_also:
   - "[[Transactions]]"
-covers: crates/core/src/tx.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/core/src/tx.rs
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Undo and the journal
 

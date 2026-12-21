@@ -18,9 +18,14 @@ What a is to b ("first cousin once removed") and the chain of links.
 ## Usage
 
 %% help: start %%
-```text
-lorewright relation <a> <b>: what a is to b ("first cousin once removed") and the chain of links
-```
+`lorewright relation <a> <b>`
+
+| Argument | What |
+|---|---|
+| `<a>` | two people |
+| `<b>` | two people |
+
+Prints what a is to b in words and the chain of kin links behind it.
 %% help: end %%
 
 ## Examples

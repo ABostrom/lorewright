@@ -6,8 +6,9 @@ area: "[[Writing notes]]"
 opens_with: Ctrl T, Ctrl click a link, or Open in new tab
 dock: centre
 on_web: no
-covers: crates/app/src/editor.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/app/src/editor.rs
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Note tabs
 

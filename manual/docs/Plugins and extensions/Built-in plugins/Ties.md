@@ -19,8 +19,9 @@ files: []
 build_steps: []
 traits: []
 summary: Trace kin, relations, chains of links, sides and tensions
-covers: crates/plugins/ties/**
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/plugins/ties/**
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Ties
 

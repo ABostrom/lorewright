@@ -18,9 +18,18 @@ Every note within n steps, by distance and trait.
 ## Usage
 
 %% help: start %%
-```text
-lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]: every note within n steps, by distance and trait
-```
+`lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]`
+
+| Argument | What |
+|---|---|
+| `<note>` | where to start |
+| `--depth <n>` | how many links out, either way (default 1) |
+| `--where <q>` | list only notes this query matches |
+| `--view <v>` | the same, with a saved view |
+| `--fields <a,b>` | walk only these fields (`text` = links in the body) |
+| `--no-text` | don't walk links in the body |
+| `--through-hubs` | also walk through hub notes (realm, continent...) |
+| `--limit <n>` | at most n notes (default 300) |
 %% help: end %%
 
 ## Examples

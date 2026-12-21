@@ -18,9 +18,11 @@ Lies, who tells them and who believes them.
 ## Usage
 
 %% help: start %%
-```text
-lorewright lies [--by <holder>]: lies, who tells them and who believes them
-```
+`lorewright lies [--by <holder>]`
+
+| Argument | What |
+|---|---|
+| `--by <<holder>>` | only lies this person or group tells |
 %% help: end %%
 
 ## Examples

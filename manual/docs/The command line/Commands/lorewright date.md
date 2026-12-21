@@ -4,7 +4,7 @@ status: done
 summary: "Change a note's date"
 area: "[[The command line]]"
 plugin: "[[Timeline plugin]]"
-usage: "lorewright date <COMMAND>"
+usage: "lorewright date <command>"
 group: time
 writes: "yes"
 in_app: "[[Timeline]]"
@@ -18,17 +18,23 @@ Change a note's date.
 ## Usage
 
 %% help: start %%
-```text
-Change a note's date
+`lorewright date <command>`
 
-Usage: lorewright date [OPTIONS] <COMMAND>
+### date set
 
-Commands:
-  set   Set a note's date (or with --end, when it ended). Writes back to the field the date came from where it can, else `date` / `end`
-  help  Print this message or the help of the given subcommand(s)
+`lorewright date set <note> <date> [--end]`
 
-Options:
-```
+Set a note's date (or with --end, when it ended).
+
+| Argument | What |
+|---|---|
+| `<note>` | The note |
+| `<date>` | The date in the world's form (`2A 450`, `c. 450`, `after [[Event]]`) |
+| `--end` | Set when it ended instead |
+
+Writes back to the field the date came from where it can, else `date` / `end`
+
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

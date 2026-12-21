@@ -4,7 +4,7 @@ status: done
 summary: "One sync round: move stale git locks aside, bring in what changed elsewhere (leaving a safety ref), commit the given files, and push if the checker finds no errors"
 area: "[[The command line]]"
 plugin: "[[Publish plugin]]"
-usage: "lorewright sync [FILES]..."
+usage: "lorewright sync [<files>...] [--message <text>] [--no-push] [--refs]"
 group: share
 writes: "yes"
 in_app: "[[Publish and Pull]]"
@@ -19,19 +19,18 @@ One sync round: move stale git locks aside, bring in what changed elsewhere (lea
 ## Usage
 
 %% help: start %%
-```text
-One sync round: move stale git locks aside, bring in what changed elsewhere (leaving a safety ref), commit the given files, and push if the checker finds no errors. Never forces
+`lorewright sync [<files>...] [--message <text>] [--no-push] [--refs]`
 
-Usage: lorewright sync [OPTIONS] [FILES]...
+| Argument | What |
+|---|---|
+| `--message <text>` | The commit message (default: one naming the files) |
+| `--no-push` | Only bring changes in; don't push |
+| `--refs` | List the safety refs left before changes came in, instead of syncing |
+| `<files>...` | Files to commit (paths from the vault's root). Nothing else is committed |
 
-Arguments:
-  [FILES]...  Files to commit (paths from the vault's root). Nothing else is committed
+Never forces
 
-Options:
-  -m, --message <MESSAGE>  [default: ""]
-      --no-push            Only bring changes in; don't push
-      --refs               List the safety refs left before changes came in, instead of syncing
-```
+*It runs git.*
 %% help: end %%
 
 ## Examples

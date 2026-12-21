@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Rename a note and fix every link to it"
 area: "[[The command line]]"
-usage: "lorewright rename <NOTE> <NEW_NAME>"
+usage: "lorewright rename <note> <new-name> [--alias]"
 group: change
 writes: "yes"
 in_app: "[[Outliner]]"
@@ -17,18 +17,15 @@ Rename a note and fix every link to it.
 ## Usage
 
 %% help: start %%
-```text
-Rename a note and fix every link to it
+`lorewright rename <note> <new-name> [--alias]`
 
-Usage: lorewright rename [OPTIONS] <NOTE> <NEW_NAME>
+| Argument | What |
+|---|---|
+| `<note>` | The note to rename |
+| `<new-name>` | Its new name (also the file's name) |
+| `--alias` | Keep the old name as an alias |
 
-Arguments:
-  <NOTE>      
-  <NEW_NAME>  
-
-Options:
-      --alias        Keep the old name as an alias
-```
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

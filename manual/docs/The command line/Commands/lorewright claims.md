@@ -18,9 +18,13 @@ Its claims, their truth, and who tells, believes or doubts them.
 ## Usage
 
 %% help: start %%
-```text
-lorewright claims <note>: its claims, their truth, and who tells, believes or doubts them
-```
+`lorewright claims <note>`
+
+| Argument | What |
+|---|---|
+| `<note>` | a note holding claims, or a person or group who holds some |
+
+The claims written in the note ([!truth], [!claim], [!account] callouts), whether each is true, and each holder's stance (tells, believes, doubts, lie...). Format: docs/Knowledge.md.
 %% help: end %%
 
 ## Examples

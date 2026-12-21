@@ -4,7 +4,7 @@ status: done
 summary: "Who was alive at a date (or during a note's span)"
 area: "[[The command line]]"
 plugin: "[[Timeline plugin]]"
-usage: "lorewright alive <DATE>"
+usage: "lorewright alive <date> [--where <query>]"
 group: time
 writes: "no"
 in_app: "[[Timeline]]"
@@ -18,17 +18,12 @@ Who was alive at a date (or during a note's span).
 ## Usage
 
 %% help: start %%
-```text
-Who was alive at a date (or during a note's span)
+`lorewright alive <date> [--where <query>]`
 
-Usage: lorewright alive [OPTIONS] <DATE>
-
-Arguments:
-  <DATE>  
-
-Options:
-      --where <WHERE>
-```
+| Argument | What |
+|---|---|
+| `<date>` | A date (`2A 450`) or a note, for its span |
+| `--where <query>` | Only people this query matches |
 %% help: end %%
 
 ## Examples

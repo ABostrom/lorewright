@@ -18,9 +18,15 @@ Parents, children and partners as a tree; siblings worked out.
 ## Usage
 
 %% help: start %%
-```text
-lorewright kin <note> [--up n] [--down n]: parents, children and partners as a tree; siblings worked out
-```
+`lorewright kin <note> [--up n] [--down n]`
+
+| Argument | What |
+|---|---|
+| `<note>` | a person |
+| `--up <n>` | generations of ancestors to show (default 2) |
+| `--down <n>` | generations of descendants to show (default 2) |
+
+Kin is read from parents/father/mother, children and spouse/partners, both ways.
 %% help: end %%
 
 ## Examples

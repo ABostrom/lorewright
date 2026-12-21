@@ -17,9 +17,13 @@ Every link out, every link in (by field), and worked-out kin.
 ## Usage
 
 %% help: start %%
-```text
-lorewright ties <note>: every link out, every link in (by field), and worked-out kin
-```
+`lorewright ties <note>`
+
+| Argument | What |
+|---|---|
+| `<note>` | any note |
+
+Every link out and in, grouped by field, plus kin worked out from parents/children/spouse. The first thing to run on an unfamiliar note.
 %% help: end %%
 
 ## Examples

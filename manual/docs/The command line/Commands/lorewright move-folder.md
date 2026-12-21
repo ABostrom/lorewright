@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Rename or move a folder (under docs/) with every note in it"
 area: "[[The command line]]"
-usage: "lorewright move-folder <FROM> <TO>"
+usage: "lorewright move-folder <from> <to>"
 group: change
 writes: "yes"
 in_app: "[[Outliner]]"
@@ -17,17 +17,16 @@ Rename or move a folder (under docs/) with every note in it. `move-folder Places
 ## Usage
 
 %% help: start %%
-```text
-Rename or move a folder (under docs/) with every note in it. `move-folder Places World/Places`
+`lorewright move-folder <from> <to>`
 
-Usage: lorewright move-folder [OPTIONS] <FROM> <TO>
+| Argument | What |
+|---|---|
+| `<from>` | The folder under docs/ |
+| `<to>` | Its new path under docs/ |
 
-Arguments:
-  <FROM>  
-  <TO>    
+`move-folder Places World/Places`
 
-Options:
-```
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

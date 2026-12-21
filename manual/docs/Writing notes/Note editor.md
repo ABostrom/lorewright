@@ -13,7 +13,7 @@ covers:
   - crates/app/src/editor.rs
   - crates/app/src/complete.rs
   - crates/app/src/wikilinks.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Note editor
 

@@ -8,8 +8,9 @@ format: toml
 written_by: you
 see_also:
   - "[[Write an extension]]"
-covers: crates/extension-host/src/**
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/extension-host/src/**
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Extension manifest
 
@@ -36,6 +37,7 @@ level = "warning"
 
 [commands.stubs]
 about = "stubs [<trait>]: the notes still marked as stubs"
+help = "Arguments:\n  [<trait>]  only notes with this trait"   # optional: the rest of --help
 
 [exporters.csv]
 about = "one CSV file per trait"

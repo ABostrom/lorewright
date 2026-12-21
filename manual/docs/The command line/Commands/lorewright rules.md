@@ -16,13 +16,7 @@ Every checker rule, its id and how loud it is in this vault (.lorewright/rules.t
 ## Usage
 
 %% help: start %%
-```text
-Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml)
-
-Usage: lorewright rules [OPTIONS]
-
-Options:
-```
+`lorewright rules`
 %% help: end %%
 
 ## Examples

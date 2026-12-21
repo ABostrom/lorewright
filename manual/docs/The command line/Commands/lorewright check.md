@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Check notes against the trait schemas"
 area: "[[The command line]]"
-usage: "lorewright check"
+usage: "lorewright check [--summary] [--only <path>] [--profile]"
 group: check
 writes: "no"
 see_also:
@@ -17,16 +17,13 @@ Check notes against the trait schemas.
 ## Usage
 
 %% help: start %%
-```text
-Check notes against the trait schemas
+`lorewright check [--summary] [--only <path>] [--profile]`
 
-Usage: lorewright check [OPTIONS]
-
-Options:
-      --summary      Counts only
-      --only <ONLY>  Only findings whose path contains this text [default: ""]
-      --profile      Time loading the vault and each rule, slowest first, instead of listing findings
-```
+| Argument | What |
+|---|---|
+| `--summary` | Counts only |
+| `--only <path>` | Only findings whose path contains this text |
+| `--profile` | Time loading the vault and each rule, slowest first, instead of listing findings |
 %% help: end %%
 
 ## Examples

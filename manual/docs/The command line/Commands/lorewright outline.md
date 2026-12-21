@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "A note's headings with line counts: a map of a long note before reading part of it"
 area: "[[The command line]]"
-usage: "lorewright outline <NOTE>"
+usage: "lorewright outline <note>"
 group: read
 writes: "no"
 see_also:
@@ -16,16 +16,11 @@ A note's headings with line counts: a map of a long note before reading part of 
 ## Usage
 
 %% help: start %%
-```text
-A note's headings with line counts: a map of a long note before reading part of it
+`lorewright outline <note>`
 
-Usage: lorewright outline [OPTIONS] <NOTE>
-
-Arguments:
-  <NOTE>  
-
-Options:
-```
+| Argument | What |
+|---|---|
+| `<note>` | The note's name |
 %% help: end %%
 
 ## Examples

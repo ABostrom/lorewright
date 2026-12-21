@@ -70,6 +70,8 @@ pages:
   - "[[lorewright write]]"
   - "[[Plans]]"
   - "[[Use Lorewright from scripts and agents]]"
+  - "[[lorewright agents]]"
+  - "[[lorewright commands]]"
 ---
 # The command line
 

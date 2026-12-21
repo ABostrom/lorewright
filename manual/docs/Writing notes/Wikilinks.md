@@ -7,8 +7,9 @@ see_also:
   - "[[Two-way links]]"
   - "[[Rename and move notes]]"
   - "[[Link unlinked mentions]]"
-covers: crates/core/src/note.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/core/src/note.rs
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Wikilinks
 
@@ -35,6 +36,8 @@ verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
   ([[Rename and move notes]]).
 - Links in frontmatter fields are links like any other: the graph, the checker and "linked from"
   all see them.
+- **Inside code** (`` `like this` `` or a fenced block) a link is an example, not a link: it's
+  shown as written, and the checker, the graph and the website leave it alone.
 
 ## Examples
 

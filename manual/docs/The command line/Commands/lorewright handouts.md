@@ -18,9 +18,15 @@ The vault's handout notes (or a campaign's, or the ones a session links to), and
 ## Usage
 
 %% help: start %%
-```text
-lorewright handouts handouts [--campaign C] [--from NOTE] [--export pdf|png|html]: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all
-```
+`lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`
+
+| Argument | What |
+|---|---|
+| `--campaign <C>` | only this campaign's handouts |
+| `--from <NOTE>` | only the handouts this note (a session) links to |
+| `--export <pdf\|png\|html>` | also write each one |
+
+*It writes files outside the notes.*
 %% help: end %%
 
 ## Examples

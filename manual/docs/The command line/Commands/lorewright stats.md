@@ -16,13 +16,7 @@ Counts by trait, status and folder.
 ## Usage
 
 %% help: start %%
-```text
-Counts by trait, status and folder
-
-Usage: lorewright stats [OPTIONS]
-
-Options:
-```
+`lorewright stats`
 %% help: end %%
 
 ## Examples

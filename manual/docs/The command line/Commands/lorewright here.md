@@ -4,7 +4,7 @@ status: done
 summary: "What the world map knows about a point (\"x,y\" fractions): the region, rivers, coast, mountains and settlements around it"
 area: "[[The command line]]"
 plugin: "[[Map plugin]]"
-usage: "lorewright here <AT>"
+usage: "lorewright here <at>"
 group: maps
 writes: "no"
 in_app: "[[Map panel]]"
@@ -18,16 +18,13 @@ What the world map knows about a point ("x,y" fractions): the region, rivers, co
 ## Usage
 
 %% help: start %%
-```text
-What the world map knows about a point ("x,y" fractions): the region, rivers, coast, mountains and settlements around it. What a generator made there reads as `{here.*}`
+`lorewright here <at>`
 
-Usage: lorewright here [OPTIONS] <AT>
+| Argument | What |
+|---|---|
+| `<at>` | A point on the world map, "x,y" fractions of the picture (from the left, from the top) |
 
-Arguments:
-  <AT>  
-
-Options:
-```
+What a generator made there reads as `{here.*}`
 %% help: end %%
 
 ## Examples

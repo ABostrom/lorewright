@@ -4,7 +4,7 @@ status: done
 summary: "Follow the painted map from one point to another (map fractions \"x,y\"), along pixels like those at the two ends: prints the corners as JSON, ready for the map file"
 area: "[[The command line]]"
 plugin: "[[Map plugin]]"
-usage: "lorewright trace <FROM> <TO>"
+usage: "lorewright trace <from> <to> [--map <place>]"
 group: maps
 writes: "no"
 in_app: "[[Map panel]]"
@@ -18,18 +18,13 @@ Follow the painted map from one point to another (map fractions "x,y"), along pi
 ## Usage
 
 %% help: start %%
-```text
-Follow the painted map from one point to another (map fractions "x,y"), along pixels like those at the two ends: prints the corners as JSON, ready for the map file
+`lorewright trace <from> <to> [--map <place>]`
 
-Usage: lorewright trace [OPTIONS] <FROM> <TO>
-
-Arguments:
-  <FROM>  
-  <TO>    
-
-Options:
-      --map <MAP>    The place whose map to follow (default: the world map)
-```
+| Argument | What |
+|---|---|
+| `<from>` | Start point, "x,y" map fractions |
+| `<to>` | End point, "x,y" map fractions |
+| `--map <place>` | The place whose map to follow (default: the world map) |
 %% help: end %%
 
 ## Examples

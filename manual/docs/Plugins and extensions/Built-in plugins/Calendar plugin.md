@@ -15,8 +15,9 @@ files: []
 build_steps: []
 traits: []
 summary: Weekdays, festivals and moons on any day, date maths, and a month view
-covers: crates/plugins/calendar/**
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/plugins/calendar/**
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Calendar plugin
 

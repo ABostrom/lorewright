@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Saved views: named queries kept with the vault in .lorewright/queries.toml"
 area: "[[The command line]]"
-usage: "lorewright views <COMMAND>"
+usage: "lorewright views <command>"
 group: find
 writes: "yes"
 in_app: "[[Content Browser]]"
@@ -17,20 +17,50 @@ Saved views: named queries kept with the vault in .lorewright/queries.toml.
 ## Usage
 
 %% help: start %%
-```text
-Saved views: named queries kept with the vault in .lorewright/queries.toml
+`lorewright views <command>`
 
-Usage: lorewright views [OPTIONS] <COMMAND>
+### views list
 
-Commands:
-  list  Every saved view and its query
-  run   The notes a saved view finds, in the view's order
-  save  Save a query as a view (replaces a view of the same name)
-  rm    Delete a saved view
-  help  Print this message or the help of the given subcommand(s)
+`lorewright views list`
 
-Options:
-```
+Every saved view and its query.
+
+### views rm
+
+`lorewright views rm <name>`
+
+Delete a saved view.
+
+| Argument | What |
+|---|---|
+| `<name>` | The view's name |
+
+*It changes the vault.*
+
+### views run
+
+`lorewright views run <name> [--select <a,b>] [--limit <n>]`
+
+The notes a saved view finds, in the view's order.
+
+| Argument | What |
+|---|---|
+| `<name>` | The view's name |
+| `--select <a,b>` | Comma-separated fields to print for each match |
+| `--limit <n>` | At most this many (0: all) (default 0) |
+
+### views save
+
+`lorewright views save <name> <query>`
+
+Save a query as a view (replaces a view of the same name).
+
+| Argument | What |
+|---|---|
+| `<name>` | The view's name |
+| `<query>` | The query (`lorewright query --help`) |
+
+*It changes the vault.*
 %% help: end %%
 
 ## Examples

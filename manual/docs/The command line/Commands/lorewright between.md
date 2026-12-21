@@ -4,7 +4,7 @@ status: done
 summary: "What happened between two dates or notes"
 area: "[[The command line]]"
 plugin: "[[Timeline plugin]]"
-usage: "lorewright between <A> <B>"
+usage: "lorewright between <a> <b> [--where <query>]"
 group: time
 writes: "no"
 in_app: "[[Timeline]]"
@@ -18,18 +18,13 @@ What happened between two dates or notes.
 ## Usage
 
 %% help: start %%
-```text
-What happened between two dates or notes
+`lorewright between <a> <b> [--where <query>]`
 
-Usage: lorewright between [OPTIONS] <A> <B>
-
-Arguments:
-  <A>  
-  <B>  
-
-Options:
-      --where <WHERE>
-```
+| Argument | What |
+|---|---|
+| `<a>` | A date (`2A 450`, `11500`) or a dated note |
+| `<b>` | Another date or dated note |
+| `--where <query>` | Only notes this query matches |
 %% help: end %%
 
 ## Examples

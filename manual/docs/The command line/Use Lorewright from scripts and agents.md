@@ -12,6 +12,8 @@ uses:
   - "[[lorewright query]]"
   - "[[lorewright write]]"
   - "[[lorewright check]]"
+  - "[[lorewright agents]]"
+  - "[[lorewright commands]]"
 ---
 # Use Lorewright from scripts and agents
 
@@ -22,6 +24,12 @@ call whose answer a program reads.
 
 ## Steps
 
+0. **Give the agent the skill.** `lorewright agents --write` puts an Agent Skills `SKILL.md` and a
+   full command reference into the vault (`.claude/skills/lorewright/` for Claude Code,
+   `.agents/skills/lorewright/` for Codex and Gemini CLI, and a pointer in `AGENTS.md` and
+   `GEMINI.md`). The agent then knows every command this vault has, its plugins' included.
+   `lorewright commands --json` gives the same list to a script: every command's usage,
+   arguments, defaults, examples and what it changes.
 1. **Orient.** `lorewright stats` for the shape of the vault; `lorewright rules` and the
    `.types/` folder for what kinds of note exist.
 2. **Read narrowly.** Ask for exactly what you need:

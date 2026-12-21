@@ -18,9 +18,14 @@ What a holder believes, with their groups' common beliefs.
 ## Usage
 
 %% help: start %%
-```text
-lorewright believes <holder> [--false]: what a holder believes, with their groups' common beliefs
-```
+`lorewright believes <holder> [--false]`
+
+| Argument | What |
+|---|---|
+| `<holder>` | a person or group |
+| `--false` | only beliefs that are false |
+
+Includes what their faction, race or culture teaches them.
 %% help: end %%
 
 ## Examples

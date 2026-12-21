@@ -8,8 +8,9 @@ format: toml
 written_by: you
 see_also:
   - "[[Content Browser]]"
-covers: crates/core/src/browse.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/core/src/browse.rs
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Browse settings
 

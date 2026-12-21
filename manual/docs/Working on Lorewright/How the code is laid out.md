@@ -6,8 +6,9 @@ area: "[[Working on Lorewright]]"
 see_also:
   - "[[Plugins]]"
   - "[[Write a plugin in Rust]]"
-covers: Cargo.toml
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - Cargo.toml
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # How the code is laid out
 

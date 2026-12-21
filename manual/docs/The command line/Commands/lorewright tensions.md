@@ -1,10 +1,10 @@
 ---
 components: [command]
 status: done
-summary: ""
+summary: "Partners, kin and friends on rival sides, with the rivalry"
 area: "[[The command line]]"
 plugin: "[[Ties]]"
-usage: "lorewright tensions partners, kin and friends on rival sides, with the rivalry"
+usage: "lorewright tensions"
 group: ties
 writes: "no"
 in_app: "[[Family panel]]"
@@ -18,9 +18,9 @@ see_also:
 ## Usage
 
 %% help: start %%
-```text
-lorewright tensions partners, kin and friends on rival sides, with the rivalry
-```
+`lorewright tensions`
+
+No arguments. Partners, kin and friends on rival sides (rival_factions), with the rivalry.
 %% help: end %%
 
 ## Examples

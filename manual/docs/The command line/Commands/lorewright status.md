@@ -18,13 +18,7 @@ What has changed in the vault's git repository, and how far it is from the remot
 ## Usage
 
 %% help: start %%
-```text
-What has changed in the vault's git repository, and how far it is from the remote
-
-Usage: lorewright status [OPTIONS]
-
-Options:
-```
+`lorewright status`
 %% help: end %%
 
 ## Examples

@@ -4,7 +4,7 @@ status: done
 summary: "When a note happened: its date in world form, the absolute year, and how sure it is"
 area: "[[The command line]]"
 plugin: "[[Timeline plugin]]"
-usage: "lorewright when <NOTE>"
+usage: "lorewright when <note>"
 group: time
 writes: "no"
 in_app: "[[Timeline]]"
@@ -18,16 +18,11 @@ When a note happened: its date in world form, the absolute year, and how sure it
 ## Usage
 
 %% help: start %%
-```text
-When a note happened: its date in world form, the absolute year, and how sure it is
+`lorewright when <note>`
 
-Usage: lorewright when [OPTIONS] <NOTE>
-
-Arguments:
-  <NOTE>  
-
-Options:
-```
+| Argument | What |
+|---|---|
+| `<note>` | A dated note |
 %% help: end %%
 
 ## Examples

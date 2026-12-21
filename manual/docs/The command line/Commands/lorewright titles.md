@@ -17,9 +17,13 @@ Characters' titles ("Reeve of Old Ashstead"); without a note, every character wi
 ## Usage
 
 %% help: start %%
-```text
-lorewright titles [note]: characters' titles ("Reeve of Old Ashstead"); without a note, every character with a role
-```
+`lorewright titles [note]`
+
+| Argument | What |
+|---|---|
+| `<note>` | a character; leave it out for every character with a role |
+
+How each role reads in its culture ("Reeve of Old Ashstead"), from role, role_of and the vault's .lorewright/roles.toml.
 %% help: end %%
 
 ## Examples

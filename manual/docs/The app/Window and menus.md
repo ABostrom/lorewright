@@ -6,8 +6,9 @@ area: "[[The app]]"
 opens_with: always there; Ctrl Shift B hides the top bar
 dock: window
 on_web: "no"
-covers: crates/app/src/main.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/app/src/main.rs
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Window and menus
 

@@ -6,8 +6,9 @@ area: "[[Story tools]]"
 see_also:
   - "[[Handout panel]]"
   - "[[Handout settings]]"
-covers: crates/plugins/handout/**
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/plugins/handout/**
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Handouts
 

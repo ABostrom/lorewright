@@ -5,8 +5,9 @@ summary: What a note's name may hold, and why
 area: "[[Writing notes]]"
 see_also:
   - "[[Rename and move notes]]"
-covers: crates/core/src/vault.rs
-verified_at: 69bbf1b9acb57c3b190bd16c5923dc5f363d9502
+covers:
+  - crates/core/src/vault.rs
+verified_at: f77f4377083936e36476d387503a5118ab82b652
 ---
 # Note names
 
