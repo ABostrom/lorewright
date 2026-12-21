@@ -1167,6 +1167,8 @@ mod crash_tests {
             name: "boom",
             about: "",
             help: "",
+            effect: Effect::Reads,
+            group: "",
             run: |_, _| panic!("on purpose"),
         };
         let cx = CommandCx {
