@@ -9,7 +9,13 @@ use std::process::Command;
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(root).args(args);
+    // The repository's own config can run programs (fsmonitor, hooks, filters): switch off what
+    // a read-only query could set off, and skip the system-wide config.
+    cmd.arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"])
+        .args(args);
+    cmd.env("GIT_CONFIG_NOSYSTEM", "1");
     // Paths are paths: no `*` or `:(magic)` from an extension's argument.
     cmd.env("GIT_LITERAL_PATHSPECS", "1");
     #[cfg(windows)]
@@ -54,7 +60,18 @@ pub fn root(vault: &Path) -> Result<PathBuf, String> {
     };
     let top = git(&start, &["rev-parse", "--show-toplevel"])
         .map_err(|_| format!("{} isn't in a git repository", start.display()))?;
-    Ok(PathBuf::from(top.trim()))
+    let top = PathBuf::from(top.trim());
+    // A repository at the home folder or above it would let an extension read far more than a
+    // project: refuse it.
+    if let Some(home) = dirs::home_dir()
+        && home.starts_with(&top)
+    {
+        return Err(format!(
+            "{} holds the home folder: point .lorewright/repo.toml at a project's repository",
+            top.display()
+        ));
+    }
+    Ok(top)
 }
 
 /// A revision an extension passed: a hash, branch or tag, never an option.

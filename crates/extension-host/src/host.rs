@@ -18,6 +18,13 @@ wasmtime::component::bindgen!({
 /// Fuel for one call: roughly instructions. Enough for a rule over tens of thousands of notes;
 /// a loop that never ends runs out and stops.
 const FUEL_PER_CALL: u64 = 20_000_000_000;
+/// How often the time-limit clock ticks.
+const TICK: std::time::Duration = std::time::Duration::from_millis(10);
+/// The longest one call may take, by the clock: a call answering the editor or a save.
+pub const QUICK_CALL: std::time::Duration = std::time::Duration::from_secs(5);
+/// The longest a command, export, import or build step may take: these work over a whole vault.
+pub const LONG_CALL: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// The most memory one extension may hold.
 const MEMORY_LIMIT: usize = 512 << 20;
 
@@ -27,7 +34,20 @@ fn engine() -> &'static Engine {
         let mut c = Config::new();
         c.wasm_component_model(true);
         c.consume_fuel(true);
-        Engine::new(&c).expect("wasmtime engine")
+        c.epoch_interruption(true);
+        let engine = Engine::new(&c).expect("wasmtime engine");
+        // The clock behind each call's time limit: one tick every TICK.
+        let weak = engine.weak();
+        std::thread::Builder::new()
+            .name("extension-clock".into())
+            .spawn(move || {
+                while let Some(e) = weak.upgrade() {
+                    std::thread::sleep(TICK);
+                    e.increment_epoch();
+                }
+            })
+            .expect("extension clock thread");
+        engine
     })
 }
 
@@ -273,6 +293,57 @@ impl ExtensionImports for State {
     }
 }
 
+/// The extension's component, compiled. Compiling with Cranelift is the slow part of starting an
+/// extension, so the result is kept in memory for the rest of the run, and on disk (in the
+/// extensions folder's `compiled/`, by the wasm's SHA-256 and this build's engine) for the next
+/// run: a CLI call no longer compiles every extension it touches.
+fn compiled(engine: &Engine, id: &str, wasm: &Path) -> Result<Component, String> {
+    use sha2::{Digest, Sha256};
+    use std::hash::{Hash, Hasher};
+    static MEMO: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Component>>> = OnceLock::new();
+    let bytes =
+        std::fs::read(wasm).map_err(|e| format!("extension '{id}': can't read {}: {e}", wasm.display()))?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    engine.precompile_compatibility_hash().hash(&mut h);
+    let key = format!("{:x}-{:016x}", Sha256::digest(&bytes), h.finish());
+    let dir = crate::store::extensions_dir().join("compiled");
+    let file = dir.join(format!("{key}.cwasm"));
+    let memo = MEMO.get_or_init(Default::default);
+    let known = memo.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
+    let component = match known {
+        Some(c) => c,
+        None => {
+            // SAFETY: the file was written by `Component::serialize` below, for an engine with
+            // the same compatibility hash (it is in the name). It sits in the user's own app
+            // data, beside the extensions themselves; anything able to change it could change
+            // Lorewright too. A file that doesn't load is ignored and compiled afresh.
+            let cached = file
+                .is_file()
+                .then(|| unsafe { Component::deserialize_file(engine, &file) }.ok())
+                .flatten();
+            match cached {
+                Some(c) => c,
+                None => Component::from_binary(engine, &bytes)
+                    .map_err(|e| format!("extension '{id}': not a Lorewright extension component: {e}"))?,
+            }
+        }
+    };
+    // Best effort: a cache that can't be written only costs the next run a compile.
+    if !file.is_file()
+        && let Ok(out) = component.serialize()
+        && std::fs::create_dir_all(&dir).is_ok()
+    {
+        let tmp = dir.join(format!("{key}.{}.tmp", std::process::id()));
+        if std::fs::write(&tmp, out).is_ok() && std::fs::rename(&tmp, &file).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+    memo.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key, component.clone());
+    Ok(component)
+}
+
 /// A started extension.
 pub struct Runtime {
     store: Store<State>,
@@ -283,8 +354,7 @@ pub struct Runtime {
 impl Runtime {
     pub fn start(id: &str, wasm: &Path, repo_allowed: bool) -> Result<Self, String> {
         let engine = engine();
-        let component = Component::from_file(engine, wasm)
-            .map_err(|e| format!("extension '{id}': not a Lorewright extension component: {e}"))?;
+        let component = compiled(engine, id, wasm)?;
         let mut linker: Linker<State> = Linker::new(engine);
         // WASI with nothing in it: no files, environment, arguments or network. Rust's standard
         // library needs the interfaces to exist even when an extension never uses them.
@@ -304,6 +374,7 @@ impl Runtime {
         let mut store = Store::new(engine, state);
         store.limiter(|s| &mut s.limits);
         store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
+        store.set_epoch_deadline((QUICK_CALL.as_millis() / TICK.as_millis()) as u64);
         let bindings = Extension::instantiate(&mut store, &component, &linker).map_err(|e| {
             format!(
                 "extension '{id}' can't start: {e:#}. It may be built for another version of \
@@ -336,24 +407,50 @@ impl Runtime {
         schema: Option<&Schema>,
         f: impl FnOnce(&Extension, &mut Store<State>) -> wasmtime::Result<Result<T, String>>,
     ) -> Result<T, String> {
+        self.call_within(QUICK_CALL, vault, schema, f)
+    }
+
+    /// Run one call into the extension with the vault lent to it, within `limit` by the clock
+    /// and [`FUEL_PER_CALL`] by work. The loan always ends with the call, a panic included.
+    fn call_within<T>(
+        &mut self,
+        limit: std::time::Duration,
+        vault: &Vault,
+        schema: Option<&Schema>,
+        f: impl FnOnce(&Extension, &mut Store<State>) -> wasmtime::Result<Result<T, String>>,
+    ) -> Result<T, String> {
         self.store.data_mut().repo_now = None;
         self.store.data_mut().lent = Some(Lent {
             vault,
             schema: schema.map_or(std::ptr::null(), |s| s),
         });
+        let ticks = (limit.as_millis() / TICK.as_millis()).max(1) as u64;
+        self.store.set_epoch_deadline(ticks);
         let fuel = self.store.set_fuel(FUEL_PER_CALL);
-        let out = match fuel {
-            Ok(()) => f(&self.bindings, &mut self.store),
+        let (bindings, store) = (&self.bindings, &mut self.store);
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match fuel {
+            Ok(()) => f(bindings, store),
             Err(e) => Err(e),
-        };
+        }));
+        // Before anything else: the vault is only lent for the length of the call.
         self.store.data_mut().lent = None;
+        let out = match out {
+            Ok(o) => o,
+            Err(_) => {
+                self.broken = true;
+                return Err("Lorewright failed while answering the extension (a bug in Lorewright)".into());
+            }
+        };
         match out {
             Ok(r) => r,
             Err(trap) => {
                 self.broken = true;
                 let ran_out = self.store.get_fuel().is_ok_and(|f| f == 0);
+                let timed_out = trap.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::Interrupt);
                 Err(if ran_out {
                     "ran out of fuel (a loop that never ends, or too much work for one call)".to_string()
+                } else if timed_out {
+                    format!("took too long (more than {} s)", limit.as_secs_f32())
                 } else {
                     format!("crashed: {trap:#}")
                 })
@@ -383,7 +480,7 @@ impl Runtime {
         vault: &Vault,
         schema: Option<&Schema>,
     ) -> Result<Vec<ImportedNote>, String> {
-        self.call(vault, schema, |b, s| {
+        self.call_within(LONG_CALL, vault, schema, |b, s| {
             b.call_run_import(s, importer, files, options)
         })
     }
@@ -433,7 +530,9 @@ impl Runtime {
         vault: &Vault,
         schema: Option<&Schema>,
     ) -> Result<ActionResult, String> {
-        self.call(vault, schema, |b, s| b.call_run_build_step(s, step, notes))
+        self.call_within(LONG_CALL, vault, schema, |b, s| {
+            b.call_run_build_step(s, step, notes)
+        })
     }
 
     pub fn run_hook(
@@ -455,7 +554,9 @@ impl Runtime {
         vault: &Vault,
         schema: Option<&Schema>,
     ) -> Result<String, String> {
-        self.call(vault, schema, |b, s| b.call_run_command(s, command, args, json))
+        self.call_within(LONG_CALL, vault, schema, |b, s| {
+            b.call_run_command(s, command, args, json)
+        })
     }
 }
 
@@ -468,9 +569,10 @@ impl Runtime {
         vault: &Vault,
         schema: Option<&Schema>,
     ) -> Result<Vec<(String, Vec<u8>)>, String> {
-        let files: Vec<lorewright::extension::types::OutFile> = self.call(vault, schema, |b, s| {
-            b.call_run_export(s, exporter, bundle, options)
-        })?;
+        let files: Vec<lorewright::extension::types::OutFile> =
+            self.call_within(LONG_CALL, vault, schema, |b, s| {
+                b.call_run_export(s, exporter, bundle, options)
+            })?;
         Ok(files.into_iter().map(|f| (f.path, f.contents)).collect())
     }
 }
