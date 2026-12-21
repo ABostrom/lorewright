@@ -1,0 +1,50 @@
+---
+components: [concept]
+status: done
+summary: What the public website, public exports and handouts leave out
+area: "[[Sharing and publishing]]"
+see_also:
+  - "[[Callouts and comments]]"
+  - "[[Claims and truth]]"
+covers:
+  - crates/site/src/**
+  - crates/plugins/export/src/**
+verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
+---
+# Hiding from the public
+
+## In short
+
+One set of rules, used by `lorewright site --public`, `lorewright export --audience public` (the
+default) and handouts.
+
+## Details
+
+Left out:
+
+- every note under `Story/`, and any note with `publish: false`;
+- callouts and sections titled "Behind the screen" (`## Behind the Screen` and everything under it,
+  down to the next heading of its level), and `%% comments %%`;
+- `[!truth]` callouts unless they say `secret:: false`, and any claim marked `secret:: true`;
+- the `key:: value` lines of `[!claim]` and `[!account]` callouts (the words stay; who lies about
+  them doesn't);
+- claims and handout buttons altogether, and map places, family ties and links that lead to hidden
+  notes.
+
+A link to a hidden note becomes plain text, and a field that points at one loses that item, so
+nothing public ever names a hidden note.
+
+## Who decides
+
+The site, exports and handouts don't know any of this markup themselves. Each plugin says which
+lines of a note an audience mustn't read, and the core cuts them the same way everywhere. There are
+three audiences, least trusted first: the public, the players, the GM. A line hidden from the
+players is hidden from the public too.
+
+| Plugin | Hides |
+|---|---|
+| [[GM notes]] | "Behind the screen" sections and callouts, from the players |
+| [[Knowledge]] | secret `[!truth]` callouts whole, and the stance lines of claims and accounts |
+
+Switch a plugin off and its parts are printed. A new plugin or extension can hide its own markup
+the same way ([[Write a plugin in Rust]]).

@@ -170,9 +170,11 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
+    /// A field's type: from the note's traits, else from the fields every note may have
+    /// (`_common.toml`), so `set <note> tags x` writes a list as the schema says.
     fn field_kind(&self, note: &Note, field: &str) -> String {
         self.schema
-            .and_then(|s| s.field(&note.components, field))
+            .and_then(|s| s.field_or_common(&note.components, field))
             .map(|f| f.kind.clone())
             .unwrap_or_default()
     }
@@ -563,12 +565,13 @@ impl<'a> Ops<'a> {
         changed
     }
 
-    /// Refuse a field the note's traits don't have, unless the note has it already: a typo like
+    /// Refuse a field the note's traits don't have (or every note has, from `_common.toml`), unless
+    /// the note has it already: a typo like
     /// `provnce` would otherwise quietly add a new field. Says which field was probably meant.
     pub fn check_field(&self, name: &str, field: &str) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let note = self.note(&rel)?;
-        if self.schema.is_none()
+        if self.schema.is_none_or(|s| s.common.contains_key(field))
             || note.field(field).is_some()
             || field.starts_with('_')
             || matches!(
@@ -1190,6 +1193,22 @@ mod tests {
 
     use super::*;
     use crate::tx::Gate;
+
+    #[test]
+    fn common_fields_keep_their_shape() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests-fixture");
+        let vault = crate::Vault::open(&root).unwrap();
+        let mut schema = crate::Schema::load(&root.join(".types")).unwrap();
+        let common: crate::types::Field = toml::from_str("type = \"list<text>\"").unwrap();
+        schema.common.insert("covers".into(), common);
+        let mut ops = super::Ops::new(&vault, Some(&schema), "t");
+        // A common field is known to every note, so it needs no --force; a typo still does.
+        ops.check_field("Greyvale", "covers").unwrap();
+        assert!(ops.check_field("Greyvale", "cvers").is_err());
+        ops.set("Greyvale", "covers", &["src/**".into()]).unwrap();
+        let text = ops.text("Greyvale.md").unwrap();
+        assert!(text.contains("covers:\n  - src/**\n"), "{text}");
+    }
 
     fn fixture(name: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("lw-ops-{name}-{}", std::process::id()));

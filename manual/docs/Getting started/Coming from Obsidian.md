@@ -1,0 +1,52 @@
+---
+components: [guide]
+status: done
+summary: What carries over from an Obsidian vault, and what Lorewright adds
+area: "[[Getting started]]"
+audience: writer
+uses:
+  - "[[Vaults]]"
+  - "[[Wikilinks]]"
+  - "[[Traits]]"
+  - "[[Undo and the journal]]"
+next: "[[Design your own traits]]"
+---
+# Coming from Obsidian
+
+## Before you start
+
+Nothing to convert. Lorewright reads the same files, and leaves `.obsidian/` alone: keep both apps
+open on one vault if you like. Lorewright notices changes made outside it and reloads.
+
+## Steps
+
+**What carries over as it is**
+
+- Notes, folders, YAML frontmatter, `[[wikilinks]]` with `|display text` and `#heading` or `#^block`
+  anchors, `![[embeds]]`, `aliases:`, `tags:` and `#tags`, callouts (`> [!note]`) and
+  `%% comments %%`. See [[Wikilinks]] and [[Callouts and comments]].
+- Templates: a trait can name the Obsidian template it came from ([[Templates]]).
+- The Timelines plugin's `aat-event-start-date` keys are read as dates ([[Dates]]).
+
+**What is different**
+
+- **Typed notes.** `components: [settlement]` makes a note a settlement, and its fields become a
+  form ([[Traits]], [[Details]]).
+- **Links are kept both ways.** Set a town's province and the province lists the town
+  ([[Two-way links]]).
+- **A live checker** reports broken links, wrong kinds of target and one-way links as you type
+  ([[The checker]]).
+- **Every change is undoable**, even renames across a hundred notes, even after a restart
+  ([[Undo and the journal]]).
+- **Renames are safe**: every link, display text, anchor and map pin follows ([[Rename and move notes]]).
+- **Built in, not plugins:** maps, timeline, calendar, family trees, generators, handouts, git
+  sync and a website.
+- **Settings are the app's**, kept in `%APPDATA%\Lorewright`, not in the vault.
+
+**Obsidian things it doesn't do (yet)**: community plugins (Lorewright has its own
+[[Extensions]]), Dataview queries in notes (use [[Saved views]]), Canvas, and Markdown-style
+`[text](note.md)` links are not rewritten on rename.
+
+## What next
+
+[[Design your own traits]].

@@ -1,0 +1,12 @@
+# A how-to: steps for one job, start to finish.
+name = "guide"
+body = ["Before you start", "Steps", "What next"]
+
+[fields]
+area = { type = "link", to = ["area"] }
+audience = { type = "enum", values = ["everyone", "writer", "game-master", "scripter", "developer"], note = "who it is written for" }
+uses = { type = "list<link>", to = ["concept", "panel", "command", "plugin", "file", "rule", "guide", "extension"], note = "what the steps use" }
+next = { type = "link", to = ["guide"], note = "the guide to read after this one" }
+
+[relations]
+area = { inverse = "area.pages" }
