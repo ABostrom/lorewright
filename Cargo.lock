@@ -4045,6 +4045,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-export",
  "lorewright-gen",
+ "lorewright-graph",
  "lorewright-handout",
  "lorewright-knowledge",
  "lorewright-lineage",
@@ -4181,6 +4182,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "serde_json",
 ]
 
 [[package]]
