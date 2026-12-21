@@ -4,7 +4,7 @@
 //!
 //! This file holds the state and what each event does to it; the others draw it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use lorewright_core::browse::{self, Kind, Mode, Output, State};
@@ -132,9 +132,9 @@ impl Browser {
             *self.traits.entry(c.clone()).or_default() += 1;
         }
         // A note deleted or renamed is let go.
-        let there = |rel: &String| cx.vault.index_of(rel).is_some();
-        self.picked.retain(there);
-        self.at = self.at.take().filter(there);
+        let rels: HashSet<&str> = cx.vault.notes.iter().map(|n| n.rel.as_str()).collect();
+        self.picked.retain(|rel| rels.contains(rel.as_str()));
+        self.at = self.at.take().filter(|rel| rels.contains(rel.as_str()));
         self.refresh(cx);
     }
 

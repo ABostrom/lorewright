@@ -135,10 +135,13 @@ impl Browser {
 
     /// The picked notes: those on show in their order, then any the filters now hide.
     pub(super) fn picked_notes(&self, cx: &Cx) -> Vec<usize> {
-        let picked: Vec<usize> = (self.picked.iter())
-            .filter_map(|r| cx.vault.index_of(r))
+        // One walk of the vault, as every note may be picked.
+        let rels: std::collections::HashSet<&str> = self.picked.iter().map(String::as_str).collect();
+        let notes = cx.vault.notes.iter().enumerate();
+        let set: std::collections::BTreeSet<usize> = notes
+            .filter(|(_, n)| rels.contains(n.rel.as_str()))
+            .map(|(i, _)| i)
             .collect();
-        let set: std::collections::BTreeSet<usize> = picked.into_iter().collect();
         let mut out: Vec<usize> = (self.out.results.iter().copied())
             .filter(|i| set.contains(i))
             .collect();
