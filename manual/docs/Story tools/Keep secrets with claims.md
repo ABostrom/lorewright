@@ -14,7 +14,9 @@ uses:
 ## Steps
 
 1. In the note it's about, write the truth as a `[!truth]` callout with a block id. It's a secret
-   from now on: off the public site and player exports.
+   from now on: off the public site and player exports. Quicker: select the words in the editor,
+   right-click and pick **Make it a secret truth** (or **Make it a false claim**, **Make it an
+   open question**); they become the callout, with an id.
 2. Write what people say instead as a `[!claim]` with `truth:: false`, and list the holders:
    `told_by:: [[War Council]] (lie)`, `believed_by:: [[Imperial scholars]]`.
 3. Open the [[Claims panel]]: the War Council shows as lying (red), the scholars as fooled (amber).
