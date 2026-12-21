@@ -12,13 +12,13 @@ impl ContentBrowser {
     pub(super) fn render_details(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let selected_pic = self.selected.and_then(|i| self.thumb(i, cx));
         let many = self.picked_ix.len();
-        let lore = self.lore.read(cx);
-        let vault = lore.vault.as_ref()?;
+        let (host, config) = (self.host.clone(), &self.config);
+        let vault = host.vault(cx)?;
         let theme = cx.theme().clone();
         let out = self.out.clone()?;
         self.selected.filter(|&i| i < vault.notes.len()).map(|i| {
             let n = &vault.notes[i];
-            let bcx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
+            let bcx = browse::Ctx::new(&vault.notes, host.schema(cx), config);
             let like = browse::more_like(&bcx, i, 8);
             let mut d = v_flex().gap_1().p_2();
             if many > 1 {
@@ -75,9 +75,12 @@ impl ContentBrowser {
             if !open.is_empty() {
                 d = d.child(div().text_sm().text_color(theme.foreground).child(open));
             }
-            d = d.child(Button::new("open-note").small().label("Open note").on_click(
-                cx.listener(move |this, _, _, cx| this.lore.update(cx, |l, cx| l.open_note(i, cx))),
-            ));
+            d = d.child(
+                Button::new("open-note")
+                    .small()
+                    .label("Open note")
+                    .on_click(cx.listener(move |this, _, _, cx| this.host.open_note(i, cx))),
+            );
             if !like.is_empty() {
                 d = d.child(
                     div()

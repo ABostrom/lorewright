@@ -5,6 +5,7 @@
 //! is an ordinary gpui panel that only talks to it. So a view can move between crates, or be
 //! switched off, without the app knowing anything about it beyond its [`ViewSpec`].
 
+pub mod dialog;
 pub mod tasks;
 
 use std::path::PathBuf;
@@ -36,6 +37,10 @@ pub enum HostEvent {
     Reloaded,
     /// Another view handed a query over (see [`Host::take_query`]).
     QueryHandedOver,
+    /// The saved views changed (see [`Host::saved_views`]).
+    ViewsChanged,
+    /// Saved view `k` was chosen to be shown (the Outliner's list): the content browser loads it.
+    ViewChosen(usize),
     /// Something a view is unlikely to care about (saved queries and the like).
     Other,
 }
@@ -90,11 +95,55 @@ pub trait Host: 'static {
     /// The query another view handed to `panel`, if one is waiting (after
     /// [`HostEvent::QueryHandedOver`]).
     fn take_query(&self, panel: &str, cx: &mut App) -> Option<String>;
+    /// Open note `i` in a new note tab, beside the note panel in use (Ctrl click).
+    fn open_in_tab(&self, i: usize, cx: &mut App) {
+        self.open_note(i, cx);
+    }
+    /// Open one of the app's own note dialogs (new note, rename, move, delete), so a view's menu
+    /// offers them the same way the app's commands do.
+    fn ask(&self, _what: Ask, _window: &mut Window, _cx: &mut App) {}
+    /// [`Host::run`] for a change the user has already been warned about (deleting a note that
+    /// others link to): it is written even if it adds checker errors.
+    fn run_warned(&self, label: &str, f: Change<'_>, cx: &mut App) -> Result<String, String> {
+        self.run(label, f, cx)
+    }
+    /// The checker's findings for one note, by its path: (kind, message, only a warning).
+    fn findings<'a>(&self, _rel: &str, _cx: &'a App) -> &'a [(&'static str, String, bool)] {
+        &[]
+    }
+    /// The vault's saved views (`.lorewright/queries.toml`), which one the content browser has
+    /// loaded, and the last one deleted.
+    fn saved_views<'a>(&self, cx: &'a App) -> Option<&'a lorewright_core::views::Saved>;
+    /// Change the saved views; the app writes them to the vault and sends
+    /// [`HostEvent::ViewsChanged`].
+    fn edit_views(&self, f: Box<dyn FnOnce(&mut lorewright_core::views::Saved) + '_>, cx: &mut App);
+    /// Ask for saved view `k` to be shown: sends [`HostEvent::ViewChosen`] and brings the content
+    /// browser forward.
+    fn choose_view(&self, k: usize, cx: &mut App);
     /// Files the app has written since this was last asked (paths from the vault's root): every
     /// save, command and undo. Sync commits these and nothing else.
     fn take_written(&self, _cx: &mut App) -> Vec<String> {
         Vec::new()
     }
+}
+
+/// One of the app's own note dialogs, for [`Host::ask`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// The New note dialog, starting like the note at this path if one is given.
+    NewNote { like: Option<String> },
+    /// The quick new-note box with this typed in (`Name`, or `trait: Name`).
+    NewNamed(String),
+    /// The quick new-note box, making the note in this folder.
+    NewIn(String),
+    /// Rename note `i` (every link to it follows).
+    Rename(usize),
+    /// Move note `i` to another folder.
+    Move(usize),
+    /// Rename or move a folder, with every note in it.
+    MoveFolder(String),
+    /// Delete note `i`, after asking.
+    Delete(usize),
 }
 
 /// A change for [`Host::run`] to make.

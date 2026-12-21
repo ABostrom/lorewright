@@ -15,7 +15,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::browse::{self, Kind, Mode, Output, State};
 
-use crate::state::{Lore, LoreEvent};
+use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
+
+/// Make the panel, once, when the app starts.
+pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| ContentBrowser::new(host, window, cx)))
+}
 
 mod bar;
 mod details;
@@ -57,7 +62,9 @@ enum Naming {
 
 pub struct ContentBrowser {
     focus_handle: FocusHandle,
-    lore: Entity<Lore>,
+    host: HostRef,
+    /// The vault's content browser settings (`.lorewright/browse.toml`).
+    config: browse::Config,
     state: State,
     out: Option<Output>,
     /// The field whose options are open (from the sentence or a column's filter button).
@@ -94,44 +101,67 @@ pub struct ContentBrowser {
     scroll: UniformListScrollHandle,
     /// The state the results were last drawn for.
     shown_state: Option<State>,
+    /// A saved view or handed-over query waiting to be shown, taken up when the panel draws.
+    incoming: Option<Incoming>,
     _subs: Vec<Subscription>,
 }
 
+/// The panel's name: saved layouts find it by this, and other views hand it queries by it.
+pub const PANEL: &str = "ContentBrowser";
+
+/// What another view asked the browser to show.
+enum Incoming {
+    View(usize),
+    Query(String),
+}
+
 impl ContentBrowser {
-    pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(host: HostRef, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search names…"));
         let query = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Query: Character && house == [[House Medani]] && age > 16")
         });
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name this view"));
+        let me = cx.weak_entity();
         let subs = vec![
-            cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
-                match ev {
-                    LoreEvent::VaultOpened => {
-                        this.state = State::default();
-                        this.selected = None;
-                        this.picked.clear();
-                        this.thumbs.clear();
-                        this.boxes.clear();
-                        this.refresh(cx);
-                    }
-                    LoreEvent::Reloaded => {
-                        this.thumbs.clear();
-                        this.refresh(cx)
-                    }
-                    LoreEvent::QueryChosen(k) => this.load_view(*k, window, cx),
-                    // "Show in browser" from another view: its query becomes ours.
-                    LoreEvent::QueryHandedTo(p) if p == "ContentBrowser" => {
-                        if let Some(q) = this.lore.update(cx, |l, _| l.take_query("ContentBrowser")) {
-                            let state = this.read_query(&q, cx);
-                            this.set_state(state, window, cx);
+            host.subscribe(
+                cx,
+                Box::new(move |ev, cx| {
+                    let _ = me.update(cx, |this: &mut Self, cx| {
+                        match ev {
+                            HostEvent::VaultOpened => {
+                                this.config = this
+                                    .host
+                                    .root(cx)
+                                    .map(|r| browse::Config::load(&r))
+                                    .unwrap_or_default();
+                                this.state = State::default();
+                                this.selected = None;
+                                this.picked.clear();
+                                this.thumbs.clear();
+                                this.boxes.clear();
+                                this.refresh(cx);
+                            }
+                            HostEvent::Reloaded => {
+                                this.thumbs.clear();
+                                this.refresh(cx)
+                            }
+                            // A saved view chosen in the Outliner. Loading it sets the boxes,
+                            // which needs the window: it happens when the panel next draws.
+                            HostEvent::ViewChosen(k) => this.incoming = Some(Incoming::View(k)),
+                            // "Show in browser" from another view: its query becomes ours.
+                            HostEvent::QueryHandedOver => {
+                                if let Some(q) = this.host.clone().take_query(PANEL, cx) {
+                                    this.incoming = Some(Incoming::Query(q));
+                                }
+                            }
+                            _ => {}
                         }
-                    }
-                    _ => {}
-                }
-                cx.notify();
-            }),
+                        cx.notify();
+                    });
+                }),
+            ),
             cx.subscribe_in(
                 &query,
                 window,
@@ -160,7 +190,12 @@ impl ContentBrowser {
         ];
         let mut b = ContentBrowser {
             focus_handle: cx.focus_handle(),
-            lore,
+            config: host
+                .root(cx)
+                .map(|r| browse::Config::load(&r))
+                .unwrap_or_default(),
+            host,
+            incoming: None,
             state: State::default(),
             out: None,
             open: None,
@@ -190,12 +225,12 @@ impl ContentBrowser {
 
     /// Re-run the engine for the current state.
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let lore = self.lore.read(cx);
-        let Some(vault) = lore.vault.as_ref() else {
+        let (host, config) = (self.host.clone(), &self.config);
+        let Some(vault) = host.vault(cx) else {
             self.out = None;
             return;
         };
-        let ctx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
+        let ctx = browse::Ctx::new(&vault.notes, host.schema(cx), config);
         self.out = Some(browse::run(&ctx, &self.state));
         self.picked_ix = picked_ix(&vault.notes, &self.picked);
         // New filters start the results at the top; a reload after a save keeps the place.
@@ -233,13 +268,9 @@ impl ContentBrowser {
             .as_ref()
             .and_then(|o| o.columns.iter().find(|c| c.field == field).map(|c| c.kind))
             .unwrap_or_else(|| {
-                let lore = self.lore.read(cx);
-                lore.vault
-                    .as_ref()
-                    .map(|v| {
-                        browse::Ctx::new(&v.notes, lore.schema.as_ref(), &lore.browse)
-                            .kind(&self.state, field)
-                    })
+                let (host, config) = (self.host.clone(), &self.config);
+                host.vault(cx)
+                    .map(|v| browse::Ctx::new(&v.notes, host.schema(cx), config).kind(&self.state, field))
                     .unwrap_or(Kind::Text)
             })
     }
@@ -251,11 +282,10 @@ impl ContentBrowser {
             mode: self.state.mode,
             ..State::default()
         };
-        let lore = self.lore.read(cx);
-        lore.vault
-            .as_ref()
+        let (host, config) = (self.host.clone(), &self.config);
+        host.vault(cx)
             .and_then(|v| {
-                let ctx = browse::Ctx::new(&v.notes, lore.schema.as_ref(), &lore.browse);
+                let ctx = browse::Ctx::new(&v.notes, host.schema(cx), config);
                 browse::from_query(&ctx, &base, q).ok()
             })
             .unwrap_or_else(|| State {
@@ -268,9 +298,9 @@ impl ContentBrowser {
     /// not and keep the results of the last query that ran.
     fn typed_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let read = {
-            let lore = self.lore.read(cx);
-            let Some(vault) = lore.vault.as_ref() else { return };
-            let ctx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
+            let (host, config) = (self.host.clone(), &self.config);
+            let Some(vault) = host.vault(cx) else { return };
+            let ctx = browse::Ctx::new(&vault.notes, host.schema(cx), config);
             browse::from_query(&ctx, &self.state, text)
         };
         self.bar_text = text.to_string();
@@ -358,7 +388,7 @@ impl ContentBrowser {
         self.boxes.clear();
         self.open = None;
         // A fresh start isn't an edit of the view that was loaded.
-        self.lore.update(cx, |l, _| l.loaded_view = None);
+        self.host.edit_views(Box::new(|s| s.loaded = None), cx);
         let state = State {
             traits: t.into_iter().collect(),
             mode: self.state.mode,
@@ -463,7 +493,7 @@ impl Focusable for ContentBrowser {
 
 impl BasePanel for ContentBrowser {
     fn panel_name(&self) -> &'static str {
-        "ContentBrowser"
+        PANEL
     }
 }
 
@@ -525,7 +555,15 @@ fn picked_ix(notes: &[lorewright_core::Note], picked: &[String]) -> std::collect
 
 impl Render for ContentBrowser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.lore.read(cx).vault.is_none() {
+        match self.incoming.take() {
+            Some(Incoming::View(k)) => self.load_view(k, window, cx),
+            Some(Incoming::Query(q)) => {
+                let state = self.read_query(&q, cx);
+                self.set_state(state, window, cx);
+            }
+            None => {}
+        }
+        if self.host.vault(cx).is_none() {
             return div().size_full().p_3().child("No vault open.");
         }
         if self.out.is_none() {

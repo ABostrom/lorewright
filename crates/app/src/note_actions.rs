@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
 use gpui_kit::*;
 
@@ -75,43 +75,6 @@ pub fn rename(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     );
 }
 
-/// Ask for a folder path, then run `act(ops, path)` as one change. For "Move to folder…" and
-/// "Rename folder…" in the Outliner. Folders are paths under docs/, `/` between parts.
-pub(crate) fn folder_dialog(
-    lore: Entity<Lore>,
-    // Title, hint and button.
-    (title, hint, ok): (&'static str, &'static str, &'static str),
-    start: String,
-    act: impl Fn(&mut lorewright_core::ops::Ops, &str) -> Result<(), String> + 'static,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let input = cx.new(|cx| InputState::new(window, cx).default_value(start.clone()));
-    let act = Rc::new(act);
-    let go = {
-        let input = input.clone();
-        move |window: &mut Window, cx: &mut App| {
-            let to = input.read(cx).value().trim().trim_matches('/').to_string();
-            if to == start {
-                window.close_dialog(cx);
-                return;
-            }
-            let act = act.clone();
-            let result = lore.update(cx, |l, cx| {
-                l.run(&format!("move to {to}"), |ops| act(ops, &to), cx)
-            });
-            match result {
-                Ok(msg) => {
-                    window.close_dialog(cx);
-                    window.push_notification(msg, cx);
-                }
-                Err(e) => window.push_notification(format!("Not moved: {e}"), cx),
-            }
-        }
-    };
-    text_dialog(title, hint, ok, input, Rc::new(go), window, cx);
-}
-
 /// Move note `rel` to another folder. Links are by name, so none change.
 pub fn move_note(lore: Entity<Lore>, rel: String, window: &mut Window, cx: &mut App) {
     let folder = rel
@@ -119,7 +82,7 @@ pub fn move_note(lore: Entity<Lore>, rel: String, window: &mut Window, cx: &mut 
         .map(|(f, _)| f.to_string())
         .unwrap_or_default();
     folder_dialog(
-        lore,
+        crate::plugins::LoreHost::shared(lore),
         (
             "Move to folder",
             "A folder under docs/, parts split by /. A new folder is made if needed. Links don't change.",
@@ -136,7 +99,7 @@ pub fn move_note(lore: Entity<Lore>, rel: String, window: &mut Window, cx: &mut 
 pub fn move_folder(lore: Entity<Lore>, folder: String, window: &mut Window, cx: &mut App) {
     let from = folder.clone();
     folder_dialog(
-        lore,
+        crate::plugins::LoreHost::shared(lore),
         (
             "Rename folder",
             "Change the last part to rename it, or the path to move it. Every note inside goes along; links don't change.",
@@ -258,55 +221,8 @@ pub fn offer_forget(lore: Entity<Lore>, label: String, rel: String, window: &mut
     });
 }
 
-/// What a dialog's button does.
-pub type Go = Rc<dyn Fn(&mut Window, &mut App)>;
-
-/// A small dialog with one text box: Enter or the button runs `go`.
-pub(crate) fn text_dialog(
-    title: &'static str,
-    hint: &'static str,
-    ok: &'static str,
-    input: Entity<InputState>,
-    go: Go,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let on_enter = go.clone();
-    let sub = window.subscribe(&input, cx, move |_, ev: &InputEvent, window, cx| {
-        if matches!(ev, InputEvent::PressEnter { .. }) {
-            on_enter(window, cx);
-        }
-    });
-    let focus = input.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
-        let _keep = &sub;
-        let input = input.clone();
-        let go = go.clone();
-        dialog
-            .title(title)
-            .w(px(440.))
-            .content(move |content, _, cx| {
-                content.gap_2().child(Input::new(&input)).child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(hint),
-                )
-            })
-            .footer(
-                h_flex().gap_2().justify_end().child(
-                    Button::new("text-dialog-ok")
-                        .primary()
-                        .label(ok)
-                        .on_click(move |_, window, cx| go(window, cx)),
-                ),
-            )
-    });
-    focus.update(cx, |s, cx| {
-        s.focus(window, cx);
-        s.select_all(window, cx);
-    });
-}
+pub use lorewright_plugin_ui::dialog::Go;
+use lorewright_plugin_ui::dialog::{folder as folder_dialog, text as text_dialog};
 
 /// One entry in the command palette: its name, its keys, and what choosing it does.
 pub struct PaletteEntry {
