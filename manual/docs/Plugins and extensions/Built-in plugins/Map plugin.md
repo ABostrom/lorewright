@@ -22,7 +22,7 @@ summary: The world map and maps of places, with every placed note on them; map e
 covers:
   - crates/plugins/map/**
   - crates/build/**
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Map plugin
 

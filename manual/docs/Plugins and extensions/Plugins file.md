@@ -8,14 +8,15 @@ format: toml
 written_by: both
 covers:
   - crates/plugin/src/**
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Plugins file
 
 ## What it holds
 
 A switch per plugin id. A plugin the file doesn't mention keeps its default; an id no plugin has is
-logged as a likely typo. Settings, Plugins writes it for you.
+logged as a likely typo. The [[Plugins page]]'s switches write it for you, as does
+`lorewright plugins --on a --off b`.
 
 ## Format
 
@@ -23,6 +24,7 @@ logged as a likely typo. Settings, Plugins writes it for you.
 [plugins]
 graph = false
 rpg = true
+vault-rules = false   # bring your own structural rules instead
 ```
 
 ## Example

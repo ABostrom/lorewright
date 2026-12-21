@@ -72,6 +72,7 @@ pages:
   - "[[Use Lorewright from scripts and agents]]"
   - "[[lorewright agents]]"
   - "[[lorewright commands]]"
+  - "[[lorewright callouts]]"
 ---
 # The command line
 

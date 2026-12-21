@@ -1,10 +1,10 @@
 ---
 components: [command]
 status: done
-summary: "Commit the given files (paths from the vault's root) and push them to the remote"
+summary: "Commit the given files and push them to the remote"
 area: "[[The command line]]"
 plugin: "[[Publish plugin]]"
-usage: "lorewright publish [<files>...] [--message <text>]"
+usage: "lorewright publish [-m <message>] [<files>...]"
 group: share
 writes: "yes"
 in_app: "[[Publish and Pull]]"
@@ -18,14 +18,14 @@ Commit the given files (paths from the vault's root) and push them to the remote
 ## Usage
 
 %% help: start %%
-`lorewright publish [<files>...] [--message <text>]`
+`lorewright publish [-m <message>] [<files>...]`
 
 | Argument | What |
 |---|---|
-| `--message <text>` | The commit message (default Edits in Lorewright) |
-| `<files>...` | Files to commit, as paths from the vault's root |
+| `<files>...` | files to commit, as paths from the vault's root |
+| `-m` | the commit message (default "Edits in Lorewright") |
 
-Without files, pushes what is already committed. Other changes stay uncommitted
+Without files, pushes what is already committed. Other changes stay uncommitted. Pulls first if the remote moved on.
 
 *It runs git.*
 %% help: end %%

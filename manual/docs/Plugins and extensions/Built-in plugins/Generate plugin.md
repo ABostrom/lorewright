@@ -16,7 +16,7 @@ traits: []
 summary: Draft villages, people and buildings from the vault's generators, then lock them in
 covers:
   - crates/plugins/generate/**
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Generate plugin
 

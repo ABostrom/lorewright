@@ -19,6 +19,8 @@ What has changed in the vault's git repository, and how far it is from the remot
 
 %% help: start %%
 `lorewright status`
+
+Prints the branch, the remote, commits ahead and behind (as of the last fetch), and each changed file.
 %% help: end %%
 
 ## Examples

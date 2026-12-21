@@ -8,7 +8,7 @@ see_also:
   - "[[Keep secrets with claims]]"
 covers:
   - crates/plugins/knowledge/**
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Claims and truth
 
@@ -35,7 +35,9 @@ truth and every label changes with it.
 ```
 
 - `[!truth]` is a true claim and a **secret** (left off the public website and player exports)
-  unless it says `secret:: false`.
+  unless it says `secret:: false`. Any other claim marked `secret:: true` is hidden the same way.
+- For the players and the public, the `key:: value` lines of every claim go too, since they say
+  who lies and who is fooled; the claim's own words stay.
 - `[!claim]` carries `truth::`: `true`, `false`, `partly` or `open` (deliberately unanswered).
 - Holders: `told_by::`, `believed_by::`, `doubted_by::`, `known_false_by::`, listing characters,
   factions, races, cultures. A word in brackets sets the stance: `(lie)`, `(believes)`,

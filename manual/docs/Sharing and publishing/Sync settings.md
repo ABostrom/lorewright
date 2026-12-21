@@ -9,7 +9,7 @@ plugin: "[[Publish plugin]]"
 written_by: the app
 covers:
   - crates/plugins/publish/src/sync.rs
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Sync settings
 
@@ -24,4 +24,5 @@ auto = true          # sync in the background while the app is open (off unless 
 every_minutes = 5    # how often
 commit = true        # commit the notes saved in the app (else only pull and push)
 push = true          # publish commits (else only bring changes in)
+remote = "origin"    # the remote to publish to (else GitHub's, the upstream, or origin)
 ```

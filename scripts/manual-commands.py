@@ -34,7 +34,7 @@ PLUGIN_NOTE = {
     "lineage": "Lineage", "ties": "Ties", "knowledge": "Knowledge", "roles": "Roles",
     "map": "Map plugin", "generate": "Generate plugin", "handout": "Handout plugin",
     "export": "Export plugin", "publish": "Publish plugin", "lore-rules": "Lore rules",
-    "rpg": "RPG world pack",
+    "rpg": "RPG world pack", "vault-rules": "Vault rules", "gm-notes": "GM notes",
 }
 # Built-in (clap) commands whose code lives in a plugin crate.
 BUILT_IN_PLUGIN = {
@@ -49,7 +49,7 @@ GROUP = {
     "set": "change", "add": "change", "remove": "change", "rename": "change", "move": "change",
     "move-folder": "change", "new": "change", "write": "change", "retype": "change",
     "apply": "change", "undo": "change",
-    "check": "check", "rules": "check", "fix": "check",
+    "check": "check", "rules": "check", "fix": "check", "callouts": "check",
     "family": "ties", "kin": "ties", "relation": "ties", "path": "ties", "ties": "ties",
     "sides": "ties", "tensions": "ties", "titles": "ties",
     "claims": "knowledge", "lies": "knowledge", "believes": "knowledge",
@@ -89,6 +89,7 @@ PANEL = {
 # The page that explains the idea behind a command.
 SEE = {
     "check": ["The checker", "Keep a vault clean"], "rules": ["Rules file"],
+    "callouts": ["Callouts and comments", "Hiding from the public"],
     "fix": ["One-way link", "Keep a vault clean"],
     "query": ["Queries"], "views": ["Saved views"], "apply": ["Plans"],
     "set": ["Fields", "Two-way links"], "add": ["Fields"], "remove": ["Fields"],
@@ -150,6 +151,7 @@ EXAMPLES = {
     "stats": ["lorewright stats", "lorewright stats --json"],
     "plugins": ["lorewright plugins", "lorewright plugins --on rpg", "lorewright plugins --off graph,timeline"],
     "rules": ["lorewright rules"],
+    "callouts": ["lorewright callouts", "lorewright callouts --css > .obsidian/snippets/lorewright.css"],
     "extension": ["lorewright extension list", "lorewright extension install-dev extensions/status-checks", "lorewright extension catalogue", "lorewright extension update"],
     "build": ["lorewright build", "lorewright build --steps place-maps,world-map", "lorewright build --note \"Lion's Rest\"", "lorewright build --dry-run"],
     "site": ["lorewright site --out site", "lorewright site --out site --public --repo you/your-world"],

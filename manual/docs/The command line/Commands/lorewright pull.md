@@ -20,6 +20,8 @@ Bring in what changed on the remote (fast-forward, or merge).
 %% help: start %%
 `lorewright pull`
 
+A merge that can't go cleanly is aborted, leaving nothing changed.
+
 *It runs git.*
 %% help: end %%
 

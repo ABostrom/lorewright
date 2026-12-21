@@ -21,15 +21,21 @@ traits: []
 summary: Publish the vault to GitHub and pull in changes made elsewhere, with your own git
 covers:
   - crates/plugins/publish/**
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Publish plugin
 
 ## What it does
 
 The bottom bar's **Publish** button and the [[Publish and Pull]] panel, automatic [[Sync]], and
-`status`, `pull`, `publish` and `sync` on the command line.
+`status`, `pull`, `publish` and `sync` on the command line: these four commands are the plugin's
+own.
+
+Plain git (any host) and GitHub's own parts are kept apart: only the panel's "paste a GitHub
+address" box knows GitHub, by adding a remote called `github`. To publish to another host, name its
+remote in [[Sync settings]] or make it the branch's upstream.
 
 ## Switching it off
 
-The button, panel and commands go. Git still works as it always did.
+The button, panel and commands go (`lorewright plugins --off publish`). Git still works as it
+always did.

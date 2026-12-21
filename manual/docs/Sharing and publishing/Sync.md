@@ -8,7 +8,7 @@ see_also:
   - "[[lorewright sync]]"
 covers:
   - crates/plugins/publish/src/sync.rs
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Sync
 
@@ -26,5 +26,6 @@ if behind (keeping a safety ref first), commit only the files named, then push.
 - **Offline**: commits, and pushes next time.
 - **Automatic rounds** commit only notes saved in the app since the last round; edits made in other
   programs wait for **Publish**.
-- **The remote** is the one called `github`, else one on github.com, else the branch's upstream,
-  else `origin`.
+- **The remote** is the one [[Sync settings]] names (`remote = "origin"`), else the GitHub one
+  (called `github`, or any on github.com), else the branch's upstream, else `origin`. Any git host
+  works; only the panel's "paste a GitHub address" box is GitHub's own.

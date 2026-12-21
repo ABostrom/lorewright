@@ -8,7 +8,7 @@ see_also:
   - "[[Write a plugin in Rust]]"
 covers:
   - Cargo.toml
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # How the code is laid out
 
@@ -20,10 +20,11 @@ A small core, a plugin host, plugins, and three front ends (desktop, CLI, websit
 
 | Crate | Holds |
 |---|---|
-| `crates/core` (`lorewright-core`) | notes and the vault, `.types` schemas, frontmatter editing, queries, saved views, the content browser's engine, search, the checker and its structural rules, transactions and the journal, typed accessors |
+| `crates/core` (`lorewright-core`) | notes and the vault, `.types` schemas, frontmatter editing, queries, saved views, the content browser's engine, search, the checker's engine (no rules of its own), what each audience may read (`visibility`), transactions and the journal, typed accessors |
 | `crates/plugin` | `Plugin`, `Info`, `Kind`, the registry and a vault's plugin switches (no UI) |
+| `crates/registry` (`lorewright-registry`) | the one list of built-in plugins the CLI and the app both use, plus installed extensions |
 | `crates/plugin-ui` | how a plugin adds a panel: `Host`, `ViewSpec`, background tasks |
-| `crates/plugins/*` | one crate per built-in plugin; panels behind a `ui` feature |
+| `crates/plugins/*` | one crate per built-in plugin; panels behind a `ui` feature. `vault-rules` holds the structural checker rules |
 | `crates/gen` (`lorewright-gen`) | the generator engine: pickers, pipelines, names, validators, fixers |
 | `crates/build` (`lorewright-build`) | map files, nested maps, place maps, region fill, tracing |
 | `crates/extension-api` | what extension authors depend on: the WIT, `Extension`, `vault` functions |
@@ -32,6 +33,6 @@ A small core, a plugin host, plugins, and three front ends (desktop, CLI, websit
 | `crates/app` (`lorewright-app`) | the desktop app: window, editor, Outliner, Details, content browser, settings, updates |
 | `crates/site`, `crates/web` | `lorewright site` and the core as WebAssembly for the website |
 
-The rule for what stays in the core: notes, types, queries, transactions, structural rules, the
+The rule for what stays in the core: notes, types, queries, transactions, the checker's engine, the
 editor and its panels, the plugin host and the site. Everything else is a plugin a vault can switch
 off.

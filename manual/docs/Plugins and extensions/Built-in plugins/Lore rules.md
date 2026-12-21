@@ -14,10 +14,10 @@ rules:
 files: []
 build_steps: []
 traits: []
-summary: "Checks beyond the core's: aliases given twice, notes that link to themselves"
+summary: "Checks beyond the structural ones: aliases given twice, notes that link to themselves"
 covers:
   - crates/plugins/lore-rules/**
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Lore rules
 

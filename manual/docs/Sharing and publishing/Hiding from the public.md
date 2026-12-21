@@ -9,7 +9,7 @@ see_also:
 covers:
   - crates/site/src/**
   - crates/plugins/export/src/**
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Hiding from the public
 
@@ -23,8 +23,9 @@ default) and handouts.
 Left out:
 
 - every note under `Story/`, and any note with `publish: false`;
-- callouts titled "Behind the screen", and `%% comments %%`;
-- `[!truth]` callouts unless they say `secret:: false`;
+- callouts and sections titled "Behind the screen" (`## Behind the Screen` and everything under it,
+  down to the next heading of its level), and `%% comments %%`;
+- `[!truth]` callouts unless they say `secret:: false`, and any claim marked `secret:: true`;
 - the `key:: value` lines of `[!claim]` and `[!account]` callouts (the words stay; who lies about
   them doesn't);
 - claims and handout buttons altogether, and map places, family ties and links that lead to hidden
@@ -32,3 +33,18 @@ Left out:
 
 A link to a hidden note becomes plain text, and a field that points at one loses that item, so
 nothing public ever names a hidden note.
+
+## Who decides
+
+The site, exports and handouts don't know any of this markup themselves. Each plugin says which
+lines of a note an audience mustn't read, and the core cuts them the same way everywhere. There are
+three audiences, least trusted first: the public, the players, the GM. A line hidden from the
+players is hidden from the public too.
+
+| Plugin | Hides |
+|---|---|
+| [[GM notes]] | "Behind the screen" sections and callouts, from the players |
+| [[Knowledge]] | secret `[!truth]` callouts whole, and the stance lines of claims and accounts |
+
+Switch a plugin off and its parts are printed. A new plugin or extension can hide its own markup
+the same way ([[Write a plugin in Rust]]).

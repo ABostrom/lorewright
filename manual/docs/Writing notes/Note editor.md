@@ -13,7 +13,7 @@ covers:
   - crates/app/src/editor.rs
   - crates/app/src/complete.rs
   - crates/app/src/wikilinks.rs
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Note editor
 
@@ -21,7 +21,7 @@ verified_at: f77f4377083936e36476d387503a5118ab82b652
 
 The open note, in one of three modes (**Ctrl E** cycles them):
 
-- **Preview**: the note as it reads, links clickable, pictures in place, callouts drawn.
+- **Preview**: the note as it reads, links clickable, pictures in place, callouts drawn (a callout type a plugin gives meaning to, like `[!truth]`, in that plugin's colour).
 - **Split**: Markdown on the left, preview on the right.
 - **Markdown**: the file's text, highlighted.
 

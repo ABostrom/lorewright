@@ -31,12 +31,14 @@ pages:
   - "[[Write an exporter]]"
   - "[[Write an extension]]"
   - "[[Repository file]]"
+  - "[[GM notes]]"
+  - "[[Vault rules]]"
 ---
 # Plugins and extensions
 
 ## Overview
 
-Lorewright is a small core (notes, traits, queries, transactions, the checker's structural rules,
+Lorewright is a small core (notes, traits, queries, transactions, the checker's engine,
 the editor, the Outliner, Details, the content browser and the website) with everything else
 plugged in. **Plugins** are built into the app; **extensions** are plugins anyone can write,
 compiled to WebAssembly and run sandboxed. Inside Lorewright the two are alike: their checks join

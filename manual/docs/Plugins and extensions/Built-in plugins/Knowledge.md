@@ -26,7 +26,7 @@ traits:
 summary: Claims, truth and who believes what; lies and false beliefs worked out
 covers:
   - crates/plugins/knowledge/**
-verified_at: f77f4377083936e36476d387503a5118ab82b652
+verified_at: 2793690e997949c83185a6435d4d0e14761a9391
 ---
 # Knowledge
 
@@ -34,12 +34,15 @@ verified_at: f77f4377083936e36476d387503a5118ab82b652
 
 The [[Claims and truth]] format: `[!truth]`, `[!claim]` and `[!account]` callouts, stances on
 holders, common beliefs through groups. The [[Claims panel]], five commands, three checker rules,
-and the `claim` and `account` traits.
+and the `claim` and `account` traits. The editor draws its three callout types in its own colour;
+`lorewright callouts --css` does the same for Obsidian.
 
 ## Switching it off
 
-The panel, commands and rules go. The callouts stay in the notes as ordinary callouts, and the
-public website still hides `[!truth]` secrets.
+The panel, commands and rules go. The callouts stay in the notes as ordinary callouts, and **they
+are no longer hidden**: the website, handouts and exports print `[!truth]` secrets and stance lines
+like any other text, since it's this plugin that tells them what to hide
+([[Hiding from the public]]).
 
 ## Under the hood
 
