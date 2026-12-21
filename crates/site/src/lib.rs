@@ -211,7 +211,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         } else {
             n.body.clone()
         };
-        let h = to_html(&body, &links);
+        let h = to_html(&render::without_title(&body, &n.stem), &links);
         let mut targets = lorewright_core::note::links(&body);
         for (_, v) in &n.meta {
             targets.extend(lorewright_core::note::links(v));

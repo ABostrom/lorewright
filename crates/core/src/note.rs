@@ -273,7 +273,126 @@ pub fn parse_components(raw: &str) -> Vec<String> {
 ///
 /// A plain scan rather than a regex: every checker rule reads links, often on several threads
 /// at once, and a shared regex makes them queue for its cache.
+///
+/// Links inside code are examples, not links: fenced blocks (```` ``` ```` or `~~~`) and inline
+/// code spans are skipped, as Obsidian does.
 pub fn links(text: &str) -> Vec<String> {
+    if text.contains('`') || text.contains("~~~") {
+        return scan_links(&without_code(text));
+    }
+    scan_links(text)
+}
+
+/// The text with every code block and inline code span blanked out (link scanning only).
+fn without_code(text: &str) -> String {
+    map_outside_code(
+        text,
+        |s| s.to_string(),
+        |s| {
+            if s.contains('\n') {
+                "\n".repeat(s.matches('\n').count())
+            } else {
+                " ".into()
+            }
+        },
+    )
+}
+
+/// The text cut into pieces that alternate between prose and code, in order: `(piece, is_code)`.
+/// Code is a fenced block (```` ``` ```` or `~~~`, fence lines included) or an inline span (a run
+/// of n backticks up to the next run of exactly n on the same line). Joined, the pieces are the
+/// text again.
+pub fn code_pieces(text: &str) -> Vec<(&str, bool)> {
+    let mut out: Vec<(&str, bool)> = Vec::new();
+    let mut start = 0; // start of the current prose piece
+    let mut fence: Option<(usize, &str)> = None; // where a fenced block began, and its fence
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        if let Some((from, f)) = fence {
+            if t.starts_with(f) {
+                out.push((&text[from..at + line.len()], true));
+                fence = None;
+                start = at + line.len();
+            }
+            at += line.len();
+            continue;
+        }
+        if t.starts_with("```") || t.starts_with("~~~") {
+            if start < at {
+                out.push((&text[start..at], false));
+            }
+            fence = Some((at, &t[..3]));
+            at += line.len();
+            continue;
+        }
+        // Inline code: a run of n backticks opens a span that only the next run of n closes.
+        let b = line.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] != b'`' {
+                i += 1;
+                continue;
+            }
+            let run = b[i..].iter().take_while(|&&c| c == b'`').count();
+            let ticks = &line[i..i + run];
+            let after = i + run;
+            let mut j = after;
+            let close = loop {
+                match line[j..].find(ticks) {
+                    Some(off) => {
+                        let k = j + off;
+                        let n = b[k..].iter().take_while(|&&c| c == b'`').count();
+                        if n == run {
+                            break Some(k);
+                        }
+                        j = k + n;
+                    }
+                    None => break None,
+                }
+            };
+            match close {
+                Some(k) => {
+                    if start < at + i {
+                        out.push((&text[start..at + i], false));
+                    }
+                    out.push((&text[at + i..at + k + run], true));
+                    i = k + run;
+                    start = at + i;
+                }
+                None => i = after,
+            }
+        }
+        at += line.len();
+    }
+    if let Some((from, _)) = fence {
+        // An unclosed fence runs to the end, as Markdown reads it.
+        out.push((&text[from..], true));
+    } else if start < text.len() {
+        out.push((&text[start..], false));
+    }
+    out
+}
+
+/// The text with `prose` applied to every piece outside code and `code` to every piece of code
+/// (see [`code_pieces`]). Wikilinks and embeds in code are examples, not links: renderers use
+/// this to leave them as written.
+pub fn map_outside_code(
+    text: &str,
+    mut prose: impl FnMut(&str) -> String,
+    mut code: impl FnMut(&str) -> String,
+) -> String {
+    if !text.contains('`') && !text.contains("~~~") {
+        return prose(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    for (piece, is_code) in code_pieces(text) {
+        out.push_str(&if is_code { code(piece) } else { prose(piece) });
+    }
+    out
+}
+
+fn scan_links(text: &str) -> Vec<String> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -301,6 +420,24 @@ pub fn links(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_pieces_join_back() {
+        let t = "a `b` c\n```\nx `y`\n```\nd `` e`f `` g ` h\n~~~\nunclosed";
+        let p = code_pieces(t);
+        assert_eq!(p.iter().map(|(s, _)| *s).collect::<String>(), t);
+        let code: Vec<&str> = p.iter().filter(|(_, c)| *c).map(|(s, _)| *s).collect();
+        assert_eq!(
+            code,
+            vec!["`b`", "```\nx `y`\n```\n", "`` e`f ``", "~~~\nunclosed"]
+        );
+    }
+
+    #[test]
+    fn links_in_code_are_examples() {
+        let body = "See [[A]] and `[[B]]`.\n```\n[[C]]\n```\n~~~md\n[[D]]\n~~~\n`` `[[E]]` `` then [[F]]\nUnclosed ` [[G]]\n";
+        assert_eq!(links(body), vec!["A", "F", "G"]);
+    }
 
     #[test]
     fn empty_frontmatter() {

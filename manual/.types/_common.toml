@@ -1,0 +1,10 @@
+# Fields every page of the manual may have, whatever its traits.
+[fields]
+status = { type = "enum", values = ["stub", "draft", "done"], note = "stub: a name only; draft: being written; done: checked against the code" }
+summary = { type = "text", note = "one line: what the page is for. Shown in lists and hover cards" }
+tags = { type = "list<text>" }
+aliases = { type = "list<text>" }
+see_also = { type = "list<link>", note = "pages to read next" }
+updated = { type = "date" }
+covers = { type = "list<text>", note = "path globs of the code this page describes, from the repository's root (the code-wiki extension reads them)" }
+verified_at = { type = "text", note = "the commit this page was last checked against" }
