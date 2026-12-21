@@ -118,6 +118,9 @@ fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
                 .to_string(),
         );
     }
+    if cx.quiet {
+        return Ok(String::new());
+    }
     Ok(format!(
         "wrote {} notes{} and {} pictures to {}{}",
         s.notes,

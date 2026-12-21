@@ -72,8 +72,9 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
-    /// Commands for the `lorewright` CLI (`lorewright kin <note>`). Read-only for now: a command
-    /// that changes notes should go through the core's transactions like every other.
+    /// Commands for the `lorewright` CLI (`lorewright kin <note>`). A command that changes notes
+    /// goes through the core's transactions (`Ops`, then a checked, journalled commit) and honours
+    /// `CommandCx::dry_run` and `force`, as the import plugin's `import` does.
     fn commands(&self) -> Vec<Command> {
         Vec::new()
     }
@@ -84,7 +85,7 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
-    /// Steps for `lorewright build`. They run after the core's map steps, in the same
+    /// Steps for `lorewright build`, run in registry order (the map plugin's first), in the same
     /// transaction, so the checker sees every step's edits together before anything is written.
     fn build_steps(&self) -> Vec<BuildStep> {
         Vec::new()
@@ -320,6 +321,8 @@ pub struct CommandCx<'a> {
     pub dry_run: bool,
     /// `--force` was given: a change that adds checker errors is written anyway.
     pub force: bool,
+    /// `-q` was given: print only the answer, no summary lines.
+    pub quiet: bool,
     /// The command's name as typed, so one `run` can serve several commands (an extension's).
     pub command: &'a str,
 }

@@ -4350,6 +4350,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-browser"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
+ "regex",
+]
+
+[[package]]
 name = "lorewright-calendar"
 version = "0.1.0"
 dependencies = [
@@ -4372,6 +4383,16 @@ dependencies = [
  "similar",
  "toml 1.2.3+spec-1.1.0",
  "walkdir 3.1.1",
+]
+
+[[package]]
+name = "lorewright-details"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
 ]
 
 [[package]]
@@ -4541,6 +4562,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-outliner"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
+]
+
+[[package]]
 name = "lorewright-plugin"
 version = "0.1.0"
 dependencies = [
@@ -4576,7 +4607,9 @@ dependencies = [
 name = "lorewright-registry"
 version = "0.1.0"
 dependencies = [
+ "lorewright-browser",
  "lorewright-calendar",
+ "lorewright-details",
  "lorewright-export",
  "lorewright-extension-host",
  "lorewright-generate",
@@ -4588,6 +4621,7 @@ dependencies = [
  "lorewright-lineage",
  "lorewright-lore-rules",
  "lorewright-map",
+ "lorewright-outliner",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-publish",

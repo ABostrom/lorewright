@@ -237,6 +237,7 @@ fn dry_run_writes_nothing() {
         json: false,
         dry_run: true,
         force: false,
+        quiet: false,
         command: "import",
     };
     let args = vec!["markdown".to_string(), src.display().to_string()];

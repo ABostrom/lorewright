@@ -1119,13 +1119,11 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 json: cx.json,
                 dry_run: cx.dry_run,
                 force: cx.force,
+                quiet: cx.quiet,
                 command: name,
             };
             let out = (command.run)(&pcx, args)?;
-            // `CommandCx` has no `--quiet` yet. Until it does: the website's one line is a
-            // summary, which `-q` has always left out (other commands' output is their answer).
-            let summary_only = name == "site" && cx.quiet && !cx.json;
-            if !out.is_empty() && !summary_only {
+            if !out.is_empty() {
                 println!("{}", out.trim_end());
             }
             Ok(ExitCode::SUCCESS)

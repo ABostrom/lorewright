@@ -344,6 +344,7 @@ mod tests {
             json: false,
             dry_run: false,
             force: false,
+        quiet: false,
             command: "",
         };
         let args: Vec<String> = words.split_whitespace().map(String::from).collect();
