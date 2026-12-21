@@ -175,6 +175,19 @@ fn stamp() -> u64 {
         .unwrap_or(0)
 }
 
+/// A safety ref name no earlier round has used: the time, plus a count when rounds share a second.
+fn fresh_safety_ref(root: &Path) -> String {
+    let base = format!("refs/lorewright/before-sync/{}", stamp());
+    let taken = |n: &str| run(root, &["rev-parse", "--verify", "--quiet", n]).is_ok();
+    if !taken(&base) {
+        return base;
+    }
+    (1..)
+        .map(|i| format!("{base}-{i}"))
+        .find(|n| !taken(n))
+        .expect("some name is free")
+}
+
 /// Safety refs left before changes came in, newest first: `(ref, commit, when)`.
 pub fn safety_refs(root: &Path) -> Vec<(String, String, String)> {
     run(
@@ -247,8 +260,10 @@ pub fn sync_once(root: &Path, round: &Round, errors: &dyn Fn(&Path) -> usize) ->
     let mut s = git::status(root)?;
     let mut committed_first = false;
     if fetched && s.behind > 0 {
-        let name = format!("refs/lorewright/before-sync/{}", stamp());
-        let marked = run(root, &["update-ref", &name, "HEAD"]).is_ok();
+        let name = fresh_safety_ref(root);
+        // Create only: a round in the same second must never overwrite (and then delete) an
+        // earlier round's ref.
+        let marked = run(root, &["update-ref", &name, "HEAD", ""]).is_ok();
         let behind = s.behind;
         let mut pulled = git::pull(root);
         if pulled.is_err() {
@@ -489,6 +504,37 @@ mod tests {
             "ONE\ntwo\nthree\nfour\nFIVE\n"
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Two rounds in the same second get different safety refs, so a failed pull's cleanup can't
+    /// delete the ref an earlier round left.
+    #[test]
+    fn rounds_in_the_same_second_keep_separate_safety_refs() {
+        let tmp = std::env::temp_dir().join(format!("lw-sync-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        sh(&tmp, &["init", "-q"]);
+        for (k, v) in [("user.name", "t"), ("user.email", "t@example.com")] {
+            sh(&tmp, &["config", k, v]);
+        }
+        sh(&tmp, &["commit", "-q", "--allow-empty", "-m", "start"]);
+        let first = fresh_safety_ref(&tmp);
+        sh(&tmp, &["update-ref", &first, "HEAD"]);
+        let second = fresh_safety_ref(&tmp);
+        assert_ne!(first, second);
+        assert!(second.starts_with(&first) || stamp_of(&second) > stamp_of(&first));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn stamp_of(r: &str) -> u64 {
+        r.rsplit('/')
+            .next()
+            .unwrap()
+            .split('-')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
     }
 
     #[test]
