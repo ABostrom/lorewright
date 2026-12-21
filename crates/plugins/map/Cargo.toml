@@ -14,9 +14,15 @@ lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 lorewright-map-data = { path = "data" }
+# What the generator engine reads around a map point, for `here`.
+lorewright-gen = { path = "../../gen" }
+serde_json.workspace = true
 regex.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 imageproc = { version = "0.25", default-features = false }
 ab_glyph = "0.2"
 gpui-kit = { version = "1", optional = true }
 dirs = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = "3"

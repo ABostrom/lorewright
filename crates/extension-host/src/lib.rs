@@ -995,4 +995,4 @@ pub fn reload() -> Vec<&'static ExtensionPlugin> {
 
 /// The versions of `lorewright:extension` this host runs. Like Zed, a new version gets its own
 /// `wit/since_vX` folder and the host keeps running extensions built for the older ones.
-pub const API_VERSIONS: &[&str] = &["0.1.0"];
+pub const API_VERSIONS: &[&str] = &["0.1.0", "0.1.1"];

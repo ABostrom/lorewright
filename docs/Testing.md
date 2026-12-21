@@ -54,6 +54,7 @@ tests don't hard-code where anything is:
 
 - the vault opens, and Go to note opens a note;
 - an edit typed in Markdown view reaches the file on Ctrl S;
+- a broken link written by another program shows in the problem count, and goes when it is mended;
 - the timeline and the map show;
 - dragging a place on the map in Edit map, then Save, moves it in `maps/world.json`;
 - Generate, household, Lock it in writes two new people and leaves the vault with no problems;

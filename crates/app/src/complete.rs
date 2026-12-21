@@ -277,8 +277,8 @@ impl LinkCompletions {
             .and_then(|i| lore.vault.as_ref().map(|v| v.notes[i].stem.clone()));
         let found = lorewright_core::complete::complete(&lorewright_core::complete::CompleteCx {
             plugin: "",
-            vault: lore.vault.as_ref(),
-            schema: lore.schema.as_ref(),
+            vault: lore.vault.as_deref(),
+            schema: lore.schema.as_deref(),
             note: note.as_deref(),
             line,
             frontmatter,

@@ -70,7 +70,7 @@ impl LoreHost {
 
 impl Host for LoreHost {
     fn vault<'a>(&self, cx: &'a App) -> Option<&'a Vault> {
-        self.lore.read(cx).vault.as_ref()
+        self.lore.read(cx).vault.as_deref()
     }
 
     fn root(&self, cx: &App) -> Option<std::path::PathBuf> {
@@ -125,7 +125,7 @@ impl Host for LoreHost {
     }
 
     fn schema<'a>(&self, cx: &'a App) -> Option<&'a Schema> {
-        self.lore.read(cx).schema.as_ref()
+        self.lore.read(cx).schema.as_deref()
     }
 
     fn current(&self, cx: &App) -> Option<usize> {
@@ -157,6 +157,7 @@ impl Host for LoreHost {
                     LoreEvent::QueryChosen(k) => HostEvent::ViewChosen(*k),
                     LoreEvent::QueriesChanged => HostEvent::ViewsChanged,
                     LoreEvent::PluginsChanged
+                    | LoreEvent::Checked
                     | LoreEvent::ShowNote { .. }
                     | LoreEvent::OpenTab(_)
                     | LoreEvent::TabClosed => HostEvent::Other,

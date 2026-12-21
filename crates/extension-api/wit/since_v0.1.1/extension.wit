@@ -1,0 +1,273 @@
+package lorewright:extension@0.1.1;
+
+// 0.1.1 adds to 0.1.0 and changes nothing in it: vault.rows. An extension built against
+// 0.1.0 runs unchanged (its imports resolve to these, by semver).
+
+/// Shapes passed between Lorewright and an extension.
+interface types {
+    /// How loud a checker finding is.
+    enum level {
+        off,
+        warning,
+        error,
+    }
+
+    /// One thing a check found. `note` is the note's name; empty for the vault as a whole.
+    /// `actions` names the extension's own actions (`[actions.<id>]`) that mend it.
+    record finding {
+        note: string,
+        message: string,
+        actions: list<string>,
+    }
+
+    /// A field edit: on `note` (by name), set, add or remove these values of `field`.
+    record field-edit {
+        note: string,
+        field: string,
+        values: list<string>,
+    }
+
+    /// A note's whole text below the frontmatter, replaced.
+    record body-edit {
+        note: string,
+        text: string,
+    }
+
+    /// A new note made from its traits' templates in `folder` (empty: the vault's usual one),
+    /// with these fields set.
+    record new-note {
+        name: string,
+        traits: list<string>,
+        folder: string,
+        fields: list<tuple<string, list<string>>>,
+    }
+
+    /// One edit an action asks for. Lorewright makes them, as one checked change the user can
+    /// preview and undo; an extension never writes files itself.
+    variant edit {
+        set(field-edit),
+        add(field-edit),
+        remove(field-edit),
+        set-body(body-edit),
+        create(new-note),
+    }
+
+    /// An extension's answer at a hook point (extension.toml's `hooks = [...]`).
+    variant hook-result {
+        /// Nothing to say: let it go ahead unchanged.
+        pass,
+        /// At a gate (`note.before-save`, `publish.before`): stop it, saying why.
+        refuse(string),
+        /// At a pipeline (`note.saving`, `render.body`): the text to carry on with.
+        text(string),
+        /// At an event (`note.saved`, `publish.done`): edits, made as one more undoable change.
+        edits(list<edit>),
+    }
+
+    /// What one line of an extension's panel is.
+    enum ui-kind {
+        /// A heading.
+        heading,
+        /// Plain text.
+        text,
+        /// Quieter text.
+        muted,
+        /// A link to the note named in `target`.
+        note,
+        /// A button that runs the extension's action named in `target` (on the open note).
+        action,
+        /// `text` is a field's name, `target` its value.
+        field,
+        /// A line across.
+        divider,
+    }
+
+    /// One line of an extension's panel. Panels are flat lists, drawn top to bottom; `depth`
+    /// indents a line under the one before it.
+    record ui-node {
+        kind: ui-kind,
+        text: string,
+        target: string,
+        depth: u32,
+    }
+
+    /// A suggestion while typing: what the list shows, what goes in, how many bytes before the
+    /// cursor it replaces, and a short word beside it.
+    record completion {
+        label: string,
+        insert: string,
+        replace: u32,
+        detail: string,
+    }
+
+    /// Where an action was asked for: the note (by name), the selected text in its body (start and
+    /// end, in bytes), and the finding it should mend.
+    record action-context {
+        note: option<string>,
+        selection: option<tuple<u32, u32>>,
+        finding: option<finding>,
+    }
+
+    /// What an action did: a line to show, and its edits.
+    record action-result {
+        message: string,
+        edits: list<edit>,
+    }
+
+    /// Who reads, least trusted first. Hidden from one audience is hidden from those before it.
+    enum audience {
+        public,
+        players,
+        gm,
+    }
+
+    /// Lines of a note's body (0-based, end excluded) an audience, and every audience less
+    /// trusted, mustn't read.
+    record hidden {
+        start: u32,
+        end: u32,
+        %from: audience,
+    }
+
+    /// A file handed to an importer: its `/`-separated path under the source the user named
+    /// (just its name when the source is one file), and its bytes.
+    record in-file {
+        path: string,
+        contents: list<u8>,
+    }
+
+    /// One note an importer brings in. `folder` empty: where its first trait's notes usually
+    /// live. `body` empty: the trait's template headings.
+    record imported-note {
+        name: string,
+        traits: list<string>,
+        folder: string,
+        fields: list<tuple<string, list<string>>>,
+        body: string,
+    }
+
+    /// A file an exporter writes, at a `/`-separated path inside the export folder.
+    record out-file {
+        path: string,
+        contents: list<u8>,
+    }
+}
+
+/// The vault, read-only. Notes are named by their name (unique across a vault).
+interface vault {
+    /// Every note's name, in vault order.
+    note-names: func() -> list<string>;
+    /// A note's path from the vault's root: `Geography/Pyrosia/Pyrosia.md`.
+    note-path: func(note: string) -> option<string>;
+    /// The note's components (`components:` in its frontmatter).
+    components: func(note: string) -> list<string>;
+    /// The frontmatter keys a note has, in file order.
+    field-names: func(note: string) -> list<string>;
+    /// A frontmatter field's raw text, as written.
+    field: func(note: string, name: string) -> option<string>;
+    /// A field's values, one per list item, with quotes and `[[ ]]` taken off links.
+    field-values: func(note: string, name: string) -> list<string>;
+    /// The note's text below the frontmatter.
+    body: func(note: string) -> option<string>;
+    /// Names of the notes this note links to, from fields and body, each once.
+    links: func(note: string) -> list<string>;
+    /// Notes matching a query (`Character && status == stub`), by name.
+    query: func(expr: string) -> result<list<string>, string>;
+
+    /// One note's answer to `rows`: its name, then each field asked for, as its values (as
+    /// `field-values` gives them), in the order asked.
+    record row {
+        note: string,
+        fields: list<list<string>>,
+    }
+
+    /// Since 0.1.1. Every note matching a query (empty for all notes), with the fields asked for,
+    /// in one call: the bulk form of `query` + `field-values`. `components` as a field name
+    /// gives the note's components.
+    rows: func(expr: string, fields: list<string>) -> result<list<row>, string>;
+}
+
+/// The code repository the vault documents, read-only, through git: for wikis that describe a
+/// codebase. Only an extension whose extension.toml lists `capabilities = ["repo"]` may use it;
+/// for any other, every call returns an error. Paths are `/`-separated, from the repository's
+/// root. The repository is the git repository holding the vault, or the folder named by
+/// `root` in the vault's `.lorewright/repo.toml` (relative to the vault).
+interface repo {
+    /// The repository's root folder.
+    root: func() -> result<string, string>;
+    /// The commit checked out, as a full hash.
+    head: func() -> result<string, string>;
+    /// Whether `rev` names a commit in the repository.
+    has-commit: func(rev: string) -> bool;
+    /// Files under a folder (empty for all): tracked ones and new ones git doesn't ignore.
+    files: func(prefix: string) -> result<list<string>, string>;
+    /// Files whose content differs between `rev` and the commit checked out.
+    changed-since: func(rev: string) -> result<list<string>, string>;
+}
+
+/// What every extension can do. An extension only answers for the checks and commands its
+/// extension.toml declares.
+world extension {
+    use types.{finding, out-file, action-context, action-result, hidden, in-file, imported-note, hook-result, completion, ui-node};
+
+    import vault;
+    import repo;
+
+    /// A line for Lorewright's log.
+    import log: func(message: string);
+
+    /// One of the extension's settings (`[settings.<key>]` in extension.toml) for the open
+    /// vault: the value the user set, else its default. None for a key it doesn't declare.
+    import setting: func(key: string) -> option<string>;
+
+    /// Called once, after the extension is loaded.
+    export init-extension: func();
+
+    /// Run one checker rule, by the id it has in extension.toml's `[checks]`.
+    export run-check: func(check: string) -> result<list<finding>, string>;
+
+    /// Run one CLI command, by the name it has in extension.toml's `[commands]`. Returns what to
+    /// print; `json` is set when `--json` was given.
+    export run-command: func(command: string, args: list<string>, json: bool) -> result<string, string>;
+
+    /// The lines of a note's body an audience mustn't read, for an extension whose extension.toml
+    /// sets `[visibility] code = true`. Data only: Lorewright cuts them, for the site, handouts and
+    /// exports. The vault can't be read during this call; it gets the body alone. If it fails, the
+    /// whole body is kept from the players and the public.
+    export run-visibility: func(body: string) -> result<list<hidden>, string>;
+
+    /// Turn the files under a source the user named into notes, for the importer declared as
+    /// `[importers.<importer>]`. Lorewright reads the files (an extension can't) and makes the
+    /// notes as one change the user can preview and undo. `options` are the `--opt key=value`
+    /// settings.
+    export run-import: func(importer: string, files: list<in-file>, options: list<tuple<string, string>>) -> result<list<imported-note>, string>;
+
+    /// Run one action, by the id it has in extension.toml's `[actions]`: say which edits to make.
+    export run-action: func(action: string, cx: action-context) -> result<action-result, string>;
+
+    /// Run one build step, by the name it has in extension.toml's `[build_steps]`, during
+    /// `lorewright build`. `notes`: the `--note` names, empty for all. The edits join the build's
+    /// one checked change; the message is its line in the report.
+    export run-build-step: func(step: string, notes: list<string>) -> result<action-result, string>;
+
+    /// Answer at a hook point the extension listed in extension.toml's `hooks`. `files`: the
+    /// notes the point is about (paths under docs/). `text`: the text, at a pipeline. The vault
+    /// can be read at events only.
+    export run-hook: func(point: string, files: list<string>, text: option<string>) -> result<hook-result, string>;
+
+    /// The lines of the panel declared as `[panels.<panel>]`, for the open note (if any). Asked
+    /// again when the note or the vault changes. The vault can be read.
+    export run-panel: func(panel: string, note: option<string>) -> result<list<ui-node>, string>;
+
+    /// Draw a fenced code block of a language declared as `[renderers.<lang>]`, as Markdown.
+    export run-render: func(lang: string, code: string) -> result<string, string>;
+
+    /// Suggestions while typing, for an extension whose extension.toml sets
+    /// `completions = true`. `line`: the line up to the cursor. The vault can be read.
+    export run-complete: func(note: option<string>, line: string, frontmatter: bool) -> list<completion>;
+
+    /// Turn an export bundle (JSON: the notes picked for one audience, hidden parts already cut)
+    /// into files, for the exporter declared as `[exporters.<exporter>]`. `options` are the
+    /// `--opt key=value` settings.
+    export run-export: func(exporter: string, bundle: string, options: list<tuple<string, string>>) -> result<list<out-file>, string>;
+}
