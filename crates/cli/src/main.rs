@@ -19,7 +19,7 @@ use lorewright_core::fm::list_items;
 use lorewright_core::note::{Note, links};
 use lorewright_core::ops::Ops;
 use lorewright_core::vault::Target;
-use lorewright_core::{Gate, Journal, Schema, Vault, check};
+use lorewright_core::{Finding, Gate, Journal, Schema, Vault, check};
 use serde_json::{Value as Json, json};
 
 #[derive(Parser)]
@@ -475,11 +475,32 @@ enum Cmd {
         after_help = "Examples:\n  lorewright check --json\n  lorewright fix one-way-link:3f9a2c1b --dry-run\n  lorewright fix one-way-link:3f9a2c1b=unlist\n  lorewright fix --all --dry-run"
     )]
     Fix {
-        /// Finding ids from `check --json`, each optionally `=<fixer>`.
+        /// Finding ids from `check --json`, each optionally `=<fixer>` (a fix or an action the
+        /// finding names).
         ids: Vec<String>,
         /// Every finding that has a fixer, with its first.
         #[arg(long)]
         all: bool,
+    },
+    /// The actions the switched-on plugins offer: everywhere, or on one note. Run one with `act`.
+    #[command(after_help = "Examples:\n  lorewright actions\n  lorewright actions Millford --json")]
+    Actions {
+        /// A note: list the actions offered on it.
+        note: Option<String>,
+    },
+    /// Run a plugin's action as one checked, undoable change. With --dry-run, shows the diff only.
+    #[command(
+        after_help = "Examples:\n  lorewright act mark-stub --note Millford --dry-run\n  lorewright act claim-from-selection --note \"Aldric Vey\" --select \"the bridge fell\""
+    )]
+    Act {
+        /// The action's id (`lorewright actions` lists them).
+        id: String,
+        /// The note it acts on.
+        #[arg(long)]
+        note: Option<String>,
+        /// Text in the note's body to act on, as if selected (the first place it appears).
+        #[arg(long)]
+        select: Option<String>,
     },
     /// Make notes with the vault's generators and pipelines (the generators plugin). Shows the draft
     /// and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and
@@ -1150,7 +1171,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 .as_ref()
                 .ok_or("no .types/ folder: nothing to check against")?;
             let findings = check(&cx.vault, schema);
-            let mut picked: Vec<lorewright_core::check::Fix> = Vec::new();
+            // Each picked finding with the action that mends it (a field fix or a plugin's).
+            let mut picked: Vec<(Finding, lorewright_core::Action)> = Vec::new();
             for (kind, items) in &findings {
                 for f in items {
                     let id = f.id(kind);
@@ -1166,38 +1188,86 @@ fn run(cli: Cli) -> Res<ExitCode> {
                         (None, true) => None,
                         (None, false) => continue,
                     };
-                    let fix = match fixer {
-                        Some(name) => f
-                            .fixes
-                            .iter()
-                            .find(|x| x.name == name)
+                    let offered = lorewright_core::action::for_finding(f);
+                    let action = match fixer {
+                        Some(name) => offered
+                            .into_iter()
+                            .find(|x| x.id == name)
                             .ok_or(format!("{id} has no fixer called '{name}'"))?,
-                        None => match f.fixes.first() {
+                        None => match offered.into_iter().next() {
                             Some(x) => x,
                             None if all => continue,
                             None => return Err(format!("{id} has no fixer: mend it by hand")),
                         },
                     };
-                    picked.push(fix.clone());
+                    picked.push((f.clone(), action));
                 }
             }
-            let found = picked.len();
-            if found == 0 {
+            if picked.is_empty() {
                 return Err(if all {
                     "nothing to fix".into()
                 } else {
                     "no finding with that id (run check --json)".into()
                 });
             }
+            let (vault, schema) = (&cx.vault, cx.schema.as_ref());
             change(&cx, "fix", move |ops| {
-                for f in &picked {
-                    let v = std::slice::from_ref(&f.value);
-                    match f.op {
-                        "add" => ops.add(&f.rel, &f.field, v)?,
-                        "remove" => ops.remove(&f.rel, &f.field, v)?,
-                        _ => ops.set(&f.rel, &f.field, v)?,
-                    }
+                for (f, a) in &picked {
+                    let mut acx = lorewright_core::ActionCx::new(vault, schema, f_note(vault, f), a.id);
+                    acx.finding = Some(f);
+                    let said = lorewright_core::action::run(a, &acx, ops)?;
+                    ops.log.push(said);
                 }
+                Ok(())
+            })
+        }
+        Cmd::Actions { note } => {
+            let i = match &note {
+                Some(n) => Some(note_index(&cx.vault, n)?),
+                None => None,
+            };
+            let acx = lorewright_core::ActionCx::new(&cx.vault, cx.schema.as_ref(), i, "");
+            let list = lorewright_core::action::offered(&acx);
+            if cx.json {
+                let v: Vec<Json> = list
+                    .iter()
+                    .map(|a| json!({"id": a.id, "label": a.label, "about": a.about}))
+                    .collect();
+                println!("{}", Json::Array(v));
+            } else if list.is_empty() {
+                println!("no actions{}", if i.is_some() { " for this note" } else { "" });
+            } else {
+                let w = list.iter().map(|a| a.id.len()).max().unwrap_or(0);
+                for a in &list {
+                    println!("{:w$}  {}: {}", a.id, a.label, a.about);
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Act { id, note, select } => {
+            let action = lorewright_core::action::get(&id)
+                .ok_or(format!("no action called '{id}' (lorewright actions)"))?;
+            let i = match &note {
+                Some(n) => Some(note_index(&cx.vault, n)?),
+                None => None,
+            };
+            let selection = match &select {
+                Some(text) => {
+                    let n = i.ok_or("--select needs --note")?;
+                    let body = &cx.vault.notes[n].body;
+                    let at = body
+                        .find(text.as_str())
+                        .ok_or(format!("'{text}' isn't in the note's text"))?;
+                    Some(at..at + text.len())
+                }
+                None => None,
+            };
+            let (vault, schema) = (&cx.vault, cx.schema.as_ref());
+            change(&cx, &format!("act {id}"), move |ops| {
+                let mut acx = lorewright_core::ActionCx::new(vault, schema, i, action.id);
+                acx.selection = selection;
+                let said = lorewright_core::action::run(&action, &acx, ops)?;
+                ops.log.push(said);
                 Ok(())
             })
         }
@@ -1756,6 +1826,26 @@ fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
 }
 
 // ---------- reads ----------
+
+/// A note's index in the vault, found the way every command finds one.
+fn note_index(vault: &Vault, name: &str) -> Res<usize> {
+    let t = links(name)
+        .first()
+        .cloned()
+        .unwrap_or_else(|| name.trim().to_string());
+    if let Some(i) = vault.index_of(&t) {
+        return Ok(i);
+    }
+    match vault.resolve(&t) {
+        Some(Target::Note(i)) => Ok(i),
+        _ => Err(format!("no note called '{t}'")),
+    }
+}
+
+/// The note a finding is on, if it is on one.
+fn f_note(vault: &Vault, f: &Finding) -> Option<usize> {
+    vault.index_of(&f.rel)
+}
 
 fn find<'c>(cx: &'c Ctx, name: &str) -> Res<&'c Note> {
     let t = links(name)
@@ -2343,7 +2433,7 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
                                 "id": f.id(kind),
                                 "path": f.rel,
                                 "message": f.message,
-                                "fixers": f.fixes.iter().map(|x| x.name).collect::<Vec<_>>(),
+                                "fixers": lorewright_core::action::for_finding(f).iter().map(|a| a.id).collect::<Vec<_>>(),
                             })
                         })
                         .collect::<Vec<_>>()

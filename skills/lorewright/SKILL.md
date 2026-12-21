@@ -145,6 +145,8 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright apply <file>`: Run many commands as one change: a JSON-lines file (or - for stdin), one object a line, e.g. {"op":"set","note":"Millford","field":"province","values":["Greyvale"]} *(changes notes)*
 - `lorewright history [--limit <n>]`: List recent changes made through Lorewright (newest first)
 - `lorewright undo [--forget]`: Undo the newest change *(changes notes)*
+- `lorewright actions [<note>]`: The actions the switched-on plugins offer: everywhere, or on one note
+- `lorewright act <id> [--note <note>] [--select <a,b>]`: Run a plugin's action as one checked, undoable change *(changes notes)*
 
 ### Check and mend
 

@@ -26,6 +26,9 @@
 //! lw::register_extension!(Stubs);
 //! ```
 
+// wit-bindgen's export glue takes a record's fields as separate arguments.
+#![allow(clippy::too_many_arguments)]
+
 use std::sync::OnceLock;
 
 wit_bindgen::generate!({
@@ -34,7 +37,7 @@ wit_bindgen::generate!({
     path: "./wit/since_v0.1.0",
 });
 
-pub use lorewright::extension::types::Level;
+pub use lorewright::extension::types::{BodyEdit, Edit, FieldEdit, Level, NewNote};
 
 /// What an exporter is handed: the notes picked for one audience, with what that audience
 /// mustn't see already cut. The same shape as `lorewright export json`'s `lore.json`, plus each
@@ -268,6 +271,69 @@ impl Finding {
         Finding {
             note: note.into(),
             message: message.into(),
+            actions: Vec::new(),
+        }
+    }
+
+    /// Offer one of this extension's actions (`[actions.<id>]`) to mend it.
+    pub fn with_action(mut self, id: impl Into<String>) -> Self {
+        self.actions.push(id.into());
+        self
+    }
+}
+
+impl Edit {
+    /// Set a field on a note (by name) to these values.
+    pub fn set(note: impl Into<String>, field: impl Into<String>, values: &[&str]) -> Self {
+        Edit::Set(field_edit(note, field, values))
+    }
+
+    /// Add these values to a list field.
+    pub fn add(note: impl Into<String>, field: impl Into<String>, values: &[&str]) -> Self {
+        Edit::Add(field_edit(note, field, values))
+    }
+
+    /// Take these values off a list field.
+    pub fn remove(note: impl Into<String>, field: impl Into<String>, values: &[&str]) -> Self {
+        Edit::Remove(field_edit(note, field, values))
+    }
+
+    /// Replace a note's text below the frontmatter.
+    pub fn set_body(note: impl Into<String>, text: impl Into<String>) -> Self {
+        Edit::SetBody(BodyEdit {
+            note: note.into(),
+            text: text.into(),
+        })
+    }
+
+    /// Make a note from its traits' templates, in the usual folder for its first trait.
+    pub fn create(name: impl Into<String>, traits: &[&str], fields: &[(&str, &[&str])]) -> Self {
+        Edit::Create(NewNote {
+            name: name.into(),
+            traits: traits.iter().map(|t| t.to_string()).collect(),
+            folder: String::new(),
+            fields: fields
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.iter().map(|x| x.to_string()).collect()))
+                .collect(),
+        })
+    }
+}
+
+fn field_edit(note: impl Into<String>, field: impl Into<String>, values: &[&str]) -> FieldEdit {
+    FieldEdit {
+        note: note.into(),
+        field: field.into(),
+        values: values.iter().map(|v| v.to_string()).collect(),
+    }
+}
+
+impl ActionResult {
+    /// What an action did: a line to show and the edits to make.
+    pub fn new(message: impl Into<String>, edits: Vec<Edit>) -> Self {
+        ActionResult {
+            message: message.into(),
+            edits,
         }
     }
 }
@@ -289,6 +355,14 @@ pub trait Extension: Send + Sync {
     fn run_command(&self, command: &str, args: &[String], json: bool) -> Result<String, String> {
         let _ = (args, json);
         Err(format!("this extension has no command called '{command}'"))
+    }
+
+    /// Run the action declared as `[actions.<action>]`: say which edits to make. Lorewright makes
+    /// them as one change the user can preview and undo. `cx` names the note, the selected text
+    /// and the finding it was asked for.
+    fn run_action(&self, action: &str, cx: &ActionContext) -> Result<ActionResult, String> {
+        let _ = cx;
+        Err(format!("this extension has no action called '{action}'"))
     }
 
     /// Run the exporter declared as `[exporters.<exporter>]`: turn the bundle into files.
@@ -338,6 +412,10 @@ impl Guest for Component {
 
     fn run_command(command: String, args: Vec<String>, json: bool) -> Result<String, String> {
         extension().run_command(&command, &args, json)
+    }
+
+    fn run_action(action: String, cx: ActionContext) -> Result<ActionResult, String> {
+        extension().run_action(&action, &cx)
     }
 
     fn run_export(

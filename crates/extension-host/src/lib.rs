@@ -22,8 +22,12 @@ use std::sync::Mutex;
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::{Schema, Vault};
-use lorewright_plugin::{CheckRule, Command, CommandCx, ExportCx, Exporter, Info, Kind, OutFile, Plugin};
+use lorewright_plugin::{
+    Action, ActionCx, CheckRule, Command, CommandCx, ExportCx, Exporter, Info, Kind, OutFile, Plugin,
+};
 
+/// A finding as an extension reports it: the note by name, the message, the actions it names.
+pub use host::{ActionContext as ExtActionContext, ActionResult as ExtActionResult, Finding as ExtFinding};
 pub use manifest::Manifest;
 pub use store::{Installed, Source, dev_install, extensions_dir, install_dir, installed, uninstall};
 
@@ -81,8 +85,19 @@ impl Extension {
         check: &str,
         vault: &Vault,
         schema: Option<&Schema>,
-    ) -> Result<Vec<(String, String)>, String> {
+    ) -> Result<Vec<host::Finding>, String> {
         self.with_runtime(|rt| rt.run_check(check, vault, schema))
+    }
+
+    /// Run one of the extension's actions: the edits it asks for, and its line.
+    pub fn run_action(
+        &self,
+        action: &str,
+        cx: &host::ActionContext,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<host::ActionResult, String> {
+        self.with_runtime(|rt| rt.run_action(action, cx, vault, schema))
     }
 
     /// Run one of the extension's commands.
@@ -128,11 +143,13 @@ pub struct ExtensionPlugin {
     info: Info,
     types: Vec<&'static str>,
     rules: Vec<&'static dyn CheckRule>,
+    actions: &'static [&'static str],
 }
 
 impl ExtensionPlugin {
     pub fn new(ext: Extension) -> &'static ExtensionPlugin {
         let ext: &'static Extension = Box::leak(Box::new(ext));
+        MADE.write().unwrap_or_else(|e| e.into_inner()).push(ext);
         let m = &ext.manifest;
         let info = Info {
             id: leak(&m.id),
@@ -148,6 +165,13 @@ impl ExtensionPlugin {
             on_by_default: true,
         };
         let types = m.types(&ext.dir).into_iter().map(|t| leak(&t)).collect();
+        let actions: &'static [&'static str] = Box::leak(
+            m.actions
+                .keys()
+                .map(|a| leak(a))
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        );
         let rules = m
             .checks
             .iter()
@@ -157,6 +181,7 @@ impl ExtensionPlugin {
                     id: leak(id),
                     kind: leak(&c.kind),
                     level: c.level,
+                    actions,
                 }));
                 r
             })
@@ -166,6 +191,7 @@ impl ExtensionPlugin {
             info,
             types,
             rules,
+            actions,
         }))
     }
 }
@@ -185,6 +211,23 @@ impl Plugin for ExtensionPlugin {
 
     fn exporters(&self) -> Vec<Exporter> {
         self.exporter_list()
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        let m = &self.ext.manifest;
+        self.actions
+            .iter()
+            .filter_map(|id| {
+                let d = m.actions.get(*id)?;
+                Some(Action {
+                    id,
+                    label: d.label.clone(),
+                    about: leak(&d.about),
+                    when: extension_action_offered,
+                    run: run_extension_action,
+                })
+            })
+            .collect()
     }
 
     fn commands(&self) -> Vec<Command> {
@@ -243,12 +286,91 @@ fn run_extension_command(cx: &CommandCx, args: &[String]) -> Result<String, Stri
     ext.run_command(cx.command, args, cx.json, cx.vault, cx.schema)
 }
 
+/// Every extension made into a plugin this run, newest last (a reload makes them again).
+static MADE: std::sync::RwLock<Vec<&'static Extension>> = std::sync::RwLock::new(Vec::new());
+
+/// The extension that declares an action, and how it declares it: the newest one made.
+fn action_decl(id: &str) -> Option<(&'static Extension, &'static manifest::ActionDecl)> {
+    MADE.read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .rev()
+        .find_map(|e| e.manifest.actions.get(id).map(|d| (*e, d)))
+}
+
+/// Whether an extension's action is offered here: on a note with one of its traits, and with
+/// text selected if it asks for that.
+fn extension_action_offered(cx: &ActionCx) -> bool {
+    let Some((_, d)) = action_decl(cx.action) else {
+        return false;
+    };
+    if d.selection && !lorewright_core::action::with_selection(cx) {
+        return false;
+    }
+    if d.traits.is_empty() {
+        return true;
+    }
+    cx.note.is_some_and(|i| {
+        let comps = &cx.vault.notes[i].components;
+        d.traits
+            .iter()
+            .any(|t| comps.iter().any(|c| c.eq_ignore_ascii_case(t)))
+    })
+}
+
+/// Every extension action runs through here: ask the extension for its edits, then make them
+/// in the open change.
+fn run_extension_action(cx: &ActionCx, ops: &mut lorewright_core::ops::Ops) -> Result<String, String> {
+    use host::lorewright::extension::types::Edit;
+    let (ext, _) =
+        action_decl(cx.action).ok_or_else(|| format!("no extension has an action called '{}'", cx.action))?;
+    let note = cx.note.map(|i| cx.vault.notes[i].stem.clone());
+    let selection = cx.selection.as_ref().map(|r| (r.start as u32, r.end as u32));
+    let finding = cx.finding.map(|f| host::Finding {
+        note: cx
+            .vault
+            .index_of(&f.rel)
+            .map_or_else(|| f.rel.clone(), |i| cx.vault.notes[i].stem.clone()),
+        message: f.message.clone(),
+        actions: f.actions.iter().map(|a| a.to_string()).collect(),
+    });
+    let done = ext.run_action(
+        cx.action,
+        &host::ActionContext {
+            note,
+            selection,
+            finding,
+        },
+        cx.vault,
+        cx.schema,
+    )?;
+    for e in done.edits {
+        match e {
+            Edit::Set(f) => ops.set(&f.note, &f.field, &f.values)?,
+            Edit::Add(f) => ops.add(&f.note, &f.field, &f.values)?,
+            Edit::Remove(f) => ops.remove(&f.note, &f.field, &f.values)?,
+            Edit::SetBody(b) => ops.set_body(&b.note, &b.text)?,
+            Edit::Create(n) => {
+                let folder = if n.folder.is_empty() {
+                    n.traits.first().map(|t| ops.usual_folder(t)).unwrap_or_default()
+                } else {
+                    n.folder
+                };
+                ops.create(&n.traits, &n.name, &folder, &n.fields)?;
+            }
+        }
+    }
+    Ok(done.message)
+}
+
 /// A checker rule an extension declares in `[checks.<id>]`.
 struct ExtensionRule {
     ext: &'static Extension,
     id: &'static str,
     kind: &'static str,
     level: Level,
+    /// The extension's action ids, so a finding's named actions keep their `'static` id.
+    actions: &'static [&'static str],
 }
 
 impl Rule for ExtensionRule {
@@ -263,12 +385,18 @@ impl Rule for ExtensionRule {
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         match self.ext.run_check(self.id, cx.vault, Some(cx.schema)) {
             Ok(found) => {
-                for (note, message) in found {
-                    let rel = match cx.vault.resolve(&note) {
+                for f in found {
+                    let rel = match cx.vault.resolve(&f.note) {
                         Some(lorewright_core::vault::Target::Note(i)) => cx.vault.notes[i].rel.clone(),
-                        _ => note,
+                        _ => f.note,
                     };
-                    out.push(Finding::new(&rel, message));
+                    let mut finding = Finding::new(&rel, f.message);
+                    finding.actions = f
+                        .actions
+                        .iter()
+                        .filter_map(|a| self.actions.iter().find(|x| **x == a.as_str()).copied())
+                        .collect();
+                    out.push(finding);
                 }
             }
             Err(e) => out.push(Finding::new(

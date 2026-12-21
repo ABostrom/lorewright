@@ -16,6 +16,7 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Checker rules | `[checks.<id>] kind = "...", level = "warning"` | `Extension::run_check` |
 | CLI commands | `[commands.<name>] about = "<args>: what it does"`, optional `help = "..."` (arguments, options, `Examples:` lines) | `Extension::run_command` |
 | Export formats | `[exporters.<name>] about = "..."` | `Extension::run_export` |
+| Actions (undoable edits) | `[actions.<id>] label = "...", about = "..."`, optional `traits = [...]`, `selection = true` | `Extension::run_action` |
 | Reading the code repository | `capabilities = ["repo"]` | `lorewright_extension_api::repo` |
 | Traits | `types/*.toml` (no code) | nothing: data only |
 
@@ -25,8 +26,8 @@ read the clock or the environment, or see other vaults. Each call gets a fuel an
 a loop that never ends stops with "ran out of fuel", a panic stops with "crashed", and the
 extension starts afresh on its next call.
 
-Panels, edits and generators come in later API versions; see the
-proposal for the order.
+An extension never writes a file: an action returns the edits it wants, and Lorewright makes
+them (see Actions below). Panels and generators come in later API versions.
 
 ## Capabilities
 
@@ -134,6 +135,38 @@ impl Extension for CsvExport {
 Then `lorewright export csv --out <dir>`. `extensions/csv-export` is the whole example (quoting,
 one file per trait, `--opt text=yes`). Paths are inside `--out`; one that tries to leave it is
 refused. `Note::field(name)` gives a field as text, a list joined with `, `.
+
+## Actions
+
+An action is a named, undoable change: it shows in the command palette, `lorewright actions`
+and `lorewright act <id>`, and a finding can offer it as a fix. It answers with edits as data
+(`Edit::set`, `add`, `remove`, `set_body`, `create`); Lorewright makes them as one checked change
+the user can preview (`--dry-run`) and undo.
+
+```toml
+[actions.mark-draft]
+label = "Mark as a draft"
+about = "set status to draft: it has outgrown being a stub"
+traits = []          # offered only on notes with one of these traits (empty: any note)
+selection = false    # offered only with text selected
+```
+
+```rust
+fn run_check(&self, check: &str) -> Result<Vec<Finding>, String> {
+    // ...
+    Ok(vec![Finding::new("Kas", "a stub with 60 words").with_action("mark-draft")])
+}
+
+fn run_action(&self, action: &str, cx: &ActionContext) -> Result<ActionResult, String> {
+    // cx.note: the open note; cx.selection: (start, end) in its body; cx.finding: what to mend.
+    let note = cx.note.clone().or_else(|| cx.finding.as_ref().map(|f| f.note.clone()))
+        .ok_or("open a note first")?;
+    Ok(ActionResult::new(format!("{note} is now a draft"),
+        vec![Edit::set(&note, "status", &["draft"])]))
+}
+```
+
+`extensions/status-checks` is the whole example.
 
 ## Building and installing
 

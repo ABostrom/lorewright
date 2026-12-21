@@ -20,6 +20,12 @@
 //!
 //! [exporters.csv]                # `lorewright export csv ...`
 //! about = "a CSV file per trait"
+//!
+//! [actions.mark-canon]           # `lorewright act mark-canon`, the palette, a finding's fixes
+//! label = "Mark as canon"
+//! about = "set status to canon"
+//! traits = ["character"]         # offered only on notes with one of these (default: any note)
+//! selection = false              # offered only with text selected (default false)
 //! ```
 
 use std::collections::BTreeMap;
@@ -57,6 +63,22 @@ pub struct Manifest {
     pub commands: BTreeMap<String, CommandDecl>,
     #[serde(default)]
     pub exporters: BTreeMap<String, ExporterDecl>,
+    #[serde(default)]
+    pub actions: BTreeMap<String, ActionDecl>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ActionDecl {
+    /// What the button or menu entry says.
+    pub label: String,
+    #[serde(default)]
+    pub about: String,
+    /// Offered only on notes with one of these traits. Empty: on any note.
+    #[serde(default)]
+    pub traits: Vec<String>,
+    /// Offered only with text selected.
+    #[serde(default)]
+    pub selection: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -134,6 +156,7 @@ impl Manifest {
             .keys()
             .chain(self.commands.keys())
             .chain(self.exporters.keys())
+            .chain(self.actions.keys())
         {
             if !valid_id(c) {
                 return Err(format!("'{c}' should be lowercase letters, digits and hyphens"));

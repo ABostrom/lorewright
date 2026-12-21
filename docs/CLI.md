@@ -311,12 +311,15 @@ entries plus an `import.js` macro. `public` (the default) follows the wiki's hid
 ## Checker fixes
 
 `check --json` gives every finding an `id` that stays the same while the finding does, and the
-`fixers` it has (one-way links: `list-it`, `link-back`, `unlist`).
+`fixers` it has: field fixes (one-way links: `list-it`, `link-back`, `unlist`) and any plugin
+action the finding names. Each runs as an action: one checked, undoable change.
 
 | Command | What |
 |---|---|
 | `fix <id>` / `fix <id>=<fixer>` | mend findings (first fixer unless one is named); `--dry-run` shows the diff |
 | `fix --all` | mend every finding that has a fixer |
+| `actions [<note>]` | the actions the switched-on plugins offer (on one note) |
+| `act <id> [--note <n>] [--select "<text>"]` | run one as a checked, undoable change; `--dry-run` shows the diff |
 | `types-rust [--out fields.rs]` | typed field accessors for Rust code, from `.types/` |
 
 A vault sets how loud each rule is in `.lorewright/rules.toml`, by the id `rules` shows:

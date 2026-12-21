@@ -109,8 +109,16 @@ pub trait Plugin: Sync {
     fn visibility(&self, _body: &str) -> Vec<Hidden> {
         Vec::new()
     }
+
+    /// Undoable changes for buttons, the command palette and `lorewright act`, and the ones a
+    /// finding can name to mend it ([`lorewright_core::check::Finding::actions`]). An action only
+    /// edits the open change it is given; the caller previews, checks and commits it.
+    fn actions(&self) -> Vec<Action> {
+        Vec::new()
+    }
 }
 
+pub use lorewright_core::action::{Action, ActionCx};
 pub use lorewright_core::visibility::{Audience, Hidden};
 
 /// A callout type a plugin brings: `> [!name] Title`.
@@ -437,6 +445,18 @@ impl Plugins {
         self.install_exporters(settings);
         self.install_callouts(settings);
         self.install_visibility(settings);
+        self.install_actions(settings);
+    }
+
+    /// Hand the switched-on plugins' actions to the core. An id given twice keeps the first.
+    pub fn install_actions(&self, settings: &Settings) {
+        let mut list: Vec<Action> = Vec::new();
+        for a in self.enabled(settings).flat_map(|p| p.actions()) {
+            if !list.iter().any(|x| x.id == a.id) {
+                list.push(a);
+            }
+        }
+        lorewright_core::action::set_actions(list);
     }
 
     /// A switched-on plugin's command by name.

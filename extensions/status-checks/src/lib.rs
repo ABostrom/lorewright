@@ -1,6 +1,7 @@
-//! An example Lorewright extension: two checker rules about `status:` and one command.
+//! An example Lorewright extension: two checker rules about `status:`, an action that mends one
+//! of them, and one command.
 
-use lorewright_extension_api::{self as lw, Extension, Finding, vault};
+use lorewright_extension_api::{self as lw, ActionContext, ActionResult, Edit, Extension, Finding, vault};
 
 /// Words of text a note needs before it stops counting as empty.
 const ENOUGH_WORDS: usize = 40;
@@ -50,12 +51,31 @@ impl Extension for StatusChecks {
                 .filter_map(|n| {
                     let w = words(&n);
                     (status(&n) == "stub" && w >= ENOUGH_WORDS)
-                        .then(|| Finding::new(n, format!("marked as a stub but has {w} words: draft?")))
+                        .then(|| {
+                            Finding::new(n, format!("marked as a stub but has {w} words: draft?"))
+                                .with_action("mark-draft")
+                        })
                 })
                 .collect(),
             _ => return Err(format!("no check called '{check}'")),
         };
         Ok(found)
+    }
+
+    fn run_action(&self, action: &str, cx: &ActionContext) -> Result<ActionResult, String> {
+        if action != "mark-draft" {
+            return Err(format!("no action called '{action}'"));
+        }
+        // On the open note, or on the note of the finding it mends.
+        let note = cx
+            .note
+            .clone()
+            .or_else(|| cx.finding.as_ref().map(|f| f.note.clone()))
+            .ok_or("open a note first")?;
+        Ok(ActionResult::new(
+            format!("{note} is now a draft"),
+            vec![Edit::set(&note, "status", &["draft"])],
+        ))
     }
 
     fn run_command(&self, command: &str, args: &[String], json: bool) -> Result<String, String> {
