@@ -568,12 +568,8 @@ const IMPORT_LIMIT: u64 = 64 << 20;
 /// Every extension importer runs through here: read the files under the source (the ones its
 /// manifest asks for), hand them over, and turn its notes into [`Imported`].
 fn run_extension_import(cx: &ImportCx) -> Result<Vec<Imported>, String> {
-    let ext = MADE
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .rev()
-        .copied()
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.importers.contains_key(cx.importer))
         .ok_or_else(|| format!("no extension has an importer called '{}'", cx.importer))?;
     let want = &ext.manifest.importers[cx.importer].files;
@@ -657,9 +653,8 @@ fn read_source(source: &Path, want: &[String]) -> Result<Vec<host::InFile>, Stri
 
 /// Every extension exporter runs through here, found by the name it was asked for.
 fn run_extension_export(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
-    let ext = all()
-        .iter()
-        .map(|p| p.ext)
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.exporters.contains_key(cx.exporter))
         .ok_or_else(|| format!("no extension has an exporter called '{}'", cx.exporter))?;
     let options: Vec<(String, String)> = cx.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -673,24 +668,40 @@ fn run_extension_export(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
 /// Every extension command runs through here: find the extension that declares the command by
 /// the name it was called with, and call into it.
 fn run_extension_command(cx: &CommandCx, args: &[String]) -> Result<String, String> {
-    let ext = all()
-        .iter()
-        .map(|p| p.ext)
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.commands.contains_key(cx.command))
         .ok_or_else(|| format!("no extension has a command called '{}'", cx.command))?;
     ext.run_command(cx.command, args, cx.json, cx.vault, cx.schema)
 }
 
-/// Every extension made into a plugin this run, newest last (a reload makes them again).
+/// Every extension made into a plugin this run and still running, newest last (a reload makes
+/// them again). Calls into extensions find their extension here, by what it declares; loading
+/// leaves out an extension whose names clash with another's, so the one found is the owner.
 static MADE: std::sync::RwLock<Vec<&'static Extension>> = std::sync::RwLock::new(Vec::new());
 
-/// The extension that declares an action, and how it declares it: the newest one made.
-fn action_decl(id: &str) -> Option<(&'static Extension, &'static manifest::ActionDecl)> {
+/// The running extensions, newest first.
+fn live() -> Vec<&'static Extension> {
     MADE.read()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
         .rev()
-        .find_map(|e| e.manifest.actions.get(id).map(|d| (*e, d)))
+        .copied()
+        .collect()
+}
+
+/// An extension stopped, replaced or left out: calls no longer reach it.
+fn forget(ext: &'static Extension) {
+    MADE.write()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|e| !std::ptr::eq(*e, ext));
+}
+
+/// The extension that declares an action, and how it declares it: the newest one made.
+fn action_decl(id: &str) -> Option<(&'static Extension, &'static manifest::ActionDecl)> {
+    live()
+        .into_iter()
+        .find_map(|e| e.manifest.actions.get(id).map(|d| (e, d)))
 }
 
 /// Whether an extension's action is offered here: on a note with one of its traits, and with
@@ -769,22 +780,13 @@ fn apply_edits(
 
 /// The newest extension made into a plugin with this id.
 fn made(id: &str) -> Option<&'static Extension> {
-    MADE.read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .rev()
-        .copied()
-        .find(|e| e.manifest.id == id)
+    live().into_iter().find(|e| e.manifest.id == id)
 }
 
 /// Every extension renderer runs through here: the newest extension drawing that language.
 fn run_extension_render(lang: &str, code: &str) -> Result<String, String> {
-    let ext = MADE
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .rev()
-        .copied()
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.renderers.keys().any(|k| k.eq_ignore_ascii_case(lang)))
         .ok_or_else(|| format!("no extension draws '{lang}' blocks"))?;
     ext.run_render(lang, code)
@@ -827,12 +829,8 @@ fn run_extension_build_step(
     cx: &BuildCx,
     ops: &mut lorewright_core::ops::Ops,
 ) -> Result<Vec<String>, String> {
-    let ext = MADE
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .rev()
-        .copied()
+    let ext = live()
+        .into_iter()
         .find(|e| e.manifest.build_steps.contains_key(cx.step))
         .ok_or_else(|| format!("no extension has a build step called '{}'", cx.step))?;
     let done = ext.run_build_step(cx.step, cx.notes, ops.vault(), ops.schema())?;
@@ -934,7 +932,12 @@ impl Rule for ExtensionRule {
 /// Every installed and dev extension, as plugins, in id order. Problems loading one are
 /// returned beside the rest, so one broken extension never hides the others.
 pub fn load_all() -> (Vec<&'static ExtensionPlugin>, Vec<String>) {
-    load_keeping(&[])
+    let loaded = LOADED
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default();
+    load_keeping(&loaded)
 }
 
 /// As [`load_all`], keeping each extension in `before` whose folder hasn't changed (same
@@ -955,7 +958,72 @@ fn load_keeping(before: &[&'static ExtensionPlugin]) -> (Vec<&'static ExtensionP
             Err(e) => problems.push(format!("{}: {e}", i.dir.display())),
         }
     }
-    (out, problems)
+    // Calls into an extension find it by what it declares (a command's name, an exporter's...),
+    // so each id and each name may belong to one extension only: a later one that clashes is
+    // left out, and said so, rather than having the first one's code run in its name.
+    let mut kept: Vec<&'static ExtensionPlugin> = Vec::new();
+    for p in out {
+        match clash(&kept, &p.ext.manifest) {
+            Some(why) => {
+                problems.push(format!("{}: {why}", p.ext.dir.display()));
+                forget(p.ext);
+            }
+            None => kept.push(p),
+        }
+    }
+    (kept, problems)
+}
+
+/// What an extension's manifest has that an extension already kept has too, if anything.
+fn clash(kept: &[&'static ExtensionPlugin], m: &manifest::Manifest) -> Option<String> {
+    for k in kept {
+        let o = &k.ext.manifest;
+        if o.id == m.id {
+            return Some(format!(
+                "another extension is called '{}' ({})",
+                m.id,
+                k.ext.dir.display()
+            ));
+        }
+        let same = |what: &str, a: Vec<&String>, b: Vec<&String>| {
+            a.into_iter()
+                .find(|x| b.iter().any(|y| y.eq_ignore_ascii_case(x)))
+                .map(|x| format!("its {what} '{x}' is '{}''s too", o.id))
+        };
+        let names = [
+            same(
+                "command",
+                m.commands.keys().collect(),
+                o.commands.keys().collect(),
+            ),
+            same(
+                "exporter",
+                m.exporters.keys().collect(),
+                o.exporters.keys().collect(),
+            ),
+            same(
+                "importer",
+                m.importers.keys().collect(),
+                o.importers.keys().collect(),
+            ),
+            same(
+                "build step",
+                m.build_steps.keys().collect(),
+                o.build_steps.keys().collect(),
+            ),
+            same("action", m.actions.keys().collect(), o.actions.keys().collect()),
+            same("panel", m.panels.keys().collect(), o.panels.keys().collect()),
+            same(
+                "renderer",
+                m.renderers.keys().collect(),
+                o.renderers.keys().collect(),
+            ),
+        ];
+        if let Some(why) = names.into_iter().flatten().next() {
+            return Some(why);
+        }
+    }
+    None
 }
 
 static LOADED: std::sync::RwLock<Option<Vec<&'static ExtensionPlugin>>> = std::sync::RwLock::new(None);
@@ -986,6 +1054,7 @@ pub fn reload() -> Vec<&'static ExtensionPlugin> {
     for old in &before {
         if !list.iter().any(|p| std::ptr::eq(*p, *old)) {
             old.ext.stop();
+            forget(old.ext);
         }
     }
     *LOADED.write().unwrap_or_else(|e| e.into_inner()) = Some(list.clone());

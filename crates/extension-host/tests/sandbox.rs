@@ -42,6 +42,19 @@ fn built(name: &str) -> Option<Extension> {
     }
 }
 
+/// Copy a folder and everything in it.
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if src.is_dir() {
+            copy_dir(&src, &dst);
+        } else {
+            std::fs::copy(&src, &dst).unwrap();
+        }
+    }
+}
+
 /// Findings as (note, message).
 fn pairs(found: Vec<lorewright_extension_host::ExtFinding>) -> Vec<(String, String)> {
     found.into_iter().map(|f| (f.note, f.message)).collect()
@@ -304,6 +317,19 @@ fn dev_install_lists_and_uninstalls() {
         .filter(|f| f.starts_with(&sha) && f.ends_with(".cwasm"))
         .count();
     assert_eq!(cached, 1);
+    // A second folder with the same id (and so the same command names) is left out, and said
+    // so: calls find their extension by name, so a name may have one owner only.
+    let twin = store::install_dir("twin");
+    copy_dir(&store::install_dir(&copy.id), &twin);
+    let (list, problems) = lorewright_extension_host::load_all();
+    assert_eq!(list.len(), 2);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("another extension is called 'test-extension'")),
+        "{problems:?}"
+    );
+    std::fs::remove_dir_all(&twin).unwrap();
     assert_eq!(store::uninstall("status-checks").unwrap(), Source::Dev);
     assert_eq!(store::uninstall("test-extension").unwrap(), Source::Installed);
     assert!(store::installed().is_empty());

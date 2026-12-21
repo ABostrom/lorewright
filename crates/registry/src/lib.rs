@@ -71,11 +71,15 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
 /// Every plugin: the built-in ones, then each extension installed on this computer.
 pub fn all() -> Plugins {
     let mut list = built_in();
-    list.extend(
-        lorewright_extension_host::all()
-            .into_iter()
-            .map(|e| e as &'static dyn Plugin),
-    );
+    for e in lorewright_extension_host::all() {
+        let id = e.info().id;
+        // A built-in plugin's id is taken: such an extension is left out, never run in its name.
+        if list.iter().any(|p| p.info().id == id) {
+            eprintln!("extension not loaded: '{id}' is a built-in plugin's name");
+            continue;
+        }
+        list.push(e);
+    }
     Plugins::new(list)
 }
 
