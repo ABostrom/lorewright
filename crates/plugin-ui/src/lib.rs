@@ -19,7 +19,9 @@ use gpui_kit::{App, Context, Entity, Hsla, SharedString, Subscription, Window, a
 // The app's own actions that a view may also answer, so a key press reaches whichever has focus.
 actions!(lorewright, [Save]);
 use lorewright_core::{Schema, Vault};
-pub use lorewright_plugin::{Info, Kind, Plugin, Plugins, Settings};
+pub use lorewright_plugin::{
+    Audience, Callout, Hidden, Info, Kind, Plugin, Plugins, Settings, callout, callouts,
+};
 
 /// What happened in the app, as a view needs to know it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

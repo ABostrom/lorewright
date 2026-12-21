@@ -375,8 +375,13 @@ impl NoteEditor {
                         font_style: Some(FontStyle::Italic),
                         ..Default::default()
                     },
-                    Mark::Callout(_) => HighlightStyle {
-                        color: Some(colour("callout")),
+                    // A plugin's callout type (`[!truth]`) in its own colour; any other in the theme's.
+                    Mark::Callout(name) => HighlightStyle {
+                        color: Some(
+                            lorewright_plugin_ui::callout(name.trim_end_matches(['-', '+']))
+                                .and_then(|c| crate::look::parse_hex(c.colour))
+                                .unwrap_or_else(|| colour("callout")),
+                        ),
                         font_weight: Some(FontWeight::BOLD),
                         ..Default::default()
                     },

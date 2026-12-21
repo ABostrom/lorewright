@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/gen", "crates/cli", "crates/app", "crates/build", "crates/site", "crates/web", "crates/plugin", "crates/plugin-ui", "crates/extension-api", "crates/extension-host", "crates/plugins/graph", "crates/plugins/lore-rules", "crates/plugins/publish", "crates/plugins/lineage", "crates/plugins/knowledge", "crates/plugins/generate", "crates/plugins/timeline", "crates/plugins/handout", "crates/plugins/calendar", "crates/plugins/export", "crates/plugins/map", "crates/plugins/rpg-pack", "crates/plugins/ties", "crates/plugins/roles"]
+members = ["crates/core", "crates/gen", "crates/cli", "crates/app", "crates/build", "crates/site", "crates/web", "crates/plugin", "crates/plugin-ui", "crates/extension-api", "crates/extension-host", "crates/plugins/graph", "crates/plugins/lore-rules", "crates/plugins/publish", "crates/plugins/lineage", "crates/plugins/knowledge", "crates/plugins/generate", "crates/plugins/timeline", "crates/plugins/handout", "crates/plugins/calendar", "crates/plugins/export", "crates/plugins/map", "crates/plugins/rpg-pack", "crates/plugins/ties", "crates/plugins/roles", "crates/plugins/gm-notes"]
 exclude = ["extensions"]
 
 [workspace.package]

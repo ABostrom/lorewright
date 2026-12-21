@@ -198,3 +198,20 @@ fn brings_claim_and_account_traits() {
     assert!(s.traits["account"].fields.contains_key("mine"));
     assert!(!s.traits["account"].fields.contains_key("about"));
 }
+
+/// What the site's test checked before the hook: secrets go, stance lines go, the claim's words stay.
+#[test]
+fn secrets_and_stances_are_hidden_from_the_public() {
+    use lorewright_core::visibility::{Audience, cut_with};
+    let md = "A.\n> [!truth] What happened ^t\n> The mill was burned.\n\nB.\n> [!truth] Known\n> secret:: false\n> Everyone knows.\n\n> [!claim] An accident ^c\n> truth:: false\n> told_by:: [[Aren]] (lie)\n> It was an accident.\n\n> [!claim] Hushed\n> secret:: true\n> Nobody says it.\n\nC.";
+    let s = cut_with(md, Audience::Public, &KNOWLEDGE.visibility(md));
+    assert!(!s.contains("mill was burned"), "{s}");
+    assert!(s.contains("Everyone knows.") && !s.contains("secret::"), "{s}");
+    assert!(
+        s.contains("It was an accident.") && !s.contains("(lie)") && !s.contains("truth::"),
+        "{s}"
+    );
+    assert!(!s.contains("Nobody says it"), "{s}");
+    assert!(s.contains("A.") && s.contains("C."), "{s}");
+    assert_eq!(cut_with(md, Audience::Gm, &KNOWLEDGE.visibility(md)), md);
+}

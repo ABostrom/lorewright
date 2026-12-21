@@ -21,6 +21,7 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `stats` | counts by trait, status, folder; checker errors |
 | `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
 | `check --profile` | how long reading the vault and each rule takes, slowest first ([Performance.md](Performance.md)) |
+| `callouts [--css]` | the callout types the switched-on plugins give meaning to; `--css` prints an Obsidian snippet that colours them |
 | `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
 | `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`), and the commands they add |
 | `history`, `undo [--forget]` | the journal; `--forget` drops the newest step without writing (when its files were edited since) |

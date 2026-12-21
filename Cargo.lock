@@ -4318,6 +4318,7 @@ dependencies = [
  "lorewright-export",
  "lorewright-extension-host",
  "lorewright-gen",
+ "lorewright-gm-notes",
  "lorewright-graph",
  "lorewright-handout",
  "lorewright-knowledge",
@@ -4348,6 +4349,7 @@ dependencies = [
  "lorewright-export",
  "lorewright-extension-host",
  "lorewright-generate",
+ "lorewright-gm-notes",
  "lorewright-graph",
  "lorewright-handout",
  "lorewright-knowledge",
@@ -4416,6 +4418,8 @@ name = "lorewright-export"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-gm-notes",
+ "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-site",
  "regex",
@@ -4469,6 +4473,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-gm-notes"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+]
+
+[[package]]
 name = "lorewright-graph"
 version = "0.1.0"
 dependencies = [
@@ -4487,6 +4499,8 @@ dependencies = [
  "image",
  "lorewright-build",
  "lorewright-core",
+ "lorewright-gm-notes",
+ "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-site",

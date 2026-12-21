@@ -20,3 +20,7 @@ gpui-kit = { version = "1", optional = true }
 regex.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+
+[dev-dependencies]
+lorewright-gm-notes = { path = "../gm-notes" }
+lorewright-knowledge = { path = "../knowledge" }
