@@ -666,7 +666,11 @@ impl<'a> Ops<'a> {
             .ok_or("that line isn't there any more")?;
         let body = lines[k].trim_end_matches(['\n', '\r']);
         let end = &lines[k][body.len()..];
-        let fixed = crate::search::link_in_line(body, said, target)
+        let longer = match self.vault.resolve(target) {
+            Some(Target::Note(i)) => crate::search::longer_names(self.vault, i),
+            _ => Vec::new(),
+        };
+        let fixed = crate::search::link_in_line_except(body, said, target, &longer)
             .ok_or_else(|| format!("'{said}' isn't on that line any more"))?;
         let new_line = format!("{fixed}{end}");
         lines[k] = &new_line;
