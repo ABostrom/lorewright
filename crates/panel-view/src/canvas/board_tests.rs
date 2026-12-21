@@ -327,7 +327,7 @@ fn the_wheel_zooms_scrolls_or_is_left_alone() {
     // One that doesn't zoom scrolls, and at its edge lets the panel round it scroll.
     let mut b = board(|n| n.prop("zoom", "none").prop("keep-inside", true), vec![]);
     assert!(b.scroll([50., 50.], [0., 1.], true, NONE).is_none());
-    assert!(b.press("+").is_none());
+    assert!(b.press("+", NONE).is_none());
 }
 
 #[test]
@@ -425,4 +425,94 @@ fn shapes_show_only_at_their_zooms() {
     assert_eq!(b.key_at([50., 50.]), "far");
     b.view.zoom_by(2., [50., 50.]);
     assert_eq!(b.key_at([50., 50.]), "near");
+}
+
+fn ring(b: &mut Board, back: bool) -> Option<String> {
+    let used = b.step(back);
+    assert_eq!(used, b.ringed().is_some());
+    b.ringed().map(str::to_string)
+}
+
+#[test]
+fn tab_goes_through_the_shapes_and_on() {
+    let dot = |x, key: &str| circle(at(x, 50.), 3.).key(key);
+    let shapes = vec![
+        dot(10., "a"),
+        label(at(10., 60.), "A").key("a"),
+        dot(30., ""),
+        dot(50., "b"),
+        dot(250., "far"),
+    ];
+    let mut b = board(|n| n, shapes);
+    assert_eq!(ring(&mut b, false).as_deref(), Some("a"));
+    assert_eq!(ring(&mut b, false).as_deref(), Some("b"));
+    match b.press("enter", NONE).unwrap().as_slice() {
+        [Event::Clicked(c)] => assert_eq!((c.shape.as_str(), c.at), ("b", at(50., 50.))),
+        e => panic!("{e:?}"),
+    }
+    assert_eq!(ring(&mut b, false).as_deref(), Some("far"));
+    assert_eq!(drawn(&b, "far"), [[50., 50.]], "brought into view");
+    assert_eq!(ring(&mut b, true).as_deref(), Some("b"));
+    assert_eq!(ring(&mut b, false).as_deref(), Some("far"));
+    assert_eq!(ring(&mut b, false), None, "past the last, Tab is the window's");
+    assert!(ring(&mut b, false).is_some());
+    assert!(b.press("escape", NONE).is_some());
+    assert_eq!(ring(&mut b, false), None, "after Escape it goes on at once");
+}
+
+#[test]
+fn keys_are_about_the_shape_last_clicked_while_it_is_there() {
+    let mut b = board(|n| n, vec![circle(at(10., 10.), 3.).key("a")]);
+    assert_eq!(b.focused(), None);
+    shape_clicked(&mut b, [10., 10.]);
+    assert_eq!((b.focused(), b.ringed()), (Some("a"), None));
+    b.set_layer("l", "1", vec![circle(at(10., 10.), 3.).key("z")]);
+    assert_eq!(b.focused(), None);
+}
+
+#[test]
+fn pointing_at_a_shape_fades_those_not_near_it() {
+    let near = |s: Shape, keys: &[&str]| {
+        let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+        s.prop("near", keys)
+    };
+    let shapes = vec![
+        near(line([at(10., 10.), at(50., 10.)], 1.), &["a", "b"]),
+        near(line([at(50., 10.), at(90., 10.)], 1.), &["b", "c"]),
+        near(circle(at(10., 10.), 3.).key("a"), &["b"]),
+        circle(at(50., 10.), 3.).key("b"),
+        circle(at(90., 10.), 3.).key("c"),
+        label(at(50., 20.), "B").key("b"),
+    ];
+    let faded = |b: &Board| -> Vec<bool> { b.layers[0].items.iter().map(|i| b.faded(i)).collect() };
+    let mut b = board(|n| n.prop("focus-hover", true), shapes.clone());
+    assert_eq!(faded(&b), [false; 6]);
+    b.moved([10., 10.], false, NONE);
+    assert_eq!(faded(&b), [false, true, false, false, true, false]);
+    b.moved([10., 40.], false, NONE);
+    assert_eq!(faded(&b), [false; 6]);
+
+    let mut plain = board(|n| n, shapes);
+    plain.moved([10., 10.], false, NONE);
+    assert_eq!(faded(&plain), [false; 6]);
+}
+
+#[test]
+fn what_cannot_be_drawn_is_left_out_and_the_rest_is_not() {
+    let mut newer = circle(at(20., 20.), 3.).key("newer");
+    newer = newer.prop("sparkle", true).colour("a colour of tomorrow");
+    let mut hologram = circle(at(30., 30.), 3.);
+    hologram.kind = "hologram".into();
+    let bad = circle(at(f32::NAN, 0.), 3.);
+    let b = board(|n| n, vec![hologram, bad, line([at(1., 1.)], 1.), newer]);
+    let keys: Vec<_> = b.layers[0].items.iter().map(|i| i.key.as_ref()).collect();
+    assert_eq!(keys, ["newer"]);
+}
+
+#[test]
+fn a_layer_takes_so_many_shapes_and_no_more() {
+    let mut b = board(|n| n, Vec::new());
+    let shapes = vec![circle(at(1., 1.), 3.); shape::MOST + 7];
+    assert_eq!(b.set_layer("l", "1", shapes), 7);
+    assert_eq!(b.layers[0].items.len(), shape::MOST);
 }

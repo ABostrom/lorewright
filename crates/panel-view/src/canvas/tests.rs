@@ -93,8 +93,14 @@ fn bench(node: Node, cx: &mut TestAppContext) -> Bench<'_> {
     let heard = Rc::new(Heard::default());
     let host = heard.clone();
     cx.update(gpui_kit::init);
-    let (desk, cx) = cx.add_window_view(|_, cx| Desk(cx.new(|cx| Canvas::new("c", host, cx))));
-    let canvas = desk.read_with(cx, |d, _| d.0.clone());
+    let mut canvas = None;
+    // In the root that the app's windows have, which has uses of its own for some keys.
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let c = cx.new(|cx| Canvas::new("c", host, cx));
+        canvas = Some(c.clone());
+        gpui_kit::component::Root::new(cx.new(|_| Desk(c)), window, cx)
+    });
+    let canvas = canvas.unwrap();
     canvas.update(cx, |c, cx| {
         c.set_node(&node, cx);
         for l in c.wants() {
@@ -316,6 +322,7 @@ fn hovering_is_told_once_a_shape_and_once_on_leaving(cx: &mut TestAppContext) {
         point(px(310.), px(5.)),
     ] {
         b.cx.simulate_mouse_move(p, None, Modifiers::default());
+        b.wait(20);
     }
     let shapes: Vec<String> = b
         .heard
@@ -363,4 +370,49 @@ fn the_camera_is_told_once_it_rests_and_only_when_watched(cx: &mut TestAppContex
     }
     b.wait(1000);
     assert_eq!(b.heard.take(), []);
+}
+
+#[gpui_kit::test]
+fn a_drag_is_told_once_a_frame_and_its_end_always(cx: &mut TestAppContext) {
+    let mut b = bench(board(vec![layer("dots", 1)]), cx);
+    let told = |b: &Bench| -> Vec<(bool, i32)> {
+        let place = |e| match e {
+            Event::Dragged(d) => (d.ended, d.to.x.round() as i32),
+            other => panic!("{other:?}"),
+        };
+        b.heard.take().into_iter().map(place).collect()
+    };
+    let none = Modifiers::default();
+    let from = b.at(100., 100.);
+    b.cx.simulate_mouse_down(from, MouseButton::Left, none);
+    for x in [110., 120., 130.] {
+        let to = b.at(x, 100.);
+        b.cx.simulate_mouse_move(to, MouseButton::Left, none);
+    }
+    assert_eq!(told(&b), [(false, 110)]);
+    b.wait(20);
+    assert_eq!(told(&b), [(false, 130)], "the newest, once the frame is over");
+    let to = b.at(140., 100.);
+    b.cx.simulate_mouse_move(to, MouseButton::Left, none);
+    b.cx.simulate_mouse_up(to, MouseButton::Left, none);
+    assert_eq!(told(&b), [(true, 140)]);
+    b.wait(100);
+    assert_eq!(told(&b), []);
+}
+
+#[gpui_kit::test]
+fn tab_reaches_the_shapes_in_an_app_window(cx: &mut TestAppContext) {
+    let mut b = bench(board(vec![layer("dots", 1)]), cx);
+    let bare = b.at(200., 150.);
+    b.cx.simulate_click(bare, Modifiers::default());
+    b.heard.take();
+    b.cx.simulate_keystrokes("tab tab enter");
+    match b.heard.take().as_slice() {
+        [Event::Clicked(c)] => assert_eq!(c.shape, "b"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        b.canvas.read_with(b.cx, |c, _| c.focused().map(str::to_string)),
+        Some("b".into())
+    );
 }

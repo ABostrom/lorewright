@@ -14,6 +14,8 @@ use super::geom::{self, Curve, P, Rect};
 
 /// How far from a shape a click still counts, in pixels.
 pub const SLOP: f64 = 4.;
+/// The most shapes a layer may have. A panel that sends more has lost count, and each costs memory.
+pub const MOST: usize = 50_000;
 /// How long a dash is when `dash` is only a flag.
 const DASH: f64 = 4.;
 /// Text smaller than this can't be read, so it isn't drawn.
@@ -112,6 +114,8 @@ pub struct Item {
     pub tip: SharedString,
     pub drag: Option<Axis>,
     pub with: Vec<String>,
+    /// The keys of the shapes that stay as they are while this one is pointed at.
+    pub near: Vec<String>,
     pub accept: Vec<String>,
     pub zooms: Zooms,
     pub scales: bool,
@@ -169,18 +173,22 @@ impl Layer {
         }
     }
 
-    pub fn fill(&mut self, shapes: Vec<Shape>) {
+    /// Take new shapes, and say how many were too many. What can't be drawn is left out, and a prop
+    /// this version doesn't know is no reason to leave a shape out.
+    pub fn fill(&mut self, shapes: Vec<Shape>) -> usize {
+        let over = shapes.len().saturating_sub(MOST);
         let mut inks = Inks {
             names: vec!["background".into()],
             known: HashMap::from([("background".to_string(), PAPER)]),
         };
         self.items = shapes
             .into_iter()
-            .filter(|s| s.problems().is_empty())
+            .take(MOST)
             .filter_map(|s| Item::read(s, &mut inks))
             .collect();
         self.inks = inks.names;
         self.bounds = self.items.iter().fold(Rect::EMPTY, |all, i| all.join(&i.bounds));
+        over
     }
 
     /// Where the items called `key` are, to tell whether a panel has moved them.
@@ -243,6 +251,14 @@ impl Item {
             _ => Curve::Straight,
         };
         let points: Vec<P> = s.points.iter().map(|p| [p.x as f64, p.y as f64]).collect();
+        let need = match s.kind.as_str() {
+            "line" | "image" => 2,
+            "area" => 3,
+            _ => 1,
+        };
+        if points.len() < need || !points.iter().flatten().all(|n| n.is_finite()) || !s.size.is_finite() {
+            return None;
+        }
         let kind = match s.kind.as_str() {
             "line" => Kind::Line {
                 curve,
@@ -311,6 +327,7 @@ impl Item {
                 _ => Some(Axis::Free),
             }),
             with: p.texts("with").to_vec(),
+            near: p.texts("near").to_vec(),
             accept: p.texts("accept").to_vec(),
             zooms: Zooms::of(p),
             scales: p.flag("scales"),

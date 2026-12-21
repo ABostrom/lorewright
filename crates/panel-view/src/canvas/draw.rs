@@ -18,6 +18,8 @@ const APRON: f64 = 100.;
 /// How far a pinned card stays from its point, and from the canvas's edges.
 const PIN_GAP: f64 = 12.;
 const PIN_EDGE: f64 = 8.;
+/// How much is left of the shapes that aren't near the one pointed at.
+const FADED: f32 = 0.2;
 /// How many lines of one colour and width are painted as one shape.
 const BATCH: usize = 256;
 
@@ -47,6 +49,8 @@ pub struct Ready {
     labels: Vec<(Spot, Rect, Text)>,
     images: Vec<(Spot, AnyElement)>,
     pins: Vec<AnyElement>,
+    /// The canvas has the keyboard.
+    focused: bool,
 }
 
 enum Text {
@@ -178,6 +182,7 @@ impl Element for Scene {
                 labels,
                 images,
                 pins,
+                focused: self.canvas.read(cx).focus.is_focused(window),
             }
         })
     }
@@ -251,11 +256,16 @@ fn pictures(board: &Board) -> Vec<(Spot, (SharedString, bool), Rect, f32)> {
                 && let Some(Placed::Box(r)) = item.place(&map, board.shift(layer, item))
                 && r.touches(&view)
             {
-                out.push(((l, i), (name.clone(), *blob), r, item.opacity));
+                out.push(((l, i), (name.clone(), *blob), r, seen(board, item)));
             }
         }
     }
     out
+}
+
+/// How much of a shape shows: less of it while another is pointed at.
+fn seen(board: &Board, item: &Item) -> f32 {
+    item.opacity * if board.faded(item) { FADED } else { 1. }
 }
 
 /// The boxes taken by labels, by the squares of a grid each lies on.
@@ -333,7 +343,7 @@ fn labels(
                 let ink = item
                     .colour
                     .map_or(plain, |c| inks[c as usize])
-                    .opacity(item.opacity);
+                    .opacity(seen(board, item));
                 let width = label.width.map(|w| w * if item.scales { map.size } else { 1. });
                 let (text, size) = lay_out(item, label, height, width, &font, ink, window);
                 label.measured.set(Some((height as f32, size.0, size.1)));
@@ -705,7 +715,12 @@ fn paint(
     let (plain, accent, paper) = (colour("text", cx), colour("accent", cx), colour("background", cx));
     let times = board.view.times();
     let view = whole(bounds);
-    let Ready { labels, images, .. } = ready;
+    let Ready {
+        labels,
+        images,
+        focused,
+        ..
+    } = ready;
     let mut labels = labels.iter().peekable();
     let mut images = images.iter_mut().peekable();
     let mut to = Painter {
@@ -727,7 +742,7 @@ fn paint(
                 if let Some(halo) = label.halo {
                     // The panel's own background is let through a little, so that lines aren't cut.
                     let ink =
-                        inks[halo as usize].opacity(if halo == PAPER { 0.8 } else { 1. } * item.opacity);
+                        inks[halo as usize].opacity(if halo == PAPER { 0.8 } else { 1. } * seen(board, item));
                     let r = Rect {
                         x0: r.x0 - 4.,
                         x1: r.x1 + 4.,
@@ -748,7 +763,8 @@ fn paint(
             if !item.zooms.has(times) || !item.reach(&map, shift).touches(&view) {
                 continue;
             }
-            let ink = |c: Option<u16>| c.map(|c| inks[c as usize].opacity(item.opacity));
+            let seen = seen(board, item);
+            let ink = |c: Option<u16>| c.map(|c| inks[c as usize].opacity(seen));
             draw(
                 &mut to,
                 item,
@@ -756,14 +772,17 @@ fn paint(
                 shift,
                 ink(item.colour),
                 ink(item.fill),
-                plain,
-                (accent, paper),
+                plain.opacity(seen),
+                (accent.opacity(seen), paper),
                 cx,
             );
         }
     }
     if let Some(target) = &board.target {
-        mark_target(&mut to, board, *target, accent, cx);
+        mark(&mut to, board, *target, accent, cx);
+    }
+    if *focused && let Some(spot) = board.ringed().and_then(|k| board.spot(k)) {
+        mark(&mut to, board, Some(spot), accent, cx);
     }
     if let Some(r) = board.rubber() {
         to.quad(&r, 0., accent.opacity(0.12), Some((1., accent, false)), cx);
@@ -812,10 +831,10 @@ fn draw(
     let width = item.px(map);
     let dash = item.dash;
     // A shape given no colour at all is outlined, so that it can be seen.
-    let outline = line.or(fill.is_none().then(|| plain.opacity(item.opacity)));
+    let outline = line.or(fill.is_none().then_some(plain));
     match (&item.kind, item.place(map, shift)) {
         (Kind::Line { arrow, .. }, Some(Placed::Path(mut points, _))) => {
-            let colour = line.unwrap_or(plain.opacity(item.opacity));
+            let colour = line.unwrap_or(plain);
             for on in [arrow.end, arrow.start] {
                 points.reverse();
                 if on && let Some(stop) = to.head(&points, width, colour, cx) {
@@ -869,15 +888,15 @@ fn draw(
             }
         }
         (Kind::Handle { .. }, Some(Placed::Box(r))) => {
-            let colour = line.unwrap_or(accent.opacity(item.opacity));
+            let colour = line.unwrap_or(accent);
             to.quad(&r, 1., fill.unwrap_or(colour), Some((1., paper, false)), cx);
         }
         _ => {}
     }
 }
 
-/// Show where something carried over the canvas would land.
-fn mark_target(to: &mut Painter, board: &Board, target: Option<Spot>, accent: Hsla, cx: &mut App) {
+/// Show where something carried over the canvas would land, or which shape has the keyboard.
+fn mark(to: &mut Painter, board: &Board, target: Option<Spot>, accent: Hsla, cx: &mut App) {
     let pen = Some((2., accent, false));
     let Some((spot, item)) = target.and_then(|s| Some((s, board.item(s)?))) else {
         let all = to.view;

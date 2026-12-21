@@ -351,11 +351,71 @@ fn hidden(scene: Scene, w: f32, h: f32) -> (HeadlessAppContext, AnyWindowHandle,
     (cx, window.into(), c)
 }
 
+/// A few notes and their ties, as they are while one is pointed at.
+fn web() -> Scene {
+    let dots = [
+        ("Edda", 100., 80.),
+        ("Cassia", 220., 40.),
+        ("Dorian", 230., 130.),
+        ("Aurora", 360., 90.),
+        ("Edge", 380., 180.),
+    ];
+    let ties = [(0, 1), (0, 2), (2, 3), (3, 4)];
+    let place = |i: usize| at(dots[i].1, dots[i].2);
+    let mut all: Vec<Shape> = ties
+        .iter()
+        .map(|(a, b)| {
+            let ends = vec![dots[*a].0.to_string(), dots[*b].0.to_string()];
+            line([place(*a), place(*b)], 1.5)
+                .colour("muted")
+                .prop("near", ends)
+        })
+        .collect();
+    for (i, (name, x, y)) in dots.into_iter().enumerate() {
+        let near: Vec<String> = ties
+            .iter()
+            .filter(|(a, b)| *a == i || *b == i)
+            .map(|(a, b)| dots[if *a == i { *b } else { *a }].0.to_string())
+            .collect();
+        all.push(circle(at(x, y), 9.).key(name).fill("accent").prop("near", near));
+        all.push(
+            label(at(x, y), name)
+                .key(name)
+                .prop("anchor", "top")
+                .prop("dy", 14),
+        );
+    }
+    let node = canvas("web", at(0., 0.), at(460., 230.), [layer("all", 1)]).prop("focus-hover", true);
+    ("web", node, vec![("all", all)])
+}
+
 fn shots(folder: &str) {
-    for scene in [map(), timeline(), cards(), many(3000)] {
+    for scene in [map(), timeline(), cards(), web(), many(3000)] {
         let name = scene.0;
         let (mut cx, window, _) = hidden(scene, 900., 560.);
         cx.simulate_window_scale_factor_change(window, 2.);
+        if name == "web" {
+            cx.update_window(window, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                let position = point(px(20.), px(20.));
+                let press = MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::MouseDown(press), cx);
+                let release = MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::MouseUp(release), cx);
+                window.dispatch_keystroke(Keystroke::parse("tab").unwrap(), cx);
+            })
+            .unwrap();
+        }
         cx.run_until_parked();
         let picture = cx.capture_screenshot(window).unwrap();
         picture.save(format!("{folder}/{name}.png")).unwrap();
@@ -446,7 +506,7 @@ fn main() {
         _ => gpui_kit::application().with_assets(assets::Assets).run(|cx| {
             dark(cx);
             gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-                let all = [map(), timeline(), cards()].map(|s| open(s, cx));
+                let all = [map(), timeline(), cards(), web()].map(|s| open(s, cx));
                 cx.new(|_| Show(all.into()))
             })
             .detach_and_log_err(cx);

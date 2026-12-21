@@ -108,6 +108,14 @@ pub struct Board {
     carried: Option<Carried>,
     /// The shape under the pointer.
     pub under: Option<Spot>,
+    /// `focus-hover`: pointing at a shape fades those that aren't near it.
+    fades: bool,
+    /// The keys that stay as they are, while the rest is faded.
+    lit: Option<HashSet<String>>,
+    /// The shape with the keyboard, by key, and whether it was the keyboard that went there.
+    focus: Option<(String, bool)>,
+    /// Escape gave up the shapes, so the next Tab goes on to what is after the canvas.
+    leaving: bool,
     /// The key last sent as hovered.
     told: String,
     /// The shape, or the canvas itself, that what is being dragged could be dropped on.
@@ -132,6 +140,10 @@ impl Board {
             gesture: Gesture::None,
             carried: None,
             under: None,
+            fades: false,
+            lit: None,
+            focus: None,
+            leaving: false,
             told: String::new(),
             target: None,
             dirty: true,
@@ -152,6 +164,7 @@ impl Board {
             Some("points") => Hover::Points,
             _ => Hover::No,
         };
+        self.fades = node.props.flag("focus-hover");
         self.accept = node.props.texts("accept").to_vec();
         self.cursor = node.props.text("cursor").and_then(shape::cursor);
         self.pins = node
@@ -182,6 +195,7 @@ impl Board {
             self.under = None;
             self.target = None;
         }
+        self.light();
         self.measure();
         self.dirty = true;
     }
@@ -194,9 +208,10 @@ impl Board {
             .map(|l| l.key.as_str())
     }
 
-    pub fn set_layer(&mut self, key: &str, rev: &str, shapes: Vec<Shape>) {
+    /// Gives back how many shapes were left out for being more than [`shape::MOST`].
+    pub fn set_layer(&mut self, key: &str, rev: &str, shapes: Vec<Shape>) -> usize {
         let Some(at) = self.layers.iter().position(|l| l.key == key) else {
-            return;
+            return 0;
         };
         let layer = &mut self.layers[at];
         let places = |l: &Layer, c: &Carried| -> Vec<Vec<P>> {
@@ -207,7 +222,7 @@ impl Board {
                 .collect()
         };
         let before = self.carried.as_ref().map(|c| places(layer, c));
-        layer.fill(shapes);
+        let over = layer.fill(shapes);
         // Shapes for an older rev are better than none, but newer ones are still to come.
         layer.stale = rev != layer.rev;
         if let Some(c) = &mut self.carried
@@ -222,8 +237,10 @@ impl Board {
         if matches!(self.target, Some(Some((l, _))) if l == at) {
             self.target = None;
         }
+        self.light();
         self.measure();
         self.dirty = true;
+        over
     }
 
     fn measure(&mut self) {
@@ -242,6 +259,131 @@ impl Board {
             .enumerate()
             .filter(move |(_, l)| !l.hidden && l.zooms.has(times))
             .map(|(i, l)| (i, l, self.view.map(l.space)))
+    }
+
+    /// Work out which shapes stay as they are: the one pointed at (or with the keyboard), those it
+    /// has in `near`, and those that have it in theirs, which is how a line names its two ends.
+    fn light(&mut self) {
+        let of = |s: Spot| self.item(s).map(|i| i.key.to_string());
+        let key = self
+            .under
+            .and_then(of)
+            .or_else(|| self.ringed().map(str::to_string))
+            .filter(|k| self.fades && !k.is_empty());
+        let lit = key.map(|key| {
+            let items = self.layers.iter().flat_map(|l| &l.items);
+            let mut lit: HashSet<String> = items
+                .filter(|i| i.key.as_ref() == key)
+                .flat_map(|i| i.near.iter().cloned())
+                .collect();
+            lit.insert(key);
+            lit
+        });
+        if lit != self.lit {
+            self.lit = lit;
+            self.dirty = true;
+        }
+    }
+
+    /// Whether a shape is faded, for not being near the one pointed at.
+    pub fn faded(&self, item: &Item) -> bool {
+        let Some(lit) = &self.lit else {
+            return false;
+        };
+        let at = |k: &String| {
+            self.under.and_then(|s| self.item(s)).map(|i| i.key.as_ref()) == Some(k)
+                || self.ringed() == Some(k)
+        };
+        !lit.contains(item.key.as_ref()) && !item.near.iter().any(at)
+    }
+
+    /// The shape the keyboard went to, to be marked as such.
+    pub fn ringed(&self) -> Option<&str> {
+        self.focus
+            .as_ref()
+            .filter(|(_, ring)| *ring)
+            .map(|(k, _)| k.as_str())
+    }
+
+    /// The shape that keys are about: the one last gone to or clicked, if it is still there.
+    pub fn focused(&self) -> Option<&str> {
+        let (key, _) = self.focus.as_ref()?;
+        self.spot(key).map(|_| key.as_str())
+    }
+
+    /// The first shape on show with a key.
+    pub fn spot(&self, key: &str) -> Option<Spot> {
+        let times = self.view.times();
+        self.shown().find_map(|(l, layer, _)| {
+            let i = layer
+                .items
+                .iter()
+                .position(|i| i.key.as_ref() == key && i.zooms.has(times))?;
+            Some((l, i))
+        })
+    }
+
+    /// The box round a shape as it is on screen.
+    fn seen(&self, spot: Spot) -> Option<Rect> {
+        let layer = self.layers.get(spot.0)?;
+        let item = layer.items.get(spot.1)?;
+        Some(item.reach(&self.view.map(layer.space), self.shift(layer, item)))
+    }
+
+    /// Give the keyboard to the next shape, or the one before. False past the last.
+    pub fn step(&mut self, back: bool) -> bool {
+        if std::mem::take(&mut self.leaving) {
+            return false;
+        }
+        let times = self.view.times();
+        let mut known = HashSet::new();
+        let mut keys: Vec<(&str, Spot)> = Vec::new();
+        for (l, layer, _) in self.shown() {
+            for (i, item) in layer.items.iter().enumerate() {
+                if !item.key.is_empty() && item.zooms.has(times) && known.insert(item.key.as_ref()) {
+                    keys.push((&item.key, (l, i)));
+                }
+            }
+        }
+        let now = self
+            .focus
+            .as_ref()
+            .and_then(|(key, _)| keys.iter().position(|(k, _)| k == key));
+        let window = self.window();
+        let next = match now {
+            Some(i) if back => i.checked_sub(1),
+            Some(i) => Some(i + 1),
+            // Start where the user is looking.
+            None => keys
+                .iter()
+                .position(|(_, s)| self.seen(*s).is_some_and(|r| r.touches(&window)))
+                .or(Some(0)),
+        };
+        let next = next.and_then(|i| keys.get(i)).map(|(k, s)| (k.to_string(), *s));
+        self.dirty = true;
+        let Some((key, spot)) = next else {
+            self.focus = None;
+            self.light();
+            return false;
+        };
+        self.focus = Some((key, true));
+        if let Some(r) = self.seen(spot)
+            && !window.holds(&r)
+        {
+            let ([x, y], [mx, my]) = (r.middle(), window.middle());
+            self.view.pan_by([mx - x, my - y]);
+        }
+        self.light();
+        true
+    }
+
+    fn window(&self) -> Rect {
+        Rect {
+            x0: 0.,
+            y0: 0.,
+            x1: self.view.size[0],
+            y1: self.view.size[1],
+        }
     }
 
     /// How far a shape is from where its panel put it.
@@ -347,11 +489,17 @@ impl Board {
             return Vec::new();
         }
         let count = count.clamp(1, 255) as u8;
+        // Keys are now about what was clicked, but only the keyboard's own moves are marked.
+        let key = self.key_at(p);
+        self.dirty |= self.ringed().is_some();
+        self.focus = (!key.is_empty()).then(|| (key.clone(), false));
+        self.leaving = false;
+        self.light();
         match button {
             Button::Left => {
                 self.gesture = Gesture::Press {
                     from: p,
-                    shape: self.key_at(p),
+                    shape: key,
                     count,
                     mods,
                 };
@@ -362,7 +510,7 @@ impl Board {
                 Vec::new()
             }
             // On the press, so that the panel knows what was clicked by the time a menu is open.
-            Button::Right => vec![self.click(p, self.key_at(p), count, true, mods)],
+            Button::Right => vec![self.click(p, key, count, true, mods)],
         }
     }
 
@@ -619,6 +767,7 @@ impl Board {
             let tip = self.under_has_tip();
             self.under = under;
             self.dirty |= tip || self.pointer() != look;
+            self.light();
         }
         let key = under
             .and_then(|s| self.item(s))
@@ -652,6 +801,7 @@ impl Board {
             return Vec::new();
         }
         self.dirty |= self.under.take().is_some();
+        self.light();
         if std::mem::take(&mut self.told).is_empty() {
             return Vec::new();
         }
@@ -708,11 +858,23 @@ impl Board {
     }
 
     /// A key the panel had no use for. None when the canvas hasn't either.
-    pub fn press(&mut self, key: &str) -> Option<Vec<Event>> {
+    pub fn press(&mut self, key: &str, mods: Mods) -> Option<Vec<Event>> {
         let middle = [self.view.size[0] / 2., self.view.size[1] / 2.];
         let zoom = self.view.rules.zoom;
         let by = match key {
             "escape" if self.busy() => return Some(self.cancel()),
+            "escape" if self.ringed().is_some() => {
+                self.focus = None;
+                self.leaving = true;
+                self.dirty = true;
+                self.light();
+                return Some(Vec::new());
+            }
+            "enter" | "space" => {
+                let shape = self.focused()?.to_string();
+                let [x, y] = self.seen(self.spot(&shape)?)?.middle();
+                return Some(vec![self.click([x, y], shape, 1, false, mods)]);
+            }
             "+" | "=" | "-" if zoom.x || zoom.y => {
                 self.view.zoom_by(if key == "-" { 0.8 } else { 1.25 }, middle);
                 return Some(self.follow());
