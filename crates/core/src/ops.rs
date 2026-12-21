@@ -118,7 +118,9 @@ impl<'a> Ops<'a> {
 
     /// Finish: the edits, their diff and the checker's verdict. Commit it or drop it.
     pub fn plan(self) -> Plan {
-        self.tx.plan(self.schema)
+        let mut plan = self.tx.plan(self.schema);
+        plan.moved = self.moved;
+        plan
     }
 
     /// A note by name, alias-free link target, or vault path. Follows renames made in this transaction.

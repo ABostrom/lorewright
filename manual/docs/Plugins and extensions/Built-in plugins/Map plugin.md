@@ -12,7 +12,8 @@ commands:
   - "[[lorewright here]]"
   - "[[lorewright maps]]"
   - "[[lorewright trace]]"
-rules: []
+rules:
+  - "[[Stale map pin]]"
 files:
   - "[[Map files]]"
 build_steps:
@@ -33,7 +34,8 @@ The [[Map panel]] with [[Nested maps]] and edit mode, and the build's `maps` ste
 
 ## Switching it off
 
-The Map panel and the Map workspace go, and `lorewright build` draws no maps.
+The Map panel and the Map workspace go, and `lorewright build` draws no maps. Renaming a note then
+leaves its pin under the old name; back on, [[Stale map pin]] finds it.
 
 ## Under the hood
 

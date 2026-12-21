@@ -8,11 +8,11 @@
 //! `lorewright-map-data`, re-exported here, which the generator engine reads too), the drawing
 //! behind the `maps` step of `lorewright build` (the place maps, the World Map note, the map
 //! report: [`draw`], [`render`]), filling an area from the painted map ([`fill`]), carrying places over
-//! when their note is renamed ([`rename`]), the `maps`, `here` and `trace` commands ([`cli`]), and the
+//! when their note is renamed and finding the ones left behind ([`rename`]), the `maps`, `here` and `trace` commands ([`cli`]), and the
 //! view.
 
 use lorewright_core::hook::{self, Handler, Hook};
-use lorewright_plugin::{BuildCx, BuildStep, Info, Kind, Plugin};
+use lorewright_plugin::{Action, BuildCx, BuildStep, CheckRule, Info, Kind, Plugin};
 
 pub use lorewright_map_data::{Config, MapConfig, MapFiles, atlas, map, trace};
 
@@ -55,6 +55,14 @@ impl Plugin for MapPlugin {
             about: "the map at the top of each placed note, the World Map note, and where map and notes disagree",
             run: maps_step,
         }]
+    }
+
+    fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
+        vec![&rename::StalePin]
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        vec![rename::relink()]
     }
 
     fn hooks(&self) -> Vec<Hook> {
