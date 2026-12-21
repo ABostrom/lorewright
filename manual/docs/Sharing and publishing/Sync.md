@@ -8,7 +8,7 @@ see_also:
   - "[[lorewright sync]]"
 covers:
   - crates/plugins/publish/src/sync.rs
-verified_at: 8fefad3c6b648c83060ff1f8e357ae5cf212b3c7
+verified_at: 9d5b44a28a45aeaa01cc5149c6ea5a32f5a64cb6
 ---
 # Sync
 
