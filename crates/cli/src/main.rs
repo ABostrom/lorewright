@@ -2911,7 +2911,10 @@ fn catalogue(cli: &Cli, generic: bool) -> Vec<agents::Entry> {
     } else {
         plugins()
     };
-    let built_in: Vec<&str> = lorewright_registry::built_in().iter().map(|p| p.info().id).collect();
+    let built_in: Vec<&str> = lorewright_registry::built_in()
+        .iter()
+        .map(|p| p.info().id)
+        .collect();
     let mut list = agents::catalogue(&Cli::command(), &all, &settings, &|id| !built_in.contains(&id));
     if generic {
         list.retain(|e| e.on);
