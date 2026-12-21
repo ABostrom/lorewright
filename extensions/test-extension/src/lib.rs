@@ -1,5 +1,6 @@
 use lorewright_extension_api::{
-    self as lw, Audience, Extension, Finding, Hidden, ImportedNote, InFile, vault,
+    self as lw, ActionResult, Audience, Edit, Extension, Finding, Hidden, HookResult, ImportedNote, InFile,
+    vault,
 };
 
 struct Test;
@@ -51,6 +52,34 @@ impl Extension for Test {
             vault::links(note).join(","),
             q.join(",")
         ))
+    }
+
+    /// Every Place note gets `seen: yes`.
+    fn run_build_step(&self, step: &str, _notes: &[String]) -> Result<ActionResult, String> {
+        if step != "mark-places" {
+            return Err(format!("no build step called '{step}'"));
+        }
+        let places = vault::query("Place")?;
+        let edits = places
+            .iter()
+            .map(|n| Edit::set(n.as_str(), "seen", &["yes"]))
+            .collect();
+        Ok(ActionResult::new(format!("{} places", places.len()), edits))
+    }
+
+    /// Saving mends "teh"; publishing refuses a file called `Secret*`; a save of `Ping` marks
+    /// Ashford `rung`.
+    fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<HookResult, String> {
+        Ok(match point {
+            "note.saving" => HookResult::Text(text.unwrap_or_default().replace("teh", "the")),
+            "publish.before" if files.iter().any(|f| f.starts_with("Secret")) => {
+                HookResult::Refuse("Secret notes stay home".into())
+            }
+            "note.saved" if files.iter().any(|f| f == "Ping.md") => {
+                HookResult::Edits(vec![Edit::set("Ashford", "rung", &["yes"])])
+            }
+            _ => HookResult::Pass,
+        })
     }
 
     /// Lines that start `GM:` are the GM's alone.

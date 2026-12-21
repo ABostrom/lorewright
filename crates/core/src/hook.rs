@@ -279,6 +279,12 @@ pub fn troubles() -> Vec<Trouble> {
     TROUBLE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Record trouble at a point (for hooks that swallow their own failure, as an extension's gate
+/// does), shown by `lorewright hooks`.
+pub fn note_trouble(point: &str, plugin: &str, what: String) {
+    report(point, plugin, what)
+}
+
 fn report(point: &str, plugin: &str, what: String) {
     let mut t = TROUBLE.lock().unwrap_or_else(|e| e.into_inner());
     t.push(Trouble {
@@ -463,15 +469,21 @@ fn run_events(cx: &HookCx, ops: &mut Ops) {
     }
 }
 
+/// The vault folder for a notes folder: its parent when the notes live in `docs/`, else itself.
+pub fn vault_root(docs: &Path) -> &Path {
+    match (docs.file_name(), docs.parent()) {
+        (Some(n), Some(p)) if n == "docs" => p,
+        _ => docs,
+    }
+}
+
 /// After a commit under `docs`: fire [`NOTE_SAVED`] and commit what its hooks made, as one more
 /// change in the same journal. The files that change wrote (empty if nothing listened).
 pub fn after_save(docs: &Path, files: &[String], journal: Option<&crate::tx::Journal>) -> Vec<String> {
     if !listening(NOTE_SAVED) || running(NOTE_SAVED) {
         return Vec::new();
     }
-    let Some(root) = docs.parent() else {
-        return Vec::new();
-    };
+    let root = vault_root(docs);
     let Ok(vault) = Vault::open(root) else {
         return Vec::new();
     };

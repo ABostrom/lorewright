@@ -6,6 +6,7 @@ schema_version = 1
 authors = ["Lorewright"]
 description = "Exercises the extension host in tests"
 repository = "https://github.com/ABostrom/lorewright"
+hooks = ["note.saving", "publish.before", "note.saved"]
 
 [checks.forever]
 kind = "never finishes"
@@ -43,3 +44,7 @@ code = true
 [importers.roster]
 about = "roster: one character per line of each .txt file (Name, House)"
 files = ["txt"]
+
+[build_steps.mark-places]
+about = "sets seen: yes on every Place note"
+

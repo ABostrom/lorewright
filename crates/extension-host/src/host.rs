@@ -391,6 +391,27 @@ impl Runtime {
         self.call(vault, schema, |b, s| b.call_run_action(s, action, cx))
     }
 
+    pub fn run_build_step(
+        &mut self,
+        step: &str,
+        notes: &[String],
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<ActionResult, String> {
+        self.call(vault, schema, |b, s| b.call_run_build_step(s, step, notes))
+    }
+
+    pub fn run_hook(
+        &mut self,
+        point: &str,
+        files: &[String],
+        text: Option<&str>,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<HookResult, String> {
+        self.call(vault, schema, |b, s| b.call_run_hook(s, point, files, text))
+    }
+
     pub fn run_command(
         &mut self,
         command: &str,

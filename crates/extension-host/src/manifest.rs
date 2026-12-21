@@ -27,6 +27,11 @@
 //! traits = ["character"]         # offered only on notes with one of these (default: any note)
 //! selection = false              # offered only with text selected (default false)
 //!
+//! [build_steps.index-pages]      # a step of `lorewright build`
+//! about = "keep each faction's member list current"
+//!
+//! hooks = ["note.saving", "publish.before"]   # hook points it answers (`lorewright hooks`)
+//!
 //! [importers.scrivener]          # `lorewright import scrivener <source>`
 //! about = "a Scrivener project's documents"
 //! files = ["rtf", "txt"]         # which files under the source it is given (default: all)
@@ -94,6 +99,11 @@ pub struct Manifest {
     #[serde(default)]
     pub importers: BTreeMap<String, ImporterDecl>,
     #[serde(default)]
+    pub build_steps: BTreeMap<String, BuildStepDecl>,
+    /// Hook points it answers, by name: `note.saving`, `publish.before`...
+    #[serde(default)]
+    pub hooks: Vec<String>,
+    #[serde(default)]
     pub callouts: BTreeMap<String, CalloutDecl>,
     #[serde(default)]
     pub hide: Vec<HideDecl>,
@@ -152,6 +162,12 @@ pub struct VisibilityDecl {
     /// Ask the extension's `run-visibility` for each body too.
     #[serde(default)]
     pub code: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BuildStepDecl {
+    #[serde(default)]
+    pub about: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -245,6 +261,7 @@ impl Manifest {
             .chain(self.exporters.keys())
             .chain(self.actions.keys())
             .chain(self.importers.keys())
+            .chain(self.build_steps.keys())
             .chain(self.callouts.keys())
         {
             if !valid_id(c) {
@@ -255,6 +272,19 @@ impl Manifest {
             let hex = c.colour.strip_prefix('#').unwrap_or("");
             if hex.len() != 6 || !hex.chars().all(|x| x.is_ascii_hexdigit()) {
                 return Err(format!("callout colour '{}' should be #RRGGBB", c.colour));
+            }
+        }
+        for h in &self.hooks {
+            match lorewright_core::hook::point(h) {
+                Some(p) if p.kind != lorewright_core::hook::Kind::Collect => {}
+                _ => {
+                    let names: Vec<&str> = lorewright_core::hook::POINTS
+                        .iter()
+                        .filter(|p| p.kind != lorewright_core::hook::Kind::Collect)
+                        .map(|p| p.name)
+                        .collect();
+                    return Err(format!("hook '{h}' isn't a hook point ({})", names.join(", ")));
+                }
             }
         }
         for h in &self.hide {

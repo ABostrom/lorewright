@@ -438,3 +438,62 @@ fn an_extension_importer_reads_the_files_it_asked_for() {
         ]
     );
 }
+
+#[test]
+fn an_extension_adds_a_build_step() {
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let steps = p.build_steps();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].name, "mark-places");
+    let (_d, v) = vault();
+    let mut ops = lorewright_core::ops::Ops::new(&v, None, "build");
+    let cx = lorewright_plugin::BuildCx {
+        step: "mark-places",
+        steps: &[],
+        notes: &[],
+        dry_run: true,
+    };
+    let lines = (steps[0].run)(&cx, &mut ops).unwrap();
+    assert_eq!(lines, ["mark-places: 1 places"]);
+    let plan = ops.plan();
+    assert_eq!(plan.edits.len(), 1);
+    let after = plan.edits[0].after.as_deref().unwrap();
+    assert!(after.contains("seen:") && after.contains("yes"), "{after}");
+}
+
+#[test]
+fn an_extension_answers_at_hook_points() {
+    use lorewright_core::hook::{self, HookCx};
+    use lorewright_core::{Gate, Tx};
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    assert_eq!(p.hooks().len(), 3);
+    let plugins = lorewright_plugin::Plugins::new(vec![p]);
+    plugins.install_hooks(&lorewright_plugin::Settings::default());
+
+    // A gate.
+    let secret = ["Secret plans.md".to_string()];
+    let cx = HookCx {
+        files: &secret,
+        ..HookCx::new(hook::PUBLISH_BEFORE)
+    };
+    let refused = hook::gate(&cx).unwrap_err();
+    assert_eq!(refused.reason, "Secret notes stay home");
+    assert!(hook::gate(&HookCx::new(hook::PUBLISH_BEFORE)).is_ok());
+
+    // A pipeline and an event, through an ordinary save.
+    let (d, v) = vault();
+    let mut tx = Tx::new(&v, "write");
+    tx.write("Ping.md", "---\ncomponents: [place]\n---\nteh bell\n");
+    let c = tx.plan(None).commit(Gate::Warn, None).unwrap();
+    hook::set_hooks(Vec::new());
+    let ping = std::fs::read_to_string(d.path().join("Ping.md")).unwrap();
+    assert!(ping.ends_with("the bell\n"), "{ping}");
+    assert_eq!(c.followed.len(), 1, "{:?}", hook::troubles());
+    assert_eq!(c.followed, ["Ashford.md"]);
+}

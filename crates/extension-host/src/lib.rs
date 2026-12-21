@@ -23,8 +23,9 @@ use std::sync::Mutex;
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::{Schema, Vault};
 use lorewright_plugin::{
-    Action, ActionCx, Audience, Callout, CheckRule, Command, CommandCx, ExportCx, Exporter, Hidden, ImportCx,
-    Imported, Importer, Info, Kind, Order, OutFile, Plugin,
+    Action, ActionCx, Audience, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, ExportCx,
+    Exporter, Handler, Hidden, Hook, HookCx, ImportCx, Imported, Importer, Info, Kind, Order, OutFile,
+    Plugin,
 };
 
 /// A finding as an extension reports it: the note by name, the message, the actions it names.
@@ -116,6 +117,29 @@ impl Extension {
         schema: Option<&Schema>,
     ) -> Result<host::ActionResult, String> {
         self.with_runtime(|rt| rt.run_action(action, cx, vault, schema))
+    }
+
+    /// Run one of the extension's build steps: its edits and its report line.
+    pub fn run_build_step(
+        &self,
+        step: &str,
+        notes: &[String],
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<host::ActionResult, String> {
+        self.with_runtime(|rt| rt.run_build_step(step, notes, vault, schema))
+    }
+
+    /// Ask the extension at a hook point.
+    pub fn run_hook(
+        &self,
+        point: &str,
+        files: &[String],
+        text: Option<&str>,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<host::HookResult, String> {
+        self.with_runtime(|rt| rt.run_hook(point, files, text, vault, schema))
     }
 
     /// Run one of the extension's commands.
@@ -310,6 +334,39 @@ impl Plugin for ExtensionPlugin {
                 name: leak(name),
                 about: leak(&d.about),
                 run: run_extension_import,
+            })
+            .collect()
+    }
+
+    fn build_steps(&self) -> Vec<BuildStep> {
+        self.ext
+            .manifest
+            .build_steps
+            .iter()
+            .map(|(name, d)| BuildStep {
+                name: leak(name),
+                parts: &[],
+                about: leak(&d.about),
+                run: run_extension_build_step,
+            })
+            .collect()
+    }
+
+    fn hooks(&self) -> Vec<Hook> {
+        use lorewright_core::hook::{Kind as HookKind, POINTS};
+        self.ext
+            .manifest
+            .hooks
+            .iter()
+            .filter_map(|name| {
+                let p = POINTS.iter().find(|p| p.name == name)?;
+                let run = match p.kind {
+                    HookKind::Pipeline => Handler::Pipeline(extension_pipeline),
+                    HookKind::Gate => Handler::Gate(extension_gate),
+                    HookKind::Event => Handler::Event(extension_event),
+                    HookKind::Collect => return None,
+                };
+                Some(Hook { point: p.name, run })
             })
             .collect()
     }
@@ -524,7 +581,6 @@ fn extension_action_offered(cx: &ActionCx) -> bool {
 /// Every extension action runs through here: ask the extension for its edits, then make them
 /// in the open change.
 fn run_extension_action(cx: &ActionCx, ops: &mut lorewright_core::ops::Ops) -> Result<String, String> {
-    use host::lorewright::extension::types::Edit;
     let (ext, _) =
         action_decl(cx.action).ok_or_else(|| format!("no extension has an action called '{}'", cx.action))?;
     let note = cx.note.map(|i| cx.vault.notes[i].stem.clone());
@@ -547,7 +603,17 @@ fn run_extension_action(cx: &ActionCx, ops: &mut lorewright_core::ops::Ops) -> R
         cx.vault,
         cx.schema,
     )?;
-    for e in done.edits {
+    apply_edits(done.edits, ops)?;
+    Ok(done.message)
+}
+
+/// Make an extension's edits in the open change.
+fn apply_edits(
+    edits: Vec<host::lorewright::extension::types::Edit>,
+    ops: &mut lorewright_core::ops::Ops,
+) -> Result<(), String> {
+    use host::lorewright::extension::types::Edit;
+    for e in edits {
         match e {
             Edit::Set(f) => ops.set(&f.note, &f.field, &f.values)?,
             Edit::Add(f) => ops.add(&f.note, &f.field, &f.values)?,
@@ -563,7 +629,82 @@ fn run_extension_action(cx: &ActionCx, ops: &mut lorewright_core::ops::Ops) -> R
             }
         }
     }
-    Ok(done.message)
+    Ok(())
+}
+
+/// The newest extension made into a plugin with this id.
+fn made(id: &str) -> Option<&'static Extension> {
+    MADE.read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .rev()
+        .copied()
+        .find(|e| e.manifest.id == id)
+}
+
+/// Every extension build step runs through here.
+fn run_extension_build_step(
+    cx: &BuildCx,
+    ops: &mut lorewright_core::ops::Ops,
+) -> Result<Vec<String>, String> {
+    let ext = MADE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .rev()
+        .copied()
+        .find(|e| e.manifest.build_steps.contains_key(cx.step))
+        .ok_or_else(|| format!("no extension has a build step called '{}'", cx.step))?;
+    let done = ext.run_build_step(cx.step, cx.notes, ops.vault(), ops.schema())?;
+    apply_edits(done.edits, ops)?;
+    Ok(if done.message.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!("{}: {}", cx.step, done.message)]
+    })
+}
+
+/// An extension's answer at a hook point, run without a vault unless the point gives one.
+fn ask_at_hook(cx: &HookCx, text: Option<&str>) -> Result<host::HookResult, String> {
+    let ext = made(cx.plugin).ok_or_else(|| format!("no extension called '{}'", cx.plugin))?;
+    let empty;
+    let vault = match cx.vault {
+        Some(v) => v,
+        None => {
+            empty = Vault::empty();
+            &empty
+        }
+    };
+    ext.run_hook(cx.point, cx.files, text, vault, cx.schema)
+}
+
+fn extension_pipeline(cx: &HookCx, text: &mut String) -> Result<(), String> {
+    match ask_at_hook(cx, Some(text))? {
+        host::HookResult::Text(t) => *text = t,
+        host::HookResult::Pass => {}
+        _ => return Err(format!("{} is a pipeline: answer with text or pass", cx.point)),
+    }
+    Ok(())
+}
+
+fn extension_gate(cx: &HookCx) -> Result<(), String> {
+    match ask_at_hook(cx, None) {
+        Ok(host::HookResult::Refuse(why)) => Err(why),
+        // A gate that breaks doesn't hold everyone up: it is reported and let through.
+        Ok(_) => Ok(()),
+        Err(e) => {
+            lorewright_core::hook::note_trouble(cx.point, cx.plugin, format!("failed: {e}"));
+            Ok(())
+        }
+    }
+}
+
+fn extension_event(cx: &HookCx, ops: &mut lorewright_core::ops::Ops) -> Result<(), String> {
+    match ask_at_hook(cx, None)? {
+        host::HookResult::Edits(edits) => apply_edits(edits, ops),
+        host::HookResult::Pass => Ok(()),
+        _ => Err(format!("{} is an event: answer with edits or pass", cx.point)),
+    }
 }
 
 /// A checker rule an extension declares in `[checks.<id>]`.
