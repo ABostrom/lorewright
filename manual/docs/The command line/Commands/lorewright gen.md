@@ -10,6 +10,7 @@ in_app: "[[Generate panel]]"
 see_also:
   - "[[Generators]]"
   - "[[Generator files]]"
+plugin: "[[Generate plugin]]"
 ---
 # lorewright gen
 

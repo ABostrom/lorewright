@@ -59,7 +59,6 @@ fn built_in_effect(name: &str) -> Effect {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "undo" | "fix" | "build" | "views save" | "views rm" | "act" => Effect::Writes,
         "mentions" => Effect::WritesWith("--link"),
-        "gen" => Effect::WritesWith("--lock"),
         "plugins" => Effect::WritesWith("--on/--off"),
         "agents" => Effect::FilesWith("--write"),
         "types-rust" => Effect::FilesWith("--out"),
@@ -79,7 +78,7 @@ fn group_of(name: &str) -> &'static str {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "history" | "undo" | "actions" | "act" => "Change notes",
         "check" | "rules" | "fix" | "plugins" | "callouts" | "types-rust" => "Check and mend",
-        "gen" | "build" => "Maps, generators and build",
+        "build" => "Maps, generators and build",
         "extension" => "Extensions",
         _ => "Other",
     }

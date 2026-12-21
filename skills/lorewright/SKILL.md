@@ -169,7 +169,6 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 ### Maps, generators and build
 
 - `lorewright build [--steps <a,b>] [--note <notes>]`: Bring generated parts up to date: the map at the top of each placed note, the World Map note, a report of where the map and notes disagree, then the vault's own steps (.lorewright/build.toml) *(changes notes)*
-- `lorewright gen [<run>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--reroll <key>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]`: Make notes with the vault's generators and pipelines (the generators plugin) *(changes with a flag)*
 - `lorewright here <at>`: What the world map knows about a point ("x,y" fractions): the region, rivers, coast, mountains and settlements around it
 - `lorewright trace <from> <to> [--map <place>]`: Follow the painted map from one point to another (map fractions "x,y"), along pixels like those at the two ends: prints the corners as JSON, ready for the map file
 - `lorewright maps list`: Every map, nested under the map it sits in, with how many places each has
@@ -177,6 +176,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright maps place <map> <name> [--at <x,y>] [--near <x,y>]`: Put a note on a place's map as a point: at "x,y" (map fractions), or on a free spot of dry land near the middle (or near --near "x,y") *(changes notes)*
 - `lorewright maps find <name>`: Which maps a note is on, and where
 - `lorewright maps fill <at> [--map <place>] [--spread <n>] [--save <note>]`: Smart region fill: the outline of the painted region around "x,y" (map fractions), as an area's corners *(changes with a flag)*
+- `lorewright gen [<run>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--reroll <key>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]`: Make notes with the vault's generators and pipelines (the generators plugin) *(changes with a flag)*
 
 ### Extensions
 
