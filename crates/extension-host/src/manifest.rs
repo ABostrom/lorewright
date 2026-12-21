@@ -32,6 +32,10 @@
 //!
 //! hooks = ["note.saving", "publish.before"]   # hook points it answers (`lorewright hooks`)
 //!
+//! [panels.coverage]             # a panel in the app's Extensions panel
+//! title = "Coverage"
+//! about = "what the open page covers"
+//!
 //! [renderers.dice]              # draws ```dice blocks as Markdown
 //! about = "a roll table"
 //!
@@ -117,6 +121,9 @@ pub struct Manifest {
     /// Hook points it answers, by name: `note.saving`, `publish.before`...
     #[serde(default)]
     pub hooks: Vec<String>,
+    /// Panels it draws, shown in the app's Extensions panel: `[panels.cover]`.
+    #[serde(default)]
+    pub panels: BTreeMap<String, PanelDecl>,
     /// Code-block languages it draws: `[renderers.dice]`.
     #[serde(default)]
     pub renderers: BTreeMap<String, ExporterDecl>,
@@ -185,6 +192,14 @@ pub struct VisibilityDecl {
     /// Ask the extension's `run-visibility` for each body too.
     #[serde(default)]
     pub code: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PanelDecl {
+    /// Its name on the Extensions panel's tab.
+    pub title: String,
+    #[serde(default)]
+    pub about: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -327,6 +342,7 @@ impl Manifest {
             .chain(self.build_steps.keys())
             .chain(self.settings.keys())
             .chain(self.renderers.keys())
+            .chain(self.panels.keys())
             .chain(self.callouts.keys())
         {
             if !valid_id(c) {

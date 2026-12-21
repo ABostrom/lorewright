@@ -23,6 +23,7 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Hook points | `hooks = ["note.saving", "publish.before", ...]` (top level) | `Extension::run_hook` |
 | Code-block renderers | `[renderers.<lang>] about = "..."` | `Extension::run_render` (Markdown out) |
 | Completions | `completions = true` (top level) | `Extension::run_complete` |
+| Panels (experimental) | `[panels.<id>] title = "...", about = "..."` | `Extension::run_panel` |
 | Settings | `[settings.<key>] label, help, type = "flag/number/text/choice/note/colour", default, choices, min, max` | `lorewright_extension_api::setting(key)` |
 | Order among plugins | `after = [...]`, `before = [...]`, `requires = [...]` (plugin ids), `experimental = true` | nothing: data only |
 | Importers | `[importers.<name>] about = "...", files = ["txt"]` | `Extension::run_import` |
@@ -36,7 +37,7 @@ a loop that never ends stops with "ran out of fuel", a panic stops with "crashed
 extension starts afresh on its next call.
 
 An extension never writes a file: an action returns the edits it wants, and Lorewright makes
-them (see Actions below). Panels and generators come in later API versions.
+them (see Actions below). Generators come in a later API version.
 
 ## Capabilities
 
@@ -296,6 +297,37 @@ fn run_complete(&self, note: Option<&str>, line: &str, frontmatter: bool) -> Vec
     vec![Completion { label: "Kas".into(), insert: "[[Kas]]".into(), replace: 3, detail: "note".into() }]
 }
 ```
+
+## Panels (experimental)
+
+An extension can bring a panel: a flat list of lines, drawn top to bottom, asked for again when
+the open note or the vault changes. The app shows every extension panel as a tab of one
+**Extensions** panel, which comes from the experimental "Extension panels" plugin: switch it on
+on the Plugins page (or `lorewright plugins --on ext-panels`).
+
+```toml
+[panels.links]
+title = "Links"
+about = "the open note's links"
+```
+
+```rust
+fn run_panel(&self, panel: &str, note: Option<&str>) -> Result<Vec<UiNode>, String> {
+    let Some(note) = note else {
+        return Ok(vec![UiNode::muted("Open a note to see its links.")]);
+    };
+    let mut out = vec![UiNode::heading(note), UiNode::divider()];
+    out.extend(vault::links(note).into_iter().map(|l| UiNode::note(l).at(1)));
+    out.push(UiNode::action("Mark as a stub", "mark-stub"));   // one of this extension's [actions]
+    Ok(out)
+}
+```
+
+Lines are `heading`, `text`, `muted`, `note` (opens the note), `field` (name and value),
+`action` (a button that runs the named action on the open note, as one undoable change) and
+`divider`; `.at(depth)` indents one. `lorewright panel` lists the panels and
+`lorewright panel <id> --note <note>` prints one as text (`--json` for the lines), so an agent or
+a test sees what the app draws.
 
 ## Settings
 

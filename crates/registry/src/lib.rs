@@ -32,6 +32,7 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         // Experimental, off by default.
         &lorewright_stamp::STAMP,
         &lorewright_writing_aids::WRITING_AIDS,
+        &lorewright_ext_panels::EXT_PANELS,
         // The core panels: plugins like the rest, so a vault can switch any of them off.
         &lorewright_outliner::OUTLINER,
         &lorewright_details::DETAILS,
@@ -68,6 +69,7 @@ pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
         &lorewright_calendar::CALENDAR,
         &lorewright_publish::PUBLISH,
         &lorewright_publish::HISTORY,
+        &lorewright_ext_panels::EXT_PANELS,
     ]
 }
 

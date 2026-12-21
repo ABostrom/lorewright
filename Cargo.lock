@@ -4410,6 +4410,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-ext-panels"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "lorewright-core",
+ "lorewright-extension-host",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-extension-host"
 version = "0.1.0"
 dependencies = [
@@ -4614,6 +4626,7 @@ dependencies = [
  "lorewright-calendar",
  "lorewright-details",
  "lorewright-export",
+ "lorewright-ext-panels",
  "lorewright-extension-host",
  "lorewright-generate",
  "lorewright-gm-notes",

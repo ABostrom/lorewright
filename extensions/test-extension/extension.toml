@@ -61,3 +61,7 @@ type = "flag"
 
 [renderers.shout]
 about = "the block in capitals, in bold"
+
+[panels.links]
+title = "Links"
+about = "the open note's links"

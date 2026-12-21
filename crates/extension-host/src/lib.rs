@@ -28,6 +28,23 @@ use lorewright_plugin::{
     Plugin, Setting, SettingKind,
 };
 
+/// Every panel the loaded extensions declare: (extension, panel id, title), in load order.
+pub fn panels() -> Vec<(&'static ExtensionPlugin, String, String)> {
+    all()
+        .into_iter()
+        .flat_map(|p| {
+            p.ext
+                .manifest
+                .panels
+                .iter()
+                .map(move |(id, d)| (p, id.clone(), d.title.clone()))
+        })
+        .collect()
+}
+
+pub use host::UiNode;
+pub use host::lorewright::extension::types::UiKind;
+
 /// A finding as an extension reports it: the note by name, the message, the actions it names.
 pub use host::{ActionContext as ExtActionContext, ActionResult as ExtActionResult, Finding as ExtFinding};
 pub use manifest::Manifest;
@@ -117,6 +134,17 @@ impl Extension {
         schema: Option<&Schema>,
     ) -> Result<host::ActionResult, String> {
         self.with_runtime(|rt| rt.run_action(action, cx, vault, schema))
+    }
+
+    /// The lines of one of the extension's panels, for the open note.
+    pub fn run_panel(
+        &self,
+        panel: &str,
+        note: Option<&str>,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<host::UiNode>, String> {
+        self.with_runtime(|rt| rt.run_panel(panel, note, vault, schema))
     }
 
     /// Draw one of the extension's code-block languages as Markdown.

@@ -398,6 +398,16 @@ impl Runtime {
         self.call(vault, schema, |b, s| b.call_run_action(s, action, cx))
     }
 
+    pub fn run_panel(
+        &mut self,
+        panel: &str,
+        note: Option<&str>,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<UiNode>, String> {
+        self.call(vault, schema, |b, s| b.call_run_panel(s, panel, note))
+    }
+
     pub fn run_render(&mut self, lang: &str, code: &str) -> Result<String, String> {
         let empty = Vault::empty();
         self.call(&empty, None, |b, s| b.call_run_render(s, lang, code))

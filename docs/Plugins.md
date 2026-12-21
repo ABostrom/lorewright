@@ -297,6 +297,11 @@ part of the 1.0 restructure.
 `Info::experimental` marks a plugin still being tried out: the Plugins page and `lorewright
 plugins` say so. Ship these off by default, for the user to switch on and test.
 
+Today: `stamp` (Updated dates), `writing-aids` (dice tables, callout completions), `history`
+(note history from git), `claim-tools` (right-click claims) and `ext-panels` (Extension panels:
+one Extensions panel with a tab for each panel an extension declares, see
+[Extensions.md](Extensions.md#panels-experimental); `lorewright panel` prints one as text).
+
 ## Moving features out of the core
 
 What stays in the core: notes and the vault, types, queries (`core::browse`, `core::views`),
