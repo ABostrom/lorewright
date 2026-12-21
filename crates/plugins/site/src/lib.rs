@@ -1,14 +1,15 @@
 //! The website plugin: `lorewright site`, the vault written out as a website (the browser app,
 //! every note as HTML, the maps and pictures). The writing itself is `lorewright-site`'s, which
-//! the web build shares; this crate is the command, the maps it hands over (from the Map
-//! plugin's files) and what other plugins add to a note's page ([`extras`]).
+//! the web build shares; this crate is the command, the maps it hands over and what
+//! other plugins add to a note's page ([`extras`]). Maps, families, claims and handouts come
+//! through those plugins' services, so none of them is linked in here.
 
 mod extras;
 
 use std::path::{Path, PathBuf};
 
 use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
-use serde_json::{Value as Json, json};
+use serde_json::json;
 
 pub struct SitePlugin;
 
@@ -111,7 +112,7 @@ fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         repo: a.repo,
         branch: a.branch,
         thumbnail: Some(Box::new(|from, to, max| {
-            lorewright_map::preview(from, to, max).map(|_| ())
+            lorewright_pictures::shrink(from, to, max).map(|_| ())
         })),
         extras: Some(extras::extras(cx.vault, out, a.public)?),
     };
@@ -143,30 +144,27 @@ fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     ))
 }
 
-/// Every map: the world map, then maps of single places, each picture shrunk into files/. None
-/// while the Map plugin is off.
+/// Every map, from the Map plugin's service, each picture shrunk into files/. None while that
+/// plugin is off.
 fn maps(root: &Path, out: &Path) -> Result<Vec<lorewright_site::Map>, String> {
-    if !lorewright_plugin::is_running("map") {
+    let Some(service) = lorewright_map_api::MAPS.get() else {
         return Ok(Vec::new());
-    }
-    let atlas = lorewright_map::atlas::Atlas::load(root);
+    };
     let mut maps = Vec::new();
-    for (k, m) in atlas.maps.iter().enumerate() {
-        let text = std::fs::read_to_string(&m.data).map_err(|e| format!("{}: {e}", m.data.display()))?;
-        let v: Json = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", m.data.display()))?;
+    for (k, m) in (service.all)(root)?.into_iter().enumerate() {
         let file = if k == 0 {
             "files/world-map.jpg".to_string()
         } else {
             format!("files/map-{k}.jpg")
         };
-        let size = lorewright_map::preview(&m.image, &out.join(&file), 4096)?;
+        let size = lorewright_pictures::shrink(&m.image, &out.join(&file), 4096)?;
         maps.push(lorewright_site::Map {
-            name: m.name.clone(),
-            of: m.of.clone(),
+            name: m.name,
+            of: m.of,
             parent: m.parent,
             image: file,
             size,
-            features: v.get("features").cloned().unwrap_or(Json::Null),
+            features: m.features,
         });
     }
     Ok(maps)

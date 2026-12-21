@@ -28,13 +28,13 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::Vault;
 use lorewright_core::query;
-use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, views};
+use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, ViewId};
 
 use crate::walk::{self, Hop, Walk};
 use crate::{BODY, Links, first_trait};
 
 /// The panel's name in the dock, for handing it a query.
-pub const PANEL: &str = views::GRAPH.0;
+pub const PANEL: &str = "GraphView";
 /// The most notes drawn in the outer ring, so a hub note stays readable.
 const OUTER_MAX: usize = 80;
 /// Below this many pixels between neighbours, a ring's names show only on hover.
@@ -111,7 +111,7 @@ impl GraphView {
                         this.keep_dirty = true;
                     }
                     if ev == HostEvent::QueryHandedOver
-                        && let Some(Handoff::Query(q)) = this.host.clone().take(views::GRAPH, cx)
+                        && let Some(Handoff::Query(q)) = this.host.clone().take(ViewId(PANEL), cx)
                     {
                         this.incoming = Some(q);
                     }

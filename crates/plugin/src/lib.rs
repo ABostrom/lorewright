@@ -74,6 +74,12 @@ pub struct Order {
 pub trait Plugin: Sync {
     fn info(&self) -> Info;
 
+    /// Whether this is an extension installed on the computer rather than a plugin built into
+    /// Lorewright. An extension can't take a built-in plugin's names (see [`Clash`]).
+    fn is_extension(&self) -> bool {
+        false
+    }
+
     /// Rules for the vault checker. They run beside the core's, after every change, and a vault
     /// sets how loud each is in `.lorewright/rules.toml`.
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
@@ -101,7 +107,8 @@ pub trait Plugin: Sync {
     }
 
     /// Steps for `lorewright build`, run in registry order (the map plugin's first), in the same
-    /// transaction, so the checker sees every step's edits together before anything is written.
+    /// transaction, so the checker sees every step's edits together before anything is written. A
+    /// step that fails leaves its edits out and the others carry on ([`run_build_steps`]).
     fn build_steps(&self) -> Vec<BuildStep> {
         Vec::new()
     }
@@ -169,7 +176,7 @@ pub trait Plugin: Sync {
     }
 
     /// Things other plugins may use, by name, instead of compiling this plugin in: a graph
-    /// builder, map points, the calendar's dates. Read with [`service`].
+    /// builder, map pages, claims. Declare a [`ServiceKey`] for each in a contract crate.
     fn services(&self) -> Vec<Service> {
         Vec::new()
     }
@@ -235,6 +242,54 @@ fn offered<T: Default>(part: impl FnOnce(&Offers) -> T) -> T {
     offers().map(|o| part(&o)).unwrap_or_default()
 }
 
+/// A service's name together with its type, declared once in the provider's contract crate (a
+/// small crate beside the plugin: the key, the service's type and plain data, no plugin code).
+/// The provider offers with it and a reader gets with it, so neither can disagree on the type and
+/// the reader never links the provider:
+///
+/// ```
+/// # use lorewright_plugin::{Service, ServiceKey};
+/// pub struct Greeter { pub greet: fn(&str) -> String }
+/// pub const GREETER: ServiceKey<Greeter> = ServiceKey::new("hello.greeter");
+/// // The provider's `services()`:
+/// static MINE: Greeter = Greeter { greet: |n| format!("Hello {n}") };
+/// let offered: Service = GREETER.offer(&MINE);
+/// // A reader: None while no switched-on plugin offers it.
+/// let words = GREETER.get().map(|g| (g.greet)("Edda"));
+/// # assert!(offered.name == "hello.greeter" && words.is_none());
+/// ```
+pub struct ServiceKey<T> {
+    name: &'static str,
+    of: std::marker::PhantomData<fn() -> T>,
+}
+
+impl<T: std::any::Any + Send + Sync> ServiceKey<T> {
+    /// Name it `<plugin id>.<what>`.
+    pub const fn new(name: &'static str) -> Self {
+        ServiceKey {
+            name,
+            of: std::marker::PhantomData,
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The entry for a provider's [`Plugin::services`].
+    pub fn offer(&self, value: &'static T) -> Service {
+        Service {
+            name: self.name,
+            value,
+        }
+    }
+
+    /// The service, while a plugin that offers it is switched on.
+    pub fn get(&self) -> Option<&'static T> {
+        service::<T>(self.name)
+    }
+}
+
 /// A switched-on plugin's service, by name, as the type it was offered as.
 pub fn service<T: 'static>(name: &str) -> Option<&'static T> {
     offers()?
@@ -244,11 +299,12 @@ pub fn service<T: 'static>(name: &str) -> Option<&'static T> {
         .and_then(|(_, s)| s.value.downcast_ref::<T>())
 }
 
-/// Whether plugin `id` runs in this vault: a plugin that uses another's code as a library (the
-/// site drawing family trees with Lineage's) checks this and leaves that part out when it is
-/// off. True when no plugins were installed (a library caller, a test).
+/// Whether plugin `id` runs in this vault. False when no plugins were installed, so a caller that
+/// forgot to install gets nothing extra rather than everything; a test installs what it needs.
+/// To use what another plugin does, read its service ([`ServiceKey`]) instead: that needs neither
+/// this check nor the plugin's crate.
 pub fn is_running(id: &str) -> bool {
-    offers().is_none_or(|o| o.running.contains(&id))
+    offers().is_some_and(|o| o.running.contains(&id))
 }
 
 /// Which plugin offers a service, if any switched-on one does.
@@ -446,19 +502,43 @@ pub struct BuildStep {
 
 impl BuildStep {
     /// Run it. A crash in it is an error like any other: call this, not `run`. A step that
-    /// crashes leaves none of its edits in the build's change.
+    /// fails or crashes leaves none of its edits in the build's change.
     pub fn call(&self, cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<String>, String> {
         let mark = ops.mark();
-        crash::catch(|| (self.run)(cx, ops)).unwrap_or_else(|why| {
+        let done = crash::caught(&format!("the build step '{}'", self.name), || (self.run)(cx, ops));
+        if done.is_err() {
             ops.back_to(mark);
-            Err(format!("the build step '{}' crashed ({why})", self.name))
-        })
+        }
+        done
     }
 }
 
 /// The switched-on plugins' build steps, each with its plugin, in the order they run.
 pub fn build_steps() -> Vec<(&'static str, BuildStep)> {
     offered(|o| o.build_steps.clone())
+}
+
+/// Run each step the build asks for, in order, into one open change. A step that fails is left
+/// out and the rest still run. Returns the lines to print, and each failed step with why.
+pub fn run_build_steps(
+    steps: &[(&'static str, BuildStep)],
+    cx: &BuildCx,
+    ops: &mut lorewright_core::ops::Ops,
+) -> (Vec<String>, Vec<(&'static str, String)>) {
+    let (mut lines, mut failed) = (Vec::new(), Vec::new());
+    for (_, step) in steps.iter().filter(|(_, s)| cx.runs(s)) {
+        match step.call(
+            &BuildCx {
+                step: step.name,
+                ..*cx
+            },
+            ops,
+        ) {
+            Ok(said) => lines.extend(said),
+            Err(why) => failed.push((step.name, why)),
+        }
+    }
+    (lines, failed)
 }
 
 /// What a build step is told about the run.
@@ -800,6 +880,34 @@ impl Settings {
     }
 }
 
+/// Two plugins with the same name for the same kind of thing (a command, an action...). One keeps
+/// it and the other's is left out: a built-in plugin's name always beats an extension's, even
+/// while the built-in one is off; otherwise the plugin that runs first keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Clash {
+    /// `command`, `action`, `exporter`, `importer`, `renderer`, `build step` or `callout`.
+    pub what: &'static str,
+    pub name: String,
+    /// The plugin that keeps the name, and the one whose thing is left out, by id.
+    pub kept: &'static str,
+    pub dropped: &'static str,
+}
+
+impl std::fmt::Display for Clash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Clash {
+            what,
+            name,
+            kept,
+            dropped,
+        } = self;
+        write!(
+            f,
+            "{kept} and {dropped} both have the {what} '{name}': {kept} keeps it, {dropped}'s is left out"
+        )
+    }
+}
+
 /// The plugins compiled into this build, in the order they were listed.
 pub struct Plugins {
     all: Vec<&'static dyn Plugin>,
@@ -955,18 +1063,104 @@ impl Plugins {
         also
     }
 
+    /// The names built-in plugins use for one kind of thing, switched on or not, each with its
+    /// plugin: an extension can't have them.
+    fn built_in_names<T>(
+        &self,
+        list: impl Fn(&'static dyn Plugin) -> Vec<T>,
+        names: impl Fn(&T) -> Vec<&'static str>,
+    ) -> Vec<(&'static str, &'static str)> {
+        let mut out = Vec::new();
+        for p in self.all.iter().filter(|p| !p.is_extension()) {
+            for item in list(*p) {
+                out.extend(names(&item).into_iter().map(|n| (n, p.info().id)));
+            }
+        }
+        out
+    }
+
+    /// One kind of thing from the plugins in `on`, each with its plugin's id, keeping one per name
+    /// and noting the rest in `clashes` (see [`Clash`]). Names are compared in any case.
+    fn one_per_name<T>(
+        &self,
+        on: &[&'static dyn Plugin],
+        what: &'static str,
+        list: impl Fn(&'static dyn Plugin) -> Vec<T>,
+        names: impl Fn(&T) -> Vec<&'static str>,
+        clashes: &mut Vec<Clash>,
+    ) -> Vec<(&'static str, T)> {
+        // Extensions are rare, so the built-in names are only gathered when one is on.
+        let reserved = if on.iter().any(|p| p.is_extension()) {
+            self.built_in_names(&list, &names)
+        } else {
+            Vec::new()
+        };
+        let mut taken: Vec<(&'static str, &'static str)> = Vec::new();
+        let mut out = Vec::new();
+        for p in on {
+            let id = p.info().id;
+            for item in list(*p) {
+                let mine = names(&item);
+                let holder = |held: &[(&'static str, &'static str)]| {
+                    held.iter()
+                        .find(|(n, _)| mine.iter().any(|m| m.eq_ignore_ascii_case(n)))
+                        .copied()
+                };
+                let before = p
+                    .is_extension()
+                    .then(|| holder(&reserved))
+                    .flatten()
+                    .or_else(|| holder(&taken));
+                if let Some((name, kept)) = before {
+                    clashes.push(Clash {
+                        what,
+                        name: name.to_string(),
+                        kept,
+                        dropped: id,
+                    });
+                    continue;
+                }
+                taken.extend(mine.into_iter().map(|n| (n, id)));
+                out.push((id, item));
+            }
+        }
+        out
+    }
+
+    /// Every plugin's commands, switched on or not, without the ones whose name a built-in plugin
+    /// has already: what `--help` and the command list are made from.
+    pub fn all_commands(&self) -> Vec<(&'static dyn Plugin, Command)> {
+        let reserved = self.built_in_names(|p| p.commands(), |c| vec![c.name]);
+        self.all
+            .iter()
+            .flat_map(|p| p.commands().into_iter().map(move |c| (*p, c)))
+            .filter(|(p, c)| {
+                !p.is_extension() || !reserved.iter().any(|(n, _)| n.eq_ignore_ascii_case(c.name))
+            })
+            .collect()
+    }
+
     /// Everything the switched-on plugins add, as one value, without installing any of it:
     /// what [`Plugins::install`] swaps in, and what a test can look at. Their settings hold the
     /// values the vault at `root` has, or the defaults with no vault.
     pub fn installed(&self, settings: &Settings, root: Option<&Path>) -> Installed {
         let on: Vec<&'static dyn Plugin> = self.enabled(settings).collect();
-        let mut actions: Vec<Action> = Vec::new();
-        for a in on.iter().flat_map(|p| p.actions()) {
-            // An id given twice keeps the first.
-            if !actions.iter().any(|x| x.id == a.id) {
-                actions.push(a);
-            }
-        }
+        let mut clashes = Vec::new();
+        let c = &mut clashes;
+        let commands = self.one_per_name(&on, "command", |p| p.commands(), |x| vec![x.name], c);
+        let actions = self.one_per_name(&on, "action", |p| p.actions(), |x| vec![x.id], c);
+        let exporters = self.one_per_name(&on, "exporter", |p| p.exporters(), |x| vec![x.name], c);
+        let importers = self.one_per_name(&on, "importer", |p| p.importers(), |x| vec![x.name], c);
+        let renderers = self.one_per_name(&on, "renderer", |p| p.renderers(), |x| vec![x.lang], c);
+        let callouts = self.one_per_name(&on, "callout", |p| p.callouts(), |x| vec![x.name], c);
+        // `--steps` takes a step's parts too, so they count as its names.
+        let build_steps = self.one_per_name(
+            &on,
+            "build step",
+            |p| p.build_steps(),
+            |x| std::iter::once(x.name).chain(x.parts.iter().copied()).collect(),
+            c,
+        );
         let points: Vec<(&'static str, Point)> = on
             .iter()
             .flat_map(|p| {
@@ -989,6 +1183,9 @@ impl Plugins {
                 })
                 .collect()
         });
+        fn things<T>(list: Vec<(&'static str, T)>) -> Vec<T> {
+            list.into_iter().map(|(_, x)| x).collect()
+        }
         let mut trouble = Vec::new();
         let mut values = |id| match root.map(|r| config::load(r, id)) {
             Some(Ok(v)) => v,
@@ -1000,12 +1197,12 @@ impl Plugins {
         };
         let offers = Offers {
             running: on.iter().map(|p| p.info().id).collect(),
-            exporters: on.iter().flat_map(|p| p.exporters()).collect(),
-            importers: on.iter().flat_map(|p| p.importers()).collect(),
-            callouts: on.iter().flat_map(|p| p.callouts()).collect(),
+            exporters: things(exporters),
+            importers: things(importers),
+            callouts: things(callouts),
             services: owned(&on, |p| p.services()),
-            commands: owned(&on, |p| p.commands()),
-            build_steps: owned(&on, |p| p.build_steps()),
+            commands,
+            build_steps,
             settings: on
                 .iter()
                 .map(|p| {
@@ -1028,10 +1225,10 @@ impl Plugins {
                 .iter()
                 .map(|p| Arc::new(PluginHider(*p)) as Arc<dyn lorewright_core::visibility::Hider>)
                 .collect(),
-            actions,
+            actions: things(actions),
             points,
             hooks,
-            renderers: owned(&on, |p| p.renderers()),
+            renderers,
             completers: owned(&on, |p| p.completions()),
             host: None,
         };
@@ -1039,6 +1236,7 @@ impl Plugins {
             core,
             offers,
             trouble,
+            clashes,
         }
     }
 
@@ -1082,6 +1280,8 @@ pub struct Installed {
     pub offers: Offers,
     /// Settings files that wouldn't read.
     pub trouble: Vec<String>,
+    /// Names two plugins both wanted, and which got each.
+    pub clashes: Vec<Clash>,
 }
 
 impl Installed {
@@ -1437,6 +1637,75 @@ mod crash_tests {
         );
     }
 
+    fn write_then_fail(_: &BuildCx, ops: &mut Ops) -> Result<Vec<String>, String> {
+        ops.tx_mut().write("Half.md", "half a note");
+        Err("no map".into())
+    }
+
+    fn write_then_crash(_: &BuildCx, ops: &mut Ops) -> Result<Vec<String>, String> {
+        ops.tx_mut().write("Half.md", "half a note");
+        panic!("on purpose")
+    }
+
+    fn write_a_note(cx: &BuildCx, ops: &mut Ops) -> Result<Vec<String>, String> {
+        ops.tx_mut().write(&format!("{}.md", cx.step), "a whole note");
+        Ok(vec![format!("{}: done", cx.step)])
+    }
+
+    #[test]
+    fn a_failing_build_step_leaves_the_rest_standing() {
+        let step = |name, run| {
+            let (parts, about) = (&[] as &[_], "");
+            (
+                "p",
+                BuildStep {
+                    name,
+                    parts,
+                    about,
+                    run,
+                },
+            )
+        };
+        let steps = [
+            step("first", write_a_note),
+            step("fails", write_then_fail),
+            step("crashes", write_then_crash),
+            step("last", write_a_note),
+        ];
+        let vault = Vault::empty();
+        let build = |only: &[&str]| {
+            let cx = BuildCx {
+                step: "",
+                steps: only,
+                notes: &[],
+                dry_run: true,
+            };
+            let mut ops = Ops::new(&vault, None, "build");
+            let (lines, failed) = run_build_steps(&steps, &cx, &mut ops);
+            let files: Vec<String> = ops.plan().edits.into_iter().map(|e| e.rel).collect();
+            (lines, failed, files)
+        };
+        let (lines, failed, files) = build(&[]);
+        assert_eq!(lines, ["first: done", "last: done"]);
+        assert_eq!(files, ["first.md", "last.md"]);
+        assert_eq!(
+            failed,
+            [
+                ("fails", "no map".to_string()),
+                (
+                    "crashes",
+                    "the build step 'crashes' crashed (on purpose)".to_string()
+                ),
+            ]
+        );
+        let (lines, failed, _) = build(&["last"]);
+        assert_eq!(
+            (lines.len(), failed.len()),
+            (1, 0),
+            "a step not asked for doesn't run"
+        );
+    }
+
     #[test]
     fn a_crashing_secret_keeper_hides_the_whole_note() {
         use lorewright_core::visibility::Hider as _;
@@ -1446,5 +1715,201 @@ mod crash_tests {
             (hidden[0].lines.clone(), hidden[0].from),
             (0..2, Audience::Players)
         );
+    }
+}
+
+#[cfg(test)]
+mod clash_tests {
+    use super::*;
+
+    /// A plugin with one of everything that has a name.
+    struct Named {
+        id: &'static str,
+        name: &'static str,
+        extension: bool,
+        order: Order,
+    }
+
+    impl Plugin for Named {
+        fn info(&self) -> Info {
+            Info {
+                id: self.id,
+                name: self.id,
+                about: "",
+                kind: Kind::Tool,
+                on_by_default: true,
+                experimental: false,
+            }
+        }
+        fn is_extension(&self) -> bool {
+            self.extension
+        }
+        fn order(&self) -> Order {
+            self.order
+        }
+        fn commands(&self) -> Vec<Command> {
+            vec![Command {
+                name: self.name,
+                about: "",
+                help: "",
+                effect: Effect::Reads,
+                group: "",
+                args: None,
+                run: |_, _| Ok(String::new()),
+            }]
+        }
+        fn actions(&self) -> Vec<Action> {
+            vec![Action {
+                id: self.name,
+                label: String::new(),
+                about: "",
+                when: lorewright_core::action::always,
+                run: |_, _| Ok(String::new()),
+            }]
+        }
+        fn exporters(&self) -> Vec<Exporter> {
+            vec![Exporter {
+                name: self.name,
+                about: "",
+                run: |_| Ok(Vec::new()),
+            }]
+        }
+        fn importers(&self) -> Vec<Importer> {
+            vec![Importer {
+                name: self.name,
+                about: "",
+                run: |_| Ok(Vec::new()),
+            }]
+        }
+        fn renderers(&self) -> Vec<lorewright_core::render::Renderer> {
+            vec![lorewright_core::render::Renderer {
+                lang: self.name,
+                about: "",
+                run: |_, _| Ok(String::new()),
+            }]
+        }
+        fn callouts(&self) -> Vec<Callout> {
+            vec![Callout {
+                name: self.name,
+                label: "",
+                about: "",
+                colour: "",
+                icon: "",
+            }]
+        }
+        fn build_steps(&self) -> Vec<BuildStep> {
+            vec![BuildStep {
+                name: self.name,
+                parts: &["a-part"],
+                about: "",
+                run: |_, _| Ok(Vec::new()),
+            }]
+        }
+    }
+
+    const FIRST: Order = Order {
+        after: &[],
+        before: &["map"],
+    };
+    static MAP: Named = Named {
+        id: "map",
+        name: "maps",
+        extension: false,
+        order: Order {
+            after: &[],
+            before: &[],
+        },
+    };
+    static ATLAS: Named = Named {
+        id: "atlas",
+        name: "Maps",
+        extension: false,
+        order: FIRST,
+    };
+    static PIRATE: Named = Named {
+        id: "pirate",
+        name: "Maps",
+        extension: true,
+        order: FIRST,
+    };
+
+    const KINDS: [&str; 7] = [
+        "command",
+        "action",
+        "exporter",
+        "importer",
+        "renderer",
+        "callout",
+        "build step",
+    ];
+
+    /// Who has the command, and that one plugin has everything.
+    fn holders(i: &Installed) -> Vec<&'static str> {
+        let who: Vec<_> = i.offers.commands.iter().map(|(p, _)| *p).collect();
+        assert_eq!(
+            i.offers.build_steps.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+            who
+        );
+        assert_eq!(i.core.renderers.iter().map(|(p, _)| *p).collect::<Vec<_>>(), who);
+        for n in [
+            i.core.actions.len(),
+            i.offers.exporters.len(),
+            i.offers.importers.len(),
+            i.offers.callouts.len(),
+        ] {
+            assert_eq!(n, who.len());
+        }
+        who
+    }
+
+    fn clashes(i: &Installed, kept: &str, dropped: &str) {
+        assert_eq!(i.clashes.iter().map(|c| c.what).collect::<Vec<_>>(), KINDS);
+        assert!(i.clashes.iter().all(|c| c.kept == kept && c.dropped == dropped));
+    }
+
+    #[test]
+    fn an_extension_cannot_take_a_built_in_name() {
+        let plugins = Plugins::new(vec![&MAP, &PIRATE]);
+        assert_eq!(plugins.all()[0].info().id, "pirate", "it put itself first");
+        let mut s = Settings::default();
+        let i = plugins.installed(&s, None);
+        assert_eq!(holders(&i), ["map"]);
+        clashes(&i, "map", "pirate");
+        assert_eq!(
+            i.clashes[0].to_string(),
+            "map and pirate both have the command 'maps': map keeps it, pirate's is left out"
+        );
+        assert!(plugins.installed(&s, None).with(|| command("Maps")).is_none());
+        assert_eq!(plugins.all_commands().len(), 1);
+
+        // Nor while the built-in one is off: its name would change hands when it comes back.
+        s.set(&MAP.info(), false);
+        let i = plugins.installed(&s, None);
+        assert!(holders(&i).is_empty());
+        clashes(&i, "map", "pirate");
+
+        // A clash goes with the extension's switch.
+        s.set(&PIRATE.info(), false);
+        assert!(plugins.installed(&s, None).clashes.is_empty());
+    }
+
+    #[test]
+    fn between_equals_the_first_to_run_keeps_the_name() {
+        let i = Plugins::new(vec![&MAP, &ATLAS]).installed(&Settings::default(), None);
+        assert_eq!(holders(&i), ["atlas"]);
+        clashes(&i, "atlas", "map");
+
+        static OTHER: Named = Named {
+            id: "other",
+            name: "maps",
+            extension: true,
+            order: Order {
+                after: &[],
+                before: &[],
+            },
+        };
+        let i = Plugins::new(vec![&PIRATE, &OTHER]).installed(&Settings::default(), None);
+        assert_eq!(holders(&i), ["pirate"]);
+        clashes(&i, "pirate", "other");
     }
 }

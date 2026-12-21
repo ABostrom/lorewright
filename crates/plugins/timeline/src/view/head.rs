@@ -5,7 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::{BAND_H, LEFT, SCALE_H, TimelineView, timeline_u_to_year};
-use crate::model::{Calendar, Timeline};
+use lorewright_calendar_model::{Calendar, Timeline};
 
 /// The three layers of the strip's head.
 pub(super) struct Head {

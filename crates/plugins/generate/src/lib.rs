@@ -48,6 +48,7 @@ impl lorewright_plugin_ui::UiPlugin for Generate {
                 .under(300.)
                 .order(1)]
             },
+            takes: None,
             make: view::make,
         }]
     }

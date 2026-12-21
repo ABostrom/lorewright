@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use gpui_kit::{App, Entity, Hsla, Subscription, Window};
 use lorewright_core::{Schema, Vault};
-use lorewright_plugin_ui::{Ask, Handoff, Host, HostEvent, HostRef, OnEvent, Plugins, UiPlugin, ViewId};
+use lorewright_plugin_ui::{
+    Ask, Handoff, Host, HostEvent, HostRef, OnEvent, Plugins, Taker, UiPlugin, ViewId,
+};
 
 use crate::state::{Lore, LoreEvent};
 
@@ -104,6 +106,10 @@ impl Host for LoreHost {
             return;
         };
         self.lore.update(cx, |l, cx| l.hand_query(to.0, query, cx));
+    }
+
+    fn takers(&self, _: &App) -> Vec<Taker> {
+        lorewright_plugin_ui::takers(&with_views(), lorewright_plugin_ui::is_running)
     }
 
     fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff> {

@@ -219,74 +219,58 @@ impl Rule for OneWayLink {
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         let (vault, schema) = (cx.vault, cx.schema);
-        for r in schema.two_way() {
-            for (c, cn) in vault.notes.iter().enumerate() {
-                if !cn.components.contains(&r.child) {
-                    continue;
-                }
-                for p in vault.linked(c, &r.child_field) {
-                    let pn = &vault.notes[p];
-                    if pn.components.contains(&r.parent) && !vault.linked(p, &r.parent_field).contains(&c) {
-                        let mut f = Finding::new(
-                            &cn.rel,
-                            format!(
-                                "{}: [[{}]] but {} doesn't list it in {}",
-                                r.child_field, pn.stem, pn.stem, r.parent_field
-                            ),
-                        );
-                        f.fixes.push(Fix {
-                            name: "list-it",
-                            rel: pn.rel.clone(),
-                            op: "add",
-                            field: r.parent_field.clone(),
-                            value: format!("[[{}]]", cn.stem),
-                        });
-                        out.push(f);
-                    }
-                }
+        for l in schema.one_sided(vault) {
+            let (n, other) = (&vault.notes[l.note], &vault.notes[l.to]);
+            if l.from_child {
+                let mut f = Finding::new(
+                    &n.rel,
+                    format!(
+                        "{}: [[{}]] but {} doesn't list it in {}",
+                        l.field, other.stem, other.stem, l.back
+                    ),
+                );
+                f.fixes.push(Fix {
+                    name: "list-it",
+                    rel: other.rel.clone(),
+                    op: "add",
+                    field: l.back,
+                    value: format!("[[{}]]", n.stem),
+                });
+                out.push(f);
+                continue;
             }
-            for (p, pn) in vault.notes.iter().enumerate() {
-                if !pn.components.contains(&r.parent) {
-                    continue;
-                }
-                for c in vault.linked(p, &r.parent_field) {
-                    let cn = &vault.notes[c];
-                    if cn.components.contains(&r.child) && !vault.linked(c, &r.child_field).contains(&p) {
-                        let list = schema
-                            .field(&cn.components, &r.child_field)
-                            .is_some_and(|f| f.kind.starts_with("list"));
-                        let empty = cn.field(&r.child_field).is_none_or(|v| {
-                            let v = v.trim();
-                            v.is_empty() || v == "''" || v == "[]"
-                        });
-                        let mut f = Finding::new(
-                            &pn.rel,
-                            format!(
-                                "{} lists [[{}]] but its {} isn't [[{}]]",
-                                r.parent_field, cn.stem, r.child_field, pn.stem
-                            ),
-                        );
-                        // Linking back only where it can't overwrite another value.
-                        if list || empty {
-                            f.fixes.push(Fix {
-                                name: "link-back",
-                                rel: cn.rel.clone(),
-                                op: if list { "add" } else { "set" },
-                                field: r.child_field.clone(),
-                                value: format!("[[{}]]", pn.stem),
-                            });
-                        }
-                        f.fixes.push(Fix {
-                            name: "unlist",
-                            rel: pn.rel.clone(),
-                            op: "remove",
-                            field: r.parent_field.clone(),
-                            value: format!("[[{}]]", cn.stem),
-                        });
-                        out.push(f);
-                    }
-                }
+            let list = schema
+                .field(&other.components, &l.back)
+                .is_some_and(|f| f.kind.starts_with("list"));
+            let empty = other.field(&l.back).is_none_or(|v| {
+                let v = v.trim();
+                v.is_empty() || v == "''" || v == "[]"
+            });
+            let mut f = Finding::new(
+                &n.rel,
+                format!(
+                    "{} lists [[{}]] but its {} isn't [[{}]]",
+                    l.field, other.stem, l.back, n.stem
+                ),
+            );
+            // Linking back only where it can't overwrite another value.
+            if list || empty {
+                f.fixes.push(Fix {
+                    name: "link-back",
+                    rel: other.rel.clone(),
+                    op: if list { "add" } else { "set" },
+                    field: l.back,
+                    value: format!("[[{}]]", n.stem),
+                });
             }
+            f.fixes.push(Fix {
+                name: "unlist",
+                rel: n.rel.clone(),
+                op: "remove",
+                field: l.field,
+                value: format!("[[{}]]", other.stem),
+            });
+            out.push(f);
         }
     }
 }

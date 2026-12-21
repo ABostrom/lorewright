@@ -26,9 +26,6 @@ use lorewright_core::vault::Target;
 
 use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
 
-/// Fields that say where a note that isn't on the map itself is, in the order they are tried.
-const STAND_IN_FIELDS: [&str; 3] = ["location", "inside", "province"];
-
 mod edit;
 mod nav;
 mod panels;
@@ -360,7 +357,7 @@ impl MapView {
     }
 
     /// The note the map shows for note `i`: itself when it is on a map, otherwise the first placed
-    /// note its `location`, `inside` or `province` links to, so an event or a person shows where
+    /// note a field marked `place = true` in the types links to (`location`, `inside`...), so an event or a person shows where
     /// it happened or lives.
     pub(super) fn stand_in(&self, i: usize, cx: &App) -> usize {
         let Some(v) = self.host.vault(cx) else { return i };
@@ -375,7 +372,8 @@ impl MapView {
         if placed(i) {
             return i;
         }
-        STAND_IN_FIELDS
+        let fields = self.host.schema(cx).map(|s| s.place_fields()).unwrap_or_default();
+        fields
             .iter()
             .flat_map(|f| v.linked(i, f))
             .find(|&k| k != i && placed(k))
@@ -492,7 +490,7 @@ fn preview(image: &Path) -> Result<(PathBuf, (f32, f32)), String> {
     if let Ok((w, h)) = image::image_dimensions(&out) {
         return Ok((out, (w as f32, h as f32)));
     }
-    let (w, h) = crate::preview(image, &out, PREVIEW)?;
+    let (w, h) = lorewright_pictures::shrink(image, &out, PREVIEW)?;
     Ok((out, (w as f32, h as f32)))
 }
 

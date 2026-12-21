@@ -46,7 +46,7 @@ lorewright find "salt road"                  # every line with these words, and 
 impl lorewright_plugin_ui::UiPlugin for Graph {
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
         vec![lorewright_plugin_ui::ViewSpec {
-            panel: "GraphView",
+            panel: view::PANEL,
             label: "Graph",
             tooltip: "What the current note links to, and what links to it",
             home: lorewright_plugin_ui::DockPlacement::Center,
@@ -57,6 +57,11 @@ impl lorewright_plugin_ui::UiPlugin for Graph {
                 )
                 .under(320.)]
             },
+            takes: Some(lorewright_plugin_ui::Takes {
+                place: "in graph",
+                about: "Narrow the Graph to these notes: its rings, references and the notes chains pass through",
+                picked: false,
+            }),
             make: view::make,
         }]
     }

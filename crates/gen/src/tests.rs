@@ -15,7 +15,7 @@ fn vault(name: &str) -> std::path::PathBuf {
         r#"name = "character"
 [fields]
 race = { type = "link", to = ["race"] }
-location = { type = "text" }
+location = { type = "text", place = true }
 province = { type = "link", to = ["region"], inherit = true }
 affiliation = { type = "list<link>", to = ["faction"] }
 importance = { type = "enum", values = ["minor", "notable"], gen = { table = { minor = 1, notable = 0 } } }

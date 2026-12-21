@@ -200,7 +200,11 @@ pub fn html(vault: &Vault, h: &Handout, style: &str, title: bool, paper: Paper) 
     let mut body = mark_signature(&to_html(&hard_breaks(&h.text), &Inline { vault }));
     // A map handout with no picture of its own gets the world map around what it reveals.
     if style == "map" && !h.text.contains("![[") && !h.reveals.is_empty() {
-        let pic = match crate::excerpt::jpeg(vault, &h.reveals) {
+        let excerpt = match lorewright_map_api::MAPS.get() {
+            Some(maps) => (maps.excerpt)(vault, &h.reveals),
+            None => Err("the Map plugin is off".into()),
+        };
+        let pic = match excerpt {
             Ok(bytes) => format!(
                 "<img class=\"excerpt\" src=\"{}\" alt=\"\">\n",
                 data_url("image/jpeg", &bytes)

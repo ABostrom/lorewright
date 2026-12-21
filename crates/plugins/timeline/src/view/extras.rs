@@ -3,7 +3,7 @@ use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::*;
 
 use super::{Drag, TimelineView};
-use crate::model::{How, Timeline};
+use lorewright_calendar_model::{How, Timeline};
 
 impl TimelineView {
     /// The tray: events with no date yet.
