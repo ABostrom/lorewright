@@ -44,6 +44,20 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum ExtCmd {
+    /// The extensions installed on this computer, and where from.
+    List,
+    /// Build an extension folder's Rust code for wasm32-wasip2 into its extension.wasm.
+    Build { dir: PathBuf },
+    /// Build an extension folder and load it from there from now on, while you write it.
+    InstallDev { dir: PathBuf },
+    /// Install a built extension folder (extension.toml, extension.wasm, types/) for this user.
+    Install { dir: PathBuf },
+    /// Remove an extension by id (a dev extension is only forgotten, never deleted).
+    Uninstall { id: String },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
     /// Check notes against the trait schemas.
     Check {
@@ -219,6 +233,9 @@ enum Cmd {
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
     Rules,
+    /// Extensions: plugins other people write, run sandboxed (docs/Extensions.md).
+    #[command(subcommand)]
+    Extension(ExtCmd),
     /// A command a plugin adds (`lorewright plugins` lists them).
     #[command(external_subcommand)]
     Plugin(Vec<String>),
@@ -533,7 +550,7 @@ fn lift_globals(cli: &mut Cli) {
 
 /// The plugins built into the CLI: the ones with no UI.
 fn plugins() -> lorewright_plugin::Plugins {
-    lorewright_plugin::Plugins::new(vec![
+    let mut list: Vec<&'static dyn lorewright_plugin::Plugin> = vec![
         // First, so its map steps run first in `lorewright build`.
         &lorewright_map::MAP,
         &lorewright_lore_rules::LORE_RULES,
@@ -548,7 +565,80 @@ fn plugins() -> lorewright_plugin::Plugins {
         &lorewright_handout::HANDOUT,
         &lorewright_calendar::CALENDAR,
         &lorewright_rpg_pack::RPG_PACK,
-    ])
+    ];
+    // Then every extension installed on this computer, as plugins like the rest.
+    list.extend(
+        lorewright_extension_host::all()
+            .iter()
+            .map(|e| *e as &'static dyn lorewright_plugin::Plugin),
+    );
+    lorewright_plugin::Plugins::new(list)
+}
+
+fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
+    use lorewright_extension_host::{Extension, store};
+    match e {
+        ExtCmd::List => {
+            let rows: Vec<_> = store::installed()
+                .into_iter()
+                .map(|i| (Extension::load(&i.dir, i.source), i))
+                .collect();
+            if json {
+                let o: Vec<Json> = rows
+                    .iter()
+                    .map(|(m, i)| match m {
+                        Ok(x) => json!({"id": i.id, "name": x.manifest.name, "version": x.manifest.version, "source": i.source.name(), "dir": i.dir, "code": x.wasm_path().is_some()}),
+                        Err(err) => json!({"id": i.id, "source": i.source.name(), "dir": i.dir, "error": err}),
+                    })
+                    .collect();
+                println!("{}", json!({"extensions": o, "folder": store::extensions_dir()}));
+            } else if rows.is_empty() {
+                println!("No extensions installed ({}).", store::extensions_dir().display());
+            } else {
+                for (m, i) in &rows {
+                    match m {
+                        Ok(x) => println!(
+                            "{:<20} {:<8} {:<9} {}",
+                            i.id,
+                            x.manifest.version,
+                            i.source.name(),
+                            x.manifest.description
+                        ),
+                        Err(err) => {
+                            println!("{:<20} {:<8} {:<9} not loaded: {err}", i.id, "?", i.source.name())
+                        }
+                    }
+                }
+            }
+        }
+        ExtCmd::Build { dir } => match store::build(dir)? {
+            Some(p) => println!("Built {}", p.display()),
+            None => println!("Data only: nothing to build."),
+        },
+        ExtCmd::InstallDev { dir } => {
+            let m = store::dev_install(dir)?;
+            println!(
+                "Installed dev extension {} {} from {}",
+                m.id,
+                m.version,
+                dir.display()
+            );
+        }
+        ExtCmd::Install { dir } => {
+            let m = store::install_built(dir)?;
+            println!(
+                "Installed {} {} into {}",
+                m.id,
+                m.version,
+                store::install_dir(&m.id).display()
+            );
+        }
+        ExtCmd::Uninstall { id } => {
+            let from = store::uninstall(id)?;
+            println!("Removed {id} ({})", from.name());
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Stop with a clear message when a command's plugin is switched off for this vault.
@@ -565,6 +655,9 @@ fn need(root: &std::path::Path, id: &str) -> Res<()> {
 }
 
 fn run(cli: Cli) -> Res<ExitCode> {
+    if let Cmd::Extension(e) = &cli.cmd {
+        return cmd_extension(e, cli.json);
+    }
     let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
     // The vault's switched-on plugins add their checker rules and traits.
     plugins().install(&lorewright_plugin::Settings::load(&cli.root)?);
@@ -746,6 +839,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Stats => cmd_stats(&cx),
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
         Cmd::Rules => cmd_rules(&cx),
+        Cmd::Extension(_) => unreachable!("handled before the vault opens"),
         Cmd::Plugin(words) => {
             let (name, args) = words.split_first().ok_or("no command given")?;
             let settings = lorewright_plugin::Settings::load(&cx.root)?;
@@ -761,6 +855,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 vault: &cx.vault,
                 schema: cx.schema.as_ref(),
                 json: cx.json,
+                command: name,
             };
             let out = (command.run)(&pcx, args)?;
             if !out.is_empty() {

@@ -1,0 +1,4 @@
+name = "beast"
+
+[fields]
+habitat = { type = "text" }

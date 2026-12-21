@@ -134,6 +134,8 @@ pub struct CommandCx<'a> {
     pub schema: Option<&'a lorewright_core::Schema>,
     /// `--json` was given: print JSON.
     pub json: bool,
+    /// The command's name as typed, so one `run` can serve several commands (an extension's).
+    pub command: &'a str,
 }
 
 /// A CLI command a plugin adds. `run` gets the words after the command's name and returns what to

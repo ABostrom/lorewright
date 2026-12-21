@@ -32,6 +32,11 @@ pub fn all() -> Plugins {
     list.push(&lorewright_roles::ROLES);
     list.push(&lorewright_export::EXPORT);
     list.push(&lorewright_rpg_pack::RPG_PACK);
+    // Extensions installed on this computer: their checks, commands and types join the rest,
+    // and Settings switches them like any other plugin.
+    for e in lorewright_extension_host::all() {
+        list.push(*e);
+    }
     Plugins::new(list)
 }
 
