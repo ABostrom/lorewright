@@ -57,11 +57,9 @@ pub struct ArgInfo {
 fn built_in_effect(name: &str) -> Effect {
     match name {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
-        | "apply" | "undo" | "fix" | "build" | "maps new" | "maps place" | "views save" | "views rm"
-        | "act" => Effect::Writes,
+        | "apply" | "undo" | "fix" | "build" | "views save" | "views rm" | "act" => Effect::Writes,
         "mentions" => Effect::WritesWith("--link"),
         "gen" => Effect::WritesWith("--lock"),
-        "maps fill" => Effect::WritesWith("--save"),
         "plugins" => Effect::WritesWith("--on/--off"),
         "agents" => Effect::FilesWith("--write"),
         "types-rust" => Effect::FilesWith("--out"),
@@ -81,7 +79,7 @@ fn group_of(name: &str) -> &'static str {
         "set" | "add" | "remove" | "rename" | "move" | "move-folder" | "new" | "write" | "retype"
         | "apply" | "history" | "undo" | "actions" | "act" => "Change notes",
         "check" | "rules" | "fix" | "plugins" | "callouts" | "types-rust" => "Check and mend",
-        "gen" | "here" | "trace" | "maps" | "build" => "Maps, generators and build",
+        "gen" | "build" => "Maps, generators and build",
         "extension" => "Extensions",
         _ => "Other",
     }

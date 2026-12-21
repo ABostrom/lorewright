@@ -8,6 +8,17 @@ use serde::{Deserialize, Serialize};
 
 pub type Pt = [f64; 2];
 
+/// A point written as `"x,y"` map fractions.
+pub fn point(s: &str) -> Result<Pt, String> {
+    let (x, y) = s.split_once(',').ok_or(format!("a point is \"x,y\": {s}"))?;
+    let f = |v: &str| {
+        v.trim()
+            .parse::<f64>()
+            .map_err(|_| format!("a point is \"x,y\": {s}"))
+    };
+    Ok([f(x)?, f(y)?])
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Feature {
