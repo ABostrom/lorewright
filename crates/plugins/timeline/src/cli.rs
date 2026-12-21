@@ -6,7 +6,7 @@ use lorewright_plugin::clap::{self, CommandFactory, Parser, Subcommand};
 use lorewright_plugin::{Args, Command, CommandCx, Effect};
 use serde_json::{Value as Json, json};
 
-use crate::model::{self, Calendar, How, Mark, Timeline};
+use lorewright_calendar_model::timeline::{self as model, Calendar, How, Mark, Timeline};
 
 type Res<T> = Result<T, String>;
 

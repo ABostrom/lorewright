@@ -5,7 +5,7 @@
 //! A day is counted on the absolute year count the timeline uses; ages that number their own years
 //! only change how a date is written ([`Days::text`]).
 
-use lorewright_timeline::{Age, Calendar, Festival, Moon, world};
+use crate::timeline::{Age, Calendar, Festival, Moon, world};
 
 /// One day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
