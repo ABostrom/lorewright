@@ -299,23 +299,36 @@ function brender() {
     $("#bres").querySelectorAll("[data-box]").forEach((inp) => (inp.onchange = () => { bset(inp.dataset.box, inp.value); brender(); }));
     $("#bres").querySelectorAll("[data-open]").forEach((a) => (a.onclick = () => { bopen = bopen === a.dataset.open ? null : a.dataset.open; brender(); }));
   }
-  // A click opens the note, as a link does (Ctrl or middle click for a new tab). The small "i"
-  // shows its details beside the results without leaving them.
+  // With a mouse, a click selects (the details show beside the results) and a double-click
+  // opens, as in an asset browser; Ctrl or middle click opens a new tab. A tap on a touch screen
+  // opens, and the small "i" shows the details there instead.
+  const touch = !window.matchMedia("(hover: hover)").matches;
+  const select = (i) => {
+    bsel = i;
+    $("#bres").querySelectorAll("[data-i]").forEach((el) => el.classList.toggle("sel", +el.dataset.i === i));
+    bdetails(out);
+    if (i != null && narrow.matches) sidebars.open("right");
+  };
   $("#bres").querySelectorAll("[data-peek]").forEach((b) => (b.onclick = (e) => {
     e.preventDefault(); e.stopPropagation();
-    bsel = bsel === +b.dataset.peek ? null : +b.dataset.peek; brender();
-    if (bsel != null && narrow.matches) sidebars.open("right");
+    select(bsel === +b.dataset.peek ? null : +b.dataset.peek);
   }));
-  $("#bres").querySelectorAll("tr[data-i]").forEach((tr) => (tr.onclick = (e) => {
-    if (e.target.closest("a, button")) return;
-    const to = href(notes[+tr.dataset.i].n);
-    if (e.ctrlKey || e.metaKey) window.open(to, "_blank"); else location.hash = to;
-  }));
+  $("#bres").querySelectorAll("[data-i]").forEach((el) => {
+    const i = +el.dataset.i, to = href(notes[i].n);
+    el.onclick = (e) => {
+      if (e.target.closest("button")) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey) { e.preventDefault(); window.open(to, "_blank"); return; }
+      e.preventDefault();
+      if (touch || e.detail >= 2) location.hash = to; else select(i);
+    };
+  });
   bdetails(out);
   bviews();
 }
 function bdetails(out) {
-  if (bsel == null) { $("#right").innerHTML = ""; return; }
+  // Nothing selected: a hint, so the column is already there and the first click doesn't shift
+  // the results under the mouse (which would turn a double-click into two clicks on two notes).
+  if (bsel == null) { $("#right").innerHTML = narrow.matches ? "" : `<div class="side muted"><p>Click a note to see it here. Double-click opens it.</p></div>`; return; }
   const n = notes[bsel];
   const fm = Object.fromEntries(parseFm(n.fm));
   const first = (/<p>([\s\S]*?)<\/p>/.exec(n.h) || [, ""])[1];

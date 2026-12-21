@@ -410,8 +410,11 @@ impl MapView {
     fn centre_on(&mut self, at: [f64; 2]) {
         let Some((w, h)) = self.content() else { return };
         let (vw, vh) = self.view_size();
-        self.pan = point(px(vw / 2. - at[0] as f32 * w), px(vh / 2. - at[1] as f32 * h));
-        self.clamp_pan();
+        // Tidy edges here: a jump to a place shouldn't leave the map hanging half off the view.
+        self.pan = point(
+            px(tidy_axis(vw / 2. - at[0] as f32 * w, w, vw)),
+            px(tidy_axis(vh / 2. - at[1] as f32 * h, h, vh)),
+        );
     }
 
     /// Zoom to `z`, keeping the map point under `anchor` (a position in the view) where it is.
@@ -517,6 +520,16 @@ fn wheel_zoom(lines: f32) -> f32 {
 /// length and `view` the view's. The middle of the view must land on the map.
 fn clamp_axis(pan: f32, content: f32, view: f32) -> f32 {
     pan.clamp(view / 2. - content, view / 2.)
+}
+
+/// One axis of the pan, kept tidy: centred when the map is shorter than the view, edge to edge
+/// otherwise. Used when the map jumps to a place, not when the wheel or a drag moves it.
+fn tidy_axis(pan: f32, content: f32, view: f32) -> f32 {
+    if content <= view {
+        (view - content) / 2.
+    } else {
+        pan.clamp(view - content, 0.)
+    }
 }
 
 impl Panel for MapView {
@@ -1300,7 +1313,7 @@ impl Render for MapView {
 
 #[cfg(test)]
 mod wheel_tests {
-    use super::{clamp_axis, wheel_zoom};
+    use super::{clamp_axis, tidy_axis, wheel_zoom};
 
     /// Zoom one axis about `anchor` the way `MapView::zoom_at` does, then clamp.
     fn zoom_axis(pan: f32, content: f32, view: f32, anchor: f32, by: f32) -> (f32, f32) {
@@ -1322,6 +1335,15 @@ mod wheel_tests {
         assert_eq!(clamp_axis(900., 4000., 1000.), 500.);
         assert_eq!(clamp_axis(-9000., 4000., 1000.), -3500.);
         assert_eq!(clamp_axis(-200., 4000., 1000.), -200.);
+    }
+
+    #[test]
+    fn jumping_to_a_place_keeps_tidy_edges() {
+        // Map shorter than the view: centred, whatever place it was asked to centre on.
+        assert_eq!(tidy_axis(-300., 600., 1000.), 200.);
+        // Longer: edge to edge.
+        assert_eq!(tidy_axis(400., 4000., 1000.), 0.);
+        assert_eq!(tidy_axis(-3500., 4000., 1000.), -3000.);
     }
 
     #[test]

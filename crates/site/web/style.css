@@ -129,12 +129,12 @@ svg text { fill: var(--fg); font-size: 12px; }
 .tile:hover { border-color: var(--accent); text-decoration: none; }
 .btable td a { color: inherit; text-decoration: none; }
 .btable td a:hover { text-decoration: underline; }
-/* The "details here" button on a tile or row: on hover with a mouse, always on touch. */
+/* The "details here" button on a tile or row: touch screens only (a click selects with a mouse). */
 .peekb { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--muted); font: italic bold 12px/18px Georgia, serif; cursor: pointer; }
 .peekb:hover { color: var(--fg); border-color: var(--accent); }
 .tile .peekb { position: absolute; top: 6px; right: 6px; z-index: 1; }
 .btable .peekb { margin-right: 6px; vertical-align: middle; }
-@media (hover: hover) { .tile:not(.sel):not(:hover):not(:focus-within) .peekb, .btable tr:not(.sel):not(:hover):not(:focus-within) .peekb { opacity: 0; } }
+@media (hover: hover) { .peekb { display: none; } }
 input.bad { border-color: var(--missing) !important; outline-color: var(--missing); }
 .err { color: var(--missing); font-size: 12px; margin: 4px 0; }
 .err:empty { display: none; }
