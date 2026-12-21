@@ -14,6 +14,7 @@ use lorewright_core::vault::Vault;
 use lorewright_plugin_ui::{HostRef, MadeView};
 
 use crate::model::{Case, Holder, Knowledge, Truth};
+use crate::write::{NewClaim, with_claim};
 
 /// Makes the panel for the app.
 pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
@@ -33,62 +34,6 @@ pub struct ClaimsView {
     /// How the last "Add" went.
     said: String,
     _subs: Vec<Subscription>,
-}
-
-/// What "Add" writes: a claim that's false, a secret truth, or a question left open.
-#[derive(Clone, Copy)]
-enum NewClaim {
-    False,
-    Secret,
-    Open,
-}
-
-impl NewClaim {
-    /// The callout's head and its lines after the title.
-    fn callout(self) -> (&'static str, &'static str) {
-        match self {
-            NewClaim::False => ("claim", "> truth:: false\n"),
-            NewClaim::Secret => ("truth", ""),
-            NewClaim::Open => ("claim", "> truth:: open\n"),
-        }
-    }
-}
-
-/// A block id from a claim's first words: `The well is poisoned` -> `well-is-poisoned`,
-/// made unique within `body`.
-fn block_id(title: &str, body: &str) -> String {
-    let words: Vec<String> = title
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
-        .filter(|w| !matches!(w.as_str(), "the" | "a" | "an"))
-        .take(4)
-        .collect();
-    let base = if words.is_empty() {
-        "claim".to_string()
-    } else {
-        words.join("-")
-    };
-    let taken = |id: &str| body.contains(&format!("^{id}"));
-    let mut id = base.clone();
-    let mut n = 2;
-    while taken(&id) {
-        id = format!("{base}-{n}");
-        n += 1;
-    }
-    id
-}
-
-/// `body` with the new callout at its end.
-fn with_claim(body: &str, kind: NewClaim, title: &str) -> String {
-    let (head, rest) = kind.callout();
-    let id = block_id(title, body);
-    let mut out = body.trim_end().to_string();
-    if !out.is_empty() {
-        out.push_str("\n\n");
-    }
-    out.push_str(&format!("> [!{head}] {title} ^{id}\n{rest}"));
-    out
 }
 
 impl ClaimsView {
@@ -644,28 +589,5 @@ impl ClaimsView {
             .overflow_y_scroll()
             .child(list)
             .into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{NewClaim, block_id, with_claim};
-
-    #[test]
-    fn new_claims_get_their_own_ids() {
-        assert_eq!(block_id("The well is poisoned!", ""), "well-is-poisoned");
-        assert_eq!(
-            block_id("The well is poisoned", "x ^well-is-poisoned"),
-            "well-is-poisoned-2"
-        );
-        assert_eq!(block_id("??", ""), "claim");
-        assert_eq!(
-            with_claim("Text.\n", NewClaim::False, "She drowned"),
-            "Text.\n\n> [!claim] She drowned ^she-drowned\n> truth:: false\n"
-        );
-        assert_eq!(
-            with_claim("", NewClaim::Secret, "He lives"),
-            "> [!truth] He lives ^he-lives\n"
-        );
     }
 }

@@ -8,7 +8,7 @@ plugin: "[[Knowledge]]"
 fixers: []
 covers:
   - crates/plugins/knowledge/**
-verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
+verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 ---
 # Unknown claim
 
