@@ -44,6 +44,13 @@ impl lorewright_plugin_ui::UiPlugin for TimelinePlugin {
             label: "Timeline",
             tooltip: "Every dated note on one strip, by age",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::EVERYTHING,
+                    lorewright_plugin_ui::DockPlacement::Center,
+                )
+                .order(2)]
+            },
             make: view::make,
         }]
     }

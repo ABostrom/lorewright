@@ -34,6 +34,14 @@ impl lorewright_plugin_ui::UiPlugin for Generate {
             label: "Generate",
             tooltip: "Generate villages, people and buildings from the open note or a map point",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: const {
+                &[lorewright_plugin_ui::Slot::new(
+                    lorewright_plugin_ui::workspace::EVERYTHING,
+                    lorewright_plugin_ui::DockPlacement::Right,
+                )
+                .under(300.)
+                .order(1)]
+            },
             make: view::make,
         }]
     }

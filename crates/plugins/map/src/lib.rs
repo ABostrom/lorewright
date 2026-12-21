@@ -68,14 +68,38 @@ fn maps_step(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<St
     Ok(out.lines)
 }
 
+/// The workspace built round the map.
+#[cfg(feature = "ui")]
+const WORKSPACE: &str = "Map";
+
 #[cfg(feature = "ui")]
 impl lorewright_plugin_ui::UiPlugin for MapPlugin {
+    fn workspaces(&self) -> Vec<lorewright_plugin_ui::WorkspaceSpec> {
+        vec![lorewright_plugin_ui::WorkspaceSpec {
+            name: WORKSPACE,
+            about: "The map in the middle, with the note and its details beside it",
+            note: lorewright_plugin_ui::DockPlacement::Right,
+            open: [false, true, false],
+            sizes: [240., 440., 220.],
+        }]
+    }
+
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
         vec![lorewright_plugin_ui::ViewSpec {
             panel: "MapView",
             label: "Map",
             tooltip: "The world map: every placed note, click to open",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: const {
+                &[
+                    lorewright_plugin_ui::Slot::new(
+                        lorewright_plugin_ui::workspace::EVERYTHING,
+                        lorewright_plugin_ui::DockPlacement::Center,
+                    )
+                    .order(1),
+                    lorewright_plugin_ui::Slot::new(WORKSPACE, lorewright_plugin_ui::DockPlacement::Center),
+                ]
+            },
             make: view::make,
         }]
     }

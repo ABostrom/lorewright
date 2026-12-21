@@ -87,6 +87,7 @@ impl lorewright_plugin_ui::UiPlugin for HandoutPlugin {
             label: "Handout",
             tooltip: "The open handout as the players will get it: print it, or export a PDF or a picture",
             home: lorewright_plugin_ui::DockPlacement::Center,
+            slots: &[],
             make: view::make,
         }]
     }
