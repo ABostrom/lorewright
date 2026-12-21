@@ -15,8 +15,11 @@ pub enum DateCmd {
     /// Set a note's date (or with --end, when it ended). Writes back to the field the date came
     /// from where it can, else `date` / `end`.
     Set {
+        /// The note.
         note: String,
+        /// The date in the world's form (`2A 450`, `c. 450`, `after [[Event]]`).
         date: String,
+        /// Set when it ended instead.
         #[arg(long)]
         end: bool,
     },

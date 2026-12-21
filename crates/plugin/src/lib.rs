@@ -190,9 +190,42 @@ pub struct CommandCx<'a> {
 #[derive(Clone, Copy)]
 pub struct Command {
     pub name: &'static str,
-    /// One line for `lorewright plugins`: what it does and its arguments.
+    /// One line for `lorewright plugins`: its arguments, then a colon and what it does
+    /// (`"<note> [--up n]: parents, children and partners"`).
     pub about: &'static str,
+    /// The rest of `lorewright <name> --help`: each argument and option, what it prints, and
+    /// examples. Empty is allowed; agents read it through `lorewright commands --json`.
+    pub help: &'static str,
     pub run: fn(&CommandCx, &[String]) -> Result<String, String>,
+}
+
+impl Command {
+    /// The arguments part of `about` (before the first `": "`), without a leading copy of the
+    /// command's own name, and the summary after it. An `about` with no arguments part is all
+    /// summary.
+    pub fn usage_and_summary(&self) -> (String, String) {
+        split_about(self.name, self.about)
+    }
+}
+
+/// Split an `about` line into its arguments and its summary (see [`Command::usage_and_summary`]).
+pub fn split_about(name: &str, about: &str) -> (String, String) {
+    let about = about.trim();
+    let about = about
+        .strip_prefix(name)
+        .filter(|rest| rest.is_empty() || rest.starts_with([' ', ':']))
+        .map(str::trim_start)
+        .unwrap_or(about);
+    let looks_like_args = |s: &str| s.is_empty() || s.starts_with(['<', '[', '-', '"']);
+    match about.split_once(": ") {
+        Some((args, what)) if looks_like_args(args.trim()) => {
+            (args.trim().to_string(), what.trim().to_string())
+        }
+        _ => match about.strip_prefix(':') {
+            Some(rest) => (String::new(), rest.trim().to_string()),
+            None => (String::new(), about.to_string()),
+        },
+    }
 }
 
 pub use lorewright_core::check::Rule as CheckRule;

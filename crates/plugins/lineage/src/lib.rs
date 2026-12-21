@@ -29,6 +29,16 @@ impl Plugin for Lineage {
         vec![Command {
             name: "family",
             about: "<note> [--steps N]: a family chart as a ```mermaid block (Obsidian draws it)",
+            help: concat!(
+                "Arguments:\n",
+                "  <note>      the person the chart is centred on\n",
+                "Options:\n",
+                "  --steps N   how many links out from them to draw (default 3)\n",
+                "Prints a ```mermaid block to paste into a note; Obsidian and Lorewright draw it.\n",
+                "Examples:\n",
+                "  lorewright family \"Aldric Vey\"\n",
+                "  lorewright family \"Aldric Vey\" --steps 2"
+            ),
             run: cmd_family,
         }]
     }
