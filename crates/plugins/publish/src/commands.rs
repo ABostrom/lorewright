@@ -21,7 +21,7 @@ pub fn all() -> Vec<Command> {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: run_status,
+            run: &run_status,
         },
         Command {
             name: "pull",
@@ -34,7 +34,7 @@ pub fn all() -> Vec<Command> {
             effect: Effect::Git,
             group: "",
             args: None,
-            run: run_pull,
+            run: &run_pull,
         },
         Command {
             name: "publish",
@@ -52,7 +52,7 @@ pub fn all() -> Vec<Command> {
             effect: Effect::Git,
             group: "",
             args: None,
-            run: run_publish,
+            run: &run_publish,
         },
         Command {
             name: "sync",
@@ -73,7 +73,7 @@ pub fn all() -> Vec<Command> {
             effect: Effect::Git,
             group: "",
             args: None,
-            run: run_sync,
+            run: &run_sync,
         },
     ]
 }
@@ -97,7 +97,7 @@ pub fn history() -> Vec<Command> {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: run_versions,
+            run: &run_versions,
         },
         Command {
             name: "compare",
@@ -117,7 +117,7 @@ pub fn history() -> Vec<Command> {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: run_compare,
+            run: &run_compare,
         },
         Command {
             name: "restore",
@@ -137,7 +137,7 @@ pub fn history() -> Vec<Command> {
             effect: Effect::Writes,
             group: "",
             args: None,
-            run: run_restore,
+            run: &run_restore,
         },
         Command {
             name: "deleted",
@@ -151,7 +151,7 @@ pub fn history() -> Vec<Command> {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: run_deleted,
+            run: &run_deleted,
         },
         Command {
             name: "since",
@@ -168,7 +168,7 @@ pub fn history() -> Vec<Command> {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: run_since,
+            run: &run_since,
         },
     ]
 }

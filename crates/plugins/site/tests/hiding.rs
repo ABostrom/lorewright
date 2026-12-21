@@ -43,15 +43,8 @@ fn build(root: &Path, public: bool) -> Built {
         args.push("--public".into());
     }
     let cx = CommandCx {
-        root,
-        vault: &vault,
-        schema: None,
-        json: false,
-        dry_run: false,
-        force: false,
         quiet: true,
-        command: "site",
-        exit: Default::default(),
+        ..CommandCx::new(root, &vault, None, "site")
     };
     let site = lorewright_site_plugin::SITE.commands()[0];
     site.call(&cx, &args).unwrap();

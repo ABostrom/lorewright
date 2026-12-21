@@ -201,6 +201,45 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// A plugin's manifest is written when it is packed and read when it is loaded: nothing may be
+    /// lost on the way, and a command's help must read as if it were built in.
+    #[test]
+    fn every_plugin_survives_its_manifest() {
+        use lorewright_plugin::manifest::{ArgsSpec, CommandSpec, Manifest};
+        for p in built_in() {
+            let m = Manifest::of(p, "1.0.0");
+            let back = Manifest::read(&m.to_toml()).unwrap_or_else(|e| panic!("{}: {e}", m.id));
+            assert_eq!(m, back);
+            for (spec, was) in m.commands.iter().zip(p.commands()) {
+                let CommandSpec { args, .. } = spec;
+                let now = spec.command(was.run);
+                assert_eq!(
+                    (now.name, now.about, now.help, now.effect, now.group),
+                    (was.name, was.about, was.help, was.effect, was.group)
+                );
+                let Some(was) = was.args else {
+                    assert!(args.is_none());
+                    continue;
+                };
+                let now = now.args.unwrap();
+                assert_eq!(now.effects, was.effects);
+                let (mut now, mut was) = ((now.clap)(), (was.clap)());
+                assert_eq!(ArgsSpec::of(&now), ArgsSpec::of(&was));
+                now.build();
+                was.build();
+                assert_eq!(helps(&now), helps(&was));
+            }
+        }
+    }
+
+    /// The help of a command and everything under it.
+    fn helps(c: &lorewright_plugin::clap::Command) -> Vec<String> {
+        let mut c = c.clone();
+        let mut out = vec![c.render_help().to_string(), c.render_long_help().to_string()];
+        out.extend(c.get_subcommands().flat_map(helps));
+        out
+    }
+
     #[test]
     fn built_in_plugins_do_not_clash() {
         let plugins = Plugins::new(built_in());

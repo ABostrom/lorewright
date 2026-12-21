@@ -21,10 +21,10 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: GROUP,
             args: Some(Args {
-                clap: TimelineArgs::command,
+                clap: &TimelineArgs::command,
                 effects: &[],
             }),
-            run: run_timeline,
+            run: &run_timeline,
         },
         Command {
             name: "when",
@@ -33,10 +33,10 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: GROUP,
             args: Some(Args {
-                clap: WhenArgs::command,
+                clap: &WhenArgs::command,
                 effects: &[],
             }),
-            run: run_when,
+            run: &run_when,
         },
         Command {
             name: "between",
@@ -45,10 +45,10 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: GROUP,
             args: Some(Args {
-                clap: BetweenArgs::command,
+                clap: &BetweenArgs::command,
                 effects: &[],
             }),
-            run: run_between,
+            run: &run_between,
         },
         Command {
             name: "alive",
@@ -57,10 +57,10 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: GROUP,
             args: Some(Args {
-                clap: AliveArgs::command,
+                clap: &AliveArgs::command,
                 effects: &[],
             }),
-            run: run_alive,
+            run: &run_alive,
         },
         Command {
             name: "date",
@@ -69,10 +69,10 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Writes,
             group: GROUP,
             args: Some(Args {
-                clap: DateArgs::command,
+                clap: &DateArgs::command,
                 effects: &[],
             }),
-            run: run_date,
+            run: &run_date,
         },
         Command {
             name: "dates",
@@ -81,10 +81,10 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Writes,
             group: GROUP,
             args: Some(Args {
-                clap: DatesArgs::command,
+                clap: &DatesArgs::command,
                 effects: &[],
             }),
-            run: run_dates,
+            run: &run_dates,
         },
     ]
 }
@@ -301,7 +301,7 @@ fn run_timeline(cx: &CommandCx, args: &[String]) -> Res<String> {
         if cx.json {
             // The JSON list stays a list; undated notes are `lorewright timeline --json` ->
             // nothing extra, so scripts can rely on the shape. Report them on stderr instead.
-            eprintln!(
+            cx.warn(format!(
                 "{} undated: {}",
                 tl.loose.len(),
                 tl.loose
@@ -309,7 +309,7 @@ fn run_timeline(cx: &CommandCx, args: &[String]) -> Res<String> {
                     .map(|l| l.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ")
-            );
+            ));
         } else {
             out.push("— not placed yet".into());
             for l in &tl.loose {
@@ -458,15 +458,8 @@ mod tests {
     fn run(command: &str, words: &[&str]) -> (Res<String>, u8) {
         let (dir, v) = vault();
         let cx = CommandCx {
-            root: dir.path(),
-            vault: &v,
-            schema: None,
-            json: false,
             dry_run: true,
-            force: false,
-            quiet: false,
-            command,
-            exit: Default::default(),
+            ..CommandCx::new(dir.path(), &v, None, command)
         };
         let c = commands().into_iter().find(|c| c.name == command).unwrap();
         let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();

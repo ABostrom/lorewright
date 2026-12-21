@@ -46,6 +46,66 @@ impl Vault {
         }
     }
 
+    /// A vault from its parts, for a plugin's sandbox, which is handed the notes rather than
+    /// reading them. `files` are every file's path from `root`, `/`-separated, as
+    /// [`Vault::files`] lists them.
+    pub fn assemble(root: PathBuf, docs: PathBuf, notes: Vec<Note>, files: Vec<String>) -> Self {
+        let mut v = Vault {
+            root,
+            docs,
+            notes,
+            ..Vault::empty()
+        };
+        v.index_names();
+        v.set_files(files);
+        v
+    }
+
+    /// Every file an attachment link can reach, by path from the vault's root: one per file name.
+    pub fn files(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .attachments
+            .values()
+            .map(|p| {
+                let rel = p.strip_prefix(&self.root).unwrap_or(p);
+                rel.components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Replace the list of files, as [`Vault::files`] gives it.
+    pub fn set_files(&mut self, files: Vec<String>) {
+        self.files.clear();
+        self.attachments.clear();
+        for f in files {
+            let name = f.rsplit('/').next().unwrap_or(&f).to_lowercase();
+            self.attachments
+                .entry(name.clone())
+                .or_insert_with(|| self.root.join(&f));
+            self.files.insert(name);
+        }
+    }
+
+    fn index_names(&mut self) {
+        self.by_stem.clear();
+        for (i, n) in self.notes.iter().enumerate() {
+            self.by_stem.entry(n.stem.to_lowercase()).or_default().push(i);
+        }
+    }
+
+    /// Where a file is on disk, by its path from docs/; `../maps/world.json` is beside docs/.
+    pub fn path_of(&self, rel: &str) -> PathBuf {
+        match (rel.strip_prefix("../"), self.docs.parent()) {
+            (Some(beside), Some(up)) => up.join(beside),
+            _ => self.docs.join(rel),
+        }
+    }
+
     /// `root` is the repo; notes live in `root/docs` when that exists, else in `root` itself.
     pub fn open(root: &Path) -> std::io::Result<Self> {
         let docs = if root.join("docs").is_dir() {
@@ -103,8 +163,18 @@ impl Vault {
     pub fn read_file(&self, rel: &str) -> Option<String> {
         match self.planned.get(rel) {
             Some(text) => text.clone(),
-            None => std::fs::read_to_string(self.docs.join(rel)).ok(),
+            None => std::fs::read_to_string(self.path_of(rel)).ok(),
         }
+    }
+
+    /// The files [`Vault::read_file`] answers for without the disk, with their text.
+    pub fn planned_texts(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.planned.iter().map(|(rel, t)| (rel.as_str(), t.as_deref()))
+    }
+
+    /// Hold files' text for [`Vault::read_file`], in place of what was held before.
+    pub fn set_planned(&mut self, files: impl IntoIterator<Item = (String, Option<String>)>) {
+        self.planned = files.into_iter().collect();
     }
 
     /// Files that aren't notes and that the change being checked writes (true) or deletes (false).
@@ -213,10 +283,31 @@ impl Vault {
         for i in gone.into_iter().rev() {
             self.notes.remove(i);
         }
-        self.by_stem.clear();
-        for (i, n) in self.notes.iter().enumerate() {
-            self.by_stem.entry(n.stem.to_lowercase()).or_default().push(i);
+        self.index_names();
+    }
+
+    /// Take in notes as another copy of this vault has them, and drop the ones it no longer has.
+    pub fn sync(&mut self, notes: Vec<Note>, gone: &[String]) {
+        if notes.is_empty() && gone.is_empty() {
+            return;
         }
+        if !gone.is_empty() {
+            let gone: std::collections::HashSet<&str> = gone.iter().map(String::as_str).collect();
+            self.notes.retain(|n| !gone.contains(n.rel.as_str()));
+        }
+        let at: HashMap<String, usize> = self
+            .notes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.rel.clone(), i))
+            .collect();
+        for n in notes {
+            match at.get(&n.rel) {
+                Some(&i) => self.notes[i] = n,
+                None => self.notes.push(n),
+            }
+        }
+        self.index_names();
     }
 
     /// Re-read one note from disk after it was saved.

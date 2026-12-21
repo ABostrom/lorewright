@@ -59,17 +59,10 @@ fn world(tag: &str) -> (Vault, PathBuf) {
     (Vault::open(&root).unwrap(), root)
 }
 
-fn cx<'a>(v: &'a Vault, root: &'a PathBuf, json: bool) -> CommandCx<'a> {
+fn cx<'a>(v: &'a Vault, root: &'a std::path::Path, json: bool) -> CommandCx<'a> {
     CommandCx {
-        root,
-        vault: v,
-        schema: None,
         json,
-        dry_run: false,
-        force: false,
-        quiet: false,
-        command: "",
-        exit: Default::default(),
+        ..CommandCx::new(root, v, None, "")
     }
 }
 
@@ -211,7 +204,7 @@ fn brings_claim_and_account_traits() {
 fn secrets_and_stances_are_hidden_from_the_public() {
     use lorewright_core::visibility::{Trust, cut_with};
     let md = "A.\n> [!truth] What happened ^t\n> The mill was burned.\n\nB.\n> [!truth] Known\n> secret:: false\n> Everyone knows.\n\n> [!claim] An accident ^c\n> truth:: false\n> told_by:: [[Aren]] (lie)\n> It was an accident.\n\n> [!claim] Hushed\n> secret:: true\n> Nobody says it.\n\nC.";
-    let s = cut_with(md, Trust::Public, &KNOWLEDGE.visibility(md));
+    let s = cut_with(md, Trust::Public, &hidden(md));
     assert!(!s.contains("mill was burned"), "{s}");
     assert!(s.contains("Everyone knows.") && !s.contains("secret::"), "{s}");
     assert!(
@@ -220,5 +213,5 @@ fn secrets_and_stances_are_hidden_from_the_public() {
     );
     assert!(!s.contains("Nobody says it"), "{s}");
     assert!(s.contains("A.") && s.contains("C."), "{s}");
-    assert_eq!(cut_with(md, Trust::Full, &KNOWLEDGE.visibility(md)), md);
+    assert_eq!(cut_with(md, Trust::Full, &hidden(md)), md);
 }
