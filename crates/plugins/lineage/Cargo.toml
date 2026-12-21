@@ -5,6 +5,11 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
+[package.metadata.lorewright]
+# Plugin crates used as libraries: secret kin ties need Knowledge on; the one-way-link
+# rule's code finds kin to write back, whether or not vault-rules is on.
+uses = ["lorewright-knowledge", "lorewright-vault-rules"]
+
 [features]
 # The desktop panel. Without it the crate is the kin maths and the CLI commands.
 ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]

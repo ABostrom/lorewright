@@ -349,6 +349,28 @@ Lineage requires Ties and builds its family graph through Ties' `ties.graph` ser
 service's type still lives in the offering crate; moving shared types into their own crate is
 part of the 1.0 restructure.
 
+### One plugin crate using another
+
+A plugin crate may depend on another plugin's crate in one of two ways, and a registry test
+(`plugin_crates_depend_on_each_other_openly`) fails the build when it does neither:
+
+- **It requires that plugin** (`requires()`), and is off whenever that one is off. Lineage
+  requires Ties.
+- **It uses the crate as a library**, listed in its `Cargo.toml`, and leaves that part out while
+  the plugin is off, by asking `lorewright_plugin::is_running("<id>")`:
+
+  ```toml
+  [package.metadata.lorewright]
+  uses = ["lorewright-lineage", "lorewright-map"]
+  ```
+
+  The website draws family lists with Lineage's code and maps with the Map's, but a vault with
+  Lineage off gets a site without family lists, not no site. A map handout's picture needs the
+  Map on; secret kin ties need Knowledge on.
+
+Crates that aren't plugins (the core, `lorewright-gen`, `lorewright-site`, the Map's
+`lorewright-map-data`) are free to depend on. Dev-dependencies don't count.
+
 ## Experimental plugins
 
 `Info::experimental` marks a plugin still being tried out: the Plugins page and `lorewright

@@ -143,8 +143,12 @@ fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     ))
 }
 
-/// Every map: the world map, then maps of single places, each picture shrunk into files/.
+/// Every map: the world map, then maps of single places, each picture shrunk into files/. None
+/// while the Map plugin is off.
 fn maps(root: &Path, out: &Path) -> Result<Vec<lorewright_site::Map>, String> {
+    if !lorewright_plugin::is_running("map") {
+        return Ok(Vec::new());
+    }
     let atlas = lorewright_map::atlas::Atlas::load(root);
     let mut maps = Vec::new();
     for (k, m) in atlas.maps.iter().enumerate() {

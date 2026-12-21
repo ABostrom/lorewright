@@ -1,7 +1,8 @@
 //! What plugins add to the website's note pages: family (every site), and on a GM site (not
 //! `--public`) the note's claims and, for a handout, a page to print. The public site keeps the
 //! wiki's hiding rules: hidden notes never appear in a family list, and claims (which say who
-//! lies) and handouts (under `Story/`) stay off it entirely.
+//! lies) and handouts (under `Story/`) stay off it entirely. Each part is left out while its
+//! plugin is switched off: the site uses their code, but follows their switches.
 
 use std::path::Path;
 
@@ -10,10 +11,12 @@ use serde_json::{Value, json};
 
 /// The extras hook for `lorewright site`, and the handout pages it links to (written into `out`).
 pub fn extras(vault: &Vault, out: &Path, public: bool) -> Result<lorewright_site::Extras, String> {
-    let family = lorewright_lineage::kin::family(vault);
-    let knowledge = (!public).then(|| lorewright_knowledge::model::Knowledge::of(vault));
+    use lorewright_plugin::is_running;
+    let family = is_running("lineage").then(|| lorewright_lineage::kin::family(vault));
+    let knowledge =
+        (!public && is_running("knowledge")).then(|| lorewright_knowledge::model::Knowledge::of(vault));
     let mut handouts = std::collections::HashSet::new();
-    if !public {
+    if !public && is_running("handout") {
         let paper = lorewright_handout::page::paper(&vault.root);
         for (i, n) in vault.notes.iter().enumerate() {
             if !lorewright_handout::is_handout(n) {
@@ -30,7 +33,9 @@ pub fn extras(vault: &Vault, out: &Path, public: bool) -> Result<lorewright_site
     }
     Ok(Box::new(move |v, i, site| {
         let mut x = serde_json::Map::new();
-        if family.has_kin(i) {
+        if let Some(family) = &family
+            && family.has_kin(i)
+        {
             let kin: Vec<Value> = family
                 .kin_list(v, i, 2)
                 .into_iter()

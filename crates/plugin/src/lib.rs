@@ -180,6 +180,13 @@ pub trait Plugin: Sync {
     fn points(&self) -> Vec<Point> {
         Vec::new()
     }
+
+    /// The plugin's Rust type path (`lorewright_lineage::Lineage`), which says the crate it
+    /// lives in. Leave it as it is: the registry's tests use it to check crate dependencies.
+    #[doc(hidden)]
+    fn type_path(&self) -> &'static str {
+        std::any::type_name::<Self>()
+    }
 }
 
 pub use lorewright_core::hook::{Handler, Hook, HookCx, OnFailure, Point};
@@ -204,6 +211,20 @@ pub fn service<T: 'static>(name: &str) -> Option<&'static T> {
         .iter()
         .find(|(_, s)| s.name == name)
         .and_then(|(_, s)| s.value.downcast_ref::<T>())
+}
+
+/// The plugins running since the last [`Plugins::install_services`]; None until then.
+static RUNNING: RwLock<Option<Vec<&'static str>>> = RwLock::new(None);
+
+/// Whether plugin `id` runs in this vault: a plugin that uses another's code as a library (the
+/// site drawing family trees with Lineage's) checks this and leaves that part out when it is
+/// off. True when no plugins were installed (a library caller, a test).
+pub fn is_running(id: &str) -> bool {
+    RUNNING
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_none_or(|ids| ids.contains(&id))
 }
 
 /// Which plugin offers a service, if any switched-on one does.
@@ -906,6 +927,8 @@ impl Plugins {
             })
             .collect();
         *SERVICES.write().unwrap_or_else(|e| e.into_inner()) = list;
+        *RUNNING.write().unwrap_or_else(|e| e.into_inner()) =
+            Some(self.enabled(settings).map(|p| p.info().id).collect());
     }
 
     /// Make the switched-on plugins' exporters the ones `lorewright export` offers.
@@ -1189,6 +1212,7 @@ mod order_tests {
         assert_eq!(p.switch_on(&mut s, "top"), ["base"]);
         assert_eq!(on(&s), ["base", "mid", "top"]);
         p.install_services(&s);
+        assert!(is_running("base") && !is_running("nobody"));
         assert_eq!(service::<u32>("answer"), Some(&42));
         assert_eq!(service::<String>("answer"), None);
         assert_eq!(service_owner("answer"), Some("base"));
