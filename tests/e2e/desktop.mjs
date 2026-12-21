@@ -247,18 +247,22 @@ await test("the Content Browser picks several notes and sets a field on them fro
   const a = await waitFor("Greyvale", 15000, { below: box.y + 15, right: 340, before: 1220 });
   click(a.x, a.y);
   await sleep(300);
-  const b = await waitFor("Greywater", 15000, { below: box.y + 15, right: 340, before: 1220 });
+  // Left of the Details column, which also says "Greywater".
+  const b = await waitFor("Greywater", 15000, { below: box.y + 15, right: 340, before: 970 });
   x("mousemove", String(b.x), String(b.y));
-  x("keydown", "Shift_L");
+  x("keydown", "Control_L");
   x("click", "1");
-  x("keyup", "Shift_L");
-  await sleep(500);
-  await waitFor("2 notes picked", 15000, { right: 340 });
+  x("keyup", "Control_L");
+  await waitFor("2 notes picked", 15000, { right: 970 });
+  // Ctrl A picks every result: Greyvale, Greywater and The Founding of Greyvale.
+  key("ctrl+a");
+  await waitFor("3 notes picked", 15000, { right: 970 });
+  // The menu acts on all three, whichever of them is right-clicked.
   x("click", "3");
-  await clickText("Set a field on 2");
+  await clickText("Set a field on 3");
   type("status: canon");
   key("Return");
-  const files = ["Greyvale", "Greywater"].map((n) => join(vault, "docs", "Geography", `${n}.md`));
+  const files = ["Geography/Greyvale", "Geography/Greywater", "History/The Founding of Greyvale"].map((n) => join(vault, "docs", `${n}.md`));
   const end = Date.now() + 5000;
   while (Date.now() < end && !files.every((f) => readFileSync(f, "utf8").includes("status: canon"))) await sleep(200);
   for (const f of files) assert(readFileSync(f, "utf8").includes("status: canon"), `${f} wasn't changed`);

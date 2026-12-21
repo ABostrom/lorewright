@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -73,6 +74,8 @@ pub struct ContentBrowser {
     picked: Vec<String>,
     /// `picked` as indices into the vault's notes, worked out again when either changes.
     picked_ix: std::collections::HashSet<usize>,
+    /// The note right-clicked last, for the results' menu.
+    menu_on: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     search: Entity<InputState>,
     /// The query bar: the whole state as a query, and editable.
     query: Entity<InputState>,
@@ -167,6 +170,7 @@ impl ContentBrowser {
             selected: None,
             picked: Vec::new(),
             picked_ix: Default::default(),
+            menu_on: Default::default(),
             search,
             query,
             bar_text: String::new(),
@@ -543,6 +547,7 @@ impl Render for ContentBrowser {
         let options = self.render_options(&out, &boxes, cx);
         let chips = self.render_chips(&out, cx);
         let rows = self.render_results(&out, &boxes, cx);
+        let menu = self.results_menu(cx);
 
         // Measures the results box: how many tiles fit on a row and how wide a column is.
         let width = self.width.clone();
@@ -602,7 +607,8 @@ impl Render for ContentBrowser {
                             .flex_1()
                             .min_h_0()
                             .child(rows)
-                            .child(width_probe),
+                            .child(width_probe)
+                            .context_menu(menu),
                     ),
             )
             .when_some(details, |d, det| {

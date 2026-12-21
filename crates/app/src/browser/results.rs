@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -245,8 +244,15 @@ impl ContentBrowser {
             .child(div().px_1p5().py_1().text_xs().truncate().child(stem))
             .on_click(cx.listener(move |this, e, window, cx| this.pick(i, e, window, cx)))
             .on_mouse_down(MouseButton::Middle, self.middle(i))
-            .context_menu(self.menu_for(i, cx))
+            .on_mouse_down(MouseButton::Right, self.aim_menu(i))
             .into_any_element()
+    }
+
+    /// A right click marks the note the results' menu is for (the menu itself sits on the
+    /// results box, built a frame later).
+    fn aim_menu(&self, i: usize) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        let on = self.menu_on.clone();
+        move |_, _, _| on.set(Some(i))
     }
 
     /// A middle click opens the note in a new tab, as in a web browser.
@@ -292,7 +298,7 @@ impl ContentBrowser {
         }
         row.on_click(cx.listener(move |this, e, window, cx| this.pick(i, e, window, cx)))
             .on_mouse_down(MouseButton::Middle, self.middle(i))
-            .context_menu(self.menu_for(i, cx))
+            .on_mouse_down(MouseButton::Right, self.aim_menu(i))
             .into_any_element()
     }
 

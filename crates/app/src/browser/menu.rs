@@ -60,15 +60,17 @@ fn run_each(
 }
 
 impl ContentBrowser {
-    /// The menu for a right click on note `i`.
-    pub(super) fn menu_for(
+    /// The results' right-click menu, for the note right-clicked last (`menu_on`). A right click
+    /// between notes finds none and so opens no menu.
+    pub(super) fn results_menu(
         &self,
-        i: usize,
         cx: &Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let browser = cx.entity().downgrade();
         let lore = self.lore.clone();
+        let on = self.menu_on.clone();
         move |menu, _, cx| {
+            let Some(i) = on.take() else { return menu };
             let Some(browser) = browser.upgrade() else {
                 return menu;
             };

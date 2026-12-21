@@ -176,7 +176,9 @@ function claimsHtml(n) {
 // ---------- content browser ----------
 // The same engine as the app (lorewright_core::browse, as WebAssembly): a filter state that clicks
 // build; the sentence, the chips and the table's filter row all edit it.
-let bstate = null, bopen = null, bsel = null;
+// bsel: the note in the details column (clicked last, where a Shift click's run starts);
+// bpick: every note picked (Ctrl click, Shift click, Ctrl A), which the right-click menu acts on.
+let bstate = null, bopen = null, bsel = null, bpick = new Set(), bout = null;
 const label = (f) => { const s = f.replace(/[_-]/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
 const mono = (s) => s.split(/\s+/).map((w) => w[0]).filter((c) => /\w/.test(c || "")).slice(0, 2).join("");
 function bvalues(field) { return bstate.filters.filter((f) => f.field === field).flatMap((f) => f.values); }
@@ -201,7 +203,7 @@ function browse(params) {
   if (params.get("t")) bstate.traits = params.get("t").split(",").filter(Boolean);
   if (params.get("q")) bstate.query = params.get("q");
   if (params.get("s")) bstate.search = params.get("s");
-  bopen = null; bsel = null;
+  bopen = null; bsel = null; bpick = new Set();
   const traits = [...new Set(notes.flatMap((n) => n.t))].sort();
   $("#right").innerHTML = "";
   $("#main").innerHTML = `<div class="browse">
@@ -285,14 +287,14 @@ function brender() {
   // Results.
   const shown = out.results.slice(0, bstate.mode === "grid" ? 600 : 2000);
   if (bstate.mode === "grid") {
-    $("#bres").innerHTML = `<div class="tiles">${shown.map((i) => `<a class="tile ${bsel === i ? "sel" : ""}" data-i="${i}" href="${href(notes[i].n)}"><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].th || notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div></a>`).join("")}</div>`;
+    $("#bres").innerHTML = `<div class="tiles">${shown.map((i) => `<a class="tile ${bpick.has(i) ? "sel" : ""}" data-i="${i}" href="${href(notes[i].n)}"><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].th || notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div></a>`).join("")}</div>`;
   } else {
     const arrow = (f) => (out.sort.field === f ? (out.sort.desc ? " ▾" : " ▴") : "");
     $("#bres").innerHTML = `<table class="btable"><thead><tr><th data-sort="name">Name${arrow("name")}</th>${out.columns.map((c) => `<th data-sort="${esc(c.field)}">${esc(c.label)}${arrow(c.field)}</th>`).join("")}</tr>
       <tr class="filt"><td></td>${out.columns.map((c) => c.kind === "number" || c.kind === "text"
         ? `<td><input data-box="${esc(c.field)}" class="${out.errors[c.field] ? "bad" : ""}" value="${esc(bvalues(c.field).join(", "))}" placeholder="${c.kind === "number" ? ">25, 20-30" : "contains…"}"></td>`
         : `<td><a class="chip" data-open="${esc(c.field)}">${bvalues(c.field).length === 0 ? "Any" : bvalues(c.field).length === 1 ? esc(bvalues(c.field)[0]) : bvalues(c.field).length + " chosen"} ▾</a></td>`).join("")}</tr></thead>
-      <tbody>${shown.map((i, k) => `<tr data-i="${i}" class="${bsel === i ? "sel" : ""}"><td><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><a href="${href(notes[i].n)}">${esc(notes[i].n)}</a></td>${out.cells[k].map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      <tbody>${shown.map((i, k) => `<tr data-i="${i}" class="${bpick.has(i) ? "sel" : ""}"><td><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><a href="${href(notes[i].n)}">${esc(notes[i].n)}</a></td>${out.cells[k].map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     $("#bres").querySelectorAll("[data-sort]").forEach((th) => (th.onclick = () => {
       const f = th.dataset.sort; bstate.sort = { field: f, desc: out.sort.field === f ? !out.sort.desc : false }; brender();
     }));
@@ -300,31 +302,109 @@ function brender() {
     $("#bres").querySelectorAll("[data-open]").forEach((a) => (a.onclick = () => { bopen = bopen === a.dataset.open ? null : a.dataset.open; brender(); }));
   }
   // With a mouse, a click selects (the details show beside the results) and a double-click
-  // opens, as in an asset browser; Ctrl or middle click opens a new tab. A tap on a touch screen
-  // opens, and the small "i" shows the details there instead.
+  // opens, as in an asset browser. Ctrl click picks more notes or lets one go, Shift click picks
+  // the run from the one clicked last, Ctrl A picks every result; the right-click menu acts on
+  // every picked note. Middle click opens a new tab. A tap on a touch screen opens, and the
+  // small "i" shows the details there instead.
+  bout = out;
   const touch = !window.matchMedia("(hover: hover)").matches;
-  const select = (i) => {
-    bsel = i;
-    $("#bres").querySelectorAll("[data-i]").forEach((el) => el.classList.toggle("sel", +el.dataset.i === i));
-    bdetails(out);
-    if (i != null && narrow.matches) sidebars.open("right");
-  };
   $("#bres").querySelectorAll("[data-peek]").forEach((b) => (b.onclick = (e) => {
     e.preventDefault(); e.stopPropagation();
-    select(bsel === +b.dataset.peek ? null : +b.dataset.peek);
+    const i = +b.dataset.peek;
+    bpick = bsel === i ? new Set() : new Set([i]);
+    bselect(bsel === i ? null : i);
   }));
   $("#bres").querySelectorAll("[data-i]").forEach((el) => {
     const i = +el.dataset.i, to = href(notes[i].n);
     el.onclick = (e) => {
       if (e.target.closest("button")) return;
-      if (e.ctrlKey || e.metaKey || e.shiftKey) { e.preventDefault(); window.open(to, "_blank"); return; }
       e.preventDefault();
-      if (touch || e.detail >= 2) location.hash = to; else select(i);
+      if (touch) { location.hash = to; return; }
+      if (e.shiftKey) {
+        const at = (x) => out.results.indexOf(x), a = bsel == null ? -1 : at(bsel), b = at(i);
+        const run = a < 0 ? [i] : out.results.slice(Math.min(a, b), Math.max(a, b) + 1);
+        if (!(e.ctrlKey || e.metaKey)) bpick = new Set();
+        run.forEach((x) => bpick.add(x));
+        bselect(bsel ?? i);
+      } else if (e.ctrlKey || e.metaKey) {
+        bpick.has(i) ? bpick.delete(i) : bpick.add(i);
+        bselect(i);
+      } else if (e.detail >= 2) location.hash = to;
+      else { bpick = new Set([i]); bselect(i); }
+    };
+    el.onauxclick = (e) => { if (e.button === 1 && el.tagName === "TR") { e.preventDefault(); window.open(to, "_blank"); } };
+    el.oncontextmenu = (e) => {
+      if (touch) return;
+      e.preventDefault();
+      if (!bpick.has(i)) { bpick = new Set([i]); bselect(i); }
+      bmenu(e.clientX, e.clientY);
     };
   });
   bdetails(out);
   bviews();
 }
+// Show note i in the details column and the picked notes as picked, without redrawing the
+// results (a redraw between the two clicks of a double-click would split it across two notes).
+function bselect(i) {
+  bsel = i;
+  $("#bres").querySelectorAll("[data-i]").forEach((el) => el.classList.toggle("sel", bpick.has(+el.dataset.i)));
+  bdetails(bout);
+  if (i != null && narrow.matches) sidebars.open("right");
+}
+// The picked notes, in the order shown.
+function bpicked() { return (bout ? bout.results : []).filter((i) => bpick.has(i)); }
+// The results' right-click menu. The website only reads, so it has the reading half of the
+// app's menu: open, copy links, see them elsewhere, narrow.
+function bmenu(x, y) {
+  closeMenu();
+  const ix = bpicked(), n = ix.length;
+  if (!n) return;
+  const one = n === 1 ? notes[ix[0]] : null;
+  const q = ix.map((i) => `name == "${notes[i].n.replace(/"/g, '\\"')}"`).join(" || ");
+  const items = [];
+  if (one) {
+    items.push(["Open", () => (location.hash = href(one.n))]);
+    items.push(["Open in new tab", () => window.open(href(one.n), "_blank")]);
+  }
+  items.push([one ? "Copy link" : `Copy ${n} links`, () => {
+    navigator.clipboard.writeText(ix.map((i) => `[[${notes[i].n}]]`).join("\n")).then(() => toast(n === 1 ? "Link copied." : `${n} links copied.`), () => toast("Couldn't copy: the browser said no."));
+  }]);
+  items.push(null);
+  items.push([one ? "Show on timeline" : `Show ${n} on timeline`, () => (location.hash = "#/timeline?q=" + encodeURIComponent(q))]);
+  if (one && one.t.length) items.push([`Show only ${label(one.t[0])} notes`, () => { bstate.traits = [one.t[0]]; bstate.filters = []; bopen = null; brender(); }]);
+  if (!one) items.push([`Show only these ${n}`, () => { bstate = { ...bstate, traits: [], filters: [], search: "", query: q }; brender(); }]);
+  const m = document.createElement("div");
+  m.id = "ctxmenu"; m.setAttribute("role", "menu");
+  items.forEach((it) => {
+    if (!it) { m.append(Object.assign(document.createElement("hr"))); return; }
+    const b = document.createElement("button");
+    b.textContent = it[0]; b.setAttribute("role", "menuitem");
+    b.onclick = () => { closeMenu(); it[1](); };
+    m.append(b);
+  });
+  document.body.append(m);
+  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 8) + "px";
+  m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + "px";
+  m.querySelector("button").focus();
+}
+function closeMenu() { const m = $("#ctxmenu"); if (m) m.remove(); }
+addEventListener("mousedown", (e) => { if (!e.target.closest("#ctxmenu")) closeMenu(); });
+addEventListener("hashchange", closeMenu);
+addEventListener("blur", closeMenu);
+document.addEventListener("keydown", (e) => {
+  const m = $("#ctxmenu");
+  if (m) {
+    const bs = [...m.querySelectorAll("button")], k = bs.indexOf(document.activeElement);
+    if (e.key === "Escape") { closeMenu(); e.preventDefault(); }
+    else if (e.key === "ArrowDown") { bs[(k + 1) % bs.length].focus(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { bs[(k - 1 + bs.length) % bs.length].focus(); e.preventDefault(); }
+    return;
+  }
+  // Ctrl A and Escape in the browser, unless typing in a box.
+  if (!location.hash.startsWith("#/browse") || !bout || e.target.closest("input, textarea")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); bpick = new Set(bout.results); bselect(bsel ?? bout.results[0] ?? null); }
+  else if (e.key === "Escape" && bpick.size > 1) { bpick = new Set(bsel == null ? [] : [bsel]); bselect(bsel); }
+});
 function bdetails(out) {
   // Nothing selected: a hint, so the column is already there and the first click doesn't shift
   // the results under the mouse (which would turn a double-click into two clicks on two notes).
@@ -333,7 +413,8 @@ function bdetails(out) {
   const fm = Object.fromEntries(parseFm(n.fm));
   const first = (/<p>([\s\S]*?)<\/p>/.exec(n.h) || [, ""])[1];
   const like = JSON.parse(wasm.more_like(bsel));
-  $("#right").innerHTML = `<div class="side">
+  const many = bpick.size > 1 ? `<p class="picked">${bpick.size} notes picked: right-click one for what to do with them. Esc lets them go.</p>` : "";
+  $("#right").innerHTML = `<div class="side">${many}
     ${n.img ? `<div class="pic" style="height:140px;border-radius:6px;background:url('${n.img}') center/cover"></div>` : ""}
     <h3 style="margin:8px 0 2px">${esc(n.n)}</h3><div class="muted">${esc(n.t.map(label).join(", "))}</div>
     <div class="fields">${out.columns.filter((c) => fm[c.field] && items(fm[c.field]).length).map((c) => `<span class="k">${esc(c.label)}</span><span>${items(fm[c.field]).map((v) => {
@@ -343,7 +424,7 @@ function bdetails(out) {
     ${first ? `<p>${first}</p>` : ""}<p><a class="chip" href="${href(n.n)}">Open note</a></p>
     ${like.length ? `<h4>MORE LIKE THIS</h4>${like.map(([j, shared]) => `<a class="like" data-like="${j}">${esc(notes[j].n)}<br><span class="muted">${esc(shared.map((s) => "same " + label(s).toLowerCase()).join(", "))}</span></a>`).join("")}` : ""}</div>`;
   $("#right").querySelectorAll("[data-nf]").forEach((a) => (a.onclick = () => { badd(a.dataset.nf, a.dataset.nv); brender(); }));
-  $("#right").querySelectorAll("[data-like]").forEach((a) => (a.onclick = () => { bsel = +a.dataset.like; brender(); }));
+  $("#right").querySelectorAll("[data-like]").forEach((a) => (a.onclick = () => { bsel = +a.dataset.like; bpick = new Set([bsel]); brender(); }));
 }
 // A view name not yet used: "name", else "name 2", "name 3"...
 function freeName(views, name) {
