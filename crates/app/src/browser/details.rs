@@ -11,6 +11,7 @@ use super::{ContentBrowser, link_style};
 impl ContentBrowser {
     pub(super) fn render_details(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let selected_pic = self.selected.and_then(|i| self.thumb(i, cx));
+        let many = self.picked_ix.len();
         let lore = self.lore.read(cx);
         let vault = lore.vault.as_ref()?;
         let theme = cx.theme().clone();
@@ -20,6 +21,11 @@ impl ContentBrowser {
             let bcx = browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse);
             let like = browse::more_like(&bcx, i, 8);
             let mut d = v_flex().gap_1().p_2();
+            if many > 1 {
+                d = d.child(div().text_xs().text_color(theme.primary).child(format!(
+                    "{many} notes picked: right-click one for what to do with them. Esc lets them go."
+                )));
+            }
             if let Some(p) = selected_pic.clone() {
                 d = d.child(
                     img(p)

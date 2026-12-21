@@ -238,6 +238,37 @@ await test("the Content Browser selects on a click and opens on a double-click",
   grab("desktop-browser");
 });
 
+await test("the Content Browser picks several notes and sets a field on them from its menu", async () => {
+  const box = await waitFor("Millf", 15000, { right: 340, before: 1220 });
+  click(box.x, box.y);
+  key("ctrl+a");
+  type("Grey");
+  await sleep(800);
+  const a = await waitFor("Greyvale", 15000, { below: box.y + 15, right: 340, before: 1220 });
+  click(a.x, a.y);
+  await sleep(300);
+  // Left of the Details column, which also says "Greywater".
+  const b = await waitFor("Greywater", 15000, { below: box.y + 15, right: 340, before: 970 });
+  x("mousemove", String(b.x), String(b.y));
+  x("keydown", "Control_L");
+  x("click", "1");
+  x("keyup", "Control_L");
+  await waitFor("2 notes picked", 15000, { right: 970 });
+  // Ctrl A picks every result: Greyvale, Greywater and The Founding of Greyvale.
+  key("ctrl+a");
+  await waitFor("3 notes picked", 15000, { right: 970 });
+  // The menu acts on all three, whichever of them is right-clicked.
+  x("click", "3");
+  await clickText("Set a field on 3");
+  type("status: canon");
+  key("Return");
+  const files = ["Geography/Greyvale", "Geography/Greywater", "History/The Founding of Greyvale"].map((n) => join(vault, "docs", `${n}.md`));
+  const end = Date.now() + 5000;
+  while (Date.now() < end && !files.every((f) => readFileSync(f, "utf8").includes("status: canon"))) await sleep(200);
+  for (const f of files) assert(readFileSync(f, "utf8").includes("status: canon"), `${f} wasn't changed`);
+  grab("desktop-browser-menu");
+});
+
 await test("the app logged no errors", async () => {
   const errs = appLog.split("\n").filter((l) => /\b(ERROR|panicked)\b/.test(l));
   assert(errs.length === 0, errs.slice(0, 5).join("\n"));

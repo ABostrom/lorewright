@@ -69,6 +69,32 @@ await test("the content browser: a click selects and shows details, a double-cli
   await page.waitForFunction(() => location.hash === "#/n/Greyvale");
 });
 
+await test("the content browser picks several notes and its right-click menu acts on them", async () => {
+  // Tiles: the test before left the table showing, and the browser remembers it.
+  await page.evaluate(() => localStorage.setItem("lw.tiles", "1"));
+  await page.goto(base + "#/browse");
+  await page.reload();
+  await page.waitForSelector("#bres .tile");
+  await page.click('#bres .tile:has-text("Millford")');
+  await page.click('#bres .tile:has-text("Greyvale")', { modifiers: ["Control"] });
+  await page.waitForSelector("#right .picked:text('2 notes picked')");
+  assert((await page.locator("#bres .tile.sel").count()) === 2, "two tiles should show as picked");
+  await page.click('#bres .tile:has-text("Greyvale")', { button: "right" });
+  await page.waitForSelector("#ctxmenu button:text('Show 2 on timeline')");
+  await page.click("#ctxmenu button:text('Show 2 on timeline')");
+  await page.waitForFunction(() => location.hash.startsWith("#/timeline?q="));
+  const q = decodeURIComponent(await page.evaluate(() => location.hash.split("q=")[1]));
+  assert(q.includes('name == "Millford"') && q.includes('name == "Greyvale"'), `timeline query was ${q}`);
+  await page.goto(base + "#/browse");
+  await page.waitForSelector("#bres .tile");
+  await page.click("#bres .tile >> nth=0");
+  await page.keyboard.press("Control+a");
+  const all = await page.locator("#bres .tile").count();
+  assert((await page.locator("#bres .tile.sel").count()) === all, "Ctrl A should pick every result");
+  await page.keyboard.press("Escape");
+  assert((await page.locator("#bres .tile.sel").count()) === 1, "Escape should leave one picked");
+});
+
 await test("shows the world map with its places", async () => {
   await page.goto(base + "#/map");
   await settle();

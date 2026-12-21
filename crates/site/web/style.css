@@ -192,6 +192,11 @@ body.hide-left #left, body.hide-right #right { display: none; }
 .side .claim a { display: inline; padding: 0; }
 
 /* ---------- link previews (mouse only) ---------- */
+#ctxmenu { position: fixed; z-index: 40; min-width: 200px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 24px #0009; display: flex; flex-direction: column; }
+#ctxmenu button { all: unset; padding: 5px 10px; border-radius: 5px; font-size: 13px; cursor: pointer; color: var(--fg); }
+#ctxmenu button:hover, #ctxmenu button:focus { background: var(--hover); }
+#ctxmenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+.side .picked { color: var(--accent); font-size: 12px; margin: 0 0 6px; }
 #peek { position: fixed; z-index: 30; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; box-shadow: 0 6px 24px #0009; pointer-events: none; font-size: 13px; }
 #peek h4 { margin: 0 0 2px; font-family: var(--heading); font-size: 15px; }
 #peek .muted { font-size: 12px; }
