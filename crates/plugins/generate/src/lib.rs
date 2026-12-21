@@ -1,16 +1,18 @@
 //! The generate plugin: the app's Generate panel ([`view`], behind the `ui` feature) over the
 //! generator engine in `lorewright-gen`. Run a vault's generators and pipelines into a draft,
 //! change it (reroll a piece, name it by hand, switch stages off, apply a conflict's fixer), and
-//! lock it in as one change. The CLI's `gen` command is the engine's own.
+//! lock it in as one change. The `gen` command
+//! ([`cli`]) does the same from the command line.
 
 use lorewright_plugin::{Info, Kind, Plugin};
 
+pub mod cli;
 #[cfg(feature = "ui")]
 pub mod view;
 
 pub struct Generate;
 
-/// The plugin, for the app's list.
+/// The plugin, for the app's and the CLI's lists.
 pub static GENERATE: Generate = Generate;
 
 impl Plugin for Generate {
@@ -23,6 +25,10 @@ impl Plugin for Generate {
             on_by_default: true,
             experimental: false,
         }
+    }
+
+    fn commands(&self) -> Vec<lorewright_plugin::Command> {
+        cli::commands()
     }
 }
 

@@ -4540,10 +4540,7 @@ dependencies = [
  "clap",
  "lorewright-core",
  "lorewright-extension-host",
- "lorewright-gen",
- "lorewright-map",
  "lorewright-plugin",
- "lorewright-publish",
  "lorewright-registry",
  "serde",
  "serde_json",
@@ -4687,8 +4684,11 @@ dependencies = [
  "gpui-kit",
  "lorewright-core",
  "lorewright-gen",
+ "lorewright-map-data",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -270,7 +270,7 @@ fn dev_install_lists_and_uninstalls() {
         return;
     }
     let home = tempfile::tempdir().unwrap();
-    // SAFETY: the only test that reads or sets this variable.
+    // SAFETY: the only test that sets this variable. The others only read it, for the cache folder.
     unsafe { std::env::set_var("LOREWRIGHT_EXTENSIONS_DIR", home.path()) };
     let m = store::dev_install(&ext_dir("status-checks")).unwrap();
     assert_eq!(m.id, "status-checks");
@@ -295,7 +295,14 @@ fn dev_install_lists_and_uninstalls() {
         .find(|p| p.ext.manifest.id == "test-extension")
         .unwrap();
     assert!(t.ext.run_check("linked", &v, None).is_ok());
-    let cached = std::fs::read_dir(home.path().join("compiled")).unwrap().count();
+    // Only its own file: the other tests run at the same time and share the folder.
+    let wasm = std::fs::read(t.ext.wasm_path().unwrap()).unwrap();
+    let sha = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&wasm));
+    let cached = std::fs::read_dir(home.path().join("compiled"))
+        .unwrap()
+        .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|f| f.starts_with(&sha) && f.ends_with(".cwasm"))
+        .count();
     assert_eq!(cached, 1);
     assert_eq!(store::uninstall("status-checks").unwrap(), Source::Dev);
     assert_eq!(store::uninstall("test-extension").unwrap(), Source::Installed);

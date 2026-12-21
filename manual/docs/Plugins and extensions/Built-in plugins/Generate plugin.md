@@ -8,7 +8,8 @@ kind: tool
 default: "on"
 panels:
   - "[[Generate panel]]"
-commands: []
+commands:
+  - "[[lorewright gen]]"
 rules: []
 files: []
 build_steps: []
