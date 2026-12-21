@@ -73,6 +73,8 @@ pages:
   - "[[lorewright agents]]"
   - "[[lorewright commands]]"
   - "[[lorewright callouts]]"
+  - "[[lorewright act]]"
+  - "[[lorewright actions]]"
 ---
 # The command line
 

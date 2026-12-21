@@ -32,6 +32,7 @@ share without a new Lorewright release, write an extension instead ([[Write an e
    | `build_steps()` | steps for `lorewright build`, each with name, parts, about and `run` |
    | `add_rules()` | generators, validators and fixers for generator runs |
    | `exporters()` | export formats |
+   | `actions()` | [[Actions]]: `id`, `label`, `about`, `when` (which notes it fits), `run(&ActionCx, &mut Ops)` returning a line saying what it did |
    | `callouts()` | callout types it gives meaning to: name, label, colour, Lucide icon |
    | `visibility(body)` | the lines of a body an audience mustn't read: `Hidden { lines, from }`, with `from` = `Public`, `Players` or `Gm` (`lorewright_core::visibility::blocks` finds callouts and sections to choose from) |
 

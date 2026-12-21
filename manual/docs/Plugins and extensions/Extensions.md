@@ -10,7 +10,7 @@ see_also:
 covers:
   - crates/extension-api/**
   - crates/extension-host/**
-verified_at: 2793690e997949c83185a6435d4d0e14761a9391
+verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Extensions
 
@@ -30,6 +30,7 @@ traits the schema, and a vault switches it like any other.
 | Checker rules | `[checks.<id>] kind = "...", level = "warning"` | `Extension::run_check` |
 | CLI commands | `[commands.<name>] about = "..."` | `Extension::run_command` |
 | Export formats | `[exporters.<name>] about = "..."` | `Extension::run_export` |
+| [[Actions]] (undoable edits) | `[actions.<id>] label = "...", about = "..."`, optional `traits = [...]`, `selection = true` | `Extension::run_action` |
 | Reading the code repository | `capabilities = ["repo"]` | `lorewright_extension_api::repo` |
 | Traits | `types/*.toml` (no code) | nothing: data only |
 
@@ -51,4 +52,5 @@ extensions loaded from their source folder. `LOREWRIGHT_EXTENSIONS_DIR` moves it
 `lorewright:extension@0.1.0`. A change to it is a new `since_vX` folder, and the host keeps running
 extensions built for older ones. API 0.1 isn't frozen until the public catalogue opens.
 
-Panels, edits and generators come in later API versions.
+An extension never writes a file: an action returns the edits it wants, and Lorewright makes them.
+Panels and generators come in later API versions.

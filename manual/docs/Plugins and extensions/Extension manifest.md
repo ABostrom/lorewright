@@ -10,7 +10,7 @@ see_also:
   - "[[Write an extension]]"
 covers:
   - crates/extension-host/src/**
-verified_at: 2793690e997949c83185a6435d4d0e14761a9391
+verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Extension manifest
 
@@ -41,6 +41,12 @@ help = "Arguments:\n  [<trait>]  only notes with this trait"   # optional: the r
 
 [exporters.csv]
 about = "one CSV file per trait"
+
+[actions.mark-draft]           # an undoable change: answered by Extension::run_action
+label = "Mark as a draft"
+about = "set status to draft: it has outgrown being a stub"
+traits = []                    # offered only on notes with one of these traits (empty: any)
+selection = false              # offered only with text selected
 ```
 
 Traits go beside it in `types/*.toml`, written like a vault's `.types` files.

@@ -18,7 +18,7 @@ traits: []
 summary: Family trees and kinship worked out from parents, children and partners
 covers:
   - crates/plugins/lineage/**
-verified_at: 2793690e997949c83185a6435d4d0e14761a9391
+verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Lineage
 
@@ -28,9 +28,11 @@ The [[Family panel]] (Tree, Kin, Tensions, House, Succession), `lorewright famil
 and the `kin-pairs` build step, which writes the missing side of one-way kin links. Secret ties
 inside `[!truth]` callouts are counted and marked. See [[Kin]].
 
+Its action **Link kin both ways** ([[Actions]]) does what `kin-pairs` does, for the open note only.
+
 ## Switching it off
 
-The Family panel, `family` and the build step go. The [[Ties]] commands stay.
+The Family panel, `family`, the build step and the action go. The [[Ties]] commands stay.
 
 ## Under the hood
 

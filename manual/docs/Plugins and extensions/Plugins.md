@@ -8,14 +8,14 @@ see_also:
   - "[[lorewright plugins]]"
 covers:
   - crates/plugin/src/**
-verified_at: 2793690e997949c83185a6435d4d0e14761a9391
+verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Plugins
 
 ## In short
 
 A plugin can bring any of: panels, CLI commands, checker rules, traits, build steps, generator
-rules and export formats. Each has an id and a kind (view, tool, rules or world), and is on or off
+rules, export formats, callout types, what to hide from each audience, and [[Actions]]. Each has an id and a kind (view, tool, rules or world), and is on or off
 by default.
 
 ## Details

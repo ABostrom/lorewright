@@ -67,7 +67,27 @@ Rust (stable) and the WebAssembly target: `rustup target add wasm32-wasip2`.
    command line picks it up at once).
 5. **Share it**: `lorewright extension pack my-extension --out <catalogue>` ([[Extension catalogue]]).
 
-[[status-checks]] is a complete example with two checks and a command.
+[[status-checks]] is a complete example with two checks, a command and an action.
+
+## Offer a fix
+
+A check can offer an action to mend what it found. Declare it in `extension.toml`
+(`[actions.mark-draft] label = "Mark as a draft"`), name it on the finding, and answer with edits:
+
+```rust
+Ok(vec![Finding::new("Kas", "a stub with 60 words").with_action("mark-draft")])
+
+fn run_action(&self, action: &str, cx: &ActionContext) -> Result<ActionResult, String> {
+    // cx.note: the open note; cx.selection: (start, end) in its body; cx.finding: what to mend.
+    let note = cx.note.clone().or_else(|| cx.finding.as_ref().map(|f| f.note.clone()))
+        .ok_or("open a note first")?;
+    Ok(ActionResult::new(format!("{note} is now a draft"),
+        vec![Edit::set(&note, "status", &["draft"])]))
+}
+```
+
+Edits are data (`Edit::set`, `add`, `remove`, `set_body`, `create`): Lorewright makes them as one
+checked change the user can preview and undo ([[Actions]]).
 
 ## What next
 

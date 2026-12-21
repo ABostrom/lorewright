@@ -50,6 +50,7 @@ GROUP = {
     "move-folder": "change", "new": "change", "write": "change", "retype": "change",
     "apply": "change", "undo": "change",
     "check": "check", "rules": "check", "fix": "check", "callouts": "check",
+    "actions": "change", "act": "change",
     "family": "ties", "kin": "ties", "relation": "ties", "path": "ties", "ties": "ties",
     "sides": "ties", "tensions": "ties", "titles": "ties",
     "claims": "knowledge", "lies": "knowledge", "believes": "knowledge",
@@ -66,10 +67,11 @@ GROUP = {
 }
 WRITES = {
     "set", "add", "remove", "rename", "move", "move-folder", "new", "write", "retype", "apply",
-    "undo", "fix", "build", "gen", "maps", "date", "dates", "publish", "pull", "sync", "plugins",
+    "undo", "fix", "act", "build", "gen", "maps", "date", "dates", "publish", "pull", "sync", "plugins",
     "extension", "views", "mentions", "site", "export", "handout", "handouts", "types-rust",
 }
 PANEL = {
+    "act": "Command palette", "actions": "Command palette",
     "get": "Note editor", "write": "Note editor", "context": "Details", "set": "Details",
     "add": "Details", "remove": "Details", "retype": "Details", "mentions": "Details",
     "new": "New note dialog", "rename": "Outliner", "move": "Outliner", "move-folder": "Outliner",
@@ -90,7 +92,8 @@ PANEL = {
 SEE = {
     "check": ["The checker", "Keep a vault clean"], "rules": ["Rules file"],
     "callouts": ["Callouts and comments", "Hiding from the public"],
-    "fix": ["One-way link", "Keep a vault clean"],
+    "fix": ["One-way link", "Keep a vault clean", "Actions"],
+    "actions": ["Actions"], "act": ["Actions"],
     "query": ["Queries"], "views": ["Saved views"], "apply": ["Plans"],
     "set": ["Fields", "Two-way links"], "add": ["Fields"], "remove": ["Fields"],
     "new": ["New note dialog", "Traits"], "retype": ["Traits", "Add a trait to many notes"],
@@ -159,6 +162,8 @@ EXAMPLES = {
     "history": ["lorewright history"],
     "undo": ["lorewright undo", "lorewright undo --forget"],
     "types-rust": ["lorewright types-rust --out src/fields.rs"],
+    "actions": ["lorewright actions", "lorewright actions Kas"],
+    "act": ["lorewright act link-kin-both-ways --note Kas --dry-run", "lorewright act link-kin-both-ways --note Kas"],
     "fix": ["lorewright fix --all --dry-run", "lorewright fix --all", "lorewright fix one-way-link:3f9a2c1b=unlist"],
     "gen": ["lorewright gen list", "lorewright gen village --from Vasir --seed 7 --save draft.json", "lorewright gen --request draft.json --reroll village.0/folk.1 --save draft.json", "lorewright gen --request draft.json --lock", "lorewright gen village --each region"],
     "here": ["lorewright here 0.42,0.61"],

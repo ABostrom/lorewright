@@ -33,6 +33,7 @@ pages:
   - "[[Repository file]]"
   - "[[GM notes]]"
   - "[[Vault rules]]"
+  - "[[Actions]]"
 ---
 # Plugins and extensions
 
