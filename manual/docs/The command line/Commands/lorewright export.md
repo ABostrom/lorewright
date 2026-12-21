@@ -22,9 +22,9 @@ Formats are json, foundry and any an extension adds.
 | Argument | What |
 |---|---|
 | `<format>` | json, foundry, or one an extension adds (`lorewright plugins` lists them) |
-| `--out <<dir>>` | folder to write into (required) |
-| `--where <<query>>` | only notes this query matches |
-| `--view <<name>>` | only notes a saved view finds |
+| `--out <dir>` | folder to write into (required) |
+| `--where <query>` | only notes this query matches |
+| `--view <name>` | only notes a saved view finds |
 | `--audience <public\|gm>` | public (default) keeps the wiki's hiding rules; gm exports everything |
 | `--opt <key=value>` | a setting for the exporter (repeatable) |
 

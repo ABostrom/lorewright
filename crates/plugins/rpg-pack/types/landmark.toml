@@ -5,8 +5,8 @@ colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
 continent = { type = "link", to = ["continent"], inherit = true }
-province = { type = "link", to = ["region"], inherit = true }
-inside = { type = "link", to = ["feature", "landmark", "settlement"], note = "parent settlement, if this is a district/site within a city" }
+province = { type = "link", to = ["region"], inherit = true, place = true }
+inside = { type = "link", to = ["feature", "landmark", "settlement"], note = "parent settlement, if this is a district/site within a city", place = true }
 nature = { type = "text", note = "e.g. divine, arcane, ruin, natural" }
 kind = { type = "text", note = "what it is: inn, smithy, chapel, mill, watchtower..." }
 controlled_by = { type = "link", to = ["character", "faction", "house", "organisation"] }

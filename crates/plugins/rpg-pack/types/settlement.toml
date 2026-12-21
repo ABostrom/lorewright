@@ -6,7 +6,7 @@ colour = { dark = "#86CF86", light = "#2A692A" }
 [fields]
 realm = { type = "link", to = ["realm"], note = "only for a place on another plane than the main world", inherit = true }
 continent = { type = "link", to = ["continent"], inherit = true }
-province = { type = "link", to = ["region"], inherit = true }
+province = { type = "link", to = ["region"], inherit = true, place = true }
 size = { type = "enum", values = ["hamlet", "village", "town", "city", "great-city", "hold"] }
 climate = { type = "text" }
 terrain = { type = "text" }

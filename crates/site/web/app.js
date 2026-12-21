@@ -482,12 +482,11 @@ const mapHref = (k, n) => `#/map?m=${k}${n != null ? "&n=" + encodeURIComponent(
 // Every note placed on some map.
 let placedSet = null;
 const placed = () => (placedSet ??= new Set(allMaps().flatMap((m) => Object.keys(m.features).map(resolve)).filter((i) => i != null)));
-// Where a note shows on the map: itself when placed, else the first placed note its `location`,
-// `inside` or `province` names (a person at their town, an event at its city), as in the app.
-const STAND_IN = ["location", "inside", "province"];
+// Where a note shows on the map: itself when placed, else the first placed note one of the
+// fields the types mark `place = true` names (a person at their town, an event at its city), as in the app.
 function mapPlace(i) {
   if (placed().has(i)) return i;
-  for (const f of STAND_IN) {
+  for (const f of site.place_fields) {
     const v = field(notes[i], f);
     if (!v) continue;
     for (const t of items(v)) { const j = resolve(t.replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0]); if (j != null && placed().has(j)) return j; }

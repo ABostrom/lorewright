@@ -7,13 +7,15 @@ license.workspace = true
 
 [features]
 # The desktop panel. Without it the crate is the plugin's entry, the map files and the drawing.
-ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:dirs"]
+ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:lorewright-pictures", "dep:dirs"]
 
 [dependencies]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 lorewright-map-data = { path = "data" }
+lorewright-map-api = { path = "api" }
+lorewright-pictures = { path = "../../pictures", optional = true }
 # What the generator engine reads around a map point, for `here`.
 lorewright-gen = { path = "../../gen" }
 serde_json.workspace = true

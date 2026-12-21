@@ -12,6 +12,7 @@ commands:
   - "[[lorewright around]]"
   - "[[lorewright chains]]"
   - "[[lorewright refs]]"
+  - "[[lorewright find]]"
 rules: []
 files: []
 build_steps: []

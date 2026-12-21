@@ -91,6 +91,7 @@ impl lorewright_plugin_ui::UiPlugin for History {
             tooltip: "Every saved version of the open note, deleted notes, and what changed lately",
             home: lorewright_plugin_ui::DockPlacement::Right,
             slots: &[],
+            takes: None,
             make: history_view::make,
         }]
     }
@@ -112,6 +113,7 @@ impl lorewright_plugin_ui::UiPlugin for Publish {
                 .under(300.)
                 .order(3)]
             },
+            takes: None,
             make: view::make,
         }]
     }

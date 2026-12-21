@@ -10,7 +10,7 @@ aat-event-end-date = { type = "text" }
 aat-render-enabled = { type = "text", default = "true" }
 timelines = { type = "list<text>" }
 era = { type = "text" }
-location = { type = "text" }
+location = { type = "text", place = true }
 participants = { type = "list<text>" }
 caused_by = { type = "list<text>" }
 caused = { type = "list<text>" }

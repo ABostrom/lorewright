@@ -8,8 +8,9 @@
 //! `lorewright-map-data`, re-exported here, which the generator engine reads too), the drawing
 //! behind the `maps` step of `lorewright build` (the place maps, the World Map note, the map
 //! report: [`draw`], [`render`]), filling an area from the painted map ([`fill`]), carrying places over
-//! when their note is renamed and finding the ones left behind ([`rename`]), the `maps`, `here` and `trace` commands ([`cli`]), and the
-//! view.
+//! when their note is renamed and finding the ones left behind ([`rename`]), the `maps`, `here` and
+//! `trace` commands ([`cli`]), and the view. Other plugins read the maps through its service
+//! (`lorewright-map-api`).
 
 use lorewright_core::hook::{self, Handler, Hook};
 use lorewright_plugin::{Action, BuildCx, BuildStep, CheckRule, Info, Kind, Plugin};
@@ -21,8 +22,9 @@ pub mod draw;
 pub mod fill;
 pub mod rename;
 pub mod render;
+mod service;
 
-pub use draw::{Outcome, maps, preview};
+pub use draw::{Outcome, maps};
 
 #[cfg(feature = "ui")]
 pub mod view;
@@ -46,6 +48,10 @@ impl Plugin for MapPlugin {
 
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
         cli::commands()
+    }
+
+    fn services(&self) -> Vec<lorewright_plugin::Service> {
+        vec![lorewright_map_api::MAPS.offer(&service::MAPS)]
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {
@@ -119,6 +125,7 @@ impl lorewright_plugin_ui::UiPlugin for MapPlugin {
                     lorewright_plugin_ui::Slot::new(WORKSPACE, lorewright_plugin_ui::DockPlacement::Center),
                 ]
             },
+            takes: None,
             make: view::make,
         }]
     }

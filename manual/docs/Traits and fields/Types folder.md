@@ -40,7 +40,9 @@ province = { inverse = "region.settlements" }
 ```
 
 `place = true` says notes of this trait are places: a note made from one (New note from here,
-`lorewright new --from`) gets it as its `location`, when its own trait has that field as text.
+`lorewright new --from`) gets it in its own trait's place field, when that is text. A place field is
+one marked `place = true` ([[Fields]]): `location`, `inside`, `province`. The map shows a note that
+isn't on it at the first place such a field names.
 
 `colour` is what links to these notes wear in the editor, and their dots and bars in the graph,
 timeline and family tree. One colour is darkened to read on a light theme; to pick both, write

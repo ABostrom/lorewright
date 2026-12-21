@@ -130,7 +130,10 @@ impl Generators {
             {
                 continue;
             }
-            let parents: Vec<String> = ["inside", "settlement", "location", "province"]
+            let parents: Vec<String> = ops
+                .schema()
+                .map(|s| s.place_fields())
+                .unwrap_or_default()
                 .iter()
                 .filter_map(|f| d.get(f))
                 .flatten()

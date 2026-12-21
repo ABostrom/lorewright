@@ -5,11 +5,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
-[package.metadata.lorewright]
-# Plugin crates used as libraries: secret kin ties need Knowledge on; the one-way-link
-# rule's code finds kin to write back, whether or not vault-rules is on.
-uses = ["lorewright-knowledge", "lorewright-vault-rules"]
-
 [features]
 # The desktop panel. Without it the crate is the kin maths and the CLI commands.
 ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
@@ -17,9 +12,12 @@ ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 [dependencies]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
-lorewright-vault-rules = { path = "../vault-rules" }
-lorewright-knowledge = { path = "../knowledge" }
-lorewright-ties = { path = "../ties" }
+lorewright-lineage-api = { path = "api" }
+lorewright-knowledge-api = { path = "../knowledge/api" }
+lorewright-ties-graph = { path = "../ties/graph" }
 serde_json.workspace = true
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }
+
+[dev-dependencies]
+lorewright-knowledge = { path = "../knowledge" }

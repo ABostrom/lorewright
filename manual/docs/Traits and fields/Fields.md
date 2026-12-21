@@ -29,6 +29,7 @@ A field's definition in `.types/<trait>.toml` takes:
 | `values` | for enums: the allowed values, in order (queries compare them in this order) |
 | `note` | a hint shown beside the field |
 | `inherit` | `true`: a note made from another copies this field from it, when both have it (a tavern made from a town is in the town's province) |
+| `place` | `true`: the field says where the note is (`location`, `inside`); see [[Types folder]] |
 | `gen` | how a generator picks it ([[Generators]]) |
 
 A note may hold keys no trait defines; they are kept, shown and searchable. Commands refuse to

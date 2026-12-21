@@ -23,7 +23,7 @@ actions!(lorewright, [Save]);
 use lorewright_core::{Schema, Vault};
 pub use lorewright_plugin::{
     Audience, Callout, Hidden, Info, Kind, Plugin, Plugins, Setting, SettingKind, Settings, callout,
-    callouts, config,
+    callouts, config, is_running,
 };
 
 /// What happened in the app, as a view needs to know it.
@@ -89,6 +89,9 @@ pub trait Host: 'static {
     /// Hand something to another view, and bring that view forward. It picks it up with
     /// [`Host::take`] when it hears [`HostEvent::QueryHandedOver`].
     fn hand(&self, to: ViewId, what: Handoff, cx: &mut App);
+    /// The views that can be handed a query now ([`ViewSpec::takes`]), in button order. Leave
+    /// yourself out when offering them.
+    fn takers(&self, cx: &App) -> Vec<Taker>;
     /// What another view handed to `me`, if anything is waiting.
     fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff>;
     /// A value one view shares with the others, by its type (see [`share`] and [`shared`]):
@@ -236,6 +239,9 @@ pub struct ViewSpec {
     /// Where it sits in the built-in workspaces, for each it belongs in. In the others it stays
     /// out until it's opened.
     pub slots: &'static [Slot],
+    /// Set when the view takes a query another view hands it: it is then offered wherever notes
+    /// are picked ("Show on timeline"), while its plugin is on.
+    pub takes: Option<Takes>,
     /// Makes the panel: when the plugin is switched on, or a vault that has it on opens. The panel
     /// is dropped when the plugin is switched off, so it must start from what the [`Host`] has
     /// open, and hold the host's subscription and its own tasks itself.
@@ -283,22 +289,52 @@ impl Slot {
     }
 }
 
-/// The names of the app's own workspaces.
-/// A view's identity when views hand things to each other: its gpui panel name. The views
-/// that take hand-offs have theirs here, so a sender names them in code, not as loose strings,
-/// and the receiving plugin's [`ViewSpec::panel`] uses the same constant.
+/// A view's identity when views hand things to each other: its gpui panel name
+/// ([`ViewSpec::panel`]). A sender gets it from [`Host::takers`], never by knowing the plugin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ViewId(pub &'static str);
 
-/// The views that take hand-offs.
-pub mod views {
-    use super::ViewId;
-    /// The content browser (the browser plugin).
-    pub const CONTENT_BROWSER: ViewId = ViewId("ContentBrowser");
-    /// The timeline (the timeline plugin).
-    pub const TIMELINE: ViewId = ViewId("TimelineView");
-    /// The graph (the graph plugin).
-    pub const GRAPH: ViewId = ViewId("GraphView");
+/// How a view that takes queries is offered to the user ([`ViewSpec::takes`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Takes {
+    /// What follows "Show": `on timeline`, `in graph`.
+    pub place: &'static str,
+    /// What it does with the notes, for the button's tooltip.
+    pub about: &'static str,
+    /// Offer it for a few picked notes too (a right click), not only for a whole query.
+    pub picked: bool,
+}
+
+/// A view on in this vault that takes queries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Taker {
+    pub view: ViewId,
+    pub takes: Takes,
+}
+
+impl Taker {
+    /// "Show on timeline", or "Show 3 on timeline" for that many picked notes.
+    pub fn label(&self, picked: usize) -> String {
+        match picked {
+            0 | 1 => format!("Show {}", self.takes.place),
+            n => format!("Show {n} {}", self.takes.place),
+        }
+    }
+}
+
+/// The views among `plugins` that take queries, in button order, for the plugins `on` says run.
+pub fn takers(plugins: &[&dyn UiPlugin], on: impl Fn(&str) -> bool) -> Vec<Taker> {
+    plugins
+        .iter()
+        .filter(|p| on(p.info().id))
+        .flat_map(|p| p.views())
+        .filter_map(|v| {
+            Some(Taker {
+                view: ViewId(v.panel),
+                takes: v.takes?,
+            })
+        })
+        .collect()
 }
 
 /// What one view hands another.
@@ -321,6 +357,7 @@ pub fn shared<T: Any + Clone>(host: &dyn Host, cx: &App) -> Option<T> {
         .cloned()
 }
 
+/// The names of the app's own workspaces.
 pub mod workspace {
     pub const WRITING: &str = "Writing";
     pub const EVERYTHING: &str = "Everything";

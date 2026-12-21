@@ -41,6 +41,10 @@ An extension is compiled once: Lorewright keeps the compiled code in the extensi
 `compiled/` (by the wasm's SHA-256 and the engine's version), so later runs start it in
 milliseconds. Deleting the folder is safe; it fills again.
 
+Names belong to one plugin: an extension's command, action, exporter, importer, renderer, callout or
+build step named like a built-in plugin's is left out, and `lorewright plugins` says so. Give yours
+names of their own.
+
 An extension never writes a file: an action returns the edits it wants, and Lorewright makes
 them (see Actions below). Generators come in a later API version.
 
@@ -84,8 +88,7 @@ before install ("Also: ...").
   `lorewright_extension_api::glob` matches path globs (`*`, `**`, `?`) the way such wikis write
   them.
 
-API 0.1 isn't frozen until the public catalogue opens: until then it grows in place, and the
-first change after that gets `since_v0.2.0`.
+A released API version never changes: see [Versions](#versions) for how the interface grows.
 
 ## Writing one
 
@@ -272,7 +275,8 @@ fn run_import(&self, importer: &str, files: &[InFile], options: &BTreeMap<String
 ## Build steps
 
 `[build_steps.<name>]` adds a step to `lorewright build` (and `--steps <name>`). It answers like
-an action, with edits and a line for the report; the edits join the build's one checked change.
+an action, with edits and a line for the report; the edits join the build's one checked change. A
+step that answers with an error is left out, and the build's other steps carry on.
 
 ```rust
 fn run_build_step(&self, step: &str, notes: &[String]) -> Result<ActionResult, String> {

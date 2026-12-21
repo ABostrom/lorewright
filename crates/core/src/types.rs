@@ -22,6 +22,10 @@ pub struct Field {
     /// [`crate::ops::Ops::context`]): the country a town and its tavern are both in.
     #[serde(default)]
     pub inherit: bool,
+    /// The field says where the note is: `location`, `inside`, `province`... A note made from a
+    /// place gets that place in it, and the map shows a note that isn't on it at the place it names.
+    #[serde(default)]
+    pub place: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,7 +42,7 @@ pub struct Trait {
     pub template: Option<String>,
     #[serde(default)]
     pub body: Vec<String>,
-    /// Notes of this kind are places: one made from such a note is `location`ed there.
+    /// Notes of this kind are places: one made from such a note gets it in its `place` field.
     #[serde(default)]
     pub place: bool,
     /// The colour links to these notes wear, and their dots and bars in the panels.
@@ -192,6 +196,26 @@ impl Schema {
         out
     }
 
+    /// Every field some trait marks as saying where its notes are (`place = true` on the field),
+    /// by name.
+    pub fn place_fields(&self) -> BTreeSet<&str> {
+        let own = self.traits.values().flat_map(|t| &t.fields);
+        own.chain(&self.common)
+            .filter(|(_, f)| f.place)
+            .map(|(k, _)| k.as_str())
+            .collect()
+    }
+
+    /// The field in which notes with these traits say where they are, if one is marked.
+    pub fn place_field(&self, traits: &[String]) -> Option<&str> {
+        traits
+            .iter()
+            .filter_map(|t| self.traits.get(t))
+            .flat_map(|t| &t.fields)
+            .find(|(_, f)| f.place)
+            .map(|(k, _)| k.as_str())
+    }
+
     /// Whether any of these traits is a place (`place = true` in its `.types` file).
     pub fn is_place(&self, traits: &[String]) -> bool {
         traits.iter().any(|t| self.traits.get(t).is_some_and(|t| t.place))
@@ -224,6 +248,51 @@ impl Schema {
         }
         out
     }
+
+    /// Two-way links that only one side holds, for each relation in turn: the child sides whose
+    /// parent doesn't list them, then the parents' lists naming a child that doesn't link back.
+    pub fn one_sided(&self, vault: &crate::Vault) -> Vec<OneSided> {
+        let mut out = Vec::new();
+        for r in self.two_way() {
+            let child = (&r.child, &r.child_field);
+            let parent = (&r.parent, &r.parent_field);
+            for ((here, field), (there, back), from_child) in [(child, parent, true), (parent, child, false)]
+            {
+                for (note, n) in vault.notes.iter().enumerate() {
+                    if !n.components.contains(here) {
+                        continue;
+                    }
+                    for to in vault.linked(note, field) {
+                        if vault.notes[to].components.contains(there)
+                            && !vault.linked(to, back).contains(&note)
+                        {
+                            out.push(OneSided {
+                                note,
+                                field: field.clone(),
+                                to,
+                                back: back.clone(),
+                                from_child,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// A link that should go both ways and doesn't: `note`'s `field` names `to`, whose `back` field
+/// doesn't name `note` (see [`Schema::one_sided`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OneSided {
+    /// Indices into the vault's notes, as is `to`.
+    pub note: usize,
+    pub field: String,
+    pub to: usize,
+    pub back: String,
+    /// `note` is the relation's child side (its field names its parent).
+    pub from_child: bool,
 }
 
 #[cfg(test)]
