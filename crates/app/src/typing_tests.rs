@@ -16,7 +16,7 @@ use lorewright_core::{Journal, Schema, Vault};
 
 use crate::editor::{Mode, NoteEditor};
 use crate::state::drafts::Clash;
-use crate::state::{Change, Lore, Made, Stopped};
+use crate::state::{Change, Lore, LoreEvent, Made, Stopped};
 
 /// How long the bad plugins stall: as long as an extension's call may take.
 const STALL: Duration = Duration::from_secs(5);
@@ -424,4 +424,51 @@ fn an_answer_to_a_save_arrives_later(cx: &mut TestAppContext) {
     d.lore.update(d.cx, |l, cx| l.close(cx));
     assert_eq!(d.disk("A.md").as_deref(), Some("abone\n"));
     assert_eq!(d.disk("B.md").as_deref(), Some("A was saved\n"));
+}
+
+/// Another program's change is noticed however soon it comes after a save of our own, and our own
+/// saves aren't taken for one.
+#[gpui_kit::test]
+fn a_change_right_after_a_save_is_noticed(cx: &mut TestAppContext) {
+    let mut d = desk("watch", &[], cx);
+    d.lore.update(d.cx, |l, _| l.watch());
+    let reloads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = reloads.clone();
+    let _seen = d.cx.update(|_, cx| {
+        cx.subscribe(&d.lore, move |_, ev, _| {
+            if matches!(ev, LoreEvent::Reloaded) {
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        })
+    });
+    let poll = |d: &mut Desk| {
+        d.lore.update(d.cx, |l, cx| l.poll_outside_changes(cx));
+        d.cx.run_until_parked();
+    };
+    let count = || reloads.load(std::sync::atomic::Ordering::Relaxed);
+
+    // Only our own save: long enough for the news to arrive, and nothing to do about it.
+    d.type_("a");
+    d.pause();
+    std::thread::sleep(Duration::from_millis(300));
+    poll(&mut d);
+    assert_eq!(count(), 0);
+
+    d.type_("b");
+    d.pause();
+    assert_eq!(d.disk("A.md").as_deref(), Some("abone\n"));
+    std::fs::write(d.root.join("docs/A.md"), "abone\ntheirs\n").unwrap();
+    // The first look comes at once, the way the timer's may.
+    poll(&mut d);
+    d.until("their text", |d| {
+        poll(d);
+        d.shown() == "abone\ntheirs\n"
+    });
+
+    // They put back what we last wrote: that is news too.
+    std::fs::write(d.root.join("docs/A.md"), "abone\n").unwrap();
+    d.until("the old text", |d| {
+        poll(d);
+        d.shown() == "abone\n"
+    });
 }
