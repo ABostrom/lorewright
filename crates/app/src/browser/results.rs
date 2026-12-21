@@ -9,18 +9,22 @@ use gpui_kit::*;
 use lorewright_core::browse::{self, Mode, Output};
 
 use super::{Boxes, ContentBrowser, NAME_W, TILE_W};
+use crate::state::LoreEvent;
 
 impl ContentBrowser {
-    /// Click selects (Details shows it); double-click opens the note.
+    /// Click opens the note, as the Outliner and the website do, and selects it so Details
+    /// shows it too. Ctrl click (Cmd on a Mac) opens it in a new tab. The arrow keys only move
+    /// the selection, for looking through Details; Enter opens.
     pub(super) fn pick(&mut self, i: usize, e: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         // The results take the keys from here: arrows move, Enter opens.
         window.focus(&self.focus_handle, cx);
-        if e.click_count() >= 2 {
-            self.lore.update(cx, |l, cx| l.open_note(i, cx));
+        self.selected = Some(i);
+        if e.modifiers().secondary(cx) {
+            self.lore.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)));
         } else {
-            self.selected = Some(i);
-            cx.notify();
+            self.lore.update(cx, |l, cx| l.open_note(i, cx));
         }
+        cx.notify();
     }
 
     /// Arrow keys move the selection through the results (left and right too in the grid),
