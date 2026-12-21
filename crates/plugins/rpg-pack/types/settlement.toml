@@ -1,10 +1,11 @@
 name = "settlement"
 body = ["Overview", "Inhabitants", "Notable Locations", "History"]
+place = true
 
 [fields]
-realm = { type = "link", to = ["realm"], note = "only for a place on another plane than the main world" }
-continent = { type = "link", to = ["continent"] }
-province = { type = "link", to = ["region"] }
+realm = { type = "link", to = ["realm"], note = "only for a place on another plane than the main world", inherit = true }
+continent = { type = "link", to = ["continent"], inherit = true }
+province = { type = "link", to = ["region"], inherit = true }
 size = { type = "enum", values = ["hamlet", "village", "town", "city", "great-city", "hold"] }
 climate = { type = "text" }
 terrain = { type = "text" }

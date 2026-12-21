@@ -18,6 +18,10 @@ pub struct Field {
     /// How the field is generated (see `gen`): a picker, e.g. `gen = { table = { minor = 4, notable = 1 } }`.
     #[serde(default)]
     pub r#gen: Option<toml::Value>,
+    /// A note made from another copies this field from it, when both have it (see
+    /// [`crate::ops::Ops::context`]): the country a town and its tavern are both in.
+    #[serde(default)]
+    pub inherit: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,6 +38,9 @@ pub struct Trait {
     pub template: Option<String>,
     #[serde(default)]
     pub body: Vec<String>,
+    /// Notes of this kind are places: one made from such a note is `location`ed there.
+    #[serde(default)]
+    pub place: bool,
     #[serde(default)]
     pub fields: BTreeMap<String, Field>,
     #[serde(default)]
@@ -171,6 +178,11 @@ impl Schema {
             }
         }
         out
+    }
+
+    /// Whether any of these traits is a place (`place = true` in its `.types` file).
+    pub fn is_place(&self, traits: &[String]) -> bool {
+        traits.iter().any(|t| self.traits.get(t).is_some_and(|t| t.place))
     }
 
     /// The definition of `field` on any of these traits.

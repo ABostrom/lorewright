@@ -3,5 +3,5 @@ body = ["Purpose", "Structure", "Membership", "History"]
 
 [fields]
 parent_faction = { type = "link", to = ["faction", "organisation"] }
-realm = { type = "link", to = ["realm"] }
+realm = { type = "link", to = ["realm"], inherit = true }
 era_founded = { type = "text" }

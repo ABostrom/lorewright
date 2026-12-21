@@ -2,6 +2,7 @@
 name = "continent"
 template = "templates/Continent.md"
 body = ["Overview", "Geography", "Cultures and Inhabitants", "History"]
+place = true
 
 [fields]
 terrain = { type = "list<text>" }

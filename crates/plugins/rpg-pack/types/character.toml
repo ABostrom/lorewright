@@ -2,12 +2,12 @@ name = "character"
 body = ["Appearance", "Personality", "History", "Connections"]
 
 [fields]
-race = { type = "link", to = ["race"] }
-culture = { type = "text" }
+race = { type = "link", to = ["race"], inherit = true }
+culture = { type = "text", inherit = true }
 affiliation = { type = "list<link>", to = ["faction", "house", "organisation"] }
 house = { type = "text" }
 location = { type = "text" }
-continent = { type = "link", to = ["continent"] }
+continent = { type = "link", to = ["continent"], inherit = true }
 era = { type = "text" }
 era_of_birth = { type = "text" }
 era_of_death = { type = "text" }
