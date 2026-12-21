@@ -24,6 +24,9 @@ const MEMORY: usize = 1 << 30;
 /// How much of what a plugin prints is kept: enough for a crash's message.
 const PRINTED: usize = 16 << 10;
 
+/// Hears a job's progress.
+pub type Tell<'a> = dyn Fn(&str, Option<f32>) -> bool + 'a;
+
 /// What a call is about, and whatever it may reach outside, lent for as long as it lasts.
 #[derive(Clone, Copy)]
 pub struct Call<'a> {
@@ -37,7 +40,7 @@ pub struct Call<'a> {
     /// What the rest of the window has, for a panel.
     pub around: Option<&'a Around>,
     /// Hears how far a job has got, and says whether to go on.
-    pub tell: Option<&'a dyn Fn(&str, Option<f32>) -> bool>,
+    pub tell: Option<&'a Tell<'a>>,
     /// It is stopped after this long.
     pub limit: Duration,
 }
@@ -154,7 +157,7 @@ struct Lent {
     schema: Option<*const Schema>,
     writer: Option<(*const dyn Writer, Terms)>,
     around: Option<*const Around>,
-    tell: Option<*const dyn Fn(&str, Option<f32>) -> bool>,
+    tell: Option<*const Tell<'static>>,
     reader: Trust,
 }
 

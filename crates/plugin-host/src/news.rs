@@ -2,7 +2,7 @@
 //! instance was last told.
 
 use std::collections::HashMap;
-use std::hash::{BuildHasher, Hash, Hasher};
+use std::hash::{BuildHasher, Hash};
 use std::sync::{Arc, Mutex};
 
 use lorewright_core::{Note, Schema, Vault};
@@ -20,9 +20,7 @@ struct Contents {
 fn hash(t: impl Hash) -> u64 {
     // One seed for the whole run, so that hashes from different calls compare.
     static SEED: std::sync::LazyLock<std::hash::RandomState> = std::sync::LazyLock::new(Default::default);
-    let mut h = SEED.build_hasher();
-    t.hash(&mut h);
-    h.finish()
+    SEED.hash_one(t)
 }
 
 fn note_hash(n: &Note) -> u64 {

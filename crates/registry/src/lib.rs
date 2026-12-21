@@ -148,17 +148,11 @@ const KEEPERS: &[&str] = &["gm-notes", "knowledge"];
 /// off is never run, so one of those counts as hiding everything it might.
 pub fn keep_watch(all: &Plugins, settings: &Settings) {
     use lorewright_core::visibility::{Idle, set_idle};
-<<<<<<< HEAD
     let mine = bundled();
     let off = |id: &str| !all.runs(settings, id);
     let mut idle: Vec<Idle> = mine
         .iter()
         .filter(|p| off(p.info().id))
-=======
-    let idle = built_in()
-        .into_iter()
-        .filter(|p| !all.runs(settings, p.info().id))
->>>>>>> origin/main
         .filter_map(|p| {
             let info = p.info();
             Some(Idle {
@@ -187,7 +181,6 @@ pub fn keep_watch(all: &Plugins, settings: &Settings) {
     set_idle(idle);
 }
 
-<<<<<<< HEAD
 /// Stands for a keeper that can't be asked.
 struct AllHider;
 
@@ -203,8 +196,6 @@ impl lorewright_core::visibility::Hider for AllHider {
     }
 }
 
-=======
->>>>>>> origin/main
 /// A switched-off plugin's [`Plugin::hides`], asked only to see what would go out. If it crashes, it
 /// is taken to hide the whole note, so the output is stopped rather than let through.
 struct OffHider(lorewright_plugin::Hides);
