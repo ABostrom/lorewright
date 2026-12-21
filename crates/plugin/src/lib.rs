@@ -167,14 +167,22 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
-    /// Handlers at the named hook points ([`lorewright_core::hook::POINTS`]): change a note's
-    /// text as it is saved, refuse a publish, answer a save with more edits...
+    /// Handlers at named hook points (the core's, [`lorewright_core::hook::POINTS`], or another
+    /// plugin's from [`Plugin::points`]): change a note's text as it is saved, refuse a publish,
+    /// answer a save with more edits...
     fn hooks(&self) -> Vec<Hook> {
+        Vec::new()
+    }
+
+    /// Hook points of the runs this plugin owns, for other plugins to step into: Publish has
+    /// `publish.before` and `publish.done`. Name them `<plugin>.<what>`; the plugin fires them
+    /// with `lorewright_core::hook::{gate, pipeline, event}`. A name already taken is reported.
+    fn points(&self) -> Vec<Point> {
         Vec::new()
     }
 }
 
-pub use lorewright_core::hook::{Handler, Hook, HookCx};
+pub use lorewright_core::hook::{Handler, Hook, HookCx, OnFailure, Point};
 
 pub mod config;
 
@@ -1008,6 +1016,15 @@ impl Plugins {
 
     /// Hand the switched-on plugins' hooks to the core, in run order.
     pub fn install_hooks(&self, settings: &Settings) {
+        // Points first: a hook at another plugin's point is only known once that point is.
+        let points = self
+            .enabled(settings)
+            .flat_map(|p| {
+                let plugin = p.info().id;
+                p.points().into_iter().map(move |pt| (plugin, pt))
+            })
+            .collect();
+        lorewright_core::hook::set_points(points);
         let list = self
             .enabled(settings)
             .flat_map(|p| {

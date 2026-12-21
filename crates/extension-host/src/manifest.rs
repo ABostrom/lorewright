@@ -370,16 +370,18 @@ impl Manifest {
             }
         }
         for h in &self.hooks {
+            // A plugin's point (`publish.before`) is only known once plugins are installed, so
+            // only the core's are checked here; an unknown one is reported when hooks install.
             match lorewright_core::hook::point(h) {
-                Some(p) if p.kind != lorewright_core::hook::Kind::Collect => {}
-                _ => {
-                    let names: Vec<&str> = lorewright_core::hook::POINTS
-                        .iter()
-                        .filter(|p| p.kind != lorewright_core::hook::Kind::Collect)
-                        .map(|p| p.name)
-                        .collect();
-                    return Err(format!("hook '{h}' isn't a hook point ({})", names.join(", ")));
+                Some(p) if p.kind == lorewright_core::hook::Kind::Collect => {
+                    return Err(format!(
+                        "hook '{h}' is a list plugins add to, not a hook point: declare it as its own table"
+                    ));
                 }
+                _ if h.is_empty() || h.contains(char::is_whitespace) => {
+                    return Err(format!("hook '{h}' isn't a hook point name"));
+                }
+                _ => {}
             }
         }
         for h in &self.hide {
