@@ -1160,31 +1160,6 @@ lorewright sync --refs
 
 Changes: the git repository (commits, pulls or pushes). From: plugin publish.
 
-## Lineage (plugin)
-
-### family
-
-a family chart as a ```mermaid block (Obsidian draws it)
-
-```
-lorewright family <note> [--steps N]
-```
-
-```
-Arguments:
-  <note>      the person the chart is centred on
-Options:
-  --steps N   how many links out from them to draw (default 3)
-Prints a ```mermaid block to paste into a note; Obsidian and Lorewright draw it.
-```
-
-```
-lorewright family "Aldric Vey"
-lorewright family "Aldric Vey" --steps 2
-```
-
-Changes: nothing (read only). From: plugin lineage.
-
 ## Ties (plugin)
 
 ### kin
@@ -1315,6 +1290,31 @@ lorewright tensions --json
 ```
 
 Changes: nothing (read only). From: plugin ties.
+
+## Lineage (plugin)
+
+### family
+
+a family chart as a ```mermaid block (Obsidian draws it)
+
+```
+lorewright family <note> [--steps N]
+```
+
+```
+Arguments:
+  <note>      the person the chart is centred on
+Options:
+  --steps N   how many links out from them to draw (default 3)
+Prints a ```mermaid block to paste into a note; Obsidian and Lorewright draw it.
+```
+
+```
+lorewright family "Aldric Vey"
+lorewright family "Aldric Vey" --steps 2
+```
+
+Changes: nothing (read only). From: plugin lineage.
 
 ## Graph (plugin)
 
