@@ -394,14 +394,15 @@ impl MapView {
             .map(|m| (m.size.0 * self.zoom, m.size.1 * self.zoom))
     }
 
-    /// Keep the map in view: centred when it is smaller than the view, edge to edge otherwise.
+    /// Keep the map in view: the middle of the view always shows some of the map. The map may
+    /// come away from the view's edge by up to half the view, so a wheel zoom near an edge keeps
+    /// the place under the mouse where it is instead of snapping the map back.
     fn clamp_pan(&mut self) {
         let Some((w, h)) = self.content() else { return };
         let (vw, vh) = self.view_size();
-        let fix = |p: f32, c: f32, v: f32| if c <= v { (v - c) / 2. } else { p.clamp(v - c, 0.) };
         self.pan = point(
-            px(fix(f32::from(self.pan.x), w, vw)),
-            px(fix(f32::from(self.pan.y), h, vh)),
+            px(clamp_axis(f32::from(self.pan.x), w, vw)),
+            px(clamp_axis(f32::from(self.pan.y), h, vh)),
         );
     }
 
@@ -443,7 +444,7 @@ impl MapView {
         let z = (vw / m.size.0).min(vh / m.size.1);
         if z > 0. {
             self.zoom = z;
-            self.clamp_pan();
+            self.centre_on([0.5, 0.5]);
         }
         cx.notify();
     }
@@ -503,6 +504,19 @@ impl BasePanel for MapView {
     fn panel_name(&self) -> &'static str {
         "MapView"
     }
+}
+
+/// How far one turn of the wheel zooms: a quarter in or out per notch. Windows reports a notch
+/// as three lines (its "lines per notch" setting), other systems as one.
+fn wheel_zoom(lines: f32) -> f32 {
+    let per_notch = if cfg!(windows) { 3. } else { 1. };
+    1.25f32.powf(lines / per_notch)
+}
+
+/// One axis of the pan: `pan` is where the map's edge sits in the view, `content` the map's drawn
+/// length and `view` the view's. The middle of the view must land on the map.
+fn clamp_axis(pan: f32, content: f32, view: f32) -> f32 {
+    pan.clamp(view / 2. - content, view / 2.)
 }
 
 impl Panel for MapView {
@@ -1111,14 +1125,15 @@ impl Render for MapView {
                     .when(self.legend, |d| d.child(legend))
                     .children(toolbox)
                     // Mouse wheel zooms about the cursor; a touchpad's two-finger scroll pans, and
-                    // pinch (or Ctrl + scroll) zooms. Shift + wheel pans sideways.
+                    // pinch (or Ctrl + scroll) zooms. Shift + wheel pans sideways (Windows hands
+                    // that over as a sideways scroll, other systems as an up-down one).
                     .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
                         let at = this.local(e.position);
                         match e.delta {
                             ScrollDelta::Lines(d) if e.modifiers.shift => {
-                                this.pan_by(point(px(d.y * 60.), px(d.x * 60.)), cx)
+                                this.pan_by(point(px((d.x + d.y) * 60.), px(0.)), cx)
                             }
-                            ScrollDelta::Lines(d) => this.zoom_at(this.zoom * 1.2f32.powf(d.y), at, cx),
+                            ScrollDelta::Lines(d) => this.zoom_at(this.zoom * wheel_zoom(d.y), at, cx),
                             ScrollDelta::Pixels(d) if e.modifiers.control => {
                                 this.zoom_at(this.zoom * 1.01f32.powf(f32::from(d.y)), at, cx)
                             }
@@ -1280,5 +1295,39 @@ impl Render for MapView {
                         }),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use super::{clamp_axis, wheel_zoom};
+
+    /// Zoom one axis about `anchor` the way `MapView::zoom_at` does, then clamp.
+    fn zoom_axis(pan: f32, content: f32, view: f32, anchor: f32, by: f32) -> (f32, f32) {
+        let f = (anchor - pan) / content;
+        let content = content * by;
+        (clamp_axis(anchor - f * content, content, view), content)
+    }
+
+    #[test]
+    fn wheel_out_near_an_edge_keeps_the_place_under_the_mouse() {
+        // A 4000-wide map in a 1000-wide view, scrolled hard left, mouse near the left edge.
+        let (pan, content) = zoom_axis(0., 4000., 1000., 100., 1. / wheel_zoom(1.));
+        // The map point that was under the mouse (fraction 100/4000) is still under it.
+        assert!(((100. - pan) / content - 0.025).abs() < 1e-5, "pan {pan}");
+    }
+
+    #[test]
+    fn the_middle_of_the_view_stays_on_the_map() {
+        assert_eq!(clamp_axis(900., 4000., 1000.), 500.);
+        assert_eq!(clamp_axis(-9000., 4000., 1000.), -3500.);
+        assert_eq!(clamp_axis(-200., 4000., 1000.), -200.);
+    }
+
+    #[test]
+    fn one_notch_and_back_is_where_you_started() {
+        let notch = if cfg!(windows) { 3. } else { 1. };
+        assert!((wheel_zoom(notch) - 1.25).abs() < 1e-5);
+        assert!((wheel_zoom(notch) * wheel_zoom(-notch) - 1.).abs() < 1e-5);
     }
 }
