@@ -36,7 +36,7 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: run_refs,
+            run: &run_refs,
         },
         Command {
             name: "around",
@@ -61,7 +61,7 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: run_around,
+            run: &run_around,
         },
         Command {
             name: "chains",
@@ -86,7 +86,7 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: run_chains,
+            run: &run_chains,
         },
         Command {
             name: "find",
@@ -110,7 +110,7 @@ pub fn commands() -> Vec<Command> {
             effect: Effect::Reads,
             group: "",
             args: None,
-            run: run_find,
+            run: &run_find,
         },
     ]
 }

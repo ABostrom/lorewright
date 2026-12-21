@@ -59,7 +59,7 @@ impl Plugin for MapPlugin {
             name: "maps",
             parts: &["place-maps", "world-map", "map-report"],
             about: "the map at the top of each placed note, the World Map note, and where map and notes disagree",
-            run: maps_step,
+            run: &maps_step,
         }]
     }
 
@@ -74,7 +74,7 @@ impl Plugin for MapPlugin {
     fn hooks(&self) -> Vec<Hook> {
         vec![Hook {
             point: hook::NOTE_RENAMED,
-            run: Handler::Event(rename::follow),
+            run: Handler::Event(&rename::follow),
         }]
     }
 }

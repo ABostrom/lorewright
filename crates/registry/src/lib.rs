@@ -265,6 +265,45 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// A plugin's manifest is written when it is packed and read when it is loaded: nothing may be
+    /// lost on the way, and a command's help must read as if it were built in.
+    #[test]
+    fn every_plugin_survives_its_manifest() {
+        use lorewright_plugin::manifest::{ArgsSpec, CommandSpec, Manifest};
+        for p in built_in() {
+            let m = Manifest::of(p, "1.0.0");
+            let back = Manifest::read(&m.to_toml()).unwrap_or_else(|e| panic!("{}: {e}", m.id));
+            assert_eq!(m, back);
+            for (spec, was) in m.commands.iter().zip(p.commands()) {
+                let CommandSpec { args, .. } = spec;
+                let now = spec.command(was.run);
+                assert_eq!(
+                    (now.name, now.about, now.help, now.effect, now.group),
+                    (was.name, was.about, was.help, was.effect, was.group)
+                );
+                let Some(was) = was.args else {
+                    assert!(args.is_none());
+                    continue;
+                };
+                let now = now.args.unwrap();
+                assert_eq!(now.effects, was.effects);
+                let (mut now, mut was) = ((now.clap)(), (was.clap)());
+                assert_eq!(ArgsSpec::of(&now), ArgsSpec::of(&was));
+                now.build();
+                was.build();
+                assert_eq!(helps(&now), helps(&was));
+            }
+        }
+    }
+
+    /// The help of a command and everything under it.
+    fn helps(c: &lorewright_plugin::clap::Command) -> Vec<String> {
+        let mut c = c.clone();
+        let mut out = vec![c.render_help().to_string(), c.render_long_help().to_string()];
+        out.extend(c.get_subcommands().flat_map(helps));
+        out
+    }
+
     #[test]
     fn built_in_plugins_do_not_clash() {
         let plugins = Plugins::new(built_in());
@@ -343,6 +382,14 @@ mod tests {
             let owner = lorewright_plugin::service_owner(s.name);
             look("service", s.name, owner == Some(id));
         }
+        for c in p.contracts() {
+            let offers = lorewright_plugin::offers().unwrap();
+            let there = offers
+                .contracts
+                .iter()
+                .any(|(owner, x)| *owner == id && x.name == c.name);
+            look("contract", c.name, there);
+        }
         for r in p.renderers() {
             let there = render::renderers().iter().any(|(owner, _)| *owner == id);
             look("renderer", r.lang, there);
@@ -378,6 +425,7 @@ mod tests {
             + p.points().len()
             + p.hooks().len()
             + p.services().len()
+            + p.contracts().len()
             + p.renderers().len()
             + p.completions().len()
             + p.commands().len()
@@ -417,10 +465,11 @@ mod tests {
             plugins.installed(&off, None).with(|| {
                 let left = found(*p);
                 assert!(left.is_empty(), "{id} is off but left behind: {left:?}");
-                // One hider for each plugin running, so none for this one.
+                // One hider for each plugin running that hides anything, so none for this one.
                 let now = lorewright_core::snapshot::current();
                 let running = lorewright_plugin::offers().unwrap().running.clone();
-                assert_eq!(now.hiders.len(), running.len());
+                let hiding = |id: &&str| plugins.get(id).is_some_and(|p| p.hides().is_some());
+                assert_eq!(now.hiders.len(), running.iter().filter(|id| hiding(id)).count());
                 // And whatever requires it goes quiet with it.
                 for other in plugins.needed_by(id) {
                     assert!(!running.contains(&other), "{other} runs without {id}");

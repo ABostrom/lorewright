@@ -51,7 +51,7 @@ impl Plugin for Export {
             effect: Effect::Files,
             group: "",
             args: None,
-            run: cmd_export,
+            run: &cmd_export,
         }]
     }
 
@@ -60,12 +60,12 @@ impl Plugin for Export {
             Exporter {
                 name: "json",
                 about: "lore.json: every note with its fields, links and text, for game engines and scripts",
-                run: export_json,
+                run: &export_json,
             },
             Exporter {
                 name: "foundry",
                 about: "Foundry VTT journal entries, one per note, and an import.js macro",
-                run: export_foundry,
+                run: &export_foundry,
             },
         ]
     }

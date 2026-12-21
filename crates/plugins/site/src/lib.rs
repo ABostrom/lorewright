@@ -49,7 +49,7 @@ impl Plugin for SitePlugin {
             effect: Effect::Files,
             group: "",
             args: None,
-            run: run_site,
+            run: &run_site,
         }]
     }
 }

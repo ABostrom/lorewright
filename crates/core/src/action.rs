@@ -52,7 +52,7 @@ impl<'a> ActionCx<'a> {
 }
 
 /// Make the change into `ops` and say what was done, in a line.
-pub type Run = fn(&ActionCx, &mut Ops) -> Result<String, String>;
+pub type Run = &'static (dyn Fn(&ActionCx, &mut Ops) -> Result<String, String> + Sync);
 
 /// One undoable change with a name.
 #[derive(Clone)]
@@ -64,7 +64,7 @@ pub struct Action {
     /// One line on what it does, for the palette and `lorewright actions`.
     pub about: &'static str,
     /// Whether it is offered here (a note's traits, a selection). [`always`] when it always is.
-    pub when: fn(&ActionCx) -> bool,
+    pub when: &'static (dyn Fn(&ActionCx) -> bool + Sync),
     pub run: Run,
 }
 
@@ -157,8 +157,8 @@ pub fn fix_action(fix: &Fix) -> Action {
         id: fix.name,
         label: what,
         about: "a field edit that mends this finding",
-        when: always,
-        run: run_fix,
+        when: &always,
+        run: &run_fix,
     }
 }
 
@@ -256,10 +256,10 @@ mod tests {
         let cx = ActionCx::new(&vault, Some(&schema), Some(i), "");
         let mut ops = Ops::new(&vault, Some(&schema), "t");
         ops.set("Millford", "tags", &["kept".into()]).unwrap();
-        let e = run(&action("half", always, half_done), &cx, &mut ops).unwrap_err();
+        let e = run(&action("half", &always, &half_done), &cx, &mut ops).unwrap_err();
         assert_eq!(e, "the action 'half' crashed (on purpose)");
         // The one after it still runs, and the crashed one's half-made edit is gone.
-        run(&action("unsure", cannot_say, stub), &cx, &mut ops).unwrap_err();
+        run(&action("unsure", &cannot_say, &stub), &cx, &mut ops).unwrap_err();
         let diff = ops.plan().diff();
         assert!(diff.contains("kept") && !diff.contains("status: stub"), "{diff}");
     }
@@ -272,8 +272,8 @@ mod tests {
             id: "mark-stub",
             label: "Mark as a stub".into(),
             about: "",
-            when: on_a_note,
-            run: stub,
+            when: &on_a_note,
+            run: &stub,
         };
         let i = vault.notes.iter().position(|n| n.stem == "Millford").unwrap();
         let mut ops = Ops::new(&vault, Some(&schema), "t");

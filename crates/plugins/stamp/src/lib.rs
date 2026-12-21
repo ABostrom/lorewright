@@ -36,7 +36,7 @@ impl Plugin for Stamp {
     fn hooks(&self) -> Vec<Hook> {
         vec![Hook {
             point: hook::NOTE_SAVING,
-            run: Handler::Pipeline(stamp),
+            run: Handler::Pipeline(&stamp),
         }]
     }
 }

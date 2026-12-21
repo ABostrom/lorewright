@@ -50,8 +50,8 @@ impl Plugin for ClaimTools {
             id,
             label: label.to_string(),
             about,
-            when: lorewright_core::action::with_selection,
-            run: claim_from_selection,
+            when: &lorewright_core::action::with_selection,
+            run: &claim_from_selection,
         };
         vec![
             one(
@@ -116,7 +116,7 @@ impl Plugin for KnowledgePlugin {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: cmd_claims,
+                run: &cmd_claims,
             },
             Command {
                 name: "lies",
@@ -130,7 +130,7 @@ impl Plugin for KnowledgePlugin {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: cmd_lies,
+                run: &cmd_lies,
             },
             Command {
                 name: "believes",
@@ -147,7 +147,7 @@ impl Plugin for KnowledgePlugin {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: cmd_believes,
+                run: &cmd_believes,
             },
             Command {
                 name: "who-knows",
@@ -162,7 +162,7 @@ impl Plugin for KnowledgePlugin {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: cmd_who_knows,
+                run: &cmd_who_knows,
             },
             Command {
                 name: "view-as",
@@ -179,7 +179,7 @@ impl Plugin for KnowledgePlugin {
                 effect: Effect::Reads,
                 group: "",
                 args: None,
-                run: cmd_view_as,
+                run: &cmd_view_as,
             },
         ]
     }
@@ -210,35 +210,39 @@ impl Plugin for KnowledgePlugin {
         ]
     }
 
-    /// For the players: a secret claim (a `[!truth]`, or any claim marked `secret:: true`) goes
-    /// whole; of the rest, the `key:: value` lines go, since they say who lies and who is fooled.
-    /// The claim's own words stay.
-    fn visibility(&self, body: &str) -> Vec<Hidden> {
-        let mut out = Vec::new();
-        for b in blocks(body) {
-            let kind = match b.callout() {
-                Some(k @ ("truth" | "claim" | "account")) => k.to_string(),
-                _ => continue,
-            };
-            let fields = b.fields(body);
-            let secret = match fields.iter().find(|(_, k, _)| k.eq_ignore_ascii_case("secret")) {
-                Some((_, _, v)) => matches!(v.to_lowercase().as_str(), "true" | "yes"),
-                None => kind == "truth",
-            };
-            if secret {
-                out.push(Hidden {
-                    lines: b.lines,
-                    from: Trust::Shared,
-                });
-            } else {
-                out.extend(fields.into_iter().map(|(i, _, _)| Hidden {
-                    lines: i..i + 1,
-                    from: Trust::Shared,
-                }));
-            }
-        }
-        out
+    fn hides(&self) -> Option<lorewright_plugin::Hides> {
+        Some(&hidden)
     }
+}
+
+/// For the players: a secret claim (a `[!truth]`, or any claim marked `secret:: true`) goes
+/// whole; of the rest, the `key:: value` lines go, since they say who lies and who is fooled.
+/// The claim's own words stay.
+fn hidden(body: &str) -> Vec<Hidden> {
+    let mut out = Vec::new();
+    for b in blocks(body) {
+        let kind = match b.callout() {
+            Some(k @ ("truth" | "claim" | "account")) => k.to_string(),
+            _ => continue,
+        };
+        let fields = b.fields(body);
+        let secret = match fields.iter().find(|(_, k, _)| k.eq_ignore_ascii_case("secret")) {
+            Some((_, _, v)) => matches!(v.to_lowercase().as_str(), "true" | "yes"),
+            None => kind == "truth",
+        };
+        if secret {
+            out.push(Hidden {
+                lines: b.lines,
+                from: Trust::Shared,
+            });
+        } else {
+            out.extend(fields.into_iter().map(|(i, _, _)| Hidden {
+                lines: i..i + 1,
+                from: Trust::Shared,
+            }));
+        }
+    }
+    out
 }
 
 #[cfg(feature = "ui")]

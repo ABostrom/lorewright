@@ -611,11 +611,8 @@ fn an_extension_brings_callouts_and_hides_lines() {
     assert_eq!(callouts.len(), 1);
     assert_eq!(callouts[0].name, "whisper");
     assert_eq!(callouts[0].colour, "#7A5FA8");
-    let mut hidden: Vec<_> = p
-        .visibility(body)
-        .into_iter()
-        .map(|h| (h.lines, h.from))
-        .collect();
+    let hides = p.hides().unwrap();
+    let mut hidden: Vec<_> = hides(body).into_iter().map(|h| (h.lines, h.from)).collect();
     hidden.sort_by_key(|(l, _)| l.start);
     assert_eq!(
         hidden,
@@ -626,7 +623,7 @@ fn an_extension_brings_callouts_and_hides_lines() {
         ]
     );
     // An extension that can't say keeps the whole body from the players.
-    let failed = p.visibility("FAIL\nmore");
+    let failed = hides("FAIL\nmore");
     assert_eq!(failed.len(), 1);
     assert_eq!(
         (failed[0].lines.clone(), failed[0].from),
