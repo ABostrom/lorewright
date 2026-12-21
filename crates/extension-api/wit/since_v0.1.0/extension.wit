@@ -14,6 +14,12 @@ interface types {
         note: string,
         message: string,
     }
+
+    /// A file an exporter writes, at a `/`-separated path inside the export folder.
+    record out-file {
+        path: string,
+        contents: list<u8>,
+    }
 }
 
 /// The vault, read-only. Notes are named by their name (unique across a vault).
@@ -41,7 +47,7 @@ interface vault {
 /// What every extension can do. An extension only answers for the checks and commands its
 /// extension.toml declares.
 world extension {
-    use types.{finding};
+    use types.{finding, out-file};
 
     import vault;
 
@@ -57,4 +63,9 @@ world extension {
     /// Run one CLI command, by the name it has in extension.toml's `[commands]`. Returns what to
     /// print; `json` is set when `--json` was given.
     export run-command: func(command: string, args: list<string>, json: bool) -> result<string, string>;
+
+    /// Turn an export bundle (JSON: the notes picked for one audience, hidden parts already cut)
+    /// into files, for the exporter declared as `[exporters.<exporter>]`. `options` are the
+    /// `--opt key=value` settings.
+    export run-export: func(exporter: string, bundle: string, options: list<tuple<string, string>>) -> result<list<out-file>, string>;
 }

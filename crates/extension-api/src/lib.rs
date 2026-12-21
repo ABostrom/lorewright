@@ -36,6 +36,71 @@ wit_bindgen::generate!({
 
 pub use lorewright::extension::types::Level;
 
+/// What an exporter is handed: the notes picked for one audience, with what that audience
+/// mustn't see already cut. The same shape as `lorewright export json`'s `lore.json`, plus each
+/// note's text as HTML.
+pub mod bundle {
+    use serde::Deserialize;
+    pub use serde_json::{Map, Value};
+
+    #[derive(Debug, Clone, Deserialize)]
+    pub struct Bundle {
+        /// `public` or `gm`.
+        pub audience: String,
+        /// The traits (components) the exported notes have.
+        #[serde(default)]
+        pub traits: Vec<String>,
+        /// The exported notes, sorted by name.
+        pub notes: Vec<Note>,
+    }
+
+    #[derive(Debug, Clone, Deserialize)]
+    pub struct Note {
+        pub name: String,
+        /// Its path in the vault: `Geography/Pyrosia/Pyrosia.md`.
+        pub path: String,
+        pub traits: Vec<String>,
+        /// Frontmatter fields: a string, or an array of strings for a list. Links are names.
+        #[serde(default)]
+        pub fields: Map<String, Value>,
+        /// For each field that links to other exported notes, their names.
+        #[serde(default)]
+        pub links: Map<String, Value>,
+        /// The text in Markdown; `[[links]]` remain only to other exported notes.
+        pub text: String,
+        /// The text as HTML; a link to another exported note is
+        /// `<a class="wl" href="#/n/<Name>">`, the name percent-encoded.
+        #[serde(default)]
+        pub html: String,
+    }
+
+    impl Note {
+        /// A field as text: a list joined with `, `.
+        pub fn field(&self, name: &str) -> Option<String> {
+            match self.fields.get(name)? {
+                Value::String(s) => Some(s.clone()),
+                Value::Array(a) => Some(a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", ")),
+                other => Some(other.to_string()),
+            }
+        }
+    }
+
+    /// Read the bundle text an exporter is called with.
+    pub fn parse(text: &str) -> Result<Bundle, String> {
+        serde_json::from_str(text).map_err(|e| format!("export bundle: {e}"))
+    }
+}
+
+impl OutFile {
+    /// A file at `path` (inside the export folder, `/` separated).
+    pub fn new(path: impl Into<String>, contents: impl Into<Vec<u8>>) -> Self {
+        OutFile {
+            path: path.into(),
+            contents: contents.into(),
+        }
+    }
+}
+
 /// The version of the interface this crate builds against.
 pub const API_VERSION: &str = "0.1.0";
 
@@ -124,6 +189,18 @@ pub trait Extension: Send + Sync {
         let _ = (args, json);
         Err(format!("this extension has no command called '{command}'"))
     }
+
+    /// Run the exporter declared as `[exporters.<exporter>]`: turn the bundle into files.
+    /// `options` are the `--opt key=value` settings, by key.
+    fn run_export(
+        &self,
+        exporter: &str,
+        bundle: &bundle::Bundle,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Vec<OutFile>, String> {
+        let _ = (bundle, options);
+        Err(format!("this extension has no exporter called '{exporter}'"))
+    }
 }
 
 /// Name the type that is the extension. Use once, at the crate's root.
@@ -160,6 +237,15 @@ impl Guest for Component {
 
     fn run_command(command: String, args: Vec<String>, json: bool) -> Result<String, String> {
         extension().run_command(&command, &args, json)
+    }
+
+    fn run_export(
+        exporter: String,
+        bundle: String,
+        options: Vec<(String, String)>,
+    ) -> Result<Vec<OutFile>, String> {
+        let b = bundle::parse(&bundle)?;
+        extension().run_export(&exporter, &b, &options.into_iter().collect())
     }
 }
 

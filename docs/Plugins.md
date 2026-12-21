@@ -82,6 +82,14 @@ rule above: switched on, it types a vault that has no `.types` folder. `crates/p
 is the first: `lorewright plugins --on rpg` and a plain folder of notes has places, people,
 factions, history and play to fill in.
 
+## Exporters
+
+`Plugin::exporters` adds formats to `lorewright export`. The export plugin picks the notes and
+cuts what the audience mustn't see, then hands each `Exporter` an `ExportCx` (the vault, schema,
+chosen notes, audience, `--opt` settings and the shared JSON bundle); the exporter returns
+`OutFile`s, which are written inside `--out`. JSON and Foundry are the export plugin's own
+exporters; extensions can add more. See [Export.md](Export.md).
+
 ## Build steps
 
 `Plugin::build_steps` adds steps to `lorewright build`. Every step is a plugin's: the build itself

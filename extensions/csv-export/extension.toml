@@ -1,0 +1,11 @@
+id = "csv-export"
+name = "CSV export"
+version = "0.1.0"
+schema_version = 1
+authors = ["Lorewright"]
+description = "Exports notes as spreadsheets: one CSV file per trait, a column per field"
+repository = "https://github.com/ABostrom/lorewright"
+kind = "tool"
+
+[exporters.csv]
+about = "one CSV file per trait, a row per note and a column per field (--opt text=yes adds the text)"

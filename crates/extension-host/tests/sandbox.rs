@@ -153,3 +153,58 @@ fn dev_install_lists_and_uninstalls() {
     assert_eq!(store::uninstall("test-extension").unwrap(), Source::Installed);
     assert!(store::installed().is_empty());
 }
+
+#[test]
+fn csv_export_writes_a_file_per_trait() {
+    let Some(ext) = built("csv-export") else {
+        return;
+    };
+    let (_d, v) = vault();
+    let bundle = r#"{
+        "format": "lorewright-export", "version": 1, "audience": "public",
+        "traits": ["character", "place"],
+        "notes": [
+            {"name": "Ashford", "path": "Ashford.md", "traits": ["place"],
+             "fields": {"status": "canon"}, "links": {}, "text": "", "html": ""},
+            {"name": "Kas", "path": "Kas.md", "traits": ["character"],
+             "fields": {"status": "stub", "affiliation": ["Empire", "Ashford"]},
+             "links": {"affiliation": ["Ashford"]}, "text": "Says \"hi\", often.", "html": ""}
+        ]
+    }"#;
+    let files = ext
+        .run_export("csv", bundle, &[("text".into(), "yes".into())], &v, None)
+        .unwrap();
+    let files: Vec<(String, String)> = files
+        .into_iter()
+        .map(|(p, c)| (p, String::from_utf8(c).unwrap()))
+        .collect();
+    assert_eq!(
+        files,
+        vec![
+            (
+                "character.csv".into(),
+                "name,path,affiliation,status,text\r\nKas,Kas.md,\"Empire, Ashford\",stub,\"Says \"\"hi\"\", often.\"\r\n".into()
+            ),
+            (
+                "place.csv".into(),
+                "name,path,status,text\r\nAshford,Ashford.md,canon,\r\n".into()
+            ),
+        ]
+    );
+    assert_eq!(ext.take_log(), vec!["2 notes into 2 CSV files (public audience)"]);
+    let err = ext.run_export("xlsx", bundle, &[], &v, None).unwrap_err();
+    assert!(err.contains("no exporter called 'xlsx'"), "{err}");
+    let err = ext.run_export("csv", "not json", &[], &v, None).unwrap_err();
+    assert!(err.contains("export bundle"), "{err}");
+}
+
+#[test]
+fn exporters_join_the_registry() {
+    let Some(ext) = built("csv-export") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let names: Vec<_> = p.exporters().iter().map(|e| e.name).collect();
+    assert_eq!(names, vec!["csv"]);
+    assert_eq!(p.info().kind.name(), "tool");
+}

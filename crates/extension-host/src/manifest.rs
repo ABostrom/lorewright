@@ -16,6 +16,9 @@
 //!
 //! [commands.stubs]               # `lorewright stubs ...`
 //! about = "stubs [<component>]: the notes still marked as stubs"
+//!
+//! [exporters.csv]                # `lorewright export csv ...`
+//! about = "a CSV file per trait"
 //! ```
 
 use std::collections::BTreeMap;
@@ -51,6 +54,14 @@ pub struct Manifest {
     pub checks: BTreeMap<String, CheckDecl>,
     #[serde(default)]
     pub commands: BTreeMap<String, CommandDecl>,
+    #[serde(default)]
+    pub exporters: BTreeMap<String, ExporterDecl>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExporterDecl {
+    #[serde(default)]
+    pub about: String,
 }
 
 fn one() -> u32 {
@@ -102,7 +113,12 @@ impl Manifest {
                 self.schema_version
             ));
         }
-        for c in self.checks.keys().chain(self.commands.keys()) {
+        for c in self
+            .checks
+            .keys()
+            .chain(self.commands.keys())
+            .chain(self.exporters.keys())
+        {
             if !valid_id(c) {
                 return Err(format!("'{c}' should be lowercase letters, digits and hyphens"));
             }
