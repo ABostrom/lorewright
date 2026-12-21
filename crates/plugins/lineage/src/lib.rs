@@ -1,12 +1,15 @@
 //! The lineage plugin: families worked out from `parents`, `children` and `spouse` / `partners`.
-//! [`kin`] is the maths, with no UI; the app gets a Family tree panel ([`view`], behind the `ui`
-//! feature). The family links come from the Ties plugin's graph (its `ties.graph` service); that
-//! plugin also has the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions` commands.
+//! [`kin`] is the maths, with no UI; `panel` is the Family panel, as plain data, and `view`,
+//! behind the `ui` feature, the gpui one it takes over from. The family links come from the Ties
+//! plugin's graph (its `ties.graph` service); that plugin also has the CLI's `kin`, `relation`,
+//! `path`, `ties`, `sides` and `tensions` commands.
 //! Other plugins read who is whose kin through this one's service (`lorewright-lineage-api`).
 
 use lorewright_plugin::{BuildStep, Command, CommandCx, Effect, Info, Kind, Plugin};
 
 pub mod kin;
+mod panel;
+mod tree;
 #[cfg(feature = "ui")]
 pub mod view;
 
@@ -38,6 +41,10 @@ impl Plugin for Lineage {
             on_by_default: true,
             experimental: false,
         }
+    }
+
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        vec![panel::spec()]
     }
 
     fn commands(&self) -> Vec<Command> {

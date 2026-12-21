@@ -1,7 +1,7 @@
 //! The graph plugin: the notes around the current one, what it links to and what links to it.
 //!
-//! The link maths is here with no UI, so other front ends can use it; the desktop panel is in
-//! [`view`] behind the `ui` feature.
+//! The link maths is here with no UI, so other front ends can use it. The panel is in `panel`, as
+//! plain data; `view`, behind the `ui` feature, is the gpui one it takes over from.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,6 +9,7 @@ use lorewright_core::vault::{Target, Vault};
 use lorewright_plugin::{Info, Kind, Plugin};
 
 mod cli;
+mod panel;
 #[cfg(feature = "ui")]
 pub mod view;
 pub mod walk;
@@ -32,6 +33,10 @@ impl Plugin for Graph {
 
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
         cli::commands()
+    }
+
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        vec![panel::spec()]
     }
 
     fn recipes(&self) -> &'static str {
