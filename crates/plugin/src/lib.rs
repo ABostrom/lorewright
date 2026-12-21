@@ -20,8 +20,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-use lorewright_gen::rules::Registry as Rules;
-
 /// What sort of thing a plugin adds. Groups plugins in lists; a `World` plugin's traits also type
 /// a vault that has no `.types` folder of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +28,7 @@ pub enum Kind {
     View,
     /// Validators and fixers: checker rules, naming rules, map rules.
     Rules,
-    /// A world's own types and generators: qualities, professions, ranks.
+    /// A world's own types: places, people, factions, history.
     World,
     /// Something run on the vault: build, site export, publish.
     Tool,
@@ -75,9 +73,6 @@ pub struct Order {
 /// A feature outside the core. Every hook has a default, so a plugin only writes the ones it uses.
 pub trait Plugin: Sync {
     fn info(&self) -> Info;
-
-    /// Add generators, validators and fixers to a generator run.
-    fn add_rules(&self, _rules: &mut Rules) {}
 
     /// Rules for the vault checker. They run beside the core's, after every change, and a vault
     /// sets how loud each is in `.lorewright/rules.toml`.
@@ -738,14 +733,6 @@ impl Plugins {
         *SERVICES.write().unwrap_or_else(|e| e.into_inner()) = list;
     }
 
-    /// Every switched-on plugin's rules, added to a generator registry.
-    pub fn add_rules(&self, settings: &Settings, rules: &mut Rules) {
-        for p in self.enabled(settings) {
-            p.add_rules(rules);
-        }
-    }
-
-    /// Give the checker the switched-on plugins' rules (replacing any given before).
     /// Make the switched-on plugins' exporters the ones `lorewright export` offers.
     pub fn install_exporters(&self, settings: &Settings) {
         let list = self.enabled(settings).flat_map(|p| p.exporters()).collect();
@@ -775,6 +762,7 @@ impl Plugins {
         lorewright_core::visibility::set_hiders(list);
     }
 
+    /// Give the checker the switched-on plugins' rules (replacing any given before).
     pub fn install_check_rules(&self, settings: &Settings) {
         let rules = self.enabled(settings).flat_map(|p| p.check_rules()).collect();
         lorewright_core::check::set_plugin_rules(rules);
