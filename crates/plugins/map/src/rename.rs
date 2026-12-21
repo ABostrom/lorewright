@@ -72,9 +72,8 @@ pub fn follow(cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lorewright_core::hook::{self, Handler, Hook, Installed};
     use lorewright_core::{Gate, Journal, Vault};
-    use lorewright_plugin::Plugin as _;
+    use lorewright_plugin::{Plugin as _, Plugins, Settings};
 
     #[test]
     fn a_rename_carries_map_places_while_map_is_on() {
@@ -100,22 +99,17 @@ mod tests {
         let undo = || journal.undo(&Vault::open(root).unwrap()).unwrap();
 
         // Map off: nothing listens, so the core leaves the map files alone.
-        hook::set_hooks(Vec::new());
-        rename();
+        let plugins = Plugins::new(vec![&crate::MAP]);
+        let mut switches = Settings::default();
+        switches.set(&crate::MAP.info(), false);
+        plugins.installed(&switches, None).with(rename);
         assert_eq!(read("world.json"), world);
         assert_eq!(read("Greyvale.json"), own);
         undo();
 
-        // Map on, with the hooks the plugin itself lists.
-        let hooks: Vec<Hook> = crate::MAP.hooks();
-        assert!(matches!(hooks[0].run, Handler::Event(_)));
-        hook::set_hooks(
-            hooks
-                .into_iter()
-                .map(|hook| Installed { plugin: "map", hook })
-                .collect(),
-        );
-        rename();
+        // Map on.
+        switches.set(&crate::MAP.info(), true);
+        plugins.installed(&switches, None).with(rename);
         assert_eq!(read("world.json"), world.replace("\"Greyvale\"", "\"Grey Vale\""));
         assert!(!root.join("maps/Greyvale.json").exists());
         assert!(read("Grey Vale.json").contains("\"of\": \"Grey Vale\""));
@@ -126,6 +120,5 @@ mod tests {
         assert_eq!(read("world.json"), world);
         assert_eq!(read("Greyvale.json"), own);
         assert!(!root.join("maps/Grey Vale.json").exists());
-        hook::set_hooks(Vec::new());
     }
 }
