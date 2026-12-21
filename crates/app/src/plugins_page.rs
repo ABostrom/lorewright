@@ -274,7 +274,7 @@ impl Panel for PluginsPage {
 fn clashes(root: Option<&std::path::Path>) -> Vec<(&'static str, String)> {
     let settings = root.map(crate::plugins::settings).unwrap_or_default();
     let all = crate::plugins::all();
-    let clashes = all.installed(&settings).clashes;
+    let clashes = all.installed(&settings, None).clashes;
     clashes
         .into_iter()
         .map(|c| {
