@@ -90,6 +90,16 @@ pub struct Status {
     pub loud: bool,
 }
 
+/// Something the checker found in the open note.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Problem {
+    /// The rule's name: `unknown-link`.
+    pub kind: String,
+    pub message: String,
+    /// Only a warning.
+    pub warning: bool,
+}
+
 /// What a panel sees and asks through, for the length of one call.
 pub struct Cx<'a> {
     /// The open vault. With no vault open there are no panels.
@@ -97,6 +107,8 @@ pub struct Cx<'a> {
     pub schema: Option<&'a Schema>,
     /// The open note, as an index into `vault.notes`.
     pub note: Option<usize>,
+    /// What the checker last found in the open note, by every rule that is on.
+    pub problems: &'a [Problem],
     requests: Vec<Request>,
     same: bool,
 }
@@ -151,9 +163,21 @@ impl<'a> Cx<'a> {
             vault,
             schema,
             note,
+            problems: &[],
             requests: Vec::new(),
             same: false,
         }
+    }
+
+    pub fn with_problems(mut self, problems: &'a [Problem]) -> Self {
+        self.problems = problems;
+        self
+    }
+
+    /// A link to a note by its index. It goes by path, so it is the right one of two with the same name.
+    pub fn link(&self, note: usize) -> Node {
+        let n = &self.vault.notes[note];
+        crate::node::note(n.rel.trim_end_matches(".md")).prop("text", n.stem.clone())
     }
 
     /// Nothing on show changed, so don't ask for the tree again.
@@ -224,6 +248,14 @@ impl<'a> Cx<'a> {
                 front,
             });
         }
+    }
+
+    /// Open one of Lorewright's own dialogs: see [`Request::Ask`].
+    pub fn ask(&mut self, what: &str, props: Props) {
+        self.request(Request::Ask {
+            what: what.into(),
+            props,
+        });
     }
 
     /// Start one of the plugin's jobs with `args`; it reports as `Progress` and `Done` with `key`.

@@ -37,7 +37,7 @@ makes it. Layouts and hand-overs find a panel by its **role** (`map`, `graph`), 
 | `event` | whenever something happens |
 | `save` | when the panel shuts, and now and then before |
 
-`cx` has the vault, its types and the open note. In `event` it also takes requests: change notes
+`cx` has the vault, its types, the open note and what the checker found in it. In `event` it also takes requests: change notes
 (`cx.change`), open one, hand a query to another panel, start a job. They are done after `event`
 returns, and a change's or a job's outcome arrives as `Event::Done`.
 
@@ -52,10 +52,17 @@ Three rules:
   panel follows the theme. Use `#rrggbb` only for colours that come from the vault.
 - **Keep typing to yourself only when done.** An input sends its value on Enter and on leaving it.
   With `live` it sends every change, and Lorewright still owns the text in the box: the `value` a
-  tree gives back replaces it only when it differs from what was last sent.
+  tree gives back replaces it only when it differs from what was last sent. So give back what was
+  typed until the change is made (`Done`), or the box shows the old value for a moment. With `enter`
+  it sends on Enter alone, for a box that adds to a list: leaving it doesn't add half a word.
 
 Dialogs and popovers are widgets too: put a `dialog` in the tree to open it, leave it out to shut it.
-`note` links open their note by themselves.
+`note` links open their note by themselves, and offer to make one that isn't written yet; `cx.link`
+makes one that is right even when two notes share a name. `pick-note` is a button that lets the user
+choose a note.
+
+A box, or a button that changes something, should have **the note's path in its key**: leaving a box
+by opening another note sends its text after that note is open.
 
 A panel can't know how wide it is. Say what should happen instead: a `row` that may `wrap`, or one
 with `stack-under`, whose children go one under another when there is less room than that.
@@ -81,7 +88,8 @@ assert!(d.shows("1 so far"));
 ```
 
 `d.set` gives a control a value, `d.drag_shape` drags, `d.asked()` returns the requests made, and
-`d.done` answers one.
+`d.done` answers one. `d.make_changes` makes the changes asked for in memory, so a test can go on from
+there.
 
 ## Moving an old gpui panel across
 
