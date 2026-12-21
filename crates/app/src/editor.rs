@@ -344,7 +344,7 @@ impl NoteEditor {
     /// allow, keys no trait defines, callouts, tags and comments.
     fn decorate(&mut self, cx: &mut Context<Self>) {
         use crate::highlight::Mark;
-        use crate::look::colour;
+        use crate::look::{colour, trait_colour};
         use gpui_kit::component::input::TextDecoration;
         use gpui_kit::{FontStyle, FontWeight, HighlightStyle, UnderlineStyle};
         let text = self.text(cx);
@@ -1129,19 +1129,6 @@ impl Render for NoteEditor {
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(content))
     }
-}
-
-/// A steady colour per trait, so places, people and groups read differently at a glance.
-pub(crate) fn trait_colour(t: &str) -> gpui_kit::Hsla {
-    if let Some(role) = crate::look::role_of_trait(t) {
-        return crate::look::colour(role);
-    }
-    let n = t
-        .bytes()
-        .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-    // Light enough to read on a dark page, dark enough on a light one (4.5:1 either way).
-    let l = if crate::look::is_light() { 0.30 } else { 0.68 };
-    gpui_kit::hsla((n % 360) as f32 / 360.0, 0.55, l, 1.0)
 }
 
 /// Scroll the preview to `fraction` of its height once it has a height (waiting up to `tries`

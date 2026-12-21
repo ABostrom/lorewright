@@ -9,7 +9,7 @@ use lorewright_core::fm::list_items;
 use lorewright_core::note::scalar;
 use lorewright_core::vault::Target;
 use lorewright_core::{Schema, Vault, query};
-use lorewright_plugin::{Command, CommandCx, ExportCx, Exporter, Info, Kind, OutFile, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, ExportCx, Exporter, Info, Kind, OutFile, Plugin};
 use lorewright_site::render;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -47,6 +47,8 @@ impl Plugin for Export {
                 "  lorewright export json --out out/json\n",
                 "  lorewright export foundry --out out/foundry --audience gm --where \"character\""
             ),
+            effect: Effect::Files,
+            group: "",
             run: cmd_export,
         }]
     }

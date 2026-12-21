@@ -53,20 +53,6 @@ pub struct Mark {
 /// Field values to set: (field, values).
 pub type Fields = Vec<(String, Vec<String>)>;
 
-/// Traits that are places: a note made from one of these is `location`ed there.
-const PLACES: &[&str] = &[
-    "settlement",
-    "landmark",
-    "region",
-    "continent",
-    "feature",
-    "range",
-    "waterway",
-    "realm",
-];
-/// Fields a new note copies from the note it was made from, when both have them.
-const INHERIT: &[&str] = &["realm", "continent", "province", "race", "culture"];
-
 // The display part keeps a `\` before its `|`: `[[Name\|shown]]` is a link inside a table row.
 static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^\\]*)([#^][^\[\]|\\]*)?(\\?\|[^\[\]]*)?\]\]").unwrap());
@@ -970,19 +956,18 @@ impl<'a> Ops<'a> {
         let src = self.note(&rel)?;
         let link = format!("[[{}]]", src.stem);
         let mut fields: Vec<(String, Vec<String>)> = Vec::new();
-        if let Some(t) = self.schema.and_then(|s| s.traits.get(trait_)) {
+        if let Some((schema, t)) = self.schema.and_then(|s| Some((s, s.traits.get(trait_)?))) {
+            let from_place = schema.is_place(&src.components);
             for (name, f) in &t.fields {
                 let points_here = f.kind.contains("link") && f.to.iter().any(|k| src.components.contains(k));
                 let named_after = !f.kind.contains("link") && src.components.iter().any(|c| c == name);
-                let place = name == "location"
-                    && src.components.iter().any(|c| PLACES.contains(&c.as_str()))
-                    && !f.kind.contains("link");
+                let place = name == "location" && from_place && !f.kind.contains("link");
                 if points_here || named_after || place {
                     fields.push((name.clone(), vec![link.clone()]));
                     continue;
                 }
-                // Inherit where it sits: continent, province, realm, race...
-                if INHERIT.contains(&name.as_str())
+                // Fields marked `inherit = true`: where it sits, what it belongs to.
+                if f.inherit
                     && let Some(v) = src.field(name)
                 {
                     let items = list_items(v);
@@ -1219,6 +1204,43 @@ mod tests {
 
     use super::*;
     use crate::tx::Gate;
+
+    /// What is copied, and what counts as a place, is the types' to say, whatever they're called.
+    #[test]
+    fn context_follows_the_types_marks() {
+        let root = std::env::temp_dir().join(format!("lw-ops-marks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(
+            root.join("docs/Lab.md"),
+            "---\ncomponents: [room]\nsite: \"[[Leeds]]\"\nowner: \"[[Mo]]\"\n---\n",
+        )
+        .unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let types = |place: &str, inherit: &str| {
+            let room = format!("name = \"room\"\n{place}\n[fields]\nsite = {{ type = \"link\" }}\n");
+            let machine = format!(
+                "name = \"machine\"\n[fields]\nsite = {{ type = \"link\"{inherit} }}\n\
+                 owner = {{ type = \"link\" }}\nlocation = {{ type = \"text\" }}\n"
+            );
+            Schema::from_texts([room.as_str(), machine.as_str()]).unwrap()
+        };
+        let context = |s: &Schema| {
+            Ops::new(&vault, Some(s), "t")
+                .context("machine", "Lab")
+                .unwrap()
+                .1
+        };
+        assert_eq!(
+            context(&types("place = true", ", inherit = true")),
+            vec![
+                ("location".to_string(), vec!["[[Lab]]".to_string()]),
+                ("site".to_string(), vec!["[[Leeds]]".to_string()]),
+            ]
+        );
+        assert!(context(&types("", "")).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn common_fields_keep_their_shape() {

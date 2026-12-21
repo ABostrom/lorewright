@@ -23,7 +23,7 @@ use std::sync::Mutex;
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::{Schema, Vault};
 use lorewright_plugin::{
-    Action, ActionCx, Audience, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, ExportCx,
+    Action, ActionCx, Audience, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, Effect, ExportCx,
     Exporter, Handler, Hidden, Hook, HookCx, ImportCx, Imported, Importer, Info, Kind, Order, OutFile,
     Plugin, Setting, SettingKind,
 };
@@ -530,6 +530,8 @@ impl Plugin for ExtensionPlugin {
                 name: leak(name),
                 about: leak(&c.about),
                 help: leak(&c.help),
+                effect: Effect::Reads,
+                group: "",
                 run: run_extension_command,
             })
             .collect()

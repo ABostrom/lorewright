@@ -1,9 +1,11 @@
 name = "landmark"
 body = ["Description", "Significance", "Adventure Hooks"]
+place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
-continent = { type = "link", to = ["continent"] }
-province = { type = "link", to = ["region"] }
+continent = { type = "link", to = ["continent"], inherit = true }
+province = { type = "link", to = ["region"], inherit = true }
 inside = { type = "link", to = ["feature", "landmark", "settlement"], note = "parent settlement, if this is a district/site within a city" }
 nature = { type = "text", note = "e.g. divine, arcane, ruin, natural" }
 kind = { type = "text", note = "what it is: inn, smithy, chapel, mill, watchtower..." }

@@ -1,5 +1,6 @@
 name = "chronicle"
 body = ["Provenance", "Contents", "Excerpts"]
+colour = { dark = "#E0A070", light = "#8E4E1F" }
 
 [fields]
 attributed_to = { type = "text" }

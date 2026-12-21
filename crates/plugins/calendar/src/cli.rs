@@ -1,6 +1,6 @@
 //! The plugin glue: the `calendar` command and the app's panel entry.
 
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 use lorewright_timeline::Calendar;
 
 use crate::{Day, Days, Unit, World};
@@ -40,6 +40,8 @@ impl Plugin for CalendarPlugin {
                 "  lorewright calendar day \"<date>\" --json\n",
                 "  lorewright calendar add \"<date>\" 40 days"
             ),
+            effect: Effect::Reads,
+            group: "",
             run,
         }]
     }

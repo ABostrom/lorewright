@@ -2,11 +2,12 @@
 name = "faction"
 template = "templates/Faction.md"
 body = ["Origins", "Beliefs / Agenda", "Structure", "Notable Figures", "History", "Adventure Hooks"]
+colour = { dark = "#C495E0", light = "#8635B6" }
 
 [fields]
 scale = { type = "enum", values = ["nation", "order", "cult", "guild", "tribe", "religion"] }
-continent = { type = "link", to = ["continent"] }
-realm = { type = "link", to = ["realm"] }
+continent = { type = "link", to = ["continent"], inherit = true }
+realm = { type = "link", to = ["realm"], inherit = true }
 era_founded = { type = "text" }
 era_dissolved = { type = "text" }
 alignment = { type = "text" }

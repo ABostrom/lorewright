@@ -1,8 +1,10 @@
 name = "range"
 body = ["Geography", "Inhabitants", "History"]
+place = true
+colour = { dark = "#7CCFB4", light = "#266853" }
 
 [fields]
-continent = { type = "link", to = ["continent"] }
+continent = { type = "link", to = ["continent"], inherit = true }
 kind = { type = "enum", values = ["range", "peak", "massif"], default = "range" }
 inhabited_by = { type = "list<link>", to = ["culture", "faction", "race"] }
 

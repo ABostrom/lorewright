@@ -7,7 +7,9 @@
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::vault::{Target, Vault};
 use lorewright_core::visibility::{Audience, Hidden, blocks};
-use lorewright_plugin::{Action, ActionCx, Callout, CheckRule, Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{
+    Action, ActionCx, Callout, CheckRule, Command, CommandCx, Effect, Info, Kind, Plugin,
+};
 use serde_json::{Value, json};
 
 pub mod model;
@@ -106,6 +108,8 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright claims \"Fall of Ashford\" --json"
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: cmd_claims,
             },
             Command {
@@ -117,6 +121,8 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright lies --by \"Lord Ashen\""
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: cmd_lies,
             },
             Command {
@@ -131,6 +137,8 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright believes \"Aldric Vey\" --false"
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: cmd_believes,
             },
             Command {
@@ -143,6 +151,8 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright who-knows \"Fall of Ashford#^fall\" --json"
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: cmd_who_knows,
             },
             Command {
@@ -157,6 +167,8 @@ impl Plugin for KnowledgePlugin {
                     "Example:\n",
                     "  lorewright view-as \"Aldric Vey\" \"Fall of Ashford\""
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: cmd_view_as,
             },
         ]

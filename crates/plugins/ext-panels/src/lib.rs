@@ -10,7 +10,7 @@ use std::path::Path;
 
 use lorewright_core::{Schema, Vault};
 use lorewright_extension_host::{ExtensionPlugin, UiKind, UiNode};
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin, Settings};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin, Settings};
 
 #[cfg(feature = "ui")]
 pub mod view;
@@ -46,6 +46,8 @@ impl Plugin for ExtPanels {
                 "  lorewright panel roster --note Millford\n",
                 "  lorewright panel roster --json"
             ),
+            effect: Effect::Reads,
+            group: "",
             run: run_panel_command,
         }]
     }

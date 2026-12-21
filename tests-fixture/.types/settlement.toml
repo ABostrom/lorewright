@@ -2,11 +2,13 @@
 name = "settlement"
 template = "templates/Settlement.md"
 body = ["Overview", "Inhabitants", "Notable Locations", "History"]
+place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
 
 [fields]
-realm = { type = "link", to = ["realm"], note = "only outside Renascita, e.g. Elementis Aqua" }
-continent = { type = "link", to = ["continent"] }
-province = { type = "link", to = ["region"] }
+realm = { type = "link", to = ["realm"], note = "only outside Renascita, e.g. Elementis Aqua", inherit = true }
+continent = { type = "link", to = ["continent"], inherit = true }
+province = { type = "link", to = ["region"], inherit = true }
 size = { type = "enum", values = ["hamlet", "village", "town", "city", "great-city", "hold"] }
 climate = { type = "text" }
 terrain = { type = "text" }

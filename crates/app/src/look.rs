@@ -2,10 +2,14 @@
 //! vault at `.lorewright/look.toml`, so every copy of the vault (and its website) looks the same.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 use gpui_kit::component::theme::{Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::*;
+use lorewright_core::Schema;
+use lorewright_core::types::Colour;
 use serde::{Deserialize, Serialize};
 
 /// Lorewright's own themes (gpui-component theme JSON).
@@ -40,19 +44,18 @@ pub struct Look {
     /// The editor's Markdown text (Markdown and Split modes). Empty: the theme's own.
     pub editor_font: String,
     /// Highlighting colours by role (see [`ROLES`]), as `#rrggbb`. A role left out keeps its default.
-    pub colours: std::collections::BTreeMap<String, String>,
+    pub colours: BTreeMap<String, String>,
+    /// Colours chosen for kinds of note, by trait, as `#rrggbb`. A trait left out keeps the one
+    /// its `.types` file gives it.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub trait_colours: BTreeMap<String, String>,
 }
 
-/// The colours the editor (and graph, timeline and website) use to mark what text is, with their
-/// defaults: links by the kind of note they reach, then problems and Markdown extras.
+/// The colours the editor uses to mark what text is, with their defaults: problems and Markdown
+/// extras. Links wear the colour of the kind of note they reach instead (see [`trait_colour`]).
 /// Each role: id, label, default on dark themes, default on light ones (both read at 4.5:1 or
 /// better on the themes' backgrounds; comments, meant to recede, at 3:1).
 pub const ROLES: &[(&str, &str, &str, &str)] = &[
-    ("places", "Places", "#86CF86", "#2A692A"),
-    ("people", "People", "#7FB2E5", "#2160A0"),
-    ("groups", "Factions and houses", "#C495E0", "#8635B6"),
-    ("nature", "Rivers, ranges, wilds", "#7CCFB4", "#266853"),
-    ("history", "Events and eras", "#E0A070", "#8E4E1F"),
     ("missing", "Link to a missing note", "#EB6262", "#BB1818"),
     ("problem", "Wrong kind of note, bad value", "#F0B442", "#7B540A"),
     ("tag", "Tags", "#D9A441", "#785718"),
@@ -60,20 +63,7 @@ pub const ROLES: &[(&str, &str, &str, &str)] = &[
     ("comment", "Comments", "#7D7066", "#7D7066"),
 ];
 
-/// Which colour role a trait's links wear, if it has one of the named roles.
-pub fn role_of_trait(t: &str) -> Option<&'static str> {
-    Some(match t {
-        "settlement" | "region" | "continent" | "landmark" | "realm" => "places",
-        "character" | "deity" => "people",
-        "faction" | "house" | "organisation" | "culture" => "groups",
-        "range" | "waterway" | "feature" => "nature",
-        "event" | "era" | "chronicle" => "history",
-        _ => return None,
-    })
-}
-
-static PALETTE: std::sync::RwLock<std::collections::BTreeMap<String, String>> =
-    std::sync::RwLock::new(std::collections::BTreeMap::new());
+static PALETTE: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
 
 /// Whether the theme in use is a light one, for the role colours' defaults.
 static LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -100,6 +90,71 @@ pub fn colour(role: &str) -> Hsla {
         .unwrap_or_else(|| hsla(0., 0., 0.7, 1.))
 }
 
+/// The colours traits wear: the vault's choices in Settings, and what the types say.
+struct TraitColours {
+    chosen: BTreeMap<String, Hsla>,
+    /// From the types: on dark themes, on light ones.
+    types: BTreeMap<String, (Hsla, Hsla)>,
+}
+
+static TRAITS: RwLock<TraitColours> = RwLock::new(TraitColours {
+    chosen: BTreeMap::new(),
+    types: BTreeMap::new(),
+});
+
+/// How light a colour made here may be, to read on a dark page and on a light one (4.5:1).
+const ON_DARK: f32 = 0.68;
+const ON_LIGHT: f32 = 0.30;
+
+/// Take the traits' colours from the vault's types. Call whenever the schema is loaded.
+pub fn follow_types(schema: Option<&Schema>) {
+    let types = schema
+        .into_iter()
+        .flat_map(|s| s.traits.values())
+        .filter_map(|t| Some((t.name.clone(), type_colour(t.colour.as_ref()?)?)))
+        .collect();
+    if let Ok(mut c) = TRAITS.write() {
+        c.types = types;
+    }
+}
+
+/// A type's colour on dark and light themes. One colour for both is darkened to read on a light
+/// page. `None` if it isn't `#rrggbb`.
+fn type_colour(c: &Colour) -> Option<(Hsla, Hsla)> {
+    match c {
+        Colour::One(hex) => {
+            let c = parse_hex(hex)?;
+            Some((
+                c,
+                Hsla {
+                    l: c.l.min(ON_LIGHT),
+                    ..c
+                },
+            ))
+        }
+        Colour::PerTheme { dark, light } => Some((parse_hex(dark)?, parse_hex(light)?)),
+    }
+}
+
+/// The colour a trait wears everywhere: chosen in Settings, else given by its `.types` file, else
+/// a steady one made from its name, so kinds of note read differently at a glance.
+pub fn trait_colour(name: &str) -> Hsla {
+    let light = is_light();
+    let known = TRAITS.read().ok().and_then(|c| {
+        c.chosen
+            .get(name)
+            .copied()
+            .or_else(|| c.types.get(name).map(|(d, l)| if light { *l } else { *d }))
+    });
+    known.unwrap_or_else(|| {
+        let n = name
+            .bytes()
+            .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+        let l = if light { ON_LIGHT } else { ON_DARK };
+        hsla((n % 360) as f32 / 360.0, 0.55, l, 1.0)
+    })
+}
+
 impl Default for Look {
     fn default() -> Self {
         Look {
@@ -110,6 +165,7 @@ impl Default for Look {
             accent: String::new(),
             editor_font: String::new(),
             colours: Default::default(),
+            trait_colours: Default::default(),
         }
     }
 }
@@ -211,6 +267,13 @@ pub fn apply(look: &Look, cx: &mut App) {
             .map(|(r, h)| (r.clone(), h.clone()))
             .collect();
     }
+    if let Ok(mut c) = TRAITS.write() {
+        c.chosen = look
+            .trait_colours
+            .iter()
+            .filter_map(|(t, h)| Some((t.clone(), parse_hex(h)?)))
+            .collect();
+    }
     if let Some(c) = parse_hex(&look.accent) {
         theme.colors.primary = c;
         theme.colors.primary_hover = c.opacity(0.9);
@@ -231,4 +294,41 @@ pub fn apply(look: &Look, cx: &mut App) {
     };
     cx.set_global(HeadingFont(heading.into()));
     cx.refresh_windows();
+}
+
+#[cfg(test)]
+mod tests {
+    // Named, because gpui has a `test` of its own.
+    use super::{Look, ON_LIGHT, Schema, follow_types, parse_hex, trait_colour, type_colour};
+
+    #[test]
+    fn traits_wear_what_their_types_say() {
+        let s = Schema::from_texts([
+            "name = \"room\"\ncolour = \"#80C0FF\"\n",
+            "name = \"machine\"\ncolour = { dark = \"#86CF86\", light = \"#2A692A\" }\n",
+            "name = \"typo\"\ncolour = \"greenish\"\n",
+        ])
+        .unwrap();
+        follow_types(Some(&s));
+        // Tests run on the default, dark, theme.
+        assert_eq!(Some(trait_colour("room")), parse_hex("#80C0FF"));
+        assert_eq!(Some(trait_colour("machine")), parse_hex("#86CF86"));
+        // Nothing usable said: a colour of its own, the same every time.
+        assert_eq!(trait_colour("typo"), trait_colour("typo"));
+        assert_ne!(trait_colour("typo"), trait_colour("other"));
+        // One colour for both themes is darkened for a light page; two are used as given.
+        let (_, light) = type_colour(s.traits["room"].colour.as_ref().unwrap()).unwrap();
+        assert!(light.l <= ON_LIGHT);
+        let (_, light) = type_colour(s.traits["machine"].colour.as_ref().unwrap()).unwrap();
+        assert_eq!(Some(light), parse_hex("#2A692A"));
+    }
+
+    #[test]
+    fn chosen_trait_colours_are_kept_in_the_look_file() {
+        let mut l = Look::default();
+        assert!(!toml::to_string(&l).unwrap().contains("trait_colours"));
+        l.trait_colours.insert("room".into(), "#010203".into());
+        let back: Look = toml::from_str(&toml::to_string(&l).unwrap()).unwrap();
+        assert_eq!(back, l);
+    }
 }
