@@ -84,8 +84,7 @@ before install ("Also: ...").
   `lorewright_extension_api::glob` matches path globs (`*`, `**`, `?`) the way such wikis write
   them.
 
-API 0.1 isn't frozen until the public catalogue opens: until then it grows in place, and the
-first change after that gets `since_v0.2.0`.
+A released API version never changes: see [Versions](#versions) for how the interface grows.
 
 ## Writing one
 

@@ -22,7 +22,7 @@ Put a note back as it was, or bring back a deleted one.
 |---|---|
 | `<note>` | the note's name (or an alias) |
 | `<version>` | its number from `versions`, or a commit, tag or branch |
-| `--deleted <<name>>` | bring back a deleted note (see `deleted`), as it was before it went |
+| `--deleted <name>` | bring back a deleted note (see `deleted`), as it was before it went |
 
 An ordinary change: --dry-run shows it, the checker gates it, and `lorewright undo` takes it back. Nothing is committed.
 

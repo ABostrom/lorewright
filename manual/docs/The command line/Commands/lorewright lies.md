@@ -22,7 +22,7 @@ Lies, who tells them and who believes them.
 
 | Argument | What |
 |---|---|
-| `--by <<holder>>` | only lies this person or group tells |
+| `--by <holder>` | only lies this person or group tells |
 %% help: end %%
 
 ## Examples

@@ -621,6 +621,41 @@ lorewright callouts --css > .obsidian/snippets/lorewright.css
 
 Changes: nothing (read only). From: built-in.
 
+### settings
+
+Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
+
+```
+lorewright settings [<plugin>] [--set <set>] [--reset]
+```
+
+- `<plugin>`: Only this plugin
+- `--set <set>`: key=value, checked against the setting (needs a plugin) (repeatable)
+- `--reset`: Put the plugin back to its defaults (needs a plugin)
+
+```
+lorewright settings
+lorewright settings stamp --set field=modified
+lorewright settings stamp --reset
+```
+
+Changes: files outside the notes, only with --set/--reset; otherwise nothing. From: built-in.
+
+### hooks
+
+The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
+
+```
+lorewright hooks
+```
+
+```
+lorewright hooks
+lorewright hooks --json
+```
+
+Changes: nothing (read only). From: built-in.
+
 ### types-rust
 
 Typed field access for Rust code that reads notes: writes a module with a function per field of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile where it is read
@@ -661,132 +696,132 @@ lorewright fix --all --dry-run
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
 
-## Timeline
-
-### timeline
-
-Dated notes in order (ages, events, lives), in the world's own dates
-
-```
-lorewright timeline [--where <query>] [--from <date or note>] [--to <date or note>]
-```
-
-- `--where <query>`: Only notes this query matches
-- `--from <date or note>`: From this date or note
-- `--to <date or note>`: Up to this date or note
-
-```
-lorewright timeline --where character --from '2A 400' --to '2A 500' --json
-```
-
-Changes: nothing (read only). From: plugin timeline.
-
-### when
-
-When a note happened: its date in world form, the absolute year, and how sure it is
-
-```
-lorewright when <note>
-```
-
-- `<note>`: A dated note
-
-```
-lorewright when "Fall of Ashford" --json
-```
-
-Changes: nothing (read only). From: plugin timeline.
-
-### between
-
-What happened between two dates or notes
-
-```
-lorewright between <a> <b> [--where <query>]
-```
-
-- `<a>`: A date (`2A 450`, `11500`) or a dated note
-- `<b>`: Another date or dated note
-- `--where <query>`: Only notes this query matches
-
-```
-lorewright between "Fall of Ashford" "2A 500" --where event
-```
-
-Changes: nothing (read only). From: plugin timeline.
-
-### alive
-
-Who was alive at a date (or during a note's span)
-
-```
-lorewright alive <date> [--where <query>]
-```
-
-- `<date>`: A date (`2A 450`) or a note, for its span
-- `--where <query>`: Only people this query matches
-
-```
-lorewright alive '2A 450' --where 'house == [[House Vey]]'
-```
-
-Changes: nothing (read only). From: plugin timeline.
-
-### date set
-
-Set a note's date (or with --end, when it ended)
-
-```
-lorewright date set <note> <date> [--end]
-```
-
-Writes back to the field the date came from where it can, else `date` / `end`
-
-- `<note>`: The note
-- `<date>`: The date in the world's form (`2A 450`, `c. 450`, `after [[Event]]`)
-- `--end`: Set when it ended instead
-
-```
-lorewright date set "Fall of Ashford" '2A 452' --dry-run
-```
-
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin timeline.
-
-### dates migrate
-
-Copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in the world's own form
-
-```
-lorewright dates migrate
-```
-
-The old keys stay, for the Obsidian plugin
-
-```
-lorewright dates migrate --dry-run
-```
-
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin timeline.
-
-## Maps, generators and build
+## Build
 
 ### build
 
-Bring generated parts up to date: the map at the top of each placed note, the World Map note, a report of where the map and notes disagree, then the vault's own steps (.lorewright/build.toml)
+Bring generated parts up to date: runs each switched-on plugin's build steps (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one checked change
 
 ```
 lorewright build [--steps <a,b>] [--note <notes>]
 ```
 
-- `--steps <a,b>`: Only these steps: maps (or its parts place-maps, world-map, map-report), scripts, and other plugins' steps such as kin-pairs (`lorewright plugins` lists them) (repeatable)
-- `--note <notes>`: Only redraw these notes' maps (repeatable)
+- `--steps <a,b>`: Only these steps: a plugin's by name, or one of its parts (`lorewright plugins` lists them), and scripts for the vault's own (repeatable)
+- `--note <notes>`: Only these notes, for the steps that can work on some (repeatable)
 
 ```
 lorewright build --dry-run
-lorewright build --steps place-maps --note Millford
+lorewright build --steps scripts
 ```
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
+
+## Extensions
+
+### extension list
+
+The extensions installed on this computer, and where from
+
+```
+lorewright extension list
+```
+
+Changes: nothing (read only). From: built-in.
+
+### extension build
+
+Build an extension folder's Rust code for wasm32-wasip2 into its extension.wasm
+
+```
+lorewright extension build <dir>
+```
+
+- `<dir>`: The extension's folder (holds extension.toml)
+
+Changes: what is installed on this computer. From: built-in.
+
+### extension install-dev
+
+Build an extension folder and load it from there from now on, while you write it
+
+```
+lorewright extension install-dev <dir>
+```
+
+- `<dir>`: The extension's folder
+
+Changes: what is installed on this computer. From: built-in.
+
+### extension install
+
+Install a built extension folder (extension.toml, extension.wasm, types/) for this user
+
+```
+lorewright extension install <dir>
+```
+
+- `<dir>`: The built extension's folder
+
+Changes: what is installed on this computer. From: built-in.
+
+### extension uninstall
+
+Remove an extension by id (a dev extension is only forgotten, never deleted)
+
+```
+lorewright extension uninstall <id>
+```
+
+- `<id>`: The extension's id
+
+Changes: what is installed on this computer. From: built-in.
+
+### extension catalogue
+
+The catalogue's extensions, and which are installed or have an update
+
+```
+lorewright extension catalogue
+```
+
+Changes: nothing (read only). From: built-in.
+
+### extension get
+
+Install (or update) an extension from the catalogue by id
+
+```
+lorewright extension get <id>
+```
+
+- `<id>`: The extension's id in the catalogue
+
+Changes: what is installed on this computer. From: built-in.
+
+### extension update
+
+Install every catalogue update for the extensions installed here
+
+```
+lorewright extension update
+```
+
+Changes: what is installed on this computer. From: built-in.
+
+### extension pack
+
+Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs)
+
+```
+lorewright extension pack <dir> --out <path>
+```
+
+- `<dir>`: The built extension's folder
+- `--out <path>`: The catalogue folder
+
+Changes: what is installed on this computer. From: built-in.
+
+## Maps
 
 ### here
 
@@ -902,180 +937,6 @@ With --save NAME it is written to the map as NAME's area
 - `--save <note>`: Write the outline as this note's area
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --save; otherwise nothing. From: plugin map.
-
-### gen
-
-Make notes with the vault's generators and pipelines (the generators plugin)
-
-```
-lorewright gen [<run>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--reroll <key>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
-```
-
-Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix
-
-- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them; `check` checks the vault's generator files
-- `--from <note>`: The note to start from (a city, a house...)
-- `--seed <n>`: Random seed, for a draft you can make again
-- `--off <stage>`: Switch an optional stage off (repeatable) (repeatable)
-- `--pin <key.field=value>`: Give a field by hand: key.field=value (values split on ';'). Repeatable (repeatable)
-- `--reroll <key>`: Reroll one draft by key (repeatable) (repeatable)
-- `--fix <conflict=fixer>`: Apply a conflict's fixer: conflict=fixer (repeatable) (repeatable)
-- `--request <file.json>`: Start from a saved request (JSON)
-- `--save <file.json>`: Save the request (after the changes above) to a file
-- `--lock`: Write the drafts as notes, in one transaction
-- `--at <x,y>`: Make it at a point on the world map ("x,y" fractions): it reads its surroundings there, and locking in places it on the map
-- `--each <trait>`: Dry-run it from every note with this trait and list the gaps in the lore it ran into
-
-```
-lorewright gen list
-lorewright gen village --from Greyvale --seed 7 --save draft.json
-lorewright gen --request draft.json --reroll inn --save draft.json
-lorewright gen --request draft.json --lock
-```
-
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --lock; otherwise nothing. From: plugin generate.
-
-## Extensions
-
-### extension list
-
-The extensions installed on this computer, and where from
-
-```
-lorewright extension list
-```
-
-Changes: nothing (read only). From: built-in.
-
-### extension build
-
-Build an extension folder's Rust code for wasm32-wasip2 into its extension.wasm
-
-```
-lorewright extension build <dir>
-```
-
-- `<dir>`: The extension's folder (holds extension.toml)
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension install-dev
-
-Build an extension folder and load it from there from now on, while you write it
-
-```
-lorewright extension install-dev <dir>
-```
-
-- `<dir>`: The extension's folder
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension install
-
-Install a built extension folder (extension.toml, extension.wasm, types/) for this user
-
-```
-lorewright extension install <dir>
-```
-
-- `<dir>`: The built extension's folder
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension uninstall
-
-Remove an extension by id (a dev extension is only forgotten, never deleted)
-
-```
-lorewright extension uninstall <id>
-```
-
-- `<id>`: The extension's id
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension catalogue
-
-The catalogue's extensions, and which are installed or have an update
-
-```
-lorewright extension catalogue
-```
-
-Changes: nothing (read only). From: built-in.
-
-### extension get
-
-Install (or update) an extension from the catalogue by id
-
-```
-lorewright extension get <id>
-```
-
-- `<id>`: The extension's id in the catalogue
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension update
-
-Install every catalogue update for the extensions installed here
-
-```
-lorewright extension update
-```
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension pack
-
-Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs)
-
-```
-lorewright extension pack <dir> --out <path>
-```
-
-- `<dir>`: The built extension's folder
-- `--out <path>`: The catalogue folder
-
-Changes: what is installed on this computer. From: built-in.
-
-## Other
-
-### settings
-
-Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
-
-```
-lorewright settings [<plugin>] [--set <set>] [--reset]
-```
-
-- `<plugin>`: Only this plugin
-- `--set <set>`: key=value, checked against the setting (needs a plugin) (repeatable)
-- `--reset`: Put the plugin back to its defaults (needs a plugin)
-
-```
-lorewright settings
-lorewright settings stamp --set field=modified
-lorewright settings stamp --reset
-```
-
-Changes: nothing (read only). From: built-in.
-
-### hooks
-
-The hook points where plugins step in, and which plugins answer at each, in the order they run; then any trouble (a hook that crashed, failed or ran slow)
-
-```
-lorewright hooks
-```
-
-```
-lorewright hooks
-lorewright hooks --json
-```
-
-Changes: nothing (read only). From: built-in.
 
 ## Graph (plugin)
 
@@ -1480,6 +1341,147 @@ lorewright view-as "Aldric Vey" "Fall of Ashford"
 ```
 
 Changes: nothing (read only). From: plugin knowledge.
+
+## Generators
+
+### gen
+
+Make notes with the vault's generators and pipelines (the generators plugin)
+
+```
+lorewright gen [<run>] [--from <note>] [--seed <n>] [--off <stage>] [--pin <key.field=value>] [--reroll <key>] [--fix <conflict=fixer>] [--request <file.json>] [--save <file.json>] [--lock] [--at <x,y>] [--each <trait>]
+```
+
+Shows the draft and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and --request, changing it with --pin, --reroll, --off and --fix
+
+- `<run>`: A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name). `list` lists them; `check` checks the vault's generator files
+- `--from <note>`: The note to start from (a city, a house...)
+- `--seed <n>`: Random seed, for a draft you can make again
+- `--off <stage>`: Switch an optional stage off (repeatable) (repeatable)
+- `--pin <key.field=value>`: Give a field by hand: key.field=value (values split on ';'). Repeatable (repeatable)
+- `--reroll <key>`: Reroll one draft by key (repeatable) (repeatable)
+- `--fix <conflict=fixer>`: Apply a conflict's fixer: conflict=fixer (repeatable) (repeatable)
+- `--request <file.json>`: Start from a saved request (JSON)
+- `--save <file.json>`: Save the request (after the changes above) to a file
+- `--lock`: Write the drafts as notes, in one transaction
+- `--at <x,y>`: Make it at a point on the world map ("x,y" fractions): it reads its surroundings there, and locking in places it on the map
+- `--each <trait>`: Dry-run it from every note with this trait and list the gaps in the lore it ran into
+
+```
+lorewright gen list
+lorewright gen village --from Greyvale --seed 7 --save draft.json
+lorewright gen --request draft.json --reroll inn --save draft.json
+lorewright gen --request draft.json --lock
+```
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --lock; otherwise nothing. From: plugin generate.
+
+## Timeline
+
+### timeline
+
+Dated notes in order (ages, events, lives), in the world's own dates
+
+```
+lorewright timeline [--where <query>] [--from <date or note>] [--to <date or note>]
+```
+
+- `--where <query>`: Only notes this query matches
+- `--from <date or note>`: From this date or note
+- `--to <date or note>`: Up to this date or note
+
+```
+lorewright timeline --where character --from '2A 400' --to '2A 500' --json
+```
+
+Changes: nothing (read only). From: plugin timeline.
+
+### when
+
+When a note happened: its date in world form, the absolute year, and how sure it is
+
+```
+lorewright when <note>
+```
+
+- `<note>`: A dated note
+
+```
+lorewright when "Fall of Ashford" --json
+```
+
+Changes: nothing (read only). From: plugin timeline.
+
+### between
+
+What happened between two dates or notes
+
+```
+lorewright between <a> <b> [--where <query>]
+```
+
+- `<a>`: A date (`2A 450`, `11500`) or a dated note
+- `<b>`: Another date or dated note
+- `--where <query>`: Only notes this query matches
+
+```
+lorewright between "Fall of Ashford" "2A 500" --where event
+```
+
+Changes: nothing (read only). From: plugin timeline.
+
+### alive
+
+Who was alive at a date (or during a note's span)
+
+```
+lorewright alive <date> [--where <query>]
+```
+
+- `<date>`: A date (`2A 450`) or a note, for its span
+- `--where <query>`: Only people this query matches
+
+```
+lorewright alive '2A 450' --where 'house == [[House Vey]]'
+```
+
+Changes: nothing (read only). From: plugin timeline.
+
+### date set
+
+Set a note's date (or with --end, when it ended)
+
+```
+lorewright date set <note> <date> [--end]
+```
+
+Writes back to the field the date came from where it can, else `date` / `end`
+
+- `<note>`: The note
+- `<date>`: The date in the world's form (`2A 450`, `c. 450`, `after [[Event]]`)
+- `--end`: Set when it ended instead
+
+```
+lorewright date set "Fall of Ashford" '2A 452' --dry-run
+```
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin timeline.
+
+### dates migrate
+
+Copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in the world's own form
+
+```
+lorewright dates migrate
+```
+
+The old keys stay, for the Obsidian plugin
+
+```
+lorewright dates migrate --dry-run
+```
+
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin timeline.
 
 ## Handouts (plugin)
 
