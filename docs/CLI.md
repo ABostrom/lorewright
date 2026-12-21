@@ -42,6 +42,26 @@ Ties plugin (on unless a vault switches it off) and the `family` chart from Line
 
 Kin comes from `parents`/`father`/`mother`, `children` and `spouse`/`partners`, read both ways.
 
+### Finding through links (the graph plugin)
+
+The cheapest way to find something is often to follow the links to it rather than search the text:
+these answer in a few lines, name the field each link goes through, and quote the sentence when a
+link is only in the text. `--where '<query>'` or `--view "<saved view>"` narrows what is listed (the
+walk itself goes through anything); `--json` for agents.
+
+| Command | What you get |
+|---|---|
+| `refs <note> [--depth n] [--where q \| --view v] [--limit n]` | who links to it, grouped by field, then each text mention with its sentence and the heading it sits under; `--depth 2` or `3` follows the references back (who links to those) |
+| `around <note> [--depth n] [--where q \| --view v] [--fields a,b] [--no-text] [--through-hubs]` | every note within n links either way, by distance and trait, with the field of each first step; `--fields` walks only those fields (`text` for links in the text) |
+| `chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]` | the ways a and b are linked: every shortest chain first (fewest text-only steps leading), then longer ones through other notes; quotes the sentence behind each text step unless `--short` |
+
+`-province->` is a link a note makes through its `province` field, `<-settlements-` one made to it,
+`-text->` a link in the text. Notes linked to by more than an eighth of the vault (the realm, a
+continent) join everything to everything, so walks go round them unless `--through-hubs`.
+
+The desktop Graph panel shows the same: Around, References and Chains tabs, and a Narrow box that
+takes a query or a saved view.
+
 ### Knowledge (the knowledge plugin)
 
 Who tells, believes or doubts what, and whether it is so. Read-only; `--json` for agents. How claims

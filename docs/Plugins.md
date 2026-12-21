@@ -112,7 +112,7 @@ One at a time, each as its own change:
 | Feature | Kind | State |
 |---|---|---|
 | Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
-| Graph | view | moved (the first plugin) |
+| Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |
 | Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from the Ties plugin's graph, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
 | Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage builds its families on the same graph; switching Ties off removes only the commands |

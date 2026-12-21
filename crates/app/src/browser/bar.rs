@@ -65,6 +65,24 @@ impl ContentBrowser {
                     })),
             )
             .child(
+                Button::new("show-in-graph")
+                    .ghost()
+                    .small()
+                    .label("Show in graph")
+                    .tooltip("Narrow the Graph to these notes: its rings, references and the notes chains pass through")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let q = {
+                            let lore = this.lore.read(cx);
+                            let Some(vault) = lore.vault.as_ref() else { return };
+                            browse::to_query(
+                                &browse::Ctx::new(&vault.notes, lore.schema.as_ref(), &lore.browse),
+                                &this.state,
+                            )
+                        };
+                        this.lore.update(cx, |l, cx| l.hand_query("GraphView", q, cx));
+                    })),
+            )
+            .child(
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
