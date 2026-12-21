@@ -482,6 +482,7 @@ impl Board {
             right,
             middle: false,
             mods,
+            ..Default::default()
         })
     }
 

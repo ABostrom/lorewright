@@ -167,6 +167,9 @@ pub fn target_of(url: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    // Rust's own, not the one `gpui_kit::*` brings in, which would expand itself forever.
+    use core::prelude::v1::test;
+
     use super::*;
 
     #[test]

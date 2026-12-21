@@ -60,6 +60,7 @@ fn list() -> Vec<Entry> {
         Plain(&lorewright_stamp::STAMP),
         Plain(&lorewright_writing_aids::WRITING_AIDS),
         Panels(&lorewright_ext_panels::EXT_PANELS),
+        Plain(&lorewright_widget_gallery::WIDGET_GALLERY),
     ]
 }
 
