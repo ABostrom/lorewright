@@ -205,7 +205,8 @@ The map plugin's `maps` step is the map work that used to be built in. The plugi
 `crates/plugins/map/data` (`lorewright-map-data`, re-exported by `lorewright-map`), a crate of their
 own so the generator engine can read them without the plugin. The vault's own `[[step]]` scripts are
 the CLI's. With the map plugin off, a build draws no maps, and renaming a note leaves its key in `maps/*.json`
-as it was: carrying it over is the plugin's answer to `note.renamed`.
+as it was: carrying it over is the plugin's answer to `note.renamed`. Its `stale-map-pin` rule finds
+pins left behind that way (from the journal, an alias or a close name), and `relink-pin` mends them.
 
 The lineage plugin's `kin-pairs` is the first: where one note names a spouse, parent, child or
 friend who doesn't name it back, it writes the other side. A list gains the link; a single-value
@@ -371,7 +372,7 @@ by name, in any case, and each name has one owner:
 
 The other plugin's one is left out and the rest of that plugin works as usual. `lorewright plugins`
 prints a note for each clash (`clashes` with `--json`), including a command named like one of the
-CLI's own; in code they are `Installed::clashes`.
+CLI's own, and the Plugins page says it on the row of the plugin that lost the name; in code they are `Installed::clashes`.
 
 ## Dependencies and services
 

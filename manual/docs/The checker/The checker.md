@@ -15,6 +15,7 @@ pages:
   - "[[No components]]"
   - "[[One-way link]]"
   - "[[Self link]]"
+  - "[[Stale map pin]]"
   - "[[Unknown claim]]"
   - "[[Unknown component]]"
   - "[[Unknown truth]]"
@@ -42,5 +43,5 @@ sets how loud each one is ([[Rules file]]). Errors block; warnings never do.
 
 [[Keep a vault clean]]. The rules: [[File name]], [[No components]], [[Unknown component]],
 [[Duplicate name]], [[Wrong target]], [[One-way link]], [[Broken link in a field]],
-[[Broken link in the text]], [[Alias clash]], [[Self link]], [[Unknown truth]],
-[[Mixed stance]], [[Unknown claim]].
+[[Broken link in the text]], [[Alias clash]], [[Self link]], [[Stale map pin]],
+[[Unknown truth]], [[Mixed stance]], [[Unknown claim]].

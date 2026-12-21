@@ -24,7 +24,7 @@ Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` u
 | `<ids>...` | Finding ids from `check --json`, each optionally `=<fixer>` (a fix or an action the finding names) |
 | `--all` | Every finding that has a fixer, with its first |
 
-`--all` mends every finding that has a fixer, with its first. With --dry-run, shows the diff only
+`--all` mends every finding that has a fixer, with its first, leaving out fixes that are only a guess. With --dry-run, shows the diff only
 
 *It changes the vault.*
 %% help: end %%
