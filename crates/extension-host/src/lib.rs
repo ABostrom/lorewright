@@ -493,7 +493,9 @@ impl Plugin for ExtensionPlugin {
                 let p = POINTS.iter().find(|p| p.name == name)?;
                 let run = match p.kind {
                     HookKind::Pipeline => Handler::Pipeline(extension_pipeline),
-                    HookKind::Gate => Handler::Gate(extension_gate),
+                    HookKind::Gate => {
+                        Handler::Gate(extension_gate, lorewright_core::hook::on_failure(p.name))
+                    }
                     HookKind::Event => Handler::Event(extension_event),
                     HookKind::Collect => return None,
                 };
@@ -864,14 +866,14 @@ fn extension_pipeline(cx: &HookCx, text: &mut String) -> Result<(), String> {
 }
 
 fn extension_gate(cx: &HookCx) -> Result<(), String> {
+    let on_failure = lorewright_core::hook::on_failure(cx.point);
     match ask_at_hook(cx, None) {
         Ok(host::HookResult::Refuse(why)) => Err(why),
-        // A gate that breaks doesn't hold everyone up: it is reported and let through.
-        Ok(_) => Ok(()),
-        Err(e) => {
-            lorewright_core::hook::note_trouble(cx.point, cx.plugin, format!("failed: {e}"));
-            Ok(())
-        }
+        Ok(host::HookResult::Pass) => Ok(()),
+        // An error, a crash, no fuel left or a muddled answer: refused or let through as the
+        // point says, like a built-in gate that breaks.
+        Ok(_) => cx.gate_failed(on_failure, "failed (a gate answers with refuse or pass)"),
+        Err(e) => cx.gate_failed(on_failure, &format!("failed ({e})")),
     }
 }
 
@@ -919,10 +921,10 @@ impl Rule for ExtensionRule {
                     out.push(finding);
                 }
             }
-            Err(e) => out.push(Finding::new(
-                "",
-                format!("extension '{}' failed: {e}", self.ext.manifest.id),
-            )),
+            Err(e) => out.push(Finding::crash(format!(
+                "extension '{}' failed: {e}",
+                self.ext.manifest.id
+            ))),
         }
     }
 }

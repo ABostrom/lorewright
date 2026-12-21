@@ -281,7 +281,9 @@ fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<
 }
 ```
 
-The vault can be read at events only. A gate that fails is let through and reported; a
+The vault can be read at events only. A gate that fails
+(an error, a crash, no fuel left) refuses at `publish.before`, because what is published can't be
+taken back, and is let through at `note.before-save`; both are reported. A
 pipeline or event that fails changes nothing. Each call has the usual fuel and memory limits.
 
 ## Renderers and completions
