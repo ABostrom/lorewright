@@ -69,7 +69,7 @@ pub fn spec() -> PanelSpec {
         }),
         keys: &[],
         was: &["GraphView"],
-        make: |_, saved| Box::new(GraphPanel::new(saved)),
+        make: &|_, saved| Box::new(GraphPanel::new(saved)),
     }
 }
 

@@ -38,7 +38,7 @@ pub fn spec() -> PanelSpec {
         takes: None,
         keys: &[],
         was: &["FamilyTree"],
-        make: |_, saved| Box::new(FamilyPanel::new(saved)),
+        make: &|_, saved| Box::new(FamilyPanel::new(saved)),
     }
 }
 
