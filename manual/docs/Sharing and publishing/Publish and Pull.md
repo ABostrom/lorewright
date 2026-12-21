@@ -14,7 +14,7 @@ commands:
   - "[[lorewright sync]]"
 covers:
   - crates/plugins/publish/src/**
-verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
+verified_at: 8fefad3c6b648c83060ff1f8e357ae5cf212b3c7
 ---
 # Publish and Pull
 

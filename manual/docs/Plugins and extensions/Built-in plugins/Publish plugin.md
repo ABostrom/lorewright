@@ -21,7 +21,7 @@ traits: []
 summary: Publish the vault to GitHub and pull in changes made elsewhere, with your own git
 covers:
   - crates/plugins/publish/**
-verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
+verified_at: 8fefad3c6b648c83060ff1f8e357ae5cf212b3c7
 ---
 # Publish plugin
 
