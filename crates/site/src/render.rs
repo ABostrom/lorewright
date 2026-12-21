@@ -110,55 +110,51 @@ fn is_image(name: &str) -> bool {
 
 /// Swap wikilinks and embeds for HTML, outside code.
 fn links(md: &str, r: &dyn Resolver) -> String {
-    let mut out = String::with_capacity(md.len());
-    let mut fenced = false;
-    for line in md.split_inclusive('\n') {
-        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
-            fenced = !fenced;
-        }
-        if fenced || !line.contains("[[") {
-            out.push_str(line);
-            continue;
-        }
-        let line = EMBED.replace_all(line, |c: &regex::Captures| {
-            let inner = &c[1];
-            let (target, alt) = inner.split_once('|').unwrap_or((inner, ""));
-            let target = target.trim();
-            if is_image(target) {
-                return match r.file(target) {
-                    Some(url) => {
-                        let width = alt
-                            .trim()
-                            .parse::<u32>()
-                            .map(|w| format!(" width=\"{w}\""))
-                            .unwrap_or_default();
-                        format!("<img src=\"{}\" alt=\"{}\"{width}>", escape(&url), escape(target))
-                    }
-                    None => String::new(),
-                };
-            }
-            format!("[[{inner}]]")
-        });
-        let line = LINK.replace_all(&line, |c: &regex::Captures| {
-            let inner = &c[1];
-            let (target, text) = match inner.split_once('|') {
-                // `[[Name\|shown]]` is the form used inside table rows.
-                Some((t, x)) => (t.trim_end_matches('\\'), x.to_string()),
-                None => (inner, inner.split('#').next().unwrap_or(inner).to_string()),
-            };
-            let name = target.split('#').next().unwrap_or(target).trim();
-            match r.note(name) {
-                Some(n) => format!(
-                    "<a class=\"wl\" href=\"#/n/{}\">{}</a>",
-                    encode(&n),
-                    escape(text.trim())
-                ),
-                None => format!("<span class=\"wl-missing\">{}</span>", escape(text.trim())),
-            }
-        });
-        out.push_str(&line);
+    lorewright_core::note::map_outside_code(md, |prose| links_in(prose, r), str::to_string)
+}
+
+/// [`links`] for a piece of text with no code in it.
+fn links_in(text: &str, r: &dyn Resolver) -> String {
+    if !text.contains("[[") {
+        return text.to_string();
     }
-    out
+    let line = EMBED.replace_all(text, |c: &regex::Captures| {
+        let inner = &c[1];
+        let (target, alt) = inner.split_once('|').unwrap_or((inner, ""));
+        let target = target.trim();
+        if is_image(target) {
+            return match r.file(target) {
+                Some(url) => {
+                    let width = alt
+                        .trim()
+                        .parse::<u32>()
+                        .map(|w| format!(" width=\"{w}\""))
+                        .unwrap_or_default();
+                    format!("<img src=\"{}\" alt=\"{}\"{width}>", escape(&url), escape(target))
+                }
+                None => String::new(),
+            };
+        }
+        format!("[[{inner}]]")
+    });
+    let line = LINK.replace_all(&line, |c: &regex::Captures| {
+        let inner = &c[1];
+        let (target, text) = match inner.split_once('|') {
+            // `[[Name\|shown]]` is the form used inside table rows.
+            Some((t, x)) => (t.trim_end_matches('\\'), x.to_string()),
+            None => (inner, inner.split('#').next().unwrap_or(inner).to_string()),
+        };
+        let name = target.split('#').next().unwrap_or(target).trim();
+        match r.note(name) {
+            Some(n) => format!(
+                "<a class=\"wl\" href=\"#/n/{}\">{}</a>",
+                encode(&n),
+                escape(text.trim())
+            ),
+            None => format!("<span class=\"wl-missing\">{}</span>", escape(text.trim())),
+        }
+    });
+    line.into_owned()
 }
 
 fn markdown(md: &str) -> String {
@@ -170,6 +166,28 @@ fn markdown(md: &str) -> String {
     let mut s = String::new();
     html::push_html(&mut s, Parser::new_ext(md, opts));
     s
+}
+
+/// The body without its `# Title` line when that is the note's own name and the first heading:
+/// the page already shows the name above the text.
+pub fn without_title(md: &str, name: &str) -> String {
+    let mut fenced = false;
+    let mut at = 0;
+    for line in md.split_inclusive('\n') {
+        let t = line.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fenced = !fenced;
+        } else if !fenced && t.starts_with('#') {
+            if let Some(title) = t.strip_prefix("# ")
+                && title.trim().eq_ignore_ascii_case(name.trim())
+            {
+                return format!("{}{}", &md[..at], &md[at + line.len()..]);
+            }
+            break;
+        }
+        at += line.len();
+    }
+    md.to_string()
 }
 
 /// The note body as HTML.
@@ -256,6 +274,25 @@ mod tests {
         fn file(&self, t: &str) -> Option<String> {
             Some(format!("files/{}", encode(t)))
         }
+    }
+
+    #[test]
+    fn code_keeps_its_links_as_written() {
+        let h = to_html("Use `[[Greyvale]]` to link.\n\n```\n[[Greyvale]]\n```\n", &R);
+        assert!(!h.contains("class=\"wl\""), "{h}");
+        assert!(h.contains("<code>[[Greyvale]]</code>"), "{h}");
+    }
+
+    #[test]
+    fn the_title_line_is_dropped_once() {
+        assert_eq!(
+            without_title("%% map %%\n# Greyvale\nText\n# Greyvale\n", "Greyvale"),
+            "%% map %%\nText\n# Greyvale\n"
+        );
+        assert_eq!(
+            without_title("## Other\n# Greyvale\n", "Greyvale"),
+            "## Other\n# Greyvale\n"
+        );
     }
 
     #[test]

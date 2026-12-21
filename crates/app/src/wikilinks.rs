@@ -89,7 +89,22 @@ pub fn to_markdown_with(
             format!("{}**{kind}: {title}**\n{}", &c[1], &c[1])
         }
     });
-    let s = EMBED.replace_all(&s, |c: &regex::Captures| {
+    // Links and embeds inside code are examples: they stay as written.
+    lorewright_core::note::map_outside_code(
+        &s,
+        |prose| links_in(prose, find, note, exists),
+        str::to_string,
+    )
+}
+
+/// [`to_markdown_with`]'s links and embeds, for a piece of text with no code in it.
+fn links_in(
+    s: &str,
+    find: &dyn Fn(&str) -> Option<String>,
+    note: &dyn Fn(&str) -> Option<(String, String)>,
+    exists: &dyn Fn(&str) -> bool,
+) -> String {
+    let s = EMBED.replace_all(s, |c: &regex::Captures| {
         let target = c.get(1).map_or("", |m| m.as_str()).trim();
         let ext = target.rsplit('.').next().unwrap_or("").to_lowercase();
         if IMAGE_EXT.contains(&ext.as_str())

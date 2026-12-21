@@ -9,8 +9,10 @@ keys (summary, usage, plugin, group, writes) and the block between `%% help: sta
 `%% help: end %%` are rewritten. `--check` writes nothing and exits 1 when a page is missing or out
 of date, for CI.
 
-It asks `lorewright commands --json` first (every command with its usage and help); a CLI without
-that command is read through `lorewright --help` and `lorewright <command> --help` instead.
+It asks `lorewright commands --json` first (every command and sub-command with its usage,
+arguments, examples and effect); a CLI without that command is read through `lorewright --help`
+and `lorewright <command> --help` instead. Run it in a vault with the default plugins on (the
+manual is one), so plugin commands are listed.
 """
 
 import json
@@ -60,6 +62,7 @@ GROUP = {
     "status": "share", "pull": "share", "publish": "share", "sync": "share",
     "gen": "generate",
     "plugins": "extensions", "extension": "extensions",
+    "agents": "other", "commands": "other",
 }
 WRITES = {
     "set", "add", "remove", "rename", "move", "move-folder", "new", "write", "retype", "apply",
@@ -110,6 +113,8 @@ SEE = {
     "status": ["Sync"], "pull": ["Sync"], "publish": ["Sync"], "sync": ["Sync", "Sync settings"],
     "plugins": ["Plugins", "Plugins file"], "extension": ["Extensions", "Extension catalogue"],
     "types-rust": ["Field types"], "stats": ["Command line basics"],
+    "agents": ["Use Lorewright from scripts and agents"],
+    "commands": ["Use Lorewright from scripts and agents", "Keep this manual up to date"],
     "context": ["Use Lorewright from scripts and agents"], "missing": ["Keep a vault clean"],
     "orphans": ["Keep a vault clean"],
 }
@@ -207,27 +212,100 @@ def run(cli, *a):
 
 
 def from_json(cli):
+    """`lorewright commands --json`: one entry per command and sub-command. Sub-commands
+    (`maps place`) are folded into their parent's page."""
     out = run(cli, "commands", "--json")
     if not out:
         return None
-    data = json.loads(out)
-    items = data["commands"] if isinstance(data, dict) else data
-    cmds = []
+    items = json.loads(out)["commands"]
+    tops, subs = {}, {}
     for c in items:
-        name = c.get("name") or c.get("command")
-        if not name or name == "help" or " " in name:
+        name = c["name"]
+        if name == "help" or c.get("source", "").startswith("extension"):
             continue
-        help_text = c.get("help") or c.get("long_help") or c.get("about") or ""
+        top, _, sub = name.partition(" ")
+        (subs.setdefault(top, []) if sub else tops.setdefault(top, [])).append(c)
+    for top in subs:
+        if top not in tops:
+            # A command that is only its sub-commands (`maps list`, `maps new`...).
+            about = (run(cli, top, "--help") or "").strip().splitlines()
+            tops[top] = [{"name": top, "summary": about[0] if about else "",
+                          "usage": f"lorewright {top} <command>", "source": subs[top][0].get("source", "built-in"),
+                          "effect": "read", "arguments": []}]
+    cmds = []
+    for name, [c] in sorted(tops.items()):
+        src = c.get("source", "")
+        plugin = src.split(" ", 1)[1] if src.startswith("plugin ") else BUILT_IN_PLUGIN.get(name)
+        writes = c.get("effect") not in (None, "read") or bool(c.get("effect_with"))
+        for sc in subs.get(name, []):
+            writes = writes or sc.get("effect") not in (None, "read")
         cmds.append({
             "name": name,
-            "about": c.get("about") or "",
+            "about": c.get("summary") or "",
             "usage": c.get("usage") or f"lorewright {name}",
-            "help": help_text,
+            "help": render(c, subs.get(name, [])),
+            "markdown": True,
             "examples": c.get("examples") or [],
-            "plugin": c.get("plugin") or PLUGIN_CMD.get(name) or BUILT_IN_PLUGIN.get(name),
-            "writes": c.get("writes"),
+            "plugin": plugin,
+            "writes": writes,
         })
     return cmds
+
+
+def cell(s):
+    return (s or "").replace("|", "\\|").replace("\n", " ")
+
+
+def render(c, subs):
+    """A command's help as Markdown: usage, arguments, details, then each sub-command."""
+    out = []
+
+    def one(c, level):
+        out.append(f"`{c['usage']}`")
+        out.append("")
+        if level and c.get("summary"):
+            out.append(c["summary"][:1].upper() + c["summary"][1:].rstrip(".") + ".")
+            out.append("")
+        args = [a for a in c.get("arguments", []) if a.get("name") not in ("--help", "-h")]
+        if args:
+            out.extend(["| Argument | What |", "|---|---|"])
+            for a in args:
+                n = a["name"]
+                if a.get("kind") == "positional":
+                    shown = f"<{n}>" + ("..." if a.get("repeatable") else "")
+                elif a.get("value"):
+                    shown = f"{n} <{a['value']}>"
+                else:
+                    shown = n
+                extra = []
+                if a.get("default") and "default" not in (a.get("help") or ""):
+                    extra.append(f"default {a['default']}")
+                if a.get("required") and a.get("kind") != "positional":
+                    extra.append("required")
+                h = cell(a.get("help")) + (f" ({', '.join(extra)})" if extra else "")
+                out.append(f"| `{cell(shown)}` | {h} |")
+            out.append("")
+        details = (c.get("details") or "").strip()
+        if details and not details.startswith(("Arguments:", "Options:", "Usage:")):
+            out.extend([details, ""])
+        elif details:
+            tail = [l for l in details.splitlines() if l.strip() and not l.startswith((" ", "Arguments:", "Options:"))]
+            if tail:
+                out.extend([" ".join(tail), ""])
+        effect = c.get("effect")
+        if effect and effect != "read":
+            word = {"write": "changes the vault", "files": "writes files outside the notes", "git": "runs git",
+                    "computer": "changes the computer"}.get(effect, effect)
+            out.extend([f"*It {word}.*", ""])
+        elif c.get("effect_with"):
+            out.extend([f"*Read-only, unless `{c['effect_with']}` is given.*", ""])
+
+    one(c, 0)
+    for sc in sorted(subs, key=lambda x: x["name"]):
+        out.append(f"### {sc['name']}")
+        out.append("")
+        one(sc, 1)
+    return "\n".join(out).rstrip()
 
 
 def from_help(cli):
@@ -305,9 +383,10 @@ GENERATED = ("summary", "plugin", "usage", "group", "writes", "in_app")
 
 
 def help_block(c):
-    out = ["%% help: start %%", "```text", c["help"] or c["usage"], "```"]
-    for e in c["examples"]:
-        out += ["", "```", e if isinstance(e, str) else e.get("command", ""), "```"]
+    if c.get("markdown"):
+        out = ["%% help: start %%", c["help"]]
+    else:
+        out = ["%% help: start %%", "```text", c["help"] or c["usage"], "```"]
     out.append("%% help: end %%")
     return "\n".join(out)
 
@@ -316,7 +395,7 @@ def new_page(c):
     see = SEE.get(c["name"], [])
     more = ", ".join(f"[[{s}]]" for s in see)
     about = c["about"].strip().rstrip(".")
-    examples = EXAMPLES.get(c["name"]) or [c["usage"]]
+    examples = EXAMPLES.get(c["name"]) or c["examples"] or [c["usage"]]
     body = [f"# lorewright {c['name']}", "", about[:1].upper() + about[1:] + ".", "", "## Usage", "",
             help_block(c), "", "## Examples", "", "```", *examples, "```", "", "## Notes", ""]
     body.append(f"See {more}." if more else "Global flags: [[Command line basics]].")
