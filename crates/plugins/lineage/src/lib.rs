@@ -231,6 +231,7 @@ mod tests {
         let schema = Schema::load(&root.join(".types")).unwrap();
         let mut ops = Ops::new(&vault, Some(&schema), "test");
         let cx = lorewright_plugin::BuildCx {
+            step: "kin-pairs",
             steps: &[],
             notes: &[],
             dry_run: true,

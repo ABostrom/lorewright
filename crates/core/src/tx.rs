@@ -259,7 +259,7 @@ impl Plan {
         // Plugins' say: a gate may refuse the whole change; a pipeline may touch each note's text.
         let files: Vec<String> = self.edits.iter().map(|e| e.rel.clone()).collect();
         let cx = HookCx {
-            root: self.docs.parent(),
+            root: Some(hook::vault_root(&self.docs)),
             files: &files,
             edits: &self.edits,
             ..HookCx::new(hook::NOTE_BEFORE_SAVE)
@@ -270,7 +270,7 @@ impl Plan {
                 let Some(after) = e.after.take() else { continue };
                 let one = [e.rel.clone()];
                 let cx = HookCx {
-                    root: self.docs.parent(),
+                    root: Some(hook::vault_root(&self.docs)),
                     files: &one,
                     ..HookCx::new(hook::NOTE_SAVING)
                 };
