@@ -32,4 +32,8 @@ app (or by a Lorewright command), unticked when another program changed it.
   can't merge cleanly (it says which file clashes).
 - **Sync automatically** pulls when the vault opens and runs a [[Sync]] round every few minutes.
   **Sync now** runs one at once.
+- Backups and leftovers never show: `.sync-backup*` folders, merge leftovers (`*.orig`,
+  `*_BACKUP_*`), half-written `*.tmp` files, `Thumbs.db`, `desktop.ini`, `.DS_Store`. Lorewright
+  keeps that list in the repository's `.git/info/exclude`, so other git tools pass over them too,
+  and the vault needs no `.gitignore` for them.
 - It uses your own `git` and its sign-in; Lorewright stores no passwords.

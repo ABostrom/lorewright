@@ -6,6 +6,7 @@
 //!
 //! What it will never do: force-push, commit a file it wasn't given (edits made in other programs
 //! stay uncommitted until published by hand), delete anything, or leave a half-done merge behind.
+//! Backups and leftovers ([`git::NEVER_PUBLISHED`]) never show among the changes at all.
 //!
 //! Settings live in the vault, in `.lorewright/sync.toml`:
 //!
