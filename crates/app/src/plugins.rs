@@ -232,7 +232,7 @@ impl Host for LoreHost {
     }
 
     fn trait_colour(&self, name: &str) -> Hsla {
-        crate::editor::trait_colour(name)
+        crate::look::trait_colour(name)
     }
 }
 

@@ -7,7 +7,7 @@ mod extras;
 
 use std::path::{Path, PathBuf};
 
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 use serde_json::{Value as Json, json};
 
 pub struct SitePlugin;
@@ -43,6 +43,8 @@ impl Plugin for SitePlugin {
                 "  lorewright site --out site\n",
                 "  lorewright site --out public --public --repo owner/name"
             ),
+            effect: Effect::Files,
+            group: "",
             run: run_site,
         }]
     }

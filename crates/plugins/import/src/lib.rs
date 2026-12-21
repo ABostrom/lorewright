@@ -9,7 +9,7 @@ use lorewright_core::fm::{self, Value, as_link};
 use lorewright_core::note::{scalar, split_frontmatter};
 use lorewright_core::ops::Ops;
 use lorewright_core::{Gate, Journal};
-use lorewright_plugin::{Command, CommandCx, ImportCx, Imported, Importer, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, ImportCx, Imported, Importer, Info, Kind, Plugin};
 use serde_json::json;
 
 mod json;
@@ -53,6 +53,8 @@ impl Plugin for Import {
                 "  lorewright import json out/json/lore.json\n",
                 "  lorewright import json out/json --update"
             ),
+            effect: Effect::Writes,
+            group: "",
             run: cmd_import,
         }]
     }

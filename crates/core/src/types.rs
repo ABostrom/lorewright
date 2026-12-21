@@ -18,6 +18,10 @@ pub struct Field {
     /// How the field is generated (see `gen`): a picker, e.g. `gen = { table = { minor = 4, notable = 1 } }`.
     #[serde(default)]
     pub r#gen: Option<toml::Value>,
+    /// A note made from another copies this field from it, when both have it (see
+    /// [`crate::ops::Ops::context`]): the country a town and its tavern are both in.
+    #[serde(default)]
+    pub inherit: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,10 +38,25 @@ pub struct Trait {
     pub template: Option<String>,
     #[serde(default)]
     pub body: Vec<String>,
+    /// Notes of this kind are places: one made from such a note is `location`ed there.
+    #[serde(default)]
+    pub place: bool,
+    /// The colour links to these notes wear, and their dots and bars in the panels.
+    #[serde(default)]
+    pub colour: Option<Colour>,
     #[serde(default)]
     pub fields: BTreeMap<String, Field>,
     #[serde(default)]
     pub relations: BTreeMap<String, Relation>,
+}
+
+/// A trait's colour, as `#rrggbb`: `colour = "#86CF86"`, or one for dark themes and one for light
+/// (`colour = { dark = "#86CF86", light = "#2A692A" }`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Colour {
+    One(String),
+    PerTheme { dark: String, light: String },
 }
 
 /// One relation, child side to parent side.
@@ -173,6 +192,11 @@ impl Schema {
         out
     }
 
+    /// Whether any of these traits is a place (`place = true` in its `.types` file).
+    pub fn is_place(&self, traits: &[String]) -> bool {
+        traits.iter().any(|t| self.traits.get(t).is_some_and(|t| t.place))
+    }
+
     /// The definition of `field` on any of these traits.
     pub fn field(&self, traits: &[String], field: &str) -> Option<&Field> {
         traits.iter().find_map(|t| self.traits.get(t)?.fields.get(field))
@@ -199,5 +223,29 @@ impl Schema {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trait_has_one_colour_or_one_per_theme() {
+        let s = Schema::from_texts([
+            "name = \"a\"\ncolour = \"#112233\"\n",
+            "name = \"b\"\ncolour = { dark = \"#aabbcc\", light = \"#102030\" }\n",
+            "name = \"c\"\n",
+        ])
+        .unwrap();
+        assert_eq!(s.traits["a"].colour, Some(Colour::One("#112233".into())));
+        assert_eq!(
+            s.traits["b"].colour,
+            Some(Colour::PerTheme {
+                dark: "#aabbcc".into(),
+                light: "#102030".into()
+            })
+        );
+        assert_eq!(s.traits["c"].colour, None);
     }
 }

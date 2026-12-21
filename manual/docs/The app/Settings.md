@@ -22,7 +22,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 | Text size | the size Ctrl 0 goes back to |
 | Accent colour | the theme's own, Ember, Gold, Sea glass, Oxblood, Violet, Moss |
 | Editor font | the Markdown text in Markdown and Split modes |
-| Highlighting colours | the Markdown highlighting |
+| Highlighting colours | the Markdown highlighting, and the colour of each kind of note its [[Types folder|types]] give one |
 | Plugins | opens the [[Plugins page]], where each plugin's switch for this vault is |
 | Keyboard shortcuts | every action's keys, as text you can change ([[Change a key]]) |
 | Updates | Every new build, or Tagged releases only ([[Updates]]) |

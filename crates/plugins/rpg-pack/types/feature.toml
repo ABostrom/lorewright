@@ -1,10 +1,12 @@
 name = "feature"
 body = ["Description", "Inhabitants", "Significance", "Adventure Hooks"]
+place = true
+colour = { dark = "#7CCFB4", light = "#266853" }
 
 [fields]
 kind = { type = "enum", values = ["forest", "jungle", "desert", "swamp", "plains", "tundra", "glacier", "cavern", "reef", "volcano"] }
-continent = { type = "link", to = ["continent"] }
-province = { type = "link", to = ["region"], note = "the region it lies in, if it lies in one" }
+continent = { type = "link", to = ["continent"], inherit = true }
+province = { type = "link", to = ["region"], note = "the region it lies in, if it lies in one", inherit = true }
 inhabited_by = { type = "list<link>", to = ["culture", "faction", "race"] }
 controlled_by = { type = "link", to = ["character", "faction", "house", "organisation"] }
 

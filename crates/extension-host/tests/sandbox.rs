@@ -504,6 +504,21 @@ fn an_extension_answers_at_hook_points() {
     let refused = hook::gate(&cx).unwrap_err();
     assert_eq!(refused.reason, "Secret notes stay home");
     assert!(hook::gate(&HookCx::new(hook::PUBLISH_BEFORE)).is_ok());
+    // One that breaks can't have looked for secrets, so nothing is published.
+    for (file, why) in [
+        ("Unsure.md", "can't tell"),
+        ("Panic.md", "crashed"),
+        // The fuel or the time limit, whichever this machine reaches first.
+        ("Forever.md", "too "),
+    ] {
+        let files = [file.to_string()];
+        let cx = HookCx {
+            files: &files,
+            ..HookCx::new(hook::PUBLISH_BEFORE)
+        };
+        let r = hook::gate(&cx).unwrap_err();
+        assert!(r.reason.contains(why), "{file}: {r}");
+    }
 
     // A pipeline and an event, through an ordinary save.
     let (d, v) = vault();

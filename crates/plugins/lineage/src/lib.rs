@@ -3,7 +3,7 @@
 //! feature). The family links come from the Ties plugin's graph (`lorewright_ties::Graph`), which
 //! also has the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions` commands.
 
-use lorewright_plugin::{BuildStep, Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{BuildStep, Command, CommandCx, Effect, Info, Kind, Plugin};
 
 pub mod kin;
 #[cfg(feature = "ui")]
@@ -53,6 +53,8 @@ impl Plugin for Lineage {
                 "  lorewright family \"Aldric Vey\"\n",
                 "  lorewright family \"Aldric Vey\" --steps 2"
             ),
+            effect: Effect::Reads,
+            group: "",
             run: cmd_family,
         }]
     }

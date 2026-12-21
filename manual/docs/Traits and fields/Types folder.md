@@ -28,6 +28,8 @@ search, but have no forms, no target checks and no trait filters, unless a world
 name = "settlement"                      # the trait's name, as components: writes it
 template = "templates/Settlement.md"     # optional: an Obsidian template (from the vault's root)
 body = ["Overview", "History"]           # sections a new note starts with
+place = true                             # optional: these notes are places (see below)
+colour = "#86CF86"                       # optional: what links to these notes wear
 
 [fields]                                 # see Fields and Field types
 province = { type = "link", to = ["region"] }
@@ -36,6 +38,14 @@ size = { type = "enum", values = ["hamlet", "village", "town", "city"] }
 [relations]                              # see Two-way links
 province = { inverse = "region.settlements" }
 ```
+
+`place = true` says notes of this trait are places: a note made from one (New note from here,
+`lorewright new --from`) gets it as its `location`, when its own trait has that field as text.
+
+`colour` is what links to these notes wear in the editor, and their dots and bars in the graph,
+timeline and family tree. One colour is darkened to read on a light theme; to pick both, write
+`colour = { dark = "#86CF86", light = "#2A692A" }`. A trait without one gets a steady colour of its
+own. [[Settings]] can change it for the vault without touching the types.
 
 Changes to `.types/` are picked up when the vault reloads; the app watches the folder.
 

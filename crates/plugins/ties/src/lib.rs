@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 use serde_json::{Value as Json, json};
 
 pub mod graph;
@@ -70,6 +70,8 @@ impl Plugin for Ties {
                     "  lorewright kin \"Aldric Vey\"\n",
                     "  lorewright kin \"Aldric Vey\" --up 4 --down 0 --json"
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: run_kin,
             },
             Command {
@@ -83,6 +85,8 @@ impl Plugin for Ties {
                     "  lorewright relation \"Aldric Vey\" \"Mira Vey\"\n",
                     "  lorewright relation \"Aldric Vey\" \"Mira Vey\" --json"
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: run_relation,
             },
             Command {
@@ -98,6 +102,8 @@ impl Plugin for Ties {
                     "  lorewright path \"Lord Ashen\" \"Millford\"\n",
                     "  lorewright path \"Mira Vey\" \"House Vey\" --via affiliation,house"
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: run_path,
             },
             Command {
@@ -112,6 +118,8 @@ impl Plugin for Ties {
                     "  lorewright ties \"Millford\"\n",
                     "  lorewright ties \"Millford\" --json"
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: run_ties,
             },
             Command {
@@ -125,6 +133,8 @@ impl Plugin for Ties {
                     "  lorewright sides \"House Vey\"\n",
                     "  lorewright sides \"House Vey\" \"House Orien\" --json"
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: run_sides,
             },
             Command {
@@ -135,6 +145,8 @@ impl Plugin for Ties {
                     "Example:\n",
                     "  lorewright tensions --json"
                 ),
+                effect: Effect::Reads,
+                group: "",
                 run: run_tensions,
             },
         ]

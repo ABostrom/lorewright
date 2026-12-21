@@ -1,5 +1,6 @@
 name = "deity"
 body = ["Description", "Domain", "Worship", "History"]
+colour = { dark = "#7FB2E5", light = "#2160A0" }
 
 [fields]
 pantheon = { type = "text", note = "the family of gods it belongs to" }

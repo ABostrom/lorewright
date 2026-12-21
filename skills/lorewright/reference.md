@@ -1077,93 +1077,123 @@ lorewright hooks --json
 
 Changes: nothing (read only). From: built-in.
 
-## Publish and pull (plugin)
+## Graph (plugin)
 
-### status
+### refs
 
-what has changed in the vault's git repository, and how far it is from the remote
-
-```
-lorewright status
-```
+who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
 
 ```
-Prints the branch, the remote, commits ahead and behind (as of the last fetch), and each changed file.
-```
-
-```
-lorewright status
-lorewright status --json
-```
-
-Changes: nothing (read only). From: plugin publish.
-
-### pull
-
-bring in what changed on the remote (fast-forward, or merge)
-
-```
-lorewright pull
-```
-
-```
-A merge that can't go cleanly is aborted, leaving nothing changed.
-```
-
-```
-lorewright pull
-```
-
-Changes: the git repository (commits, pulls or pushes). From: plugin publish.
-
-### publish
-
-commit the given files and push them to the remote
-
-```
-lorewright publish [-m <message>] [<files>...]
+lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]
 ```
 
 ```
 Arguments:
-  <files>...         files to commit, as paths from the vault's root
+  <note>        the note being referred to
 Options:
-  -m, --message m    the commit message (default "Edits in Lorewright")
-Without files, pushes what is already committed. Other changes stay uncommitted. Pulls first if the remote moved on.
+  --depth n     1 (default): who links to it; 2 or 3: also who links to those
+  --where q     list only referrers this query matches (the walk still goes through anything)
+  --view v      the same, with a saved view
+  --limit n     at most n referrers (default 200)
+Field links come grouped by field; each text mention is quoted with its sentence and heading.
+The quickest way to learn what the vault says about something.
 ```
 
 ```
-lorewright publish -m "Add Millford" docs/Places/Millford.md
-lorewright publish
+lorewright refs Greyvale
+lorewright refs Greyvale --depth 2 --where character --json
 ```
 
-Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+Changes: nothing (read only). From: plugin graph.
 
-### sync
+### around
 
-one safe round of pull, commit and push
+every note within n steps, by distance and trait
 
 ```
-lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]
+lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]
 ```
 
 ```
 Arguments:
-  <files>...         files to commit (paths from the vault's root); nothing else is committed
+  <note>            where to start
 Options:
-  -m, --message m    the commit message (default: one naming the files)
-  --no-push          only bring changes in; don't push
-  --refs             list the safety refs left before changes came in, instead of syncing
-Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref under refs/lorewright/before-sync/), commits the files named, and pushes if the checker finds no errors. Never forces.
+  --depth n         how many links out, either way (default 1)
+  --where q         list only notes this query matches
+  --view v          the same, with a saved view
+  --fields a,b      walk only these fields (`text` = links in the body)
+  --no-text         don't walk links in the body
+  --through-hubs    also walk through hub notes (realm, continent...)
+  --limit n         at most n notes (default 300)
+Notes tied by frontmatter fields all the way come first; those reached through some
+note's text are listed after them as "through text" (looser ties).
 ```
 
 ```
-lorewright sync -m "Notes from session 4" docs/Places/Millford.md
-lorewright sync --no-push
-lorewright sync --refs
+lorewright around "Lord Ashen" --depth 2 --where character
+lorewright around "Millford" --fields province,inside --json
 ```
 
-Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+Changes: nothing (read only). From: plugin graph.
+
+### chains
+
+the ways a and b are linked, shortest first, quoting text links
+
+```
+lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]
+```
+
+```
+Arguments:
+  <a> <b>           two notes
+Options:
+  --max n           how many chains (default 5)
+  --len n           longest chain, in steps (default 6)
+  --fields a,b      walk only these fields (`text` = links in the body)
+  --no-text         don't walk links in the body
+  --through-hubs    also walk through hub notes (realm, continent...)
+  --avoid x,y       never pass through these notes
+  --short           don't quote the sentence behind each text step
+Shortest chains first, fewest text-only steps leading. `-province->` is a field link out,
+`<-settlements-` one in, `-text->` a link in the body.
+```
+
+```
+lorewright chains "Lord Ashen" "Millford"
+lorewright chains "Lord Ashen" "Millford" --no-text --max 3 --json
+```
+
+Changes: nothing (read only). From: plugin graph.
+
+### find
+
+every line holding all the words, with its note and heading; "two words" in quotes must appear together
+
+```
+lorewright find <words> [--where q | --view v] [--limit n] [--body]
+```
+
+```
+Arguments:
+  <words>       words to find in a line, case ignored ("salt road" in quotes: a whole phrase)
+Options:
+  --where q     only in notes this query matches
+  --view v      the same, with a saved view
+  --body        only the text, not frontmatter fields
+  --limit n     at most n lines (default 60)
+Lines come grouped by note, each under the heading it sits beneath; a frontmatter hit
+shows as its field. Apostrophes don't matter: lions finds Lion's. Use it for exact words
+and prose nothing links to; `refs` and `chains` for how notes are tied.
+```
+
+```
+lorewright find "salt road"
+lorewright find toll bridge --where settlement
+lorewright find ferry --body --json
+```
+
+Changes: nothing (read only). From: plugin graph.
 
 ## Ties (plugin)
 
@@ -1321,124 +1351,6 @@ lorewright family "Aldric Vey" --steps 2
 
 Changes: nothing (read only). From: plugin lineage.
 
-## Graph (plugin)
-
-### refs
-
-who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
-
-```
-lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]
-```
-
-```
-Arguments:
-  <note>        the note being referred to
-Options:
-  --depth n     1 (default): who links to it; 2 or 3: also who links to those
-  --where q     list only referrers this query matches (the walk still goes through anything)
-  --view v      the same, with a saved view
-  --limit n     at most n referrers (default 200)
-Field links come grouped by field; each text mention is quoted with its sentence and heading.
-The quickest way to learn what the vault says about something.
-```
-
-```
-lorewright refs Greyvale
-lorewright refs Greyvale --depth 2 --where character --json
-```
-
-Changes: nothing (read only). From: plugin graph.
-
-### around
-
-every note within n steps, by distance and trait
-
-```
-lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]
-```
-
-```
-Arguments:
-  <note>            where to start
-Options:
-  --depth n         how many links out, either way (default 1)
-  --where q         list only notes this query matches
-  --view v          the same, with a saved view
-  --fields a,b      walk only these fields (`text` = links in the body)
-  --no-text         don't walk links in the body
-  --through-hubs    also walk through hub notes (realm, continent...)
-  --limit n         at most n notes (default 300)
-Notes tied by frontmatter fields all the way come first; those reached through some
-note's text are listed after them as "through text" (looser ties).
-```
-
-```
-lorewright around "Lord Ashen" --depth 2 --where character
-lorewright around "Millford" --fields province,inside --json
-```
-
-Changes: nothing (read only). From: plugin graph.
-
-### chains
-
-the ways a and b are linked, shortest first, quoting text links
-
-```
-lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]
-```
-
-```
-Arguments:
-  <a> <b>           two notes
-Options:
-  --max n           how many chains (default 5)
-  --len n           longest chain, in steps (default 6)
-  --fields a,b      walk only these fields (`text` = links in the body)
-  --no-text         don't walk links in the body
-  --through-hubs    also walk through hub notes (realm, continent...)
-  --avoid x,y       never pass through these notes
-  --short           don't quote the sentence behind each text step
-Shortest chains first, fewest text-only steps leading. `-province->` is a field link out,
-`<-settlements-` one in, `-text->` a link in the body.
-```
-
-```
-lorewright chains "Lord Ashen" "Millford"
-lorewright chains "Lord Ashen" "Millford" --no-text --max 3 --json
-```
-
-Changes: nothing (read only). From: plugin graph.
-
-### find
-
-every line holding all the words, with its note and heading; "two words" in quotes must appear together
-
-```
-lorewright find <words> [--where q | --view v] [--limit n] [--body]
-```
-
-```
-Arguments:
-  <words>       words to find in a line, case ignored ("salt road" in quotes: a whole phrase)
-Options:
-  --where q     only in notes this query matches
-  --view v      the same, with a saved view
-  --body        only the text, not frontmatter fields
-  --limit n     at most n lines (default 60)
-Lines come grouped by note, each under the heading it sits beneath; a frontmatter hit
-shows as its field. Apostrophes don't matter: lions finds Lion's. Use it for exact words
-and prose nothing links to; `refs` and `chains` for how notes are tied.
-```
-
-```
-lorewright find "salt road"
-lorewright find toll bridge --where settlement
-lorewright find ferry --body --json
-```
-
-Changes: nothing (read only). From: plugin graph.
-
 ## Roles (plugin)
 
 ### titles
@@ -1569,6 +1481,175 @@ lorewright view-as "Aldric Vey" "Fall of Ashford"
 
 Changes: nothing (read only). From: plugin knowledge.
 
+## Handouts (plugin)
+
+### handout
+
+write a handout for the players
+
+```
+lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]
+```
+
+```
+Arguments:
+  <note>            a handout note (or any note: then its whole public text)
+Options:
+  --style S         page style (default from the note's format; extra styles in .lorewright/handouts/)
+  --paper A4|Letter paper size (default from the vault's settings)
+  --title, --no-title  print the note's name as a title, or not
+  --out FILE        where to write; the extension picks PDF, PNG or HTML
+  --pdf|--png|--html  the kind, when --out is left out (default PDF, written beside the vault, kept out of git)
+  --check           write nothing; report names the players aren't meant to see yet, missing pictures
+Needs Chrome or Edge for PDF and PNG. The players' part is the "For the players" callout.
+```
+
+```
+lorewright handout "The Reeve's Summons" --check --json
+lorewright handout "The Reeve's Summons" --out summons.pdf
+```
+
+Changes: files outside the notes. From: plugin handout.
+
+### handouts
+
+the vault's handout notes (or a campaign's, or the ones a session links to), and write them all
+
+```
+lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]
+```
+
+```
+Options:
+  --campaign C        only this campaign's handouts
+  --from NOTE         only the handouts this note (a session) links to
+  --export pdf|png|html  also write each one
+```
+
+```
+lorewright handouts --json
+lorewright handouts --from "Session 3" --export pdf
+```
+
+Changes: files outside the notes, only with --export; otherwise nothing. From: plugin handout.
+
+## Calendar (plugin)
+
+### calendar
+
+the world's calendar and date maths
+
+```
+lorewright calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]
+```
+
+```
+With no arguments: the calendar's months, weeks, festivals and moons.
+Subcommands:
+  day <date>                  weekday, festivals, moon phases and events on a day
+  month <year> <month>        a month grid
+  year <year>                 the year's months, festivals and how many events each holds
+  add <date> <n> <unit>       a date n days|weeks|months|years later (negative n goes back)
+  between <date> and <date>   days between two dates
+A date is written in the world's form (as `lorewright when` prints it) or names a dated note.
+```
+
+```
+lorewright calendar
+lorewright calendar day "<date>" --json
+lorewright calendar add "<date>" 40 days
+```
+
+Changes: nothing (read only). From: plugin calendar.
+
+## Publish and pull (plugin)
+
+### status
+
+what has changed in the vault's git repository, and how far it is from the remote
+
+```
+lorewright status
+```
+
+```
+Prints the branch, the remote, commits ahead and behind (as of the last fetch), and each changed file.
+```
+
+```
+lorewright status
+lorewright status --json
+```
+
+Changes: nothing (read only). From: plugin publish.
+
+### pull
+
+bring in what changed on the remote (fast-forward, or merge)
+
+```
+lorewright pull
+```
+
+```
+A merge that can't go cleanly is aborted, leaving nothing changed.
+```
+
+```
+lorewright pull
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+
+### publish
+
+commit the given files and push them to the remote
+
+```
+lorewright publish [-m <message>] [<files>...]
+```
+
+```
+Arguments:
+  <files>...         files to commit, as paths from the vault's root
+Options:
+  -m, --message m    the commit message (default "Edits in Lorewright")
+Without files, pushes what is already committed. Other changes stay uncommitted. Pulls first if the remote moved on.
+```
+
+```
+lorewright publish -m "Add Millford" docs/Places/Millford.md
+lorewright publish
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+
+### sync
+
+one safe round of pull, commit and push
+
+```
+lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]
+```
+
+```
+Arguments:
+  <files>...         files to commit (paths from the vault's root); nothing else is committed
+Options:
+  -m, --message m    the commit message (default: one naming the files)
+  --no-push          only bring changes in; don't push
+  --refs             list the safety refs left before changes came in, instead of syncing
+Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref under refs/lorewright/before-sync/), commits the files named, and pushes if the checker finds no errors. Never forces.
+```
+
+```
+lorewright sync -m "Notes from session 4" docs/Places/Millford.md
+lorewright sync --no-push
+lorewright sync --refs
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+
 ## Export (plugin)
 
 ### export
@@ -1655,84 +1736,3 @@ lorewright site --out public --public --repo owner/name
 ```
 
 Changes: files outside the notes. From: plugin site.
-
-## Handouts (plugin)
-
-### handout
-
-write a handout for the players
-
-```
-lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]
-```
-
-```
-Arguments:
-  <note>            a handout note (or any note: then its whole public text)
-Options:
-  --style S         page style (default from the note's format; extra styles in .lorewright/handouts/)
-  --paper A4|Letter paper size (default from the vault's settings)
-  --title, --no-title  print the note's name as a title, or not
-  --out FILE        where to write; the extension picks PDF, PNG or HTML
-  --pdf|--png|--html  the kind, when --out is left out (default PDF, written beside the vault, kept out of git)
-  --check           write nothing; report names the players aren't meant to see yet, missing pictures
-Needs Chrome or Edge for PDF and PNG. The players' part is the "For the players" callout.
-```
-
-```
-lorewright handout "The Reeve's Summons" --check --json
-lorewright handout "The Reeve's Summons" --out summons.pdf
-```
-
-Changes: files outside the notes. From: plugin handout.
-
-### handouts
-
-the vault's handout notes (or a campaign's, or the ones a session links to), and write them all
-
-```
-lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]
-```
-
-```
-Options:
-  --campaign C        only this campaign's handouts
-  --from NOTE         only the handouts this note (a session) links to
-  --export pdf|png|html  also write each one
-```
-
-```
-lorewright handouts --json
-lorewright handouts --from "Session 3" --export pdf
-```
-
-Changes: files outside the notes, only with --export; otherwise nothing. From: plugin handout.
-
-## Calendar (plugin)
-
-### calendar
-
-the world's calendar and date maths
-
-```
-lorewright calendar [day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]
-```
-
-```
-With no arguments: the calendar's months, weeks, festivals and moons.
-Subcommands:
-  day <date>                  weekday, festivals, moon phases and events on a day
-  month <year> <month>        a month grid
-  year <year>                 the year's months, festivals and how many events each holds
-  add <date> <n> <unit>       a date n days|weeks|months|years later (negative n goes back)
-  between <date> and <date>   days between two dates
-A date is written in the world's form (as `lorewright when` prints it) or names a dated note.
-```
-
-```
-lorewright calendar
-lorewright calendar day "<date>" --json
-lorewright calendar add "<date>" 40 days
-```
-
-Changes: nothing (read only). From: plugin calendar.

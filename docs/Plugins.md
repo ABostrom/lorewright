@@ -13,7 +13,7 @@ these (see [Extensions](Extensions.md)).
 | `crates/plugin` (`lorewright-plugin`) | `Plugin`, `Info`, `Kind`, the `Plugins` registry and a vault's `Settings`. No UI, so the CLI and the web build can use it. |
 | `crates/plugin-ui` (`lorewright-plugin-ui`) | How a plugin adds a panel: the `Host` a view talks to, `ViewSpec`, `MadeView`, `UiPlugin`. |
 | `crates/plugins/<name>` | One plugin each. Its headless part is always built; its panel sits behind a `ui` feature. |
-| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `built_in()` in build-step order, `all()` with installed extensions, and under `ui` `with_views()` in button order. |
+| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain` or `Panels`. `built_in()`, `all()` (with installed extensions) and, under `ui`, `with_views()` all read it. |
 | `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
 ## Switching plugins per vault
@@ -55,8 +55,8 @@ the same tab, also after a restart or in a saved workspace. In the app, the Plug
    handles on itself, so dropping it frees it. `MadeView::with_unsaved` says when it holds unsaved
    work (map edits): then switching the plugin off keeps the panel, out of sight, until it is back on.
 5. Add the crate to the workspace and to `crates/registry`: its dependency (and its `ui` feature
-   in the registry's `ui` list), `built_in()`, and `with_views()` if it has panels. The CLI and the
-   app pick it up from there.
+   in the registry's `ui` list) and one line in `list()`: `Panels(&X)` if it has panels, `Plain(&X)`
+   if not. The CLI and the app pick it up from there.
 
 ## Checker rules
 
@@ -82,7 +82,10 @@ another note's alias (`alias-clash`), and a frontmatter field that links a note 
 `Plugin::commands` adds `lorewright <name> ...` commands without touching the CLI's own code:
 each `Command` has a name, a one-line `about`, and a `run` that gets the vault and the words after
 the name and returns what to print (JSON when `--json` was given). `lorewright plugins` lists
-them. One that changes notes goes through the core's transactions like every other change (the
+them. Its `effect` says what it changes (`Effect::Reads`, `Writes`, `Files`, `Git`, or
+`WritesWith("--lock")` when only a flag makes it change anything) and its `group` the heading it is
+listed under (empty: the plugin's own name); `lorewright commands` and the agent skill read both.
+One that changes notes goes through the core's transactions like every other change (the
 `import` command does): `CommandCx::dry_run` and `CommandCx::force` carry `--dry-run` and
 `--force`, which the CLI takes out of a plugin command's words wherever they are written.
 
@@ -220,7 +223,10 @@ fn order(&self) -> Order {
 The order everywhere is the registry's, rearranged so each plugin runs after its `after` ids and
 before its `before` ids. A loop is reported (`lorewright plugins`, `lorewright hooks`) and those
 plugins keep registry order. A point doesn't fire again while it is running on the same thread,
-so an event's own save doesn't loop. A handler that panics is skipped; a pipeline or event that
+so an event's own save doesn't loop. A handler that panics is skipped, except that a gate says
+what its crash counts as: `Handler::Gate(check, OnFailure::Refuse)` stops the publish or save,
+`OnFailure::Allow` lets it through (`hook::on_failure(point)` is the usual answer: refuse at
+`publish.before`, allow elsewhere). A pipeline or event that
 fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is reported under
 `lorewright hooks`. Extensions set `after`, `before` and `experimental` in `extension.toml`.
 
