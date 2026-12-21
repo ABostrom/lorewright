@@ -4556,10 +4556,13 @@ dependencies = [
  "image",
  "imageproc",
  "lorewright-core",
+ "lorewright-gen",
  "lorewright-map-data",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "regex",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

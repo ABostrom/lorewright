@@ -836,7 +836,7 @@ What a generator made there reads as `{here.*}`
 lorewright here 0.42,0.31 --json
 ```
 
-Changes: nothing (read only). From: built-in.
+Changes: nothing (read only). From: plugin map.
 
 ### trace
 
@@ -854,7 +854,7 @@ lorewright trace <from> <to> [--map <place>]
 lorewright trace 0.40,0.30 0.47,0.52
 ```
 
-Changes: nothing (read only). From: built-in.
+Changes: nothing (read only). From: plugin map.
 
 ### maps list
 
@@ -868,7 +868,7 @@ lorewright maps list
 lorewright maps list
 ```
 
-Changes: nothing (read only). From: built-in.
+Changes: nothing (read only). From: plugin map.
 
 ### maps new
 
@@ -881,7 +881,7 @@ lorewright maps new <place> <picture>
 - `<place>`: The note the map is of
 - `<picture>`: The picture file
 
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin map.
 
 ### maps place
 
@@ -900,7 +900,7 @@ lorewright maps place <map> <name> [--at <x,y>] [--near <x,y>]
 lorewright maps place Greyvale "Old Gate" --near 0.5,0.5
 ```
 
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin map.
 
 ### maps find
 
@@ -916,7 +916,7 @@ lorewright maps find <name>
 lorewright maps find Millford
 ```
 
-Changes: nothing (read only). From: built-in.
+Changes: nothing (read only). From: plugin map.
 
 ### maps fill
 
@@ -933,7 +933,7 @@ With --save NAME it is written to the map as NAME's area
 - `--spread <n>`: How far the fill spreads into different colours (default 30) (default 30)
 - `--save <note>`: Write the outline as this note's area
 
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --save; otherwise nothing. From: built-in.
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --save; otherwise nothing. From: plugin map.
 
 ## Extensions
 
