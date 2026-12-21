@@ -99,8 +99,9 @@ pub struct Lore {
     pub handoff: Option<(String, String)>,
     /// Watches the vault for edits made by other programs (the CLI, git, an AI).
     watcher: Option<crate::watch::Watch>,
-    /// When we last wrote, so our own writes don't count as outside changes.
-    pub last_write: std::time::Instant,
+    /// What each file this app wrote says since then (None: deleted), by path from the vault's
+    /// root, so the watcher's news of our own writes doesn't count as an outside change.
+    ours: std::collections::BTreeMap<String, Option<u64>>,
     /// Values views share with each other, by type ([`lorewright_plugin_ui::share`]): the map's
     /// last clicked point, for Generate to make a place there.
     pub shared: std::collections::HashMap<std::any::TypeId, std::rc::Rc<dyn std::any::Any>>,
@@ -138,7 +139,7 @@ impl Lore {
             views: Default::default(),
             handoff: None,
             watcher: None,
-            last_write: std::time::Instant::now(),
+            ours: Default::default(),
             shared: Default::default(),
             active_editor: None,
         }
@@ -159,6 +160,7 @@ impl Lore {
                 self.views = lorewright_core::views::Saved::new(lorewright_core::views::load(root));
                 self.watcher = crate::watch::Watch::start(root);
                 self.current = None;
+                self.ours.clear();
                 self.unanswered.clear();
                 self.answering = None;
                 self.history.clear();
@@ -407,13 +409,20 @@ impl Lore {
         Some(self.vault.as_ref()?.notes.get(self.current?)?.rel.clone())
     }
 
-    /// Remember files written through the journal (paths under docs/, or `../` beside it).
+    /// Remember files just written through the journal (paths under docs/, or `../` beside it).
+    /// Call it before reading them again: whatever another program writes after this is news.
     fn note_written(&mut self, files: &[String]) {
         let Some(v) = self.vault.as_ref() else { return };
         let found: Vec<String> = files
             .iter()
             .filter_map(|f| root_rel(&v.root, &v.docs, f))
             .collect();
+        for f in &found {
+            match print_of(&v.root.join(f)) {
+                Ok(print) => self.ours.insert(f.clone(), print),
+                Err(_) => self.ours.remove(f),
+            };
+        }
         self.written.extend(found);
     }
 
@@ -447,6 +456,9 @@ impl Lore {
     /// user to settle ([`drafts::Clash`]).
     pub fn reload_from_disk(&mut self, keep: Option<String>, cx: &mut Context<Self>) {
         let Some(root) = self.root() else { return };
+        // A file changed since we wrote it is read as it is now, so ours is no longer what's known.
+        self.ours
+            .retain(|f, print| print_of(&root.join(f)).is_ok_and(|now| now == *print));
         match Vault::open(&root) {
             Ok(v) => {
                 // Back and forward survive the reload: carry the history over by path, dropping
@@ -511,14 +523,22 @@ impl Lore {
         cx.notify();
     }
 
-    /// Called on a timer: reload if another program changed the vault (and we didn't just write).
+    #[cfg(test)]
+    pub fn watch(&mut self) {
+        self.watcher = crate::watch::Watch::start(&self.root().unwrap());
+    }
+
+    /// Called on a timer: reload if another program changed the vault. A file that says what we
+    /// last wrote to it is our own doing, however recent.
     pub fn poll_outside_changes(&mut self, cx: &mut Context<Self>) {
-        let Some(w) = &self.watcher else { return };
-        if self.last_write.elapsed() < std::time::Duration::from_millis(1500) {
-            w.take();
+        let (Some(w), Some(root)) = (&self.watcher, self.root()) else {
             return;
-        }
-        if w.take() {
+        };
+        let ours = |f: &String| {
+            let print = self.ours.get(f);
+            print.is_some() && print == print_of(&root.join(f)).ok().as_ref()
+        };
+        if !w.take().iter().all(ours) {
             self.reload_here(cx);
         }
     }
@@ -534,7 +554,6 @@ impl Lore {
         {
             log::warn!("couldn't save views: {e}");
         }
-        self.last_write = std::time::Instant::now();
         cx.emit(LoreEvent::QueriesChanged);
         cx.notify();
     }
@@ -587,6 +606,20 @@ mod tests {
         assert_eq!(super::unwrap_parens("((a == b))"), "a == b");
         assert_eq!(super::unwrap_parens("(a) && (b)"), "(a) && (b)");
         assert_eq!(super::unwrap_parens(""), "");
+    }
+}
+
+/// A file's text boiled down to a number, to tell whether it changed; None when there is no file.
+fn print_of(path: &Path) -> std::io::Result<Option<u64>> {
+    use std::hash::{Hash as _, Hasher as _};
+    match std::fs::read(path) {
+        Ok(text) => {
+            let mut h = std::hash::DefaultHasher::new();
+            text.hash(&mut h);
+            Ok(Some(h.finish()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
 }
 

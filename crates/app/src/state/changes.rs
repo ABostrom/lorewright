@@ -234,8 +234,6 @@ impl Lore {
             e => Stopped::Refused(e.to_string()),
         })?;
         self.note_written(&done.files);
-        // Our own write: the file watcher shouldn't reload everything a second time.
-        self.last_write = std::time::Instant::now();
         self.reload_from_disk(keep, cx);
         self.tell_saved(&done.files, cx);
         let first = log.into_iter().next().unwrap_or(change.label);
@@ -263,7 +261,6 @@ impl Lore {
         let done = plan.ask_within(Gate::Warn, SAVE_LIMIT)?.write(None)?;
         journal.undone(&entry)?;
         self.note_written(&done.files);
-        self.last_write = std::time::Instant::now();
         self.reload_here(cx);
         self.tell_saved(&done.files, cx);
         Ok(entry.label)
