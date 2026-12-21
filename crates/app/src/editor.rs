@@ -7,10 +7,11 @@ use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Editor, EditorState, InputEvent};
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{ActiveTheme as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 
-use crate::state::{Lore, LoreEvent};
+use crate::state::drafts::{self, Clash};
+use crate::state::{Lore, LoreEvent, find_again, name_of};
 use crate::wikilinks;
 
 actions!(note_editor, [GoToHeading, NoteFromSelection]);
@@ -40,11 +41,13 @@ pub struct NoteEditor {
     mode: Mode,
     /// The mode to go back to on leaving a note that was opened to type in (a new note).
     restore_mode: Option<Mode>,
-    /// The note shown, and the text as it was last loaded or saved.
+    /// The note shown. None with a path in `rel` is one whose file is gone, but not its typing.
     note: Option<usize>,
-    saved_text: String,
+    /// Its file's text as this panel last read it, which typing goes over; None with no file.
+    base: Option<String>,
+    /// The text [`Lore`] and this panel last agreed on. Anything else in the editor was typed.
+    agreed: String,
     status: SharedString,
-    loading: bool,
     names: crate::complete::Names,
     headings: crate::complete::Headings,
     fields: crate::complete::Fields,
@@ -162,20 +165,42 @@ impl NoteEditor {
                     }
                     LoreEvent::VaultOpened => {
                         this.refresh_names(cx);
+                        // Another vault: the old one's typing went into it as it closed.
+                        this.agreed = this.text(cx);
                         if this.is_active(cx) {
                             this.load_current(window, cx)
                         } else {
-                            this.reload_own(window, cx)
+                            this.find_own(window, cx)
                         }
                     }
                     LoreEvent::Reloaded => {
                         this.refresh_names(cx);
-                        if this.is_active(cx) {
-                            this.reload_current(window, cx)
-                        } else {
-                            this.reload_own(window, cx)
-                        }
+                        this.reload(window, cx)
                     }
+                    LoreEvent::NoteSaved { rel, late } if this.rel.as_ref() == Some(rel) => {
+                        this.follow(window, cx);
+                        // Not over "Editing…", when there is more typing already.
+                        if !this.dirty(cx) {
+                            this.status = if *late {
+                                "Saved as typed: a plugin took too long".into()
+                            } else {
+                                "Saved".into()
+                            };
+                            this.awaiting_check = !*late;
+                        }
+                        cx.notify();
+                    }
+                    LoreEvent::NotSaved(rel) if this.rel.as_ref() == Some(rel) => {
+                        let lore = this.lore.read(cx);
+                        if let Some(why) = lore.drafts().get(rel).and_then(|d| d.refused.clone()) {
+                            this.status = format!("Not saved: {why}").into();
+                        }
+                        cx.notify();
+                    }
+                    LoreEvent::ShowDraft(rel) if this.is_active(cx) => {
+                        this.load(Some(rel.clone()), window, cx)
+                    }
+                    LoreEvent::Said(what) if this.is_active(cx) => this.set_status(what.clone(), cx),
                     LoreEvent::Checked { new_problems } => {
                         if std::mem::take(&mut this.awaiting_check) && *new_problems > 0 {
                             this.status = format!("Saved, {new_problems} new problem(s)").into();
@@ -190,11 +215,7 @@ impl NoteEditor {
                 },
             ),
             cx.subscribe(&editor, |this: &mut Self, _, ev: &InputEvent, cx| {
-                if matches!(ev, InputEvent::Change) && !this.loading {
-                    if let Some(i) = this.note {
-                        let text = this.text(cx);
-                        this.lore.update(cx, |l, _| l.pending = Some((i, text)));
-                    }
+                if matches!(ev, InputEvent::Change) && this.hand_over(cx) {
                     this.decorate(cx);
                     this.schedule_save(cx);
                     cx.notify();
@@ -208,7 +229,8 @@ impl NoteEditor {
             mode: Mode::Preview,
             restore_mode: None,
             note: None,
-            saved_text: String::new(),
+            base: None,
+            agreed: String::new(),
             names,
             headings,
             fields,
@@ -222,7 +244,6 @@ impl NoteEditor {
             shown: false,
             unseen: false,
             status: "".into(),
-            loading: false,
             drawn: None,
             drawing: None,
             awaiting_check: false,
@@ -231,12 +252,19 @@ impl NoteEditor {
         };
         this.refresh_names(cx);
         match open {
-            Some(i) => this.load_note(Some(i), window, cx),
+            Some(i) => {
+                let rel = this.path_of(i, cx);
+                this.load(rel, window, cx)
+            }
             None => this.load_current(window, cx),
         }
         let focus = this.focus_handle.clone();
         this._subs
-            .push(cx.on_focus_in(&focus, window, |this, _, cx| this.activate(cx)));
+            .push(cx.on_focus_in(&focus, window, |this, window, cx| {
+                this.activate(cx);
+                // Another panel may have typed in the same note since.
+                this.follow(window, cx);
+            }));
         this
     }
 
@@ -273,19 +301,51 @@ impl NoteEditor {
         });
     }
 
-    /// The vault changed underneath a panel not in use: find its note again by path.
-    fn reload_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self._autosave = None;
-        self.saved_text = self.text(cx);
-        // By path, or by name if it moved (names are unique across the vault).
-        let found = self.rel.as_ref().and_then(|r| {
-            let v = self.lore.read(cx).vault.as_ref()?;
-            let stem = r.rsplit('/').next().unwrap_or(r).trim_end_matches(".md");
-            v.index_of(r)
-                .or_else(|| v.notes.iter().position(|n| n.stem == stem))
-        });
-        self.note = None;
-        self.load_note(found, window, cx);
+    /// The vault was read again. Stay on the same note with what is typed in it, unless a command
+    /// went to another one.
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = (self.rel.clone(), self.text(cx));
+        self.hand_over(cx);
+        let current = self.lore.read(cx).current_rel();
+        if self.is_active(cx) && current.is_some() && current != self.own_path(cx) {
+            self.load(current, window, cx);
+        } else {
+            self.find_own(window, cx);
+        }
+        // Say so only when what's shown changed: most reloads are other notes' writes.
+        if self.rel == shown.0 && self.text(cx) != shown.1 {
+            self.status = "Reloaded: changed on disk".into();
+        }
+    }
+
+    /// Where this panel's note is in the vault as it is now, if it's still there.
+    fn own_path(&self, cx: &App) -> Option<String> {
+        let v = self.lore.read(cx).vault.as_ref()?;
+        Some(v.notes[find_again(v, self.rel.as_ref()?)?].rel.clone())
+    }
+
+    /// Find this panel's note again in a vault just read: by path, or by name if it moved. Its
+    /// index may be another now, and its text too.
+    fn find_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let found = self.own_path(cx);
+        let lore = self.lore.read(cx);
+        let typed = self.rel.clone().filter(|r| lore.drafts().contains_key(r));
+        match found.or(typed) {
+            Some(rel) if self.rel.as_ref() == Some(&rel) => {
+                self.note = lore.vault.as_ref().and_then(|v| v.index_of(&rel));
+                self.follow(window, cx);
+            }
+            Some(rel) => {
+                // Moved: the same text at another path. The timer saves by path, so set it again.
+                self.note = lore.vault.as_ref().and_then(|v| v.index_of(&rel));
+                self.rel = Some(rel);
+                self.follow(window, cx);
+                if self.dirty(cx) {
+                    self.schedule_save(cx);
+                }
+            }
+            None => self.load(None, window, cx),
+        }
     }
 
     fn refresh_names(&mut self, cx: &mut Context<Self>) {
@@ -514,61 +574,29 @@ impl NoteEditor {
         (lorewright_core::action::offered(&acx), range)
     }
 
-    /// Run a plugin's action on the selected text as one checked, undoable change. The note is
-    /// saved first, so the action sees the text on screen; the selection is passed as offsets
-    /// into the note's body.
-    fn run_on_selection(&mut self, id: &str, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
-        let (Some(a), Some(i)) = (lorewright_core::action::get(id), self.note) else {
+    /// Run a plugin's action on the selected text. It is passed as offsets into the note's body.
+    fn run_on_selection(
+        &mut self,
+        id: &str,
+        range: std::ops::Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(a), Some(rel)) = (lorewright_core::action::get(id), self.rel.clone()) else {
             return;
         };
         self.save_now(cx);
         let text = self.text(cx);
-        let start = {
-            let l = self.lore.read(cx);
-            l.vault.as_ref().and_then(|v| {
-                let body = &v.notes[i].body;
-                text.ends_with(body.as_str()).then(|| text.len() - body.len())
-            })
+        let start = text.len() - lorewright_core::note::split_frontmatter(&text).1.len();
+        let Some(words) = text.get(range.clone()).filter(|_| range.start >= start) else {
+            self.set_status("Select words in the note's text, not its fields.", cx);
+            return;
         };
-        let sel = match start {
-            None => {
-                self.status = "Save the note first, then try again.".into();
-                cx.notify();
-                return;
-            }
-            Some(s) if range.start < s => {
-                self.status = "Select words in the note's text, not its fields.".into();
-                cx.notify();
-                return;
-            }
-            Some(s) => range.start - s..range.end - s,
+        let on = crate::run_action::On {
+            rel: Some(rel),
+            selection: Some((range.start - start, words.to_string())),
         };
-        let mut said = String::new();
-        let result = self.lore.update(cx, |l, cx| {
-            l.run(
-                &a.label,
-                |ops| {
-                    let vault = ops.vault();
-                    let mut acx = lorewright_core::ActionCx::new(vault, ops.schema(), Some(i), a.id);
-                    acx.selection = Some(sel.clone());
-                    said = lorewright_core::action::run(&a, &acx, ops)?;
-                    Ok(())
-                },
-                cx,
-            )
-        });
-        self.status = match result {
-            Ok(done) => {
-                if said.is_empty() {
-                    done
-                } else {
-                    said
-                }
-            }
-            Err(e) => format!("{}: {e}", a.label),
-        }
-        .into();
-        cx.notify();
+        crate::run_action::run(self.lore.clone(), a, on, window, cx);
     }
 
     pub fn go_to_heading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -710,38 +738,101 @@ impl NoteEditor {
         self.editor.read(cx).value().to_string()
     }
 
+    #[cfg(test)]
+    pub fn shown_text(&self, cx: &App) -> String {
+        self.text(cx)
+    }
+
+    /// Whether the note has typing that isn't in its file yet.
     fn dirty(&self, cx: &App) -> bool {
-        self.note.is_some() && self.text(cx) != self.saved_text
+        let drafts = self.lore.read(cx).drafts();
+        self.rel.as_ref().is_some_and(|r| drafts.contains_key(r))
+    }
+
+    /// Give [`Lore`] what was typed since last time. False if nothing was.
+    fn hand_over(&mut self, cx: &mut Context<Self>) -> bool {
+        let text = self.text(cx);
+        let Some(rel) = self.rel.as_ref().filter(|_| text != self.agreed) else {
+            return false;
+        };
+        self.lore
+            .update(cx, |l, _| l.typed(rel, &self.base, text.clone()));
+        self.agreed = text;
+        true
+    }
+
+    /// Show the note's text as [`Lore`] has it: what is typed and not saved, else its file. The
+    /// cursor keeps its place in the words round it. Typing not handed over yet always wins.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hand_over(cx);
+        // Half a character is being composed, and a new text would drop it. What this rests on
+        // stays the same too, so if the file changed, the next save finds out.
+        if self.editor.read(cx).is_composing() {
+            return;
+        }
+        let Some(rel) = &self.rel else { return };
+        let lore = self.lore.read(cx);
+        let text = match lore.drafts().get(rel) {
+            Some(d) => {
+                self.base = d.base.clone();
+                d.text.clone()
+            }
+            None => {
+                self.base = read_note(lore, rel);
+                self.base.clone().unwrap_or_default()
+            }
+        };
+        if text == self.agreed {
+            return;
+        }
+        let (cut, with) = drafts::difference(&self.agreed, &text);
+        let with = with.to_string();
+        self.editor.update(cx, |e, cx| {
+            let was = e.selected_range();
+            let at = |b| drafts::moved(b, &cut, with.len());
+            e.set_selected_range(cut.clone(), cx);
+            e.replace(with.clone(), window, cx);
+            e.set_selected_range(at(was.start)..at(was.end), cx);
+        });
+        self.agreed = text;
+        self.decorate(cx);
+        cx.notify();
+    }
+
+    fn path_of(&self, i: usize, cx: &App) -> Option<String> {
+        let v = self.lore.read(cx).vault.as_ref()?;
+        v.notes.get(i).map(|n| n.rel.clone())
     }
 
     fn load_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let current = self.lore.read(cx).current;
-        self.load_note(current, window, cx)
+        let current = self.lore.read(cx).current_rel();
+        self.load(current, window, cx)
     }
 
-    fn load_note(&mut self, current: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Show the note at `rel`, with whatever is typed in it and not saved.
+    fn load(&mut self, rel: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         // Leaving a note saves it first.
         self.save_now(cx);
-        let lore = self.lore.read(cx);
-        if current != self.note
+        if rel != self.rel
             && let Some(m) = self.restore_mode.take()
         {
             self.mode = m;
         }
-        let text = current
-            .and_then(|i| lore.path_of(i))
-            .and_then(|p| std::fs::read(p).ok())
-            .map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n"))
-            .unwrap_or_default();
-        self.rel = current
-            .and_then(|i| lore.vault.as_ref()?.notes.get(i))
-            .map(|n| n.rel.clone());
-        self.note = current;
-        self.saved_text = text.clone();
+        let lore = self.lore.read(cx);
+        self.note = rel
+            .as_ref()
+            .and_then(|r| lore.vault.as_ref().and_then(|v| v.index_of(r)));
+        let draft = rel.as_ref().and_then(|r| lore.drafts().get(r));
+        self.base = match draft {
+            Some(d) => d.base.clone(),
+            None => rel.as_ref().and_then(|r| read_note(lore, r)),
+        };
+        let text = draft.map(|d| d.text.clone()).or_else(|| self.base.clone());
+        self.agreed = text.unwrap_or_default();
+        self.rel = rel;
         self.status = "".into();
-        self.loading = true;
+        let text = self.agreed.clone();
         self.editor.update(cx, |e, cx| e.set_value(text, window, cx));
-        self.loading = false;
         self.decorate(cx);
         self.preview_scroll.set_offset(point(px(0.), px(0.)));
         // Following a link in the preview drops the clicked text, and focus with it; keep the
@@ -785,21 +876,6 @@ impl NoteEditor {
         scroll_preview_when_laid_out(self.preview_scroll.clone(), fraction, 20, window);
     }
 
-    /// The file changed underneath (undo): show the new text without saving the old one over it.
-    fn reload_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self._autosave = None;
-        self.saved_text = self.text(cx);
-        let shown = self.saved_text.clone();
-        self.note = None;
-        self.load_current(window, cx);
-        // Say so only when what's shown changed: most reloads are other notes' writes.
-        self.status = if self.text(cx) != shown {
-            "Reloaded: changed on disk".into()
-        } else {
-            "".into()
-        };
-    }
-
     pub fn set_status(&mut self, s: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.status = s.into();
         cx.notify();
@@ -814,23 +890,73 @@ impl NoteEditor {
         }));
     }
 
+    /// Save what is typed here without waiting for a pause ([`Lore::save`]).
     pub fn save_now(&mut self, cx: &mut Context<Self>) {
         self._autosave = None;
-        let Some(i) = self.note else { return };
-        if !self.dirty(cx) {
-            return;
+        self.hand_over(cx);
+        if let Some(rel) = self.rel.clone() {
+            self.lore.update(cx, |l, cx| l.save(&rel, cx));
         }
-        let text = self.text(cx);
-        let result = self.lore.update(cx, |l, cx| l.save(i, &text, cx));
-        match result {
-            Ok(()) => {
-                self.saved_text = text;
-                self.status = "Saved".into();
-                self.awaiting_check = true;
-            }
-            Err(e) => self.status = format!("Not saved: {e}").into(),
-        }
-        cx.notify();
+    }
+
+    /// The bar over a note whose file changed while it was being typed in: nothing is saved until
+    /// one side is picked.
+    fn clash_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let rel = self.rel.clone()?;
+        let clash = self.lore.read(cx).drafts().get(&rel)?.clash?;
+        let name = name_of(&rel);
+        let (what, theirs, tip) = match clash {
+            Clash::Changed => (
+                format!("{name} was changed outside while you were typing. Your text isn't saved yet."),
+                "Take the file's",
+                "Show the file as it is now, and let your typing go",
+            ),
+            Clash::Gone => (
+                format!("{name} was deleted while you were typing. Your text isn't saved yet."),
+                "Let it go",
+                "Leave the note deleted, and let your typing go",
+            ),
+        };
+        let settle = |mine: bool| {
+            let rel = rel.clone();
+            cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
+                this.hand_over(cx);
+                this.lore.update(cx, |l, cx| l.settle(&rel, mine, cx));
+            })
+        };
+        let (mine, theirs_go) = (settle(true), settle(false));
+        let theme = cx.theme();
+        Some(
+            h_flex()
+                .px_2()
+                .py_1()
+                .gap_2()
+                .border_b_1()
+                .border_color(theme.border)
+                .bg(theme.warning.opacity(0.15))
+                .child(
+                    Icon::new(IconName::TriangleAlert)
+                        .small()
+                        .text_color(theme.warning),
+                )
+                .child(div().flex_1().text_sm().child(what))
+                .child(
+                    Button::new("keep-mine")
+                        .primary()
+                        .xsmall()
+                        .label("Keep mine")
+                        .tooltip("Save your text over the file. Undo last change brings the file's back")
+                        .on_click(mine),
+                )
+                .child(
+                    Button::new("take-theirs")
+                        .outline()
+                        .xsmall()
+                        .label(theirs)
+                        .tooltip(tip)
+                        .on_click(theirs_go),
+                ),
+        )
     }
 
     /// `body` as the plugins want it shown. They are asked once per change, in the background: the
@@ -1027,16 +1153,10 @@ pub fn tab_note(info: &gpui_kit::component::dock::PanelInfo) -> Option<String> {
 
 impl Panel for NoteEditor {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lore = self.lore.read(cx);
-        match lore
-            .vault
-            .as_ref()
-            .zip(self.note)
-            .and_then(|(v, i)| v.notes.get(i))
-        {
-            Some(n) => {
+        match &self.rel {
+            Some(rel) => {
                 let dirty = if self.dirty(cx) { " •" } else { "" };
-                let title = format!("{}{dirty}", n.stem);
+                let title = format!("{}{dirty}", name_of(rel));
                 if self.unseen {
                     // Opened from elsewhere while behind another tab: the tab lights up.
                     let accent = cx.theme().primary;
@@ -1059,11 +1179,9 @@ impl Panel for NoteEditor {
 impl Render for NoteEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mode = self.mode;
-        let lore = self.lore.read(cx);
-        let path = match (lore.vault.as_ref(), self.note) {
-            (Some(v), Some(i)) => v.notes[i].rel.trim_end_matches(".md").replace('/', "  ›  "),
-            _ => String::new(),
-        };
+        let clash_bar = self.clash_bar(cx);
+        let path = self.rel.as_deref().unwrap_or("");
+        let path = path.trim_end_matches(".md").replace('/', "  ›  ");
         let theme = cx.theme();
         let toolbar = h_flex()
             .px_2()
@@ -1198,12 +1316,22 @@ impl Render for NoteEditor {
             .on_action(
                 cx.listener(|this, _: &NoteFromSelection, window, cx| this.note_from_selection(window, cx)),
             )
-            .on_action(cx.listener(|this, a: &RunOnSelection, _window, cx| {
-                this.run_on_selection(&a.id, a.start..a.end, cx)
+            .on_action(cx.listener(|this, a: &RunOnSelection, window, cx| {
+                this.run_on_selection(&a.id, a.start..a.end, window, cx)
             }))
             .child(toolbar)
+            .children(clash_bar)
             .child(div().flex_1().min_h_0().child(content))
     }
+}
+
+/// The text of the note at `rel` as it is on disk, with `\n` line ends; None if it can't be read.
+fn read_note(lore: &Lore, rel: &str) -> Option<String> {
+    let path = lore.vault.as_ref()?.docs.join(rel);
+    drafts::on_disk(&path).unwrap_or_else(|e| {
+        log::warn!("{}: {e}", path.display());
+        None
+    })
 }
 
 /// Scroll the preview to `fraction` of its height once it has a height (waiting up to `tries`

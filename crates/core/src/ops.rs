@@ -688,6 +688,9 @@ impl<'a> Ops<'a> {
         if new_rel == rel {
             return Ok(());
         }
+        if self.text(&new_rel).is_ok() {
+            return Err(format!("{new_rel} is there already"));
+        }
         let text = self.text(&rel)?;
         self.tx.delete(&rel);
         self.tx.write(&new_rel, text);
@@ -1436,6 +1439,19 @@ mod tests {
         for bad in ["../outside", "Places/../..", ".obsidian", "a/.git", "Time: Lost"] {
             assert!(folder_arg(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_move_never_replaces_a_note() {
+        let root = fixture("move-onto");
+        let docs = root.join("docs");
+        std::fs::create_dir_all(docs.join("Old")).unwrap();
+        std::fs::write(docs.join("Old/Millford.md"), "Another Millford.\n").unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "move");
+        let e = ops.move_to("Old/Millford", "").unwrap_err();
+        assert_eq!(e, "Millford.md is there already");
+        assert!(ops.plan().is_empty());
     }
 
     #[test]
