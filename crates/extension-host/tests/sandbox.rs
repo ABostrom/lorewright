@@ -15,9 +15,25 @@ fn ext_dir(name: &str) -> PathBuf {
 }
 
 /// Build an in-tree extension, or None when this machine can't build wasm32-wasip2.
+///
+/// Each extension is built once per test run, one build at a time: tests run in parallel, and
+/// a build rewrites extension.wasm, so a second build could hand another test a half-written
+/// file.
 fn built(name: &str) -> Option<Extension> {
-    match store::build(&ext_dir(name)) {
-        Ok(_) => Some(Extension::load(&ext_dir(name), Source::Dev).unwrap()),
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static BUILT: OnceLock<Mutex<HashMap<String, Result<(), String>>>> = OnceLock::new();
+    let mut done = BUILT
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let result = done
+        .entry(name.to_string())
+        .or_insert_with(|| store::build(&ext_dir(name)).map(|_| ()))
+        .clone();
+    drop(done);
+    match result {
+        Ok(()) => Some(Extension::load(&ext_dir(name), Source::Dev).unwrap()),
         Err(e) if e.contains("rustup target add") || e.contains("can't run cargo") => {
             eprintln!("skipped: {e}");
             None
