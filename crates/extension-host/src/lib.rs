@@ -490,7 +490,7 @@ impl Plugin for ExtensionPlugin {
             .hooks
             .iter()
             .filter_map(|name| {
-                // The core's points and the switched-on plugins' (installed just before).
+                // The core's points and the switched-on plugins' (installed, or being gathered with these hooks).
                 let p = lorewright_core::hook::point(name)?;
                 let run = match p.kind {
                     HookKind::Pipeline => Handler::Pipeline(extension_pipeline),
