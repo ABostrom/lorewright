@@ -331,6 +331,24 @@ await test("right-click on selected words makes them a claim", async () => {
   grab("desktop-claim-from-selection");
 });
 
+await test("shortcuts still work after a view covers the note being typed in", async () => {
+  // The keyboard is in the note's text, then the Calendar takes the note's place on screen.
+  await clickText("Greyvale", { before: 330 });
+  await sleep(500);
+  await clickText("Greyvale", { right: 340, before: 1180, below: 55 });
+  await clickText("Markdown", { right: 340 });
+  const at = await waitFor("market town", 15000, { right: 340 });
+  click(at.x, at.y);
+  await openView("Calendar");
+  await sleep(500);
+  key("ctrl+k");
+  await sleep(400);
+  type("Millford");
+  await sleep(300);
+  key("Return");
+  await waitFor("Three mills", 15000, { right: 340 });
+});
+
 await test("a plugin's panel goes when it is switched off and comes back in its place", async () => {
   // The tabs along the top of the middle, so the Plugins page's own words don't count.
   const inTabs = (phrase) => {

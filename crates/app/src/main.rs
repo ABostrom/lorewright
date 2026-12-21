@@ -296,6 +296,11 @@ impl Workspace {
 
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
+        // What had the keyboard left the screen (another tab covers the note, a panel closed): take
+        // the keyboard back, or no shortcut would reach the workspace until the next click.
+        subs.push(cx.on_focus_lost(window, |this: &mut Workspace, window, cx| {
+            window.focus(&this.focus_handle, cx);
+        }));
         Workspace {
             lore,
             dock_area,
