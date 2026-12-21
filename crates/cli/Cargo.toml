@@ -10,12 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 lorewright-core = { path = "../core" }
-lorewright-map = { path = "../plugins/map" }
-lorewright-gen = { path = "../gen" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-registry = { path = "../registry" }
 lorewright-extension-host = { path = "../extension-host" }
-lorewright-publish = { path = "../plugins/publish" }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
