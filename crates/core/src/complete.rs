@@ -55,7 +55,7 @@ pub fn complete(cx: &CompleteCx) -> Vec<Completion> {
     let mut out = Vec::new();
     for (plugin, c) in list {
         let one = CompleteCx { plugin, ..*cx };
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (c.run)(&one))) {
+        match crate::crash::catch(|| (c.run)(&one)) {
             Ok(mut v) => {
                 v.retain(|x| x.replace <= cx.line.len());
                 out.extend(v);

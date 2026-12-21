@@ -20,8 +20,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-use lorewright_gen::rules::Registry as Rules;
-
 /// What sort of thing a plugin adds. Groups plugins in lists; a `World` plugin's traits also type
 /// a vault that has no `.types` folder of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +28,7 @@ pub enum Kind {
     View,
     /// Validators and fixers: checker rules, naming rules, map rules.
     Rules,
-    /// A world's own types and generators: qualities, professions, ranks.
+    /// A world's own types: places, people, factions, history.
     World,
     /// Something run on the vault: build, site export, publish.
     Tool,
@@ -75,9 +73,6 @@ pub struct Order {
 /// A feature outside the core. Every hook has a default, so a plugin only writes the ones it uses.
 pub trait Plugin: Sync {
     fn info(&self) -> Info;
-
-    /// Add generators, validators and fixers to a generator run.
-    fn add_rules(&self, _rules: &mut Rules) {}
 
     /// Rules for the vault checker. They run beside the core's, after every change, and a vault
     /// sets how loud each is in `.lorewright/rules.toml`.
@@ -215,6 +210,7 @@ pub fn service_owner(name: &str) -> Option<&'static str> {
 pub use config::{Setting, SettingKind};
 
 pub use lorewright_core::action::{Action, ActionCx};
+use lorewright_core::crash;
 pub use lorewright_core::visibility::{Audience, Hidden};
 
 /// A callout type a plugin brings: `> [!name] Title`.
@@ -272,7 +268,18 @@ struct PluginHider(&'static dyn Plugin);
 
 impl lorewright_core::visibility::Hider for PluginHider {
     fn hidden(&self, body: &str) -> Vec<Hidden> {
-        self.0.visibility(body)
+        crash::catch(|| self.0.visibility(body)).unwrap_or_else(|why| {
+            lorewright_core::hook::note_trouble(
+                "visibility",
+                self.0.info().id,
+                format!("crashed ({why}); the whole note is hidden"),
+            );
+            // A secret-keeper that crashes keeps the whole body from the table.
+            vec![Hidden {
+                lines: 0..body.split('\n').count(),
+                from: Audience::Players,
+            }]
+        })
     }
 }
 
@@ -308,6 +315,13 @@ pub struct Exporter {
     /// One line for `lorewright plugins` and `lorewright export --help`.
     pub about: &'static str,
     pub run: fn(&ExportCx) -> Result<Vec<OutFile>, String>,
+}
+
+impl Exporter {
+    /// Run it. A crash in it is an error like any other: call this, not `run`.
+    pub fn call(&self, cx: &ExportCx) -> Result<Vec<OutFile>, String> {
+        crash::caught(&format!("the exporter '{}'", self.name), || (self.run)(cx))
+    }
 }
 
 static EXPORTERS: std::sync::RwLock<Vec<Exporter>> = std::sync::RwLock::new(Vec::new());
@@ -355,6 +369,13 @@ pub struct Importer {
     pub run: fn(&ImportCx) -> Result<Vec<Imported>, String>,
 }
 
+impl Importer {
+    /// Run it. A crash in it is an error like any other: call this, not `run`.
+    pub fn call(&self, cx: &ImportCx) -> Result<Vec<Imported>, String> {
+        crash::caught(&format!("the importer '{}'", self.name), || (self.run)(cx))
+    }
+}
+
 static IMPORTERS: std::sync::RwLock<Vec<Importer>> = std::sync::RwLock::new(Vec::new());
 
 /// The switched-on plugins' importers, as [`Plugins::install`] last set them.
@@ -374,6 +395,18 @@ pub struct BuildStep {
     /// One line for `lorewright plugins`.
     pub about: &'static str,
     pub run: fn(&BuildCx, &mut lorewright_core::ops::Ops) -> Result<Vec<String>, String>,
+}
+
+impl BuildStep {
+    /// Run it. A crash in it is an error like any other: call this, not `run`. A step that
+    /// crashes leaves none of its edits in the build's change.
+    pub fn call(&self, cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<String>, String> {
+        let mark = ops.mark();
+        crash::catch(|| (self.run)(cx, ops)).unwrap_or_else(|why| {
+            ops.back_to(mark);
+            Err(format!("the build step '{}' crashed ({why})", self.name))
+        })
+    }
 }
 
 /// What a build step is told about the run.
@@ -461,6 +494,11 @@ pub struct Command {
 }
 
 impl Command {
+    /// Run it. A crash in it is an error like any other: call this, not `run`.
+    pub fn call(&self, cx: &CommandCx, args: &[String]) -> Result<String, String> {
+        crash::caught(&format!("the command '{}'", self.name), || (self.run)(cx, args))
+    }
+
     /// The arguments part of `about` (before the first `": "`), without a leading copy of the
     /// command's own name, and the summary after it. An `about` with no arguments part is all
     /// summary.
@@ -695,14 +733,6 @@ impl Plugins {
         *SERVICES.write().unwrap_or_else(|e| e.into_inner()) = list;
     }
 
-    /// Every switched-on plugin's rules, added to a generator registry.
-    pub fn add_rules(&self, settings: &Settings, rules: &mut Rules) {
-        for p in self.enabled(settings) {
-            p.add_rules(rules);
-        }
-    }
-
-    /// Give the checker the switched-on plugins' rules (replacing any given before).
     /// Make the switched-on plugins' exporters the ones `lorewright export` offers.
     pub fn install_exporters(&self, settings: &Settings) {
         let list = self.enabled(settings).flat_map(|p| p.exporters()).collect();
@@ -732,6 +762,7 @@ impl Plugins {
         lorewright_core::visibility::set_hiders(list);
     }
 
+    /// Give the checker the switched-on plugins' rules (replacing any given before).
     pub fn install_check_rules(&self, settings: &Settings) {
         let rules = self.enabled(settings).flat_map(|p| p.check_rules()).collect();
         lorewright_core::check::set_plugin_rules(rules);
@@ -1060,5 +1091,126 @@ mod order_tests {
         assert_eq!(ids(&p), ["z", "x", "y"]);
         assert_eq!(p.order_problems().len(), 1);
         assert!(p.order_problems()[0].contains("x, y"));
+    }
+}
+
+#[cfg(test)]
+mod crash_tests {
+    use super::*;
+    use lorewright_core::{Vault, ops::Ops};
+
+    struct Crashy;
+    impl Plugin for Crashy {
+        fn info(&self) -> Info {
+            Info {
+                id: "crashy",
+                name: "Crashy",
+                about: "",
+                kind: Kind::Tool,
+                on_by_default: true,
+                experimental: false,
+            }
+        }
+        fn visibility(&self, _: &str) -> Vec<Hidden> {
+            panic!("on purpose")
+        }
+    }
+
+    #[test]
+    fn each_boundary_turns_a_crash_into_an_error() {
+        let vault = Vault::empty();
+        let none = BTreeMap::new();
+
+        let command = Command {
+            name: "boom",
+            about: "",
+            help: "",
+            run: |_, _| panic!("on purpose"),
+        };
+        let cx = CommandCx {
+            root: Path::new("."),
+            vault: &vault,
+            schema: None,
+            json: false,
+            dry_run: false,
+            force: false,
+            quiet: false,
+            command: "boom",
+        };
+        let e = command.call(&cx, &[]).unwrap_err();
+        assert_eq!(e, "the command 'boom' crashed (on purpose)");
+
+        let step = BuildStep {
+            name: "half",
+            parts: &[],
+            about: "",
+            run: |_, ops| {
+                ops.tx_mut().write("Half.md", "half a note");
+                panic!("on purpose")
+            },
+        };
+        let cx = BuildCx {
+            step: "half",
+            steps: &[],
+            notes: &[],
+            dry_run: true,
+        };
+        let mut ops = Ops::new(&vault, None, "build");
+        ops.tx_mut().write("Kept.md", "an earlier step's");
+        let e = step.call(&cx, &mut ops).unwrap_err();
+        assert_eq!(e, "the build step 'half' crashed (on purpose)");
+        let files: Vec<String> = ops.plan().edits.into_iter().map(|e| e.rel).collect();
+        assert_eq!(files, ["Kept.md"]);
+
+        let exporter = Exporter {
+            name: "boom",
+            about: "",
+            run: |_| panic!("on purpose"),
+        };
+        let cx = ExportCx {
+            vault: &vault,
+            schema: None,
+            notes: &[],
+            public: true,
+            bundle: "{}",
+            exporter: "boom",
+            options: &none,
+        };
+        assert!(
+            exporter
+                .call(&cx)
+                .unwrap_err()
+                .contains("exporter 'boom' crashed")
+        );
+
+        let importer = Importer {
+            name: "boom",
+            about: "",
+            run: |_| panic!("on purpose"),
+        };
+        let cx = ImportCx {
+            vault: &vault,
+            schema: None,
+            source: Path::new("."),
+            options: &none,
+            importer: "boom",
+        };
+        assert!(
+            importer
+                .call(&cx)
+                .unwrap_err()
+                .contains("importer 'boom' crashed")
+        );
+    }
+
+    #[test]
+    fn a_crashing_secret_keeper_hides_the_whole_note() {
+        use lorewright_core::visibility::Hider as _;
+        let hidden = PluginHider(&Crashy).hidden("one\ntwo");
+        assert_eq!(hidden.len(), 1);
+        assert_eq!(
+            (hidden[0].lines.clone(), hidden[0].from),
+            (0..2, Audience::Players)
+        );
     }
 }

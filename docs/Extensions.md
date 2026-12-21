@@ -32,9 +32,14 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 
 It reads the vault through `lorewright_extension_api::vault`: note names, paths, components,
 fields (raw or as values), body, links, and queries. It cannot write files, reach the network,
-read the clock or the environment, or see other vaults. Each call gets a fuel and memory budget:
-a loop that never ends stops with "ran out of fuel", a panic stops with "crashed", and the
-extension starts afresh on its next call.
+read the clock or the environment, or see other vaults. Each call gets a fuel, memory and time
+budget: a loop that never ends stops with "ran out of fuel", a call slower than 5 seconds by the
+clock (2 minutes for commands, exports, imports and build steps) stops with "took too long", a
+panic stops with "crashed", and the extension starts afresh on its next call.
+
+An extension is compiled once: Lorewright keeps the compiled code in the extensions folder's
+`compiled/` (by the wasm's SHA-256 and the engine's version), so later runs start it in
+milliseconds. Deleting the folder is safe; it fills again.
 
 An extension never writes a file: an action returns the edits it wants, and Lorewright makes
 them (see Actions below). Generators come in a later API version.
@@ -48,7 +53,8 @@ before install ("Also: ...").
   (`lorewright_extension_api::repo`: `root`, `head`, `has_commit`, `files(prefix)`,
   `changed_since(rev)`). The repository is the one holding the vault, or the folder named by
   `root` in the vault's `.lorewright/repo.toml`. File names and history only, never contents;
-  paths can't leave the repository. For wikis that document code: `extensions/code-wiki`.
+  paths can't leave the repository. Git runs with fsmonitor and hooks switched off, and a
+  repository holding the home folder is refused. For wikis that document code: `extensions/code-wiki`.
   `lorewright_extension_api::glob` matches path globs (`*`, `**`, `?`) the way such wikis write
   them.
 

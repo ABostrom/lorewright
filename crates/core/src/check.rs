@@ -11,6 +11,8 @@
 //! ```
 //!
 //! Errors block a transaction that would add more of them; warnings are a to-do list.
+//!
+//! A rule that crashes becomes one finding of its own kind saying so, and the rest still run.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -109,6 +111,8 @@ pub struct Finding {
     pub actions: Vec<&'static str>,
     /// A to-do rather than an error. Set by the checker from the rule's level.
     pub warning: bool,
+    /// Not about a note: the rule itself broke, so what it would have found is missing.
+    pub crashed: bool,
 }
 
 /// One way to mend a finding: a single field edit on one note.
@@ -132,6 +136,15 @@ impl Finding {
             fixes: Vec::new(),
             actions: Vec::new(),
             warning: false,
+            crashed: false,
+        }
+    }
+
+    /// The finding that stands in for a rule that broke.
+    pub fn crash(message: String) -> Self {
+        Finding {
+            crashed: true,
+            ..Finding::new("", message)
         }
     }
 
@@ -276,7 +289,13 @@ type RuleResult = (Vec<Finding>, std::time::Duration);
 fn run_one(r: &dyn Rule, cx: &Cx) -> RuleResult {
     let start = std::time::Instant::now();
     let mut found = Vec::new();
-    r.check(cx, &mut found);
+    if let Err(why) = crate::crash::catch(|| r.check(cx, &mut found)) {
+        // Whatever it had found so far goes too: half a list reads like a whole one.
+        found = vec![Finding::crash(format!(
+            "rule '{}' crashed ({why})",
+            slug(r.kind())
+        ))];
+    }
     (found, start.elapsed())
 }
 
@@ -324,6 +343,27 @@ fn run_rules(active: &[(&'static dyn Rule, Level)], cx: &Cx) -> Vec<RuleResult> 
 /// Errors only: what a transaction counts.
 pub fn error_count(findings: &Findings) -> usize {
     findings.values().flatten().filter(|f| !f.warning).count()
+}
+
+/// Errors before and after a change, for deciding whether it makes the vault worse. A rule that
+/// was already broken before the change can't be compared, so it counts on neither side: its
+/// crash never holds up the edit that mends it. A rule the change breaks counts as one error
+/// more than it had, so a change can't slip past a rule by crashing it.
+pub fn error_counts(before: &Findings, after: &Findings) -> (usize, usize) {
+    let errors =
+        |f: &Findings, kind: &str| f.get(kind).map_or(0, |l| l.iter().filter(|f| !f.warning).count());
+    let broke = |f: &Findings, kind: &str| f.get(kind).is_some_and(|l| l.iter().any(|f| f.crashed));
+    let kinds: std::collections::BTreeSet<&str> = before.keys().chain(after.keys()).copied().collect();
+    let mut out = (0, 0);
+    for kind in kinds {
+        if broke(before, kind) {
+            continue;
+        }
+        let (b, a) = (errors(before, kind), errors(after, kind));
+        out.0 += b;
+        out.1 += if a > 0 && broke(after, kind) { b + 1 } else { a };
+    }
+    out
 }
 
 #[cfg(test)]
@@ -390,6 +430,49 @@ mod tests {
         std::fs::write(levels_path(&root), "[rules]\nto-do = \"loud\"\n").unwrap();
         assert!(levels(&root).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Crashes on a note called Bad, after finding something.
+    struct Fragile;
+    impl Rule for Fragile {
+        fn kind(&self) -> &'static str {
+            "fragile (rule)"
+        }
+        fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+            for n in &cx.vault.notes {
+                out.push(Finding::new(&n.rel, "seen".into()));
+                assert!(n.stem != "Bad", "can't read {}", n.stem);
+            }
+        }
+    }
+
+    #[test]
+    fn a_crashing_rule_is_one_finding_and_the_rest_still_run() {
+        let mut vault = Vault::empty();
+        let text = "---\ncomponents: [thing]\n---\nText.\n";
+        for n in ["A.md", "B.md"] {
+            vault.put_many([(n, Some(text))]);
+        }
+        let mut bad = vault.clone();
+        bad.put_many([("Bad.md", Some(text))]);
+        let schema = Schema::default();
+        let rules: Vec<&'static dyn Rule> = vec![&Fragile, &Every, &Todo];
+        let look = |v: &Vault| run(&rules, &BTreeMap::new(), v, &schema);
+
+        let (fine, broken) = (look(&vault), look(&bad));
+        assert_eq!(fine["fragile (rule)"].len(), 2);
+        let crash = &broken["fragile (rule)"];
+        assert_eq!(crash.len(), 1);
+        assert!(crash[0].crashed && !crash[0].warning);
+        assert_eq!(crash[0].message, "rule 'fragile-rule' crashed (can't read Bad)");
+        assert_eq!(broken["every note"].len(), 3, "the other rules still ran");
+        assert_eq!(broken["to do"].len(), 3);
+
+        // Breaking a rule makes things worse, though its two findings became one; a rule broken
+        // already is left out, so mending it is never refused.
+        assert_eq!(error_counts(&fine, &broken), (4, 6));
+        assert_eq!(error_counts(&broken, &fine), (3, 2));
+        assert_eq!(error_counts(&fine, &fine), (4, 4));
     }
 
     #[test]

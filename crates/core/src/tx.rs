@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::check::{check, error_count};
+use crate::check::check;
 use crate::hook::{self, HookCx};
 use crate::types::Schema;
 use crate::vault::Vault;
@@ -161,7 +161,7 @@ impl<'a> Tx<'a> {
             Some(schema) if !edits.is_empty() => {
                 let mut next = self.vault.clone();
                 next.put_many(edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
-                (count_errors(self.vault, schema), count_errors(&next, schema))
+                crate::check::error_counts(&check(self.vault, schema), &check(&next, schema))
             }
             _ => (0, 0),
         };
@@ -181,10 +181,6 @@ fn case_twin(rel: &str, deleted: &[String]) -> bool {
     deleted
         .iter()
         .any(|d| d != rel && d.to_lowercase() == rel.to_lowercase())
-}
-
-fn count_errors(vault: &Vault, schema: &Schema) -> usize {
-    error_count(&check(vault, schema))
 }
 
 /// A worked-out transaction: look at it, then commit it or drop it.

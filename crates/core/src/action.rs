@@ -126,7 +126,7 @@ pub fn offered(cx: &ActionCx) -> Vec<Action> {
                 selection: cx.selection.clone(),
                 ..*cx
             };
-            (a.when)(&here)
+            is_offered(a, &here)
         })
         .collect()
 }
@@ -201,17 +201,30 @@ pub fn apply_fix(fix: &Fix, ops: &mut Ops) -> Result<(), String> {
     }
 }
 
-/// Run an action into an open change: the one way every caller runs one.
+/// Whether an action's `when` says yes here. One that crashes isn't offered, and is reported.
+fn is_offered(a: &Action, cx: &ActionCx) -> bool {
+    crate::crash::catch(|| (a.when)(cx)).unwrap_or_else(|why| {
+        crate::hook::note_trouble("actions", a.id, format!("crashed deciding if it applies ({why})"));
+        false
+    })
+}
+
+/// Run an action into an open change: the one way every caller runs one. An action that crashes
+/// is an error like any other, and leaves none of its edits behind.
 pub fn run(action: &Action, cx: &ActionCx, ops: &mut Ops) -> Result<String, String> {
     let here = ActionCx {
         action: action.id,
         selection: cx.selection.clone(),
         ..*cx
     };
-    if !(action.when)(&here) {
+    if !is_offered(action, &here) {
         return Err(format!("'{}' isn't offered here", action.id));
     }
-    (action.run)(&here, ops)
+    let mark = ops.mark();
+    crate::crash::catch(|| (action.run)(&here, ops)).unwrap_or_else(|why| {
+        ops.back_to(mark);
+        Err(format!("the action '{}' crashed ({why})", action.id))
+    })
 }
 
 #[cfg(test)]
@@ -226,6 +239,38 @@ mod tests {
         let name = cx.note_name().ok_or("no note")?;
         ops.set(name, "status", &["stub".into()])?;
         Ok(format!("{name} is a stub"))
+    }
+
+    fn half_done(cx: &ActionCx, ops: &mut Ops) -> Result<String, String> {
+        stub(cx, ops)?;
+        panic!("on purpose");
+    }
+
+    fn cannot_say(_: &ActionCx) -> bool {
+        panic!("on purpose");
+    }
+
+    #[test]
+    fn a_crashing_action_fails_alone() {
+        let vault = Vault::open(&fixture()).unwrap();
+        let schema = Schema::load(&fixture().join(".types")).unwrap();
+        let action = |id, when, run| Action {
+            id,
+            label: id.into(),
+            about: "",
+            when,
+            run,
+        };
+        let i = vault.notes.iter().position(|n| n.stem == "Millford").unwrap();
+        let cx = ActionCx::new(&vault, Some(&schema), Some(i), "");
+        let mut ops = Ops::new(&vault, Some(&schema), "t");
+        ops.set("Millford", "tags", &["kept".into()]).unwrap();
+        let e = run(&action("half", always, half_done), &cx, &mut ops).unwrap_err();
+        assert_eq!(e, "the action 'half' crashed (on purpose)");
+        // The one after it still runs, and the crashed one's half-made edit is gone.
+        run(&action("unsure", cannot_say, stub), &cx, &mut ops).unwrap_err();
+        let diff = ops.plan().diff();
+        assert!(diff.contains("kept") && !diff.contains("status: stub"), "{diff}");
     }
 
     #[test]
