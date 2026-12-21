@@ -855,6 +855,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 vault: &cx.vault,
                 schema: cx.schema.as_ref(),
                 json: cx.json,
+                command: name,
             };
             let out = (command.run)(&pcx, args)?;
             if !out.is_empty() {

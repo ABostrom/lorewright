@@ -37,12 +37,12 @@ impl Plugin for HandoutPlugin {
             Command {
                 name: "handout",
                 about: "handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--check]: write a handout for the players",
-                run: std::sync::Arc::new(run_handout),
+                run: run_handout,
             },
             Command {
                 name: "handouts",
                 about: "handouts [--campaign C] [--from NOTE] [--export pdf|png|html]: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all",
-                run: std::sync::Arc::new(run_list),
+                run: run_list,
             },
         ]
     }

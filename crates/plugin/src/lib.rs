@@ -134,21 +134,19 @@ pub struct CommandCx<'a> {
     pub schema: Option<&'a lorewright_core::Schema>,
     /// `--json` was given: print JSON.
     pub json: bool,
+    /// The command's name as typed, so one `run` can serve several commands (an extension's).
+    pub command: &'a str,
 }
 
 /// A CLI command a plugin adds. `run` gets the words after the command's name and returns what to
 /// print; an error is printed as one and exits non-zero.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct Command {
     pub name: &'static str,
     /// One line for `lorewright plugins`: what it does and its arguments.
     pub about: &'static str,
-    pub run: Run,
+    pub run: fn(&CommandCx, &[String]) -> Result<String, String>,
 }
-
-/// What runs a [`Command`]: a plain function for a built-in plugin, or a call into an
-/// extension's sandbox.
-pub type Run = std::sync::Arc<dyn Fn(&CommandCx, &[String]) -> Result<String, String> + Send + Sync>;
 
 pub use lorewright_core::check::Rule as CheckRule;
 

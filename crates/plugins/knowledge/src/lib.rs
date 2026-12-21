@@ -48,27 +48,27 @@ impl Plugin for KnowledgePlugin {
             Command {
                 name: "claims",
                 about: "<note>: its claims, their truth, and who tells, believes or doubts them",
-                run: std::sync::Arc::new(cmd_claims),
+                run: cmd_claims,
             },
             Command {
                 name: "lies",
                 about: "[--by <holder>]: lies, who tells them and who believes them",
-                run: std::sync::Arc::new(cmd_lies),
+                run: cmd_lies,
             },
             Command {
                 name: "believes",
                 about: "<holder> [--false]: what a holder believes, with their groups' common beliefs",
-                run: std::sync::Arc::new(cmd_believes),
+                run: cmd_believes,
             },
             Command {
                 name: "who-knows",
                 about: "<Note#^id>: every holder's stance on one claim",
-                run: std::sync::Arc::new(cmd_who_knows),
+                run: cmd_who_knows,
             },
             Command {
                 name: "view-as",
                 about: "<holder> <note>: the note as that holder would read it",
-                run: std::sync::Arc::new(cmd_view_as),
+                run: cmd_view_as,
             },
         ]
     }

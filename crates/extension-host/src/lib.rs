@@ -170,18 +170,24 @@ impl Plugin for ExtensionPlugin {
         ext.manifest
             .commands
             .iter()
-            .map(|(name, c)| {
-                let name = leak(name);
-                Command {
-                    name,
-                    about: leak(&c.about),
-                    run: std::sync::Arc::new(move |cx: &CommandCx, args: &[String]| {
-                        ext.run_command(name, args, cx.json, cx.vault, cx.schema)
-                    }),
-                }
+            .map(|(name, c)| Command {
+                name: leak(name),
+                about: leak(&c.about),
+                run: run_extension_command,
             })
             .collect()
     }
+}
+
+/// Every extension command runs through here: find the extension that declares the command by
+/// the name it was called with, and call into it.
+fn run_extension_command(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let ext = all()
+        .iter()
+        .map(|p| p.ext)
+        .find(|e| e.manifest.commands.contains_key(cx.command))
+        .ok_or_else(|| format!("no extension has a command called '{}'", cx.command))?;
+    ext.run_command(cx.command, args, cx.json, cx.vault, cx.schema)
 }
 
 /// A checker rule an extension declares in `[checks.<id>]`.
