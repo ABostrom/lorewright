@@ -231,18 +231,40 @@ impl Package {
             )),
             ..Call::new(cx.vault, cx.schema, LONG)
         };
+        // The files and folders its words name are lent to it, and nothing else outside the vault is.
+        let spec = self.manifest.commands.iter().find(|c| c.name == cx.command);
+        let paths = spec
+            .and_then(|c| c.args.as_ref())
+            .map(|a| a.paths(words))
+            .unwrap_or_default();
+        let named: Vec<PathBuf> = paths.iter().map(|&(i, at)| words[i][at..].into()).collect();
+        let lent = Lending::of(&named)?;
+        let mut words = words.to_vec();
+        for (&(i, at), inside) in paths.iter().zip(&lent.inside) {
+            words[i].replace_range(at.., inside);
+        }
+        let place = Place {
+            lent: lent.folders.clone(),
+            ..Place::of(&call)
+        };
         let asked = out::commands::Call {
             name: cx.command.into(),
-            words: words.to_vec(),
+            words,
             json: cx.json,
             dry_run: cx.dry_run,
             force: cx.force,
             quiet: cx.quiet,
         };
-        let a = self.ask(&call, |p, s| p.lorewright_plugin_commands().call_run(s, &asked))?;
-        a.errors.into_iter().for_each(|line| cx.warn(line));
+        let a = self
+            .call_at(place, &call, |p, s| {
+                p.lorewright_plugin_commands().call_run(s, &asked)
+            })
+            .map_err(|e| self.failed(e))?
+            .map_err(|e| lent.outside(&e))?;
+        lent.give_back()?;
+        a.errors.iter().for_each(|line| cx.warn(lent.outside(line)));
         cx.exit.set(a.exit);
-        Ok(a.text)
+        Ok(lent.outside(&a.text))
     }
 
     fn offers(&self, cx: &ActionCx) -> bool {
@@ -582,8 +604,16 @@ impl Lending {
     /// Put files the plugin wrote where the user picked.
     pub fn give_back(&self) -> Result<(), String> {
         for (copy, then, real) in &self.files {
+            let bad = |e: std::io::Error| format!("{}: {e}", real.display());
             if copy.is_file() && changed(copy) != *then {
-                std::fs::copy(copy, real).map_err(|e| format!("{}: {e}", real.display()))?;
+                put(copy, real).map_err(bad)?;
+            } else if copy.is_dir() {
+                // It wasn't there, and the plugin made a folder of it.
+                std::fs::create_dir_all(real).map_err(bad)?;
+                for made in lorewright_core::walk::files(copy, |_, _| true).map_err(bad)? {
+                    let to = real.join(made.strip_prefix(copy).unwrap_or(&made));
+                    put(&made, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+                }
             }
         }
         Ok(())
@@ -600,6 +630,13 @@ impl Lending {
         }
         text
     }
+}
+
+fn put(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(folder) = to.parent().filter(|f| !f.as_os_str().is_empty()) {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::copy(from, to).map(|_| ())
 }
 
 fn changed(p: &Path) -> Option<std::time::SystemTime> {

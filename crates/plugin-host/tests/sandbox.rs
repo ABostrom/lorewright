@@ -1,4 +1,4 @@
-//! What the sandbox lets a plugin do and what it doesn't, tried with `packages/test-plugin`. Needs
+//! What the sandbox lets a plugin do and what it doesn't, tried with `test-plugin`. Needs
 //! the `wasm32-wasip2` target; without it these are skipped.
 
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ static PACKAGE: LazyLock<Option<&'static Package>> = LazyLock::new(|| {
     }
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let to = here.join("../../target/test-packages");
-    pack::build(&here.join("../../packages/test-plugin"), &to).unwrap();
+    pack::build(&here.join("test-plugin"), &to).unwrap();
     Some(Package::load(&to.join("test-plugin"), true).unwrap())
 });
 
@@ -73,6 +73,7 @@ fn vault() -> (tempfile::TempDir, Vault) {
     write("maps/world.json", "{}");
     write(".git/config", "password");
     write("private/diary.txt", "mine");
+    write(".lorewright/lists/a.toml", "x = 1");
     let v = Vault::open(dir.path()).unwrap();
     (dir, v)
 }
@@ -113,6 +114,7 @@ fn it_sees_the_notes_and_nothing_else() {
     assert!(run(p, &v, &["read", "/vault/docs/Edda.md"]).is_ok());
     assert!(run(p, &v, &["read", "/vault/maps/world.json"]).is_ok());
     let real = dir.path().join("private/diary.txt");
+    assert!(run(p, &v, &["read", "/vault/.lorewright/lists/a.toml"]).is_ok());
     for path in [
         "/vault/.git/config",
         "/vault/private/diary.txt",

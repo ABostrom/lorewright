@@ -241,7 +241,8 @@ pub mod write;
 /// Folders of the vault a plugin uses besides the notes, by path from the vault's root (`maps`,
 /// `images`). In its sandbox it sees these, `docs`, `.types` and `.lorewright`, and nothing else on
 /// the computer; and it may write files itself only in `write`. Changes to notes are never written
-/// by the plugin: they go through `Ops`.
+/// by the plugin: they go through `Ops`. `read: &["*"]` is every folder of the vault but the hidden
+/// ones, for a plugin that shows pictures, which can be anywhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Needs {
     pub read: &'static [&'static str],
@@ -803,6 +804,17 @@ impl<'a> CommandCx<'a> {
             Outcome::Shown => Ok(format!("{line} (dry run, nothing written)\n{}", done.diff)),
             Outcome::Refused => Err(done.why),
         }
+    }
+
+    /// What writing `ops` would come to, with every plugin's rules run over it, and nothing written.
+    /// (`Ops::plan` in a sandbox knows only the plugin's own rules.)
+    pub fn try_out(&self, ops: lorewright_core::ops::Ops) -> Result<Applied, String> {
+        let terms = Terms {
+            dry_run: true,
+            force: self.force,
+        };
+        self.writer
+            .apply(self.vault, self.schema, ops.into_change(), terms)
     }
 
     /// Check what was planned on [`Ops`] and write it, as the flags say.

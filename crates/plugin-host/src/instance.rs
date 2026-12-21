@@ -121,20 +121,23 @@ impl Place {
             return out;
         }
         let mut names: Vec<String> = [".types", ".lorewright"].map(String::from).to_vec();
-        if self.docs == self.root {
-            // The notes are beside everything else: show their folders, and never a hidden one such
-            // as `.git`, whose settings can hold a password.
+        let all = needs.read.contains(&"*");
+        if self.docs != self.root {
+            names.push("docs".into());
+        }
+        if self.docs == self.root || all {
+            // Never a hidden folder such as `.git`, whose settings can hold a password.
             for e in std::fs::read_dir(&self.root).into_iter().flatten().flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 if !name.starts_with('.') && e.path().is_dir() {
                     names.push(name);
                 }
             }
-        } else {
-            names.push("docs".into());
         }
-        names.extend(needs.read.iter().map(|f| f.to_string()));
+        names.extend(needs.read.iter().filter(|f| **f != "*").map(|f| f.to_string()));
         names.retain(|n| !needs.write.contains(&n.as_str()));
+        names.sort();
+        names.dedup();
         let write = needs.write.iter().map(|f| (f.to_string(), FsPerms::ReadWrite));
         for (name, perms) in names.into_iter().map(|n| (n, FsPerms::ReadOnly)).chain(write) {
             let real = if name == "docs" {

@@ -4686,7 +4686,6 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
- "walkdir 3.1.1",
 ]
 
 [[package]]
@@ -4757,7 +4756,6 @@ dependencies = [
  "lorewright-export",
  "lorewright-plugin",
  "serde_json",
- "walkdir 3.1.1",
 ]
 
 [[package]]
@@ -4849,6 +4847,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "indexmap",
+ "lorewright-core",
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",

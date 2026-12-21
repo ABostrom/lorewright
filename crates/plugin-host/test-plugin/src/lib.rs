@@ -1,5 +1,5 @@
 //! Not for use: a plugin that misbehaves in every way the sandbox must hold, for
-//! `crates/plugin-host/tests`.
+//! `../tests`.
 
 use lorewright_plugin_kit::core::ops::{Change, Ops};
 use lorewright_plugin_kit::core::tx::Edit;
@@ -150,6 +150,11 @@ fn misbehave(cx: &CommandCx, words: &[String]) -> Result<String, String> {
         ["connect"] => std::net::TcpStream::connect("127.0.0.1:80")
             .map(|_| "connected".into())
             .map_err(|e| format!("{:?}", e.kind())),
+        ["list", dir] => Ok(std::fs::read_dir(dir)
+            .map_err(|e| e.to_string())?
+            .map(|e| e.map(|e| format!("{:?} {:?}", e.path(), e.file_type())).map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>, _>>()?
+            .join("\n")),
         ["env"] => Ok(std::env::vars().map(|(k, _)| k).collect::<Vec<_>>().join(" ")),
         ["write", path] => {
             let done = cx

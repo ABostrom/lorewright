@@ -585,7 +585,6 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
- "walkdir",
 ]
 
 [[package]]
@@ -646,7 +645,6 @@ dependencies = [
  "lorewright-core",
  "lorewright-plugin",
  "serde_json",
- "walkdir",
 ]
 
 [[package]]
@@ -728,6 +726,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "indexmap",
+ "lorewright-core",
  "serde",
  "serde_json",
  "toml",
@@ -1415,13 +1414,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "test-plugin"
-version = "2.0.0-alpha.1"
-dependencies = [
- "lorewright-plugin-kit",
 ]
 
 [[package]]

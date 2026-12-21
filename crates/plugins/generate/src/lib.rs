@@ -27,6 +27,13 @@ impl Plugin for Generate {
         }
     }
 
+    fn needs(&self) -> lorewright_plugin::Needs {
+        lorewright_plugin::Needs {
+            read: &["maps"],
+            write: &[],
+        }
+    }
+
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
         cli::commands()
     }
