@@ -195,6 +195,10 @@ a name for `--steps`, any `parts` that `--steps` may name instead (the map step'
 gets a `BuildCx` (the steps asked for, the `--note` names, `--dry-run`) and the build's `Ops`. Their
 edits are checked together and undone together. Steps are mechanical: a build never invents lore.
 
+A step that fails or crashes is left out: none of its edits go in, the other steps and the vault's
+scripts still run, and the rest is committed. The build then says which steps failed and why, and
+exits 2. If the checker refuses the change as a whole, nothing is written and the scripts don't run.
+
 The map plugin's `maps` step is the map work that used to be built in. The plugin owns the drawing
 (`lorewright_map::draw`, `render`; the app's map Save calls it too) and the map files: those sit in
 `crates/plugins/map/data` (`lorewright-map-data`, re-exported by `lorewright-map`), a crate of their
@@ -277,7 +281,7 @@ runs through `lorewright_core::crash`:
 |---|---|
 | a checker rule | it becomes one finding ("rule 'x' crashed (why)"); every other rule still runs. A change that newly breaks an error-level rule counts as making the vault worse |
 | a command, exporter or importer | an ordinary error, naming it and why |
-| a build step or action | the same, and its half-made edits are dropped |
+| a build step or action | the same, and its half-made edits are dropped; a build carries on with its other steps |
 | `visibility` | the whole note is hidden from players and the public |
 
 Code that runs a plugin's part should use `call` on `Command`, `BuildStep`, `Exporter` and
@@ -341,6 +345,19 @@ services, renderers, completers, commands, build steps) without installing any o
 `Plugins::install` builds it and hands it to the core in one go. Tests look at the value: the
 registry checks that switching any built-in plugin off leaves none of its parts behind. The core
 still keeps a registry per part; passing `Installed` through the contexts instead is the next step.
+
+## Names
+
+Commands, actions, exporters, importers, renderers, callouts and build steps (with their parts) go
+by name, in any case, and each name has one owner:
+
+- A built-in plugin's name is never an extension's, whatever order they run in and even while the
+  built-in plugin is off.
+- Otherwise the plugin that runs first keeps it.
+
+The other plugin's one is left out and the rest of that plugin works as usual. `lorewright plugins`
+prints a note for each clash (`clashes` with `--json`), including a command named like one of the
+CLI's own; in code they are `Installed::clashes`.
 
 ## Dependencies and services
 

@@ -174,7 +174,8 @@ plugins (`lorewright plugins` lists them); the map plugin's `maps` step has thre
   `lorewright plugins` lists them.
 
 `--steps place-maps,world-map` runs only those, `--note "Lion's Rest"` redraws only that map, `--dry-run`
-writes nothing. The world map is found in `maps/*.json` (or `[map] data = ...` in `build.toml`).
+writes nothing. A step that fails is left out and the others carry on; the build then says what failed
+and exits 2. The vault's scripts stop at the first one that fails. The world map is found in `maps/*.json` (or `[map] data = ...` in `build.toml`).
 
 ## Website
 

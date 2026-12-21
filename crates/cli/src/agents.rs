@@ -103,7 +103,6 @@ pub fn catalogue(
     cli: &ClapCommand,
     plugins: &lorewright_plugin::Plugins,
     settings: &lorewright_plugin::Settings,
-    is_extension: &dyn Fn(&str) -> bool,
 ) -> Vec<Entry> {
     let mut out = Vec::new();
     for sub in cli.get_subcommands() {
@@ -119,59 +118,57 @@ pub fn catalogue(
         walk(sub, "", &[], &from, &mut out);
     }
     let built_in: std::collections::BTreeSet<String> = out.iter().map(|e| e.name.clone()).collect();
-    for p in plugins.all() {
+    for (p, c) in plugins.all_commands() {
         let info = p.info();
         let on = settings.is_on(&info);
-        for c in p.commands() {
-            if built_in.contains(c.name) {
-                continue; // a built-in of the same name wins
-            }
-            let extension = is_extension(info.id);
-            let source = if extension {
-                format!("extension {}", info.id)
-            } else {
-                format!("plugin {}", info.id)
+        if built_in.contains(c.name) {
+            continue; // a built-in of the same name wins
+        }
+        let extension = p.is_extension();
+        let source = if extension {
+            format!("extension {}", info.id)
+        } else {
+            format!("plugin {}", info.id)
+        };
+        let group = match c.group {
+            "" if extension => format!("{} (extension)", info.name),
+            "" => format!("{} (plugin)", info.name),
+            g => g.to_string(),
+        };
+        if let Some(args) = c.args {
+            let effect = |name: &str| {
+                args.effects
+                    .iter()
+                    .find(|(sub, _)| name.strip_prefix(c.name).is_some_and(|r| r.trim_start() == *sub))
+                    .map_or(c.effect, |(_, e)| *e)
             };
-            let group = match c.group {
-                "" if extension => format!("{} (extension)", info.name),
-                "" => format!("{} (plugin)", info.name),
-                g => g.to_string(),
-            };
-            if let Some(args) = c.args {
-                let effect = |name: &str| {
-                    args.effects
-                        .iter()
-                        .find(|(sub, _)| name.strip_prefix(c.name).is_some_and(|r| r.trim_start() == *sub))
-                        .map_or(c.effect, |(_, e)| *e)
-                };
-                let from = Origin {
-                    source,
-                    group,
-                    effect: &effect,
-                    on,
-                };
-                walk(&(args.clap)(), "", &[], &from, &mut out);
-                continue;
-            }
-            let (args_part, summary) = c.usage_and_summary();
-            let usage = format!("lorewright {} {}", c.name, args_part)
-                .trim_end()
-                .to_string();
-            let (details, examples) = split_examples(c.help);
-            out.push(Entry {
-                name: c.name.to_string(),
-                usage,
-                summary: summary.clone(),
-                args: parse_help_args(&details),
-                details,
-                examples,
-                effect: c.effect,
+            let from = Origin {
                 source,
                 group,
+                effect: &effect,
                 on,
-                declared: false,
-            });
+            };
+            walk(&(args.clap)(), "", &[], &from, &mut out);
+            continue;
         }
+        let (args_part, summary) = c.usage_and_summary();
+        let usage = format!("lorewright {} {}", c.name, args_part)
+            .trim_end()
+            .to_string();
+        let (details, examples) = split_examples(c.help);
+        out.push(Entry {
+            name: c.name.to_string(),
+            usage,
+            summary: summary.clone(),
+            args: parse_help_args(&details),
+            details,
+            examples,
+            effect: c.effect,
+            source,
+            group,
+            on,
+            declared: false,
+        });
     }
     out
 }
