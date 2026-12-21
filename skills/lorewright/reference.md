@@ -890,7 +890,7 @@ With --save NAME it is written to the map as NAME's area
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff), only with --save; otherwise nothing. From: built-in.
 
-## Git and publishing
+## Website
 
 ### site
 
@@ -914,76 +914,6 @@ lorewright site --out public --public --repo owner/name
 ```
 
 Changes: files outside the notes. From: built-in.
-
-### status
-
-What has changed in the vault's git repository, and how far it is from the remote
-
-```
-lorewright status
-```
-
-```
-lorewright status --json
-```
-
-Changes: nothing (read only). From: built-in.
-
-### pull
-
-Bring in what changed on the remote (fast-forward, or merge)
-
-```
-lorewright pull
-```
-
-```
-lorewright pull
-```
-
-Changes: the git repository (commits, pulls or pushes). From: built-in.
-
-### publish
-
-Commit the given files (paths from the vault's root) and push them to the remote
-
-```
-lorewright publish [<files>...] [--message <text>]
-```
-
-Without files, pushes what is already committed. Other changes stay uncommitted
-
-- `--message <text>`: The commit message (default Edits in Lorewright)
-- `<files>`: Files to commit, as paths from the vault's root (repeatable)
-
-```
-lorewright publish -m "Add Millford" docs/Places/Millford.md
-```
-
-Changes: the git repository (commits, pulls or pushes). From: built-in.
-
-### sync
-
-One sync round: move stale git locks aside, bring in what changed elsewhere (leaving a safety ref), commit the given files, and push if the checker finds no errors
-
-```
-lorewright sync [<files>...] [--message <text>] [--no-push] [--refs]
-```
-
-Never forces
-
-- `--message <text>`: The commit message (default: one naming the files)
-- `--no-push`: Only bring changes in; don't push
-- `--refs`: List the safety refs left before changes came in, instead of syncing
-- `<files>`: Files to commit (paths from the vault's root). Nothing else is committed (repeatable)
-
-```
-lorewright sync -m "Notes from session 4" docs/Places/Millford.md
-lorewright sync --no-push
-lorewright sync --refs
-```
-
-Changes: the git repository (commits, pulls or pushes). From: built-in.
 
 ## Extensions
 
@@ -1089,6 +1019,94 @@ lorewright extension pack <dir> --out <path>
 - `--out <path>`: The catalogue folder
 
 Changes: what is installed on this computer. From: built-in.
+
+## Publish and pull (plugin)
+
+### status
+
+what has changed in the vault's git repository, and how far it is from the remote
+
+```
+lorewright status
+```
+
+```
+Prints the branch, the remote, commits ahead and behind (as of the last fetch), and each changed file.
+```
+
+```
+lorewright status
+lorewright status --json
+```
+
+Changes: nothing (read only). From: plugin publish.
+
+### pull
+
+bring in what changed on the remote (fast-forward, or merge)
+
+```
+lorewright pull
+```
+
+```
+A merge that can't go cleanly is aborted, leaving nothing changed.
+```
+
+```
+lorewright pull
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+
+### publish
+
+commit the given files and push them to the remote
+
+```
+lorewright publish [-m <message>] [<files>...]
+```
+
+```
+Arguments:
+  <files>...         files to commit, as paths from the vault's root
+Options:
+  -m, --message m    the commit message (default "Edits in Lorewright")
+Without files, pushes what is already committed. Other changes stay uncommitted. Pulls first if the remote moved on.
+```
+
+```
+lorewright publish -m "Add Millford" docs/Places/Millford.md
+lorewright publish
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+
+### sync
+
+one safe round of pull, commit and push
+
+```
+lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]
+```
+
+```
+Arguments:
+  <files>...         files to commit (paths from the vault's root); nothing else is committed
+Options:
+  -m, --message m    the commit message (default: one naming the files)
+  --no-push          only bring changes in; don't push
+  --refs             list the safety refs left before changes came in, instead of syncing
+Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref under refs/lorewright/before-sync/), commits the files named, and pushes if the checker finds no errors. Never forces.
+```
+
+```
+lorewright sync -m "Notes from session 4" docs/Places/Millford.md
+lorewright sync --no-push
+lorewright sync --refs
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
 
 ## Lineage (plugin)
 

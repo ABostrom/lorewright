@@ -1,4 +1,4 @@
-//! Sync: keep a vault and its GitHub copy in step without being asked. One `sync_once` is a whole
+//! Sync: keep a vault and its remote copy in step without being asked. One `sync_once` is a whole
 //! round: move stale git lock files aside, fetch, bring in what changed elsewhere (after leaving a
 //! safety ref to come back to), commit the files the app wrote (saves, renames, moves, undo), and
 //! push once the checker is happy. The app runs a round when the vault opens and then every few minutes; `lorewright sync`
@@ -14,6 +14,7 @@
 //! every_minutes = 5    # how often
 //! commit = true        # commit the notes saved in the app (else only pull and push)
 //! push = true          # publish commits (else only bring changes in)
+//! remote = "origin"    # the remote to publish to (else GitHub's, the upstream, or origin)
 //! ```
 
 use std::path::Path;
@@ -30,6 +31,9 @@ pub struct Settings {
     pub every_minutes: u64,
     pub commit: bool,
     pub push: bool,
+    /// The remote to publish to, by name. Unset: see [`git::publish_remote`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 impl Default for Settings {
@@ -39,6 +43,7 @@ impl Default for Settings {
             every_minutes: 5,
             commit: true,
             push: true,
+            remote: None,
         }
     }
 }
@@ -62,6 +67,17 @@ impl Settings {
         }
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
         std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))
+    }
+}
+
+/// Errors the checker finds in the vault on disk, with the rules installed now: sync's push gate.
+pub fn checker_errors(root: &Path) -> usize {
+    let Ok(v) = lorewright_core::Vault::open(root) else {
+        return 1;
+    };
+    match lorewright_core::Schema::load(&root.join(".types")) {
+        Ok(s) => lorewright_core::check::error_count(&lorewright_core::check(&v, &s)),
+        Err(_) => 0,
     }
 }
 

@@ -14,5 +14,6 @@ lorewright-plugin = { path = "../../plugin" }
 lorewright-core = { path = "../../core" }
 serde.workspace = true
 toml.workspace = true
+serde_json.workspace = true
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }

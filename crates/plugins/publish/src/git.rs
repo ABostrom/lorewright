@@ -1,5 +1,6 @@
 //! Keeping a vault in step with its git remote: what changed, pull, and publish (commit + push).
-//! Runs the user's own `git`, so their usual sign-in (credential manager, gh) is used.
+//! Plain git, for any host; GitHub's own parts are in [`crate::github`]. Runs the user's own
+//! `git`, so their usual sign-in (credential manager, gh) is used.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -93,37 +94,46 @@ pub fn is_repo(root: &Path) -> bool {
     run(root, &["rev-parse", "--is-inside-work-tree"]).is_ok_and(|s| s.trim() == "true")
 }
 
-/// The remote to publish to: one called `github`, else one whose URL is on GitHub, else the
-/// branch's upstream remote, else `origin`.
-pub fn publish_remote(root: &Path) -> Option<(String, String)> {
-    let list = run(root, &["remote", "-v"]).ok()?;
-    let remotes: Vec<(String, String)> = list
-        .lines()
+/// The repository's remotes, as (name, push address).
+pub fn remotes(root: &Path) -> Vec<(String, String)> {
+    let Ok(list) = run(root, &["remote", "-v"]) else {
+        return Vec::new();
+    };
+    list.lines()
         .filter(|l| l.ends_with("(push)"))
         .filter_map(|l| {
             let mut it = l.split_whitespace();
             Some((it.next()?.to_string(), it.next()?.to_string()))
         })
-        .collect();
+        .collect()
+}
+
+/// The remote to publish to: the one `.lorewright/sync.toml` names (`remote = "x"`), else the
+/// GitHub one ([`crate::github::pick`]), else the branch's upstream remote, else `origin`, else
+/// the first.
+pub fn publish_remote(root: &Path) -> Option<(String, String)> {
+    let remotes = remotes(root);
+    let named = crate::sync::Settings::load(root).remote;
     let upstream = run(root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
         .ok()
         .and_then(|s| s.trim().split('/').next().map(str::to_string));
-    remotes
-        .iter()
-        .find(|(n, _)| n == "github")
-        .or_else(|| remotes.iter().find(|(_, u)| u.contains("github.com")))
-        .or_else(|| upstream.and_then(|u| remotes.iter().find(|(n, _)| *n == u)))
-        .or_else(|| remotes.iter().find(|(n, _)| n == "origin"))
+    let by_name = |want: &str| remotes.iter().find(|(n, _)| n == want);
+    named
+        .as_deref()
+        .and_then(by_name)
+        .or_else(|| crate::github::pick(&remotes))
+        .or_else(|| upstream.as_deref().and_then(by_name))
+        .or_else(|| by_name("origin"))
         .or(remotes.first())
         .cloned()
 }
 
-/// Add (or repoint) the `github` remote.
-pub fn set_github_remote(root: &Path, url: &str) -> Result<(), String> {
-    if run(root, &["remote", "get-url", "github"]).is_ok() {
-        run(root, &["remote", "set-url", "github", url]).map(|_| ())
+/// Add a remote, or repoint it if it exists.
+pub fn set_remote(root: &Path, name: &str, url: &str) -> Result<(), String> {
+    if run(root, &["remote", "get-url", name]).is_ok() {
+        run(root, &["remote", "set-url", name, url]).map(|_| ())
     } else {
-        run(root, &["remote", "add", "github", url]).map(|_| ())
+        run(root, &["remote", "add", name, url]).map(|_| ())
     }
 }
 
