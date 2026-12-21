@@ -358,7 +358,7 @@ by name, in any case, and each name has one owner:
 
 The other plugin's one is left out and the rest of that plugin works as usual. `lorewright plugins`
 prints a note for each clash (`clashes` with `--json`), including a command named like one of the
-CLI's own; in code they are `Installed::clashes`.
+CLI's own, and the Plugins page says it on the row of the plugin that lost the name; in code they are `Installed::clashes`.
 
 ## Dependencies and services
 
