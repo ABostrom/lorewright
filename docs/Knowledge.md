@@ -134,5 +134,9 @@ with a stance on a claim in the note: pick one to read the note as they would te
 text as `lorewright view-as`), and **Back** to return. **Every claim** switches to the whole vault's claims, note by note, each
 with its truth and how many hold it as a lie, a false belief or the truth.
 
+Select words in the editor and right-click to **make them a false claim, a secret truth or an open
+question**: they become a callout with its own id, ready for who tells it. The same actions run from
+the CLI (`lorewright act claim-false --note Zahirah --select "the words"`).
+
 Still to come: "See as" for the whole app (every note and view at once), marks in the editor, browser
 fields, and tracking what the players have learned.

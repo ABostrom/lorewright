@@ -269,6 +269,30 @@ await test("the Content Browser picks several notes and sets a field on them fro
   grab("desktop-browser-menu");
 });
 
+await test("right-click on selected words makes them a claim", async () => {
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  key("Escape");
+  // Open it from the Outliner, then bring its tab to the front (another view may be on top).
+  await clickText("Greyvale", { before: 330 });
+  await sleep(500);
+  await clickText("Greyvale", { right: 340, before: 1180, below: 55 });
+  await clickText("Markdown", { right: 340 });
+  const at = await waitFor("market town", 15000, { right: 340 });
+  // Select the line with the keyboard; the right-click menu offers the knowledge plugin's
+  // actions first.
+  click(at.left + 10, at.y);
+  key("Home");
+  key("shift+End");
+  await sleep(300);
+  x("click", "3");
+  await clickText("Make it a false claim");
+  const end = Date.now() + 5000;
+  while (Date.now() < end && !readFileSync(file, "utf8").includes("> [!claim] A market town")) await sleep(200);
+  const text = readFileSync(file, "utf8");
+  assert(text.includes("> [!claim] A market town") && text.includes("> truth:: false"), text);
+  grab("desktop-claim-from-selection");
+});
+
 await test("the app logged no errors", async () => {
   const errs = appLog.split("\n").filter((l) => /\b(ERROR|panicked)\b/.test(l));
   assert(errs.length === 0, errs.slice(0, 5).join("\n"));

@@ -795,6 +795,9 @@ impl<'a> Ops<'a> {
         let rel = self.resolve(name)?;
         let text = self.text(&rel)?;
         let new = match split_frontmatter(&text).0 {
+            // A note's body as read starts with the newline that ends the `---` line; one given
+            // that way keeps it, one without gets it, so neither adds a blank line.
+            Some(fm) if body.starts_with('\n') => format!("---\n{fm}\n---{body}"),
             Some(fm) => format!("---\n{fm}\n---\n{body}"),
             None => body.to_string(),
         };
@@ -1150,6 +1153,20 @@ mod tests {
         // A heading inside a code fence is not a section.
         let f = "## A\n```\n## B\n```\n";
         assert!(section_edit(f, Some("B"), "x", Write::Replace).ends_with("```\n\n## B\nx\n"));
+    }
+
+    /// Writing a note's own body back changes nothing: no blank line creeps in under the fields.
+    #[test]
+    fn set_body_round_trips() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests-fixture");
+        let vault = crate::Vault::open(&root).unwrap();
+        let mut ops = super::Ops::new(&vault, None, "t");
+        let n = vault.notes.iter().find(|n| n.stem == "Greyvale").unwrap();
+        let before = ops.text(&n.rel).unwrap();
+        ops.set_body("Greyvale", &n.body).unwrap();
+        assert_eq!(ops.text(&n.rel).unwrap(), before);
+        ops.set_body("Greyvale", "New.\n").unwrap();
+        assert!(ops.text(&n.rel).unwrap().ends_with("\n---\nNew.\n"));
     }
 
     #[test]
