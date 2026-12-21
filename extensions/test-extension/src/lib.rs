@@ -37,6 +37,17 @@ impl Extension for Test {
             // Not asked for in extension.toml: the host must refuse.
             return lw::repo::root();
         }
+        if command == "rows" {
+            let (expr, fields) = args.split_first().ok_or("usage: rows <query> <field>...")?;
+            let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+            return Ok(vault::rows(expr, &fields)?
+                .into_iter()
+                .map(|r| {
+                    let vals: Vec<String> = r.fields.iter().map(|f| f.join(",")).collect();
+                    format!("{}: {}\n", r.note, vals.join(" | "))
+                })
+                .collect());
+        }
         if command != "echo" {
             return Err(format!("no command called '{command}'"));
         }

@@ -99,6 +99,77 @@ fn reads_fields_links_and_queries() {
         missing,
         vec![("Kas".into(), "links to Nowhere, which has no note".into())]
     );
+    // API 0.1.1: many notes and fields in one call.
+    let rows = ext
+        .run_command(
+            "rows",
+            &["".into(), "components".into(), "status".into()],
+            false,
+            &v,
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        rows,
+        "Ashford: place | canon\nKas: character | stub\nEmpire: faction | draft\n"
+    );
+    let rows = ext
+        .run_command(
+            "rows",
+            &["character".into(), "affiliation".into()],
+            false,
+            &v,
+            None,
+        )
+        .unwrap();
+    assert_eq!(rows, "Kas: Empire,Ashford\n");
+}
+
+/// A released interface never changes: new things go in a new `since_v` folder.
+#[test]
+fn released_interfaces_are_frozen() {
+    use sha2::{Digest, Sha256};
+    let wit = |v: &str| {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../extension-api/wit/since_v{v}/extension.wit"));
+        // As committed: a Windows checkout may have turned line ends into \r\n.
+        let text = std::fs::read_to_string(p).unwrap().replace("\r\n", "\n");
+        format!("{:x}", Sha256::digest(text))
+    };
+    assert_eq!(
+        wit("0.1.0"),
+        "27a17e383d41b147114ce8f93611cb05eb09ed4e376b7c714b403205a19066c0",
+        "since_v0.1.0 is released: put changes in a new version"
+    );
+}
+
+/// An extension built against an older API keeps working: each frozen version has one built
+/// extension under tests/compat/v<version>/, never rebuilt.
+#[test]
+fn extensions_built_for_older_apis_still_run() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/compat");
+    let mut versions = 0;
+    for v in std::fs::read_dir(&root).unwrap().flatten() {
+        let version = v
+            .file_name()
+            .to_string_lossy()
+            .trim_start_matches('v')
+            .to_string();
+        assert!(
+            lorewright_extension_host::API_VERSIONS.contains(&version.as_str()),
+            "{version} is tested but no longer listed as supported"
+        );
+        versions += 1;
+        let ext = Extension::load(&v.path().join("status-checks"), Source::Dev).unwrap();
+        let (_d, vault) = vault();
+        let found = pairs(ext.run_check("grown-stub", &vault, None).unwrap());
+        assert_eq!(
+            found,
+            vec![("Kas".into(), "marked as a stub but has 62 words: draft?".into())],
+            "API {version}"
+        );
+    }
+    assert!(versions >= 1);
 }
 
 #[test]
