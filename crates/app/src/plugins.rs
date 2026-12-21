@@ -46,7 +46,7 @@ pub fn running(root: Option<&std::path::Path>) -> impl Fn(&str) -> bool + use<> 
 pub fn install(root: &std::path::Path) {
     let s = settings(root);
     let all = all();
-    for e in all.install(&s, Some(root)) {
+    for e in lorewright_registry::install(&all, &s, Some(root)) {
         log::warn!("plugin settings: {e}");
     }
 }

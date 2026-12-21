@@ -41,6 +41,7 @@ impl Plugin for Export {
                 "  --where <query>     only notes this query matches\n",
                 "  --view <name>       only notes a saved view finds\n",
                 "  --audience public|gm  public (default) keeps the wiki's hiding rules; gm exports everything\n",
+                "  --allow-unhidden    export for the public even though a switched-off plugin's secrets would show\n",
                 "  --opt key=value     a setting for the exporter (repeatable)\n",
                 "Writes files outside docs/; nothing in the vault changes. Shapes: docs/Export.md.\n",
                 "Examples:\n",
@@ -554,6 +555,7 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let mut out = None;
     let mut filter: Option<String> = None;
     let mut audience = Trust::Public;
+    let mut allow_unhidden = false;
     let mut options = std::collections::BTreeMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -586,6 +588,7 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
                 let (k, v) = kv.split_once('=').unwrap_or((kv.as_str(), "true"));
                 options.insert(k.trim().to_string(), v.trim().to_string());
             }
+            "--allow-unhidden" => allow_unhidden = true,
             "--help" | "-h" => return Ok(usage()),
             f if format.is_none() && !f.starts_with('-') => format = Some(f.to_string()),
             other => return Err(format!("unexpected '{other}'\n{}", usage())),
@@ -600,6 +603,13 @@ fn cmd_export(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         .ok_or_else(|| format!("unknown format '{format}' ({})", names()))?;
     let filter = filter.filter(|f| !f.trim().is_empty());
     let sel = Selection::new(cx.vault, cx.schema, audience, filter.as_deref())?;
+    if audience != Trust::Full && !allow_unhidden {
+        let notes = sel.notes.iter().map(|&i| {
+            let n = &cx.vault.notes[i];
+            (n.stem.as_str(), n.body.as_str())
+        });
+        lorewright_core::visibility::refuse_unkept(notes, audience, "a public export", "--allow-unhidden")?;
+    }
     let out = std::path::PathBuf::from(out);
     let files = run(&exporter, &sel, cx.schema, &options, &out)?;
     let n = sel.notes.len();

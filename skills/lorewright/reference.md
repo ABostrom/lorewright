@@ -1490,7 +1490,7 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 write a handout for the players
 
 ```
-lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]
+lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]
 ```
 
 ```
@@ -1503,6 +1503,7 @@ Options:
   --out FILE        where to write; the extension picks PDF, PNG or HTML
   --pdf|--png|--html  the kind, when --out is left out (default PDF, written beside the vault, kept out of git)
   --check           write nothing; report names the players aren't meant to see yet, missing pictures
+  --allow-unhidden  write it even though a switched-off plugin (GM notes, Knowledge) would have kept part of it back
 Needs Chrome or Edge for PDF and PNG. The players' part is the "For the players" callout.
 ```
 
@@ -1670,6 +1671,7 @@ Options:
   --where <query>     only notes this query matches
   --view <name>       only notes a saved view finds
   --audience public|gm  public (default) keeps the wiki's hiding rules; gm exports everything
+  --allow-unhidden    export for the public even though a switched-off plugin's secrets would show
   --opt key=value     a setting for the exporter (repeatable)
 Writes files outside docs/; nothing in the vault changes. Shapes: docs/Export.md.
 ```
@@ -1719,14 +1721,15 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 write the vault as a website (the browser app, every note as HTML, the map and pictures)
 
 ```
-lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]
+lorewright site [--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]
 ```
 
 ```
-`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no "Behind the screen" callouts).
+`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, and what the switched-on plugins hide: "Behind the screen" with GM notes, secret `[!truth]` callouts with Knowledge). While a plugin that hides secrets is off, a public site that would carry them is refused.
 Options:
   --out <dir>             folder to write the site into (default "site")
   --public                keep the wiki's hiding rules (for a site others will read)
+  --allow-unhidden        with --public: write it even though a switched-off plugin's secrets would show
   --title <t>             the site's title (default: the vault folder's name)
   --repo <owner/name>     GitHub repository the app's Edit button saves to
   --branch <b>            the branch the Edit button commits to (default "master")
