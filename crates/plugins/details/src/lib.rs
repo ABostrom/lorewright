@@ -46,6 +46,7 @@ impl lorewright_plugin_ui::UiPlugin for Details {
                         .under(280.),
                 ]
             },
+            takes: None,
             make: view::make,
         }]
     }

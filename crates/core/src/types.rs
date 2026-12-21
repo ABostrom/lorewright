@@ -22,6 +22,10 @@ pub struct Field {
     /// [`crate::ops::Ops::context`]): the country a town and its tavern are both in.
     #[serde(default)]
     pub inherit: bool,
+    /// The field says where the note is: `location`, `inside`, `province`... A note made from a
+    /// place gets that place in it, and the map shows a note that isn't on it at the place it names.
+    #[serde(default)]
+    pub place: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,7 +42,7 @@ pub struct Trait {
     pub template: Option<String>,
     #[serde(default)]
     pub body: Vec<String>,
-    /// Notes of this kind are places: one made from such a note is `location`ed there.
+    /// Notes of this kind are places: one made from such a note gets it in its `place` field.
     #[serde(default)]
     pub place: bool,
     /// The colour links to these notes wear, and their dots and bars in the panels.
@@ -190,6 +194,26 @@ impl Schema {
             }
         }
         out
+    }
+
+    /// Every field some trait marks as saying where its notes are (`place = true` on the field),
+    /// by name.
+    pub fn place_fields(&self) -> BTreeSet<&str> {
+        let own = self.traits.values().flat_map(|t| &t.fields);
+        own.chain(&self.common)
+            .filter(|(_, f)| f.place)
+            .map(|(k, _)| k.as_str())
+            .collect()
+    }
+
+    /// The field in which notes with these traits say where they are, if one is marked.
+    pub fn place_field(&self, traits: &[String]) -> Option<&str> {
+        traits
+            .iter()
+            .filter_map(|t| self.traits.get(t))
+            .flat_map(|t| &t.fields)
+            .find(|(_, f)| f.place)
+            .map(|(k, _)| k.as_str())
     }
 
     /// Whether any of these traits is a place (`place = true` in its `.types` file).

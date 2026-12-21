@@ -207,6 +207,7 @@ impl lorewright_plugin_ui::UiPlugin for Lineage {
             tooltip: "The current character's family tree",
             home: lorewright_plugin_ui::DockPlacement::Center,
             slots: &[],
+            takes: None,
             make: view::make,
         }]
     }

@@ -41,6 +41,7 @@ impl lorewright_plugin_ui::UiPlugin for Outliner {
                     lorewright_plugin_ui::DockPlacement::Left,
                 )]
             },
+            takes: None,
             make: view::make,
         }]
     }

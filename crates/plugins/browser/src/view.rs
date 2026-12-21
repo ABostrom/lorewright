@@ -15,7 +15,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::browse::{self, Kind, Mode, Output, State};
 
-use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, views as panels};
+use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, ViewId};
 
 /// Make the panel, once, when the app starts.
 pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
@@ -107,7 +107,7 @@ pub struct ContentBrowser {
 }
 
 /// The panel's name: saved layouts find it by this, and other views hand it queries by it.
-pub const PANEL: &str = panels::CONTENT_BROWSER.0;
+pub const PANEL: &str = "ContentBrowser";
 
 /// What another view asked the browser to show.
 enum Incoming {
@@ -152,9 +152,7 @@ impl ContentBrowser {
                             HostEvent::ViewChosen(k) => this.incoming = Some(Incoming::View(k)),
                             // "Show in browser" from another view: its query becomes ours.
                             HostEvent::QueryHandedOver => {
-                                if let Some(Handoff::Query(q)) =
-                                    this.host.clone().take(panels::CONTENT_BROWSER, cx)
-                                {
+                                if let Some(Handoff::Query(q)) = this.host.clone().take(ViewId(PANEL), cx) {
                                     this.incoming = Some(Incoming::Query(q));
                                 }
                             }

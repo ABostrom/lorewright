@@ -21,7 +21,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::query;
 
-use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, views};
+use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, ViewId};
 
 mod extras;
 mod head;
@@ -57,7 +57,7 @@ impl Lanes {
 
 const OTHER: &str = "Other";
 /// The panel's name, which other views hand queries to.
-pub const PANEL: &str = views::TIMELINE.0;
+pub const PANEL: &str = "TimelineView";
 
 fn lane_keys(m: &Mark, mode: Lanes) -> Vec<String> {
     match mode {
@@ -139,7 +139,7 @@ impl TimelineView {
             Box::new(move |e, cx| {
                 let _ = me.update(cx, |this, cx| {
                     if e == HostEvent::QueryHandedOver
-                        && let Some(Handoff::Query(q)) = this.host.clone().take(views::TIMELINE, cx)
+                        && let Some(Handoff::Query(q)) = this.host.clone().take(ViewId(PANEL), cx)
                     {
                         this.incoming = Some(q);
                     }
@@ -361,6 +361,11 @@ impl TimelineView {
                     .unwrap_or_default()
             })
             .unwrap_or_default();
+        // Where it happened: the field the types mark as an event's place.
+        let place_field = host
+            .schema(cx)
+            .and_then(|s| s.place_field(&["event".to_string()]));
+        let place_field = place_field.map(str::to_string);
         let has = |field: &str| {
             host.schema(cx)
                 .is_none_or(|s| s.field(&["event".to_string()], field).is_some())
@@ -374,9 +379,7 @@ impl TimelineView {
         if lane != OTHER {
             match self.mode {
                 Lanes::Tag => fields.push(("timelines".into(), vec![lane.clone()])),
-                Lanes::Place if has("location") => {
-                    fields.push(("location".into(), vec![format!("[[{lane}]]")]))
-                }
+                Lanes::Place => fields.extend(place_field.map(|f| (f, vec![format!("[[{lane}]]")]))),
                 Lanes::Group if has("participants") => {
                     fields.push(("participants".into(), vec![format!("[[{lane}]]")]))
                 }
@@ -886,19 +889,23 @@ impl Render for TimelineView {
                     .child(Input::new(self.query.as_ref().unwrap()).xsmall()),
             )
             .when(!self.filter.trim().is_empty(), |d| {
-                d.child(
-                    Button::new("tl-to-browser")
+                // What the strip shows, in any other view that takes queries.
+                let others = self
+                    .host
+                    .takers(cx)
+                    .into_iter()
+                    .filter(|t| t.view != ViewId(PANEL));
+                d.children(others.map(|t| {
+                    Button::new(SharedString::from(format!("tl-to-{}", t.view.0)))
                         .xsmall()
                         .ghost()
-                        .label("Show in browser")
-                        .tooltip("Open what the strip shows in the content browser")
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .label(t.label(0))
+                        .tooltip(t.takes.about)
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             let q = this.filter.clone();
-                            this.host
-                                .clone()
-                                .hand(views::CONTENT_BROWSER, Handoff::Query(q), cx);
-                        })),
-                )
+                            this.host.clone().hand(t.view, Handoff::Query(q), cx);
+                        }))
+                }))
             })
             .child(
                 div()

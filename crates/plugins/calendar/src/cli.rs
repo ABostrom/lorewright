@@ -57,6 +57,7 @@ impl lorewright_plugin_ui::UiPlugin for CalendarPlugin {
             tooltip: "The world's calendar: a month at a time, with festivals, moons and what happened each day",
             home: lorewright_plugin_ui::DockPlacement::Center,
             slots: &[],
+            takes: None,
             make: crate::view::make,
         }]
     }

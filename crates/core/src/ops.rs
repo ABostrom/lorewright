@@ -907,7 +907,7 @@ impl<'a> Ops<'a> {
             for (name, f) in &t.fields {
                 let points_here = f.kind.contains("link") && f.to.iter().any(|k| src.components.contains(k));
                 let named_after = !f.kind.contains("link") && src.components.iter().any(|c| c == name);
-                let place = name == "location" && from_place && !f.kind.contains("link");
+                let place = f.place && from_place && !f.kind.contains("link");
                 if points_here || named_after || place {
                     fields.push((name.clone(), vec![link.clone()]));
                     continue;
@@ -1163,11 +1163,11 @@ mod tests {
         )
         .unwrap();
         let vault = Vault::open(&root).unwrap();
-        let types = |place: &str, inherit: &str| {
+        let types = |place: &str, inherit: &str, at: &str| {
             let room = format!("name = \"room\"\n{place}\n[fields]\nsite = {{ type = \"link\" }}\n");
             let machine = format!(
                 "name = \"machine\"\n[fields]\nsite = {{ type = \"link\"{inherit} }}\n\
-                 owner = {{ type = \"link\" }}\nlocation = {{ type = \"text\" }}\n"
+                 owner = {{ type = \"link\" }}\nbench = {{ type = \"text\"{at} }}\n"
             );
             Schema::from_texts([room.as_str(), machine.as_str()]).unwrap()
         };
@@ -1178,13 +1178,14 @@ mod tests {
                 .1
         };
         assert_eq!(
-            context(&types("place = true", ", inherit = true")),
+            context(&types("place = true", ", inherit = true", ", place = true")),
             vec![
-                ("location".to_string(), vec!["[[Lab]]".to_string()]),
+                ("bench".to_string(), vec!["[[Lab]]".to_string()]),
                 ("site".to_string(), vec!["[[Leeds]]".to_string()]),
             ]
         );
-        assert!(context(&types("", "")).is_empty());
+        assert!(context(&types("place = true", "", "")).is_empty());
+        assert!(context(&types("", "", ", place = true")).is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 
