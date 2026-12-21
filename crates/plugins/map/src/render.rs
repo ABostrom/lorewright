@@ -11,7 +11,7 @@ use imageproc::point::Point;
 use crate::map::{Feature, Pt};
 
 pub const PAGE: (u32, u32) = (960, 640);
-static FONT: &[u8] = include_bytes!("../../../assets/fonts/DejaVuSerif-Bold.ttf");
+static FONT: &[u8] = include_bytes!("../../../../assets/fonts/DejaVuSerif-Bold.ttf");
 
 pub fn colour(traits: &[String]) -> [u8; 3] {
     for t in traits {

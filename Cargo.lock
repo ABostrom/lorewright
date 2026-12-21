@@ -4312,19 +4312,17 @@ name = "lorewright"
 version = "0.1.0"
 dependencies = [
  "clap",
- "lorewright-build",
  "lorewright-core",
  "lorewright-extension-host",
  "lorewright-gen",
- "lorewright-handout",
- "lorewright-knowledge",
- "lorewright-lineage",
+ "lorewright-map",
  "lorewright-plugin",
  "lorewright-publish",
  "lorewright-registry",
- "lorewright-site",
  "lorewright-timeline",
+ "serde",
  "serde_json",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -4349,21 +4347,6 @@ dependencies = [
  "velopack",
  "windows-sys 0.61.2",
  "winresource",
-]
-
-[[package]]
-name = "lorewright-build"
-version = "0.1.0"
-dependencies = [
- "ab_glyph",
- "image",
- "imageproc",
- "indexmap",
- "lorewright-core",
- "regex",
- "serde",
- "serde_json",
- "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -4429,8 +4412,8 @@ name = "lorewright-gen"
 version = "0.1.0"
 dependencies = [
  "image",
- "lorewright-build",
  "lorewright-core",
+ "lorewright-map-data",
  "regex",
  "serde",
  "serde_json",
@@ -4443,7 +4426,6 @@ name = "lorewright-generate"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
- "lorewright-build",
  "lorewright-core",
  "lorewright-gen",
  "lorewright-plugin",
@@ -4475,10 +4457,10 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "image",
- "lorewright-build",
  "lorewright-core",
  "lorewright-gm-notes",
  "lorewright-knowledge",
+ "lorewright-map",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-site",
@@ -4535,13 +4517,27 @@ dependencies = [
 name = "lorewright-map"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "dirs 6.0.0",
  "gpui-kit",
  "image",
- "lorewright-build",
+ "imageproc",
  "lorewright-core",
+ "lorewright-map-data",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "regex",
+]
+
+[[package]]
+name = "lorewright-map-data"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "indexmap",
+ "serde",
+ "serde_json",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -4597,6 +4593,7 @@ dependencies = [
  "lorewright-publish",
  "lorewright-roles",
  "lorewright-rpg-pack",
+ "lorewright-site-plugin",
  "lorewright-ties",
  "lorewright-timeline",
  "lorewright-vault-rules",
@@ -4632,6 +4629,20 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-site-plugin"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-handout",
+ "lorewright-knowledge",
+ "lorewright-lineage",
+ "lorewright-map",
+ "lorewright-plugin",
+ "lorewright-site",
+ "serde_json",
 ]
 
 [[package]]

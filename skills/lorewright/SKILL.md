@@ -178,10 +178,6 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright maps find <name>`: Which maps a note is on, and where
 - `lorewright maps fill <at> [--map <place>] [--spread <n>] [--save <note>]`: Smart region fill: the outline of the painted region around "x,y" (map fractions), as an area's corners *(changes with a flag)*
 
-### Website
-
-- `lorewright site [--out <path>] [--public] [--title <title>] [--repo <repo>] [--branch <branch>]`: Write the vault as a website: the browser app, every note as HTML, the map and pictures *(writes files)*
-
 ### Extensions
 
 - `lorewright extension list`: The extensions installed on this computer, and where from
@@ -236,9 +232,9 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 - `lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`: write the notes for another tool (json, foundry, or a format an extension adds) *(writes files)*
 
-### Import (plugin)
+### Website (plugin)
 
-- `lorewright import <importer> <source> [--opt key=value] [--update]`: bring notes in from a folder or file (markdown, json, or an importer an extension adds) *(changes notes)*
+- `lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*
 
 ### Handouts (plugin)
 

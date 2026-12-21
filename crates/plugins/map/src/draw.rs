@@ -1,25 +1,7 @@
-//! `lorewright build`: the steps that keep generated parts of a vault up to date.
-//!
-//! Built in: `place-maps` (a crop of the world map at the top of every placed note), `world-map`
-//! (a note with a pin for every placed note, for Obsidian's Leaflet plugin) and `map-report`
-//! (where the map and the notes disagree). A vault adds its own in `.lorewright/build.toml`:
-//!
-//! ```toml
-//! [map]
-//! data = "maps/renascita.json"          # found automatically if left out
-//! pages = "images/maps/places"
-//! world_note = "World Map.md"
-//!
-//! [[step]]
-//! name = "Export"
-//! run = "python scripts/export.py"
-//! ```
-
-pub mod atlas;
-pub mod fill;
-pub mod map;
-pub mod render;
-pub mod trace;
+//! The map drawing behind `lorewright build`'s `maps` step: `place-maps` (a crop of the world map
+//! at the top of every placed note), `world-map` (a note with a pin for every placed note, for
+//! Obsidian's Leaflet plugin) and `map-report` (where the map and the notes disagree). Where the
+//! files are comes from `[map]` in `.lorewright/build.toml` (see [`crate::Config`]).
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -29,100 +11,8 @@ use std::sync::LazyLock;
 use lorewright_core::Vault;
 use lorewright_core::tx::Tx;
 use regex::Regex;
-use serde::Deserialize;
 
-pub const PLACES: &[&str] = &[
-    "settlement",
-    "landmark",
-    "region",
-    "continent",
-    "range",
-    "waterway",
-    "feature",
-    "realm",
-];
-
-#[derive(Deserialize, Default)]
-pub struct Config {
-    #[serde(default)]
-    pub map: MapConfig,
-    #[serde(default, rename = "step")]
-    pub steps: Vec<Step>,
-}
-
-#[derive(Deserialize, Default, Clone)]
-pub struct MapConfig {
-    pub data: Option<String>,
-    pub image: Option<String>,
-    pub pages: Option<String>,
-    pub world_note: Option<String>,
-}
-
-#[derive(Deserialize, Clone)]
-pub struct Step {
-    pub name: String,
-    pub run: String,
-}
-
-/// The world map, resolved to files.
-pub struct MapFiles {
-    pub data: PathBuf,
-    pub image: PathBuf,
-    pub pages: PathBuf,
-    pub world_note: String,
-}
-
-impl Config {
-    pub fn load(root: &Path) -> Result<Config, String> {
-        let p = root.join(".lorewright/build.toml");
-        match std::fs::read_to_string(&p) {
-            Ok(t) => toml::from_str(&t).map_err(|e| format!("{}: {e}", p.display())),
-            Err(_) => Ok(Config::default()),
-        }
-    }
-
-    /// The world map's files, from the config or found: the first `maps/*.json` holding `features`
-    /// that is not a map of one place (those carry `"of"`; see [`atlas`]).
-    pub fn map_files(&self, root: &Path) -> Option<MapFiles> {
-        let data = match &self.map.data {
-            Some(d) => root.join(d),
-            None => {
-                let mut found: Vec<PathBuf> = std::fs::read_dir(root.join("maps"))
-                    .ok()?
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.extension().is_some_and(|x| x == "json"))
-                    .filter(|p| {
-                        std::fs::read_to_string(p)
-                            .ok()
-                            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                            .is_some_and(|v| v.get("features").is_some() && v.get("of").is_none())
-                    })
-                    .collect();
-                found.sort();
-                found.into_iter().next()?
-            }
-        };
-        let image = match &self.map.image {
-            Some(i) => root.join(i),
-            None => {
-                let text = std::fs::read_to_string(&data).ok()?;
-                let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-                data.parent()?.join(v.get("image")?.as_str()?)
-            }
-        };
-        Some(MapFiles {
-            data,
-            image,
-            pages: root.join(self.map.pages.as_deref().unwrap_or("images/maps/places")),
-            world_note: self
-                .map
-                .world_note
-                .clone()
-                .unwrap_or_else(|| "World Map.md".into()),
-        })
-    }
-}
+use crate::{Config, PLACES, atlas, map, render};
 
 pub struct Outcome {
     /// One line per thing worth saying.
@@ -392,30 +282,6 @@ pub fn maps(
         }
     }
     Ok(out)
-}
-
-/// The vault's own steps, from `.lorewright/build.toml`, run in its root. Stops at the first failure.
-pub fn scripts(root: &Path) -> Result<Vec<String>, String> {
-    let cfg = Config::load(root)?;
-    let mut lines = Vec::new();
-    for s in cfg.steps {
-        let (sh, flag) = if cfg!(windows) {
-            ("cmd", "/C")
-        } else {
-            ("sh", "-c")
-        };
-        let st = std::process::Command::new(sh)
-            .arg(flag)
-            .arg(&s.run)
-            .current_dir(root)
-            .status()
-            .map_err(|e| format!("{}: {e}", s.name))?;
-        if !st.success() {
-            return Err(format!("step '{}' failed ({st})", s.name));
-        }
-        lines.push(format!("{}: ok", s.name));
-    }
-    Ok(lines)
 }
 
 /// Write a copy of `image` no wider or taller than `max` to `out` as JPEG, and give its size.

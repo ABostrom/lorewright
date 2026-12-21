@@ -64,7 +64,6 @@ fn built_in_effect(name: &str) -> (&'static str, Option<&'static str>) {
         "plugins" => ("write", Some("--on/--off")),
         "agents" => ("files", Some("--write")),
         "types-rust" => ("files", Some("--out")),
-        "site" => ("files", None),
         n if n.starts_with("extension ") => match n {
             "extension list" | "extension catalogue" => ("read", None),
             _ => ("computer", None),
@@ -79,6 +78,7 @@ fn plugin_effect(name: &str) -> (&'static str, Option<&'static str>) {
         "import" => ("write", None),
         "handout" => ("files", None),
         "handouts" => ("files", Some("--export")),
+        "site" => ("files", None),
         "pull" | "publish" | "sync" => ("git", None),
         _ => ("read", None),
     }
@@ -96,7 +96,6 @@ fn group_of(name: &str) -> &'static str {
         "check" | "rules" | "fix" | "plugins" | "callouts" | "types-rust" => "Check and mend",
         "timeline" | "when" | "between" | "alive" | "date" | "dates" => "Timeline",
         "gen" | "here" | "trace" | "maps" | "build" => "Maps, generators and build",
-        "site" => "Website",
         "extension" => "Extensions",
         _ => "Other",
     }
@@ -499,7 +498,6 @@ fn groups(list: &[Entry]) -> Vec<String> {
         "Check and mend",
         "Timeline",
         "Maps, generators and build",
-        "Website",
         "Extensions",
     ];
     g.sort_by_key(|x| order.iter().position(|o| o == x).unwrap_or(order.len()));

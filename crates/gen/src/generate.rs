@@ -98,9 +98,9 @@ impl<'g, 'w> Generator<'g, 'w> {
         }
         self.here = req.at.and_then(|at| {
             let root = self.world.root()?;
-            let files = lorewright_build::Config::load(&root).ok()?.map_files(&root)?;
-            let map = lorewright_build::map::load(&files.data).ok()?;
-            let img = lorewright_build::trace::open(&files.image).ok();
+            let files = lorewright_map_data::Config::load(&root).ok()?.map_files(&root)?;
+            let map = lorewright_map_data::map::load(&files.data).ok()?;
+            let img = lorewright_map_data::trace::open(&files.image).ok();
             Some(here::here_with(self.world, &map, img.as_ref(), at))
         });
         let mut d = Draft {

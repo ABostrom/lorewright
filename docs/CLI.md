@@ -193,6 +193,10 @@ timeline hands its query over, Show in browser hands it back), the calendar when
 has months (see [Calendar.md](Calendar.md)), each note's graph and family, and link previews on
 hover (with a mouse).
 
+`site` is the Website plugin's command (`crates/plugins/site`, id `site`, on by default; it wraps
+`crates/site`, which the web build shares). `--out` (default `site`), `--public`, `--title`,
+`--repo` and `--branch` (default `master`) are as they were; `lorewright site --help` lists them.
+
 A site for yourself (without `--public`) also shows each note's claims (who tells, believes or
 doubts them, and which are lies) and gives a handout note a Print handout button: the handout as
 the players get it, in its style (see [Handouts.md](Handouts.md)), to print from the browser.
