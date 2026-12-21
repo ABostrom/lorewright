@@ -90,11 +90,7 @@ pub fn to_markdown_with(
         }
     });
     // Links and embeds inside code are examples: they stay as written.
-    lorewright_core::note::map_outside_code(
-        &s,
-        |prose| links_in(prose, find, note, exists),
-        str::to_string,
-    )
+    lorewright_core::note::map_outside_code(&s, |prose| links_in(prose, find, note, exists), str::to_string)
 }
 
 /// [`to_markdown_with`]'s links and embeds, for a piece of text with no code in it.

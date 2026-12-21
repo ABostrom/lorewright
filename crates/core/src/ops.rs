@@ -565,12 +565,13 @@ impl<'a> Ops<'a> {
         changed
     }
 
-    /// Refuse a field the note's traits don't have, unless the note has it already: a typo like
+    /// Refuse a field the note's traits don't have (or every note has, from `_common.toml`), unless
+    /// the note has it already: a typo like
     /// `provnce` would otherwise quietly add a new field. Says which field was probably meant.
     pub fn check_field(&self, name: &str, field: &str) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let note = self.note(&rel)?;
-        if self.schema.is_none()
+        if self.schema.is_none_or(|s| s.common.contains_key(field))
             || note.field(field).is_some()
             || field.starts_with('_')
             || matches!(
@@ -1184,7 +1185,9 @@ mod tests {
         let common: crate::types::Field = toml::from_str("type = \"list<text>\"").unwrap();
         schema.common.insert("covers".into(), common);
         let mut ops = super::Ops::new(&vault, Some(&schema), "t");
-        ops.set("Ashwick", "covers", &["src/**".into()]).ok();
+        // A common field is known to every note, so it needs no --force; a typo still does.
+        ops.check_field("Greyvale", "covers").unwrap();
+        assert!(ops.check_field("Greyvale", "cvers").is_err());
         ops.set("Greyvale", "covers", &["src/**".into()]).unwrap();
         let text = ops.text("Greyvale.md").unwrap();
         assert!(text.contains("covers:\n  - src/**\n"), "{text}");
