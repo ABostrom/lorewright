@@ -4313,24 +4313,16 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "lorewright-build",
- "lorewright-calendar",
  "lorewright-core",
- "lorewright-export",
  "lorewright-extension-host",
  "lorewright-gen",
- "lorewright-gm-notes",
- "lorewright-graph",
  "lorewright-handout",
  "lorewright-knowledge",
  "lorewright-lineage",
- "lorewright-lore-rules",
- "lorewright-map",
  "lorewright-plugin",
  "lorewright-publish",
- "lorewright-roles",
- "lorewright-rpg-pack",
+ "lorewright-registry",
  "lorewright-site",
- "lorewright-ties",
  "lorewright-timeline",
  "serde_json",
 ]
@@ -4344,24 +4336,10 @@ dependencies = [
  "gpui-kit",
  "jiff 1.1.1",
  "log",
- "lorewright-calendar",
  "lorewright-core",
- "lorewright-export",
  "lorewright-extension-host",
- "lorewright-generate",
- "lorewright-gm-notes",
- "lorewright-graph",
- "lorewright-handout",
- "lorewright-knowledge",
- "lorewright-lineage",
- "lorewright-lore-rules",
- "lorewright-map",
  "lorewright-plugin-ui",
- "lorewright-publish",
- "lorewright-roles",
- "lorewright-rpg-pack",
- "lorewright-ties",
- "lorewright-timeline",
+ "lorewright-registry",
  "lsp-types",
  "notify",
  "regex",
@@ -4530,6 +4508,7 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-ties",
+ "lorewright-vault-rules",
  "serde_json",
 ]
 
@@ -4586,6 +4565,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-registry"
+version = "0.1.0"
+dependencies = [
+ "lorewright-calendar",
+ "lorewright-export",
+ "lorewright-extension-host",
+ "lorewright-generate",
+ "lorewright-gm-notes",
+ "lorewright-graph",
+ "lorewright-handout",
+ "lorewright-knowledge",
+ "lorewright-lineage",
+ "lorewright-lore-rules",
+ "lorewright-map",
+ "lorewright-plugin",
+ "lorewright-plugin-ui",
+ "lorewright-publish",
+ "lorewright-roles",
+ "lorewright-rpg-pack",
+ "lorewright-ties",
+ "lorewright-timeline",
+ "lorewright-vault-rules",
+]
+
+[[package]]
 name = "lorewright-roles"
 version = "0.1.0"
 dependencies = [
@@ -4637,6 +4641,15 @@ dependencies = [
  "lorewright-plugin-ui",
  "serde",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-vault-rules"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "regex",
 ]
 
 [[package]]

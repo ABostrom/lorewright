@@ -13,7 +13,8 @@ these (see [Extensions](Extensions.md)).
 | `crates/plugin` (`lorewright-plugin`) | `Plugin`, `Info`, `Kind`, the `Plugins` registry and a vault's `Settings`. No UI, so the CLI and the web build can use it. |
 | `crates/plugin-ui` (`lorewright-plugin-ui`) | How a plugin adds a panel: the `Host` a view talks to, `ViewSpec`, `MadeView`, `UiPlugin`. |
 | `crates/plugins/<name>` | One plugin each. Its headless part is always built; its panel sits behind a `ui` feature. |
-| `crates/app/src/plugins.rs` | The list of plugins built into the app, and `LoreHost`, the app's side of `Host`. |
+| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `built_in()` in build-step order, `all()` with installed extensions, and under `ui` `with_views()` in button order. |
+| `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
 ## Switching plugins per vault
 
@@ -26,7 +27,7 @@ graph = false
 ```
 
 A switched-off view leaves the Views menu and the ☰ menu's Panels list, and its tab closes.
-In the app, Settings has a Plugins section with a switch for each one; a change applies at once.
+In the app, the Plugins page (Ctrl Shift X) has a switch for each one; a change applies at once.
 
 ## Writing a view plugin
 
@@ -42,19 +43,24 @@ In the app, Settings has a Plugins section with a switch for each one; a change 
    saves on Ctrl S answers `lorewright_plugin_ui::Save`, the same action the editor saves with.
    Long jobs report to the bottom bar's background tasks with `lorewright_plugin_ui::tasks`:
    `start(label, detail)`, `progress(id, detail, Some(0.0..=1.0))`, then `finish(id, Ok(line) or Err(why))`.
-5. Add the crate to the workspace and to `with_views()` in `crates/app/src/plugins.rs`.
+5. Add the crate to the workspace and to `crates/registry`: its dependency (and its `ui` feature
+   in the registry's `ui` list), `built_in()`, and `with_views()` if it has panels. The CLI and the
+   app pick it up from there.
 
 ## Checker rules
 
 The checker is a list of rules (`lorewright_core::check::Rule`), each reporting one kind of
-finding. The core keeps the structural ones that keep a vault sound: names, components, link
-targets, broken links and two-way links. A plugin adds more with `Plugin::check_rules`; the app
-and the CLI install the switched-on plugins' rules when a vault opens, and from then on every
-check runs them: the app's problem list, `lorewright check`, and the gate on every transaction.
+finding. The core runs rules but has none of its own: every rule comes from a plugin's
+`Plugin::check_rules`. The structural ones that keep a vault sound (names, components, link
+targets, broken links and two-way links) are `crates/plugins/vault-rules`, on by default and
+first in the list, so their findings head the report. A vault can switch the pack off
+(`vault-rules = false` in `.lorewright/plugins.toml`) and bring its own. The app and the CLI
+install the switched-on plugins' rules when a vault opens, and from then on every check runs them:
+the app's problem list, `lorewright check`, and the gate on every transaction.
 
 A rule has an id (its kind as a slug: `one-way link` is `one-way-link`) and a default level. A
 vault sets any rule to `off`, `warning` or `error` in `.lorewright/rules.toml`; `lorewright
-rules` lists them. Plugin rules start as warnings, so switching a pack on never blocks a save.
+rules` lists them. Rule packs other than vault-rules start as warnings, so switching one on never blocks a save.
 
 `crates/plugins/lore-rules` is the first rule pack: an alias that is another note's name or
 another note's alias (`alias-clash`), and a frontmatter field that links a note to itself

@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod agents;
 mod site_extras;
 mod timeline;
 
@@ -22,7 +23,12 @@ use lorewright_core::{Gate, Journal, Schema, Vault, check};
 use serde_json::{Value as Json, json};
 
 #[derive(Parser)]
-#[command(name = "lorewright", version, about = "Typed Markdown vault tools")]
+#[command(
+    name = "lorewright",
+    version,
+    about = "Typed Markdown vault tools",
+    long_about = "Typed Markdown vault tools: read, find, link, check and change the notes of a Lorewright vault.\n\nStart here (people and AI agents alike): `lorewright commands` lists every command with one line each, `lorewright <command> --help` explains one with examples, and `lorewright commands --json` gives all of it machine-readably. `lorewright agents --write` puts a skill for Claude, Codex and Gemini into the vault."
+)]
 struct Cli {
     /// The vault's repo root (holds docs/ and .types/).
     #[arg(long, global = true, default_value = ".")]
@@ -48,23 +54,40 @@ enum ExtCmd {
     /// The extensions installed on this computer, and where from.
     List,
     /// Build an extension folder's Rust code for wasm32-wasip2 into its extension.wasm.
-    Build { dir: PathBuf },
+    Build {
+        /// The extension's folder (holds extension.toml).
+        dir: PathBuf,
+    },
     /// Build an extension folder and load it from there from now on, while you write it.
-    InstallDev { dir: PathBuf },
+    InstallDev {
+        /// The extension's folder.
+        dir: PathBuf,
+    },
     /// Install a built extension folder (extension.toml, extension.wasm, types/) for this user.
-    Install { dir: PathBuf },
+    Install {
+        /// The built extension's folder.
+        dir: PathBuf,
+    },
     /// Remove an extension by id (a dev extension is only forgotten, never deleted).
-    Uninstall { id: String },
+    Uninstall {
+        /// The extension's id.
+        id: String,
+    },
     /// The catalogue's extensions, and which are installed or have an update.
     Catalogue,
     /// Install (or update) an extension from the catalogue by id.
-    Get { id: String },
+    Get {
+        /// The extension's id in the catalogue.
+        id: String,
+    },
     /// Install every catalogue update for the extensions installed here.
     Update,
     /// Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to
     /// that folder's index.json (what the catalogue's CI runs).
     Pack {
+        /// The built extension's folder.
         dir: PathBuf,
+        /// The catalogue folder.
         #[arg(long)]
         out: PathBuf,
     },
@@ -72,7 +95,43 @@ enum ExtCmd {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Every command this vault has (built-in, plugins', extensions'), one line each; with --json,
+    /// each one's usage, arguments, defaults, examples and what it changes. The place for an AI
+    /// agent (or a script) to start.
+    #[command(
+        after_help = "Examples:\n  lorewright commands\n  lorewright commands --json\n  lorewright commands get --json"
+    )]
+    Commands {
+        /// Only this command (`get`, `maps place`): its full help.
+        name: Vec<String>,
+    },
+    /// The agent skill for this vault: a SKILL.md (the Agent Skills format Claude Code, Codex,
+    /// Gemini CLI, Cursor and others read) and a reference.md listing every command in full.
+    /// Prints the SKILL.md; --write puts the files into the vault: .claude/skills/lorewright/ for
+    /// Claude, .agents/skills/lorewright/ for Codex and Gemini, and a short pointer block in
+    /// AGENTS.md and GEMINI.md (a rerun replaces it and leaves the rest of the file alone).
+    #[command(
+        after_help = "Examples:\n  lorewright agents\n  lorewright agents --write\n  lorewright agents --write --for claude\n  lorewright agents --out skills/lorewright"
+    )]
+    Agents {
+        /// Write the files into the vault (see --for).
+        #[arg(long)]
+        write: bool,
+        /// Which agents to write for: claude, codex, gemini (default: all three).
+        #[arg(long = "for", value_delimiter = ',')]
+        for_: Vec<String>,
+        /// Instead, write SKILL.md and reference.md into this folder.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Leave out what this vault's plugins and extensions add: only the built-in commands and
+        /// the plugins switched on by default (for a skill that ships with Lorewright).
+        #[arg(long)]
+        generic: bool,
+    },
     /// Check notes against the trait schemas.
+    #[command(
+        after_help = "Examples:\n  lorewright check --summary\n  lorewright check --only Places --json\n  lorewright check --profile"
+    )]
     Check {
         /// Counts only.
         #[arg(long)]
@@ -85,7 +144,11 @@ enum Cmd {
         profile: bool,
     },
     /// Read a note: its fields, or just some of them, or one section of its body.
+    #[command(
+        after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --section History"
+    )]
     Get {
+        /// The note's name (or an alias). Case and apostrophes are forgiven.
         note: String,
         /// Comma-separated fields to show (default: all).
         #[arg(long, value_delimiter = ',')]
@@ -98,10 +161,21 @@ enum Cmd {
         body: bool,
     },
     /// A note's headings with line counts: a map of a long note before reading part of it.
-    Outline { note: String },
+    #[command(after_help = "Examples:\n  lorewright outline Millford")]
+    Outline {
+        /// The note's name.
+        note: String,
+    },
     /// Everything around a note in one go: fields, outline, links out, links in.
-    Context { note: String },
+    #[command(after_help = "Examples:\n  lorewright context Millford --json")]
+    Context {
+        /// The note's name.
+        note: String,
+    },
     /// Find notes. `Character && house == [[House Vey]] && age > 16`.
+    #[command(
+        after_help = "Examples:\n  lorewright query 'settlement && province == [[Greyvale]]' --select size,population --json\n  lorewright query 'character && house == ''' --count\n  lorewright query --view Towns --limit 20"
+    )]
     Query {
         /// The query. Leave it out with --view.
         #[arg(default_value = "")]
@@ -115,12 +189,17 @@ enum Cmd {
         /// Print only how many match.
         #[arg(long)]
         count: bool,
+        /// At most this many matches (0: all).
         #[arg(long, default_value_t = 0)]
         limit: usize,
     },
     /// Set a field (lists take several values). Two-way links are kept in step.
     /// `set <note> <field> <values...>`, or `set <field> <values...> --where <query>`.
+    #[command(
+        after_help = "Examples:\n  lorewright set Millford province Greyvale\n  lorewright set Millford aliases \"Mill Ford\" \"The Ford\"\n  lorewright set status draft --where 'settlement && status == stub' --dry-run"
+    )]
     Set {
+        /// `<note> <field> <values...>`, or `<field> <values...>` with --where.
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
@@ -128,7 +207,11 @@ enum Cmd {
         where_: Option<String>,
     },
     /// Add items to a list field. `add <note> <field> <items...>` or with --where.
+    #[command(
+        after_help = "Examples:\n  lorewright add Millford tags market river\n  lorewright add tags reviewed --where 'waterway'"
+    )]
     Add {
+        /// `<note> <field> <items...>`, or `<field> <items...>` with --where.
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
@@ -136,7 +219,12 @@ enum Cmd {
         where_: Option<String>,
     },
     /// Remove items from a list field (or clear a scalar). Like `add`.
+    #[command(
+        after_help = "Examples:\n  lorewright remove Millford tags market\n  lorewright remove Millford province"
+    )]
     Remove {
+        /// `<note> <field> [<items...>]` (no items clears the field), or the same without the note
+        /// with --where.
         #[arg(required = true)]
         args: Vec<String>,
         /// Every note this query matches (then leave out the note).
@@ -144,27 +232,44 @@ enum Cmd {
         where_: Option<String>,
     },
     /// Rename a note and fix every link to it.
+    #[command(after_help = "Examples:\n  lorewright rename Millford \"Mill Ford\" --alias --dry-run")]
     Rename {
+        /// The note to rename.
         note: String,
+        /// Its new name (also the file's name).
         new_name: String,
         /// Keep the old name as an alias.
         #[arg(long)]
         alias: bool,
     },
     /// Move a note to another folder (under docs/). Links are by name, so none change.
+    #[command(
+        after_help = "Examples:\n  lorewright move Millford Places/Greyvale\n  lorewright move Places/Towns --where 'settlement && size == town'"
+    )]
     Move {
         /// `<note> <folder>`, or just `<folder>` with --where.
         #[arg(required = true)]
         args: Vec<String>,
+        /// Every note this query matches (then leave out the note).
         #[arg(long = "where")]
         where_: Option<String>,
     },
     /// Rename or move a folder (under docs/) with every note in it. `move-folder Places World/Places`
-    MoveFolder { from: String, to: String },
+    #[command(after_help = "Examples:\n  lorewright move-folder Places World/Places --dry-run")]
+    MoveFolder {
+        /// The folder under docs/.
+        from: String,
+        /// Its new path under docs/.
+        to: String,
+    },
     /// Make a note from its traits' templates. `new settlement "Ashford" --in Places --set province=Greyvale`
+    #[command(
+        after_help = "Examples:\n  lorewright new settlement Ashford --set province=Greyvale size=village\n  lorewright new character \"Aldric Vey\" --from \"House Vey\"\n  lorewright new region,feature \"Grey Wood\" --in Places"
+    )]
     New {
         /// Comma-separated traits; the first decides the template's body.
         traits: String,
+        /// The new note's name.
         name: String,
         /// Folder under docs/. Without it (or --from), where notes of its first trait mostly live.
         #[arg(long = "in", default_value = "")]
@@ -181,7 +286,11 @@ enum Cmd {
     /// Write a note's text: one section (`--section Description`, sub-sections included), or the
     /// whole body with --whole. The text is the last argument, or stdin when it is `-` or left out.
     /// --append adds to the end instead of replacing. A section the note lacks is added at the end.
+    #[command(
+        after_help = "Examples:\n  lorewright write Millford --section History \"Built where the old ford was.\"\n  lorewright write Millford --section History --append \"It burned in the third winter.\"\n  cat body.md | lorewright write Millford --whole -"
+    )]
     Write {
+        /// The note to write in.
         note: String,
         /// The heading whose section to write (its words, with or without the #s).
         #[arg(long)]
@@ -192,16 +301,24 @@ enum Cmd {
         /// Replace the whole body (needed without --section, unless --append).
         #[arg(long)]
         whole: bool,
+        /// The text (Markdown). `-` or left out: read it from stdin.
         text: Option<String>,
     },
     /// Add or drop traits.
+    #[command(
+        after_help = "Examples:\n  lorewright retype Millford --add landmark\n  lorewright retype --drop feature --where 'region && feature'"
+    )]
     Retype {
+        /// The note (leave it out with --where).
         #[arg(required_unless_present = "where_")]
         note: Option<String>,
+        /// Comma-separated traits to add (their empty fields come with them).
         #[arg(long, value_delimiter = ',')]
         add: Vec<String>,
+        /// Comma-separated traits to drop.
         #[arg(long, value_delimiter = ',')]
         drop: Vec<String>,
+        /// Every note this query matches.
         #[arg(long = "where")]
         where_: Option<String>,
     },
@@ -212,30 +329,49 @@ enum Cmd {
     /// set {field, values}; add / remove {field, items}; rename {note, to, alias?};
     /// move {folder}; new {traits, name, in?, set: {field: value}}; retype {add?, drop?};
     /// write {section?, text, append?, whole?}.
-    Apply { file: String },
+    #[command(
+        after_help = "Examples:\n  lorewright apply plan.jsonl --dry-run\n  lorewright apply - < plan.jsonl"
+    )]
+    Apply {
+        /// The JSON-lines file, or `-` for stdin.
+        file: String,
+    },
     /// Link targets with no note yet, most-linked first: the to-do list.
+    #[command(after_help = "Examples:\n  lorewright missing --limit 10 --json")]
     Missing {
+        /// How many to list.
         #[arg(long, default_value_t = 30)]
         limit: usize,
     },
     /// Notes nothing links to.
+    #[command(after_help = "Examples:\n  lorewright orphans --only Places")]
     Orphans {
+        /// Only notes whose path contains this text.
         #[arg(long, default_value = "")]
         only: String,
     },
     /// Notes that name this one (or an alias) in plain text without linking it.
+    #[command(
+        after_help = "Examples:\n  lorewright mentions Greyvale\n  lorewright mentions Greyvale --link --dry-run"
+    )]
     Mentions {
+        /// The note whose name to look for.
         note: String,
         /// Turn every mention listed into a link.
         #[arg(long)]
         link: bool,
+        /// How many to list.
         #[arg(long, default_value_t = 50)]
         limit: usize,
     },
     /// Counts by trait, status and folder.
+    #[command(after_help = "Examples:\n  lorewright stats --json")]
     Stats,
     /// The plugins built into this CLI that the vault has on (.lorewright/plugins.toml). Views
     /// live in the app, so only plugins that work without it are listed.
+    #[command(
+        after_help = "Examples:\n  lorewright plugins\n  lorewright plugins --on knowledge --off lore-rules"
+    )]
     Plugins {
         /// Switch these on (plugin ids).
         #[arg(long, value_delimiter = ',')]
@@ -245,8 +381,12 @@ enum Cmd {
         off: Vec<String>,
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
+    #[command(after_help = "Examples:\n  lorewright rules --json")]
     Rules,
     /// The callout types the switched-on plugins give meaning to (`[!truth]`...).
+    #[command(
+        after_help = "Examples:\n  lorewright callouts\n  lorewright callouts --css > .obsidian/snippets/lorewright.css"
+    )]
     Callouts {
         /// Print an Obsidian CSS snippet that colours them instead.
         #[arg(long)]
@@ -261,6 +401,9 @@ enum Cmd {
     /// Bring generated parts up to date: the map at the top of each placed note, the World Map
     /// note, a report of where the map and notes disagree, then the vault's own steps
     /// (.lorewright/build.toml).
+    #[command(
+        after_help = "Examples:\n  lorewright build --dry-run\n  lorewright build --steps place-maps --note Millford"
+    )]
     Build {
         /// Only these steps: maps (or its parts place-maps, world-map, map-report), scripts, and
         /// other plugins' steps such as kin-pairs (`lorewright plugins` lists them).
@@ -273,10 +416,14 @@ enum Cmd {
     /// Write the vault as a website: the browser app, every note as HTML, the map and pictures.
     /// `--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, no
     /// "Behind the screen" callouts).
+    #[command(
+        after_help = "Examples:\n  lorewright site --out site\n  lorewright site --out public --public --repo owner/name"
+    )]
     Site {
         /// Folder to write the site into.
         #[arg(long, default_value = "site")]
         out: PathBuf,
+        /// Keep the wiki's hiding rules (for a site others will read).
         #[arg(long)]
         public: bool,
         /// The site's title (default: the vault folder's name).
@@ -285,20 +432,27 @@ enum Cmd {
         /// GitHub repository (owner/name) the app's Edit button saves to.
         #[arg(long)]
         repo: Option<String>,
+        /// The branch the Edit button commits to.
         #[arg(long, default_value = "master")]
         branch: String,
     },
     /// Saved views: named queries kept with the vault in .lorewright/queries.toml.
+    #[command(
+        after_help = "Examples:\n  lorewright views list\n  lorewright views save Towns 'settlement && size >= town'\n  lorewright views run Towns --select size --json"
+    )]
     Views {
         #[command(subcommand)]
         action: ViewCmd,
     },
     /// List recent changes made through Lorewright (newest first).
+    #[command(after_help = "Examples:\n  lorewright history --limit 5")]
     History {
+        /// How many changes to list.
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
     /// Undo the newest change. Refuses if a file it touched has changed since.
+    #[command(after_help = "Examples:\n  lorewright undo --dry-run\n  lorewright undo")]
     Undo {
         /// Drop the newest change from the undo list without writing anything (when its files
         /// were edited since, so undoing it would overwrite that).
@@ -308,21 +462,31 @@ enum Cmd {
     /// Typed field access for Rust code that reads notes: writes a module with a function per field
     /// of every trait (`character::father(&note)`), so a field renamed in .types/ fails to compile
     /// where it is read. Prints it, or writes it to --out.
+    #[command(after_help = "Examples:\n  lorewright types-rust --out src/fields.rs")]
     TypesRust {
+        /// Write the module to this file instead of printing it.
         #[arg(long)]
         out: Option<PathBuf>,
     },
     /// Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
     /// fixer, `fix one-way-link:3f9a2c1b=unlist` picks one. `--all` mends every finding that has a
     /// fixer, with its first. With --dry-run, shows the diff only.
+    #[command(
+        after_help = "Examples:\n  lorewright check --json\n  lorewright fix one-way-link:3f9a2c1b --dry-run\n  lorewright fix one-way-link:3f9a2c1b=unlist\n  lorewright fix --all --dry-run"
+    )]
     Fix {
+        /// Finding ids from `check --json`, each optionally `=<fixer>`.
         ids: Vec<String>,
+        /// Every finding that has a fixer, with its first.
         #[arg(long)]
         all: bool,
     },
     /// Make notes with the vault's generators and pipelines (the generators plugin). Shows the draft
     /// and its conflicts; nothing is written until --lock. Keep a draft between calls with --save and
     /// --request, changing it with --pin, --reroll, --off and --fix.
+    #[command(
+        after_help = "Examples:\n  lorewright gen list\n  lorewright gen village --from Greyvale --seed 7 --save draft.json\n  lorewright gen --request draft.json --reroll inn --save draft.json\n  lorewright gen --request draft.json --lock"
+    )]
     Gen {
         /// A pipeline, generator or trait (`gen:<name>` for a generator that shares a pipeline's name).
         /// `list` lists them; `check` checks the vault's generator files.
@@ -330,6 +494,7 @@ enum Cmd {
         /// The note to start from (a city, a house...).
         #[arg(long)]
         from: Option<String>,
+        /// Random seed, for a draft you can make again.
         #[arg(long)]
         seed: Option<u64>,
         /// Switch an optional stage off (repeatable).
@@ -363,35 +528,54 @@ enum Cmd {
     },
     /// What the world map knows about a point ("x,y" fractions): the region, rivers, coast,
     /// mountains and settlements around it. What a generator made there reads as `{here.*}`.
-    Here { at: String },
+    #[command(after_help = "Examples:\n  lorewright here 0.42,0.31 --json")]
+    Here {
+        /// A point on the world map, "x,y" fractions of the picture (from the left, from the top).
+        at: String,
+    },
     /// Follow the painted map from one point to another (map fractions "x,y"), along pixels like
     /// those at the two ends: prints the corners as JSON, ready for the map file.
+    #[command(after_help = "Examples:\n  lorewright trace 0.40,0.30 0.47,0.52")]
     Trace {
+        /// Start point, "x,y" map fractions.
         from: String,
+        /// End point, "x,y" map fractions.
         to: String,
         /// The place whose map to follow (default: the world map).
         #[arg(long)]
         map: Option<String>,
     },
     /// The vault's maps: the world map, and maps of single places (a city, a district).
+    #[command(
+        after_help = "Examples:\n  lorewright maps list\n  lorewright maps find Millford\n  lorewright maps place Greyvale \"Old Gate\" --near 0.5,0.5"
+    )]
     Maps {
         #[command(subcommand)]
         action: MapCmd,
     },
     /// What has changed in the vault's git repository, and how far it is from the remote.
+    #[command(after_help = "Examples:\n  lorewright status --json")]
     Status,
     /// Bring in what changed on the remote (fast-forward, or merge).
+    #[command(after_help = "Examples:\n  lorewright pull")]
     Pull,
     /// Commit the given files (paths from the vault's root) and push them to the remote.
     /// Without files, pushes what is already committed. Other changes stay uncommitted.
+    #[command(after_help = "Examples:\n  lorewright publish -m \"Add Millford\" docs/Places/Millford.md")]
     Publish {
+        /// The commit message.
         #[arg(short, long, default_value = "Edits in Lorewright")]
         message: String,
+        /// Files to commit, as paths from the vault's root.
         files: Vec<String>,
     },
     /// One sync round: move stale git locks aside, bring in what changed elsewhere (leaving a
     /// safety ref), commit the given files, and push if the checker finds no errors. Never forces.
+    #[command(
+        after_help = "Examples:\n  lorewright sync -m \"Notes from session 4\" docs/Places/Millford.md\n  lorewright sync --no-push\n  lorewright sync --refs"
+    )]
     Sync {
+        /// The commit message (default: one naming the files).
         #[arg(short, long, default_value = "")]
         message: String,
         /// Only bring changes in; don't push.
@@ -404,6 +588,9 @@ enum Cmd {
         files: Vec<String>,
     },
     /// Dated notes in order (ages, events, lives), in the world's own dates.
+    #[command(
+        after_help = "Examples:\n  lorewright timeline --where character --from '2A 400' --to '2A 500' --json"
+    )]
     Timeline {
         /// Only notes this query matches.
         #[arg(long = "where")]
@@ -416,26 +603,39 @@ enum Cmd {
         to: Option<String>,
     },
     /// When a note happened: its date in world form, the absolute year, and how sure it is.
-    When { note: String },
+    #[command(after_help = "Examples:\n  lorewright when \"Fall of Ashford\" --json")]
+    When {
+        /// A dated note.
+        note: String,
+    },
     /// What happened between two dates or notes.
+    #[command(after_help = "Examples:\n  lorewright between \"Fall of Ashford\" \"2A 500\" --where event")]
     Between {
+        /// A date (`2A 450`, `11500`) or a dated note.
         a: String,
+        /// Another date or dated note.
         b: String,
+        /// Only notes this query matches.
         #[arg(long = "where")]
         where_: Option<String>,
     },
     /// Who was alive at a date (or during a note's span).
+    #[command(after_help = "Examples:\n  lorewright alive '2A 450' --where 'house == [[House Vey]]'")]
     Alive {
+        /// A date (`2A 450`) or a note, for its span.
         date: String,
+        /// Only people this query matches.
         #[arg(long = "where")]
         where_: Option<String>,
     },
     /// Change a note's date.
+    #[command(after_help = "Examples:\n  lorewright date set \"Fall of Ashford\" '2A 452' --dry-run")]
     Date {
         #[command(subcommand)]
         action: timeline::DateCmd,
     },
     /// Work on dates across the vault.
+    #[command(after_help = "Examples:\n  lorewright dates migrate --dry-run")]
     Dates {
         #[command(subcommand)]
         action: timeline::DatesCmd,
@@ -448,23 +648,35 @@ enum MapCmd {
     List,
     /// Give a place a map of its own from a picture: copies it to images/maps/ and starts
     /// maps/<place>.json (same format as the world map, keyed by note name).
-    New { place: String, picture: PathBuf },
+    New {
+        /// The note the map is of.
+        place: String,
+        /// The picture file.
+        picture: PathBuf,
+    },
     /// Put a note on a place's map as a point: at "x,y" (map fractions), or on a free spot of dry
     /// land near the middle (or near --near "x,y").
     Place {
         /// The place whose map it goes on.
         map: String,
+        /// The note to place.
         name: String,
+        /// Exactly here, "x,y" map fractions.
         #[arg(long)]
         at: Option<String>,
+        /// On free dry land near "x,y".
         #[arg(long)]
         near: Option<String>,
     },
     /// Which maps a note is on, and where.
-    Find { name: String },
+    Find {
+        /// The note to look for.
+        name: String,
+    },
     /// Smart region fill: the outline of the painted region around "x,y" (map fractions), as an
     /// area's corners. With --save NAME it is written to the map as NAME's area.
     Fill {
+        /// A point inside the region, "x,y" map fractions.
         at: String,
         /// The place whose map to fill on (default: the world map).
         #[arg(long)]
@@ -472,6 +684,7 @@ enum MapCmd {
         /// How far the fill spreads into different colours (default 30).
         #[arg(long, default_value_t = 30.)]
         spread: f64,
+        /// Write the outline as this note's area.
         #[arg(long)]
         save: Option<String>,
     },
@@ -483,17 +696,27 @@ enum ViewCmd {
     List,
     /// The notes a saved view finds, in the view's order.
     Run {
+        /// The view's name.
         name: String,
         /// Comma-separated fields to print for each match.
         #[arg(long, value_delimiter = ',')]
         select: Vec<String>,
+        /// At most this many (0: all).
         #[arg(long, default_value_t = 0)]
         limit: usize,
     },
     /// Save a query as a view (replaces a view of the same name).
-    Save { name: String, query: String },
+    Save {
+        /// The view's name.
+        name: String,
+        /// The query (`lorewright query --help`).
+        query: String,
+    },
     /// Delete a saved view.
-    Rm { name: String },
+    Rm {
+        /// The view's name.
+        name: String,
+    },
 }
 
 type Res<T> = Result<T, String>;
@@ -530,8 +753,13 @@ fn main() -> ExitCode {
         Err(e) => e.exit(),
     };
     lift_globals(&mut cli);
+    let json = cli.json;
     match run(cli) {
         Ok(code) => code,
+        Err(e) if json => {
+            eprintln!("{}", json!({ "error": e }));
+            ExitCode::from(2)
+        }
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::from(2)
@@ -567,32 +795,9 @@ fn lift_globals(cli: &mut Cli) {
     *words = kept;
 }
 
-/// The plugins built into the CLI: the ones with no UI.
+/// Every plugin: the built-in ones (one list, shared with the app) and installed extensions.
 fn plugins() -> lorewright_plugin::Plugins {
-    let mut list: Vec<&'static dyn lorewright_plugin::Plugin> = vec![
-        // First, so its map steps run first in `lorewright build`.
-        &lorewright_map::MAP,
-        &lorewright_lore_rules::LORE_RULES,
-        &lorewright_gm_notes::GM_NOTES,
-        &lorewright_publish::PUBLISH,
-        &lorewright_lineage::LINEAGE,
-        &lorewright_ties::TIES,
-        &lorewright_graph::GRAPH,
-        &lorewright_roles::ROLES,
-        &lorewright_knowledge::KNOWLEDGE,
-        &lorewright_timeline::TIMELINE,
-        &lorewright_export::EXPORT,
-        &lorewright_handout::HANDOUT,
-        &lorewright_calendar::CALENDAR,
-        &lorewright_rpg_pack::RPG_PACK,
-    ];
-    // Then every extension installed on this computer, as plugins like the rest.
-    list.extend(
-        lorewright_extension_host::all()
-            .into_iter()
-            .map(|e| e as &'static dyn lorewright_plugin::Plugin),
-    );
-    lorewright_plugin::Plugins::new(list)
+    lorewright_registry::all()
 }
 
 fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
@@ -745,6 +950,20 @@ fn need(root: &std::path::Path, id: &str) -> Res<()> {
 fn run(cli: Cli) -> Res<ExitCode> {
     if let Cmd::Extension(e) = &cli.cmd {
         return cmd_extension(e, cli.json);
+    }
+    // These need no vault: they describe the CLI (and read plugin switches if there is one).
+    match &cli.cmd {
+        Cmd::Commands { name } => return cmd_commands(&cli, name),
+        Cmd::Agents {
+            write,
+            for_,
+            out,
+            generic,
+        } => return cmd_agents(&cli, *write, for_, out.as_deref(), *generic),
+        Cmd::Plugin(words) if words.iter().skip(1).any(|a| a == "--help" || a == "-h") => {
+            return cmd_commands(&cli, &words[..1]);
+        }
+        _ => {}
     }
     let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
     // The vault's switched-on plugins add their checker rules and traits.
@@ -928,17 +1147,15 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
         Cmd::Callouts { css } => cmd_callouts(&cx, css),
         Cmd::Rules => cmd_rules(&cx),
-        Cmd::Extension(_) => unreachable!("handled before the vault opens"),
+        Cmd::Extension(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
+            unreachable!("handled before the vault opens")
+        }
         Cmd::Plugin(words) => {
             let (name, args) = words.split_first().ok_or("no command given")?;
             let settings = lorewright_plugin::Settings::load(&cx.root)?;
             let command = plugins()
                 .command(&settings, name)
                 .ok_or_else(|| format!("no command '{name}' (lorewright --help, lorewright plugins)"))?;
-            if args.iter().any(|a| a == "--help" || a == "-h") {
-                println!("lorewright {} {}", command.name, command.about);
-                return Ok(ExitCode::SUCCESS);
-            }
             let pcx = lorewright_plugin::CommandCx {
                 root: &cx.root,
                 vault: &cx.vault,
@@ -2702,5 +2919,250 @@ mod tests {
             panic!("kin is a plugin's command")
         };
         assert_eq!(words, &["kin", "Esk", "--up", "1"]);
+    }
+}
+
+/// The plugin switches of the vault at `root`, or the defaults when it has none (or isn't one).
+fn settings_or_default(root: &std::path::Path) -> lorewright_plugin::Settings {
+    lorewright_plugin::Settings::load(root).unwrap_or_default()
+}
+
+fn catalogue(cli: &Cli, generic: bool) -> Vec<agents::Entry> {
+    use clap::CommandFactory;
+    let settings = if generic {
+        lorewright_plugin::Settings::default()
+    } else {
+        settings_or_default(&cli.root)
+    };
+    let all = if generic {
+        lorewright_plugin::Plugins::new(lorewright_registry::built_in())
+    } else {
+        plugins()
+    };
+    let built_in: Vec<&str> = lorewright_registry::built_in()
+        .iter()
+        .map(|p| p.info().id)
+        .collect();
+    let mut list = agents::catalogue(&Cli::command(), &all, &settings, &|id| !built_in.contains(&id));
+    if generic {
+        list.retain(|e| e.on);
+    }
+    list
+}
+
+fn cmd_commands(cli: &Cli, name: &[String]) -> Res<ExitCode> {
+    use clap::CommandFactory;
+    let list = catalogue(cli, false);
+    if !name.is_empty() {
+        let want = name.join(" ");
+        let found: Vec<&agents::Entry> = list
+            .iter()
+            .filter(|e| e.name == want || e.name.starts_with(&format!("{want} ")))
+            .collect();
+        if found.is_empty() {
+            let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
+            let near = names
+                .iter()
+                .min_by_key(|n| agents::distance(n, &want))
+                .map(|n| format!(" (did you mean '{n}'?)"))
+                .unwrap_or_default();
+            return Err(format!(
+                "no command '{want}'{near}: `lorewright commands` lists them"
+            ));
+        }
+        if cli.json {
+            let v: Vec<Json> = found.iter().map(|e| agents::to_json(e)).collect();
+            println!(
+                "{}",
+                if v.len() == 1 {
+                    v[0].clone()
+                } else {
+                    Json::Array(v)
+                }
+            );
+        } else {
+            let text: Vec<String> = found.iter().map(|e| agents::full_text(e)).collect();
+            print!("{}", text.join("\n"));
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if cli.json {
+        let globals: Vec<Json> = agents::global_options(&Cli::command())
+            .iter()
+            .map(|a| json!({"name": a.name, "kind": a.kind, "value": a.value, "help": a.help, "default": a.default}))
+            .collect();
+        println!(
+            "{}",
+            json!({
+                "program": "lorewright",
+                "version": env!("CARGO_PKG_VERSION"),
+                "global_options": globals,
+                "effects": {
+                    "read": "changes nothing",
+                    "write": "changes notes in the vault: checked first, refused (exit 1) if it adds checker errors, journalled so `lorewright undo` takes it back; --dry-run prints the diff instead",
+                    "files": "writes files outside the notes (an export, a website, a handout)",
+                    "git": "commits, pulls or pushes the vault's git repository",
+                    "computer": "installs or removes extensions on this computer",
+                },
+                "exit_codes": {"0": "done", "1": "a change was refused, or check found errors", "2": "the command failed: the message is on stderr (as {\"error\": ...} with --json)"},
+                "commands": list.iter().map(agents::to_json).collect::<Vec<_>>(),
+            })
+        );
+    } else {
+        print!("{}", agents::text_list(&list));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_agents(
+    cli: &Cli,
+    write: bool,
+    targets: &[String],
+    out: Option<&std::path::Path>,
+    generic: bool,
+) -> Res<ExitCode> {
+    use clap::CommandFactory;
+    let list = catalogue(cli, generic);
+    let vault = (!generic).then(|| agents::vault_name(&cli.root)).flatten();
+    let skill = agents::skill_md(&list, vault.as_deref());
+    let reference = agents::reference_md(&list, &agents::global_options(&Cli::command()));
+    let files: Vec<(PathBuf, String)> = if let Some(dir) = out {
+        vec![
+            (dir.join("SKILL.md"), skill.clone()),
+            (dir.join("reference.md"), reference.clone()),
+        ]
+    } else if write {
+        if !cli.root.join("docs").is_dir() && !generic {
+            return Err(format!(
+                "{} has no docs/ folder: run this from the vault's root, or pass --root",
+                cli.root.display()
+            ));
+        }
+        let targets: Vec<String> = if targets.is_empty() {
+            agents::TARGETS.iter().map(|t| t.to_string()).collect()
+        } else {
+            targets.iter().map(|t| t.trim().to_lowercase()).collect()
+        };
+        if let Some(bad) = targets.iter().find(|t| !agents::TARGETS.contains(&t.as_str())) {
+            return Err(format!("no agent '{bad}': claude, codex or gemini"));
+        }
+        let read = |rel: &str| std::fs::read_to_string(cli.root.join(rel)).ok();
+        agents::files_for(&targets, &skill, &reference, &read)
+            .into_iter()
+            .map(|(rel, text)| (cli.root.join(rel), text))
+            .collect()
+    } else {
+        print!("{skill}");
+        return Ok(ExitCode::SUCCESS);
+    };
+    let mut written = Vec::new();
+    for (path, text) in &files {
+        let same = std::fs::read_to_string(path).ok().as_deref() == Some(text.as_str());
+        if !cli.dry_run && !same {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            }
+            std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        let shown = path
+            .strip_prefix(&cli.root)
+            .unwrap_or(path)
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        written.push((
+            shown,
+            if same {
+                "unchanged"
+            } else if cli.dry_run {
+                "would write"
+            } else {
+                "written"
+            },
+        ));
+    }
+    if cli.json {
+        let v: Vec<Json> = written
+            .iter()
+            .map(|(p, s)| json!({"path": p, "status": s}))
+            .collect();
+        println!("{}", Json::Array(v));
+    } else {
+        for (p, s) in &written {
+            println!("{s:<11} {p}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod agent_tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    fn generic() -> Vec<agents::Entry> {
+        let cli = Cli::try_parse_from(["lorewright", "commands"]).unwrap();
+        catalogue(&cli, true)
+    }
+
+    /// An agent learns the CLI from its help, so every command must explain its arguments and
+    /// show how it is used.
+    #[test]
+    fn every_command_explains_itself() {
+        let mut missing = Vec::new();
+        for e in generic() {
+            if e.summary.is_empty() {
+                missing.push(format!("{}: no summary", e.name));
+            }
+            if e.source == "built-in" {
+                for a in &e.args {
+                    if a.help.trim().is_empty() {
+                        missing.push(format!("{}: {} has no help", e.name, a.name));
+                    }
+                }
+                let trivial = e.args.is_empty()
+                    || e.name.starts_with("extension ")
+                    || e.name.starts_with("maps ")
+                    || e.name.starts_with("views ");
+                if e.examples.is_empty() && !trivial {
+                    missing.push(format!("{}: no examples", e.name));
+                }
+            } else if e.details.is_empty() || e.examples.is_empty() {
+                missing.push(format!("{} ({}): no help or no examples", e.name, e.source));
+            }
+        }
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    /// `skills/lorewright/` in the repository is the skill for any vault, written by
+    /// `lorewright agents --generic --out skills/lorewright`. Run the tests with
+    /// `LOREWRIGHT_BLESS=1` to rewrite it after changing a command.
+    #[test]
+    fn shipped_skill_is_up_to_date() {
+        let list = generic();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/lorewright");
+        let want = [
+            ("SKILL.md", agents::skill_md(&list, None)),
+            (
+                "reference.md",
+                agents::reference_md(&list, &agents::global_options(&Cli::command())),
+            ),
+        ];
+        for (file, text) in want {
+            let path = dir.join(file);
+            if std::env::var_os("LOREWRIGHT_BLESS").is_some() {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(&path, &text).unwrap();
+                continue;
+            }
+            let have = std::fs::read_to_string(&path)
+                .unwrap_or_default()
+                .replace("\r\n", "\n");
+            assert!(
+                have == text,
+                "{} is out of date: run `LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill`",
+                path.display()
+            );
+        }
     }
 }

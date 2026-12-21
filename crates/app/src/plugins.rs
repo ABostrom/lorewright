@@ -2,43 +2,18 @@
 
 use gpui_kit::{App, Entity, Hsla, Subscription};
 use lorewright_core::{Schema, Vault};
-use lorewright_plugin_ui::{Host, HostEvent, HostRef, OnEvent, Plugin, Plugins, UiPlugin};
+use lorewright_plugin_ui::{Host, HostEvent, HostRef, OnEvent, Plugins, UiPlugin};
 
 use crate::state::{Lore, LoreEvent};
 
 /// Plugins with views, in the order their buttons appear.
 pub fn with_views() -> Vec<&'static dyn UiPlugin> {
-    vec![
-        &lorewright_map::MAP,
-        &lorewright_graph::GRAPH,
-        &lorewright_lineage::LINEAGE,
-        &lorewright_knowledge::KNOWLEDGE,
-        &lorewright_generate::GENERATE,
-        &lorewright_timeline::TIMELINE,
-        &lorewright_handout::HANDOUT,
-        &lorewright_calendar::CALENDAR,
-        &lorewright_publish::PUBLISH,
-    ]
+    lorewright_registry::with_views()
 }
 
-/// Every plugin compiled in, views or not.
+/// Every plugin compiled in, views or not, then the extensions installed on this computer.
 pub fn all() -> Plugins {
-    let mut list: Vec<&'static dyn Plugin> = Vec::new();
-    for p in with_views() {
-        list.push(p);
-    }
-    list.push(&lorewright_lore_rules::LORE_RULES);
-    list.push(&lorewright_gm_notes::GM_NOTES);
-    list.push(&lorewright_ties::TIES);
-    list.push(&lorewright_roles::ROLES);
-    list.push(&lorewright_export::EXPORT);
-    list.push(&lorewright_rpg_pack::RPG_PACK);
-    // Extensions installed on this computer: their checks, commands and types join the rest,
-    // and Settings switches them like any other plugin.
-    for e in lorewright_extension_host::all() {
-        list.push(e);
-    }
-    Plugins::new(list)
+    lorewright_registry::all()
 }
 
 /// The vault's plugin switches (`.lorewright/plugins.toml`); a file that won't read leaves every

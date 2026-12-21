@@ -36,12 +36,36 @@ impl Plugin for HandoutPlugin {
         vec![
             Command {
                 name: "handout",
-                about: "handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--check]: write a handout for the players",
+                about: "<note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check]: write a handout for the players",
+                help: concat!(
+                    "Arguments:\n",
+                    "  <note>            a handout note (or any note: then its whole public text)\n",
+                    "Options:\n",
+                    "  --style S         page style (default from the note's format; extra styles in .lorewright/handouts/)\n",
+                    "  --paper A4|Letter paper size (default from the vault's settings)\n",
+                    "  --title, --no-title  print the note's name as a title, or not\n",
+                    "  --out FILE        where to write; the extension picks PDF, PNG or HTML\n",
+                    "  --pdf|--png|--html  the kind, when --out is left out (default PDF, written beside the vault, kept out of git)\n",
+                    "  --check           write nothing; report names the players aren't meant to see yet, missing pictures\n",
+                    "Needs Chrome or Edge for PDF and PNG. The players' part is the \"For the players\" callout.\n",
+                    "Examples:\n",
+                    "  lorewright handout \"The Reeve's Summons\" --check --json\n",
+                    "  lorewright handout \"The Reeve's Summons\" --out summons.pdf"
+                ),
                 run: run_handout,
             },
             Command {
                 name: "handouts",
-                about: "handouts [--campaign C] [--from NOTE] [--export pdf|png|html]: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all",
+                about: "[--campaign C] [--from NOTE] [--export pdf|png|html]: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all",
+                help: concat!(
+                    "Options:\n",
+                    "  --campaign C        only this campaign's handouts\n",
+                    "  --from NOTE         only the handouts this note (a session) links to\n",
+                    "  --export pdf|png|html  also write each one\n",
+                    "Examples:\n",
+                    "  lorewright handouts --json\n",
+                    "  lorewright handouts --from \"Session 3\" --export pdf"
+                ),
                 run: run_list,
             },
         ]

@@ -17,7 +17,7 @@ The checker then reports:
 
 | Finding | When |
 |---|---|
-| page behind its code | covered files changed in commits after `verified_at` (names up to five) |
+| page behind its code | covered files that differ between `verified_at` and the commit checked out (names up to five) |
 | covers matches no file | a glob names nothing: the code moved and the page didn't |
 | verified_at is not a commit | the stamp names no commit in the repository |
 

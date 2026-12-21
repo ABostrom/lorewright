@@ -15,19 +15,11 @@ lorewright-build = { path = "../build" }
 lorewright-site = { path = "../site" }
 lorewright-gen = { path = "../gen" }
 lorewright-plugin = { path = "../plugin" }
+lorewright-registry = { path = "../registry" }
 lorewright-extension-host = { path = "../extension-host" }
-lorewright-lore-rules = { path = "../plugins/lore-rules" }
-lorewright-gm-notes = { path = "../plugins/gm-notes" }
 lorewright-publish = { path = "../plugins/publish" }
 lorewright-lineage = { path = "../plugins/lineage" }
-lorewright-ties = { path = "../plugins/ties" }
-lorewright-graph = { path = "../plugins/graph" }
-lorewright-roles = { path = "../plugins/roles" }
-lorewright-map = { path = "../plugins/map" }
-lorewright-rpg-pack = { path = "../plugins/rpg-pack" }
 lorewright-knowledge = { path = "../plugins/knowledge" }
-lorewright-export = { path = "../plugins/export" }
 lorewright-handout = { path = "../plugins/handout" }
-lorewright-calendar = { path = "../plugins/calendar" }
 clap.workspace = true
 serde_json.workspace = true
