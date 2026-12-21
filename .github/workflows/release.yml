@@ -17,10 +17,11 @@ permissions:
 env:
   PUBLISH_REPO: ${{ github.repository }}
   OLD_REPO: ${{ vars.RELEASES_REPO }}
-# A newer push to the same branch makes an older build pointless.
+# One build at a time per branch. A running build always finishes (cancelling it on every merge
+# meant none ever did when merges came quickly); GitHub keeps only the newest one waiting.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: false
 jobs:
   windows:
     runs-on: windows-latest
