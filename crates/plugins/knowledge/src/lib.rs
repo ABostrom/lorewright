@@ -7,13 +7,14 @@
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::vault::{Target, Vault};
 use lorewright_core::visibility::{Audience, Hidden, blocks};
-use lorewright_plugin::{Callout, CheckRule, Command, CommandCx, Info, Kind, Plugin};
+use lorewright_plugin::{Action, ActionCx, Callout, CheckRule, Command, CommandCx, Info, Kind, Plugin};
 use serde_json::{Value, json};
 
 pub mod model;
 pub mod render;
 #[cfg(feature = "ui")]
 pub mod view;
+pub mod write;
 
 use model::{Case, Claim, Holder, Knowledge, Stance};
 
@@ -21,6 +22,52 @@ pub struct KnowledgePlugin;
 
 /// The plugin, for the app's and the CLI's lists.
 pub static KNOWLEDGE: KnowledgePlugin = KnowledgePlugin;
+
+/// Claim tools: the right-click actions that turn selected words into a claim. Experimental and
+/// off until a vault switches it on (Plugins page, or `lorewright plugins --on claim-tools`).
+pub struct ClaimTools;
+
+pub static CLAIM_TOOLS: ClaimTools = ClaimTools;
+
+impl Plugin for ClaimTools {
+    fn info(&self) -> Info {
+        Info {
+            id: "claim-tools",
+            name: "Claim tools (experimental)",
+            about: "Right-click selected words to make them a false claim, a secret truth or an open question",
+            kind: Kind::Tool,
+            on_by_default: false,
+        }
+    }
+
+    /// Right-click on selected text: make it a false claim, a secret truth or an open question.
+    fn actions(&self) -> Vec<Action> {
+        let one = |id, label: &str, about| Action {
+            id,
+            label: label.to_string(),
+            about,
+            when: lorewright_core::action::with_selection,
+            run: claim_from_selection,
+        };
+        vec![
+            one(
+                "claim-false",
+                "Make it a false claim",
+                "The selected words become a [!claim] callout with truth:: false, ready for who tells it",
+            ),
+            one(
+                "claim-secret",
+                "Make it a secret truth",
+                "The selected words become a [!truth] callout, kept from the players",
+            ),
+            one(
+                "claim-open",
+                "Make it an open question",
+                "The selected words become a [!claim] callout with truth:: open, never settled",
+            ),
+        ]
+    }
+}
 
 impl Plugin for KnowledgePlugin {
     fn info(&self) -> Info {
@@ -181,6 +228,30 @@ impl lorewright_plugin_ui::UiPlugin for KnowledgePlugin {
             make: view::make,
         }]
     }
+}
+
+/// The right-click actions' run: wrap the selection in the open note's body.
+fn claim_from_selection(cx: &ActionCx, ops: &mut lorewright_core::ops::Ops) -> Result<String, String> {
+    let kind = match cx.action {
+        "claim-false" => write::NewClaim::False,
+        "claim-secret" => write::NewClaim::Secret,
+        "claim-open" => write::NewClaim::Open,
+        other => return Err(format!("no claim action called '{other}'")),
+    };
+    let n = cx.note.ok_or("open a note first")?;
+    let sel = cx
+        .selection
+        .clone()
+        .ok_or("select the words that are claimed first")?;
+    let note = &cx.vault.notes[n];
+    let body = write::wrap_selection(&note.body, sel, kind)?;
+    ops.set_body(&note.stem, &body)?;
+    Ok(match kind {
+        write::NewClaim::False => "Made a false claim. Add who tells it: told_by:: [[Name]] (lie)",
+        write::NewClaim::Secret => "Made a secret truth: kept from the players",
+        write::NewClaim::Open => "Made an open question",
+    }
+    .to_string())
 }
 
 fn note(v: &Vault, name: &str) -> Result<usize, String> {

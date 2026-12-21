@@ -13,7 +13,7 @@ covers:
   - crates/app/src/editor.rs
   - crates/app/src/complete.rs
   - crates/app/src/wikilinks.rs
-verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
+verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 ---
 # Note editor
 
@@ -36,6 +36,9 @@ The open note, in one of three modes (**Ctrl E** cycles them):
   preview ([[Hover previews]]). An unwritten link (italic) creates its note when clicked.
 - **Headings**: **Ctrl Shift O** jumps to one.
 - **Selection to note**: select text and press **Ctrl Shift N** ([[Turn selected text into a note]]).
+- **Right-click** on selected text lists what the switched-on plugins offer for it first (the
+  experimental Claim tools plugin's "Make it a false claim", "Make it a secret truth", "Make it an open
+  question"), then Cut, Copy and Paste. Each runs as one undoable change.
 - **Edits from elsewhere**: when the file changes on disk (Obsidian, git, the command line), the
   editor reloads it, unless you have unsaved typing in it.
 - **Text size**: **Ctrl =** and **Ctrl -** zoom, **Ctrl 0** goes back to the size set in
