@@ -31,6 +31,8 @@ use crate::wit::lorewright::plugin::types as wt;
 pub(crate) const QUICK: Duration = Duration::from_secs(5);
 /// A handler at a save, which the person typing waits for.
 const SAVE: Duration = Duration::from_secs(1);
+/// Every rule over every note; a save checks too, off the window's thread.
+const CHECK: Duration = Duration::from_secs(30);
 /// A command, an export, an import, a build step: work over a whole vault.
 const LONG: Duration = Duration::from_secs(120);
 /// A job says how far it has got and can be stopped, so this only ends one that never would.
@@ -88,6 +90,7 @@ struct Parts {
     points: Vec<Point>,
     hooks: Vec<Hook>,
     contracts: Vec<Contract>,
+    uses: &'static [&'static str],
     panels: Vec<PanelSpec>,
     hides: Option<Hides>,
 }
@@ -133,7 +136,7 @@ impl Package {
     /// Start an instance looking at `place`.
     pub(crate) fn start(&self, place: &Place) -> Result<Instance, String> {
         let code = crate::engine::compiled(&self.dir.join("plugin.wasm"))?;
-        Instance::start(self.id, &code, place, self.needs())
+        Instance::start(self.id, &code, place, self.needs(), self.parts().uses)
     }
 
     /// Stop its instances and free their memory. The next call starts another.
@@ -540,7 +543,7 @@ impl Package {
     /// What all its rules find. They run in one call, so that they can share their work.
     fn check(&self, cx: &Cx) -> Result<HashMap<String, Result<Vec<Finding>, String>>, Broken> {
         let rules: Vec<String> = self.manifest.rules.iter().map(|r| r.kind.clone()).collect();
-        let call = Call::new(cx.vault, Some(cx.schema), LONG);
+        let call = Call::new(cx.vault, Some(cx.schema), CHECK);
         let found = self.call(&call, |p, s| p.lorewright_plugin_checks().call_run(s, &rules))?;
         Ok(found
             .into_iter()
@@ -861,6 +864,7 @@ impl Parts {
                     }
                 })
                 .collect(),
+            uses: leak_list(&m.uses.iter().map(|u| u.name.clone()).collect::<Vec<_>>()),
             contracts: m
                 .contracts
                 .iter()

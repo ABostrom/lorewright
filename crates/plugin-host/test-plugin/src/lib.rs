@@ -6,7 +6,7 @@ use lorewright_plugin_kit::core::tx::Edit;
 use lorewright_plugin_kit::panel::{
     Cx, Dock, Event, Node, Panel, PanelSpec, Props, Request, Saved, Shape, at, button, circle, column, text,
 };
-use lorewright_plugin_kit::plugin::contract::{Contract, Function, Seat};
+use lorewright_plugin_kit::plugin::contract::{Contract, Function, Seat, Use};
 use lorewright_plugin_kit::plugin::{
     Command, CommandCx, Effect, Hidden, Hides, Info, Job, JobCx, Kind, Needs, Plugin, Terms, Trust,
 };
@@ -15,8 +15,10 @@ lorewright_plugin_kit::export!(TEST);
 static TEST: Test = Test;
 struct Test;
 
-const ECHO: Function<String, String> = Function::new("test.echo", "1.0", "say");
-const FAR: Function<String, String> = Function::new("test.far", "1.0", "say");
+const ECHO: Function<String, String> = Function::new("test-plugin.echo", "1.0", "say");
+/// One it doesn't say it uses.
+const UNSAID: Function<String, String> = Function::new("native.near", "1.0", "say");
+const FAR: Function<String, String> = Function::new("native.far", "1.0", "say");
 
 impl Plugin for Test {
     fn info(&self) -> Info {
@@ -59,11 +61,12 @@ impl Plugin for Test {
 
     fn contracts(&self) -> Vec<Contract> {
         vec![
-            Contract::new("test.echo", "1.0", "Says it back").answer(&ECHO, |seat, what| {
+            Contract::new("test-plugin.echo", "1.0", "Says it back").answer(&ECHO, |seat, what| {
                 Ok(match what.as_str() {
-                    // Straight back out, to whoever provides `test.far`.
+                    // Straight back out, to whoever provides `native.far`.
                     "far" => FAR.ask(seat, &"far".into()).map_err(|e| e.to_string())?,
-                    "loop" => ECHO.ask(seat, &what).map_err(|e| e.to_string())?,
+                    "unsaid" => UNSAID.ask(seat, &what).map_err(|e| e.to_string())?,
+                "loop" => ECHO.ask(seat, &what).map_err(|e| e.to_string())?,
                     "notes" => seat.vault.notes.iter().map(|n| n.body.as_str()).collect(),
                     "disk" => format!(
                         "{:?}",
@@ -75,6 +78,10 @@ impl Plugin for Test {
                 })
             }),
         ]
+    }
+
+    fn uses(&self) -> Vec<Use> {
+        vec![FAR.used("Says things further off"), ECHO.used("Asks itself, for a loop")]
     }
 
     fn hides(&self) -> Option<Hides> {
@@ -95,7 +102,7 @@ impl Plugin for Test {
 
     fn panels(&self) -> Vec<PanelSpec> {
         vec![PanelSpec {
-            role: "test",
+            role: "test-plugin.counter",
             title: "Test",
             tip: "",
             icon: "flask",

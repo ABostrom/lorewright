@@ -2,6 +2,9 @@
 //! from here, so a plugin added to [`list`] is a command, a check, a build step and (with the
 //! `ui` feature) a panel everywhere at once.
 
+/// What packaged plugins have printed since this was last asked, for whoever is writing one.
+pub use lorewright_plugin_host::take_log;
+
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -385,6 +388,32 @@ mod tests {
         let mut out = vec![c.render_help().to_string(), c.render_long_help().to_string()];
         out.extend(c.get_subcommands().flat_map(helps));
         out
+    }
+
+    /// Every panel in one of Lorewright's roles, in each of the role's modes, keeps only what another
+    /// panel in that role can start from.
+    #[test]
+    fn panels_keep_what_their_role_promises() {
+        use lorewright_panel::{Driver, Props, Saved, roles};
+        for spec in built_in().into_iter().flat_map(|p| p.panels()) {
+            let role = roles::known(spec.role).unwrap();
+            for mode in role.modes {
+                let shared = Props::new().with("mode", *mode);
+                let shared = if role.query {
+                    shared.with("query", "character")
+                } else {
+                    shared
+                };
+                let saved = Saved {
+                    shared: shared.clone(),
+                    own: "what another plugin wrote".into(),
+                };
+                let d = Driver::reopen(spec.make, saved, lorewright_core::Vault::empty(), None);
+                let kept = d.panel().save();
+                assert_eq!(role.problems(&kept), [""; 0]);
+                assert_eq!(kept.shared, shared, "{}", spec.role);
+            }
+        }
     }
 
     #[test]

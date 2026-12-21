@@ -9,10 +9,10 @@
 //! #[derive(serde::Serialize, serde::Deserialize)]
 //! pub struct Greeting { pub note: String }
 //!
-//! pub const GREET: Function<Greeting, String> = Function::new("hello", "1.0", "greet");
+//! pub const GREET: Function<Greeting, String> = Function::new("greeter.hello", "1.0", "greet");
 //!
 //! // One plugin provides it (`Plugin::contracts`):
-//! let mine = Contract::new("hello", "1.0", "Says hello to a note")
+//! let mine = Contract::new("greeter.hello", "1.0", "Says hello to a note")
 //!     .answer(&GREET, |_, g| Ok(format!("Hello {}", g.note)));
 //!
 //! // Another asks, and carries on without when nobody does:
@@ -20,7 +20,7 @@
 //! let seat = Seat { vault: &vault, schema: None, reader: Trust::Full };
 //! let ask = Greeting { note: "Edda".into() };
 //! assert_eq!(GREET.ask(&seat, &ask), Err(Problem::Unavailable));
-//! # assert_eq!(mine.name, "hello");
+//! # assert_eq!(mine.name, "greeter.hello");
 //! ```
 //!
 //! What crosses is JSON, so the two plugins may be built apart, by different people, in different
@@ -151,6 +151,16 @@ impl Contract {
     }
 }
 
+/// A contract a plugin asks others for, and what for: shown to the user, and in the sandbox the only
+/// ones it may ask. It must do without when there is no provider ([`Problem::Unavailable`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Use {
+    pub contract: &'static str,
+    /// The oldest version that has what it needs.
+    pub version: &'static str,
+    pub about: &'static str,
+}
+
 /// One function of a contract: its name, with the types it takes and gives.
 pub struct Function<A, R> {
     contract: &'static str,
@@ -168,6 +178,15 @@ impl<A: Serialize, R: DeserializeOwned> Function<A, R> {
             version,
             name,
             types: PhantomData,
+        }
+    }
+
+    /// What [`crate::Plugin::uses`] says of it: `about` is what the plugin does with the answer.
+    pub const fn used(&self, about: &'static str) -> Use {
+        Use {
+            contract: self.contract,
+            version: self.version,
+            about,
         }
     }
 

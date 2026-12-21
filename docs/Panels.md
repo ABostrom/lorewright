@@ -27,6 +27,10 @@ impl Panel for Counter {
 
 `PanelSpec` describes it: its role, title, home and place in the workspaces, and the function that
 makes it. Layouts and hand-overs find a panel by its **role** (`map`, `graph`), never by plugin.
+`roles::ROLES` lists Lorewright's roles and what each promises: the modes it has, and whether it takes
+a query. That is what `Saved::shared` holds, so a panel put in another's place starts where the last
+one was. Everything else a panel keeps goes in `own`. A panel of a new kind has the role
+`<plugin id>.<name>`.
 
 | Method | Asked for |
 |---|---|
@@ -42,10 +46,18 @@ makes it. Layouts and hand-overs find a panel by its **role** (`map`, `graph`), 
 (`cx.change`), open one, hand a query to another panel, start a job. They are done after `event`
 returns, and a change's or a job's outcome arrives as `Event::Done`.
 
+**A note is its path** (`People/Edda Vey.md`) in every event, request, prop and drop: names can be
+shared by two notes. `cx.note` is the open one.
+
 `cx` also knows a little of the panels around it. `cx.takers()` lists the ones a query can be handed
-to, for "Show on timeline" buttons. `cx.shared(topic)` reads a value any panel may `share`, and
-everyone hears `Event::Shared` when it changes. The vault's saved views are such a value:
-`cx.saved_views()` and `cx.edit_views(..)`, and Lorewright writes the list to the vault.
+to, for "Show on timeline" buttons. A panel can `cx.share` a value under a topic of its plugin's own;
+others read it with `cx.shared("<plugin>/<topic>")`, and hear `Event::Shared` when it changes.
+
+The vault's saved views belong to Lorewright. `cx.saved_views()` reads them and `cx.edit_views(edit)`
+asks for one change (`views::Edit`: save, rename, delete, move...), made to the list as it then is, so
+two panels never undo each other's. Every panel hears `Event::ViewsChanged`.
+
+Panels have no clock of their own: `cx.after(key, wait)` sends `Event::Tick` later.
 
 ## Widgets
 
@@ -72,7 +84,6 @@ by opening another note sends its text after that note is open.
 
 An input is also done when the user leaves it, on the way to Cancel perhaps, so never act on that:
 give the button that acts `enter`, and Enter presses it.
-`note` links open their note by themselves.
 
 A panel can't know how wide it is. Say what should happen instead: a `row` that may `wrap`, or one
 with `stack-under`, whose children go one under another when there is less room than that.
@@ -102,6 +113,10 @@ Maps, graphs and timelines draw shapes in layers on a `canvas`. Lorewright pans,
 under the pointer, shows tips and moves dragged shapes, without asking the panel. Points are in units
 of the panel's choosing. A shape with a key can be clicked; with `drag` it can be dragged.
 
+Pointing at things needs no answer from the panel. A shape's `hover-colour`, `hover-fill` and
+`hover-size` are how it looks while the user points at it or at a shape it names in `near`; one with
+`only-near` is drawn only then; and with `focus-hover` on the canvas, everything else fades.
+
 Split what changes often from what doesn't: a map's painted picture, its places and the editing
 handles are three layers, so moving a handle asks only for the last one again.
 
@@ -116,12 +131,9 @@ d.click("add");
 assert!(d.shows("1 so far"));
 ```
 
-`d.set` gives a control a value, `d.drag_shape` drags, `d.asked()` returns the requests made, and
-`d.done` answers one. `d.make_changes` makes the changes asked for in memory, so a test can go on from
-there.
-
 `d.set` gives a control a value, `d.typing` types without finishing and `d.enter` presses Enter.
 `d.drag_shape` drags a shape. `d.asked()` returns the requests made, and `d.done` answers one.
+`d.make_changes` makes the changes asked for in memory, so a test can go on from there.
 
 A row is clicked by its key like anything else, and chosen as the app would choose it;
 `d.click_as` holds Ctrl or Shift. `d.right_click(row, "rename")` picks from its menu, `d.drag_onto`

@@ -92,7 +92,7 @@ fn manifest_of(wasm: &Path) -> Result<String, String> {
     let nothing = Vault::empty();
     let call = Call::new(&nothing, None, Duration::from_secs(10));
     let code = crate::engine::compiled(wasm)?;
-    let mut i = Instance::start("", &code, &Place::of(&call), &Default::default())?;
+    let mut i = Instance::start("", &code, &Place::of(&call), &Default::default(), &[])?;
     i.run(&call, |p, s| p.lorewright_plugin_plugin().call_manifest(s))
         .map_err(|e| format!("{}: {}", wasm.display(), e.why))
 }

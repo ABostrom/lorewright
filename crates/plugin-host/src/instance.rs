@@ -177,6 +177,7 @@ pub struct State {
     told: Told,
     told_around: Option<Around>,
     needs: Needs,
+    uses: &'static [&'static str],
     docs: &'static str,
     id: &'static str,
 }
@@ -220,6 +221,18 @@ impl wit::context::Host for State {
         // SAFETY: see `Lent`.
         let tell = self.lent.and_then(|l| l.tell).map(|t| unsafe { &*t });
         tell.is_none_or(|t| t(&line, part))
+    }
+}
+
+impl State {
+    fn may_ask(&self, contract: &str) -> Result<(), Problem> {
+        if self.uses.contains(&contract) {
+            return Ok(());
+        }
+        Err(Problem::Failed(format!(
+            "the plugin '{}' doesn't say that it uses '{contract}'",
+            self.id
+        )))
     }
 }
 
@@ -352,6 +365,7 @@ impl wit::contracts::Host for State {
     ) -> Result<String, wit::types::Problem> {
         self.lent()
             .map_err(Problem::Failed)
+            .and_then(|seat| self.may_ask(&contract).map(|()| seat))
             .and_then(|seat| contract::ask(&seat, &contract, &version, &function, &json))
             .map_err(to_problem)
     }
@@ -364,6 +378,7 @@ impl wit::contracts::Host for State {
         json: String,
     ) -> Vec<(String, String)> {
         self.lent()
+            .and_then(|seat| self.may_ask(&contract).map(|()| seat).map_err(|e| e.to_string()))
             .map(|seat| contract::ask_all(&seat, &contract, &version, &function, &json))
             .unwrap_or_default()
     }
@@ -439,7 +454,14 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn start(id: &'static str, code: &Component, place: &Place, needs: &Needs) -> Result<Self, String> {
+    /// `uses`: the contracts it may ask for.
+    pub fn start(
+        id: &'static str,
+        code: &Component,
+        place: &Place,
+        needs: &Needs,
+        uses: &'static [&'static str],
+    ) -> Result<Self, String> {
         let engine = engine();
         let mut linker: Linker<State> = Linker::new(engine);
         let link = |e: wasmtime::Error| format!("{e:#}");
@@ -467,6 +489,7 @@ impl Instance {
             told: Told::default(),
             told_around: None,
             needs: *needs,
+            uses,
             docs: place.docs_inside(),
             id,
         };
@@ -518,7 +541,10 @@ impl Instance {
             reader: to_trust(call.reader),
             today: ops::today(),
             settings: settings(state.id),
-            props: Vec::new(),
+            props: vec![wit::types::Prop {
+                name: "lorewright".into(),
+                value: wit::types::Value::Text(lorewright_plugin::manifest::API.into()),
+            }],
         };
         state.lent = Some(Lent {
             vault: call.vault,

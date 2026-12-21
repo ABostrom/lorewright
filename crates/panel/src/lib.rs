@@ -12,6 +12,7 @@ mod driver;
 mod event;
 mod node;
 mod panel;
+pub mod roles;
 mod value;
 
 pub use canvas::{

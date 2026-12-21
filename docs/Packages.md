@@ -1,0 +1,114 @@
+# Packages: plugins in a sandbox (2.0)
+
+A package is a plugin built as a WebAssembly component, `plugin.wasm`, beside the `plugin.toml` read off
+it. Lorewright's own plugins become packages like anyone else's, so any of them can be replaced.
+
+It is an alpha. Until 2.0.0 is frozen, a package runs only on the exact version of the interface it was
+built for. After that, Lorewright 2.x runs any package built for 2.0 up to its own version.
+
+## Making one
+
+Write the plugin as [Plugins.md](Plugins.md) says; nothing in it knows where it runs. Then a small crate
+turns it into a package:
+
+```toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+lorewright-plugin-kit = "2.0.0-alpha.1"
+```
+```rust
+lorewright_plugin_kit::export!(my_plugin::MINE);
+```
+
+```
+rustup target add wasm32-wasip2
+cargo run --release -p lorewright-plugin-host --example pack -- packages/ties target/packages
+LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
+```
+
+`packages/` holds one such crate for each bundled plugin. A package there with a built-in plugin's id
+runs instead of it.
+
+## What it sees
+
+| | |
+|---|---|
+| The notes, types and settings | in memory, as `cx.vault` and `cx.schema`, kept in step: after the first time, only what changed is sent |
+| `docs`, `.types`, `.lorewright` | as files under `/vault`, to read |
+| Folders in `needs().read` and `.write` | the same; `read: &["*"]` is every folder but the hidden ones |
+| A file or folder the user names or picks | lent for that call: a job's `cx.picked`, or a command's argument whose type is `PathBuf` |
+| Anything else on the computer, the network, other programs, environment variables | nothing |
+
+A plugin working for readers who may not see everything (a public site, an export for players) gets the
+vault with what they may not see already cut out of it, and no files at all. It can't leak what it was
+never given.
+
+`std::fs` works on those folders. Two traps: a path that climbs out of one folder into another
+(`maps/../images/a.png`) is refused, so build it with `lorewright_core::walk::beside`; and the
+`walkdir` crate finds nothing there, so use `lorewright_core::walk::files`.
+
+## What it may do
+
+- **Change notes**, through `cx.apply`, `cx.change` and the like. Lorewright checks the change with
+  every plugin's rules, writes it and keeps it for undo. Only notes, and files in `needs().write`, can
+  be changed, and never one in a hidden folder. Only the user can force a change the checker refuses.
+  `Ops::plan` in a sandbox knows only the plugin's own rules: `cx.try_out` asks Lorewright.
+- **Ask other plugins** for the [contracts](Plugins.md#contracts-the-same-as-plain-data-20) in `uses()`.
+- **Open** notes, web and mail links, and documents and pictures of the vault, but not programs.
+- **Print**: what it writes to standard output or error goes to a log. Run a command with
+  `LOREWRIGHT_LOG=1` set to see it.
+
+## When it goes wrong
+
+A crash, or a call that takes too long, is an error naming the plugin and why, and ends only that call;
+the next one starts it afresh. A save waits a second for it at most, a menu or a panel five, a check
+thirty, a command two minutes and a job an hour. It gets 1 GB of memory. There is a limit too on what
+one answer may hold: a panel's widgets, a list's rows, a layer's shapes, a picture's size (`MOST_*` in
+`crates/panel`).
+
+While a plugin that hides secrets (`hides()`) is off, missing or failing, Lorewright refuses to write
+anything for readers who shouldn't see them. The vault remembers which plugins those are.
+
+## What it costs
+
+Measured 21 December on 10,290 notes (Renascitur fifteen times over), on 4 cores:
+
+| | |
+|---|---|
+| Hearing of the whole vault, once for each instance | about 0.1 s |
+| One edit, then the plugin's checks | 0.05 to 0.13 s |
+| A check with nothing changed since | what the check itself takes |
+| Memory for one plugin at work | 3 to 70 MB |
+
+On Renascitur itself (686 notes) a command takes about 0.03 s instead of 0.02 s. Pictures are where a
+sandbox is slow: drawing all 121 place maps takes 16 s instead of 9 s.
+
+```
+cargo run --release -p lorewright-plugin-host --example measure -- /tmp/big target/packages/*
+```
+
+## Checking one against the plugin it replaces
+
+```
+python scripts/compare-packages.py ../Renascitur --cli target/release/lorewright
+cargo run --release -p lorewright-registry --example compare-panels -- ../Renascitur target/packages
+```
+
+The first runs every command in `scripts/compare-packages.txt` both ways and compares what is printed,
+the exit code and every file written. The second opens each panel both ways, goes from note to note and
+clicks things, and compares everything on show.
+
+## How the interface can grow
+
+`crates/plugin-wire/wit/plugin.wit` is what crosses the boundary. In WIT, adding a field to a record
+stops every older plugin from loading, so after the freeze:
+
+- what Lorewright tells a panel, or a panel asks, grows in the `more` props and the `other` cases;
+- what it tells any other call grows in the call's `props`, or in a new function to ask;
+- a new kind of plugin work is a new interface, which older plugins simply don't have;
+- a plugin that wants to know what it is running on reads the `lorewright` prop: the interface's version.
+
+A panel that uses a widget an older Lorewright doesn't know still opens: the widget's children are
+drawn in its place.

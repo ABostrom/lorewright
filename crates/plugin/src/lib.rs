@@ -209,6 +209,11 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
+    /// The contracts it asks other plugins for. In the sandbox it can ask for no others.
+    fn uses(&self) -> Vec<contract::Use> {
+        Vec::new()
+    }
+
     /// Handlers at named hook points (the core's, [`lorewright_core::hook::POINTS`], or another
     /// plugin's from [`Plugin::points`]): change a note's text as it is saved, refuse a publish,
     /// answer a save with more edits...

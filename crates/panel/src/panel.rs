@@ -96,7 +96,8 @@ pub type Make = &'static (dyn Fn(&Cx, Saved) -> Box<dyn Panel> + Sync);
 #[derive(Clone)]
 pub struct PanelSpec {
     /// What it stands in for (`map`, `graph`). Layouts, hand-overs and shared state find a panel by
-    /// this, so another plugin's panel with the same role takes its place. Never change it.
+    /// this, so another plugin's panel with the same role takes its place. Never change it. One of
+    /// [`crate::roles::ROLES`], which say what each promises, or `<plugin id>.<name>` for a new kind.
     pub role: &'static str,
     pub title: &'static str,
     pub tip: &'static str,

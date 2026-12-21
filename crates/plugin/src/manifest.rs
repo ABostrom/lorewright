@@ -87,6 +87,9 @@ pub struct Manifest {
     pub hooks: Vec<HookSpec>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contracts: Vec<ContractSpec>,
+    /// The contracts it asks for: `about` is what for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub uses: Vec<ContractSpec>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub panels: Vec<PanelEntry>,
 }
@@ -402,6 +405,15 @@ impl Manifest {
                     about: c.about.into(),
                 })
                 .collect(),
+            uses: p
+                .uses()
+                .into_iter()
+                .map(|u| ContractSpec {
+                    name: u.contract.into(),
+                    version: u.version.into(),
+                    about: u.about.into(),
+                })
+                .collect(),
             panels: p
                 .panels()
                 .into_iter()
@@ -506,6 +518,34 @@ impl Manifest {
             let hidden = self.needs.write.contains(f) && f.split('/').any(|p| p.starts_with('.'));
             if hidden || !folder_ok(f) {
                 out.push(format!("'{f}' isn't a folder of the vault it may ask for"));
+            }
+        }
+        // A name has one owner, so that two plugins never mean different things by it.
+        let own = format!("{}.", self.id);
+        for c in &self.contracts {
+            if !(c.name.starts_with(&own) || c.name.starts_with("lorewright.")) {
+                out.push(format!(
+                    "the contract '{}' should be named {own}<name>, or be one of Lorewright's (lorewright.<name>)",
+                    c.name
+                ));
+            }
+        }
+        for c in self.contracts.iter().chain(&self.uses) {
+            let number =
+                |v: &str| v.split('.').count() == 2 && v.split('.').all(|n| n.parse::<u32>().is_ok());
+            if !number(&c.version) {
+                out.push(format!(
+                    "the contract '{}' needs a version such as 1.0, not '{}'",
+                    c.name, c.version
+                ));
+            }
+        }
+        for p in &self.panels {
+            if !(p.role.starts_with(&own) || lorewright_panel::roles::known(&p.role).is_some()) {
+                out.push(format!(
+                    "the panel '{}' has the role '{}', which isn't one of Lorewright's: name it {own}<name>",
+                    p.title, p.role
+                ));
             }
         }
         if let Err(e) = Schema::from_texts(self.types.iter().map(String::as_str)) {

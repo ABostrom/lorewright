@@ -1019,6 +1019,11 @@ fn run(cli: Cli) -> Res<ExitCode> {
             for line in pcx.warnings.take() {
                 eprintln!("{line}");
             }
+            if std::env::var_os("LOREWRIGHT_LOG").is_some() {
+                for (plugin, line) in lorewright_registry::take_log() {
+                    eprintln!("[{plugin}] {line}");
+                }
+            }
             let out = out?;
             if !out.is_empty() {
                 println!("{}", out.trim_end());

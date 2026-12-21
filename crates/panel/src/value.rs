@@ -58,7 +58,7 @@ impl From<Vec<String>> for Value {
 
 /// Values by name, in the order they were set. Setting a name again replaces its value.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Props(Vec<(String, Value)>);
+pub struct Props(pub(crate) Vec<(String, Value)>);
 
 impl Props {
     pub fn new() -> Self {

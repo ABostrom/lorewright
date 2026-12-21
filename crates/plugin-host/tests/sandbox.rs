@@ -40,8 +40,8 @@ macro_rules! package {
     };
 }
 
-const FAR: Function<String, String> = Function::new("test.far", "1.0", "say");
-const ECHO: Function<String, String> = Function::new("test.echo", "1.0", "say");
+const FAR: Function<String, String> = Function::new("native.far", "1.0", "say");
+const ECHO: Function<String, String> = Function::new("test-plugin.echo", "1.0", "say");
 
 /// A plugin of Lorewright's own, for the package to talk to.
 struct Native;
@@ -57,7 +57,7 @@ impl Plugin for Native {
         }
     }
     fn contracts(&self) -> Vec<Contract> {
-        vec![Contract::new("test.far", "1.2", "").answer(&FAR, |_, s| Ok(format!("{s} away")))]
+        vec![Contract::new("native.far", "1.2", "").answer(&FAR, |_, s| Ok(format!("{s} away")))]
     }
 }
 static NATIVE: Native = Native;
@@ -171,6 +171,11 @@ fn contracts_go_in_out_and_never_round() {
         assert_eq!(say(Trust::Full, "hello").unwrap(), "hello");
         assert_eq!(say(Trust::Full, "far").unwrap(), "far away");
         assert!(matches!(say(Trust::Full, "loop"), Err(Problem::Failed(_))));
+        let unsaid = say(Trust::Full, "unsaid").unwrap_err().to_string();
+        assert!(
+            unsaid.contains("doesn't say that it uses 'native.near'"),
+            "{unsaid}"
+        );
         // Less trusted readers' vault is cut before it goes in, and there are no files beside it.
         assert!(say(Trust::Full, "notes").unwrap().contains("heir"));
         assert_eq!(say(Trust::Public, "notes").unwrap().trim(), "Open.");
