@@ -1321,3 +1321,60 @@ mod selection_tests {
         assert_eq!((name.as_str(), body.as_deref()), ("", Some("one\ntwo")));
     }
 }
+
+#[cfg(test)]
+mod preview_tests {
+    // Rust's own, not the one `gpui_kit::*` brings in.
+    use core::prelude::v1::test;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use lorewright_core::render::{self, Renderer};
+
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+
+    fn shout(_: &str, code: &str) -> Result<String, String> {
+        ASKED.fetch_add(1, Ordering::Relaxed);
+        Ok(code.to_uppercase())
+    }
+
+    /// The preview draws many times a second; a plugin's renderer is asked once per change, away
+    /// from the window, and what it last drew stands in meanwhile.
+    #[gpui_kit::test]
+    fn renderers_are_asked_once_per_change(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::component::init);
+        render::set_renderers(vec![(
+            "t",
+            Renderer {
+                lang: "previewtest",
+                about: "",
+                run: shout,
+            },
+        )]);
+        let window = cx.add_empty_window();
+        let editor = window.update(|window, cx| {
+            let lore = cx.new(|_| crate::state::Lore::new());
+            cx.new(|cx| super::NoteEditor::new(lore, window, cx))
+        });
+        let mut draw = |body: &str| {
+            let now = editor.update(window, |e, cx| e.drawn_body(body, cx));
+            window.run_until_parked();
+            now
+        };
+        let (one, two) = ("```previewtest\nhi\n```", "```previewtest\nbye\n```");
+        assert_eq!(draw("plain"), "plain");
+        // The test's background runs only when the window is idle, like a slow plugin.
+        assert_eq!(draw(one), one);
+        assert_eq!(draw(one), "HI");
+        assert_eq!(draw(one), "HI");
+        assert_eq!(ASKED.load(Ordering::Relaxed), 1);
+        assert_eq!(draw(two), "HI", "the last drawing stands in");
+        assert_eq!(draw(two), "BYE");
+        assert_eq!(ASKED.load(Ordering::Relaxed), 2);
+        // A setting changed: ask again, though the text is the same.
+        render::changed();
+        draw(two);
+        assert_eq!(ASKED.load(Ordering::Relaxed), 3);
+        render::set_renderers(Vec::new());
+    }
+}
