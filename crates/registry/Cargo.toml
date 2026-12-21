@@ -21,6 +21,7 @@ ui = [
     "lorewright-handout/ui",
     "lorewright-calendar/ui",
     "lorewright-publish/ui",
+    "lorewright-ext-panels/ui",
 ]
 
 [dependencies]
@@ -35,6 +36,8 @@ lorewright-vault-rules = { path = "../plugins/vault-rules" }
 lorewright-lore-rules = { path = "../plugins/lore-rules" }
 lorewright-gm-notes = { path = "../plugins/gm-notes" }
 lorewright-stamp = { path = "../plugins/stamp" }
+lorewright-writing-aids = { path = "../plugins/writing-aids" }
+lorewright-ext-panels = { path = "../plugins/ext-panels" }
 lorewright-publish = { path = "../plugins/publish" }
 lorewright-lineage = { path = "../plugins/lineage" }
 lorewright-ties = { path = "../plugins/ties" }

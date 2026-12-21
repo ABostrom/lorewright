@@ -145,18 +145,9 @@ pub fn without_title(md: &str, name: &str) -> String {
 
 /// The note body as HTML.
 pub fn to_html(md: &str, r: &dyn Resolver) -> String {
-    // Plugins may change the Markdown first (`render.body`).
-    let piped;
-    let md = if lorewright_core::hook::listening(lorewright_core::hook::RENDER_BODY) {
-        piped = lorewright_core::hook::pipeline(
-            &lorewright_core::hook::HookCx::new(lorewright_core::hook::RENDER_BODY),
-            md.to_string(),
-        );
-        piped.as_str()
-    } else {
-        md
-    };
-    let md = COMMENT.replace_all(md, "");
+    // Plugins may change the Markdown first (`render.body`) and draw their code blocks.
+    let prepared = lorewright_core::render::prepare(md);
+    let md = COMMENT.replace_all(&prepared, "");
     let md = BLOCK_ID.replace_all(&md, "");
     let md = links(&md, r);
     let lines: Vec<&str> = md.split('\n').collect();

@@ -548,3 +548,59 @@ fn p_text(plugins: &lorewright_plugin::Plugins, cx: &lorewright_core::hook::Hook
     run(&cx, &mut t).unwrap();
     t
 }
+
+#[test]
+fn an_extension_draws_blocks_and_completes() {
+    use lorewright_core::complete::CompleteCx;
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let r = p.renderers();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].lang, "shout");
+    assert_eq!((r[0].run)("shout", "hi").unwrap(), "**HI**");
+    assert!((r[0].run)("shout", "").is_err());
+    let c = p.completions();
+    assert_eq!(c.len(), 1);
+    let (_d, v) = vault();
+    let cx = CompleteCx {
+        plugin: "test-extension",
+        vault: Some(&v),
+        schema: None,
+        note: None,
+        line: "Met @Ka",
+        frontmatter: false,
+    };
+    let got = (c[0].run)(&cx);
+    assert_eq!(got.len(), 1);
+    assert_eq!((got[0].insert.as_str(), got[0].replace), ("[[Kas]]", 3));
+}
+
+#[test]
+fn an_extension_draws_a_panel() {
+    use lorewright_extension_host::UiKind;
+    let Some(ext) = built("test-extension") else {
+        return;
+    };
+    let p = ExtensionPlugin::new(ext);
+    let panels = &p.ext.manifest.panels;
+    assert_eq!(panels.get("links").map(|d| d.title.as_str()), Some("Links"));
+    let (_d, v) = vault();
+    let none = p.ext.run_panel("links", None, &v, None).unwrap();
+    assert_eq!(none.len(), 1);
+    assert_eq!(none[0].kind, UiKind::Muted);
+    let lines = p.ext.run_panel("links", Some("Kas"), &v, None).unwrap();
+    let kinds: Vec<_> = lines.iter().map(|n| n.kind).collect();
+    assert_eq!(kinds[..3], [UiKind::Heading, UiKind::Field, UiKind::Divider]);
+    let notes: Vec<_> = lines
+        .iter()
+        .filter(|n| n.kind == UiKind::Note)
+        .map(|n| (n.target.as_str(), n.depth))
+        .collect();
+    assert!(
+        notes.contains(&("Empire", 1)) && notes.contains(&("Ashford", 1)),
+        "{notes:?}"
+    );
+    assert!(p.ext.run_panel("nope", None, &v, None).is_err());
+}

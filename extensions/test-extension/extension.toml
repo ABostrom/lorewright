@@ -7,6 +7,7 @@ authors = ["Lorewright"]
 description = "Exercises the extension host in tests"
 repository = "https://github.com/ABostrom/lorewright"
 hooks = ["note.saving", "publish.before", "note.saved"]
+completions = true
 
 [checks.forever]
 kind = "never finishes"
@@ -57,3 +58,10 @@ default = "teh"
 
 [settings.strict]
 type = "flag"
+
+[renderers.shout]
+about = "the block in capitals, in bold"
+
+[panels.links]
+title = "Links"
+about = "the open note's links"

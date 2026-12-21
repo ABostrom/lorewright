@@ -3,11 +3,13 @@
 pub mod action;
 pub mod browse;
 pub mod check;
+pub mod complete;
 pub mod fm;
 pub mod hook;
 pub mod note;
 pub mod ops;
 pub mod query;
+pub mod render;
 pub mod search;
 pub mod tx;
 pub mod typed;

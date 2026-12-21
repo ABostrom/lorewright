@@ -37,7 +37,7 @@ wit_bindgen::generate!({
     path: "./wit/since_v0.1.0",
 });
 
-pub use lorewright::extension::types::{Audience, BodyEdit, Edit, FieldEdit, Level, NewNote};
+pub use lorewright::extension::types::{Audience, BodyEdit, Edit, FieldEdit, Level, NewNote, UiKind};
 
 /// What an exporter is handed: the notes picked for one audience, with what that audience
 /// mustn't see already cut. The same shape as `lorewright export json`'s `lore.json`, plus each
@@ -328,6 +328,46 @@ fn field_edit(note: impl Into<String>, field: impl Into<String>, values: &[&str]
     }
 }
 
+impl UiNode {
+    fn of(kind: UiKind, text: impl Into<String>, target: impl Into<String>) -> Self {
+        UiNode {
+            kind,
+            text: text.into(),
+            target: target.into(),
+            depth: 0,
+        }
+    }
+    pub fn heading(text: impl Into<String>) -> Self {
+        Self::of(UiKind::Heading, text, "")
+    }
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::of(UiKind::Text, text, "")
+    }
+    pub fn muted(text: impl Into<String>) -> Self {
+        Self::of(UiKind::Muted, text, "")
+    }
+    /// A link to a note, by name.
+    pub fn note(name: impl Into<String>) -> Self {
+        let n = name.into();
+        Self::of(UiKind::Note, n.clone(), n)
+    }
+    /// A button running one of this extension's actions on the open note.
+    pub fn action(label: impl Into<String>, action: impl Into<String>) -> Self {
+        Self::of(UiKind::Action, label, action)
+    }
+    pub fn field(name: impl Into<String>, value: impl Into<String>) -> Self {
+        Self::of(UiKind::Field, name, value)
+    }
+    pub fn divider() -> Self {
+        Self::of(UiKind::Divider, "", "")
+    }
+    /// Indented this many steps.
+    pub fn at(mut self, depth: u32) -> Self {
+        self.depth = depth;
+        self
+    }
+}
+
 impl Hidden {
     /// Lines `start..end` of the body kept from `from` and every audience less trusted.
     pub fn new(lines: std::ops::Range<u32>, from: Audience) -> Self {
@@ -394,6 +434,25 @@ pub trait Extension: Send + Sync {
     fn run_action(&self, action: &str, cx: &ActionContext) -> Result<ActionResult, String> {
         let _ = cx;
         Err(format!("this extension has no action called '{action}'"))
+    }
+
+    /// The lines of the panel declared as `[panels.<panel>]`, for the open note.
+    fn run_panel(&self, panel: &str, note: Option<&str>) -> Result<Vec<UiNode>, String> {
+        let _ = note;
+        Err(format!("this extension has no panel called '{panel}'"))
+    }
+
+    /// Draw a ```` ```<lang> ```` block declared as `[renderers.<lang>]`, as Markdown.
+    fn run_render(&self, lang: &str, code: &str) -> Result<String, String> {
+        let _ = code;
+        Err(format!("this extension draws no '{lang}' blocks"))
+    }
+
+    /// Suggestions while typing (extension.toml: `completions = true`). `line` is the line up
+    /// to the cursor.
+    fn run_complete(&self, note: Option<&str>, line: &str, frontmatter: bool) -> Vec<Completion> {
+        let _ = (note, line, frontmatter);
+        Vec::new()
     }
 
     /// Run the build step declared as `[build_steps.<step>]`: the edits to join the build's
@@ -485,6 +544,18 @@ impl Guest for Component {
 
     fn run_visibility(body: String) -> Result<Vec<Hidden>, String> {
         extension().run_visibility(&body)
+    }
+
+    fn run_panel(panel: String, note: Option<String>) -> Result<Vec<UiNode>, String> {
+        extension().run_panel(&panel, note.as_deref())
+    }
+
+    fn run_render(lang: String, code: String) -> Result<String, String> {
+        extension().run_render(&lang, &code)
+    }
+
+    fn run_complete(note: Option<String>, line: String, frontmatter: bool) -> Vec<Completion> {
+        extension().run_complete(note.as_deref(), &line, frontmatter)
     }
 
     fn run_build_step(step: String, notes: Vec<String>) -> Result<ActionResult, String> {

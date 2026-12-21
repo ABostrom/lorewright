@@ -61,6 +61,42 @@ interface types {
         edits(list<edit>),
     }
 
+    /// What one line of an extension's panel is.
+    enum ui-kind {
+        /// A heading.
+        heading,
+        /// Plain text.
+        text,
+        /// Quieter text.
+        muted,
+        /// A link to the note named in `target`.
+        note,
+        /// A button that runs the extension's action named in `target` (on the open note).
+        action,
+        /// `text` is a field's name, `target` its value.
+        field,
+        /// A line across.
+        divider,
+    }
+
+    /// One line of an extension's panel. Panels are flat lists, drawn top to bottom; `depth`
+    /// indents a line under the one before it.
+    record ui-node {
+        kind: ui-kind,
+        text: string,
+        target: string,
+        depth: u32,
+    }
+
+    /// A suggestion while typing: what the list shows, what goes in, how many bytes before the
+    /// cursor it replaces, and a short word beside it.
+    record completion {
+        label: string,
+        insert: string,
+        replace: u32,
+        detail: string,
+    }
+
     /// Where an action was asked for: the note (by name), the selected text in its body (start and
     /// end, in bytes), and the finding it should mend.
     record action-context {
@@ -157,7 +193,7 @@ interface repo {
 /// What every extension can do. An extension only answers for the checks and commands its
 /// extension.toml declares.
 world extension {
-    use types.{finding, out-file, action-context, action-result, hidden, in-file, imported-note, hook-result};
+    use types.{finding, out-file, action-context, action-result, hidden, in-file, imported-note, hook-result, completion, ui-node};
 
     import vault;
     import repo;
@@ -203,6 +239,17 @@ world extension {
     /// notes the point is about (paths under docs/). `text`: the text, at a pipeline. The vault
     /// can be read at events only.
     export run-hook: func(point: string, files: list<string>, text: option<string>) -> result<hook-result, string>;
+
+    /// The lines of the panel declared as `[panels.<panel>]`, for the open note (if any). Asked
+    /// again when the note or the vault changes. The vault can be read.
+    export run-panel: func(panel: string, note: option<string>) -> result<list<ui-node>, string>;
+
+    /// Draw a fenced code block of a language declared as `[renderers.<lang>]`, as Markdown.
+    export run-render: func(lang: string, code: string) -> result<string, string>;
+
+    /// Suggestions while typing, for an extension whose extension.toml sets
+    /// `completions = true`. `line`: the line up to the cursor. The vault can be read.
+    export run-complete: func(note: option<string>, line: string, frontmatter: bool) -> list<completion>;
 
     /// Turn an export bundle (JSON: the notes picked for one audience, hidden parts already cut)
     /// into files, for the exporter declared as `[exporters.<exporter>]`. `options` are the

@@ -35,6 +35,8 @@ pub struct LinkCompletions {
     pub names: Names,
     pub headings: Headings,
     pub fields: Fields,
+    /// For plugins' completers, which read the vault.
+    pub lore: gpui_kit::Entity<crate::state::Lore>,
 }
 
 /// Keys any note may carry.
@@ -130,7 +132,7 @@ impl CompletionProvider for LinkCompletions {
         offset: usize,
         _: CompletionContext,
         _: &mut Window,
-        _: &mut App,
+        cx: &mut App,
     ) -> Task<Result<CompletionResponse>> {
         let empty = || Task::ready(Ok(CompletionResponse::Array(vec![])));
         let line_start = rope
@@ -154,12 +156,15 @@ impl CompletionProvider for LinkCompletions {
                 .find_map(|t| fields.get(t)?.iter().find(|f| f.name == key).cloned())
         };
         let Some(rel_start) = link_start(&line) else {
-            if let Some(fm) = fm {
-                return Task::ready(Ok(CompletionResponse::Array(
-                    self.frontmatter_items(rope, offset, &line, fm, &traits, &field),
-                )));
+            let mut items = match fm {
+                Some(fm) => self.frontmatter_items(rope, offset, &line, fm, &traits, &field),
+                None => Vec::new(),
+            };
+            items.extend(self.plugin_items(rope, offset, &line, fm.is_some(), cx));
+            if items.is_empty() {
+                return empty();
             }
-            return empty();
+            return Task::ready(Ok(CompletionResponse::Array(items)));
         };
         // In a link field, notes of the kinds it takes come first.
         let wanted: Vec<String> = fm
@@ -257,6 +262,51 @@ impl CompletionProvider for LinkCompletions {
 }
 
 impl LinkCompletions {
+    /// What the switched-on plugins suggest here.
+    fn plugin_items(
+        &self,
+        rope: &Rope,
+        offset: usize,
+        line: &str,
+        frontmatter: bool,
+        cx: &App,
+    ) -> Vec<CompletionItem> {
+        let lore = self.lore.read(cx);
+        let note = lore
+            .current
+            .and_then(|i| lore.vault.as_ref().map(|v| v.notes[i].stem.clone()));
+        let found = lorewright_core::complete::complete(&lorewright_core::complete::CompleteCx {
+            plugin: "",
+            vault: lore.vault.as_ref(),
+            schema: lore.schema.as_ref(),
+            note: note.as_deref(),
+            line,
+            frontmatter,
+        });
+        found
+            .into_iter()
+            .take(40)
+            .map(|c| {
+                let start = offset - c.replace.min(line.len());
+                let range = Range {
+                    start: rope.offset_to_position(start),
+                    end: rope.offset_to_position(offset),
+                };
+                CompletionItem {
+                    label: c.label,
+                    filter_text: Some(line[line.len() - c.replace.min(line.len())..].to_string()),
+                    kind: Some(CompletionItemKind::SNIPPET),
+                    detail: Some(c.detail),
+                    text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                        range,
+                        new_text: c.insert,
+                    })),
+                    ..Default::default()
+                }
+            })
+            .collect()
+    }
+
     /// Field names on a new frontmatter line, and an enum field's values after `key: `.
     fn frontmatter_items(
         &self,

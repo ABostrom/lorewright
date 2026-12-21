@@ -120,6 +120,7 @@ impl NoteEditor {
             names: names.clone(),
             headings: headings.clone(),
             fields: fields.clone(),
+            lore: lore.clone(),
         });
         let hover = crate::hover::provider(lore.clone());
         editor.update(cx, |e, _| {
@@ -806,10 +807,10 @@ impl NoteEditor {
 
     fn preview(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text(cx);
-        let body = lorewright_core::note::split_frontmatter(&text).1;
+        let body = lorewright_core::render::prepare(lorewright_core::note::split_frontmatter(&text).1);
         let lore_r = self.lore.read(cx);
         let source = wikilinks::to_markdown_with(
-            body,
+            &body,
             &|t| {
                 lore_r
                     .vault
