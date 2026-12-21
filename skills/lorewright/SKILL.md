@@ -232,6 +232,10 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 - `lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`: write the notes for another tool (json, foundry, or a format an extension adds) *(writes files)*
 
+### Import (plugin)
+
+- `lorewright import <importer> <source> [--opt key=value] [--update]`: bring notes in from a folder or file (markdown, json, or an importer an extension adds) *(changes notes)*
+
 ### Website (plugin)
 
 - `lorewright site [--out <dir>] [--public] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*
