@@ -48,11 +48,10 @@ fn map_files(vault: &Vault) -> Vec<String> {
 /// What a map file names: the place it is a map of, and the places on it.
 fn names(text: &str) -> Option<(Option<String>, Vec<String>)> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
-    let feats = v.get("features")?.as_object()?;
-    Some((
-        v.get("of").and_then(|s| s.as_str()).map(str::to_string),
-        feats.keys().cloned().collect(),
-    ))
+    // Sorted: whether serde_json keeps the file's order depends on what else is in the build.
+    let mut places: Vec<String> = v.get("features")?.as_object()?.keys().cloned().collect();
+    places.sort();
+    Some((v.get("of").and_then(|s| s.as_str()).map(str::to_string), places))
 }
 
 /// At `note.renamed`: carry the note's places on the maps over to the new name, and a map of its own
