@@ -38,7 +38,12 @@ In the app, the Plugins page (Ctrl Shift X) has a switch for each one; a change 
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
    saved, files reloaded), `trait_colour`, `heading_font`, `map_point` / `set_map_point` (the last point clicked on
-   the world map) and `run` (make a change as one checked, undoable transaction). `MadeView::with_status` gives a
+   the world map), `run` (make a change as one checked, undoable transaction) and `run_warned` (the
+   same, for a change the user was warned about, like deleting a linked note), `open_in_tab`,
+   `findings` (the checker's findings for a note), `saved_views` / `edit_views` / `choose_view` (the
+   vault's saved views, shared by the Outliner and the content browser) and `ask` (the app's own new
+   note, rename, move and delete dialogs). `lorewright_plugin_ui::dialog` has the small dialogs any
+   view can open: a text box, a folder path, a note to link, an item from a list. `MadeView::with_status` gives a
    view a bottom-bar status button instead of a Views menu entry (Publish (3) · 1 to pull). A view that
    saves on Ctrl S answers `lorewright_plugin_ui::Save`, the same action the editor saves with.
    Long jobs report to the bottom bar's background tasks with `lorewright_plugin_ui::tasks`:
@@ -152,10 +157,10 @@ plugin's model of every claim) and handed to each rule that asks for the same ty
 
 ## Moving features out of the core
 
-What stays in the core: notes and the vault, types, queries, transactions and the journal, the
-structural checker rules, the
-editor, outliner, details and content browser, the plugin host, and `lorewright site`. Everything
-else is a plugin a vault can switch off.
+What stays in the core: notes and the vault, types, queries (`core::browse`, `core::views`),
+transactions and the journal, the structural checker rules, the editor, the plugin host, and
+`lorewright site`. Everything else is a plugin a vault can switch off, the Outliner, Details and
+the content browser included.
 
 One at a time, each as its own change:
 
@@ -178,4 +183,5 @@ One at a time, each as its own change:
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
 | Site export | tool | stays in the core for now: `lorewright site` is how the web app and the Pages site are built, and its flags are richer than a plugin command's plain words |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and bottom-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
+| Outliner, Details, Content Browser | view | moved: `crates/plugins/outliner`, `details` and `browser`, on by default. Only the panels moved; what they show is worked out in the core. Saved layouts find them by their old panel names (`Outliner`, `Details`, `ContentBrowser`), and the app still gives them the side docks, the head of the ☰ menu's Panels list (not the Views menu) and the F6 order. Switched off, a panel leaves the screen and its dock stays empty |
 | Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode). It owns the build's `maps` step; the drawing itself stays in `lorewright-build`, which the app no longer depends on. Saved layouts find it by its old panel name, `MapView`; with it off, the Map workspace puts the note in the middle |

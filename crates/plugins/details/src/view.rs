@@ -15,11 +15,17 @@ use gpui_kit::*;
 use lorewright_core::fm::list_items;
 use lorewright_core::search::{Mention, unlinked_mentions};
 
-use crate::state::{Lore, LoreEvent};
+use lorewright_plugin_ui::dialog;
+use lorewright_plugin_ui::{Ask, HostEvent, HostRef, MadeView};
+
+/// Make the panel, once, when the app starts.
+pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
+    MadeView::new(cx.new(|cx| Details::new(host, cx)))
+}
 
 pub struct Details {
     focus_handle: FocusHandle,
-    lore: Entity<Lore>,
+    host: HostRef,
     backlinks: Option<(usize, Vec<usize>)>,
     /// Notes that name the current one in plain text, worked out once per note.
     mentions: Option<(usize, Vec<Mention>)>,
@@ -118,18 +124,24 @@ fn link_name(item: &str) -> String {
 }
 
 impl Details {
-    pub fn new(lore: Entity<Lore>, cx: &mut Context<Self>) -> Self {
-        let subs = vec![cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| {
-            this.backlinks = None;
-            this.mentions = None;
-            if matches!(ev, LoreEvent::NoteOpened | LoreEvent::VaultOpened) {
-                this.status = None;
-            }
-            cx.notify();
-        })];
+    pub fn new(host: HostRef, cx: &mut Context<Self>) -> Self {
+        let me = cx.weak_entity();
+        let subs = vec![host.subscribe(
+            cx,
+            Box::new(move |ev, cx| {
+                let _ = me.update(cx, |this: &mut Self, cx| {
+                    this.backlinks = None;
+                    this.mentions = None;
+                    if matches!(ev, HostEvent::NoteOpened | HostEvent::VaultOpened) {
+                        this.status = None;
+                    }
+                    cx.notify();
+                });
+            }),
+        )];
         Details {
             focus_handle: cx.focus_handle(),
-            lore,
+            host,
             backlinks: None,
             mentions: None,
             boxes: HashMap::new(),
@@ -142,9 +154,9 @@ impl Details {
 
     /// The current note's path, to name it in commands.
     fn current_rel(&self, cx: &App) -> Option<String> {
-        let lore = self.lore.read(cx);
-        lore.current
-            .zip(lore.vault.as_ref())
+        self.host
+            .current(cx)
+            .zip(self.host.vault(cx))
             .and_then(|(i, v)| v.notes.get(i))
             .map(|n| n.rel.clone())
     }
@@ -158,9 +170,7 @@ impl Details {
         cx: &mut Context<Self>,
     ) {
         let Some(rel) = self.current_rel(cx) else { return };
-        let result = self
-            .lore
-            .update(cx, |l, cx| l.run(&label, |ops| f(ops, &rel), cx));
+        let result = self.host.run(&label, Box::new(|ops| f(ops, &rel)), cx);
         self.status = Some(match result {
             Ok(msg) => (true, msg),
             Err(e) => (false, e),
@@ -248,18 +258,18 @@ impl Details {
             return;
         }
         let (raw, control) = {
-            let lore = self.lore.read(cx);
-            let Some(note) = lore
-                .current
-                .zip(lore.vault.as_ref())
+            let Some(note) = self
+                .host
+                .current(cx)
+                .zip(self.host.vault(cx))
                 .and_then(|(i, v)| v.notes.get(i))
             else {
                 return;
             };
             let raw = note.field(key).map(str::to_string);
-            let def = lore
-                .schema
-                .as_ref()
+            let def = self
+                .host
+                .schema(cx)
                 .and_then(|s| s.field_or_common(&note.components, key));
             (raw.clone(), Control::of(def, raw.as_deref()))
         };
@@ -298,7 +308,7 @@ impl Details {
         } else {
             format!("Choose a {} for {field}", kinds.join(" or "))
         };
-        let on_pick: crate::note_picker::OnPick = Rc::new(move |name, _, cx| {
+        let on_pick: dialog::OnPick = Rc::new(move |name, _, cx| {
             let f = field.clone();
             let _ = me.update(cx, |this, cx| {
                 if many {
@@ -308,23 +318,23 @@ impl Details {
                 }
             });
         });
-        crate::note_picker::open(self.lore.clone(), &title, kinds, on_pick, window, cx);
+        dialog::pick_note(self.host.clone(), &title, kinds, on_pick, window, cx);
     }
 
     /// "+ trait": choose a trait to add; its fields arrive empty, ready to fill.
     fn pick_trait(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lore = self.lore.read(cx);
-        let Some(note) = lore
-            .current
-            .zip(lore.vault.as_ref())
+        let Some(note) = self
+            .host
+            .current(cx)
+            .zip(self.host.vault(cx))
             .and_then(|(i, v)| v.notes.get(i))
         else {
             return;
         };
         let have = note.components.clone();
-        let items: Vec<(String, String)> = lore
-            .schema
-            .as_ref()
+        let items: Vec<(String, String)> = self
+            .host
+            .schema(cx)
             .map(|s| {
                 s.traits
                     .values()
@@ -337,7 +347,7 @@ impl Details {
             })
             .unwrap_or_default();
         let me = cx.entity().downgrade();
-        let on_pick: crate::note_picker::OnPick = Rc::new(move |t, _, cx| {
+        let on_pick: dialog::OnPick = Rc::new(move |t, _, cx| {
             let _ = me.update(cx, |this, cx| {
                 this.change(
                     format!("add trait {t}"),
@@ -346,24 +356,21 @@ impl Details {
                 )
             });
         });
-        crate::note_picker::open_list("Add a trait", items, on_pick, window, cx);
+        dialog::pick_from_list("Add a trait", items, on_pick, window, cx);
     }
 
     /// Turn a plain mention into a link to the current note.
     fn link_mention(&mut self, m: &Mention, cx: &mut Context<Self>) {
-        let lore = self.lore.read(cx);
-        let Some(v) = lore.vault.as_ref() else { return };
-        let Some(i) = lore.current else { return };
+        let Some(v) = self.host.vault(cx) else { return };
+        let Some(i) = self.host.current(cx) else { return };
         let target = v.notes[i].stem.clone();
         let in_note = v.notes[m.hit.note].rel.clone();
         let (line, said) = (m.hit.line, m.said.clone());
-        let result = self.lore.update(cx, |l, cx| {
-            l.run(
-                &format!("link {said}"),
-                |ops| ops.link_mention(&in_note, line, &said, &target),
-                cx,
-            )
-        });
+        let result = self.host.run(
+            &format!("link {said}"),
+            Box::new(|ops| ops.link_mention(&in_note, line, &said, &target)),
+            cx,
+        );
         self.status = Some(match result {
             Ok(msg) => (true, msg),
             Err(e) => (false, e),
@@ -389,7 +396,7 @@ impl Details {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let lore_e = self.lore.clone();
+        let host_e = self.host.clone();
         let id = |what: &str| SharedString::from(format!("{what}-{key}"));
         let items: Vec<String> = raw.map(list_items).unwrap_or_default();
         let value: AnyElement = match &control {
@@ -443,7 +450,7 @@ impl Details {
                                 name,
                                 shown,
                                 kind,
-                                &lore_e,
+                                &host_e,
                                 cx,
                             ))
                             .child(
@@ -548,16 +555,12 @@ fn link_chip(
     target: String,
     shown: String,
     kind: Option<String>,
-    lore: &Entity<Lore>,
+    host: &HostRef,
     cx: &App,
 ) -> AnyElement {
     let name = target.split('#').next().unwrap_or(&target).trim().to_string();
-    let exists = lore
-        .read(cx)
-        .vault
-        .as_ref()
-        .is_none_or(|v| v.resolve(&name).is_some());
-    let lore = lore.clone();
+    let exists = host.vault(cx).is_none_or(|v| v.resolve(&name).is_some());
+    let host = host.clone();
     div()
         .id(id.into())
         .text_color(cx.theme().link)
@@ -566,16 +569,28 @@ fn link_chip(
         .hover(|s| s.underline())
         .child(shown)
         .on_click(move |_, window, cx| {
-            if !lore.update(cx, |l, cx| l.follow(&target, cx)) {
+            if !follow(&host, &target, cx) {
                 let stem = name.rsplit('/').next().unwrap_or(&name).to_string();
                 let query = match &kind {
                     Some(k) => format!("{k}: {stem}"),
                     None => stem,
                 };
-                crate::switcher::open_new_named(lore.clone(), &query, window, cx);
+                host.ask(Ask::NewNamed(query), window, cx);
             }
         })
         .into_any_element()
+}
+
+/// Open a link target (`Name`, `Folder/Name`, `Name#Heading`). False if it isn't a note.
+fn follow(host: &HostRef, target: &str, cx: &mut App) -> bool {
+    let target = target.split(['#', '^', '|']).next().unwrap_or(target).trim();
+    match host.vault(cx).and_then(|v| v.resolve(target)) {
+        Some(lorewright_core::vault::Target::Note(i)) => {
+            host.open_note(i, cx);
+            true
+        }
+        _ => false,
+    }
 }
 
 impl EventEmitter<PanelEvent> for Details {}
@@ -610,22 +625,22 @@ fn section(title: &str, cx: &App) -> Div {
 
 impl Render for Details {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lore_e = self.lore.clone();
-        if let Some(i) = self.lore.read(cx).current
+        let host_e = self.host.clone();
+        if let Some(i) = self.host.current(cx)
             && self.backlinks.as_ref().is_none_or(|(n, _)| *n != i)
-            && let Some(v) = self.lore.read(cx).vault.as_ref()
+            && let Some(v) = self.host.vault(cx)
         {
             self.backlinks = Some((i, v.backlinks(i)));
         }
-        if let Some(i) = self.lore.read(cx).current
+        if let Some(i) = self.host.current(cx)
             && self.mentions.as_ref().is_none_or(|(n, _)| *n != i)
-            && let Some(v) = self.lore.read(cx).vault.as_ref()
+            && let Some(v) = self.host.vault(cx)
         {
             self.mentions = Some((i, unlinked_mentions(v, i, 50)));
         }
-        let lore = self.lore.read(cx);
+        let host = self.host.clone();
         let mut body = v_flex().p_3().gap_1().text_sm();
-        let (Some(vault), Some(i)) = (lore.vault.as_ref(), lore.current) else {
+        let (Some(vault), Some(i)) = (host.vault(cx), host.current(cx)) else {
             return div().id("details").size_full().child(body.child("No note open."));
         };
         let note = &vault.notes[i];
@@ -684,7 +699,7 @@ impl Render for Details {
                 .child("+ New note from here…")
                 .on_click(cx.listener(|this, _, window, cx| {
                     let from = this.current_rel(cx);
-                    crate::new_note::open(this.lore.clone(), from, window, cx)
+                    this.host.ask(Ask::NewNote { like: from }, window, cx)
                 })),
         );
         if let Some((ok, msg)) = &self.status {
@@ -711,7 +726,7 @@ impl Render for Details {
         let mut rows: Vec<(String, Option<String>, Control)> = Vec::new();
         let mut empty: Vec<(String, Option<String>, Control)> = Vec::new();
         {
-            let schema = lore.schema.as_ref();
+            let schema = host.schema(cx);
             let def = |k: &str| schema.and_then(|s| s.field_or_common(&comps, k));
             for (k, v) in &meta {
                 if k == "components" {
@@ -729,7 +744,6 @@ impl Render for Details {
                 }
             }
         }
-        let _ = lore;
         body = body.child(section("Fields", cx));
         for (k, v, control) in rows {
             let row = self.field_row(&k, v.as_deref(), control, window, cx);
@@ -742,14 +756,14 @@ impl Render for Details {
                 body = body.child(row);
             }
         }
-        let lore = self.lore.read(cx);
-        let Some(vault) = lore.vault.as_ref() else {
+        let Some(vault) = host.vault(cx) else {
             return div().id("details").size_full().child(body);
         };
         let note = &vault.notes[i];
 
         // Problems.
-        if let Some(list) = lore.problems.get(&note.rel) {
+        let list = host.findings(&note.rel, cx);
+        if !list.is_empty() {
             body = body.child(section("Problems", cx));
             for (kind, msg, warning) in list {
                 let color = if *warning {
@@ -780,7 +794,7 @@ impl Render for Details {
                 n.rel.trim_end_matches(".md").to_string(),
                 n.stem.clone(),
                 None,
-                &lore_e,
+                &host_e,
                 cx,
             ));
         }
@@ -796,7 +810,7 @@ impl Render for Details {
                     n.rel.trim_end_matches(".md").to_string(),
                     n.stem.clone(),
                     None,
-                    &lore_e,
+                    &host_e,
                     cx,
                 );
                 let snippet = lorewright_core::search::readable(&m.hit.text);

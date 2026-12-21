@@ -1,8 +1,8 @@
 //! The plugins built into this app, and the host their views talk to.
 
-use gpui_kit::{App, Entity, Hsla, Subscription};
+use gpui_kit::{App, Entity, Hsla, Subscription, Window};
 use lorewright_core::{Schema, Vault};
-use lorewright_plugin_ui::{Host, HostEvent, HostRef, OnEvent, Plugins, UiPlugin};
+use lorewright_plugin_ui::{Ask, Host, HostEvent, HostRef, OnEvent, Plugins, UiPlugin};
 
 use crate::state::{Lore, LoreEvent};
 
@@ -122,9 +122,9 @@ impl Host for LoreHost {
                     LoreEvent::NoteSaved => HostEvent::NoteSaved,
                     LoreEvent::Reloaded => HostEvent::Reloaded,
                     LoreEvent::QueryHandedTo(_) => HostEvent::QueryHandedOver,
-                    LoreEvent::QueryChosen(_)
-                    | LoreEvent::QueriesChanged
-                    | LoreEvent::PluginsChanged
+                    LoreEvent::QueryChosen(k) => HostEvent::ViewChosen(*k),
+                    LoreEvent::QueriesChanged => HostEvent::ViewsChanged,
+                    LoreEvent::PluginsChanged
                     | LoreEvent::ShowNote { .. }
                     | LoreEvent::OpenTab(_)
                     | LoreEvent::TabClosed => HostEvent::Other,
@@ -132,6 +132,71 @@ impl Host for LoreHost {
                 cx,
             )
         })
+    }
+
+    fn open_in_tab(&self, i: usize, cx: &mut App) {
+        self.lore.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)));
+    }
+
+    fn ask(&self, what: Ask, window: &mut Window, cx: &mut App) {
+        let lore = self.lore.clone();
+        let rel_of = |i: usize, cx: &App| {
+            lore.read(cx)
+                .vault
+                .as_ref()
+                .and_then(|v| v.notes.get(i))
+                .map(|n| n.rel.clone())
+        };
+        match what {
+            Ask::NewNote { like } => crate::new_note::open(lore, like, window, cx),
+            Ask::NewNamed(text) => crate::switcher::open_new_named(lore, &text, window, cx),
+            Ask::NewIn(folder) => crate::switcher::open_new_in(lore, &folder, window, cx),
+            Ask::Rename(i) => {
+                lore.update(cx, |l, cx| l.open_note(i, cx));
+                crate::note_actions::rename(lore, window, cx);
+            }
+            Ask::Move(i) => {
+                if let Some(rel) = rel_of(i, cx) {
+                    crate::note_actions::move_note(lore, rel, window, cx);
+                }
+            }
+            Ask::MoveFolder(folder) => crate::note_actions::move_folder(lore, folder, window, cx),
+            Ask::Delete(i) => {
+                lore.update(cx, |l, cx| l.open_note(i, cx));
+                crate::note_actions::delete(lore, window, cx);
+            }
+        }
+    }
+
+    fn run_warned(
+        &self,
+        label: &str,
+        f: lorewright_plugin_ui::Change<'_>,
+        cx: &mut App,
+    ) -> Result<String, String> {
+        self.lore
+            .update(cx, |l, cx| l.run_gated(label, lorewright_core::Gate::Warn, f, cx))
+    }
+
+    fn findings<'a>(&self, rel: &str, cx: &'a App) -> &'a [(&'static str, String, bool)] {
+        self.lore
+            .read(cx)
+            .problems
+            .get(rel)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    fn saved_views<'a>(&self, cx: &'a App) -> Option<&'a lorewright_core::views::Saved> {
+        Some(&self.lore.read(cx).views)
+    }
+
+    fn edit_views(&self, f: Box<dyn FnOnce(&mut lorewright_core::views::Saved) + '_>, cx: &mut App) {
+        self.lore.update(cx, |l, cx| l.edit_views(f, cx));
+    }
+
+    fn choose_view(&self, k: usize, cx: &mut App) {
+        self.lore.update(cx, |l, cx| l.choose_query(k, cx));
     }
 
     fn trait_colour(&self, name: &str) -> Hsla {
