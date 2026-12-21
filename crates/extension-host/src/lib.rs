@@ -1,0 +1,303 @@
+//! Runs Lorewright extensions: WebAssembly components that third parties write against
+//! `lorewright_extension_api`, loaded at run time and registered as ordinary plugins.
+//!
+//! The design follows Zed's extensions. An extension is a folder with an `extension.toml`, data
+//! files (`types/*.toml`) and, if it has code, an `extension.wasm` built for `wasm32-wasip2`.
+//! Extensions install once per user, in the app's data folder (`extensions/installed/<id>`);
+//! a dev extension is loaded from its own folder. Each vault switches them on or off in
+//! `.lorewright/plugins.toml` like any built-in plugin.
+//!
+//! The sandbox gives an extension no files, environment, network or clock: it reads the vault
+//! only through the `vault` interface of `lorewright:extension`, and every call has a fuel and
+//! memory budget, so a runaway extension stops with an error instead of hanging the app.
+
+mod host;
+pub mod manifest;
+pub mod store;
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use lorewright_core::check::{Cx, Finding, Level, Rule};
+use lorewright_core::{Schema, Vault};
+use lorewright_plugin::{CheckRule, Command, CommandCx, ExportCx, Exporter, Info, Kind, OutFile, Plugin};
+
+pub use manifest::Manifest;
+pub use store::{Installed, Source, dev_install, extensions_dir, install_dir, installed, uninstall};
+
+/// One loaded extension. Its code is compiled and started the first time it is called.
+pub struct Extension {
+    pub manifest: Manifest,
+    pub dir: PathBuf,
+    pub source: Source,
+    runtime: Mutex<Option<host::Runtime>>,
+}
+
+impl Extension {
+    /// Read an extension folder: its manifest and, if present, `extension.wasm`.
+    pub fn load(dir: &Path, source: Source) -> Result<Self, String> {
+        let manifest = Manifest::load(dir)?;
+        Ok(Extension {
+            manifest,
+            dir: dir.to_path_buf(),
+            source,
+            runtime: Mutex::new(None),
+        })
+    }
+
+    /// The compiled component, if the extension has code.
+    pub fn wasm_path(&self) -> Option<PathBuf> {
+        let p = self.dir.join("extension.wasm");
+        p.is_file().then_some(p)
+    }
+
+    /// Run `f` on the started extension, starting it first if needed.
+    fn with_runtime<T>(&self, f: impl FnOnce(&mut host::Runtime) -> Result<T, String>) -> Result<T, String> {
+        let mut slot = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_none() {
+            let wasm = self
+                .wasm_path()
+                .ok_or_else(|| format!("extension '{}' has no extension.wasm", self.manifest.id))?;
+            *slot = Some(host::Runtime::start(&self.manifest.id, &wasm)?);
+        }
+        let rt = slot.as_mut().expect("started above");
+        let out = f(rt);
+        if out.is_err() && rt.is_broken() {
+            // A trap leaves the instance unusable: start afresh next time.
+            *slot = None;
+        }
+        out
+    }
+
+    /// Run one of the extension's checks over the vault.
+    pub fn run_check(
+        &self,
+        check: &str,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<(String, String)>, String> {
+        self.with_runtime(|rt| rt.run_check(check, vault, schema))
+    }
+
+    /// Run one of the extension's commands.
+    pub fn run_command(
+        &self,
+        command: &str,
+        args: &[String],
+        json: bool,
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<String, String> {
+        self.with_runtime(|rt| rt.run_command(command, args, json, vault, schema))
+    }
+
+    /// Run one of the extension's exporters on an export bundle.
+    pub fn run_export(
+        &self,
+        exporter: &str,
+        bundle: &str,
+        options: &[(String, String)],
+        vault: &Vault,
+        schema: Option<&Schema>,
+    ) -> Result<Vec<(String, Vec<u8>)>, String> {
+        self.with_runtime(|rt| rt.run_export(exporter, bundle, options, vault, schema))
+    }
+
+    /// Lines the extension wrote with `log` since this was last asked.
+    pub fn take_log(&self) -> Vec<String> {
+        let mut slot = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        slot.as_mut().map(|rt| rt.take_log()).unwrap_or_default()
+    }
+}
+
+/// Leak a string: plugins describe themselves with `&'static str`, and an extension stays loaded
+/// for as long as the program runs.
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_string().into_boxed_str())
+}
+
+/// An extension as a plugin, for the registry. Made once per program run with [`load_all`].
+pub struct ExtensionPlugin {
+    pub ext: &'static Extension,
+    info: Info,
+    types: Vec<&'static str>,
+    rules: Vec<&'static dyn CheckRule>,
+}
+
+impl ExtensionPlugin {
+    pub fn new(ext: Extension) -> &'static ExtensionPlugin {
+        let ext: &'static Extension = Box::leak(Box::new(ext));
+        let m = &ext.manifest;
+        let info = Info {
+            id: leak(&m.id),
+            name: leak(&m.name),
+            about: leak(&m.description),
+            kind: match m.kind.as_deref() {
+                Some("view") => Kind::View,
+                Some("world") => Kind::World,
+                Some("tool" | "exporter") => Kind::Tool,
+                _ => Kind::Rules,
+            },
+            // Installing an extension is the user's choice to use it.
+            on_by_default: true,
+        };
+        let types = m.types(&ext.dir).into_iter().map(|t| leak(&t)).collect();
+        let rules = m
+            .checks
+            .iter()
+            .map(|(id, c)| {
+                let r: &'static dyn CheckRule = Box::leak(Box::new(ExtensionRule {
+                    ext,
+                    id: leak(id),
+                    kind: leak(&c.kind),
+                    level: c.level,
+                }));
+                r
+            })
+            .collect();
+        Box::leak(Box::new(ExtensionPlugin {
+            ext,
+            info,
+            types,
+            rules,
+        }))
+    }
+}
+
+impl Plugin for ExtensionPlugin {
+    fn info(&self) -> Info {
+        self.info
+    }
+
+    fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
+        self.rules.clone()
+    }
+
+    fn types(&self) -> Vec<&'static str> {
+        self.types.clone()
+    }
+
+    fn exporters(&self) -> Vec<Exporter> {
+        self.exporter_list()
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        let ext = self.ext;
+        ext.manifest
+            .commands
+            .iter()
+            .map(|(name, c)| Command {
+                name: leak(name),
+                about: leak(&c.about),
+                run: run_extension_command,
+            })
+            .collect()
+    }
+}
+
+impl ExtensionPlugin {
+    fn exporter_list(&self) -> Vec<Exporter> {
+        self.ext
+            .manifest
+            .exporters
+            .iter()
+            .map(|(name, e)| Exporter {
+                name: leak(name),
+                about: leak(&e.about),
+                run: run_extension_export,
+            })
+            .collect()
+    }
+}
+
+/// Every extension exporter runs through here, found by the name it was asked for.
+fn run_extension_export(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
+    let ext = all()
+        .iter()
+        .map(|p| p.ext)
+        .find(|e| e.manifest.exporters.contains_key(cx.exporter))
+        .ok_or_else(|| format!("no extension has an exporter called '{}'", cx.exporter))?;
+    let options: Vec<(String, String)> = cx.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let files = ext.run_export(cx.exporter, cx.bundle, &options, cx.vault, cx.schema)?;
+    Ok(files
+        .into_iter()
+        .map(|(path, contents)| OutFile { path, contents })
+        .collect())
+}
+
+/// Every extension command runs through here: find the extension that declares the command by
+/// the name it was called with, and call into it.
+fn run_extension_command(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let ext = all()
+        .iter()
+        .map(|p| p.ext)
+        .find(|e| e.manifest.commands.contains_key(cx.command))
+        .ok_or_else(|| format!("no extension has a command called '{}'", cx.command))?;
+    ext.run_command(cx.command, args, cx.json, cx.vault, cx.schema)
+}
+
+/// A checker rule an extension declares in `[checks.<id>]`.
+struct ExtensionRule {
+    ext: &'static Extension,
+    id: &'static str,
+    kind: &'static str,
+    level: Level,
+}
+
+impl Rule for ExtensionRule {
+    fn kind(&self) -> &'static str {
+        self.kind
+    }
+
+    fn default_level(&self) -> Level {
+        self.level
+    }
+
+    fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        match self.ext.run_check(self.id, cx.vault, Some(cx.schema)) {
+            Ok(found) => {
+                for (note, message) in found {
+                    let rel = match cx.vault.resolve(&note) {
+                        Some(lorewright_core::vault::Target::Note(i)) => cx.vault.notes[i].rel.clone(),
+                        _ => note,
+                    };
+                    out.push(Finding::new(&rel, message));
+                }
+            }
+            Err(e) => out.push(Finding::new(
+                "",
+                format!("extension '{}' failed: {e}", self.ext.manifest.id),
+            )),
+        }
+    }
+}
+
+/// Every installed and dev extension, as plugins, in id order. Problems loading one are
+/// returned beside the rest, so one broken extension never hides the others.
+pub fn load_all() -> (Vec<&'static ExtensionPlugin>, Vec<String>) {
+    let mut out = Vec::new();
+    let mut problems = Vec::new();
+    for i in installed() {
+        match Extension::load(&i.dir, i.source) {
+            Ok(e) => out.push(ExtensionPlugin::new(e)),
+            Err(e) => problems.push(format!("{}: {e}", i.dir.display())),
+        }
+    }
+    (out, problems)
+}
+
+/// [`load_all`], once per program run: the CLI and the app ask for the list more than once.
+pub fn all() -> &'static [&'static ExtensionPlugin] {
+    static ALL: std::sync::OnceLock<Vec<&'static ExtensionPlugin>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let (list, problems) = load_all();
+        for p in problems {
+            eprintln!("extension not loaded: {p}");
+        }
+        list
+    })
+}
+
+/// The versions of `lorewright:extension` this host runs. Like Zed, a new version gets its own
+/// `wit/since_vX` folder and the host keeps running extensions built for the older ones.
+pub const API_VERSIONS: &[&str] = &["0.1.0"];

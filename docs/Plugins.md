@@ -2,8 +2,9 @@
 
 Lorewright is a small core with features plugged into it. The core keeps notes, types,
 transactions, the editor and the plugin host. Views, rule packs, world packs and tools are
-plugins: Rust crates compiled and linked into Lorewright. There is no runtime loading yet; a
-sandboxed runtime (WASM) could wrap the same traits later for plugins other people write.
+plugins: Rust crates compiled and linked into Lorewright. Plugins other people write are
+extensions: WebAssembly components loaded at run time, sandboxed, and registered as plugins like
+these (see [Extensions](Extensions.md)).
 
 ## The pieces
 
@@ -81,6 +82,14 @@ rule above: switched on, it types a vault that has no `.types` folder. `crates/p
 is the first: `lorewright plugins --on rpg` and a plain folder of notes has places, people,
 factions, history and play to fill in.
 
+## Exporters
+
+`Plugin::exporters` adds formats to `lorewright export`. The export plugin picks the notes and
+cuts what the audience mustn't see, then hands each `Exporter` an `ExportCx` (the vault, schema,
+chosen notes, audience, `--opt` settings and the shared JSON bundle); the exporter returns
+`OutFile`s, which are written inside `--out`. JSON and Foundry are the export plugin's own
+exporters; extensions can add more. See [Export.md](Export.md).
+
 ## Build steps
 
 `Plugin::build_steps` adds steps to `lorewright build`. Every step is a plugin's: the build itself
@@ -112,7 +121,7 @@ One at a time, each as its own change:
 | Feature | Kind | State |
 |---|---|---|
 | Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
-| Graph | view | moved (the first plugin) |
+| Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). The CLI's timeline commands and the web strip use its model; the web build takes it without the plugin glue (`default-features = false`) |
 | Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from the Ties plugin's graph, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
 | Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage builds its families on the same graph; switching Ties off removes only the commands |

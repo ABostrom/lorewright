@@ -27,11 +27,13 @@ Links between exported notes stay links in the target's own form. Links to notes
 | `json` | game engines, scripts, other apps | `lore.json`: every note with its name, path, traits, fields (lists as arrays, links as names), `links` by field, and its markdown text. Plus `schema` (the traits in use). Stable and diff-friendly: notes sorted by name. |
 | `foundry` | Foundry VTT (v11 and later) | `foundry/<Name>.json`: one JournalEntry per note with one text page (HTML), in a folder per first trait. Links become `@UUID[JournalEntry.<id>]{text}`; ids are fixed per note name, so a re-import replaces rather than duplicates. `import.js` is a script macro that creates the folders and entries. |
 
+`lorewright export` with no format lists every format on offer, including those extensions add
+(`csv`, from the example extension in `extensions/csv-export`).
+
 Later formats, in order of likely use:
 
 - **Story bible** (`bible`): one markdown or HTML book for a saved view (people, places, timeline
   slice), grouped by trait, with a contents page. Useful for novels and campaign handbooks.
-- **CSV** per trait, for spreadsheets and engine data tables (one column per field).
 - **Images and maps**: copy embedded images, and the world map with pins as a Foundry scene.
 - **Two-way**: bring entries edited in another tool back in as proposed changes through the
   core's transactions (needs the diff/merge work from Sync first).
@@ -46,6 +48,53 @@ lorewright export foundry --out ../foundry-pack --view "Player handbook" --audie
 For Foundry: copy the `foundry` folder into your Foundry `Data` folder (for example
 `Data/lore`), make a new Script macro, paste `import.js` into it, set `FOLDER` at the top to that
 path, and run it as the GM. Running it again updates the same entries.
+
+## Adding a format: exporters
+
+Every format is an **exporter**. The export plugin does the shared part once: picks the notes,
+cuts what the audience mustn't see, and builds a **bundle**. An exporter only turns that bundle
+into files. JSON and Foundry are the built-in exporters; other plugins add theirs with
+`Plugin::exporters()`, and extensions add theirs with `[exporters.<name>]` in `extension.toml`
+(see [Extensions.md](Extensions.md)). Either way `lorewright export <name>` runs it.
+
+The bundle is `lore.json`'s shape, plus each note's text as HTML:
+
+```json
+{
+  "format": "lorewright-export", "version": 1, "audience": "public",
+  "traits": ["character", "settlement"],
+  "notes": [
+    {
+      "name": "Greyvale", "path": "Places/Greyvale.md", "traits": ["settlement"],
+      "fields": {"province": "Vasir", "leadership": ["Reeve Ammon"]},
+      "links": {"leadership": ["Reeve Ammon"]},
+      "text": "A town under [[Reeve Ammon|the reeve]].",
+      "html": "<p>A town under <a class=\"wl\" href=\"#/n/Reeve%20Ammon\">the reeve</a>.</p>"
+    }
+  ]
+}
+```
+
+- `text` keeps `[[links]]` only to other exported notes; links to anything else are plain words.
+- `html` links exported notes as `<a class="wl" href="#/n/<Name>">`, so an exporter can rewrite
+  them to its platform's link form.
+- An exporter returns files as paths inside the `--out` folder; a path that would land outside it
+  (`..`, absolute) is refused and nothing is written.
+- `--opt key=value` (repeatable) passes settings through: `lorewright export csv --opt text=yes`.
+
+A native exporter (in a crate of this repo or a plugin) is a plain function:
+
+```rust
+fn exporters(&self) -> Vec<Exporter> {
+    vec![Exporter { name: "bible", about: "one book for a view", run: bible }]
+}
+
+fn bible(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
+    let bundle: serde_json::Value = serde_json::from_str(cx.bundle).map_err(|e| e.to_string())?;
+    // cx.vault, cx.schema and cx.notes are there too, for exporters that need more than the bundle.
+    Ok(vec![OutFile { path: "bible.md".into(), contents: b"...".to_vec() }])
+}
+```
 
 ## Not decided
 

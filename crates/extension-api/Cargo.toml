@@ -1,0 +1,11 @@
+[package]
+name = "lorewright_extension_api"
+description = "The API for writing Lorewright extensions: checker rules and commands compiled to WebAssembly"
+edition.workspace = true
+version = "0.1.0"
+license.workspace = true
+
+[dependencies]
+wit-bindgen = "0.64"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

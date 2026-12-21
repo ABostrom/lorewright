@@ -1,0 +1,21 @@
+# Used by lorewright-extension-host's tests: the sandbox's edges.
+id = "test-extension"
+name = "Test extension"
+version = "0.1.0"
+schema_version = 1
+authors = ["Lorewright"]
+description = "Exercises the extension host in tests"
+repository = "https://github.com/ABostrom/lorewright"
+
+[checks.forever]
+kind = "never finishes"
+
+[checks.panics]
+kind = "always panics"
+
+[checks.linked]
+kind = "links to a missing note"
+level = "error"
+
+[commands.echo]
+about = "echo <note> <field>: a field's values and the note's links"
