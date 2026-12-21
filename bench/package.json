@@ -1,0 +1,8 @@
+{
+  "name": "lwbench-tokenizer",
+  "private": true,
+  "description": "Optional: lets lwbench count tokens with the o200k_base encoding when Python's tiktoken can't fetch its file. `npm install` here.",
+  "dependencies": {
+    "gpt-tokenizer": "^3.0.0"
+  }
+}

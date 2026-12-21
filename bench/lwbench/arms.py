@@ -1,6 +1,8 @@
 """Arms: ways an agent could answer a task. Each runs real commands in the vault and keeps every
 command and its output, so cost is measured on what an agent would have read.
 
+  naive-grep  the same, written the way a hurried first try is: exact-case patterns, a link
+              and a plain mention on one line counted as linked
   grep        the careful baseline: find, grep and cat, used the way a good agent uses them
               (narrow patterns, -l where it only needs file names, reading only what it must)
   lorewright  the Lorewright CLI, reading its --json output (more verbose than its text output,
@@ -39,14 +41,20 @@ class Run:
 
 
 class Shell:
-    def __init__(self, root: Path, run: Run):
-        self.root, self.run = root, run
+    """Runs commands in the vault and keeps each command and its output. `shown` maps a long
+    executable path to the short name an agent would type, so the transcript (and its cost)
+    reads `lorewright refs ...`, not a build folder's path."""
+
+    def __init__(self, root: Path, run: Run, shown: dict | None = None):
+        self.root, self.run, self.shown = root, run, shown or {}
 
     def __call__(self, cmd: str) -> str:
         t = time.perf_counter()
         p = subprocess.run(["bash", "-c", cmd], cwd=self.root, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         out = p.stdout + p.stderr
+        for long, short in self.shown.items():
+            cmd = cmd.replace(long, short)
         self.run.calls.append(Call(cmd, out, time.perf_counter() - t))
         return out
 
@@ -214,12 +222,17 @@ class Grep:
         return frozenset(up)
 
     def missing(self, sh):
+        # Link targets and file names, both lower-cased: links resolve in any case.
         out = sh("comm -23 <(grep -rhoE --include='*.md' '\\[\\[[^]|#]+' docs | sed 's/\\[\\[//' "
-                 "| sort -u) <(find docs -name '*.md' -printf '%f\\n' | sed 's/\\.md$//' | sort -u)")
+                 "| tr '[:upper:]' '[:lower:]' | sort -u) <(find docs -name '*.md' -printf '%f\\n' "
+                 "| sed 's/\\.md$//' | tr '[:upper:]' '[:lower:]' | sort -u)")
         return frozenset(x for x in out.split("\n") if x.strip())
 
     def unlinked(self, sh, note):
-        out = sh(f"grep -rnwF --include='*.md' {q(note)} docs | grep -vF {q('[[' + note)}")
+        # Lines naming it, with every [[link]] cut out first, so a line that links it and also
+        # names it in plain words still counts.
+        out = sh(f"grep -rnwF --include='*.md' {q(note)} docs | sed -E 's/\\[\\[[^]]*\\]\\]//g' "
+                 f"| grep -wF {q(note)}")
         return frozenset(stem(l.split(":", 1)[0]) for l in out.split("\n")
                          if l.strip() and stem(l.split(":", 1)[0]) != note
                          and not l.split(":", 2)[-1].startswith("# "))
@@ -227,6 +240,27 @@ class Grep:
     def phrase(self, sh, phrase):
         out = sh(f"grep -rliF --include='*.md' {q(phrase)} docs")
         return frozenset(stem(x) for x in out.split("\n") if x.strip())
+
+
+class Naive(Grep):
+    """The grep arm as a hurried agent writes it on a first try: exact-case patterns, and the
+    shortcuts that look right on a small vault. Everything else is as the careful arm."""
+    name = "naive-grep"
+
+    def refs(self, sh, note):
+        out = sh(f"grep -rlF --include='*.md' {q('[[' + note + ']]')} docs")
+        out += sh(f"grep -rlF --include='*.md' {q('[[' + note + '|')} docs")
+        return frozenset(stem(x) for x in out.split("\n") if x.strip() and stem(x) != note)
+
+    def missing(self, sh):
+        out = sh("comm -23 <(grep -rhoE --include='*.md' '\\[\\[[^]|#]+' docs | sed 's/\\[\\[//' "
+                 "| sort -u) <(find docs -name '*.md' -printf '%f\\n' | sed 's/\\.md$//' | sort -u)")
+        return frozenset(x for x in out.split("\n") if x.strip())
+
+    def unlinked(self, sh, note):
+        out = sh(f"grep -rnwF --include='*.md' {q(note)} docs | grep -vF {q('[[' + note)}")
+        return frozenset(stem(l.split(":", 1)[0]) for l in out.split("\n")
+                         if l.strip() and stem(l.split(":", 1)[0]) != note)
 
 
 # --- lorewright ------------------------------------------------------------------------------
@@ -239,7 +273,7 @@ class Lorewright:
 
     def run(self, task) -> Run:
         r = Run()
-        sh = Shell(self.root, r)
+        sh = Shell(self.root, r, {q(self.exe): "lorewright"})
         self.sh = sh
         try:
             r.answer = getattr(self, task.family)(**task.args)
