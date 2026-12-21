@@ -490,7 +490,7 @@ fn preview(image: &Path) -> Result<(PathBuf, (f32, f32)), String> {
     if let Ok((w, h)) = image::image_dimensions(&out) {
         return Ok((out, (w as f32, h as f32)));
     }
-    let (w, h) = crate::preview(image, &out, PREVIEW)?;
+    let (w, h) = lorewright_pictures::shrink(image, &out, PREVIEW)?;
     Ok((out, (w as f32, h as f32)))
 }
 

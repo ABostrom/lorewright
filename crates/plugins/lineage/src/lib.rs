@@ -1,7 +1,8 @@
 //! The lineage plugin: families worked out from `parents`, `children` and `spouse` / `partners`.
 //! [`kin`] is the maths, with no UI; the app gets a Family tree panel ([`view`], behind the `ui`
-//! feature). The family links come from the Ties plugin's graph (`lorewright_ties::Graph`), which
-//! also has the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions` commands.
+//! feature). The family links come from the Ties plugin's graph (its `ties.graph` service); that
+//! plugin also has the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions` commands.
+//! Other plugins read who is whose kin through this one's service (`lorewright-lineage-api`).
 
 use lorewright_plugin::{BuildStep, Command, CommandCx, Effect, Info, Kind, Plugin};
 
@@ -14,12 +15,12 @@ pub struct Lineage;
 /// The plugin, for the app's and the CLI's lists.
 pub static LINEAGE: Lineage = Lineage;
 
-/// The tie graph, from the Ties plugin's `ties.graph` service (or built directly when no
-/// plugins are installed, as in tests).
-pub fn ties_graph(v: &lorewright_core::Vault) -> lorewright_ties::Graph<'_> {
-    match lorewright_plugin::service::<lorewright_ties::GraphService>(lorewright_ties::GRAPH_SERVICE) {
+/// The tie graph, from the Ties plugin's service (or built directly when no plugins are
+/// installed, as in tests).
+pub fn ties_graph(v: &lorewright_core::Vault) -> lorewright_ties_graph::Graph<'_> {
+    match lorewright_ties_graph::GRAPH.get() {
         Some(s) => (s.build)(v),
-        None => lorewright_ties::Graph::build(v),
+        None => lorewright_ties_graph::Graph::build(v),
     }
 }
 
@@ -58,6 +59,10 @@ impl Plugin for Lineage {
             args: None,
             run: cmd_family,
         }]
+    }
+
+    fn services(&self) -> Vec<lorewright_plugin::Service> {
+        vec![lorewright_lineage_api::FAMILIES.offer(&kin::FAMILIES)]
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {
@@ -146,45 +151,29 @@ fn link_kin_action(
 /// Write back the missing side of one-way kin links: every pair, or (with `only`) the pairs one
 /// note is part of. Returns how many links it wrote.
 fn write_kin_back(ops: &mut lorewright_core::ops::Ops, only: Option<&str>) -> Result<usize, String> {
-    use lorewright_core::check::{Cx, Rule};
-    use lorewright_ties::graph::{CHILDREN, PARENTS, PARTNERS};
-    use lorewright_vault_rules::OneWayLink;
+    use lorewright_ties_graph::graph::{CHILDREN, PARENTS, PARTNERS};
     let Some(schema) = ops.schema() else {
         return Ok(0);
     };
     let kin =
         |f: &str| PARENTS.contains(&f) || CHILDREN.contains(&f) || PARTNERS.contains(&f) || f == "friends";
-    let mut found = Vec::new();
-    OneWayLink.check(&Cx::new(ops.vault(), schema), &mut found);
-    // A list gains the link; a single-value field (spouse) takes it only when it's empty.
-    // Answers whether to add (true) or set (false), or None for no room.
     let vault = ops.vault();
-    let how = |fix: &lorewright_core::check::Fix| {
-        let n = &vault.notes[vault.index_of(&fix.rel)?];
-        if schema
-            .field(&n.components, &fix.field)
-            .is_some_and(|f| f.kind.starts_with("list"))
-        {
-            return Some(true);
-        }
-        n.field(&fix.field)
-            .is_none_or(|v| matches!(v.trim(), "" | "''" | "[]"))
-            .then_some(false)
-    };
-    // Both notes of a one-way pair can report it: write each link once.
+    // Both notes of a one-way pair can name it: write each link once.
     let mut todo = std::collections::BTreeMap::new();
-    for f in &found {
-        if only.is_some_and(|rel| f.rel != rel && !f.fixes.iter().any(|x| x.rel == rel)) {
+    for l in schema.one_sided(vault) {
+        let (n, other) = (&vault.notes[l.note], &vault.notes[l.to]);
+        if !kin(&l.back) || only.is_some_and(|rel| n.rel != rel && other.rel != rel) {
             continue;
         }
-        let fix = f
-            .fixes
-            .iter()
-            .find(|x| matches!(x.name, "list-it" | "link-back") && kin(&x.field));
-        if let Some(fix) = fix
-            && let Some(add) = how(fix)
-        {
-            todo.insert((fix.rel.clone(), fix.field.clone(), fix.value.clone()), add);
+        // A list gains the link; a single-value field (spouse) takes it only when it's empty.
+        let list = schema
+            .field(&other.components, &l.back)
+            .is_some_and(|f| f.kind.starts_with("list"));
+        let empty = other
+            .field(&l.back)
+            .is_none_or(|v| matches!(v.trim(), "" | "''" | "[]"));
+        if list || empty {
+            todo.insert((other.rel.clone(), l.back, format!("[[{}]]", n.stem)), list);
         }
     }
     for ((rel, field, value), add) in &todo {

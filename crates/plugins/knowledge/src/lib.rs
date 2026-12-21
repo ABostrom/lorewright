@@ -7,6 +7,7 @@
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::vault::{Target, Vault};
 use lorewright_core::visibility::{Audience, Hidden, blocks};
+use lorewright_knowledge_api::{Claims, ClaimsService, SecretLink};
 use lorewright_plugin::{
     Action, ActionCx, Callout, CheckRule, Command, CommandCx, Effect, Info, Kind, Plugin,
 };
@@ -82,6 +83,10 @@ impl Plugin for KnowledgePlugin {
             on_by_default: true,
             experimental: false,
         }
+    }
+
+    fn services(&self) -> Vec<lorewright_plugin::Service> {
+        vec![lorewright_knowledge_api::CLAIMS.offer(&CLAIMS)]
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
@@ -313,6 +318,27 @@ fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
     let had = args.iter().any(|a| a == flag);
     args.retain(|a| a != flag);
     had
+}
+
+/// The service other plugins read (`knowledge.claims`).
+static CLAIMS: ClaimsService = ClaimsService {
+    of: |v| Box::new(Knowledge::of(v)),
+};
+
+impl Claims for Knowledge {
+    fn on(&self, v: &Vault, note: usize) -> Vec<Value> {
+        Knowledge::on(self, note)
+            .into_iter()
+            .map(|c| claim_json(v, self, c))
+            .collect()
+    }
+
+    fn secret_links(&self, v: &Vault, fields: &[&str]) -> Vec<SecretLink> {
+        Knowledge::secret_links(self, v, fields)
+            .into_iter()
+            .map(|(note, field, to)| SecretLink { note, field, to })
+            .collect()
+    }
 }
 
 /// One claim as JSON, with every written stance and the case it makes (the CLI and the GM site).

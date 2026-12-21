@@ -4,7 +4,6 @@
 //! `lorewright handout` and `lorewright handouts`; the app gets the Handout panel ([`view`],
 //! behind the `ui` feature).
 
-pub mod excerpt;
 pub mod export;
 pub mod handout;
 pub mod page;
@@ -31,6 +30,10 @@ impl Plugin for HandoutPlugin {
             on_by_default: true,
             experimental: false,
         }
+    }
+
+    fn services(&self) -> Vec<lorewright_plugin::Service> {
+        vec![lorewright_handout_api::PAGES.offer(&PAGES)]
     }
 
     fn commands(&self) -> Vec<Command> {
@@ -94,6 +97,18 @@ impl lorewright_plugin_ui::UiPlugin for HandoutPlugin {
     }
 }
 
+/// The service other plugins read (`handout.pages`).
+static PAGES: lorewright_handout_api::PageService = lorewright_handout_api::PageService {
+    is_handout,
+    html: |v, i| own_page(v, &Handout::read(v, i)),
+};
+
+/// A handout as its page: its own style, titled as that style is, on the vault's paper.
+fn own_page(vault: &Vault, h: &Handout) -> String {
+    let style = page::style_for(&h.format);
+    page::html(vault, h, style, titled(style), page::paper(&vault.root))
+}
+
 /// Whether a style prints the note's name at the top unless told otherwise: notices, guides and
 /// plain pages do; letters and maps don't (their note's name is the GM's label, not written on them).
 pub fn titled(style: &str) -> bool {
@@ -124,8 +139,7 @@ pub fn export_one(
     kind: export::Kind,
 ) -> Result<std::path::PathBuf, String> {
     let h = Handout::read(vault, i);
-    let style = page::style_for(&h.format);
-    let html = page::html(vault, &h, style, titled(style), page::paper(root));
+    let html = own_page(vault, &h);
     export::keep_out_of_git(root);
     export::write(
         &html,

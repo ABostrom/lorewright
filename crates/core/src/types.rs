@@ -248,6 +248,51 @@ impl Schema {
         }
         out
     }
+
+    /// Two-way links that only one side holds, for each relation in turn: the child sides whose
+    /// parent doesn't list them, then the parents' lists naming a child that doesn't link back.
+    pub fn one_sided(&self, vault: &crate::Vault) -> Vec<OneSided> {
+        let mut out = Vec::new();
+        for r in self.two_way() {
+            let child = (&r.child, &r.child_field);
+            let parent = (&r.parent, &r.parent_field);
+            for ((here, field), (there, back), from_child) in [(child, parent, true), (parent, child, false)]
+            {
+                for (note, n) in vault.notes.iter().enumerate() {
+                    if !n.components.contains(here) {
+                        continue;
+                    }
+                    for to in vault.linked(note, field) {
+                        if vault.notes[to].components.contains(there)
+                            && !vault.linked(to, back).contains(&note)
+                        {
+                            out.push(OneSided {
+                                note,
+                                field: field.clone(),
+                                to,
+                                back: back.clone(),
+                                from_child,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// A link that should go both ways and doesn't: `note`'s `field` names `to`, whose `back` field
+/// doesn't name `note` (see [`Schema::one_sided`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OneSided {
+    /// Indices into the vault's notes, as is `to`.
+    pub note: usize,
+    pub field: String,
+    pub to: usize,
+    pub back: String,
+    /// `note` is the relation's child side (its field names its parent).
+    pub from_child: bool,
 }
 
 #[cfg(test)]

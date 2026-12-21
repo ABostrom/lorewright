@@ -1,0 +1,11 @@
+[package]
+name = "lorewright-ties-graph"
+description = "The Ties plugin's graph and kinship maths, and the ties.graph service: what other plugins may build on"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../../core" }
+lorewright-plugin = { path = "../../../plugin" }
+serde.workspace = true

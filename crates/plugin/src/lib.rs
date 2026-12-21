@@ -169,7 +169,7 @@ pub trait Plugin: Sync {
     }
 
     /// Things other plugins may use, by name, instead of compiling this plugin in: a graph
-    /// builder, map points, the calendar's dates. Read with [`service`].
+    /// builder, map pages, claims. Declare a [`ServiceKey`] for each in a contract crate.
     fn services(&self) -> Vec<Service> {
         Vec::new()
     }
@@ -208,6 +208,54 @@ pub struct Service {
     pub value: &'static (dyn std::any::Any + Send + Sync),
 }
 
+/// A service's name together with its type, declared once in the provider's contract crate (a
+/// small crate beside the plugin: the key, the service's type and plain data, no plugin code).
+/// The provider offers with it and a reader gets with it, so neither can disagree on the type and
+/// the reader never links the provider:
+///
+/// ```
+/// # use lorewright_plugin::{Service, ServiceKey};
+/// pub struct Greeter { pub greet: fn(&str) -> String }
+/// pub const GREETER: ServiceKey<Greeter> = ServiceKey::new("hello.greeter");
+/// // The provider's `services()`:
+/// static MINE: Greeter = Greeter { greet: |n| format!("Hello {n}") };
+/// let offered: Service = GREETER.offer(&MINE);
+/// // A reader: None while no switched-on plugin offers it.
+/// let words = GREETER.get().map(|g| (g.greet)("Edda"));
+/// # assert!(offered.name == "hello.greeter" && words.is_none());
+/// ```
+pub struct ServiceKey<T> {
+    name: &'static str,
+    of: std::marker::PhantomData<fn() -> T>,
+}
+
+impl<T: std::any::Any + Send + Sync> ServiceKey<T> {
+    /// Name it `<plugin id>.<what>`.
+    pub const fn new(name: &'static str) -> Self {
+        ServiceKey {
+            name,
+            of: std::marker::PhantomData,
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The entry for a provider's [`Plugin::services`].
+    pub fn offer(&self, value: &'static T) -> Service {
+        Service {
+            name: self.name,
+            value,
+        }
+    }
+
+    /// The service, while a plugin that offers it is switched on.
+    pub fn get(&self) -> Option<&'static T> {
+        service::<T>(self.name)
+    }
+}
+
 static SERVICES: RwLock<Vec<(&'static str, Service)>> = RwLock::new(Vec::new());
 
 /// A switched-on plugin's service, by name, as the type it was offered as.
@@ -223,15 +271,16 @@ pub fn service<T: 'static>(name: &str) -> Option<&'static T> {
 /// The plugins running since the last [`Plugins::install_services`]; None until then.
 static RUNNING: RwLock<Option<Vec<&'static str>>> = RwLock::new(None);
 
-/// Whether plugin `id` runs in this vault: a plugin that uses another's code as a library (the
-/// site drawing family trees with Lineage's) checks this and leaves that part out when it is
-/// off. True when no plugins were installed (a library caller, a test).
+/// Whether plugin `id` runs in this vault. False when no plugins were installed, so a caller that
+/// forgot to install gets nothing extra rather than everything; a test installs what it needs.
+/// To use what another plugin does, read its service ([`ServiceKey`]) instead: that needs neither
+/// this check nor the plugin's crate.
 pub fn is_running(id: &str) -> bool {
     RUNNING
         .read()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .is_none_or(|ids| ids.contains(&id))
+        .is_some_and(|ids| ids.contains(&id))
 }
 
 /// Which plugin offers a service, if any switched-on one does.

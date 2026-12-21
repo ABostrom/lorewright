@@ -1,32 +1,20 @@
 //! Tracing ties between notes, for people and for agents reasoning about the world: who is whose
 //! kin, how two notes are connected, who stands on which side, and where ties pull against each
-//! other. [`graph`] is the maths (read-only, frontmatter links both ways); the plugin adds the CLI's
-//! `kin`, `relation`, `path`, `ties`, `sides` and `tensions` commands. The Lineage plugin's Family
-//! panel is built on the same [`graph::Graph`].
+//! other. The maths (read-only, frontmatter links both ways) is `lorewright-ties-graph`'s, which the
+//! Lineage plugin builds its Family panel on too; the plugin adds the CLI's
+//! `kin`, `relation`, `path`, `ties`, `sides` and `tensions` commands.
 
 use std::collections::BTreeMap;
 
 use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 use serde_json::{Value as Json, json};
 
-pub mod graph;
-pub mod kin;
+use lorewright_ties_graph::graph::{self, Graph};
+use lorewright_ties_graph::{GRAPH, GraphService};
 
-pub use graph::Graph;
-
-/// The Ties plugin's service `ties.graph`: build the tie graph for a vault.
-pub struct GraphService {
-    pub build: for<'a> fn(&'a lorewright_core::Vault) -> Graph<'a>,
-}
-
-/// The service's name.
-pub const GRAPH_SERVICE: &str = "ties.graph";
-
-fn build(v: &lorewright_core::Vault) -> Graph<'_> {
-    Graph::build(v)
-}
-
-static GRAPH: GraphService = GraphService { build };
+static GRAPHS: GraphService = GraphService {
+    build: |v| Graph::build(v),
+};
 
 pub struct Ties;
 
@@ -48,10 +36,7 @@ impl Plugin for Ties {
     }
 
     fn services(&self) -> Vec<lorewright_plugin::Service> {
-        vec![lorewright_plugin::Service {
-            name: GRAPH_SERVICE,
-            value: &GRAPH,
-        }]
+        vec![GRAPH.offer(&GRAPHS)]
     }
 
     fn commands(&self) -> Vec<Command> {

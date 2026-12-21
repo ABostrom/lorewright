@@ -1,31 +1,61 @@
 //! The Family panel's own kinship pieces: the vault's families with secret ties added, the
 //! Mermaid chart, and the Kin list's sections. The kinship itself (who is whose kin, and the
-//! words for it) is [`lorewright_ties::kin`], shared with the CLI's `relation`.
+//! words for it) is [`lorewright_ties_graph::kin`], shared with the CLI's `relation`.
 
 use std::collections::BTreeSet;
 
 use lorewright_core::vault::Vault;
-use lorewright_ties::graph::{CHILDREN, PARENTS, PARTNERS};
-pub use lorewright_ties::kin::{Family, Step};
+use lorewright_lineage_api::{Families, FamilyService, Kin};
+use lorewright_ties_graph::graph::{CHILDREN, PARENTS, PARTNERS};
+pub use lorewright_ties_graph::kin::{Family, Step};
 
 /// The whole vault's families, with the secret ties the Knowledge plugin finds (`parents::
 /// [[X]]` inside a `[!truth]` callout) added and marked; none while that plugin is off.
 pub fn family(v: &Vault) -> Family {
-    let mut f = Family::of(v);
-    if !lorewright_plugin::is_running("knowledge") {
+    let mut f = open_family(v);
+    let Some(claims) = lorewright_knowledge_api::CLAIMS.get() else {
         return f;
-    }
+    };
     let fields: Vec<&str> = PARENTS
         .iter()
         .chain(&CHILDREN)
         .chain(&PARTNERS)
         .copied()
         .collect();
-    let k = lorewright_knowledge::model::Knowledge::of(v);
-    for (i, field, j) in k.secret_links(v, &fields) {
-        f.add_secret(i, &field, j);
+    for l in (claims.of)(v).secret_links(v, &fields) {
+        f.add_secret(l.note, &l.field, l.to);
     }
     f
+}
+
+/// The families the open fields give, with no secret in them.
+fn open_family(v: &Vault) -> Family {
+    Family::from_graph(&crate::ties_graph(v))
+}
+
+/// The service other plugins read (`lineage.families`).
+pub static FAMILIES: FamilyService = FamilyService {
+    of: |v, secrets| Box::new(Kinfolk(if secrets { family(v) } else { open_family(v) })),
+};
+
+struct Kinfolk(Family);
+
+impl Families for Kinfolk {
+    fn kin(&self, v: &Vault, note: usize, steps: usize) -> Vec<Kin> {
+        if !self.0.has_kin(note) {
+            return Vec::new();
+        }
+        self.0
+            .kin_list(v, note, steps)
+            .into_iter()
+            .map(|(k, word)| {
+                // "uncle Esk's wife" names Esk, a partner of hers.
+                let named = |p: &usize| word.contains(&format!(" {}'s ", v.notes[*p].stem));
+                let names = self.0.partners(k).iter().copied().find(named);
+                Kin { note: k, word, names }
+            })
+            .collect()
+    }
 }
 
 /// A family chart in Mermaid, which Obsidian draws inside a ```` ```mermaid ```` block: everyone
@@ -253,6 +283,8 @@ mod tests {
         )
         .unwrap();
         let v = Vault::open(&root).unwrap();
+        lorewright_plugin::Plugins::new(vec![&lorewright_knowledge::KNOWLEDGE])
+            .install_services(&Default::default());
         let f = super::family(&v);
         let (kai, cato, gil, dara) = (ix("Kai"), ix("Cato"), ix("Gil"), ix("Dara"));
         assert!(f.parents(kai).contains(&cato));
@@ -264,6 +296,31 @@ mod tests {
             "Gil is Kai's half-brother through the secret"
         );
         assert!(!f.secret_between(kai, dara));
+        // The service: a secret is told only to who asks for secrets, and a word that names a
+        // third person says who.
+        let told = |secrets: bool, of: &str| (FAMILIES.of)(&v, secrets).kin(&v, ix(of), 2);
+        let father = Kin {
+            note: cato,
+            word: "father (secret)".into(),
+            names: None,
+        };
+        assert!(told(true, "Kai").contains(&father));
+        let open = told(false, "Kai");
+        assert!(
+            open.iter().all(|k| k.note != cato && !k.word.contains("secret")),
+            "{open:?}"
+        );
+        let fen = told(false, "Hale").into_iter().find(|k| k.note == ix("Fen"));
+        assert_eq!(fen, None, "three links away");
+        let fen = (FAMILIES.of)(&v, false)
+            .kin(&v, ix("Hale"), 4)
+            .into_iter()
+            .find(|k| k.note == ix("Fen"))
+            .unwrap();
+        assert_eq!(
+            (fen.word.as_str(), fen.names),
+            ("uncle Esk's wife", Some(ix("Esk")))
+        );
         let m = mermaid(&f, &v, kai, 1);
         assert!(m.contains(&format!("n{cato} -. secret .-> n{kai}")), "{m}");
         let _ = std::fs::remove_dir_all(root);
