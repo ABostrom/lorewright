@@ -7,10 +7,9 @@ use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use lorewright_calendar_model::days::phase_glyph;
+use lorewright_calendar_model::{Day, World, world};
 use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
-
-use crate::World;
-use crate::days::{Day, phase_glyph};
 
 /// Makes the panel for the app.
 pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
@@ -191,7 +190,7 @@ impl Render for CalendarView {
         let heading = host.heading_font(cx);
         let mode = self.mode;
         let first = Day { year, month, day: 1 };
-        let year_text = lorewright_timeline::world(&w.tl.ages, &[], year as f64);
+        let year_text = world(&w.tl.ages, &[], year as f64);
         let label = match mode {
             Mode::Month => format!("{} · {year_text}", w.cal.months[month].name),
             Mode::Year => year_text.clone(),

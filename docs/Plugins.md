@@ -382,8 +382,8 @@ A plugin crate may depend on another plugin's crate in one of two ways, and a re
   Lineage off gets a site without family lists, not no site. A map handout's picture needs the
   Map on; secret kin ties need Knowledge on.
 
-Crates that aren't plugins (the core, `lorewright-gen`, `lorewright-site`, the Map's
-`lorewright-map-data`) are free to depend on. Dev-dependencies don't count.
+Crates that aren't plugins (the core, `lorewright-gen`, `lorewright-site`, the
+`lorewright-calendar-model`, the Map's `lorewright-map-data`) are free to depend on. Dev-dependencies don't count.
 
 ## Experimental plugins
 
@@ -409,12 +409,12 @@ One at a time, each as its own change:
 | Import (new) | tool | `crates/plugins/import`: `lorewright import` (a folder of Markdown, a JSON export), see [Importers](#importers) |
 | Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
-| Timeline | view | moved: `crates/plugins/timeline` (the model that was `core::timeline`, and the panel). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the web strip uses its model; the web build takes it without the plugin glue (`default-features = false`) |
+| Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |
 | Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from the Ties plugin's graph, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
 | Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage builds its families on the same graph; switching Ties off removes only the commands |
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Old Ashstead"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
-| Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the timeline's calendar file. See [Calendar](Calendar.md) |
+| Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the same calendar file as the timeline, through `crates/calendar-model`. See [Calendar](Calendar.md) |
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, the `gen` command, and pinning made places on town maps). The engine stays in `lorewright-gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |

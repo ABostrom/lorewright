@@ -166,7 +166,7 @@ pub fn render(body: &str) -> String {
 /// does. `calendar` is the vault's calendar file (TOML text), or empty.
 #[wasm_bindgen]
 pub fn timeline(calendar: &str) -> Result<String, JsError> {
-    use lorewright_timeline::{Calendar, Timeline};
+    use lorewright_calendar_model::{Calendar, Timeline};
     let cal = if calendar.trim().is_empty() {
         Calendar::default()
     } else {
@@ -189,14 +189,14 @@ pub fn calendar(
     month: Option<u32>,
     whole_year: bool,
 ) -> Result<String, JsError> {
-    use lorewright_timeline::Calendar;
+    use lorewright_calendar_model::Calendar;
     let cal = Calendar::from_text(calendar).map_err(|e| JsError::new(&e))?;
     if cal.months.is_empty() {
         return Ok("null".into());
     }
     STATE.with(|s| {
         let s = s.borrow();
-        let w = lorewright_calendar::World::new(cal, &s.notes);
+        let w = lorewright_calendar_model::World::new(cal, &s.notes);
         let days = w.days(&s.notes).map_err(|e| JsError::new(&e))?;
         let start = w.start(&days);
         let (y, m) = match year {
@@ -220,13 +220,13 @@ pub fn calendar(
 /// The day a note is dated to, as `[year, month]` for the calendar page, when it has one.
 #[wasm_bindgen]
 pub fn calendar_day_of(calendar: &str, note: u32) -> Option<Vec<f64>> {
-    let cal = lorewright_timeline::Calendar::from_text(calendar).ok()?;
+    let cal = lorewright_calendar_model::Calendar::from_text(calendar).ok()?;
     if cal.months.is_empty() {
         return None;
     }
     STATE.with(|s| {
         let s = s.borrow();
-        let w = lorewright_calendar::World::new(cal, &s.notes);
+        let w = lorewright_calendar_model::World::new(cal, &s.notes);
         let days = w.days(&s.notes).ok()?;
         let (d, _) = w
             .on_days(&days)

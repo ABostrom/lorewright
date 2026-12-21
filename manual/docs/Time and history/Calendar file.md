@@ -11,6 +11,7 @@ see_also:
   - "[[Set up a calendar]]"
 covers:
   - crates/plugins/timeline/src/**
+  - crates/calendar-model/src/**
   - crates/plugins/calendar/src/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---

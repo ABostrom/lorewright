@@ -4587,11 +4587,22 @@ name = "lorewright-calendar"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "lorewright-calendar-model",
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-plugin-ui",
- "lorewright-timeline",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-calendar-model"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -4904,8 +4915,8 @@ dependencies = [
 name = "lorewright-site"
 version = "0.1.0"
 dependencies = [
+ "lorewright-calendar-model",
  "lorewright-core",
- "lorewright-timeline",
  "pulldown-cmark",
  "regex",
  "serde",
@@ -4951,6 +4962,7 @@ name = "lorewright-timeline"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "lorewright-calendar-model",
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-plugin-ui",
@@ -4973,10 +4985,9 @@ dependencies = [
 name = "lorewright-web"
 version = "0.1.0"
 dependencies = [
- "lorewright-calendar",
+ "lorewright-calendar-model",
  "lorewright-core",
  "lorewright-site",
- "lorewright-timeline",
  "serde_json",
  "wasm-bindgen",
 ]
