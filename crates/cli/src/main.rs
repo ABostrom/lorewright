@@ -810,8 +810,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     {
         let switches = lorewright_plugin::Settings::load(&cli.root)?;
         let all = plugins();
-        all.install(&switches);
-        for e in all.install_settings(&switches, &cli.root) {
+        for e in all.install(&switches, Some(&cli.root)) {
             eprintln!("warning: {e}");
         }
     }
@@ -1006,10 +1005,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         }
         Cmd::Plugin(words) => {
             let (name, args) = words.split_first().ok_or("no command given")?;
-            let settings = lorewright_plugin::Settings::load(&cx.root)?;
-            let all = plugins();
-            let command = all.command(&settings, name).ok_or_else(|| {
-                let commands = all.all_commands();
+            let command = lorewright_plugin::command(name).ok_or_else(|| {
+                let commands = plugins().all_commands();
                 match commands
                     .iter()
                     .find(|(_, c)| c.name == name)
@@ -1882,8 +1879,7 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
         notes,
         dry_run: cx.dry_run,
     };
-    let settings = lorewright_plugin::Settings::load(&cx.root)?;
-    let steps = plugins().installed(&settings).build_steps;
+    let steps = lorewright_plugin::build_steps();
     let (lines, failed) = lorewright_plugin::run_build_steps(&steps, &bcx, &mut ops);
     for l in lines {
         println!("{l}");
@@ -2111,11 +2107,11 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         .iter()
         .map(|p| (p.info(), all.runs(&settings, p.info().id)))
         .collect();
-    let mut installed = all.installed(&settings);
+    let mut installed = all.installed(&settings, None);
     // The CLI's own commands come before any plugin's.
     let own = <Cli as clap::CommandFactory>::command();
     let clashes = &mut installed.clashes;
-    installed.commands.retain(|(plugin, c)| {
+    installed.offers.commands.retain(|(plugin, c)| {
         let free = own.find_subcommand(c.name).is_none();
         if !free {
             clashes.push(lorewright_plugin::Clash {
@@ -2171,10 +2167,10 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         }
         for (id, _) in &rows {
             let id = id.id;
-            for (_, c) in installed.commands.iter().filter(|(p, _)| *p == id) {
+            for (_, c) in installed.offers.commands.iter().filter(|(p, _)| *p == id) {
                 println!("     lorewright {:<10} {}", c.name, c.about);
             }
-            for (_, s) in installed.build_steps.iter().filter(|(p, _)| *p == id) {
+            for (_, s) in installed.offers.build_steps.iter().filter(|(p, _)| *p == id) {
                 let parts = if s.parts.is_empty() {
                     String::new()
                 } else {

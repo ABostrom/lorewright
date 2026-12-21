@@ -54,4 +54,5 @@ lorewright-calendar = { path = "../plugins/calendar" }
 lorewright-rpg-pack = { path = "../plugins/rpg-pack" }
 
 [dev-dependencies]
+lorewright-core = { path = "../core" }
 toml.workspace = true

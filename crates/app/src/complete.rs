@@ -291,16 +291,18 @@ impl LinkCompletions {
             .current
             .and_then(|i| vault.as_ref().map(|v| v.notes[i].stem.clone()));
         let line = line.to_string();
+        let plugins = lorewright_core::snapshot::current();
         Some(cx.background_spawn(async move {
             let _turn = turn;
-            lorewright_core::complete::complete(&lorewright_core::complete::CompleteCx {
+            let cx = lorewright_core::complete::CompleteCx {
                 plugin: "",
                 vault: vault.as_deref(),
                 schema: schema.as_deref(),
                 note: note.as_deref(),
                 line: &line,
                 frontmatter,
-            })
+            };
+            lorewright_core::snapshot::with(plugins, || lorewright_core::complete::complete(&cx))
         }))
     }
 

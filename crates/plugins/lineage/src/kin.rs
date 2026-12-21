@@ -283,8 +283,9 @@ mod tests {
         )
         .unwrap();
         let v = Vault::open(&root).unwrap();
-        lorewright_plugin::Plugins::new(vec![&lorewright_knowledge::KNOWLEDGE])
-            .install_services(&Default::default());
+        let plugins = lorewright_plugin::Plugins::new(vec![&lorewright_knowledge::KNOWLEDGE]);
+        let installed = plugins.installed(&Default::default(), None).into_snapshot();
+        let _pinned = lorewright_core::snapshot::pin(installed.settled());
         let f = super::family(&v);
         let (kai, cato, gil, dara) = (ix("Kai"), ix("Cato"), ix("Gil"), ix("Dara"));
         assert!(f.parents(kai).contains(&cato));

@@ -195,9 +195,12 @@ fn brings_claim_and_account_traits() {
         "name = \"account\"\n[fields]\nmine = { type = \"text\" }\n",
     )
     .unwrap();
-    lorewright_core::types::set_bundled(KNOWLEDGE.types());
+    let installed = lorewright_core::snapshot::Snapshot {
+        types: KNOWLEDGE.types(),
+        ..Default::default()
+    };
+    let _pinned = lorewright_core::snapshot::pin(installed.settled());
     let s = lorewright_core::Schema::load(&types).unwrap();
-    lorewright_core::types::set_bundled(Vec::new());
     assert!(s.traits["claim"].fields.contains_key("truth"));
     assert!(s.traits["account"].fields.contains_key("mine"));
     assert!(!s.traits["account"].fields.contains_key("about"));

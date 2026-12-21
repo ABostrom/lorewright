@@ -208,63 +208,160 @@ mod tests {
         for p in plugins.all() {
             all_on.set(&p.info(), true);
         }
-        let clashes = plugins.installed(&all_on).clashes;
+        let clashes = plugins.installed(&all_on, None).clashes;
         assert!(clashes.is_empty(), "{clashes:?}");
     }
 
-    /// Switching any built-in plugin off takes away everything it adds: its commands, build
-    /// steps, rules, traits, exporters, importers, callouts, actions, hook points, hooks,
-    /// services, renderers, completers and what it hides. (Its panels go too: the app makes them
-    /// from the same switches, and the desktop e2e flow checks that.)
+    /// The in-tree extensions that between them add every kind of thing an extension can, or none
+    /// where wasm32-wasip2 isn't installed.
+    fn extensions() -> Vec<&'static dyn Plugin> {
+        use lorewright_extension_host::{Extension, ExtensionPlugin, Source, store};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions");
+        let mut out: Vec<&'static dyn Plugin> = Vec::new();
+        for name in ["test-extension", "status-checks", "csv-export"] {
+            match store::build(&dir.join(name)) {
+                Ok(_) => out.push(ExtensionPlugin::new(
+                    Extension::load(&dir.join(name), Source::Dev).unwrap(),
+                )),
+                Err(e) if e.contains("rustup target add") || e.contains("can't run cargo") => {
+                    eprintln!("skipped: {e}");
+                    return Vec::new();
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
+        out
+    }
+
+    /// What of `p`'s is there to be found, asking the way the rest of Lorewright asks: through
+    /// the getters, of whatever is installed on this thread.
+    fn found(p: &'static dyn Plugin) -> Vec<String> {
+        use lorewright_core::{action, check, hook, render, snapshot};
+        let id = p.info().id;
+        let now = snapshot::current();
+        let mut out = Vec::new();
+        let mut look = |what: &str, name: &str, there: bool| {
+            if there {
+                out.push(format!("{what} {name}"));
+            }
+        };
+        look("switch", id, lorewright_plugin::is_running(id));
+        for r in p.check_rules() {
+            let there = check::rules().iter().any(|x| x.kind() == r.kind());
+            look("rule", r.kind(), there && check::order().contains(&r.kind()));
+        }
+        for t in p.types() {
+            let first = t.lines().next().unwrap_or_default();
+            look("type", first, now.types.iter().any(|x| std::ptr::eq(*x, t)));
+        }
+        for e in p.exporters() {
+            let there = lorewright_plugin::exporters().iter().any(|x| x.name == e.name);
+            look("exporter", e.name, there);
+        }
+        for i in p.importers() {
+            let there = lorewright_plugin::importers().iter().any(|x| x.name == i.name);
+            look("importer", i.name, there);
+        }
+        for c in p.callouts() {
+            look("callout", c.name, lorewright_plugin::callout(c.name).is_some());
+        }
+        for a in p.actions() {
+            look("action", a.id, action::get(a.id).is_some());
+        }
+        for pt in p.points() {
+            look("hook point", pt.name, hook::point(pt.name).is_some());
+        }
+        for h in p.hooks() {
+            let there = hook::at(h.point).iter().any(|x| x.plugin == id);
+            look("hook", h.point, there);
+        }
+        for s in p.services() {
+            let owner = lorewright_plugin::service_owner(s.name);
+            look("service", s.name, owner == Some(id));
+        }
+        for r in p.renderers() {
+            let there = render::renderers().iter().any(|(owner, _)| *owner == id);
+            look("renderer", r.lang, there);
+        }
+        for c in p.completions() {
+            let there = now.completers.iter().any(|(owner, _)| *owner == id);
+            look("completer", c.name, there);
+        }
+        for c in p.commands() {
+            look("command", c.name, lorewright_plugin::command(c.name).is_some());
+        }
+        for b in p.build_steps() {
+            let there = lorewright_plugin::build_steps()
+                .iter()
+                .any(|(owner, _)| *owner == id);
+            look("build step", b.name, there);
+        }
+        for s in p.settings() {
+            let there = lorewright_plugin::config::value(id, s.key).is_some();
+            look("setting", s.key, there);
+        }
+        out
+    }
+
+    /// How many things `p` says it adds: what [`found`] should find while it is on.
+    fn declared(p: &'static dyn Plugin) -> usize {
+        1 + p.check_rules().len()
+            + p.types().len()
+            + p.exporters().len()
+            + p.importers().len()
+            + p.callouts().len()
+            + p.actions().len()
+            + p.points().len()
+            + p.hooks().len()
+            + p.services().len()
+            + p.renderers().len()
+            + p.completions().len()
+            + p.commands().len()
+            + p.build_steps().len()
+            + p.settings().len()
+    }
+
+    /// Everything a plugin adds can be got at while it is on, and none of it once it is off:
+    /// its commands, build steps, rules, traits, exporters, importers, callouts, actions, hook
+    /// points, hooks, services, renderers, completers, settings and what it hides. Asked through
+    /// the getters everything else uses, for every built-in plugin and for extensions. (Its
+    /// panels go too: the app makes them from the same switches, and the desktop e2e flow checks
+    /// that.)
     #[test]
     fn a_plugin_switched_off_leaves_nothing_behind() {
-        let plugins = Plugins::new(built_in());
+        let mut list = built_in();
+        list.extend(extensions());
+        let plugins = Plugins::new(list);
         let mut all_on = lorewright_plugin::Settings::default();
         for p in plugins.all() {
             all_on.set(&p.info(), true);
         }
+        plugins.installed(&all_on, None).with(|| {
+            for p in plugins.all() {
+                let (id, there) = (p.info().id, found(*p));
+                assert_eq!(
+                    there.len(),
+                    declared(*p),
+                    "{id} is on, but only this is there: {there:?}"
+                );
+            }
+        });
         for p in plugins.all() {
             let id = p.info().id;
             let mut off = all_on.clone();
             off.set(&p.info(), false);
-            let i = plugins.installed(&off);
-            let gone = |what: &str, left: bool| assert!(!left, "{id} is off but its {what} is still there");
-            gone("switch", i.running.contains(&id));
-            let kinds: Vec<_> = p.check_rules().iter().map(|r| r.kind()).collect();
-            gone("rules", i.rules.iter().any(|r| kinds.contains(&r.kind())));
-            let types = p.types();
-            gone(
-                "types",
-                i.types.iter().any(|t| types.iter().any(|u| std::ptr::eq(*t, *u))),
-            );
-            let names: Vec<_> = p.exporters().iter().map(|e| e.name).collect();
-            gone("exporters", i.exporters.iter().any(|e| names.contains(&e.name)));
-            let names: Vec<_> = p.importers().iter().map(|e| e.name).collect();
-            gone("importers", i.importers.iter().any(|e| names.contains(&e.name)));
-            let names: Vec<_> = p.callouts().iter().map(|c| c.name).collect();
-            gone("callouts", i.callouts.iter().any(|c| names.contains(&c.name)));
-            let ids: Vec<_> = p.actions().iter().map(|a| a.id).collect();
-            gone("actions", i.actions.iter().any(|a| ids.contains(&a.id)));
-            gone("hook points", i.points.iter().any(|(owner, _)| *owner == id));
-            gone("hooks", i.hooks.iter().any(|h| h.plugin == id));
-            gone("services", i.services.iter().any(|(owner, _)| *owner == id));
-            gone("renderers", i.renderers.iter().any(|(owner, _)| *owner == id));
-            gone("completers", i.completers.iter().any(|(owner, _)| *owner == id));
-            let names: Vec<_> = p.commands().iter().map(|c| c.name).collect();
-            gone(
-                "commands",
-                i.commands.iter().any(|(_, c)| names.contains(&c.name)),
-            );
-            let names: Vec<_> = p.build_steps().iter().map(|b| b.name).collect();
-            gone(
-                "build steps",
-                i.build_steps.iter().any(|(_, b)| names.contains(&b.name)),
-            );
-            gone("hiding", i.hiders.len() != i.running.len());
-            // And whatever requires it goes quiet with it.
-            for other in plugins.needed_by(id) {
-                gone(&format!("dependant {other}"), i.running.contains(&other));
-            }
+            plugins.installed(&off, None).with(|| {
+                let left = found(*p);
+                assert!(left.is_empty(), "{id} is off but left behind: {left:?}");
+                // One hider for each plugin running, so none for this one.
+                let now = lorewright_core::snapshot::current();
+                let running = lorewright_plugin::offers().unwrap().running.clone();
+                assert_eq!(now.hiders.len(), running.len());
+                // And whatever requires it goes quiet with it.
+                for other in plugins.needed_by(id) {
+                    assert!(!running.contains(&other), "{other} runs without {id}");
+                }
+            });
         }
     }
 }

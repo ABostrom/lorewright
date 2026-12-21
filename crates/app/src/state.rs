@@ -227,9 +227,13 @@ impl Lore {
             self.show_findings(&Default::default());
             return;
         };
+        // The rules that go with this schema, even if a plugin is switched before it runs.
+        let plugins = lorewright_core::snapshot::current();
         self.checking = Some(cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move { lorewright_core::check(&vault, &schema) })
+                .background_spawn(async move {
+                    lorewright_core::snapshot::with(plugins, || lorewright_core::check(&vault, &schema))
+                })
                 .await;
             let _ = this.update(cx, |l, cx| l.checked(found, cx));
         }));
@@ -748,7 +752,11 @@ mod check_tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("A.md"), "bad\n").unwrap();
-        lorewright_core::check::set_plugin_rules(vec![&Bad]);
+        let installed = lorewright_core::snapshot::Snapshot {
+            rules: vec![&Bad],
+            ..Default::default()
+        };
+        let _pinned = lorewright_core::snapshot::pin(installed.settled());
         let vault = Vault::open(&root).unwrap();
         let lore = cx.new(|_| {
             let mut l = Lore::new();
@@ -784,7 +792,6 @@ mod check_tests {
         lore.update(cx, |l, cx| l.save(0, "slow\n", cx).unwrap());
         cx.run_until_parked();
         assert_eq!(seen.take(), [0]);
-        lorewright_core::check::set_plugin_rules(Vec::new());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

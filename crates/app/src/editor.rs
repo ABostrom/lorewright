@@ -1,5 +1,6 @@
 //! Centre panel: the note itself. Preview, Split or Markdown, saving as you type.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
@@ -79,7 +80,7 @@ pub struct NoteEditor {
 struct Drawn {
     note: Option<usize>,
     body: String,
-    generation: u64,
+    plugins: Arc<lorewright_core::snapshot::Snapshot>,
     text: String,
 }
 
@@ -836,14 +837,15 @@ impl NoteEditor {
     /// preview draws many times a second, and an extension's renderer may be slow. Until they
     /// answer, the note's last drawing stands in, or its plain Markdown.
     fn drawn_body(&mut self, body: &str, cx: &mut Context<Self>) -> String {
-        use lorewright_core::render;
+        use lorewright_core::{render, snapshot};
         if !render::draws(body) {
             return body.to_string();
         }
-        let generation = render::generation();
+        // Another snapshot (a plugin switched, a setting changed) may draw it another way.
+        let plugins = snapshot::current();
         if let Some(d) = &self.drawn
             && d.body == body
-            && d.generation == generation
+            && Arc::ptr_eq(&d.plugins, &plugins)
         {
             return d.text.clone();
         }
@@ -852,11 +854,11 @@ impl NoteEditor {
             let (note, source) = (self.note, body.to_string());
             let (tx, rx) = std::sync::mpsc::channel();
             let job = cx.background_spawn(async move {
-                let text = render::prepare(&source);
+                let text = snapshot::with(plugins.clone(), || render::prepare(&source));
                 let _ = tx.send(Drawn {
                     note,
                     body: source,
-                    generation,
+                    plugins,
                     text,
                 });
             });
@@ -1329,7 +1331,8 @@ mod preview_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use gpui_kit::{AppContext as _, TestAppContext};
-    use lorewright_core::render::{self, Renderer};
+    use lorewright_core::render::Renderer;
+    use lorewright_core::snapshot::{self, Snapshot};
 
     static ASKED: AtomicUsize = AtomicUsize::new(0);
 
@@ -1343,14 +1346,16 @@ mod preview_tests {
     #[gpui_kit::test]
     fn renderers_are_asked_once_per_change(cx: &mut TestAppContext) {
         cx.update(gpui_kit::component::init);
-        render::set_renderers(vec![(
-            "t",
-            Renderer {
-                lang: "previewtest",
-                about: "",
-                run: shout,
-            },
-        )]);
+        let renderer = Renderer {
+            lang: "previewtest",
+            about: "",
+            run: shout,
+        };
+        let installed = Snapshot {
+            renderers: vec![("t", renderer)],
+            ..Default::default()
+        };
+        let _pinned = snapshot::pin(installed.settled());
         let window = cx.add_empty_window();
         let editor = window.update(|window, cx| {
             let lore = cx.new(|_| crate::state::Lore::new());
@@ -1372,9 +1377,8 @@ mod preview_tests {
         assert_eq!(draw(two), "BYE");
         assert_eq!(ASKED.load(Ordering::Relaxed), 2);
         // A setting changed: ask again, though the text is the same.
-        render::changed();
+        snapshot::update(|_| {});
         draw(two);
         assert_eq!(ASKED.load(Ordering::Relaxed), 3);
-        render::set_renderers(Vec::new());
     }
 }

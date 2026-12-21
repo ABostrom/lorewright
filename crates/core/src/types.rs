@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::RwLock;
 
 use serde::Deserialize;
 
@@ -85,27 +84,9 @@ struct Common {
     fields: BTreeMap<String, Field>,
 }
 
-/// Trait schemas the switched-on plugins bring, as `.types` file text. Set by the host (the app,
-/// the CLI) from the vault's plugin switches.
-static BUNDLED: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
-
-/// Set the trait schemas plugins bring. A vault's own `.types` file for the same trait wins, so a
-/// vault can always reshape a plugin's trait.
-pub fn set_bundled(texts: Vec<&'static str>) {
-    *BUNDLED.write().unwrap_or_else(|e| e.into_inner()) = texts;
-}
-
-/// A world pack is on: its traits type a vault even when the vault has no `.types` folder.
-static WORLD_PACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Say whether a switched-on world pack brings traits (the plugin host does, with `set_bundled`).
-pub fn set_world_pack(on: bool) {
-    WORLD_PACK.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// Is a world pack on, so a vault without `.types` is still typed?
 pub fn world_pack() -> bool {
-    WORLD_PACK.load(std::sync::atomic::Ordering::Relaxed)
+    crate::snapshot::current().world_pack
 }
 
 /// Add the plugins' traits the vault doesn't define itself.
@@ -115,7 +96,7 @@ fn add_bundled(
     traits: &mut BTreeMap<String, Trait>,
     common: &mut BTreeMap<String, Field>,
 ) -> Result<(), String> {
-    for text in BUNDLED.read().unwrap_or_else(|e| e.into_inner()).iter() {
+    for text in &crate::snapshot::current().types {
         let t: Trait = toml::from_str(text).map_err(|e| format!("a plugin's trait: {e}"))?;
         if t.name == COMMON {
             for (k, f) in t.fields {

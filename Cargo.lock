@@ -4909,6 +4909,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-browser",
  "lorewright-calendar",
+ "lorewright-core",
  "lorewright-details",
  "lorewright-export",
  "lorewright-ext-panels",

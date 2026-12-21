@@ -121,7 +121,7 @@ fn a_site_shows_each_reader_only_their_part() {
         &lorewright_gm_notes::GM_NOTES,
     ]);
     let mut settings = Settings::default();
-    plugins.install(&settings);
+    plugins.install(&settings, None);
 
     let public = build(root, true);
     assert_eq!(public.family("Dara"), ["Aldo: father"]);
@@ -146,7 +146,7 @@ fn a_site_shows_each_reader_only_their_part() {
     for p in ["knowledge", "handout", "map"] {
         settings.plugins.insert(p.into(), false);
     }
-    plugins.install(&settings);
+    plugins.install(&settings, None);
     let gm = build(root, false);
     assert_eq!(gm.extra("Gil"), Value::Null);
     assert_eq!(gm.handouts, 0);
@@ -154,7 +154,7 @@ fn a_site_shows_each_reader_only_their_part() {
     assert!(gm.family("Dara").contains(&"Esk: brother".to_string()));
     // Lineage needs Ties.
     settings.plugins.insert("ties".into(), false);
-    plugins.install(&settings);
+    plugins.install(&settings, None);
     assert_eq!(build(root, false).extra("Dara"), Value::Null);
 }
 

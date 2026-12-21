@@ -41,12 +41,12 @@ pub fn running(root: Option<&std::path::Path>) -> impl Fn(&str) -> bool + use<> 
     move |id| all.runs(&settings, id)
 }
 
-/// Give the checker the rules of the plugins this vault has on. Call before the first check.
+/// Install everything the plugins this vault has on add, and their settings. Call before loading the
+/// schema and the first check.
 pub fn install(root: &std::path::Path) {
     let s = settings(root);
     let all = all();
-    all.install(&s);
-    for e in all.install_settings(&s, root) {
+    for e in all.install(&s, Some(root)) {
         log::warn!("plugin settings: {e}");
     }
 }

@@ -182,7 +182,7 @@ mod tests {
             &lorewright_gm_notes::GM_NOTES,
             &lorewright_knowledge::KNOWLEDGE,
         ])
-        .install_visibility(&Default::default());
+        .install(&Default::default(), None);
     }
 
     #[test]

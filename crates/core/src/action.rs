@@ -6,13 +6,12 @@
 //! a dry run if asked, checks it and commits it as one undoable transaction. So every action can
 //! be previewed and undone, whoever wrote it.
 //!
-//! Plugins hand theirs over through `Plugin::actions`; the registry installs the switched-on
-//! plugins' actions here with [`set_actions`]. A checker finding names the actions that mend it
+//! Plugins hand theirs over through `Plugin::actions`; the switched-on plugins' are part of
+//! the installed [`crate::snapshot`]. A checker finding names the actions that mend it
 //! by id ([`Finding::actions`]), beside its plain field [`Fix`]es, which run as actions too
 //! ([`for_finding`]).
 
 use std::ops::Range;
-use std::sync::RwLock;
 
 use crate::check::{Finding, Fix};
 use crate::ops::Ops;
@@ -93,23 +92,15 @@ pub fn with_selection(cx: &ActionCx) -> bool {
     cx.note.is_some() && cx.selection.as_ref().is_some_and(|r| !r.is_empty())
 }
 
-static ACTIONS: RwLock<Vec<Action>> = RwLock::new(Vec::new());
-
-/// The switched-on plugins' actions, replacing any set before (done when a vault opens).
-pub fn set_actions(list: Vec<Action>) {
-    *ACTIONS.write().unwrap_or_else(|e| e.into_inner()) = list;
-}
-
 /// Every installed action.
 pub fn all() -> Vec<Action> {
-    ACTIONS.read().unwrap_or_else(|e| e.into_inner()).clone()
+    crate::snapshot::current().actions.clone()
 }
 
 /// An installed action by id.
 pub fn get(id: &str) -> Option<Action> {
-    ACTIONS
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
+    crate::snapshot::current()
+        .actions
         .iter()
         .find(|a| a.id == id)
         .cloned()
