@@ -5,7 +5,7 @@
 //! changes, so moving about costs the panel nothing. Points are in the canvas's own units: map
 //! fractions, years, whatever suits; `x0 y0 x1 y1` say what part of them to show at first.
 
-use crate::node::Node;
+use crate::node::{Node, is_colour};
 use crate::value::{Props, Value};
 
 /// A point in a canvas's own units.
@@ -24,7 +24,9 @@ pub fn at(x: f32, y: f32) -> Point {
 pub struct Shape {
     /// See [`SHAPES`].
     pub kind: String,
-    /// Names it in events. Shapes with a key can be clicked; ones without are only drawn.
+    /// Names it in events. Shapes with a key can be clicked; ones without are only drawn. Shapes
+    /// with the same key are one thing (a dot and its name): the pointer going from one to the
+    /// other hasn't left it.
     pub key: String,
     pub points: Vec<Point>,
     /// A circle's radius, a line's width, a label's text height, a handle's size: in pixels on
@@ -45,9 +47,17 @@ pub const SHAPES: &[(&str, &[&str])] = &[
     ("circle", &["fill"]),
     // Two opposite corners, or one point with `width` and `height` in pixels.
     ("rect", &["fill", "width", "height", "rounded"]),
-    // `anchor` as `at` for a stack. `cull`: left out where it would lie on another label. With two
-    // points it lies in the middle of the part of that span on screen (a long bar's name).
-    ("label", &["anchor", "dx", "dy", "strong", "halo", "cull", "wrap"]),
+    // `anchor`: the part of the label that sits on its point, named as `at` is for a stack; `left`
+    // runs on from the point, `center` (without one) lies over it. `dx` and `dy` move it by pixels.
+    // `cull`: left out where it would lie on a label before it. `width`: cut short with an ellipsis
+    // to fit it, or with `wrap` run onto more lines; measured as `size` is. With two points it
+    // lies in the middle of the part of that span on screen (a long bar's name).
+    (
+        "label",
+        &[
+            "anchor", "dx", "dy", "strong", "italic", "halo", "cull", "width", "wrap",
+        ],
+    ),
     // Two corners; `path` or `blob` as for the image widget.
     ("image", &["path", "blob"]),
     // A square grip for editing. With `of` and `vertex` it holds that point of another shape,
@@ -106,6 +116,11 @@ impl Shape {
             .filter(|(p, _)| !own.contains(p) && !SHAPE_COMMON.contains(p))
             .map(|(p, _)| format!("{} '{}' has no prop '{p}'", self.kind, self.key))
             .collect();
+        for c in [self.colour.as_str(), self.props.text("fill").unwrap_or_default()] {
+            if !is_colour(c) {
+                out.push(format!("{} '{}': there is no colour '{c}'", self.kind, self.key));
+            }
+        }
         let need = match self.kind.as_str() {
             "line" | "image" => 2,
             "area" => 3,
@@ -148,7 +163,10 @@ pub fn handle(at: Point) -> Shape {
     Shape::new("handle", [at]).size(8.)
 }
 
-/// A canvas showing `from..to` of its own units to start with.
+/// A canvas showing `from..to` of its own units to start with: all of it, in proportion, and again
+/// whenever the panel changes size until the user pans or zooms. `max-scale`: that first view
+/// shows no unit larger than this many pixels, so a few cards aren't blown up to fill the panel.
+/// Another `from..to` in a later tree moves nothing; ask with [`crate::Cx::show`].
 ///
 /// Its props: `zoom` says which axes the wheel zooms (`both`, `x`, `y`, `none`); with one, the other
 /// scrolls. `min-zoom` and `max-zoom` are times the first view. `pan`: `both`, `x`, `y`, `none`.
