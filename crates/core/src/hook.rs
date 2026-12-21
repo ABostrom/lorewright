@@ -360,6 +360,11 @@ pub fn listening(point: &str) -> bool {
     snapshot::current().hooks.iter().any(|h| h.hook.point == point)
 }
 
+/// Whether a plugin has a say before a save is written: a gate, or a pipeline over the text.
+pub fn asked_to_save() -> bool {
+    listening(NOTE_BEFORE_SAVE) || listening(NOTE_SAVING)
+}
+
 /// Something that went wrong at a point: a panic, a failure, a hook over its budget.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trouble {
@@ -424,6 +429,35 @@ pub fn guard<R>(point: &str, f: impl FnOnce() -> R) -> Option<R> {
     }
     let _pop = Pop;
     Some(f())
+}
+
+/// Run `f` on a thread of its own, with what is installed here, and wait for it at most `limit`:
+/// None when it isn't done by then (or crashed). It can't be stopped, so a late one carries on, and
+/// its answer goes nowhere: `f` mustn't write anything.
+pub fn within<T: Send + 'static>(
+    limit: std::time::Duration,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    // The web build has no threads, and no extensions to wait for.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = limit;
+        Some(f())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let plugins = snapshot::current();
+        let running = RUNNING.with(|r| r.borrow().clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("plugin hooks".into())
+            .spawn(move || {
+                RUNNING.set(running);
+                let _ = tx.send(snapshot::with(plugins, f));
+            })
+            .ok()?;
+        rx.recv_timeout(limit).ok()
+    }
 }
 
 /// Whether a point is running on this thread now.
@@ -594,16 +628,30 @@ pub fn vault_root(docs: &Path) -> &Path {
 /// After a commit under `docs`: fire [`NOTE_SAVED`] and commit what its hooks made, as one more
 /// change in the same journal. The files that change wrote (empty if nothing listened).
 pub fn after_save(docs: &Path, files: &[String], journal: Option<&crate::tx::Journal>) -> Vec<String> {
-    if !listening(NOTE_SAVED) || running(NOTE_SAVED) {
-        return Vec::new();
-    }
-    let root = vault_root(docs);
-    let Ok(vault) = Vault::open(root) else {
+    let Some(change) = follow_up(docs, files) else {
         return Vec::new();
     };
-    let schema = Schema::load(&root.join(".types")).ok();
-    // Held across the follow-up commit too, so its own save doesn't fire the point again.
+    match change.write(journal) {
+        Ok(c) => c.files,
+        Err(e) => {
+            follow_up_failed(&e);
+            Vec::new()
+        }
+    }
+}
+
+/// Fire [`NOTE_SAVED`] for files saved under `docs`, and hand back the change its hooks made,
+/// ready to write; None when there is none. This is the slow half of [`after_save`], for a caller
+/// that asks from the background.
+pub fn follow_up(docs: &Path, files: &[String]) -> Option<crate::tx::Ready> {
+    if !listening(NOTE_SAVED) {
+        return None;
+    }
+    // Held while the follow-up is asked about too, so its own save doesn't fire the point again.
     guard(NOTE_SAVED, || {
+        let root = vault_root(docs);
+        let vault = Vault::open(root).ok()?;
+        let schema = Schema::load(&root.join(".types")).ok();
         let mut ops = Ops::new(&vault, schema.as_ref(), "after saving");
         let cx = HookCx {
             point: NOTE_SAVED,
@@ -617,17 +665,26 @@ pub fn after_save(docs: &Path, files: &[String], journal: Option<&crate::tx::Jou
         run_events(&cx, &mut ops);
         let plan = ops.plan();
         if plan.is_empty() {
-            return Vec::new();
+            return None;
         }
-        match plan.commit(crate::tx::Gate::Block, journal) {
-            Ok(c) => c.files,
-            Err(e) => {
-                report(NOTE_SAVED, "", format!("its edits weren't written: {e}"));
-                Vec::new()
-            }
+        if let Some(rel) = plan.changed_since(&vault) {
+            report(
+                NOTE_SAVED,
+                "",
+                format!("its edits weren't written: {rel} changed meanwhile"),
+            );
+            return None;
         }
+        plan.ask(crate::tx::Gate::Block)
+            .map_err(|e| follow_up_failed(&e))
+            .ok()
     })
-    .unwrap_or_default()
+    .flatten()
+}
+
+/// Report that a follow-up change ([`follow_up`]) wasn't written.
+pub fn follow_up_failed(e: &dyn std::fmt::Display) {
+    report(NOTE_SAVED, "", format!("its edits weren't written: {e}"));
 }
 
 #[cfg(test)]
@@ -891,5 +948,61 @@ mod tests {
         assert!(!answer(STRICT, crash_always, Refuse));
         assert!(!answer(EASY, crash_always, Refuse));
         assert!(answer(EASY, crash_always, Allow));
+    }
+
+    fn stall(cx: &HookCx, text: &mut String) -> Result<(), String> {
+        if ours(cx) {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            text.push_str(" (rewritten)");
+        }
+        Ok(())
+    }
+
+    /// Asked with a limit, a slow hook costs its rewrite and never the text; undo asks no
+    /// pipeline, so it puts back exactly what was there.
+    #[test]
+    fn a_slow_hook_never_costs_the_text() {
+        use std::time::Duration;
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("docs")).unwrap();
+        let file = d.path().join("docs/hooktest-a.md");
+        std::fs::write(&file, "old").unwrap();
+        let v = Vault::open(d.path()).unwrap();
+        let journal = crate::tx::Journal::open(d.path().join("journal")).unwrap();
+        let hook = Hook {
+            point: NOTE_SAVING,
+            run: Handler::Pipeline(stall),
+        };
+        let installed = Snapshot {
+            hooks: vec![Installed { plugin: "slow", hook }],
+            ..Default::default()
+        };
+        let _pinned = snapshot::pin(installed.settled());
+        let plan = |text: &str| {
+            let mut tx = Tx::new(&v, "write");
+            tx.write("hooktest-a.md", text);
+            tx.plan(None)
+        };
+        let read = || std::fs::read_to_string(&file).unwrap();
+
+        let late = plan("new")
+            .ask_within(Gate::Warn, Duration::from_millis(20))
+            .unwrap();
+        assert!(late.late());
+        assert_eq!(read(), "old", "asking writes nothing");
+        late.write(None).unwrap();
+        assert_eq!(read(), "new");
+
+        let long = Duration::from_secs(20);
+        let ready = plan("newer").ask_within(Gate::Warn, long).unwrap();
+        assert!(!ready.late());
+        assert_eq!(ready.edits()[0].after.as_deref(), Some("newer (rewritten)"));
+        ready.as_planned().write(None).unwrap();
+        assert_eq!(read(), "newer");
+
+        plan("newest").commit(Gate::Warn, Some(&journal)).unwrap();
+        assert_eq!(read(), "newest (rewritten)");
+        journal.undo(&v).unwrap();
+        assert_eq!(read(), "newer");
     }
 }

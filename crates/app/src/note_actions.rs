@@ -2,7 +2,7 @@
 //! palette (Ctrl Shift P) that lists every action with its keys. New notes come from the switcher
 //! (Ctrl N, or Ctrl K when nothing matches).
 //!
-//! Each change goes through `Lore::run`, so it is one journalled transaction: the checker runs
+//! Each change goes through `Lore::run_later`, so it is one journalled transaction: the checker runs
 //! first, links are kept in step, and Ctrl Alt Z undoes it.
 
 use std::rc::Rc;
@@ -13,8 +13,28 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
 use gpui_kit::*;
 
-use crate::state::Lore;
+use crate::state::{Change, Lore, Made, Stopped};
 use lorewright_core::Gate;
+use lorewright_core::ops::Ops;
+
+/// Make a change to the notes in the background ([`Lore::run_later`]), then call `then` in the
+/// window with how it went.
+pub fn make<T: Send + 'static>(
+    lore: &Entity<Lore>,
+    change: Change,
+    f: impl FnOnce(&mut Ops) -> Result<T, String> + Send + 'static,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(Result<Made<T>, Stopped>, &mut Window, &mut App) + 'static,
+) {
+    let job = lore.update(cx, |l, cx| l.run_later(change, f, cx));
+    window
+        .spawn(cx, async move |cx| {
+            let result = job.await;
+            let _ = cx.update(|window, cx| then(result, window, cx));
+        })
+        .detach();
+}
 
 /// The current note's path and name.
 fn current(lore: &Entity<Lore>, cx: &App) -> Option<(String, String)> {
@@ -41,27 +61,40 @@ pub fn rename(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     let input = cx.new(|cx| InputState::new(window, cx).default_value(stem.clone()));
     let go = {
         let input = input.clone();
+        let busy = Rc::new(std::cell::Cell::new(false));
         move |window: &mut Window, cx: &mut App| {
             let new = input.read(cx).value().trim().to_string();
             if new.is_empty() || new == stem {
                 window.close_dialog(cx);
                 return;
             }
-            let result = lore.update(cx, |l, cx| {
-                l.run(
-                    &format!("rename {stem} to {new}"),
-                    |ops| ops.rename(&rel, &new, false),
-                    cx,
-                )
-            });
-            match result {
-                Ok(msg) => {
-                    window.close_dialog(cx);
-                    window.push_notification(msg, cx);
-                }
-                // Keep the dialog open so the name can be fixed.
-                Err(e) => window.push_notification(format!("Not renamed: {e}"), cx),
+            // One rename at a time: Enter twice is still one.
+            if busy.replace(true) {
+                return;
             }
+            let (rel, busy, open) = (rel.clone(), busy.clone(), input.downgrade());
+            let change = Change::new(format!("rename {stem} to {new}"));
+            make(
+                &lore,
+                change,
+                move |ops| ops.rename(&rel, &new, false),
+                window,
+                cx,
+                move |result, window, cx| {
+                    busy.set(false);
+                    match result {
+                        Ok(made) => {
+                            // Unless it was closed meanwhile.
+                            if open.upgrade().is_some() {
+                                window.close_dialog(cx);
+                            }
+                            window.push_notification(made.summary, cx);
+                        }
+                        // Keep the dialog open so the name can be fixed.
+                        Err(e) => window.push_notification(format!("Not renamed: {e}"), cx),
+                    }
+                },
+            );
         }
     };
     text_dialog(
@@ -125,15 +158,26 @@ pub fn delete(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     };
     let title = format!("Delete “{stem}”?");
     let go = Rc::new(move |window: &mut Window, cx: &mut App| {
-        let result = lore.update(cx, |l, cx| {
-            l.run_gated(&format!("delete {stem}"), Gate::Warn, |ops| ops.delete(&rel), cx)
-        });
         window.close_dialog(cx);
-        let msg = match result {
-            Ok(msg) => format!("{msg}. Undo last change (Ctrl Alt Z) brings it back."),
-            Err(e) => format!("Not deleted: {e}"),
+        let rel = rel.clone();
+        let change = Change {
+            gate: Gate::Warn,
+            ..Change::new(format!("delete {stem}"))
         };
-        window.push_notification(msg, cx);
+        make(
+            &lore,
+            change,
+            move |ops| ops.delete(&rel),
+            window,
+            cx,
+            |result, window, cx| {
+                let msg = match result {
+                    Ok(made) => format!("{}. Undo last change (Ctrl Alt Z) brings it back.", made.summary),
+                    Err(e) => format!("Not deleted: {e}"),
+                };
+                window.push_notification(msg, cx);
+            },
+        );
     });
     window.open_dialog(cx, move |dialog, _, _| {
         let go = go.clone();

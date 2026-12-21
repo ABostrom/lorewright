@@ -73,7 +73,7 @@ pub fn plain_links(text: &str) -> String {
 
 static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Za-z_][\w -]*?):(.*)$").unwrap());
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
     /// Path relative to the docs root, with `/` separators.
     pub rel: String,
