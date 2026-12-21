@@ -23,6 +23,52 @@ pub struct KnowledgePlugin;
 /// The plugin, for the app's and the CLI's lists.
 pub static KNOWLEDGE: KnowledgePlugin = KnowledgePlugin;
 
+/// Claim tools: the right-click actions that turn selected words into a claim. Experimental and
+/// off until a vault switches it on (Plugins page, or `lorewright plugins --on claim-tools`).
+pub struct ClaimTools;
+
+pub static CLAIM_TOOLS: ClaimTools = ClaimTools;
+
+impl Plugin for ClaimTools {
+    fn info(&self) -> Info {
+        Info {
+            id: "claim-tools",
+            name: "Claim tools (experimental)",
+            about: "Right-click selected words to make them a false claim, a secret truth or an open question",
+            kind: Kind::Tool,
+            on_by_default: false,
+        }
+    }
+
+    /// Right-click on selected text: make it a false claim, a secret truth or an open question.
+    fn actions(&self) -> Vec<Action> {
+        let one = |id, label: &str, about| Action {
+            id,
+            label: label.to_string(),
+            about,
+            when: lorewright_core::action::with_selection,
+            run: claim_from_selection,
+        };
+        vec![
+            one(
+                "claim-false",
+                "Make it a false claim",
+                "The selected words become a [!claim] callout with truth:: false, ready for who tells it",
+            ),
+            one(
+                "claim-secret",
+                "Make it a secret truth",
+                "The selected words become a [!truth] callout, kept from the players",
+            ),
+            one(
+                "claim-open",
+                "Make it an open question",
+                "The selected words become a [!claim] callout with truth:: open, never settled",
+            ),
+        ]
+    }
+}
+
 impl Plugin for KnowledgePlugin {
     fn info(&self) -> Info {
         Info {
@@ -111,34 +157,6 @@ impl Plugin for KnowledgePlugin {
                 ),
                 run: cmd_view_as,
             },
-        ]
-    }
-
-    /// Right-click on selected text: make it a false claim, a secret truth or an open question.
-    fn actions(&self) -> Vec<Action> {
-        let one = |id, label: &str, about| Action {
-            id,
-            label: label.to_string(),
-            about,
-            when: lorewright_core::action::with_selection,
-            run: claim_from_selection,
-        };
-        vec![
-            one(
-                "claim-false",
-                "Make it a false claim",
-                "The selected words become a [!claim] callout with truth:: false, ready for who tells it",
-            ),
-            one(
-                "claim-secret",
-                "Make it a secret truth",
-                "The selected words become a [!truth] callout, kept from the players",
-            ),
-            one(
-                "claim-open",
-                "Make it an open question",
-                "The selected words become a [!claim] callout with truth:: open, never settled",
-            ),
         ]
     }
 

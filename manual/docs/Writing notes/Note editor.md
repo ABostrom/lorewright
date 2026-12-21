@@ -37,7 +37,7 @@ The open note, in one of three modes (**Ctrl E** cycles them):
 - **Headings**: **Ctrl Shift O** jumps to one.
 - **Selection to note**: select text and press **Ctrl Shift N** ([[Turn selected text into a note]]).
 - **Right-click** on selected text lists what the switched-on plugins offer for it first (the
-  [[Knowledge]] plugin's "Make it a false claim", "Make it a secret truth", "Make it an open
+  experimental Claim tools plugin's "Make it a false claim", "Make it a secret truth", "Make it an open
   question"), then Cut, Copy and Paste. Each runs as one undoable change.
 - **Edits from elsewhere**: when the file changes on disk (Obsidian, git, the command line), the
   editor reloads it, unless you have unsaved typing in it.

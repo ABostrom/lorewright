@@ -19,6 +19,7 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         &lorewright_graph::GRAPH,
         &lorewright_roles::ROLES,
         &lorewright_knowledge::KNOWLEDGE,
+        &lorewright_knowledge::CLAIM_TOOLS,
         &lorewright_generate::GENERATE,
         &lorewright_timeline::TIMELINE,
         &lorewright_export::EXPORT,

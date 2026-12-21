@@ -12,6 +12,8 @@ const app = process.env.LOREWRIGHT_APP || join(repo, "target", "debug", "lorewri
 const W = 1600, H = 1000;
 const display = `:${90 + (process.pid % 9)}`;
 const vault = freshVault("desktop-vault");
+// The experimental claim tools, for the right-click test.
+execFileSync(cli, ["--root", vault, "plugins", "--on", "claim-tools"], { stdio: "ignore" });
 // A fresh home each run: the app restores the last session's tabs and layout from it.
 const home = join(out, "desktop-home");
 rmSync(home, { recursive: true, force: true });
