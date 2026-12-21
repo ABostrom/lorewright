@@ -31,6 +31,18 @@ fn is_skipped(name: &str) -> bool {
 }
 
 impl Vault {
+    /// A vault with no notes, for code that must hand one over when there is none to read.
+    pub fn empty() -> Self {
+        Vault {
+            root: PathBuf::new(),
+            docs: PathBuf::new(),
+            notes: Vec::new(),
+            by_stem: HashMap::new(),
+            files: BTreeSet::new(),
+            attachments: HashMap::new(),
+        }
+    }
+
     /// `root` is the repo; notes live in `root/docs` when that exists, else in `root` itself.
     pub fn open(root: &Path) -> std::io::Result<Self> {
         let docs = if root.join("docs").is_dir() {

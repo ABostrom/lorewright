@@ -17,6 +17,9 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | CLI commands | `[commands.<name>] about = "<args>: what it does"`, optional `help = "..."` (arguments, options, `Examples:` lines) | `Extension::run_command` |
 | Export formats | `[exporters.<name>] about = "..."` | `Extension::run_export` |
 | Actions (undoable edits) | `[actions.<id>] label = "...", about = "..."`, optional `traits = [...]`, `selection = true` | `Extension::run_action` |
+| Callouts (new `[!kind]` boxes) | `[callouts.<kind>] label, about, colour = "#RRGGBB", icon` | nothing: data only |
+| Hiding text from players or the public | `[[hide]] callout = "...", title = "...", from = "players"`; `[visibility] code = true` for more | `Extension::run_visibility` |
+| Importers | `[importers.<name>] about = "...", files = ["txt"]` | `Extension::run_import` |
 | Reading the code repository | `capabilities = ["repo"]` | `lorewright_extension_api::repo` |
 | Traits | `types/*.toml` (no code) | nothing: data only |
 
@@ -167,6 +170,65 @@ fn run_action(&self, action: &str, cx: &ActionContext) -> Result<ActionResult, S
 ```
 
 `extensions/status-checks` is the whole example.
+
+## Callouts and hiding
+
+An extension can add callout kinds and say what the website, exports and handouts keep back.
+Most of it is data:
+
+```toml
+[callouts.whisper]
+label = "Whisper"
+about = "Something one character told another"
+colour = "#7A5FA8"   # #RRGGBB; default grey
+icon = "message"
+
+[[hide]]
+callout = "whisper"            # every [!whisper] callout...
+from = "players"               # ...is kept from players and the public (public, players or gm)
+
+[[hide]]
+title = "Behind the Screen"    # a callout or ## section with this title
+from = "public"
+```
+
+For rules that need code, set `[visibility] code = true` and answer with the body's lines to
+hide, counted from 0 (end not included):
+
+```rust
+fn run_visibility(&self, body: &str) -> Result<Vec<Hidden>, String> {
+    Ok(body.split('\n').enumerate()
+        .filter(|(_, l)| l.starts_with("GM:"))
+        .map(|(i, _)| Hidden::new(i as u32..i as u32 + 1, Audience::Players))
+        .collect())
+}
+```
+
+If `run_visibility` fails, the whole note is kept from players: a secret-keeper that breaks
+errs on the side of the table.
+
+## Importers
+
+`lorewright import <name> <file or folder>` runs an extension's importer. Lorewright reads the
+files (only those with the listed extensions, skipping hidden folders, 64 MB at most) and hands
+them over, since an extension can't open files itself. It answers with notes as data; Lorewright
+makes them as one change (`--dry-run` to preview, `--update` to set fields on notes that exist).
+
+```toml
+[importers.roster]
+about = "roster: one character per line of each .txt file (Name, House)"
+files = ["txt"]      # empty: every file
+```
+
+```rust
+fn run_import(&self, importer: &str, files: &[InFile], options: &BTreeMap<String, String>)
+    -> Result<Vec<ImportedNote>, String> {
+    // options: the --opt key=value settings.
+    Ok(vec![ImportedNote::new("Mira", &["character"]).field("house", &["[[Orien]]"])])
+}
+```
+
+`extensions/test-extension` has both.
 
 ## Building and installing
 

@@ -37,7 +37,7 @@ wit_bindgen::generate!({
     path: "./wit/since_v0.1.0",
 });
 
-pub use lorewright::extension::types::{BodyEdit, Edit, FieldEdit, Level, NewNote};
+pub use lorewright::extension::types::{Audience, BodyEdit, Edit, FieldEdit, Level, NewNote};
 
 /// What an exporter is handed: the notes picked for one audience, with what that audience
 /// mustn't see already cut. The same shape as `lorewright export json`'s `lore.json`, plus each
@@ -328,6 +328,37 @@ fn field_edit(note: impl Into<String>, field: impl Into<String>, values: &[&str]
     }
 }
 
+impl Hidden {
+    /// Lines `start..end` of the body kept from `from` and every audience less trusted.
+    pub fn new(lines: std::ops::Range<u32>, from: Audience) -> Self {
+        Hidden {
+            start: lines.start,
+            end: lines.end,
+            from,
+        }
+    }
+}
+
+impl ImportedNote {
+    /// A note to bring in, with these traits; set `folder`, `fields` and `body` as needed.
+    pub fn new(name: impl Into<String>, traits: &[&str]) -> Self {
+        ImportedNote {
+            name: name.into(),
+            traits: traits.iter().map(|t| t.to_string()).collect(),
+            folder: String::new(),
+            fields: Vec::new(),
+            body: String::new(),
+        }
+    }
+
+    /// Add a field (a scalar is one value).
+    pub fn field(mut self, name: &str, values: &[&str]) -> Self {
+        self.fields
+            .push((name.to_string(), values.iter().map(|v| v.to_string()).collect()));
+        self
+    }
+}
+
 impl ActionResult {
     /// What an action did: a line to show and the edits to make.
     pub fn new(message: impl Into<String>, edits: Vec<Edit>) -> Self {
@@ -363,6 +394,26 @@ pub trait Extension: Send + Sync {
     fn run_action(&self, action: &str, cx: &ActionContext) -> Result<ActionResult, String> {
         let _ = cx;
         Err(format!("this extension has no action called '{action}'"))
+    }
+
+    /// The lines of a note's body an audience mustn't read (0-based, end excluded), when
+    /// extension.toml sets `[visibility] code = true`. For hiding by callout type or title, a
+    /// `[[hide]]` rule in extension.toml needs no code. The vault can't be read here.
+    fn run_visibility(&self, body: &str) -> Result<Vec<Hidden>, String> {
+        let _ = body;
+        Ok(Vec::new())
+    }
+
+    /// Run the importer declared as `[importers.<importer>]`: turn the files read for it into
+    /// notes. Lorewright makes them as one change the user can preview and undo.
+    fn run_import(
+        &self,
+        importer: &str,
+        files: &[InFile],
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Vec<ImportedNote>, String> {
+        let _ = (files, options);
+        Err(format!("this extension has no importer called '{importer}'"))
     }
 
     /// Run the exporter declared as `[exporters.<exporter>]`: turn the bundle into files.
@@ -416,6 +467,18 @@ impl Guest for Component {
 
     fn run_action(action: String, cx: ActionContext) -> Result<ActionResult, String> {
         extension().run_action(&action, &cx)
+    }
+
+    fn run_visibility(body: String) -> Result<Vec<Hidden>, String> {
+        extension().run_visibility(&body)
+    }
+
+    fn run_import(
+        importer: String,
+        files: Vec<InFile>,
+        options: Vec<(String, String)>,
+    ) -> Result<Vec<ImportedNote>, String> {
+        extension().run_import(&importer, &files, &options.into_iter().collect())
     }
 
     fn run_export(

@@ -9,7 +9,6 @@ use gpui_kit::*;
 use lorewright_core::browse::{self, Mode, Output};
 
 use super::{Boxes, ContentBrowser, NAME_W, TILE_W};
-use crate::state::LoreEvent;
 
 impl ContentBrowser {
     /// Click selects (Details shows it), as in an asset browser; double-click opens the note.
@@ -46,7 +45,7 @@ impl ContentBrowser {
         self.selected = Some(i);
         self.set_picked(vec![i], cx);
         if e.click_count() >= 2 {
-            self.lore.update(cx, |l, cx| l.open_note(i, cx));
+            self.host.open_note(i, cx);
         }
         cx.notify();
     }
@@ -64,8 +63,8 @@ impl ContentBrowser {
     }
 
     pub(super) fn set_picked(&mut self, ix: Vec<usize>, cx: &App) {
-        let lore = self.lore.read(cx);
-        let Some(vault) = lore.vault.as_ref() else { return };
+        let host = self.host.clone();
+        let Some(vault) = host.vault(cx) else { return };
         self.picked = ix
             .iter()
             .filter_map(|&i| vault.notes.get(i))
@@ -75,14 +74,14 @@ impl ContentBrowser {
     }
 
     fn pick_add(&mut self, i: usize, cx: &App) {
-        if let Some(n) = self.lore.read(cx).vault.as_ref().and_then(|v| v.notes.get(i)) {
+        if let Some(n) = self.host.vault(cx).and_then(|v| v.notes.get(i)) {
             self.picked.push(n.rel.clone());
             self.picked_ix.insert(i);
         }
     }
 
     fn pick_remove(&mut self, i: usize, cx: &App) {
-        if let Some(n) = self.lore.read(cx).vault.as_ref().and_then(|v| v.notes.get(i)) {
+        if let Some(n) = self.host.vault(cx).and_then(|v| v.notes.get(i)) {
             let rel = n.rel.clone();
             self.picked.retain(|r| *r != rel);
             self.picked_ix.remove(&i);
@@ -150,7 +149,7 @@ impl ContentBrowser {
                 .or_else(|| self.picked_ix.iter().next().copied());
             if let Some(at) = at {
                 let picked = self.picked_for(at, cx);
-                super::menu::delete(self.lore.clone(), picked, window, cx);
+                super::menu::delete(self.host.clone(), picked, window, cx);
             }
             cx.stop_propagation();
             return;
@@ -171,7 +170,7 @@ impl ContentBrowser {
         let next = match (key, at) {
             ("enter", Some(k)) => {
                 let i = out.results[k];
-                self.lore.update(cx, |l, cx| l.open_note(i, cx));
+                self.host.open_note(i, cx);
                 cx.stop_propagation();
                 return;
             }
@@ -199,8 +198,8 @@ impl ContentBrowser {
     pub(super) fn render_tile(&mut self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let pic = self.thumb(i, cx);
         let theme = cx.theme().clone();
-        let lore = self.lore.read(cx);
-        let (Some(vault), current) = (lore.vault.as_ref(), lore.current) else {
+        let host = self.host.clone();
+        let (Some(vault), current) = (host.vault(cx), host.current(cx)) else {
             return div().into_any_element();
         };
         let n = &vault.notes[i];
@@ -257,14 +256,14 @@ impl ContentBrowser {
 
     /// A middle click opens the note in a new tab, as in a web browser.
     fn middle(&self, i: usize) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
-        let lore = self.lore.clone();
-        move |_, _, cx| lore.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)))
+        let host = self.host.clone();
+        move |_, _, cx| host.open_in_tab(i, cx)
     }
 
     pub(super) fn render_row(&mut self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let lore = self.lore.read(cx);
-        let (Some(vault), Some(out)) = (lore.vault.as_ref(), self.out.as_ref()) else {
+        let host = self.host.clone();
+        let (Some(vault), Some(out)) = (host.vault(cx), self.out.as_ref()) else {
             return div().into_any_element();
         };
         let n = &vault.notes[i];
@@ -453,8 +452,8 @@ impl ContentBrowser {
         if let Some(t) = self.thumbs.get(&i) {
             return t.clone();
         }
-        let lore = self.lore.read(cx);
-        let found = lore.vault.as_ref().and_then(|v| {
+        let host = self.host.clone();
+        let found = host.vault(cx).and_then(|v| {
             let n = &v.notes[i];
             // The note's own first picture, else its place-map picture.
             EMBED

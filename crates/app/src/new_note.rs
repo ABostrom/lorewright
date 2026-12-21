@@ -231,7 +231,7 @@ impl NewNote {
             self.name.read(cx).value().to_string(),
         );
         let chosen = self.chosen.clone();
-        let back: crate::note_picker::OnPick = Rc::new(move |t, window, cx| {
+        let back: lorewright_plugin_ui::dialog::OnPick = Rc::new(move |t, window, cx| {
             let (lore, from, name) = (lore.clone(), from.clone(), name.clone());
             let mut chosen = chosen.clone();
             if !chosen.contains(&t) {
@@ -240,7 +240,7 @@ impl NewNote {
             open_with(lore, from, use_from, chosen, name, window, cx);
         });
         window.close_dialog(cx);
-        crate::note_picker::open_list("Add a trait", items, back, window, cx);
+        lorewright_plugin_ui::dialog::pick_from_list("Add a trait", items, back, window, cx);
     }
 }
 

@@ -8,11 +8,10 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
 use gpui_kit::*;
-use lorewright_core::Gate;
 
 use super::ContentBrowser;
-use crate::note_actions::{folder_dialog, text_dialog};
-use crate::state::{Lore, LoreEvent};
+use lorewright_plugin_ui::dialog::{folder as folder_dialog, text as text_dialog};
+use lorewright_plugin_ui::{Ask, HostRef};
 
 /// The picked notes: index, path and name.
 type Picked = Rc<Vec<(usize, String, String)>>;
@@ -27,7 +26,7 @@ fn plural(n: usize, one: &str) -> String {
 
 /// Run `act` on every note as one change, and say how it went.
 fn run_each(
-    lore: &Entity<Lore>,
+    host: &HostRef,
     label: String,
     picked: &Picked,
     act: impl Fn(&mut lorewright_core::ops::Ops, &str, &str) -> Result<(), String>,
@@ -35,18 +34,16 @@ fn run_each(
     cx: &mut App,
 ) -> bool {
     let notes = picked.clone();
-    let result = lore.update(cx, |l, cx| {
-        l.run(
-            &label,
-            |ops| {
-                for (_, rel, stem) in notes.iter() {
-                    act(ops, rel, stem).map_err(|e| format!("{stem}: {e}"))?;
-                }
-                Ok(())
-            },
-            cx,
-        )
-    });
+    let result = host.run(
+        &label,
+        Box::new(|ops| {
+            for (_, rel, stem) in notes.iter() {
+                act(ops, rel, stem).map_err(|e| format!("{stem}: {e}"))?;
+            }
+            Ok(())
+        }),
+        cx,
+    );
     match result {
         Ok(msg) => {
             window.push_notification(msg, cx);
@@ -67,7 +64,7 @@ impl ContentBrowser {
         cx: &Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let browser = cx.entity().downgrade();
-        let lore = self.lore.clone();
+        let host = self.host.clone();
         let on = self.menu_on.clone();
         move |menu, _, cx| {
             let Some(i) = on.take() else { return menu };
@@ -80,15 +77,14 @@ impl ContentBrowser {
                 p
             });
             let picked: Picked = {
-                let l = lore.read(cx);
-                let Some(v) = l.vault.as_ref() else { return menu };
+                let Some(v) = host.vault(cx) else { return menu };
                 Rc::new(
                     ix.iter()
                         .filter_map(|&k| v.notes.get(k).map(|n| (k, n.rel.clone(), n.stem.clone())))
                         .collect(),
                 )
             };
-            build(menu, &browser, &lore, picked, cx)
+            build(menu, &browser, &host, picked, cx)
         }
     }
 }
@@ -96,7 +92,7 @@ impl ContentBrowser {
 fn build(
     mut menu: PopupMenu,
     browser: &Entity<ContentBrowser>,
-    lore: &Entity<Lore>,
+    host: &HostRef,
     picked: Picked,
     cx: &App,
 ) -> PopupMenu {
@@ -108,24 +104,18 @@ fn build(
 
     // ---- opening ----
     if n == 1 {
-        let l = lore.clone();
-        menu = menu.item(
-            PopupMenuItem::new("Open").on_click(move |_, _, cx| l.update(cx, |l, cx| l.show_note(first, cx))),
-        );
-        let l = lore.clone();
-        menu = menu.item(
-            PopupMenuItem::new("Open in new tab")
-                .on_click(move |_, _, cx| l.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(first)))),
-        );
+        let h = host.clone();
+        menu = menu.item(PopupMenuItem::new("Open").on_click(move |_, _, cx| h.show_note(first, cx)));
+        let h = host.clone();
+        menu = menu
+            .item(PopupMenuItem::new("Open in new tab").on_click(move |_, _, cx| h.open_in_tab(first, cx)));
     } else {
-        let (l, p) = (lore.clone(), picked.clone());
+        let (h, p) = (host.clone(), picked.clone());
         menu = menu.item(
             PopupMenuItem::new(format!("Open {n} in tabs")).on_click(move |_, _, cx| {
-                l.update(cx, |_, cx| {
-                    for (k, _, _) in p.iter() {
-                        cx.emit(LoreEvent::OpenTab(*k));
-                    }
-                })
+                for (k, _, _) in p.iter() {
+                    h.open_in_tab(*k, cx);
+                }
             }),
         );
     }
@@ -144,7 +134,7 @@ fn build(
 
     // ---- seeing them elsewhere ----
     menu = menu.separator();
-    let (l, p) = (lore.clone(), picked.clone());
+    let (h, p) = (host.clone(), picked.clone());
     menu = menu.item(
         PopupMenuItem::new(if n == 1 {
             "Show on timeline".to_string()
@@ -157,13 +147,11 @@ fn build(
                 .map(|(_, _, s)| format!("name == \"{}\"", s.replace('"', "\\\"")))
                 .collect::<Vec<_>>()
                 .join(" || ");
-            l.update(cx, |l, cx| l.hand_query("TimelineView", q, cx));
+            h.hand_query("TimelineView", q, cx);
         }),
     );
     let kinds = {
-        let lr = lore.read(cx);
-        lr.vault
-            .as_ref()
+        host.vault(cx)
             .and_then(|v| v.notes.get(first))
             .map(|n| n.components.clone())
             .unwrap_or_default()
@@ -188,13 +176,13 @@ fn build(
     // ---- changing them ----
     menu = menu.separator();
     if n == 1 {
-        let l = lore.clone();
-        menu = menu.item(PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
-            l.update(cx, |l, cx| l.open_note(first, cx));
-            crate::note_actions::rename(l.clone(), window, cx);
-        }));
+        let h = host.clone();
+        menu = menu.item(
+            PopupMenuItem::new("Rename…")
+                .on_click(move |_, window, cx| h.ask(Ask::Rename(first), window, cx)),
+        );
     }
-    let (l, p) = (lore.clone(), picked.clone());
+    let (h, p) = (host.clone(), picked.clone());
     let folder = first_rel
         .rsplit_once('/')
         .map(|(f, _)| f.to_string())
@@ -204,7 +192,7 @@ fn build(
             .on_click(move |_, window, cx| {
                 let p = p.clone();
                 folder_dialog(
-                    l.clone(),
+                    h.clone(),
                     (
                         "Move to folder",
                         "A folder under docs/, parts split by /. A new folder is made if needed. Links don't change.",
@@ -222,28 +210,28 @@ fn build(
                 );
             }),
     );
-    let (l, p) = (lore.clone(), picked.clone());
+    let (h, p) = (host.clone(), picked.clone());
     menu = menu.item(
         PopupMenuItem::new(if n == 1 {
             "Set a field…".to_string()
         } else {
             format!("Set a field on {n}…")
         })
-        .on_click(move |_, window, cx| set_field(l.clone(), p.clone(), window, cx)),
+        .on_click(move |_, window, cx| set_field(h.clone(), p.clone(), window, cx)),
     );
-    let (l, p) = (lore.clone(), picked.clone());
+    let (h, p) = (host.clone(), picked.clone());
     menu = menu.item(
         PopupMenuItem::new(if n == 1 {
             "Add a trait…".to_string()
         } else {
             format!("Add a trait to {n}…")
         })
-        .on_click(move |_, window, cx| add_trait(l.clone(), p.clone(), window, cx)),
+        .on_click(move |_, window, cx| add_trait(h.clone(), p.clone(), window, cx)),
     );
 
     // ---- deleting ----
     menu = menu.separator();
-    let (l, p) = (lore.clone(), picked.clone());
+    let (h, p) = (host.clone(), picked.clone());
     let _ = first_stem;
     menu.item(
         PopupMenuItem::new(if n == 1 {
@@ -251,12 +239,12 @@ fn build(
         } else {
             format!("Delete {n}…")
         })
-        .on_click(move |_, window, cx| delete(l.clone(), p.iter().map(|(k, _, _)| *k).collect(), window, cx)),
+        .on_click(move |_, window, cx| delete(h.clone(), p.iter().map(|(k, _, _)| *k).collect(), window, cx)),
     )
 }
 
 /// "field: value" on every picked note. Commas give a list; an empty value clears the field.
-fn set_field(lore: Entity<Lore>, picked: Picked, window: &mut Window, cx: &mut App) {
+fn set_field(host: HostRef, picked: Picked, window: &mut Window, cx: &mut App) {
     let input = cx.new(|cx| InputState::new(window, cx).placeholder("status: canon"));
     let go = {
         let input = input.clone();
@@ -274,7 +262,7 @@ fn set_field(lore: Entity<Lore>, picked: Picked, window: &mut Window, cx: &mut A
                 .collect();
             let label = format!("set {field} on {}", plural(picked.len(), "note"));
             if run_each(
-                &lore,
+                &host,
                 label,
                 &picked,
                 |ops, rel, _| ops.set(rel, &field, &values),
@@ -297,7 +285,7 @@ fn set_field(lore: Entity<Lore>, picked: Picked, window: &mut Window, cx: &mut A
 }
 
 /// Give every picked note another trait (its template's fields come with it).
-fn add_trait(lore: Entity<Lore>, picked: Picked, window: &mut Window, cx: &mut App) {
+fn add_trait(host: HostRef, picked: Picked, window: &mut Window, cx: &mut App) {
     let input = cx.new(|cx| InputState::new(window, cx).placeholder("feature"));
     let go = {
         let input = input.clone();
@@ -310,7 +298,7 @@ fn add_trait(lore: Entity<Lore>, picked: Picked, window: &mut Window, cx: &mut A
             let label = format!("add {t} to {}", plural(picked.len(), "note"));
             let add = [t.clone()];
             if run_each(
-                &lore,
+                &host,
                 label,
                 &picked,
                 |ops, rel, _| ops.retype(rel, &add, &[]),
@@ -333,10 +321,9 @@ fn add_trait(lore: Entity<Lore>, picked: Picked, window: &mut Window, cx: &mut A
 }
 
 /// Delete notes `ix`, after asking. Links to them stay and show as unwritten; undo brings them back.
-pub(super) fn delete(lore: Entity<Lore>, ix: Vec<usize>, window: &mut Window, cx: &mut App) {
+pub(super) fn delete(host: HostRef, ix: Vec<usize>, window: &mut Window, cx: &mut App) {
     let (notes, links): (Vec<(String, String)>, usize) = {
-        let l = lore.read(cx);
-        let Some(v) = l.vault.as_ref() else { return };
+        let Some(v) = host.vault(cx) else { return };
         let notes: Vec<(String, String)> = ix
             .iter()
             .filter_map(|&k| v.notes.get(k))
@@ -380,19 +367,16 @@ pub(super) fn delete(lore: Entity<Lore>, ix: Vec<usize>, window: &mut Window, cx
             format!("delete {n} notes")
         };
         let notes = notes.clone();
-        let result = lore.update(cx, |l, cx| {
-            l.run_gated(
-                &label,
-                Gate::Warn,
-                |ops| {
-                    for (rel, _) in &notes {
-                        ops.delete(rel)?;
-                    }
-                    Ok(())
-                },
-                cx,
-            )
-        });
+        let result = host.run_warned(
+            &label,
+            Box::new(|ops| {
+                for (rel, _) in &notes {
+                    ops.delete(rel)?;
+                }
+                Ok(())
+            }),
+            cx,
+        );
         window.close_dialog(cx);
         let msg = match result {
             Ok(msg) => format!("{msg}. Undo last change (Ctrl Alt Z) brings them back."),

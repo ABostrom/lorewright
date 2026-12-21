@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use crate::map::Feature;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_build::map::Feature;
 
 use super::{KINDS, MapView, Shape, kind_of};
 
@@ -385,9 +385,7 @@ impl MapView {
             && self.filling.is_none()
             && let Some((name, traits, _)) = self.current_note(cx)
         {
-            let is_place = traits
-                .iter()
-                .any(|t| lorewright_build::PLACES.contains(&t.as_str()));
+            let is_place = traits.iter().any(|t| crate::PLACES.contains(&t.as_str()));
             if Shape::for_traits(&traits) == Shape::Area || is_place {
                 let n = name.clone();
                 bar = bar.child(
@@ -460,7 +458,7 @@ impl MapView {
                         let k: &'static str = k;
                         let off = self.hidden.contains(k);
                         let traits = vec![k.to_string()];
-                        let [r, g, b] = lorewright_build::render::colour(&traits);
+                        let [r, g, b] = crate::render::colour(&traits);
                         let colour: Hsla = rgb((r as u32) << 16 | (g as u32) << 8 | b as u32).into();
                         let round = matches!(k, "settlement" | "landmark" | "other" | "unwritten");
                         h_flex()

@@ -1,17 +1,13 @@
 [package]
-name = "lorewright-build"
-description = "The vault's build steps: map pages, the world map note, and any scripts the vault adds"
+name = "lorewright-map-data"
+description = "The Map plugin's map files: places on a map (maps/*.json), maps of single places, and tracing along a painted map"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [dependencies]
-lorewright-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
-regex.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-imageproc = { version = "0.25", default-features = false }
-ab_glyph = "0.2"
 indexmap = { version = "2", features = ["serde"] }

@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use lorewright_build::map::{Feature, Pt};
+use lorewright_map_data::map::{Feature, Pt};
 
 use crate::World;
 
