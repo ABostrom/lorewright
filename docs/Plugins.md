@@ -226,9 +226,9 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 | Point | Kind | When |
 |---|---|---|
 | `note.renamed` | event | as a note is renamed (`files`: old path, new path; `cx.renamed()` has the names); edits join the rename's own change, one undo for both |
-| `note.before-save` | gate | before any save is written; `Err(reason)` refuses the whole change |
-| `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small) |
-| `note.saved` | event | after a save; edits made into the `Ops` are one more checked, undoable change |
+| `note.before-save` | gate | before any save is written; `Err(reason)` refuses the whole change. In the app this and `note.saving` get one second together, then the save goes ahead as typed |
+| `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small); not asked by undo |
+| `note.saved` | event | after a save (in the app: in the background); edits made into the `Ops` are one more checked, undoable change |
 | `render.body` | pipeline | a body's Markdown before it becomes HTML (site, exports, handouts) |
 | `publish.before` | gate | before `publish` or a sync pushes (Publish's own point) |
 | `publish.done` | event | after `publish` or a sync pushed (Publish's own point) |
