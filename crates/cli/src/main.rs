@@ -2157,22 +2157,22 @@ fn cmd_hooks(cx: &Ctx) -> Res<ExitCode> {
     let all = plugins();
     let settings = lorewright_plugin::Settings::load(&cx.root)?;
     let order: Vec<&str> = all.enabled(&settings).map(|p| p.info().id).collect();
-    let rows: Vec<(&hook::Point, Vec<String>)> = hook::POINTS
-        .iter()
-        .map(|p| {
+    let rows: Vec<(&str, hook::Point, Vec<String>)> = hook::points()
+        .into_iter()
+        .map(|(owner, p)| {
             let who = if p.kind == Kind::Collect {
                 Vec::new()
             } else {
                 hook::at(p.name).iter().map(|h| h.plugin.to_string()).collect()
             };
-            (p, who)
+            (owner, p, who)
         })
         .collect();
     let trouble = hook::troubles();
     if cx.json {
         let points: Vec<Json> = rows
             .iter()
-            .map(|(p, who)| json!({"point": p.name, "kind": p.kind.word(), "about": p.about, "plugins": who}))
+            .map(|(owner, p, who)| json!({"point": p.name, "kind": p.kind.word(), "about": p.about, "owner": if owner.is_empty() { "core" } else { owner }, "plugins": who}))
             .collect();
         let t: Vec<Json> = trouble
             .iter()
@@ -2188,20 +2188,18 @@ fn cmd_hooks(cx: &Ctx) -> Res<ExitCode> {
     for l in all.order_problems() {
         println!("note: {l}");
     }
-    for (p, who) in &rows {
+    for (owner, p, who) in &rows {
+        let about = if owner.is_empty() {
+            p.about.to_string()
+        } else {
+            format!("{} ({owner}'s)", p.about)
+        };
         let by = match p.kind {
             Kind::Collect => "every plugin, in the order above".to_string(),
             _ if who.is_empty() => "nobody yet".to_string(),
             _ => who.join(" -> "),
         };
-        println!(
-            "{:<18} {:<8} {}\n{:<27}{}",
-            p.name,
-            p.kind.word(),
-            p.about,
-            "",
-            by
-        );
+        println!("{:<18} {:<8} {}\n{:<27}{}", p.name, p.kind.word(), about, "", by);
     }
     for t in &trouble {
         println!("trouble at {}: {} {}", t.point, t.plugin, t.what);

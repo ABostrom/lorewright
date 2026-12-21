@@ -202,7 +202,8 @@ fn kind_of(p: &Place) -> &'static str {
 
 /// Makes the panel for the app.
 pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
-    MadeView::new(cx.new(|cx| MapView::new(host, cx)))
+    let view = cx.new(|cx| MapView::new(host, cx));
+    MadeView::new(view.clone()).with_unsaved(&view, |v| !v.changed.is_empty() || v.drawing.is_some())
 }
 
 impl MapView {

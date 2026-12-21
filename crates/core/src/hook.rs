@@ -48,12 +48,37 @@ impl Kind {
     }
 }
 
-/// A named place plugins can step in.
+/// A named place plugins can step in. The core has its own ([`POINTS`]); a plugin adds the
+/// points of the runs it owns (`Plugin::points`: Publish has `publish.before` and
+/// `publish.done`), and other plugins hook into them the same way.
 #[derive(Clone, Copy, Debug)]
 pub struct Point {
     pub name: &'static str,
     pub kind: Kind,
     pub about: &'static str,
+    /// For a gate: what a handler that breaks counts as, unless the handler says otherwise.
+    /// Refuse where a wrong yes can't be taken back (publishing); otherwise Allow.
+    pub on_failure: OnFailure,
+}
+
+impl Point {
+    /// A point of this kind; a gate's breakdowns are let through ([`Point::refusing`] changes it).
+    pub const fn new(name: &'static str, kind: Kind, about: &'static str) -> Point {
+        Point {
+            name,
+            kind,
+            about,
+            on_failure: OnFailure::Allow,
+        }
+    }
+
+    /// A gate whose handler that breaks counts as a refusal.
+    pub const fn refusing(self) -> Point {
+        Point {
+            on_failure: OnFailure::Refuse,
+            ..self
+        }
+    }
 }
 
 /// Pipeline over each note's new text as it is written (any save: the editor, the CLI, actions).
@@ -65,103 +90,117 @@ pub const NOTE_BEFORE_SAVE: &str = "note.before-save";
 pub const NOTE_SAVED: &str = "note.saved";
 /// Pipeline over a note body's Markdown before it becomes HTML (website, exports, handouts).
 pub const RENDER_BODY: &str = "render.body";
-/// Gate before `publish` or a sync pushes.
-pub const PUBLISH_BEFORE: &str = "publish.before";
-/// Event after a publish or sync pushed.
-pub const PUBLISHED: &str = "publish.done";
-
-/// Every point, in roughly the order a run meets them.
+/// The core's own points, in roughly the order a run meets them. Plugins add theirs
+/// ([`set_points`]); [`points`] lists both.
 pub const POINTS: &[Point] = &[
-    Point {
-        name: "types",
-        kind: Kind::Collect,
-        about: "traits each plugin brings (Plugin::types)",
-    },
-    Point {
-        name: "check.rules",
-        kind: Kind::Collect,
-        about: "checker rules (Plugin::check_rules); findings come out in this order",
-    },
-    Point {
-        name: "callouts",
-        kind: Kind::Collect,
-        about: "callout types (Plugin::callouts)",
-    },
-    Point {
-        name: "visibility",
-        kind: Kind::Collect,
-        about: "what each audience mustn't read (Plugin::visibility)",
-    },
-    Point {
-        name: "actions",
-        kind: Kind::Collect,
-        about: "undoable changes (Plugin::actions); an id given twice keeps the first",
-    },
-    Point {
-        name: "commands",
-        kind: Kind::Collect,
-        about: "CLI commands (Plugin::commands); a name given twice keeps the first",
-    },
-    Point {
-        name: "build.steps",
-        kind: Kind::Collect,
-        about: "`lorewright build` steps (Plugin::build_steps), run in this order",
-    },
-    Point {
-        name: "renderers",
-        kind: Kind::Collect,
-        about: "code-block languages drawn as Markdown (Plugin::renderers); a language given twice keeps the first",
-    },
-    Point {
-        name: "completions",
-        kind: Kind::Collect,
-        about: "suggestions while typing (Plugin::completions), in this order",
-    },
-    Point {
-        name: "exporters",
-        kind: Kind::Collect,
-        about: "export formats (Plugin::exporters)",
-    },
-    Point {
-        name: "importers",
-        kind: Kind::Collect,
-        about: "import sources (Plugin::importers)",
-    },
-    Point {
-        name: NOTE_BEFORE_SAVE,
-        kind: Kind::Gate,
-        about: "before a save is written: refuse with a reason",
-    },
-    Point {
-        name: NOTE_SAVING,
-        kind: Kind::Pipeline,
-        about: "each saved note's new text, as it is written",
-    },
-    Point {
-        name: NOTE_SAVED,
-        kind: Kind::Event,
-        about: "after a save: edits here are one more undoable change",
-    },
-    Point {
-        name: RENDER_BODY,
-        kind: Kind::Pipeline,
-        about: "a body's Markdown before it becomes HTML",
-    },
-    Point {
-        name: PUBLISH_BEFORE,
-        kind: Kind::Gate,
-        about: "before publish or sync pushes: refuse with a reason",
-    },
-    Point {
-        name: PUBLISHED,
-        kind: Kind::Event,
-        about: "after publish or sync pushed",
-    },
+    Point::new(
+        "types",
+        Kind::Collect,
+        "traits each plugin brings (Plugin::types)",
+    ),
+    Point::new(
+        "check.rules",
+        Kind::Collect,
+        "checker rules (Plugin::check_rules); findings come out in this order",
+    ),
+    Point::new("callouts", Kind::Collect, "callout types (Plugin::callouts)"),
+    Point::new(
+        "visibility",
+        Kind::Collect,
+        "what each audience mustn't read (Plugin::visibility)",
+    ),
+    Point::new(
+        "actions",
+        Kind::Collect,
+        "undoable changes (Plugin::actions); an id given twice keeps the first",
+    ),
+    Point::new(
+        "commands",
+        Kind::Collect,
+        "CLI commands (Plugin::commands); a name given twice keeps the first",
+    ),
+    Point::new(
+        "build.steps",
+        Kind::Collect,
+        "`lorewright build` steps (Plugin::build_steps), run in this order",
+    ),
+    Point::new(
+        "renderers",
+        Kind::Collect,
+        "code-block languages drawn as Markdown (Plugin::renderers); a language given twice keeps the first",
+    ),
+    Point::new(
+        "completions",
+        Kind::Collect,
+        "suggestions while typing (Plugin::completions), in this order",
+    ),
+    Point::new("exporters", Kind::Collect, "export formats (Plugin::exporters)"),
+    Point::new("importers", Kind::Collect, "import sources (Plugin::importers)"),
+    Point::new(
+        NOTE_BEFORE_SAVE,
+        Kind::Gate,
+        "before a save is written: refuse with a reason",
+    ),
+    Point::new(
+        NOTE_SAVING,
+        Kind::Pipeline,
+        "each saved note's new text, as it is written",
+    ),
+    Point::new(
+        NOTE_SAVED,
+        Kind::Event,
+        "after a save: edits here are one more undoable change",
+    ),
+    Point::new(
+        RENDER_BODY,
+        Kind::Pipeline,
+        "a body's Markdown before it becomes HTML",
+    ),
 ];
 
-/// A point by name.
-pub fn point(name: &str) -> Option<&'static Point> {
-    POINTS.iter().find(|p| p.name == name)
+/// Points plugins brought, with whose they are.
+static PLUGIN_POINTS: RwLock<Vec<(&'static str, Point)>> = RwLock::new(Vec::new());
+
+/// Make these the plugins' points (plugin id, point), in plugin order. A name the core or an
+/// earlier plugin already has is dropped and reported.
+pub fn set_points(list: Vec<(&'static str, Point)>) {
+    let mut keep: Vec<(&'static str, Point)> = Vec::new();
+    for (plugin, p) in list {
+        let taken = POINTS.iter().any(|c| c.name == p.name) || keep.iter().any(|(_, k)| k.name == p.name);
+        if taken {
+            report(p.name, plugin, "this point is already defined".into());
+        } else {
+            keep.push((plugin, p));
+        }
+    }
+    *PLUGIN_POINTS.write().unwrap_or_else(|e| e.into_inner()) = keep;
+}
+
+/// Every point: the core's, then the plugins', each with its owner (`""` for the core).
+pub fn points() -> Vec<(&'static str, Point)> {
+    POINTS
+        .iter()
+        .map(|p| ("", *p))
+        .chain(
+            PLUGIN_POINTS
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .copied(),
+        )
+        .collect()
+}
+
+/// A point by name, the core's or a plugin's.
+pub fn point(name: &str) -> Option<Point> {
+    POINTS.iter().find(|p| p.name == name).copied().or_else(|| {
+        PLUGIN_POINTS
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(_, p)| p.name == name)
+            .map(|(_, p)| *p)
+    })
 }
 
 /// What a gate that breaks (a panic, an error in an extension) counts as.
@@ -174,12 +213,9 @@ pub enum OnFailure {
 }
 
 /// What a gate at this point should declare unless it knows better, and what an extension's
-/// gate gets: publishing is refused (what is pushed is out), anything else let through.
+/// gate gets: the point's own answer ([`Point::on_failure`]), or Allow for an unknown point.
 pub fn on_failure(point: &str) -> OnFailure {
-    match point {
-        PUBLISH_BEFORE => OnFailure::Refuse,
-        _ => OnFailure::Allow,
-    }
+    self::point(point).map_or(OnFailure::Allow, |p| p.on_failure)
 }
 
 /// What a handler is given.
@@ -269,7 +305,8 @@ pub struct Installed {
 static HOOKS: RwLock<Vec<Installed>> = RwLock::new(Vec::new());
 
 /// Make these the hooks, in the order they run (the registry passes them in plugin order).
-/// A hook at an unknown point, or whose kind doesn't match its point's, is dropped and reported.
+/// A hook at an unknown point (set the plugins' points first, [`set_points`]), or whose kind
+/// doesn't match its point's, is dropped and reported.
 pub fn set_hooks(list: Vec<Installed>) {
     let mut keep = Vec::new();
     for h in list {
@@ -635,6 +672,21 @@ mod tests {
             plugin,
             hook: Hook { point, run },
         };
+        // A plugin's own point, as Publish brings `publish.before`; one that takes a core
+        // point's name is refused.
+        const PUBLISH_BEFORE: &str = "test.publish-before";
+        set_points(vec![
+            (
+                "pusher",
+                Point::new(PUBLISH_BEFORE, Kind::Gate, "before pushing").refusing(),
+            ),
+            ("thief", Point::new(NOTE_SAVED, Kind::Event, "taken")),
+        ]);
+        assert_eq!(
+            point(PUBLISH_BEFORE).map(|p| p.on_failure),
+            Some(OnFailure::Refuse)
+        );
+        assert_eq!(points().iter().filter(|(_, p)| p.name == NOTE_SAVED).count(), 1);
         set_hooks(vec![
             // Crashes on every save here; it declared Allow, so the gatekeeper is still asked.
             mk(
@@ -650,8 +702,10 @@ mod tests {
             mk(
                 "secrets",
                 PUBLISH_BEFORE,
-                Handler::Gate(broken_gate, OnFailure::Refuse),
+                Handler::Gate(broken_gate, on_failure(PUBLISH_BEFORE)),
             ),
+            // No such point: dropped.
+            mk("lost", "nowhere.at-all", Handler::Pipeline(shout)),
             mk("broken", NOTE_SAVING, Handler::Pipeline(broken)),
             mk("crashy", NOTE_SAVING, Handler::Pipeline(crashes)),
             mk("shouter", NOTE_SAVING, Handler::Pipeline(shout)),
@@ -689,6 +743,8 @@ mod tests {
                 .any(|t| t.plugin == "crashy" && t.what.contains("crashed"))
         );
         assert!(t.iter().any(|t| t.plugin == "muddled"));
+        assert!(t.iter().any(|t| t.plugin == "lost" && t.what == "no such point"));
+        assert!(t.iter().any(|t| t.plugin == "thief"));
         assert!(
             t.iter()
                 .any(|t| t.plugin == "shaky" && t.what == "crashed (on purpose); let through")
@@ -710,5 +766,6 @@ mod tests {
         let inner = guard(RENDER_BODY, || guard(RENDER_BODY, || 1));
         assert_eq!(inner, Some(None));
         set_hooks(Vec::new());
+        set_points(Vec::new());
     }
 }

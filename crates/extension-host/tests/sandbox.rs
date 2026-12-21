@@ -575,6 +575,8 @@ fn an_extension_adds_a_build_step() {
     assert!(after.contains("seen:") && after.contains("yes"), "{after}");
 }
 
+const PUBLISH_BEFORE: &str = "publish.before";
+
 #[test]
 fn an_extension_answers_at_hook_points() {
     use lorewright_core::hook::{self, HookCx};
@@ -583,9 +585,27 @@ fn an_extension_answers_at_hook_points() {
         return;
     };
     let p = ExtensionPlugin::new(ext);
-    assert_eq!(p.hooks().len(), 3);
-    let plugins = lorewright_plugin::Plugins::new(vec![p]);
+    // `publish.before` is the Publish plugin's point; this stands in for it.
+    struct Publisher;
+    impl Plugin for Publisher {
+        fn info(&self) -> lorewright_plugin::Info {
+            lorewright_plugin::Info {
+                id: "publish",
+                name: "Publish",
+                about: "",
+                kind: lorewright_plugin::Kind::Tool,
+                on_by_default: true,
+                experimental: false,
+            }
+        }
+        fn points(&self) -> Vec<hook::Point> {
+            vec![hook::Point::new(PUBLISH_BEFORE, hook::Kind::Gate, "before pushing").refusing()]
+        }
+    }
+    static PUBLISHER: Publisher = Publisher;
+    let plugins = lorewright_plugin::Plugins::new(vec![&PUBLISHER, p]);
     plugins.install_hooks(&lorewright_plugin::Settings::default());
+    assert_eq!(p.hooks().len(), 3);
     let none = tempfile::tempdir().unwrap();
     plugins.install_settings(&lorewright_plugin::Settings::default(), none.path());
 
@@ -593,11 +613,11 @@ fn an_extension_answers_at_hook_points() {
     let secret = ["Secret plans.md".to_string()];
     let cx = HookCx {
         files: &secret,
-        ..HookCx::new(hook::PUBLISH_BEFORE)
+        ..HookCx::new(PUBLISH_BEFORE)
     };
     let refused = hook::gate(&cx).unwrap_err();
     assert_eq!(refused.reason, "Secret notes stay home");
-    assert!(hook::gate(&HookCx::new(hook::PUBLISH_BEFORE)).is_ok());
+    assert!(hook::gate(&HookCx::new(PUBLISH_BEFORE)).is_ok());
     // One that breaks can't have looked for secrets, so nothing is published.
     for (file, why) in [
         ("Unsure.md", "can't tell"),
@@ -608,7 +628,7 @@ fn an_extension_answers_at_hook_points() {
         let files = [file.to_string()];
         let cx = HookCx {
             files: &files,
-            ..HookCx::new(hook::PUBLISH_BEFORE)
+            ..HookCx::new(PUBLISH_BEFORE)
         };
         let r = hook::gate(&cx).unwrap_err();
         assert!(r.reason.contains(why), "{file}: {r}");

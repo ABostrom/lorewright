@@ -409,7 +409,7 @@ pub fn before_push(root: &Path, paths: &[String]) -> Result<(), String> {
     let cx = HookCx {
         root: Some(root),
         files: paths,
-        ..HookCx::new(hook::PUBLISH_BEFORE)
+        ..HookCx::new(crate::PUBLISH_BEFORE)
     };
     hook::gate(&cx).map_err(|r| format!("not published: {r}"))
 }
@@ -417,7 +417,7 @@ pub fn before_push(root: &Path, paths: &[String]) -> Result<(), String> {
 /// Tell the plugins' `publish.done` hooks; their edits are one undoable change (not pushed).
 pub fn after_push(root: &Path, paths: &[String]) {
     use lorewright_core::hook::{self, HookCx};
-    if !hook::listening(hook::PUBLISHED) {
+    if !hook::listening(crate::PUBLISHED) {
         return;
     }
     let Ok(vault) = lorewright_core::Vault::open(root) else {
@@ -430,7 +430,7 @@ pub fn after_push(root: &Path, paths: &[String]) {
         vault: Some(&vault),
         schema: schema.as_ref(),
         files: paths,
-        ..HookCx::new(hook::PUBLISHED)
+        ..HookCx::new(crate::PUBLISHED)
     };
     if hook::event(&cx, &mut ops) {
         let plan = ops.plan();

@@ -22,7 +22,8 @@ by default.
 
 - **Switching**: Settings, Plugins in the app ([[Plugins page]]), `lorewright plugins --on a,b
   --off c`, or the [[Plugins file]] by hand. Changes apply at once: a switched-off panel closes and
-  leaves the Panels menu, its commands and rules go.
+  leaves the Panels menu, its commands and rules go. Switched back on, the panel returns to the tab
+  it had. Map edits you hadn't saved are kept until then, while the app and the vault stay open.
 - **Rules** a plugin brings start as warnings, so switching a pack on never blocks a save.
 - **Traits** a plugin brings join the vault's; the vault's own file for the same trait wins.
 - **World packs** bring a whole set of traits and type a vault that has no `.types/` at all

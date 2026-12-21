@@ -259,7 +259,9 @@ fn run_build_step(&self, step: &str, notes: &[String]) -> Result<ActionResult, S
 
 ## Hook points
 
-List the points to answer at the top of `extension.toml` (`lorewright hooks` lists them all):
+List the points to answer at the top of `extension.toml` (`lorewright hooks` lists them all,
+with whose each is). A point another plugin owns, such as Publish's `publish.before`, works
+only while that plugin is switched on; otherwise the hook is reported and skipped.
 
 ```toml
 hooks = ["note.saving", "publish.before", "note.saved"]
@@ -281,9 +283,9 @@ fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<
 }
 ```
 
-The vault can be read at events only. A gate that fails
-(an error, a crash, no fuel left) refuses at `publish.before`, because what is published can't be
-taken back, and is let through at `note.before-save`; both are reported. A
+The vault can be read at events only. A gate that fails (an error, a crash, no fuel left)
+counts as the point says: a refusal at `publish.before`, because what is published can't be
+taken back, and let through at `note.before-save`; both are reported. A
 pipeline or event that fails changes nothing. Each call has the usual fuel and memory limits.
 
 ## Renderers and completions
