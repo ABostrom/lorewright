@@ -150,3 +150,51 @@ fn mistakes_in_a_tree_are_named() {
     let shape = area([at(0., 0.), at(f32::NAN, 1.)]).prop("dahs", true);
     assert_eq!(shape.problems().len(), 3, "{:?}", shape.problems());
 }
+
+/// The open note's links and problems, with a box that adds a line to it.
+struct Lines;
+
+impl Panel for Lines {
+    fn view(&mut self, cx: &Cx) -> Node {
+        let Some(n) = cx.note else {
+            return nothing("No note open.");
+        };
+        let rel = &cx.vault.notes[n].rel;
+        column([
+            cx.link(n),
+            text(cx.vault.notes[n].body.clone()),
+            input(format!("add:{rel}"), "").prop("enter", true),
+            pick_note("pick", "Link", "Choose a note"),
+        ])
+        .children(cx.problems.iter().map(|p| text(p.message.clone())))
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx) {
+        if let Event::Changed {
+            key,
+            value: Value::Text(line),
+            ..
+        } = event
+        {
+            let name = key.strip_prefix("add:").unwrap_or(&key).to_string();
+            let _ = cx.change("added", "add a line", |ops| ops.set_body(&name, &line));
+        }
+    }
+}
+
+#[test]
+fn changes_can_be_made_and_problems_found() {
+    let dir = std::env::temp_dir().join(format!("lw-panel-lines-{}", std::process::id()));
+    let mut d = Driver::open(|_, _| Box::new(Lines), vault(&dir), None);
+    d.open_note("Edda");
+    d.set("add:Edda.md", "She left.");
+    d.make_changes();
+    assert!(d.asked().is_empty() && d.shows("She left."));
+    d.set_problems(vec![Problem {
+        kind: "no-traits".into(),
+        message: "Edda has no traits".into(),
+        warning: true,
+    }]);
+    assert!(d.shows("Edda has no traits"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

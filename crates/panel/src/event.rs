@@ -114,6 +114,8 @@ pub enum Event {
     NoteOpened,
     /// Notes changed: `cx.vault` is the new vault, so indexes kept from before are no good.
     VaultChanged,
+    /// The checker finished: [`crate::Cx::problems`] may be different.
+    Checked,
     /// Another panel handed over a query to show ([`crate::PanelSpec::takes`]).
     Query(String),
     /// A value other panels share changed: its topic, and it as JSON (None: cleared).
@@ -169,7 +171,12 @@ pub enum Request {
         tab: bool,
         front: bool,
     },
-    /// Open one of Lorewright's own dialogs: `new-note`, `rename`, `move`, `move-folder`, `delete`.
+    /// Open one of Lorewright's own dialogs, with these props:
+    ///
+    /// - `new-note`: `like` (the path of a note to start like), or `name` (typed in already), with
+    ///   `trait` and `folder` if they are known;
+    /// - `rename`, `move`, `delete`: `note`, by path;
+    /// - `move-folder`: `folder`.
     Ask {
         what: String,
         props: Props,

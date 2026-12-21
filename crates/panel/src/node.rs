@@ -31,17 +31,19 @@ pub struct WidgetSpec {
 
 /// Props every widget takes.
 ///
-/// Size and place, in logical pixels: `width`, `height`, `min-width`, `max-width`, `max-height`,
-/// `grow` (share of the spare room), `pad`, `pad-x`, `pad-y`, `gap`, `align` and `justify`
-/// (`start`, `center`, `end`, `between`, `stretch`). Look: `colour`, `background` (a theme role such as
-/// `muted`, `accent`, `success`, `warning`, `danger`, `trait:<name>`, or `#rrggbb`), `border`,
-/// `rounded`, `opacity`. `tip`: a tooltip. `drag`: what it carries when dragged; `accept`: the
+/// Size and place, in logical pixels: `width`, `height`, `min-width`, `min-height`, `max-width`,
+/// `max-height`, `grow` (share of the spare room; children that all grow by 1 are equally wide,
+/// whatever is in them), `pad`, `pad-x`, `pad-y`, `gap`, `align` and `justify` (`start`, `center`,
+/// `end`, `between`, `stretch`). Look: `colour`, `background` and `border` (a theme role such as
+/// `muted`, `accent`, `success`, `warning`, `danger`, `trait:<name>`, or `#rrggbb`), `rounded`,
+/// `opacity`. `tip`: a tooltip. `drag`: what it carries when dragged; `accept`: the
 /// kinds of thing that may be dropped on it (see [`crate::Drop`]). `clicks`: clicking it sends
 /// [`crate::Event::Clicked`], for widgets that don't by themselves.
 pub const COMMON: &[&str] = &[
     "width",
     "height",
     "min-width",
+    "min-height",
     "max-width",
     "max-height",
     "grow",
@@ -90,7 +92,7 @@ widgets! {
     // Text and pictures
     "text": "Plain text; `style`: body, small, strong, mono, heading1, heading2, heading3; `lines` before it is cut" ["text", "style", "lines", "italic", "strike", "select"];
     "markdown": "Markdown, with working note links" ["text"];
-    "note": "A link that opens a note (Ctrl click: in a tab); `text` when it isn't the note's name" ["note", "text", "strike"];
+    "note": "A link that opens a note (Ctrl click: in a tab); `text` when it isn't the note's name. One not written yet is in italics, and clicking it offers to make it, with the trait `make` if given; `style` and `lines` as for text" ["note", "text", "strike", "make", "style", "lines"];
     "url": "A link to a web page, opened in the browser" ["url", "text"];
     "icon": "A Lucide icon by name" ["name", "size"];
     "badge": "A short word in a pill" ["text"];
@@ -103,7 +105,8 @@ widgets! {
     "checkbox" (keyed): "On or off, in a list" ["on", "text", "disabled"];
     "choice" (keyed): "Buttons in a row, one of them on; children are options" ["value", "small", "disabled"];
     "select" (keyed): "A drop-down; children are options" ["value", "placeholder", "disabled", "search"];
-    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; children are suggestions" ["value", "placeholder", "mode", "live", "error", "disabled", "small", "focus"];
+    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; `enter`: send on Enter alone, for a box that adds something; children are suggestions" ["value", "placeholder", "mode", "live", "enter", "error", "disabled", "small", "focus"];
+    "pick-note" (keyed): "A button that opens the note picker, searched as the user types, and sends the chosen note's name; `traits` offers only notes with one of them; `title` heads the picker" ["text", "icon", "style", "small", "disabled", "title", "traits"];
     "slider" (keyed): "A number between two ends" ["value", "min", "max", "step", "disabled"];
     "colour" (keyed): "A colour picker" ["value", "disabled"];
     "option": "One entry of a choice, select, menu or suggestion list; `value` is what is sent" ["value", "text", "icon", "about", "disabled", "checked", "keys", "danger"];
@@ -337,6 +340,13 @@ pub fn switch(key: impl Into<String>, label: impl Into<String>, on: bool) -> Nod
 }
 pub fn input(key: impl Into<String>, value: impl Into<String>) -> Node {
     Node::new("input").key(key).prop("value", value.into())
+}
+/// A button that lets the user choose one of the vault's notes: its name comes as `Changed`.
+pub fn pick_note(key: impl Into<String>, label: impl Into<String>, title: impl Into<String>) -> Node {
+    Node::new("pick-note")
+        .key(key)
+        .prop("text", label.into())
+        .prop("title", title.into())
 }
 pub fn option(value: impl Into<String>, label: impl Into<String>) -> Node {
     Node::new("option")

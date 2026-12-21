@@ -29,7 +29,7 @@ use lorewright_core::{Schema, Vault};
 use crate::canvas::{Point, Shape};
 use crate::event::{Answer, Click, Drag, Event, Request};
 use crate::node::Node;
-use crate::panel::{Cx, Panel, Saved};
+use crate::panel::{Cx, Panel, Problem, Saved};
 use crate::value::Value;
 
 /// How many rows of a list the driver asks for: a screenful.
@@ -40,6 +40,7 @@ pub struct Driver {
     vault: Vault,
     schema: Option<Schema>,
     note: Option<usize>,
+    problems: Vec<Problem>,
     tree: Node,
     /// Shapes by canvas and layer, kept until the layer's `rev` changes, as the app keeps them.
     shapes: Vec<Layer>,
@@ -73,6 +74,7 @@ impl Driver {
             vault,
             schema,
             note: None,
+            problems: Vec::new(),
             tree: Node::default(),
             shapes: Vec::new(),
             rows: Vec::new(),
@@ -83,7 +85,7 @@ impl Driver {
     }
 
     pub fn send(&mut self, event: Event) {
-        let mut cx = Cx::new(&self.vault, self.schema.as_ref(), self.note);
+        let mut cx = Cx::new(&self.vault, self.schema.as_ref(), self.note).with_problems(&self.problems);
         self.panel.event(event, &mut cx);
         let (requests, redraw) = cx.finish();
         self.requests.extend(requests);
@@ -93,7 +95,7 @@ impl Driver {
     }
 
     fn draw(&mut self) {
-        let cx = Cx::new(&self.vault, self.schema.as_ref(), self.note);
+        let cx = Cx::new(&self.vault, self.schema.as_ref(), self.note).with_problems(&self.problems);
         self.tree = self.panel.view(&cx);
         let mut problems = self.tree.problems();
         let mut layers = Vec::new();
@@ -199,6 +201,30 @@ impl Driver {
         self.note = self.vault.notes.iter().position(|n| n.stem == name);
         assert!(self.note.is_some(), "no note called '{name}'");
         self.send(Event::NoteOpened);
+    }
+
+    /// Make the changes asked for, in memory, and tell the panel as the app would: the vault changed,
+    /// and each one is done. The other requests stay for [`Driver::asked`].
+    pub fn make_changes(&mut self) {
+        let (changes, rest) = std::mem::take(&mut self.requests)
+            .into_iter()
+            .partition(|r| matches!(r, Request::Change { .. }));
+        self.requests = rest;
+        for r in changes {
+            let Request::Change { key, change, .. } = r else {
+                continue;
+            };
+            let mut vault = self.vault.clone();
+            vault.put_many(change.edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
+            self.change_vault(vault);
+            self.done(&key, Ok(&change.log.join("; ")));
+        }
+    }
+
+    /// What the checker now finds in the open note.
+    pub fn set_problems(&mut self, problems: Vec<Problem>) {
+        self.problems = problems;
+        self.send(Event::Checked);
     }
 
     /// The vault as it now is, after something changed it.
