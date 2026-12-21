@@ -14,6 +14,7 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         &lorewright_lore_rules::LORE_RULES,
         &lorewright_gm_notes::GM_NOTES,
         &lorewright_publish::PUBLISH,
+        &lorewright_publish::HISTORY,
         &lorewright_lineage::LINEAGE,
         &lorewright_ties::TIES,
         &lorewright_graph::GRAPH,
@@ -65,6 +66,7 @@ pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
         &lorewright_handout::HANDOUT,
         &lorewright_calendar::CALENDAR,
         &lorewright_publish::PUBLISH,
+        &lorewright_publish::HISTORY,
     ]
 }
 

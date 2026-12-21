@@ -11,10 +11,16 @@
 `ci-local.sh` stops at the first failure and names the step. Use it whenever GitHub Actions can't
 run, and say in the pull request that it passed.
 
-## Releases without Actions
+## Releases
 
-`scripts/release-local.sh` builds what `release.yml` builds, on Linux (or WSL), and publishes it to
-`ABostrom/lorewright-releases`: the Velopack installer and update package that installed copies
+`release.yml` builds and publishes a pre-release (the "latest" channel) on every push to `main`,
+and a stable release on every `v*` tag, to this repo's releases, where installed copies look for
+updates. Copies installed before the repo went public look in `ABostrom/lorewright-releases`
+instead; while the repository variable `RELEASES_REPO` is set, each build goes there too, so
+they update once onto a build that looks here.
+
+`scripts/release-local.sh` is the fallback when Actions can't run. It builds what `release.yml`
+builds, on Linux (or WSL), and publishes it to this repo: the Velopack installer and update package that installed copies
 update to, plus the zip and the Linux CLI on the "latest" pre-release. `--setup` installs the tools
 once (MinGW, Wine, .NET and vpk, wasm-bindgen), `--no-publish` only builds into `dist/`, and
 `--stable` publishes the version in `Cargo.toml` as a stable release. Claude's cloud sessions may

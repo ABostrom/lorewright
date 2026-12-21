@@ -13,7 +13,7 @@ next: "[[Open a vault]]"
 ## Before you start
 
 Builds are published on GitHub at
-[ABostrom/lorewright-releases](https://github.com/ABostrom/lorewright-releases/releases). The
+[ABostrom/lorewright](https://github.com/ABostrom/lorewright/releases). The
 **latest** pre-release is built from every change to the main branch; tagged releases are the
 stable ones.
 
