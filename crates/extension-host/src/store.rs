@@ -161,8 +161,15 @@ pub fn build(dir: &Path) -> Result<Option<PathBuf>, String> {
         .join(target)
         .join("release")
         .join(format!("{name}.wasm"));
+    // Copy beside it, then rename into place: anything loading extension.wasm meanwhile (the
+    // app, a parallel test) sees the old file or the new one, never half of one.
     let to = dir.join("extension.wasm");
-    std::fs::copy(&built, &to).map_err(|e| format!("can't copy {}: {e}", built.display()))?;
+    let tmp = dir.join(format!(".extension.wasm.{}.tmp", std::process::id()));
+    std::fs::copy(&built, &tmp).map_err(|e| format!("can't copy {}: {e}", built.display()))?;
+    std::fs::rename(&tmp, &to).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("can't put {} in place: {e}", to.display())
+    })?;
     Ok(Some(to))
 }
 

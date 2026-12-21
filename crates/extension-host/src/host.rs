@@ -11,7 +11,7 @@ use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 wasmtime::component::bindgen!({
-    path: "../extension-api/wit/since_v0.1.0",
+    path: "../extension-api/wit/since_v0.1.1",
     world: "extension",
 });
 
@@ -151,24 +151,7 @@ impl lorewright::extension::vault::Host for State {
     }
 
     fn field_values(&mut self, note: String, name: String) -> Vec<String> {
-        let Some(n) = self.note(&note) else {
-            return Vec::new();
-        };
-        let raw = match n.field(&name) {
-            Some(v) => v,
-            None => return Vec::new(),
-        };
-        let items = lorewright_core::fm::list_items(raw);
-        let items = if items.is_empty() {
-            vec![raw.to_string()]
-        } else {
-            items
-        };
-        items
-            .iter()
-            .map(|i| link_name(i))
-            .filter(|i| !i.is_empty() && i != "[]" && i != "''")
-            .collect()
+        self.note(&note).map(|n| values_of(n, &name)).unwrap_or_default()
     }
 
     fn body(&mut self, note: String) -> Option<String> {
@@ -207,6 +190,57 @@ impl lorewright::extension::vault::Host for State {
             })
             .unwrap_or_default())
     }
+
+    fn rows(
+        &mut self,
+        expr: String,
+        fields: Vec<String>,
+    ) -> Result<Vec<lorewright::extension::vault::Row>, String> {
+        let e = if expr.trim().is_empty() {
+            None
+        } else {
+            Some(lorewright_core::query::parse(&expr)?)
+        };
+        let schema = self.schema();
+        let Some(v) = self.vault() else {
+            return Ok(Vec::new());
+        };
+        Ok(v.notes
+            .iter()
+            .filter(|n| {
+                e.as_ref()
+                    .is_none_or(|e| lorewright_core::query::matches(e, n, schema))
+            })
+            .map(|n| lorewright::extension::vault::Row {
+                note: n.stem.clone(),
+                fields: fields
+                    .iter()
+                    .map(|f| match f.as_str() {
+                        "components" => n.components.clone(),
+                        f => values_of(n, f),
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+}
+
+/// A field's values, one per list item, with quotes and `[[ ]]` taken off links.
+fn values_of(n: &Note, name: &str) -> Vec<String> {
+    let Some(raw) = n.field(name) else {
+        return Vec::new();
+    };
+    let items = lorewright_core::fm::list_items(raw);
+    let items = if items.is_empty() {
+        vec![raw.to_string()]
+    } else {
+        items
+    };
+    items
+        .iter()
+        .map(|i| link_name(i))
+        .filter(|i| !i.is_empty() && i != "[]" && i != "''")
+        .collect()
 }
 
 impl State {

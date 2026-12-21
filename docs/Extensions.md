@@ -31,7 +31,7 @@ join the CLI, its types join the schema, and a vault switches it on or off in
 | Traits | `types/*.toml` (no code) | nothing: data only |
 
 It reads the vault through `lorewright_extension_api::vault`: note names, paths, components,
-fields (raw or as values), body, links, and queries. It cannot write files, reach the network,
+fields (raw or as values), body, links, queries, and `rows(query, fields)` for many notes at once. It cannot write files, reach the network,
 read the clock or the environment, or see other vaults. Each call gets a fuel, memory and time
 budget: a loop that never ends stops with "ran out of fuel", a call slower than 5 seconds by the
 clock (2 minutes for commands, exports, imports and build steps) stops with "took too long", a
@@ -410,11 +410,30 @@ is the one the index named.
 
 ## Versions
 
-The interface is `crates/extension-api/wit/since_v0.1.0/extension.wit`, package
-`lorewright:extension@0.1.0`. As in Zed, a change to the interface is a new `since_vX` folder,
-and the host keeps running extensions built for the older ones (`API_VERSIONS` in
-`lorewright-extension-host`). `schema_version` in `extension.toml` versions the manifest the same
-way.
+The interface lives in `crates/extension-api/wit/since_v<version>/extension.wit`, one folder per
+version, as in Zed. The extension API crate builds against the newest (`API_VERSION`, now
+`0.1.1`); the host lists every version it runs in `API_VERSIONS` (`0.1.0`, `0.1.1`).
+
+| Version | What it added |
+|---|---|
+| 0.1.0 | checks, commands, actions, exporters, importers, callouts and hiding, build steps, hook points, renderers, completions, settings, panels, the vault and `repo` reads |
+| 0.1.1 | `vault::rows(query, fields)`: many notes and fields in one call |
+
+The rules:
+
+- **A released version never changes.** Its folder is frozen; a test fails if
+  `since_v0.1.0/extension.wit` differs by a byte.
+- **Adding is a patch version** (0.1.0 to 0.1.1): new imports (functions the host offers) and new
+  types. An extension built against 0.1.0 runs on a 0.1.1 host unchanged, because its imports
+  resolve to the newer ones by semver.
+- **Anything else is a minor version** (0.1 to 0.2): a new or changed export, or a changed
+  signature. The host then binds both worlds and keeps running the older one.
+- **Every version is tested with a real old binary.** `tests/compat/v<version>/` holds one
+  extension built against that version and never rebuilt; CI loads it and runs a check.
+- An old version is dropped only in a major Lorewright release, and `lorewright extension list`
+  says which installed extensions it would break.
+
+`schema_version` in `extension.toml` versions the manifest the same way.
 
 ## How it is built
 
