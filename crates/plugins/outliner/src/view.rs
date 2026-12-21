@@ -13,18 +13,20 @@ use gpui_kit::*;
 
 use gpui_kit::component::WindowExt as _;
 
-use crate::state::{Lore, LoreEvent};
+use lorewright_plugin_ui::{Ask, HostEvent, HostRef, MadeView};
 
 actions!(outliner, [OpenSelected]);
 
-/// Space in the list opens what's selected, as Enter does (the list's arrows come with it).
-pub fn bind_keys(cx: &mut App) {
+/// Make the panel, once, when the app starts.
+pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
+    // Space in the list opens what's selected, as Enter does (the list's arrows come with it).
     cx.bind_keys([KeyBinding::new("space", OpenSelected, Some("Tree"))]);
+    MadeView::new(cx.new(|cx| Outliner::new(host, window, cx)))
 }
 
 pub struct Outliner {
     focus_handle: FocusHandle,
-    lore: Entity<Lore>,
+    host: HostRef,
     tree: Entity<TreeState>,
     filter: Entity<InputState>,
     /// The folders the user had open, kept when the tree is rebuilt (after any edit or reload).
@@ -67,20 +69,31 @@ fn build(dir: &Dir, path: &str, depth: usize, open: Option<&HashSet<SharedString
 }
 
 impl Outliner {
-    pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(host: HostRef, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tree = cx.new(|cx| TreeState::new(cx));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter notes…"));
+        let focus_handle = cx.focus_handle();
+        let me = cx.weak_entity();
         let subs = vec![
-            cx.subscribe(&lore, |this: &mut Self, _, ev: &LoreEvent, cx| match ev {
-                LoreEvent::VaultOpened => {
-                    this.opened = None;
-                    this.quiet = true;
-                    this.rebuild(cx)
-                }
-                LoreEvent::Reloaded => this.rebuild(cx),
-                LoreEvent::NoteOpened => this.reveal_current(true, cx),
-                LoreEvent::QueriesChanged => cx.notify(),
-                _ => {}
+            host.subscribe(
+                cx,
+                Box::new(move |ev, cx| {
+                    let _ = me.update(cx, |this: &mut Self, cx| match ev {
+                        HostEvent::VaultOpened => {
+                            this.opened = None;
+                            this.quiet = true;
+                            this.rebuild(cx)
+                        }
+                        HostEvent::Reloaded => this.rebuild(cx),
+                        HostEvent::NoteOpened => this.reveal_current(true, cx),
+                        HostEvent::ViewsChanged => cx.notify(),
+                        _ => {}
+                    });
+                }),
+            ),
+            // Coming to the panel from the keyboard (F6) goes on into the list.
+            cx.on_focus(&focus_handle, window, |this: &mut Self, window, cx| {
+                this.focus_list(window, cx)
             }),
             cx.subscribe(&filter, |this: &mut Self, _, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -89,8 +102,8 @@ impl Outliner {
             }),
         ];
         let mut this = Outliner {
-            focus_handle: cx.focus_handle(),
-            lore,
+            focus_handle,
+            host,
             tree,
             filter,
             opened: None,
@@ -116,7 +129,7 @@ impl Outliner {
             return;
         };
         if let Some(i) = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok()) {
-            self.lore.update(cx, |l, cx| l.open_note(i, cx));
+            self.host.open_note(i, cx);
         } else {
             window.dispatch_action(
                 Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
@@ -148,7 +161,7 @@ impl Outliner {
     /// Open the folders down to the current note, select it and scroll it into view, as VS Code does.
     /// With `scroll` false (a rebuild) it only marks the note, leaving the folders and scroll alone.
     fn reveal_current(&mut self, scroll: bool, cx: &mut Context<Self>) {
-        let Some(i) = self.lore.read(cx).current else {
+        let Some(i) = self.host.current(cx) else {
             return;
         };
         let id: SharedString = format!("n:{i}").into();
@@ -166,8 +179,7 @@ impl Outliner {
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         self.note_open_folders(cx);
         let query = self.filter.read(cx).value().to_lowercase();
-        let lore = self.lore.read(cx);
-        let items = match &lore.vault {
+        let items = match self.host.vault(cx) {
             None => Vec::new(),
             Some(v) if !query.trim().is_empty() => {
                 let q = query.trim();
@@ -224,11 +236,14 @@ impl Panel for Outliner {
 
 impl Render for Outliner {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lore = self.lore.clone();
-        let lore_menu = self.lore.clone();
-        let current = self.lore.read(cx).current;
-        let queries = self.lore.read(cx).queries.clone();
-        let loaded = self.lore.read(cx).loaded();
+        let host = self.host.clone();
+        let host_menu = self.host.clone();
+        let current = self.host.current(cx);
+        let (queries, loaded) = self
+            .host
+            .saved_views(cx)
+            .map(|s| (s.list.clone(), s.loaded()))
+            .unwrap_or_default();
         let mut saved = v_flex();
         if !queries.is_empty() {
             saved = saved.child(
@@ -242,7 +257,7 @@ impl Render for Outliner {
         }
         for (k, view) in queries.into_iter().enumerate() {
             let name = view.name;
-            let (lore_a, lore_b) = (self.lore.clone(), self.lore.clone());
+            let (host_a, host_b) = (self.host.clone(), self.host.clone());
             saved = saved.child(
                 h_flex()
                     .id(("query", k))
@@ -270,11 +285,11 @@ impl Render for Outliner {
                             .on_click(move |_, _, cx| {
                                 cx.stop_propagation();
                                 // Undo sits in the content browser's Saved views.
-                                lore_b.update(cx, |l, cx| l.delete_view(k, cx));
+                                host_b.edit_views(Box::new(|s| s.delete(k)), cx);
                             }),
                     )
                     .on_click(move |_, _, cx| {
-                        lore_a.update(cx, |l, cx| l.choose_query(k, cx));
+                        host_a.choose_view(k, cx);
                     }),
             );
         }
@@ -293,7 +308,7 @@ impl Render for Outliner {
                     // Enter on a note picked with the arrow keys opens it (the tree only folds
                     // folders on Enter), as in any file explorer.
                     .on_key_down({
-                        let (tree_s, lore) = (self.tree.clone(), self.lore.clone());
+                        let (tree_s, host) = (self.tree.clone(), self.host.clone());
                         move |ev, _, cx| {
                             if ev.keystroke.key != "enter" || ev.keystroke.modifiers.modified() {
                                 return;
@@ -303,7 +318,7 @@ impl Render for Outliner {
                                 .selected_entry()
                                 .and_then(|e| e.item().id.strip_prefix("n:")?.parse::<usize>().ok());
                             if let Some(i) = note {
-                                lore.update(cx, |l, cx| l.open_note(i, cx));
+                                host.open_note(i, cx);
                             }
                         }
                     })
@@ -323,7 +338,7 @@ impl Render for Outliner {
                             };
                             let note = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok());
                             let is_current = note.is_some() && note == current;
-                            let lore = lore.clone();
+                            let host = host.clone();
                             let mut row = ListItem::new(ix)
                                 .selected(selected || is_current)
                                 .py_0p5()
@@ -340,10 +355,8 @@ impl Render for Outliner {
                             // Drag a note or folder onto a folder (or onto a note, for that note's folder) to
                             // move it there. Links don't change: notes link by name.
                             let dragged = match note {
-                                Some(i) => lore
-                                    .read(cx)
-                                    .vault
-                                    .as_ref()
+                                Some(i) => host
+                                    .vault(cx)
                                     .and_then(|v| v.notes.get(i))
                                     .map(|n| Dragged::Note(n.rel.clone())),
                                 None => id.strip_prefix("d:").map(|f| Dragged::Folder(f.to_string())),
@@ -361,24 +374,24 @@ impl Render for Outliner {
                                 row = row.on_drag(d, |d, _, _, cx| cx.new(|_| d.clone()));
                             }
                             if let Some(into) = into {
-                                let (lore, hover) = (lore.clone(), cx.theme().drop_target);
+                                let (host, hover) = (host.clone(), cx.theme().drop_target);
                                 row = row.drag_over::<Dragged>(move |s, _, _, _| s.bg(hover)).on_drop(
-                                    move |d: &Dragged, window, cx| drop_into(&lore, d, &into, window, cx),
+                                    move |d: &Dragged, window, cx| drop_into(&host, d, &into, window, cx),
                                 );
                             }
                             if let Some(i) = note {
                                 // Ctrl click (Cmd on a Mac) opens it in a new tab, as in a browser.
                                 row = row.on_click(move |ev, _, cx| {
                                     if ev.modifiers().secondary(cx) {
-                                        lore.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)));
+                                        host.open_in_tab(i, cx);
                                     } else {
-                                        lore.update(cx, |l, cx| l.open_note(i, cx));
+                                        host.open_note(i, cx);
                                     }
                                 });
                             }
                             row
                         })
-                        .context_menu(move |_, entry, menu, _, _| row_menu(&lore_menu, entry, menu)),
+                        .context_menu(move |_, entry, menu, _, _| row_menu(&host_menu, entry, menu)),
                     ),
             )
     }
@@ -414,7 +427,7 @@ impl Render for Dragged {
 }
 
 /// Move what was dropped into folder `into` ("" is the top of the vault).
-fn drop_into(lore: &Entity<Lore>, d: &Dragged, into: &str, window: &mut Window, cx: &mut App) {
+fn drop_into(host: &HostRef, d: &Dragged, into: &str, window: &mut Window, cx: &mut App) {
     let result = match d {
         Dragged::Note(rel) => {
             let here = rel.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
@@ -423,9 +436,11 @@ fn drop_into(lore: &Entity<Lore>, d: &Dragged, into: &str, window: &mut Window, 
             }
             let rel = rel.clone();
             let to = into.to_string();
-            lore.update(cx, |l, cx| {
-                l.run(&format!("move to {to}"), |ops| ops.move_to(&rel, &to), cx)
-            })
+            host.run(
+                &format!("move to {to}"),
+                Box::new(|ops| ops.move_to(&rel, &to)),
+                cx,
+            )
         }
         Dragged::Folder(from) => {
             let name = from.rsplit('/').next().unwrap_or(from);
@@ -439,13 +454,11 @@ fn drop_into(lore: &Entity<Lore>, d: &Dragged, into: &str, window: &mut Window, 
                 return;
             }
             let from = from.clone();
-            lore.update(cx, |l, cx| {
-                l.run(
-                    &format!("move {from} to {to}"),
-                    |ops| ops.move_folder(&from, &to),
-                    cx,
-                )
-            })
+            host.run(
+                &format!("move {from} to {to}"),
+                Box::new(|ops| ops.move_folder(&from, &to)),
+                cx,
+            )
         }
     };
     match result {
@@ -456,71 +469,51 @@ fn drop_into(lore: &Entity<Lore>, d: &Dragged, into: &str, window: &mut Window, 
 
 /// Right-click on a row: what any file tree offers. A note: open, rename, delete, copy its link.
 /// A folder: make a note in it.
-fn row_menu(lore: &Entity<Lore>, entry: &TreeEntry, menu: PopupMenu) -> PopupMenu {
+fn row_menu(host: &HostRef, entry: &TreeEntry, menu: PopupMenu) -> PopupMenu {
     let id = entry.item().id.clone();
     if let Some(folder) = id.strip_prefix("d:") {
-        let (lore, folder) = (lore.clone(), folder.to_string());
-        let (l2, f2) = (lore.clone(), folder.clone());
+        let (h1, h2) = (host.clone(), host.clone());
+        let (f1, f2) = (folder.to_string(), folder.to_string());
         return menu
             .item(
-                PopupMenuItem::new("New note here…").on_click(move |_, window, cx| {
-                    crate::switcher::open_new_in(lore.clone(), &folder, window, cx);
-                }),
+                PopupMenuItem::new("New note here…")
+                    .on_click(move |_, window, cx| h1.ask(Ask::NewIn(f1.clone()), window, cx)),
             )
             .item(
-                PopupMenuItem::new("Rename folder…").on_click(move |_, window, cx| {
-                    crate::note_actions::move_folder(l2.clone(), f2.clone(), window, cx);
-                }),
+                PopupMenuItem::new("Rename folder…")
+                    .on_click(move |_, window, cx| h2.ask(Ask::MoveFolder(f2.clone()), window, cx)),
             );
     }
     let Some(i) = id.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok()) else {
         return menu;
     };
-    let open = move |lore: &Entity<Lore>, cx: &mut App| lore.update(cx, |l, cx| l.show_note(i, cx));
-    let (l1, l2, l3, l4, l5) = (
-        lore.clone(),
-        lore.clone(),
-        lore.clone(),
-        lore.clone(),
-        lore.clone(),
+    let (h1, h2, h3, h4, h5, h6) = (
+        host.clone(),
+        host.clone(),
+        host.clone(),
+        host.clone(),
+        host.clone(),
+        host.clone(),
     );
-    let l6 = lore.clone();
-    menu.item(PopupMenuItem::new("Open").on_click(move |_, _, cx| open(&l1, cx)))
-        .item(
-            PopupMenuItem::new("Open in new tab")
-                .on_click(move |_, _, cx| l6.update(cx, |_, cx| cx.emit(LoreEvent::OpenTab(i)))),
-        )
+    menu.item(PopupMenuItem::new("Open").on_click(move |_, _, cx| h1.show_note(i, cx)))
+        .item(PopupMenuItem::new("Open in new tab").on_click(move |_, _, cx| h6.open_in_tab(i, cx)))
         .item(PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
-            open(&l2, cx);
-            crate::note_actions::rename(l2.clone(), window, cx);
+            h2.show_note(i, cx);
+            h2.ask(Ask::Rename(i), window, cx);
         }))
         .item(
-            PopupMenuItem::new("Move to folder…").on_click(move |_, window, cx| {
-                let rel = l5
-                    .read(cx)
-                    .vault
-                    .as_ref()
-                    .and_then(|v| v.notes.get(i))
-                    .map(|n| n.rel.clone());
-                if let Some(rel) = rel {
-                    crate::note_actions::move_note(l5.clone(), rel, window, cx);
-                }
-            }),
+            PopupMenuItem::new("Move to folder…")
+                .on_click(move |_, window, cx| h5.ask(Ask::Move(i), window, cx)),
         )
         .item(PopupMenuItem::new("Copy link").on_click(move |_, _, cx| {
-            let stem = l3
-                .read(cx)
-                .vault
-                .as_ref()
-                .and_then(|v| v.notes.get(i))
-                .map(|n| n.stem.clone());
+            let stem = h3.vault(cx).and_then(|v| v.notes.get(i)).map(|n| n.stem.clone());
             if let Some(stem) = stem {
                 cx.write_to_clipboard(ClipboardItem::new_string(format!("[[{stem}]]")));
             }
         }))
         .separator()
         .item(PopupMenuItem::new("Delete…").on_click(move |_, window, cx| {
-            open(&l4, cx);
-            crate::note_actions::delete(l4.clone(), window, cx);
+            h4.show_note(i, cx);
+            h4.ask(Ask::Delete(i), window, cx);
         }))
 }

@@ -9,6 +9,9 @@ license.workspace = true
 # The plugins' panels, for the desktop app. Without it the list is the same plugins, headless.
 ui = [
     "dep:lorewright-plugin-ui",
+    "lorewright-outliner/ui",
+    "lorewright-details/ui",
+    "lorewright-browser/ui",
     "lorewright-map/ui",
     "lorewright-graph/ui",
     "lorewright-lineage/ui",
@@ -24,6 +27,9 @@ ui = [
 lorewright-plugin = { path = "../plugin" }
 lorewright-plugin-ui = { path = "../plugin-ui", optional = true }
 lorewright-extension-host = { path = "../extension-host" }
+lorewright-outliner = { path = "../plugins/outliner" }
+lorewright-details = { path = "../plugins/details" }
+lorewright-browser = { path = "../plugins/browser" }
 lorewright-map = { path = "../plugins/map" }
 lorewright-vault-rules = { path = "../plugins/vault-rules" }
 lorewright-lore-rules = { path = "../plugins/lore-rules" }
@@ -37,6 +43,8 @@ lorewright-knowledge = { path = "../plugins/knowledge" }
 lorewright-generate = { path = "../plugins/generate" }
 lorewright-timeline = { path = "../plugins/timeline" }
 lorewright-export = { path = "../plugins/export" }
+lorewright-import = { path = "../plugins/import" }
+lorewright-site-plugin = { path = "../plugins/site" }
 lorewright-handout = { path = "../plugins/handout" }
 lorewright-calendar = { path = "../plugins/calendar" }
 lorewright-rpg-pack = { path = "../plugins/rpg-pack" }
