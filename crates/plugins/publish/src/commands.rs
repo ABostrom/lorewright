@@ -2,7 +2,7 @@
 //! git: `versions`, `compare`, `restore`, `deleted` and `since`. Switch the plugin off and they are
 //! gone with it.
 
-use lorewright_plugin::{Command, CommandCx};
+use lorewright_plugin::{Command, CommandCx, Effect};
 use serde_json::json;
 
 use crate::{git, history, sync};
@@ -18,6 +18,8 @@ pub fn all() -> Vec<Command> {
                 "  lorewright status\n",
                 "  lorewright status --json"
             ),
+            effect: Effect::Reads,
+            group: "",
             run: run_status,
         },
         Command {
@@ -28,6 +30,8 @@ pub fn all() -> Vec<Command> {
                 "Examples:\n",
                 "  lorewright pull"
             ),
+            effect: Effect::Git,
+            group: "",
             run: run_pull,
         },
         Command {
@@ -43,6 +47,8 @@ pub fn all() -> Vec<Command> {
                 "  lorewright publish -m \"Add Millford\" docs/Places/Millford.md\n",
                 "  lorewright publish"
             ),
+            effect: Effect::Git,
+            group: "",
             run: run_publish,
         },
         Command {
@@ -61,6 +67,8 @@ pub fn all() -> Vec<Command> {
                 "  lorewright sync --no-push\n",
                 "  lorewright sync --refs"
             ),
+            effect: Effect::Git,
+            group: "",
             run: run_sync,
         },
     ]
@@ -82,6 +90,8 @@ pub fn history() -> Vec<Command> {
                 "  lorewright versions Millford\n",
                 "  lorewright versions Millford --limit 5 --json"
             ),
+            effect: Effect::Reads,
+            group: "",
             run: run_versions,
         },
         Command {
@@ -99,6 +109,8 @@ pub fn history() -> Vec<Command> {
                 "  lorewright compare Millford 3 2\n",
                 "  lorewright compare Millford session-4 --json"
             ),
+            effect: Effect::Reads,
+            group: "",
             run: run_compare,
         },
         Command {
@@ -116,6 +128,8 @@ pub fn history() -> Vec<Command> {
                 "  lorewright restore Millford 3\n",
                 "  lorewright restore --deleted \"Old Mill\""
             ),
+            effect: Effect::Writes,
+            group: "",
             run: run_restore,
         },
         Command {
@@ -127,6 +141,8 @@ pub fn history() -> Vec<Command> {
                 "  lorewright deleted\n",
                 "  lorewright deleted --json"
             ),
+            effect: Effect::Reads,
+            group: "",
             run: run_deleted,
         },
         Command {
@@ -141,6 +157,8 @@ pub fn history() -> Vec<Command> {
                 "  lorewright since \"1 week ago\" --json\n",
                 "  lorewright since session-4"
             ),
+            effect: Effect::Reads,
+            group: "",
             run: run_since,
         },
     ]

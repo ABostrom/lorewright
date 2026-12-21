@@ -76,7 +76,10 @@ another note's alias (`alias-clash`), and a frontmatter field that links a note 
 `Plugin::commands` adds `lorewright <name> ...` commands without touching the CLI's own code:
 each `Command` has a name, a one-line `about`, and a `run` that gets the vault and the words after
 the name and returns what to print (JSON when `--json` was given). `lorewright plugins` lists
-them. One that changes notes goes through the core's transactions like every other change (the
+them. Its `effect` says what it changes (`Effect::Reads`, `Writes`, `Files`, `Git`, or
+`WritesWith("--lock")` when only a flag makes it change anything) and its `group` the heading it is
+listed under (empty: the plugin's own name); `lorewright commands` and the agent skill read both.
+One that changes notes goes through the core's transactions like every other change (the
 `import` command does): `CommandCx::dry_run` and `CommandCx::force` carry `--dry-run` and
 `--force`, which the CLI takes out of a plugin command's words wherever they are written.
 
