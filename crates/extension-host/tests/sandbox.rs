@@ -186,6 +186,23 @@ fn dev_install_lists_and_uninstalls() {
     let copy = store::install_built(&ext_dir("test-extension")).unwrap();
     assert!(store::install_dir(&copy.id).join("types/beast.toml").is_file());
     assert_eq!(store::installed().len(), 2);
+    // Reloading keeps an unchanged extension as it was, and its lists are worked out once.
+    let first = lorewright_extension_host::reload();
+    let again = lorewright_extension_host::reload();
+    assert_eq!(first.len(), 2);
+    for (a, b) in first.iter().zip(&again) {
+        assert!(std::ptr::eq(*a, *b), "{} was loaded again", a.ext.manifest.id);
+        assert!(std::ptr::eq(a.requires(), a.requires()));
+    }
+    // Starting one compiles it once, into the cache the next run reads.
+    let (_d, v) = vault();
+    let t = first
+        .iter()
+        .find(|p| p.ext.manifest.id == "test-extension")
+        .unwrap();
+    assert!(t.ext.run_check("linked", &v, None).is_ok());
+    let cached = std::fs::read_dir(home.path().join("compiled")).unwrap().count();
+    assert_eq!(cached, 1);
     assert_eq!(store::uninstall("status-checks").unwrap(), Source::Dev);
     assert_eq!(store::uninstall("test-extension").unwrap(), Source::Installed);
     assert!(store::installed().is_empty());

@@ -4,6 +4,7 @@ pub mod action;
 pub mod browse;
 pub mod check;
 pub mod complete;
+pub mod crash;
 pub mod fm;
 pub mod hook;
 pub mod note;

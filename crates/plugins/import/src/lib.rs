@@ -305,7 +305,7 @@ pub fn read(
         options,
         importer: importer.name,
     };
-    (importer.run)(&cx)
+    importer.call(&cx)
 }
 
 /// Is an option set to yes (`flat=yes`, `flat=true`, `flat`)?

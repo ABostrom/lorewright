@@ -512,7 +512,7 @@ pub fn run(
         exporter: exporter.name,
         options,
     };
-    let files = (exporter.run)(&cx)?;
+    let files = exporter.call(&cx)?;
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     save(&files, out)?;
     Ok(files.len())

@@ -76,6 +76,11 @@ impl Extension {
         p.is_file().then_some(p)
     }
 
+    /// Stop the extension's instance, freeing its memory. The next call starts it again.
+    pub fn stop(&self) {
+        *self.runtime.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
     /// Run `f` on the started extension, starting it first if needed.
     fn with_runtime<T>(&self, f: impl FnOnce(&mut host::Runtime) -> Result<T, String>) -> Result<T, String> {
         let mut slot = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
@@ -231,6 +236,24 @@ pub struct ExtensionPlugin {
     types: Vec<&'static str>,
     rules: Vec<&'static dyn CheckRule>,
     actions: &'static [&'static str],
+    requires: &'static [&'static str],
+    order: Order,
+    /// What the folder held when it was loaded, so [`reload`] keeps an unchanged extension.
+    stamp: Stamp,
+}
+
+/// The manifest's text and the wasm's size and time: what makes a loaded extension stale.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Stamp(String, Option<(u64, Option<std::time::SystemTime>)>);
+
+impl Stamp {
+    fn of(dir: &Path) -> Stamp {
+        let manifest = std::fs::read_to_string(dir.join("extension.toml")).unwrap_or_default();
+        let wasm = std::fs::metadata(dir.join("extension.wasm"))
+            .ok()
+            .map(|m| (m.len(), m.modified().ok()));
+        Stamp(manifest, wasm)
+    }
 }
 
 impl ExtensionPlugin {
@@ -260,6 +283,15 @@ impl ExtensionPlugin {
                 .collect::<Vec<_>>()
                 .into_boxed_slice(),
         );
+        let names = |v: &[String]| -> &'static [&'static str] {
+            Box::leak(v.iter().map(|s| leak(s)).collect::<Vec<_>>().into_boxed_slice())
+        };
+        let requires = names(&m.requires);
+        let order = Order {
+            after: names(&m.after),
+            before: names(&m.before),
+        };
+        let stamp = Stamp::of(&ext.dir);
         let rules = m
             .checks
             .iter()
@@ -280,6 +312,9 @@ impl ExtensionPlugin {
             types,
             rules,
             actions,
+            requires,
+            order,
+            stamp,
         }))
     }
 }
@@ -290,26 +325,11 @@ impl Plugin for ExtensionPlugin {
     }
 
     fn requires(&self) -> &'static [&'static str] {
-        Box::leak(
-            self.ext
-                .manifest
-                .requires
-                .iter()
-                .map(|s| leak(s))
-                .collect::<Vec<_>>()
-                .into_boxed_slice(),
-        )
+        self.requires
     }
 
     fn order(&self) -> Order {
-        let m = &self.ext.manifest;
-        let list = |v: &[String]| -> &'static [&'static str] {
-            Box::leak(v.iter().map(|s| leak(s)).collect::<Vec<_>>().into_boxed_slice())
-        };
-        Order {
-            after: list(&m.after),
-            before: list(&m.before),
-        }
+        self.order
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
@@ -912,9 +932,22 @@ impl Rule for ExtensionRule {
 /// Every installed and dev extension, as plugins, in id order. Problems loading one are
 /// returned beside the rest, so one broken extension never hides the others.
 pub fn load_all() -> (Vec<&'static ExtensionPlugin>, Vec<String>) {
+    load_keeping(&[])
+}
+
+/// As [`load_all`], keeping each extension in `before` whose folder hasn't changed (same
+/// manifest, same wasm), so reloading costs nothing and its started instance carries on.
+fn load_keeping(before: &[&'static ExtensionPlugin]) -> (Vec<&'static ExtensionPlugin>, Vec<String>) {
     let mut out = Vec::new();
     let mut problems = Vec::new();
     for i in installed() {
+        if let Some(p) = before
+            .iter()
+            .find(|p| p.ext.dir == i.dir && p.ext.source == i.source && p.stamp == Stamp::of(&i.dir))
+        {
+            out.push(*p);
+            continue;
+        }
         match Extension::load(&i.dir, i.source) {
             Ok(e) => out.push(ExtensionPlugin::new(e)),
             Err(e) => problems.push(format!("{}: {e}", i.dir.display())),
@@ -935,12 +968,23 @@ pub fn all() -> Vec<&'static ExtensionPlugin> {
 }
 
 /// Look at the extensions folder again, after an install, update or removal, so the change
-/// takes effect without a restart. Extensions loaded before stay in memory (they are small) but
-/// leave the list.
+/// takes effect without a restart. An unchanged extension is kept as it was. One that changed
+/// or went is stopped, which frees its memory; only its small description stays behind, since
+/// plugin lists may still hold it.
 pub fn reload() -> Vec<&'static ExtensionPlugin> {
-    let (list, problems) = load_all();
+    let before = LOADED
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default();
+    let (list, problems) = load_keeping(&before);
     for p in problems {
         eprintln!("extension not loaded: {p}");
+    }
+    for old in &before {
+        if !list.iter().any(|p| std::ptr::eq(*p, *old)) {
+            old.ext.stop();
+        }
     }
     *LOADED.write().unwrap_or_else(|e| e.into_inner()) = Some(list.clone());
     list
