@@ -217,7 +217,10 @@ fn order(&self) -> Order {
 The order everywhere is the registry's, rearranged so each plugin runs after its `after` ids and
 before its `before` ids. A loop is reported (`lorewright plugins`, `lorewright hooks`) and those
 plugins keep registry order. A point doesn't fire again while it is running on the same thread,
-so an event's own save doesn't loop. A handler that panics is skipped; a pipeline or event that
+so an event's own save doesn't loop. A handler that panics is skipped, except that a gate says
+what its crash counts as: `Handler::Gate(check, OnFailure::Refuse)` stops the publish or save,
+`OnFailure::Allow` lets it through (`hook::on_failure(point)` is the usual answer: refuse at
+`publish.before`, allow elsewhere). A pipeline or event that
 fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is reported under
 `lorewright hooks`. Extensions set `after`, `before` and `experimental` in `extension.toml`.
 

@@ -15,7 +15,8 @@
 //! names in `after` and before the ones in `before` (see `lorewright_plugin::Order`). Firing a
 //! point while the same point is already running on this thread does nothing, so an event's own
 //! edits don't set it off again. A handler that panics is skipped and reported; one that fails
-//! leaves no edits behind. Native handlers can't be stopped part-way, so one that runs past its
+//! leaves no edits behind. A gate that breaks can't say yes or no, so it declares which to take
+//! ([`OnFailure`]). Native handlers can't be stopped part-way, so one that runs past its
 //! budget is reported (`lorewright hooks`) rather than cut off.
 
 use std::cell::RefCell;
@@ -163,6 +164,24 @@ pub fn point(name: &str) -> Option<&'static Point> {
     POINTS.iter().find(|p| p.name == name)
 }
 
+/// What a gate that breaks (a panic, an error in an extension) counts as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnFailure {
+    /// Stop: for a gate that keeps secrets in, where a wrong yes can't be taken back.
+    Refuse,
+    /// Carry on, reporting it: for a gate whose wrong no would lose someone's typing.
+    Allow,
+}
+
+/// What a gate at this point should declare unless it knows better, and what an extension's
+/// gate gets: publishing is refused (what is pushed is out), anything else let through.
+pub fn on_failure(point: &str) -> OnFailure {
+    match point {
+        PUBLISH_BEFORE => OnFailure::Refuse,
+        _ => OnFailure::Allow,
+    }
+}
+
 /// What a handler is given.
 #[derive(Clone, Copy)]
 pub struct HookCx<'a> {
@@ -193,6 +212,22 @@ impl<'a> HookCx<'a> {
             edits: &[],
         }
     }
+
+    /// The answer of a gate that broke: reported, then refused or let through as it declared.
+    pub fn gate_failed(&self, on_failure: OnFailure, why: &str) -> Result<(), String> {
+        match on_failure {
+            OnFailure::Refuse => {
+                report(self.point, self.plugin, format!("{why}; refused, to be safe"));
+                Err(format!(
+                    "its check {why}, so this was stopped to be safe. Switch the plugin off to go on without it"
+                ))
+            }
+            OnFailure::Allow => {
+                report(self.point, self.plugin, format!("{why}; let through"));
+                Ok(())
+            }
+        }
+    }
 }
 
 /// A plugin's answer at one point. The kind must match the point's.
@@ -200,8 +235,9 @@ impl<'a> HookCx<'a> {
 pub enum Handler {
     /// Change the text in place.
     Pipeline(fn(&HookCx, &mut String) -> Result<(), String>),
-    /// `Err(reason)` refuses.
-    Gate(fn(&HookCx) -> Result<(), String>),
+    /// `Err(reason)` refuses. The second part says what a crash counts as ([`on_failure`] has
+    /// each point's usual answer).
+    Gate(fn(&HookCx) -> Result<(), String>, OnFailure),
     /// Make edits into the open change; they're checked and committed afterwards.
     Event(fn(&HookCx, &mut Ops) -> Result<(), String>),
 }
@@ -210,7 +246,7 @@ impl Handler {
     pub fn kind(&self) -> Kind {
         match self {
             Handler::Pipeline(_) => Kind::Pipeline,
-            Handler::Gate(_) => Kind::Gate,
+            Handler::Gate(..) => Kind::Gate,
             Handler::Event(_) => Kind::Event,
         }
     }
@@ -347,6 +383,17 @@ pub fn running(point: &str) -> bool {
 
 /// Run one handler: catch a panic (reported, None) and time it.
 fn call<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Option<R> {
+    match timed(point, plugin, kind, f) {
+        Ok(r) => Some(r),
+        Err(why) => {
+            report(point, plugin, format!("crashed ({why}); skipped"));
+            None
+        }
+    }
+}
+
+/// Run one handler, timing it: a panic is `Err` with its message, for the caller to report.
+fn timed<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Result<R, String> {
     #[cfg(not(target_arch = "wasm32"))]
     let start = std::time::Instant::now();
     let out = crate::crash::catch(f);
@@ -363,13 +410,7 @@ fn call<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Opti
     }
     #[cfg(target_arch = "wasm32")]
     let _ = kind;
-    match out {
-        Ok(r) => Some(r),
-        Err(why) => {
-            report(point, plugin, format!("crashed ({why}); skipped"));
-            None
-        }
-    }
+    out
 }
 
 /// Pass `text` through every pipeline hook at `point`. A hook that fails or crashes leaves the
@@ -415,8 +456,8 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// Ask every gate hook at the point; the first to refuse stops it. A crashing gate is skipped
-/// (reported), not taken as a refusal.
+/// Ask every gate hook at the point; the first to refuse stops it. A crashing gate is reported,
+/// and refuses or not as it declared ([`OnFailure`]).
 pub fn gate(cx: &HookCx) -> Result<(), Refused> {
     let point = cx.point;
     let hooks = at(point);
@@ -425,14 +466,16 @@ pub fn gate(cx: &HookCx) -> Result<(), Refused> {
     }
     guard(point, || {
         for h in hooks {
-            let Handler::Gate(run) = h.hook.run else {
+            let Handler::Gate(run, on_failure) = h.hook.run else {
                 continue;
             };
             let hcx = HookCx {
                 plugin: h.plugin,
                 ..*cx
             };
-            if let Some(Err(reason)) = call(point, h.plugin, Kind::Gate, || run(&hcx)) {
+            let answer = timed(point, h.plugin, Kind::Gate, || run(&hcx))
+                .unwrap_or_else(|why| hcx.gate_failed(on_failure, &format!("crashed ({why})")));
+            if let Err(reason) = answer {
                 return Err(Refused {
                     plugin: h.plugin.to_string(),
                     reason,
@@ -544,6 +587,13 @@ mod tests {
         Ok(())
     }
 
+    fn broken_gate(cx: &HookCx) -> Result<(), String> {
+        if ours(cx) {
+            panic!("on purpose");
+        }
+        Ok(())
+    }
+
     fn shout(cx: &HookCx, text: &mut String) -> Result<(), String> {
         if ours(cx) {
             *text = text.replace("quiet", "LOUD");
@@ -586,13 +636,28 @@ mod tests {
             hook: Hook { point, run },
         };
         set_hooks(vec![
-            mk("gatekeeper", NOTE_BEFORE_SAVE, Handler::Gate(refuse)),
+            // Crashes on every save here; it declared Allow, so the gatekeeper is still asked.
+            mk(
+                "shaky",
+                NOTE_BEFORE_SAVE,
+                Handler::Gate(broken_gate, OnFailure::Allow),
+            ),
+            mk(
+                "gatekeeper",
+                NOTE_BEFORE_SAVE,
+                Handler::Gate(refuse, OnFailure::Allow),
+            ),
+            mk(
+                "secrets",
+                PUBLISH_BEFORE,
+                Handler::Gate(broken_gate, OnFailure::Refuse),
+            ),
             mk("broken", NOTE_SAVING, Handler::Pipeline(broken)),
             mk("crashy", NOTE_SAVING, Handler::Pipeline(crashes)),
             mk("shouter", NOTE_SAVING, Handler::Pipeline(shout)),
             mk("logger", NOTE_SAVED, Handler::Event(log_saves)),
             // Wrong kind for its point: dropped.
-            mk("muddled", NOTE_SAVED, Handler::Gate(refuse)),
+            mk("muddled", NOTE_SAVED, Handler::Gate(refuse, OnFailure::Allow)),
         ]);
         assert_eq!(at(NOTE_SAVED).len(), 1);
 
@@ -624,6 +689,22 @@ mod tests {
                 .any(|t| t.plugin == "crashy" && t.what.contains("crashed"))
         );
         assert!(t.iter().any(|t| t.plugin == "muddled"));
+        assert!(
+            t.iter()
+                .any(|t| t.plugin == "shaky" && t.what == "crashed (on purpose); let through")
+        );
+
+        // A gate that keeps secrets in refuses when it breaks.
+        let files = ["hooktest-a.md".to_string()];
+        let cx = HookCx {
+            files: &files,
+            ..HookCx::new(PUBLISH_BEFORE)
+        };
+        let r = gate(&cx).unwrap_err();
+        assert_eq!(r.plugin, "secrets");
+        assert!(r.reason.contains("crashed (on purpose)"), "{r}");
+        assert_eq!(on_failure(PUBLISH_BEFORE), OnFailure::Refuse);
+        assert_eq!(on_failure(NOTE_BEFORE_SAVE), OnFailure::Allow);
 
         // No re-entry: a point already running here does nothing.
         let inner = guard(RENDER_BODY, || guard(RENDER_BODY, || 1));

@@ -110,7 +110,8 @@ impl Extension for Test {
         Ok(ActionResult::new(format!("{} places", places.len()), edits))
     }
 
-    /// Saving mends "teh"; publishing refuses a file called `Secret*`; a save of `Ping` marks
+    /// Saving mends "teh"; publishing refuses a file called `Secret*` and
+    /// breaks on `Unsure`, `Panic` and `Forever`; a save of `Ping` marks
     /// Ashford `rung`.
     fn run_hook(&self, point: &str, files: &[String], text: Option<&str>) -> Result<HookResult, String> {
         Ok(match point {
@@ -126,6 +127,12 @@ impl Extension for Test {
             "publish.before" if files.iter().any(|f| f.starts_with("Secret")) => {
                 HookResult::Refuse("Secret notes stay home".into())
             }
+            // A gate that breaks, three ways.
+            "publish.before" if files.iter().any(|f| f == "Unsure.md") => return Err("can't tell".into()),
+            "publish.before" if files.iter().any(|f| f == "Panic.md") => panic!("on purpose"),
+            "publish.before" if files.iter().any(|f| f == "Forever.md") => loop {
+                std::hint::black_box(());
+            },
             "note.saved" if files.iter().any(|f| f == "Ping.md") => {
                 HookResult::Edits(vec![Edit::set("Ashford", "rung", &["yes"])])
             }
