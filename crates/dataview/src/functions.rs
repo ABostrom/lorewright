@@ -109,7 +109,7 @@ pub fn call(name: &str, args: &[Expr], env: &Env) -> Res {
                 return Ok(Value::Null);
             }
             let list = list.items();
-            let ask = |v: &Value| env.with(names, &[v.clone()]).eval(body);
+            let ask = |v: &Value| env.with(names, std::slice::from_ref(v)).eval(body);
             if name == "map" {
                 return Ok(Value::List(list.iter().map(ask).collect::<Result<_, _>>()?));
             }
@@ -189,7 +189,7 @@ pub fn call(name: &str, args: &[Expr], env: &Env) -> Res {
     Ok(match (name, count) {
         ("list" | "array", 1) if matches!(a[0], Value::List(_)) => a.remove(0),
         ("list" | "array", _) => Value::List(a),
-        ("object", _) if count % 2 == 0 => {
+        ("object", _) if count.is_multiple_of(2) => {
             Value::Object(a.chunks(2).map(|p| (p[0].words(world), p[1].clone())).collect())
         }
         ("string" | "display", 1) => Value::Str(said(&a[0])),

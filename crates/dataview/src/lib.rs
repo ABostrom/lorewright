@@ -77,7 +77,7 @@ impl<'a> Reader<'a> {
         let vault = self.readable.get_or_init(|| for_reader(self.whole, self.trust));
         let this = this.and_then(|i| vault.index_of(&self.whole.notes[i].rel));
         let mut world = World::new(vault, this, here(now));
-        world.whole = Some(self.whole).filter(|_| self.trust != Trust::Full);
+        world.whole = (self.trust != Trust::Full).then_some(self.whole);
         draw_at(md, &world)
     }
 }
@@ -210,8 +210,8 @@ fn inline(text: &str, world: &World) -> String {
     }
     let mut out = String::with_capacity(text.len());
     for (piece, is_code) in code_pieces(text) {
-        let ask = Some(piece)
-            .filter(|_| is_code)
+        let ask = is_code
+            .then_some(piece)
             .and_then(|p| p.strip_prefix("`=")?.strip_suffix('`'))
             .and_then(|q| lang::expression(q).ok())
             .filter(lang::reads);
