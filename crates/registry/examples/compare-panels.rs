@@ -1,5 +1,5 @@
 //! Every 2.0 panel, built in and from its package, side by side: opened on a vault, taken from note to
-//! note, and clicked, they must show the same.
+//! note, and clicked, with rows of their lists chosen, they must show the same.
 //!
 //!     cargo run --release -p lorewright-registry --example compare-panels -- <vault> <packages>
 
@@ -23,10 +23,21 @@ fn clickable(node: &Node, out: &mut Vec<String>) {
     node.children.iter().for_each(|c| clickable(c, out));
 }
 
-/// What is on show, and what was asked for.
+/// The lists whose rows can be chosen.
+fn choosable(d: &Driver) -> Vec<String> {
+    let lists = d
+        .tree()
+        .walk()
+        .filter(|n| ["list", "table"].contains(&n.kind.as_str()));
+    let chooses = lists.filter(|n| n.props.text("select").is_some_and(|s| s != "none"));
+    chooses.map(|n| n.key.clone()).collect()
+}
+
+/// What is on show, every row of the lists, and what was asked for.
 fn seen(d: &mut Driver) -> String {
     let asked = d.asked();
-    format!("{:#?}\n{:#?}\n{asked:#?}", d.tree(), d.words())
+    let rows: Vec<Vec<String>> = choosable(d).iter().map(|l| d.row_keys(l)).collect();
+    format!("{:#?}\n{:#?}\n{rows:#?}\n{asked:#?}", d.tree(), d.words())
 }
 
 fn main() -> Result<(), String> {
@@ -60,19 +71,38 @@ fn main() -> Result<(), String> {
                         let line = x.lines().zip(y.lines()).find(|(x, y)| x != y);
                         wrong.insert(format!("{what}: {line:?}"));
                     }
+                    if left == 0 {
+                        break;
+                    }
+                    let turn = (CLICKS - left) * 7;
+                    left -= 1;
+                    what = note.stem.clone();
                     let mut keys = Vec::new();
                     clickable(a.tree(), &mut keys);
-                    if left == 0 || keys.is_empty() {
-                        break;
+                    if !keys.is_empty() {
+                        let key = &keys[turn % keys.len()];
+                        if b.find(key).is_none() {
+                            break;
+                        }
+                        a.click(key);
+                        b.click(key);
+                        what += &format!(": clicked {key}");
                     }
-                    let key = keys[(CLICKS - left) * 7 % keys.len()].clone();
-                    left -= 1;
-                    if b.find(&key).is_none() {
-                        break;
+                    for list in choosable(&a) {
+                        let rows = a.row_keys(&list);
+                        if rows.is_empty() || b.row_keys(&list) != rows {
+                            continue;
+                        }
+                        let row = rows[turn % rows.len()].as_str();
+                        a.choose(&list, &[row]);
+                        b.choose(&list, &[row]);
+                        what += &format!(", chose {row}");
+                        if a.find(row).is_some_and(|r| r.props.flag("clicks")) {
+                            a.click(row);
+                            b.click(row);
+                            what += " and clicked it";
+                        }
                     }
-                    a.click(&key);
-                    b.click(&key);
-                    what = format!("{}: clicked {key}", note.stem);
                 }
             }
             println!("{}: {} of {steps} steps the same", one.role, steps - wrong.len());
