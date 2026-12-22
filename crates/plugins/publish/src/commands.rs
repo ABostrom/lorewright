@@ -483,15 +483,10 @@ mod tests {
             dry_run: true,
             ..CommandCx::new(std::path::Path::new("/nowhere"), &vault, None, "publish")
         };
-        let runs: [(&dyn Fn(&CommandCx, &[String]) -> _, &str); 3] = [
-            (&run_pull, "brought in"),
-            (&run_publish, "published"),
-            (&run_sync, "synced"),
-        ];
-        for (run, what) in runs {
-            let said: Result<String, String> = run(&cx, &[]);
-            assert_eq!(said, Err(format!("This is a dry run, so nothing was {what}.")));
-        }
+        let refused = |what| Err(format!("This is a dry run, so nothing was {what}."));
+        assert_eq!(run_pull(&cx, &[]), refused("brought in"));
+        assert_eq!(run_publish(&cx, &[]), refused("published"));
+        assert_eq!(run_sync(&cx, &[]), refused("synced"));
     }
 
     #[test]
