@@ -19,9 +19,13 @@ pub use lorewright_map_data::{Config, MapConfig, MapFiles, atlas, map, trace};
 
 pub mod cli;
 pub mod draw;
+pub mod edit;
 pub mod fill;
+pub mod kinds;
+mod panel;
 pub mod rename;
 pub mod render;
+mod scale;
 mod service;
 
 pub use draw::{Outcome, maps};
@@ -58,6 +62,14 @@ impl Plugin for MapPlugin {
         vec![service::contract()]
     }
 
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        vec![panel::spec()]
+    }
+
+    fn jobs(&self) -> Vec<lorewright_plugin::Job> {
+        panel::jobs::all()
+    }
+
     fn build_steps(&self) -> Vec<BuildStep> {
         vec![BuildStep::new("maps", "the map at the top of each placed note, the World Map note, and where map and notes disagree", &maps_step).parts(&["place-maps", "world-map", "map-report"])]
     }
@@ -90,7 +102,6 @@ fn maps_step(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<St
 }
 
 /// The workspace built round the map.
-#[cfg(feature = "ui")]
 const WORKSPACE: &str = "Map";
 
 #[cfg(feature = "ui")]

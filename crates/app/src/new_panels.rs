@@ -307,8 +307,11 @@ mod tests {
         assert_eq!(family.panel, "FamilyTree");
         assert_eq!(InDock.role(ViewId("FamilyTree")), "family");
         assert_eq!(InDock.seat("family"), Some(ViewId("FamilyTree")));
-        // One without a 2.0 panel goes by its name in the dock.
-        assert_eq!(InDock.seat("MapView"), Some(ViewId("MapView")));
+        // Those without a 2.0 panel go by their name in the dock.
+        let old = crate::plugins::with_views().into_iter().flat_map(|p| p.views());
+        for v in old.filter(|v| all().iter().all(|o| o.panel != v.panel)) {
+            assert_eq!(InDock.seat(v.panel), Some(ViewId(v.panel)));
+        }
 
         let names = |new| -> Vec<&str> { places(new).iter().map(|(n, _)| *n).collect() };
         assert!(!names(false).contains(&"widget-gallery.all"));
@@ -371,13 +374,16 @@ mod tests {
         assert_eq!(now(&s), None);
     }
 
-    /// Saved layouts and the buttons that hand queries over work the same with either.
+    /// Saved layouts and the buttons that hand queries over work the same with either. A new panel may
+    /// take a query where the old view took none, as the map does.
     #[test]
     fn a_new_panel_does_for_the_old_view() {
         let old = crate::plugins::with_views();
         let old = || lorewright_plugin_ui::takers(&old, |_| true);
         let views = |t: Vec<Taker>| -> Vec<&str> { t.iter().map(|t| t.view.0).collect() };
         let new: Vec<_> = all().iter().filter(|o| !o.extra).collect();
-        assert_eq!(views(with_new(old(), &new)), views(old()));
+        let with = views(with_new(old(), &new));
+        assert!(views(old()).iter().all(|v| with.contains(v)), "{with:?}");
+        assert!(with.contains(&"MapView"));
     }
 }

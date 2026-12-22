@@ -12,12 +12,14 @@ ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:lorewright-pictures"]
 [dependencies]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
+lorewright-panel = { path = "../../panel" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 lorewright-map-data = { path = "data" }
 lorewright-map-api = { path = "api" }
 lorewright-pictures = { path = "../../pictures", optional = true }
 # What the generator engine reads around a map point, for `here`.
 lorewright-gen = { path = "../../gen" }
+serde.workspace = true
 serde_json.workspace = true
 regex.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
