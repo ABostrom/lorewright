@@ -109,6 +109,8 @@ struct Drawn {
     note: Option<usize>,
     body: String,
     plugins: Arc<lorewright_core::snapshot::Snapshot>,
+    /// The vault its Dataview queries were answered from, by its stamp; 0 when it has none.
+    vault: u64,
     text: String,
 }
 
@@ -1256,13 +1258,21 @@ impl NoteEditor {
     /// answer, the note's last drawing stands in, or its plain Markdown.
     fn drawn_body(&mut self, body: &str, cx: &mut Context<Self>) -> String {
         use lorewright_core::{render, snapshot};
-        if !render::draws(body) {
+        // Its Dataview queries are answered from the vault, so a change to any note may change them.
+        let vault = lorewright_dataview::draws(body)
+            .then(|| self.lore.read(cx).vault.clone())
+            .flatten();
+        if vault.is_none() && !render::draws(body) {
             return body.to_string();
         }
+        let stamp = vault.as_ref().map_or(0, |v| v.stamp());
         // Another snapshot (a plugin switched, a setting changed) may draw it another way.
         let plugins = snapshot::current();
         if let Some(d) = &self.drawn
             && d.body == body
+            && d.vault == stamp
+            // `this` in a query is the note it's in.
+            && (vault.is_none() || d.note == self.note)
             && Arc::ptr_eq(&d.plugins, &plugins)
         {
             return d.text.clone();
@@ -1272,11 +1282,16 @@ impl NoteEditor {
             let (note, source) = (self.note, body.to_string());
             let (tx, rx) = std::sync::mpsc::channel();
             let job = cx.background_spawn(async move {
-                let text = snapshot::with(plugins.clone(), || render::prepare(&source));
+                let asked = match &vault {
+                    Some(v) => lorewright_dataview::draw(&source, v, note),
+                    None => source.clone(),
+                };
+                let text = snapshot::with(plugins.clone(), || render::prepare(&asked));
                 let _ = tx.send(Drawn {
                     note,
                     body: source,
                     plugins,
+                    vault: stamp,
                     text,
                 });
             });
@@ -1995,5 +2010,33 @@ mod preview_tests {
         snapshot::update(|_| {});
         draw(two);
         assert_eq!(ASKED.load(Ordering::Relaxed), 3);
+    }
+
+    /// A Dataview query shows its answer, and another note's change shows without touching this one.
+    #[gpui_kit::test]
+    fn dataview_queries_follow_the_vault(cx: &mut TestAppContext) {
+        use lorewright_core::{Note, Vault};
+        use std::sync::Arc;
+        cx.update(gpui_kit::component::init);
+        let vault = |age: &str| {
+            let text = format!("---\nage: {age}\n---\n");
+            let notes = vec![Note::parse("Edda.md".into(), &text)];
+            Some(Arc::new(Vault::assemble("/v".into(), "/v".into(), notes, vec![])))
+        };
+        let window = cx.add_empty_window();
+        let (lore, editor) = window.update(|window, cx| {
+            let lore = cx.new(|_| crate::state::Lore::new());
+            lore.update(cx, |l, _| l.vault = vault("16"));
+            let editor = cx.new(|cx| super::NoteEditor::new(lore.clone(), window, cx));
+            (lore, editor)
+        });
+        let query = "```dataview\nLIST age\n```";
+        for age in ["16", "17"] {
+            lore.update(window, |l, _| l.vault = vault(age));
+            editor.update(window, |e, cx| e.drawn_body(query, cx));
+            window.run_until_parked();
+            let now = editor.update(window, |e, cx| e.drawn_body(query, cx));
+            assert_eq!(now.trim(), format!("- [[Edda]]: {age}"));
+        }
     }
 }
