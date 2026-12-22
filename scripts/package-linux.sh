@@ -31,10 +31,11 @@ cargo run --release -p lorewright-plugin-host --example pack -- \
 cp -r "$cli/packages" "$app/"
 "$cli/lorewright" plugins --check
 strip "$app/Lorewright" "$cli/lorewright"
-# Two of the window's libraries that not every desktop has. Found by a path in the program, not by
+# Libraries of the window's that not every desktop has. The two libxkbcommon ones read each other's
+# insides, so they go together: one from here with a newer system's other one crashes. Found by a path in the program, not by
 # LD_LIBRARY_PATH, which git and the browser would get from it too.
 mkdir "$app/lib"
-for lib in libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
+for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
   cp -L "$(ldconfig -p | awk -v l="$lib" '$1 == l && /x86-64/ {print $NF; exit}')" "$app/lib/"
 done
 patchelf --set-rpath '$ORIGIN/lib' "$app/Lorewright"
