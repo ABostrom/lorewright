@@ -95,7 +95,8 @@ With the Graph plugin on:
 lorewright refs "One note" --json            # who links to it, and the sentence for each mention
 lorewright around "One note" --depth 2           # everything within two links of it
 lorewright chains "One note" "Another"       # how two notes are connected
-lorewright find "two words"                  # every line with these words, and its heading
+lorewright find "two words"                  # every line with these words, best notes first
+lorewright find who betrayed the reeve       # no such line? the notes that come nearest
 ```
 
 ## Queries
@@ -197,7 +198,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]`: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
 - `lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]`: every note within n steps, by distance and trait
 - `lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]`: the ways a and b are linked, shortest first, quoting text links
-- `lorewright find <words> [--where q | --view v] [--limit n] [--body]`: every line holding all the words, with its note and heading; "two words" in quotes must appear together
+- `lorewright find <words> [--where q | --view v] [--limit n] [--body]`: every line holding all the words, best notes first, with its heading; if no line has them all, the notes that come nearest
 
 ### Ties (plugin)
 

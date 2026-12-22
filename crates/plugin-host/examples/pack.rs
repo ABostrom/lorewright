@@ -1,9 +1,9 @@
 //! Make packages: `cargo run --release -p lorewright-plugin-host --example pack -- <crate or workspace> <where to>`
 //!
 //! With `--compile <target>` (`x86_64-pc-windows-msvc`) each one's code is compiled for those
-//! computers too, as a release has it.
+//! computers too, and put together in one file, as a release has it.
 
-use lorewright_plugin_host::pack;
+use lorewright_plugin_host::{pack, put_together};
 
 fn main() -> Result<(), String> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
@@ -22,6 +22,7 @@ fn main() -> Result<(), String> {
     let made = pack::build(from.as_ref(), to)?;
     if let Some(target) = target {
         pack::compile(made.iter().map(|m| to.join(&m.id)), &target)?;
+        put_together(to)?;
     }
     for m in made {
         println!("{} {}: {}", m.id, m.version, m.about);

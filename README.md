@@ -26,8 +26,10 @@ It is open source under the MIT licence: use it, change it and ship it however y
 [release](https://github.com/ABostrom/lorewright/releases). It keeps itself up to date. Windows may
 say it "protected your PC", because the installer isn't signed yet: choose **More info**, then **Run anyway**.
 To run it without installing, unzip `Lorewright-windows-x64.zip` from the **Latest build** release and start `Lorewright.exe`.
-**Linux:** the command line tool is `lorewright-linux-x64.tar.gz` on the same release; the app has to be
-[built from source](#develop) for now. There is no Mac version yet.
+
+**Linux:** download `Lorewright.AppImage` from the same release, allow it to run (`chmod +x Lorewright.AppImage`)
+and open it. It keeps itself up to date too, and runs on Ubuntu 22.04, Debian 12, Fedora 36 or newer. The command
+line tool is `lorewright-linux-x64.tar.gz`. There is no Mac version yet.
 
 Then, on the first screen:
 

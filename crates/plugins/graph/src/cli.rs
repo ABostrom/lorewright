@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use lorewright_core::Vault;
 use lorewright_core::query;
+use lorewright_core::rank;
 use lorewright_plugin::{Command, CommandCx};
 use serde_json::{Value as Json, json};
 
@@ -64,7 +65,7 @@ pub fn commands() -> Vec<Command> {
                 "  lorewright chains \"Lord Ashen\" \"Millford\"\n",
                 "  lorewright chains \"Lord Ashen\" \"Millford\" --no-text --max 3 --json"
             )),
-        Command::new("find", "<words> [--where q | --view v] [--limit n] [--body]: every line holding all the words, with its note and heading; \"two words\" in quotes must appear together", &run_find).help(concat!(
+        Command::new("find", "<words> [--where q | --view v] [--limit n] [--body]: every line holding all the words, best notes first, with its heading; if no line has them all, the notes that come nearest", &run_find).help(concat!(
                 "Arguments:\n",
                 "  <words>       words to find in a line, case ignored (\"salt road\" in quotes: a whole phrase)\n",
                 "Options:\n",
@@ -72,13 +73,17 @@ pub fn commands() -> Vec<Command> {
                 "  --view v      the same, with a saved view\n",
                 "  --body        only the text, not frontmatter fields\n",
                 "  --limit n     at most n lines (default 60)\n",
-                "Lines come grouped by note, each under the heading it sits beneath; a frontmatter hit\n",
-                "shows as its field. Apostrophes don't matter: lions finds Lion's. Use it for exact words\n",
-                "and prose nothing links to; `refs` and `chains` for how notes are tied.\n",
+                "Lines come grouped by note, the best match first, each under the heading it sits beneath; a\n",
+                "frontmatter hit shows as its field. Apostrophes don't matter: lions finds Lion's. When no\n",
+                "line has all the words, up to ten notes that come nearest follow instead (`close` in the\n",
+                "JSON, never in `hits`): there word endings don't matter and small typos are forgiven, so a\n",
+                "half-remembered description will do. Use it for prose nothing links to; `refs` and `chains`\n",
+                "for how notes are tied.\n",
                 "Examples:\n",
                 "  lorewright find \"salt road\"\n",
                 "  lorewright find toll bridge --where settlement\n",
-                "  lorewright find ferry --body --json"
+                "  lorewright find ferry --body --json\n",
+                "  lorewright find who betrayed the reeve"
             )),
     ]
 }
@@ -539,6 +544,9 @@ fn place(text: &str, line: usize) -> Place {
     Place::Heading(heading)
 }
 
+/// How many near notes `find` offers when no line holds all the words.
+const CLOSE: usize = 10;
+
 fn run_find(cx: &CommandCx, args: &[String]) -> Res {
     let usage = "usage: lorewright find <words> [--where q | --view v] [--limit n] [--body]";
     let (p, o) = parse(args, &["where", "view", "limit", "body"], usage)?;
@@ -568,10 +576,9 @@ fn run_find(cx: &CommandCx, args: &[String]) -> Res {
     };
     let mut texts: BTreeMap<usize, String> = BTreeMap::new();
     let mut hits: Vec<(usize, usize, Place, String)> = Vec::new();
-    for h in lorewright_core::search::search(v, &query, usize::MAX) {
-        if !keep(h.note) {
-            continue;
-        }
+    let index = rank::Index::new(v, !body_only);
+    let found = rank::find(v, &index, &query, limit.min(CLOSE), &keep);
+    for h in found.lines {
         let text =
             (texts.entry(h.note)).or_insert_with(|| v.read_file(&v.notes[h.note].rel).unwrap_or_default());
         let at = place(text, h.line);
@@ -602,22 +609,35 @@ fn run_find(cx: &CommandCx, args: &[String]) -> Res {
         hits.push((h.note, h.line, at, words));
     }
     let notes: BTreeSet<usize> = hits.iter().map(|h| h.0).collect();
+    // Only when no line has all the words: beside real answers they would be noise.
+    let mut close = Vec::new();
+    if hits.is_empty() {
+        for h in found.close {
+            let text = v.read_file(&v.notes[h.note].rel).unwrap_or_default();
+            let heading = text.lines().nth(h.line - 1).is_some_and(|l| l.starts_with('#'));
+            let words = match heading {
+                true => "(the heading itself)".to_string(),
+                false => lorewright_core::search::readable(&h.text),
+            };
+            close.push((h.note, h.line, place(&text, h.line), words));
+        }
+    }
     if cx.json {
-        let list: Vec<Json> = hits
-            .iter()
-            .take(limit)
-            .map(|(i, line, at, words)| {
-                let (field, heading) = match at {
-                    Place::Field(f) => (Json::from(f.as_str()), Json::Null),
-                    Place::Heading(h) => (Json::Null, Json::from(h.as_str())),
-                };
-                json!({"name": name(v, *i), "trait": first_trait(v, *i), "path": v.notes[*i].rel,
+        let listed = |hits: &[(usize, usize, Place, String)]| -> Vec<Json> {
+            (hits.iter().take(limit))
+                .map(|(i, line, at, words)| {
+                    let (field, heading) = match at {
+                        Place::Field(f) => (Json::from(f.as_str()), Json::Null),
+                        Place::Heading(h) => (Json::Null, Json::from(h.as_str())),
+                    };
+                    json!({"name": name(v, *i), "trait": first_trait(v, *i), "path": v.notes[*i].rel,
                        "line": line, "field": field, "heading": heading, "text": words})
-            })
-            .collect();
+                })
+                .collect()
+        };
         return Ok(
             json!({"query": query, "narrowed_by": narrow.map(|n| n.0), "lines": hits.len(),
-                         "notes": notes.len(), "hits": list})
+                         "notes": notes.len(), "hits": listed(&hits), "close": listed(&close)})
             .to_string(),
         );
     }
@@ -632,8 +652,11 @@ fn run_find(cx: &CommandCx, args: &[String]) -> Res {
         out.push_str(&format!(" matching {q}"));
     }
     out.push('\n');
+    if !close.is_empty() {
+        out.push_str("No line has all of that. The nearest notes, best first:\n");
+    }
     let mut last = None;
-    for (i, _, at, words) in hits.iter().take(limit) {
+    for (i, _, at, words) in hits.iter().chain(&close).take(limit) {
         if last != Some(*i) {
             out.push_str(&format!("{}\n", labelled(v, *i)));
             last = Some(*i);
@@ -668,5 +691,53 @@ mod tests {
         assert!(matches!(place(text, 4), Place::Field(f) if f == "tags"));
         assert!(matches!(place(text, 6), Place::Heading(h) if h.is_empty()));
         assert!(matches!(place(text, 8), Place::Heading(h) if h == "The Road"));
+    }
+
+    #[test]
+    fn find_ranks_its_lines_and_offers_near_notes_when_there_are_none() {
+        let root = std::env::temp_dir().join(format!("lw-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        for (name, text) in [
+            (
+                "Annals",
+                "# Annals\nOn the long road north they passed a ferry and did not stop.\n",
+            ),
+            ("Ferry", "# Ferry\nThe ferry runs at dawn.\n"),
+            (
+                "Reeve",
+                "---\nsummary: He betrays the town\n---\n## His End\nHanged.\n",
+            ),
+        ] {
+            std::fs::write(root.join(format!("docs/{name}.md")), text).unwrap();
+        }
+        let vault = Vault::open(&root).unwrap();
+        let run = |json: bool, words: &[&str]| {
+            let cx = CommandCx::new(&root, &vault, None, "find").json(json);
+            let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+            run_find(&cx, &args).unwrap()
+        };
+        let read = |words: &[&str]| serde_json::from_str::<Json>(&run(true, words)).unwrap();
+
+        let j = read(&["ferry"]);
+        let names: Vec<&str> = (j["hits"].as_array().unwrap().iter())
+            .map(|h| h["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Ferry", "Ferry", "Annals"]);
+        assert_eq!(j["close"], json!([]));
+
+        // What comes near is never counted among the lines that match.
+        let j = read(&["who", "betrayed", "the", "twon"]);
+        assert_eq!(
+            (&j["lines"], &j["notes"], &j["hits"]),
+            (&json!(0), &json!(0), &json!([]))
+        );
+        assert_eq!(j["close"][0]["name"], "Reeve");
+        assert_eq!(j["close"][0]["field"], "summary");
+        assert!(run(false, &["who", "betrayed", "the", "twon"]).contains("No line has all of that"));
+        // The text alone doesn't say it.
+        assert_eq!(read(&["betrayed", "--body"])["close"], json!([]));
+        assert_eq!(run(false, &["zeppelin"]), "zeppelin: 0 lines in 0 notes");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
