@@ -216,6 +216,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "details"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "lorewright-details",
+ "lorewright-plugin-kit",
+]
+
+[[package]]
 name = "dirs"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -536,6 +544,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "serde_json",
 ]
@@ -561,6 +570,15 @@ dependencies = [
  "similar",
  "toml",
  "walkdir",
+]
+
+[[package]]
+name = "lorewright-details"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
 ]
 
 [[package]]
@@ -653,6 +671,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-knowledge-api",
+ "lorewright-panel",
  "lorewright-plugin",
  "serde_json",
 ]
@@ -661,9 +680,8 @@ dependencies = [
 name = "lorewright-knowledge-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
- "serde_json",
+ "serde",
 ]
 
 [[package]]

@@ -6,11 +6,12 @@ version.workspace = true
 license.workspace = true
 
 [features]
-# The desktop panel. Without it the crate is only the plugin's name and switch, for the CLI.
+# The desktop panel. Without it the crate has only the 2.0 panel, which is plain data.
 ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 
 [dependencies]
 lorewright-plugin = { path = "../../plugin" }
+lorewright-panel = { path = "../../panel" }
 lorewright-core = { path = "../../core" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }

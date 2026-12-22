@@ -408,7 +408,6 @@ let Some(maps) = lorewright_map_api::MAPS.get() else { return Ok(Vec::new()) };
 |---|---|---|---|
 | `ties.graph` | `lorewright-ties-graph` | the tie graph (the crate also holds the kinship maths) | Lineage |
 | `lineage.families` | `lorewright-lineage-api` | a note's kin in words, with or without secret ties | the website |
-| `knowledge.claims` | `lorewright-knowledge-api` | a note's claims, and links known only from secrets | the website (GM only), Lineage |
 | `handout.pages` | `lorewright-handout-api` | a handout note as its page | the website (GM only) |
 | `map.maps` | `lorewright-map-api` | every map, and a clean crop of the world map | the website, Handouts |
 
@@ -457,6 +456,10 @@ works from what that reader may see. Give new fields `#[serde(default)]` and nev
 means, and plugins built before the change keep working. A provider that crashes, or ends up asking
 itself the same thing, is a failed answer and nothing worse. New work should use contracts; the
 services above move over as their plugins do.
+
+| Contract | Crate | Gives | Asked by |
+|---|---|---|---|
+| `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
 
 ## The manifest, jobs and folders (2.0)
 

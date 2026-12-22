@@ -21,6 +21,10 @@ impl Plugin for CalendarPlugin {
         }
     }
 
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        vec![crate::panel::spec()]
+    }
+
     fn commands(&self) -> Vec<Command> {
         vec![Command {
             name: "calendar",
