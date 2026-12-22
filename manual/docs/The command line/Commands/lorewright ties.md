@@ -29,7 +29,7 @@ Every link out and in, grouped by field, plus kin worked out from parents/childr
 ## Examples
 
 ```
-lorewright ties "Kheros Medani" --json
+lorewright ties "Isolde Marrin" --json
 ```
 
 ## Notes

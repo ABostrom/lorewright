@@ -32,7 +32,7 @@ Bring generated parts up to date: the map at the top of each placed note, the Wo
 ```
 lorewright build
 lorewright build --steps place-maps,world-map
-lorewright build --note "Lion's Rest"
+lorewright build --note Harrowmouth
 lorewright build --dry-run
 ```
 

@@ -21,8 +21,8 @@ uses:
 4. Read the Tree, Kin and House tabs. Ask anything:
 
    ```
-   lorewright relation "Kheros Medani" "Trelib Medani"
-   lorewright family "Kheros Medani" --steps 3
+   lorewright relation "Edda Marrin" "Wren Marrin"
+   lorewright family "Isolde Marrin" --steps 3
    ```
 
 5. Paste the Mermaid chart into the house's note to see it in Obsidian too.

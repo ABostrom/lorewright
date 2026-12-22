@@ -30,7 +30,7 @@ The claims written in the note ([!truth], [!claim], [!account] callouts), whethe
 ## Examples
 
 ```
-lorewright claims Kas
+lorewright claims "The Drowning"
 ```
 
 ## Notes

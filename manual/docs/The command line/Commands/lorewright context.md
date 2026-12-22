@@ -27,8 +27,8 @@ Everything around a note in one go: fields, outline, links out, links in.
 ## Examples
 
 ```
-lorewright context "Lion's Rest"
-lorewright context "Lion's Rest" --json
+lorewright context Harrowmouth
+lorewright context Harrowmouth --json
 ```
 
 ## Notes

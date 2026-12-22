@@ -31,7 +31,7 @@ Prints what a is to b in words and the chain of kin links behind it.
 ## Examples
 
 ```
-lorewright relation "Kheros Medani" "Trelib Medani"
+lorewright relation "Edda Marrin" "Wren Marrin"
 ```
 
 ## Notes

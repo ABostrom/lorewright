@@ -18,8 +18,8 @@ characters: file systems and links can't carry them.
 
 ## Details
 
-- **Straight apostrophes only.** `Lion’s Rest` with a curly apostrophe would sit beside
-  `Lion's Rest` as a second note for the same place, so new names and renames refuse curly quotes
+- **Straight apostrophes only.** `Warden’s Rest` with a curly apostrophe would sit beside
+  `Warden's Rest` as a second note for the same place, so new names and renames refuse curly quotes
   and say so.
 - **Windows' reserved names** (`CON`, `PRN`, `AUX`, `NUL`, `COM1`...) are refused.
 - **Case.** Links ignore case, so `Ashwick` and `ashwick` are one name. Renaming only the case

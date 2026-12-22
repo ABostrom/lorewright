@@ -45,5 +45,5 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ## Examples
 
 ```markdown
-The [[Firebrand Empire|Empire]] holds [[Ashwick]] by right of the [[Treaty of Ash#Terms|treaty's terms]].
+The [[Salt Company|Company]] blames the wardens for [[The Drowning#Causes|what happened]].
 ```

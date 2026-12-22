@@ -30,14 +30,14 @@ lorewright rename "Ashwick" "Ashwick Ford" --alias
 **Move a note**: drag it onto a folder, or right-click, **Move to folder**.
 
 ```
-lorewright move "Ashwick Ford" "Places/Vasir"
-lorewright move --where 'settlement && province == [[Vasir]]' "Places/Vasir"
+lorewright move "Ashwick Ford" "Places/Greyfen"
+lorewright move --where 'settlement && province == [[Greyfen]]' "Places/Greyfen"
 ```
 
 **Rename or move a folder**: right-click it, **Rename folder…**, or drag it onto another folder.
 
 ```
-lorewright move-folder "Places/Old" "Places/Archive"
+lorewright move-folder "Places/Greyfen" "Places/The fen"
 ```
 
 Each is one change: **Ctrl Alt Z** puts everything back.

@@ -21,14 +21,14 @@ const WORLD: &[(&str, &str)] = &[
     ),
     ("kind", "settlement"),
     ("other", "character"),
-    ("extra", "landmark"),
+    ("extra", "region"),
     ("note", "Millford"),
     ("named", "\"Greyvale\""),
     ("heading", "History"),
     ("new", "Ashford"),
     ("renamed", "\"Ash Ford\""),
     ("newother", "\"Mira Vey\""),
-    ("from", "\"House Vey\""),
+    ("from", "Millford"),
     ("plain", "Ashwick"),
     ("link", "province"),
     ("target", "Greyvale"),
@@ -43,9 +43,10 @@ const WORLD: &[(&str, &str)] = &[
     ("bulk", "status draft"),
     ("bulkwhere", "settlement && status == stub"),
     ("only", "Places"),
+    ("in", ",\"in\":\"Places\""),
     (
         "query",
-        "settlement && province == [[Greyvale]] && population > 500",
+        "settlement && province == [[Greyvale]] && status != canon",
     ),
     ("atleast", " (`size >= town`)"),
 ];
@@ -92,6 +93,7 @@ impl Words {
         w.put("new", "\"A new note\"");
         w.put("renamed", "\"A better name\"");
         w.put("plain", "Another note");
+        w.put("in", "");
         w.put("query", kind);
         if let Some((other, _)) = kinds.get(1) {
             w.put("other", *other);
@@ -114,6 +116,7 @@ impl Words {
             }
             if let Some((folder, _)) = n.rel.split_once('/') {
                 w.put("only", arg(folder));
+                w.put("in", format!(",\"in\":\"{folder}\""));
             }
         }
 

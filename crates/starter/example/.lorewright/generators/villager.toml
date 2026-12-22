@@ -1,0 +1,12 @@
+# Somebody who lives in the settlement it is started from.
+description = "Somebody who lives there"
+makes = ["character"]
+name = { names = "saltreach", kind = "person" }
+
+[from.settlement]
+location = "it"
+
+[fields]
+living_status = { value = "living" }
+born = { range = [160, 214] }
+affiliation = { table = { "[[Tidewardens]]" = 1, "[[Salt Company]]" = 1 }, chance = 0.3 }

@@ -16,7 +16,7 @@ pages:
 
 ## Overview
 
-Dates are written the way a world writes them: `2A 450`, `2A late`, `before [[The Sundering]]`.
+Dates are written the way a world writes them: `2A 450`, `2A late`, `before [[The Drowning]]`.
 Lorewright reads them onto one scale, draws every dated note on a zoomable [[Timeline]], and, once
 the world's calendar is written down, knows the weekday, the festival and the phase of each moon
 on any day ([[Calendar]]).

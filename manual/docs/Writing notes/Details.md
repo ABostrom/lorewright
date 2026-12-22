@@ -12,8 +12,7 @@ commands:
   - "[[lorewright retype]]"
   - "[[lorewright mentions]]"
 covers:
-  - crates/app/src/details.rs
-  - crates/app/src/note_picker.rs
+  - crates/plugins/details/src/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Details

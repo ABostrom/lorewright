@@ -14,10 +14,11 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 ## What it shows
 
-**Top bar**: ☰ (the menu), the vault's name, **Restart to update** when an update is ready, **Go to
+**Top bar**: ☰ (the menu), the vault's name, **Views** (the panels plugins bring: Map, Timeline,
+Family, Claims...), **Restart to update** when an update is ready, **Go to
 note**, and ^ to hide the bar.
 
-**☰ menu**: Open vault, New vault, Example world, Set up this vault (while it has no
+**☰ menu**: Open vault, New vault, Example world, Import from another program, Set up this vault (while it has no
 traits), Go to note, Search, New note, Undo, **Panels ▸** (every panel, the
 plugins' included), **Workspaces ▸**, Hide or show the top bar, Command palette, Plugins, Settings,
 Check for updates, Quit.

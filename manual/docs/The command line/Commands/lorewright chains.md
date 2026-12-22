@@ -38,8 +38,8 @@ Shortest chains first, fewest text-only steps leading. `-province->` is a field 
 ## Examples
 
 ```
-lorewright chains "Kheros Medani" "Lion's Rest"
-lorewright chains "Kheros Medani" "Lion's Rest" --max 5 --short
+lorewright chains "Isolde Marrin" "Salt Company"
+lorewright chains "Isolde Marrin" "Salt Company" --max 5 --short
 ```
 
 ## Notes

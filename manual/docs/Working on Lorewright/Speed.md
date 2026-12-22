@@ -21,7 +21,7 @@ takes about 28 ms, one app save about 45 ms, 1,395 edits in one change 0.9 s.
 ## Details
 
 ```
-python scripts/big-vault.py ../Renascitur /tmp/big 15     # ~10k notes from a real vault
+python scripts/big-vault.py ../my-vault /tmp/big 15       # copies of a real vault, to make about 10,000 notes
 lorewright --root /tmp/big check --profile                # load, .types and each rule, slowest first
 ```
 

@@ -15,7 +15,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ## What it shows
 
 Notes whose name or alias matches what you type, best first, each with its traits. Punctuation and
-apostrophes are ignored, so `lions rest` finds Lion's Rest.
+apostrophes are ignored, so `wardens rest` finds Warden's Rest.
 
 ## Using it
 
