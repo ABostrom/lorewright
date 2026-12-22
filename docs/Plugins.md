@@ -230,8 +230,8 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 | `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small); not asked by undo |
 | `note.saved` | event | after a save (in the app: in the background); edits made into the `Ops` are one more checked, undoable change |
 | `render.body` | pipeline | a body's Markdown before it becomes HTML (site, exports, handouts) |
-| `publish.before` | gate | before `publish` or a sync pushes (Publish's own point) |
-| `publish.done` | event | after `publish` or a sync pushed (Publish's own point) |
+| `publish.before` | gate | before `publish` or a sync pushes (Git and sync's own point) |
+| `publish.done` | event | after `publish` or a sync pushed (Git and sync's own point) |
 
 The first five are the core's (`hook::POINTS`). The others belong to the plugin that owns the
 run: a plugin declares them with `points()` and fires them itself, and any plugin or extension
@@ -461,6 +461,18 @@ means, and plugins built before the change keep working. A provider that crashes
 itself the same thing, is a failed answer and nothing worse. New work should use contracts; the
 services above move over as their plugins do.
 
+Lorewright's git engine is one such provider. It runs `git`, which nothing in a sandbox can, so Publish
+and Note history are plugins that ask it ([`lorewright-sync-api`](../crates/sync/api/src/lib.rs)):
+
+| Contract | What it does |
+|---|---|
+| `lorewright.sync` | what has changed in the vault; publish it; bring in what changed elsewhere; how it syncs |
+| `lorewright.history` | every saved version of a note, deleted notes, what changed since a day. It only reads |
+
+They wait for git and the network, so a panel asks them from a job. How things stand it needn't ask:
+the app shares that as `lorewright.sync/state`, and syncs in the background while a panel in the role
+`sync` is on.
+
 ## The manifest, jobs and folders (2.0)
 
 `Manifest::of(plugin, version)` ([`manifest`](../crates/plugin/src/manifest.rs)) turns everything a
@@ -511,6 +523,6 @@ One at a time, each as its own change:
 | Print | tool | new, `crates/plugins/print`: answers `lorewright.print` with a headless Chrome or Edge. Built in and never a package, since a package can't run programs; packaged plugins ask it like any other contract |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
 | Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
-| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and bottom-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
+| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` has the panels and commands of Publish and Note history. The git and sync engine is Lorewright's own (`crates/sync`), offered to any plugin by `crates/plugins/sync` as the contracts `lorewright.sync` and `lorewright.history` |
 | Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode, and the `maps`, `here` and `trace` commands). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`; it brings the Map workspace too, which goes when it's off |
 | Outliner, Details, Content Browser | view | moved: `crates/plugins/outliner`, `details` and `browser`, on by default. Only the panels moved; what they show is worked out in the core. Saved layouts find them by their old panel names (`Outliner`, `Details`, `ContentBrowser`), and the app still gives them the side docks, the head of the ☰ menu's Panels list (not the Views menu) and the F6 order. Switched off, a panel leaves the screen and its dock keeps its place |

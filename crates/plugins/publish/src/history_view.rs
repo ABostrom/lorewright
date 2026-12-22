@@ -11,7 +11,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_plugin_ui::{HostEvent, HostRef, MadeView};
 
-use crate::history::{self, Changed, Comparison, Deleted, Version};
+use lorewright_sync::history as git;
+use lorewright_sync_api::{Changed, Deleted, Version, file_of, note_of};
+
+use crate::history::{self, Comparison};
 
 /// Makes the panel for the app.
 pub fn make(host: HostRef, _window: &mut Window, cx: &mut App) -> MadeView {
@@ -111,7 +114,7 @@ impl HistoryView {
             cx.notify();
             return;
         };
-        let path = history::note_path(v, i);
+        let path = file_of(v, &v.notes[i].rel);
         // The same note again: keep what was read, unless reading failed (the vault may have
         // become a git repository since).
         let failed = matches!(self.versions, Some(Err(_)));
@@ -125,7 +128,7 @@ impl HistoryView {
         cx.spawn(async move |this, cx| {
             let p2 = path.clone();
             let list = cx
-                .background_spawn(async move { history::versions(&root, &p2) })
+                .background_spawn(async move { git::versions(&root, &p2) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.note.as_ref().is_some_and(|(_, p)| *p == path) {
@@ -147,7 +150,7 @@ impl HistoryView {
             Tab::Deleted if !matches!(self.deleted, Some(Ok(_))) => {
                 cx.spawn(async move |this, cx| {
                     let d = cx
-                        .background_spawn(async move { history::deleted(&root, &vault) })
+                        .background_spawn(async move { git::deleted(&root, &vault) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
                         this.deleted = Some(d);
@@ -161,7 +164,7 @@ impl HistoryView {
                 let pick = self.since_pick;
                 cx.spawn(async move |this, cx| {
                     let s = cx
-                        .background_spawn(async move { history::since(&root, &vault, when) })
+                        .background_spawn(async move { git::since(&root, &vault, when) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
                         if this.since_pick == pick {
@@ -189,7 +192,7 @@ impl HistoryView {
         cx.spawn(async move |this, cx| {
             let got = cx
                 .background_spawn(async move {
-                    let old = history::text_at(&root, &v.sha, &v.path)?;
+                    let old = git::text_at(&root, &v.sha, &v.path)?;
                     let now = std::fs::read_to_string(root.join(&path))
                         .map_err(|e| e.to_string())?
                         .replace("\r\n", "\n");
@@ -247,7 +250,7 @@ impl HistoryView {
             let sha = format!("{}^", d.sha);
             let path = d.path.clone();
             let text = cx
-                .background_spawn(async move { history::text_at(&root, &sha, &path) })
+                .background_spawn(async move { git::text_at(&root, &sha, &path) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let done = text.and_then(|text| {
@@ -600,8 +603,8 @@ impl HistoryView {
                 .unwrap_or(&c.path)
                 .trim_end_matches(".md")
                 .to_string();
-            let open = vault.and_then(|v| history::docs_rel(v, &c.path).ok().and_then(|r| v.index_of(&r)));
-            let colour = match c.change {
+            let open = vault.and_then(|v| note_of(v, &c.path).and_then(|r| v.index_of(&r)));
+            let colour = match c.change.as_str() {
                 "new" => green(),
                 "deleted" => red(),
                 _ => theme.muted_foreground,
@@ -620,7 +623,13 @@ impl HistoryView {
                     .when_some(open, |d, i| {
                         d.on_click(cx.listener(move |this, _, _, cx| this.host.open_note(i, cx)))
                     })
-                    .child(div().w(px(56.)).text_xs().text_color(colour).child(c.change))
+                    .child(
+                        div()
+                            .w(px(56.))
+                            .text_xs()
+                            .text_color(colour)
+                            .child(c.change.clone()),
+                    )
                     .child(div().flex_1().child(name)),
             );
         }

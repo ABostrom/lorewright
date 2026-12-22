@@ -2,11 +2,11 @@
 """Run the same commands with the plugins built in and as packages, and say where they differ.
 
     python scripts/compare-packages.py <vault> [--cli target/release/lorewright]
-        [--packages target/packages] [--commands file] [--only word]
+        [--packages target/packages] [--commands file] [--only word] [--git]
 
 Each command is one line, as typed after `lorewright`. Without a file they are those in
 scripts/compare-packages.txt. A line starting with `!` may change the vault: it gets a fresh copy, and
-the copies must end the same.
+the copies must end the same. With --git the copies keep their history, for the commands that read it.
 """
 import argparse, filecmp, os, shlex, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +20,7 @@ a.add_argument("--packages", type=Path, default=here.parent / "target/packages")
 a.add_argument("--commands", type=Path, default=here / "compare-packages.txt")
 a.add_argument("--only", default="")
 a.add_argument("--jobs", type=int, default=3)
+a.add_argument("--git", action="store_true")
 a = a.parse_args()
 
 
@@ -31,12 +32,12 @@ def run(vault, line, packages):
 
 
 def copy(vault, to):
-    shutil.copytree(vault, to, ignore=shutil.ignore_patterns(".git", ".obsidian"))
+    shutil.copytree(vault, to, ignore=shutil.ignore_patterns(".obsidian", *([] if a.git else [".git"])))
     return to
 
 
 def files(root):
-    return {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
+    return {p.relative_to(root) for p in root.rglob("*") if p.is_file() and ".git" not in p.parts}
 
 
 def compare(line, tmp, shared):

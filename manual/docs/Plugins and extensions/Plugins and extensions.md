@@ -14,6 +14,7 @@ pages:
   - "[[Lineage]]"
   - "[[Lore rules]]"
   - "[[Map plugin]]"
+  - "[[Git and sync]]"
   - "[[Publish plugin]]"
   - "[[RPG world pack]]"
   - "[[Roles]]"
@@ -54,7 +55,7 @@ off.
 - [[Plugins page]]: the app's page for both.
 - The built-in plugins: [[Graph]], [[Timeline plugin]], [[Calendar plugin]], [[Lineage]],
   [[Ties]], [[Knowledge]], [[Roles]], [[Map plugin]], [[Generate plugin]], [[Handout plugin]],
-  [[Print]], [[Export plugin]], [[Publish plugin]], [[Lore rules]], [[RPG world pack]].
+  [[Print]], [[Export plugin]], [[Git and sync]], [[Publish plugin]], [[Lore rules]], [[RPG world pack]].
 - [[Extensions]], [[Write an extension]], [[Write an exporter]], [[Extension catalogue]], and the
   examples: [[status-checks]], [[csv-export]], [[code-wiki]].
 - In Rust, inside the repository: [[Write a plugin in Rust]].

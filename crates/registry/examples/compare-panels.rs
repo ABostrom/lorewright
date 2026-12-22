@@ -1,5 +1,6 @@
 //! Every 2.0 panel, built in and from its package, side by side: opened on a vault, taken from note to
-//! note, and clicked, with rows of their lists chosen, they must show the same.
+//! note, and clicked, with rows of their lists chosen, they must show the same. The jobs that only read
+//! are run, each way; the vault is left as it is.
 //!
 //!     cargo run --release -p lorewright-registry --example compare-panels -- <vault> <packages> [<note>...]
 //!
@@ -9,20 +10,73 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use lorewright_core::{Schema, Vault};
-use lorewright_panel::{Driver, Node, PanelSpec};
-use lorewright_plugin::Plugin;
+use lorewright_panel::{Driver, Event, Node, PanelSpec, Request};
+use lorewright_plugin::Settings;
+use lorewright_plugin::contract::Seat;
+use lorewright_plugin::{Disk, JobCx, Plugin};
 use lorewright_plugin_host::Package;
+use lorewright_sync_api::{LOOK, Look, STATE, State};
 
 /// How many notes each is taken through, and how many of the keys on show are clicked at each.
 const NOTES: usize = 25;
 const CLICKS: usize = 12;
+/// The jobs that change nothing; the others are answered with a no.
+const READS: &[&str] = &["versions", "deleted", "since", "compare"];
 
-fn clickable(node: &Node, out: &mut Vec<String>) {
-    let clicks = ["button", "toggle", "tab"].contains(&node.kind.as_str());
-    if clicks && !node.key.is_empty() && !node.props.flag("disabled") {
-        out.push(node.key.clone());
+/// What can be clicked, by key, and the tabs and choices that can be picked, by key and value.
+fn clickable(node: &Node, out: &mut Vec<(String, Option<String>)>) {
+    let clicks = ["button", "toggle"].contains(&node.kind.as_str()) || node.props.flag("clicks");
+    let picks = ["tabs", "choice"].contains(&node.kind.as_str());
+    if !node.key.is_empty() && !node.props.flag("disabled") {
+        if clicks {
+            out.push((node.key.clone(), None));
+        }
+        for value in node.children.iter().filter_map(|c| c.props.text("value")) {
+            if picks {
+                out.push((node.key.clone(), Some(value.into())));
+            }
+        }
     }
     node.children.iter().for_each(|c| clickable(c, out));
+}
+
+fn act(d: &mut Driver, key: &str, value: Option<&String>) {
+    match value {
+        Some(v) => d.set(key, v.as_str()),
+        None => d.click(key),
+    }
+}
+
+/// Run the jobs asked for, and theirs, with what they gave.
+fn work(d: &mut Driver, plugin: &'static dyn Plugin, vault: &Vault) -> Vec<Request> {
+    let mut all = Vec::new();
+    loop {
+        let asked = d.asked();
+        if asked.is_empty() {
+            return all;
+        }
+        for r in &asked {
+            let Request::Start { key, job, json, .. } = r else {
+                continue;
+            };
+            let found = plugin.jobs().into_iter().find(|j| j.name == job);
+            let cx = JobCx {
+                vault,
+                schema: None,
+                job,
+                writer: &Disk,
+                picked: &[],
+                tell: &|_, _| true,
+            };
+            let result = match found.filter(|j| READS.contains(&j.name)) {
+                Some(job) => job.call(&cx, json),
+                None => Err("not here".into()),
+            };
+            let key = key.clone();
+            d.send(Event::Done { key, result });
+        }
+        all.extend(asked);
+    }
 }
 
 /// The lists whose rows can be chosen.
@@ -36,8 +90,8 @@ fn choosable(d: &Driver) -> Vec<String> {
 }
 
 /// What is on show, every row of the lists, and what was asked for.
-fn seen(d: &mut Driver) -> String {
-    let asked = d.asked();
+fn seen(d: &mut Driver, plugin: &'static dyn Plugin, vault: &Vault) -> String {
+    let asked = work(d, plugin, vault);
     let rows: Vec<Vec<String>> = choosable(d).iter().map(|l| d.row_keys(l)).collect();
     format!("{:#?}\n{:#?}\n{rows:#?}\n{asked:#?}", d.tree(), d.words())
 }
@@ -47,6 +101,16 @@ fn main() -> Result<(), String> {
     let (root, packages) = (Path::new(&args[0]), Path::new(&args[1]));
     let vault = Vault::open(root).map_err(|e| e.to_string())?;
     let types = || Schema::load(&root.join(".types")).ok();
+    // What the app tells the panels of git, and everything the jobs may ask.
+    let mut settings = Settings::default();
+    settings.plugins.insert("history".into(), true);
+    let installed = lorewright_registry::all().installed(&settings, None);
+    let _pinned = lorewright_core::snapshot::pin(installed.into_snapshot().settled());
+    let state = State {
+        status: LOOK.ask(&Seat::new(&vault, None), &Look::default()).ok(),
+        ..State::default()
+    };
+    let state = serde_json::to_string(&state).map_err(|e| e.to_string())?;
     let mut bad = 0;
     for native in lorewright_registry::built_in() {
         let panels = native.panels();
@@ -58,6 +122,8 @@ fn main() -> Result<(), String> {
         for (one, two) in panels.iter().zip(package.panels()) {
             let open = |s: &PanelSpec| Driver::open(s.make, vault.clone(), types());
             let (mut a, mut b) = (open(one), open(&two));
+            a.share(STATE, Some(state.clone()));
+            b.share(STATE, Some(state.clone()));
             let mut steps = 0;
             let mut wrong = BTreeSet::new();
             let step = vault.notes.len().div_ceil(NOTES).max(1);
@@ -69,7 +135,7 @@ fn main() -> Result<(), String> {
                 let mut left = CLICKS;
                 loop {
                     steps += 1;
-                    let (x, y) = (seen(&mut a), seen(&mut b));
+                    let (x, y) = (seen(&mut a, native, &vault), seen(&mut b, package, &vault));
                     if x != y {
                         let line = x.lines().zip(y.lines()).find(|(x, y)| x != y);
                         wrong.insert(format!("{what}: {line:?}"));
@@ -83,13 +149,13 @@ fn main() -> Result<(), String> {
                     let mut keys = Vec::new();
                     clickable(a.tree(), &mut keys);
                     if !keys.is_empty() {
-                        let key = &keys[turn % keys.len()];
+                        let (key, value) = &keys[turn % keys.len()];
                         if b.find(key).is_none() {
                             break;
                         }
-                        a.click(key);
-                        b.click(key);
-                        what += &format!(": clicked {key}");
+                        act(&mut a, key, value.as_ref());
+                        act(&mut b, key, value.as_ref());
+                        what += &format!(": clicked {key} {}", value.as_deref().unwrap_or_default());
                     }
                     for list in choosable(&a) {
                         let rows = a.row_keys(&list);

@@ -52,6 +52,7 @@ fn list() -> Vec<Entry> {
         // Always built in: it runs a browser, which no package may.
         Plain(&lorewright_print::PRINT),
         Panels(&lorewright_calendar::CALENDAR),
+        Plain(&lorewright_sync_plugin::SYNC),
         Panels(&lorewright_publish::PUBLISH),
         Panels(&lorewright_publish::HISTORY),
         Plain(&lorewright_export::EXPORT),

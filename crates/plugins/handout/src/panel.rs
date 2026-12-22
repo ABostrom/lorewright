@@ -280,7 +280,6 @@ impl HandoutPanel {
                 format!("Export them all as PDFs ({n})"),
             )
             .style("primary")
-            .small()
             .disabled(self.busy)
             .tip(
                 "Each in its own style, to exports/handouts/: ready to print for the session",
@@ -293,7 +292,7 @@ impl HandoutPanel {
             ));
         } else {
             all.push(wrapped(campaigns.iter().map(|c| {
-                button(format!("make:{c}/{rel}"), format!("Make a handout for {c}")).small()
+                button(format!("make:{c}/{rel}"), format!("Make a handout for {c}"))
             })));
         }
         all.extend(self.status_line(rel));

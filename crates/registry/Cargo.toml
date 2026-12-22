@@ -42,6 +42,7 @@ lorewright-stamp = { path = "../plugins/stamp" }
 lorewright-widget-gallery = { path = "../plugins/widget-gallery" }
 lorewright-writing-aids = { path = "../plugins/writing-aids" }
 lorewright-ext-panels = { path = "../plugins/ext-panels" }
+lorewright-sync-plugin = { path = "../plugins/sync" }
 lorewright-publish = { path = "../plugins/publish" }
 lorewright-lineage = { path = "../plugins/lineage" }
 lorewright-ties = { path = "../plugins/ties" }
@@ -60,3 +61,5 @@ lorewright-rpg-pack = { path = "../plugins/rpg-pack" }
 
 [dev-dependencies]
 toml.workspace = true
+lorewright-sync-api = { path = "../sync/api" }
+serde_json.workspace = true
