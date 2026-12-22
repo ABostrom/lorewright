@@ -389,6 +389,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "history"
+version = "2.0.0-alpha.2"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-publish",
+]
+
+[[package]]
 name = "id-arena"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -832,6 +840,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-publish"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-sync-api",
+ "serde",
+ "serde_json",
+ "similar",
+]
+
+[[package]]
 name = "lorewright-roles"
 version = "0.1.0"
 dependencies = [
@@ -884,6 +905,15 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+]
+
+[[package]]
+name = "lorewright-sync-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]
@@ -1168,6 +1198,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "publish"
+version = "2.0.0-alpha.2"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-publish",
 ]
 
 [[package]]
