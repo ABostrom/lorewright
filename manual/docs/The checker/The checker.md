@@ -38,7 +38,8 @@ the wrong kind of note, links that only go one way, two notes with one name. It 
 
 The core runs the rules but has none of its own. The ones that keep a vault sound come from the
 [[Vault rules]] plugin, first in every report; other plugins add their own. A vault
-sets how loud each one is ([[Rules file]]). Errors block; warnings never do.
+sets how loud each one is ([[Rules file]]). Errors block; warnings never do,
+and their rules never hold up a change: only a check runs them.
 
 ## Start here
 
