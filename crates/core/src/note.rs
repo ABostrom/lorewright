@@ -238,16 +238,19 @@ fn rel_path(root: &Path, path: &Path) -> String {
         .join("/")
 }
 
-/// `---\n...\n---` at the very top, else no frontmatter.
+/// `---\n...\n---` at the very top, else no frontmatter. Windows line ends (CRLF) count as line ends.
 pub fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
-    if text.starts_with("---\n")
-        && let Some(end) = text[3..].find("\n---").map(|i| i + 3)
-        && end > 0
-    {
-        // `---\n---` is empty frontmatter: the closing line starts where the opening one ends.
-        return (Some(&text[4.min(end)..end]), &text[(end + 4).min(text.len())..]);
-    }
-    (None, text)
+    let open = match text {
+        t if t.starts_with("---\n") => 4,
+        t if t.starts_with("---\r\n") => 5,
+        _ => return (None, text),
+    };
+    // From the opening line's own line break: `---\n---` is empty frontmatter.
+    let Some(end) = text[open - 1..].find("\n---").map(|i| i + open - 1) else {
+        return (None, text);
+    };
+    let fm = &text[open.min(end)..end];
+    (Some(fm.strip_suffix('\r').unwrap_or(fm)), &text[end + 4..])
 }
 
 /// key -> raw value text. A key line starts at column 0; following lines belong to it.
@@ -454,6 +457,20 @@ fn scan_links(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frontmatter_with_windows_line_ends() {
+        assert_eq!(
+            split_frontmatter("---\r\na: 1\r\nb: 2\r\n---\r\n# T\r\n"),
+            (Some("a: 1\r\nb: 2"), "\r\n# T\r\n")
+        );
+        assert_eq!(split_frontmatter("---\r\n---\r\nx"), (Some(""), "\r\nx"));
+        assert_eq!(split_frontmatter("---\n---\nx"), (Some(""), "\nx"));
+        assert_eq!(
+            split_frontmatter("---\r\nnever closed"),
+            (None, "---\r\nnever closed")
+        );
+    }
 
     #[test]
     fn values_come_without_quotes() {

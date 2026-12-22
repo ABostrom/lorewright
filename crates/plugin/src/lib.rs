@@ -962,8 +962,8 @@ impl<'a> CommandCx<'a> {
 
     /// Like [`CommandCx::change`], but answers the way `lorewright set` does: what `f` logged on
     /// [`Ops`], then a line with the status and the number of files (with `--json`, an object with
-    /// `status`, `files`, `did`, `errors_before` and `errors_after`). A refused change says why on
-    /// stderr and exits 1.
+    /// `status`, `files`, `did`, `errors_before` and `errors_after`, and `why` if it adds errors).
+    /// A refused change says why on stderr and exits 1.
     ///
     /// [`Ops`]: lorewright_core::ops::Ops
     pub fn report_change(
@@ -977,8 +977,10 @@ impl<'a> CommandCx<'a> {
         let done = self.apply(ops)?;
         let status = done.outcome.word();
         if done.outcome == Outcome::Refused {
-            self.warn(done.why);
             self.exit.set(1);
+        }
+        if !done.why.is_empty() {
+            self.warn(done.why.clone());
         }
         let (files, before, after) = (done.files, done.errors_before, done.errors_after);
         if self.json {
@@ -986,6 +988,9 @@ impl<'a> CommandCx<'a> {
                 "errors_before": before, "errors_after": after});
             if done.outcome == Outcome::Shown {
                 o["diff"] = done.diff.into();
+            }
+            if !done.why.is_empty() {
+                o["why"] = done.why.into();
             }
             return Ok(o.to_string());
         }
