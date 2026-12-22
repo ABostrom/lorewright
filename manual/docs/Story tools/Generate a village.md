@@ -21,7 +21,7 @@ world's `.lorewright` folder and change the names and lists ([[Generator files]]
 ## Steps
 
 1. Open the region it belongs in (Greyfen, in the example world), or click the spot on the map.
-2. In the [[Generate panel]] (**Views**, **Generate**), **Generate village** (or **Make it at the map point**).
+2. In the [[Generate panel]] (**Views**, **Generate**), press **village** (or **Make it at the map point**).
 3. Reroll what doesn't fit; name the village yourself if a name comes to mind.
 4. Read **Gaps in the lore**: things the generator couldn't pick because the vault doesn't say
    yet. Settle those in the lore rather than letting them be guessed.
