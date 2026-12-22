@@ -11,8 +11,8 @@ use gpui_kit::*;
 use lorewright_core::check::{self, Finding, Rule};
 use lorewright_core::snapshot::{self, Snapshot};
 use lorewright_panel::{
-    Camera, Cx, Event, Node, Panel, PanelSpec, Shape, at as pt, button, canvas, card, column, input, layer,
-    list, rect, space, stack, text,
+    Camera, Cx, Event, Node, Panel, PanelSpec, Shape, Value, at as pt, button, canvas, card, column, input,
+    layer, list, rect, space, stack, text,
 };
 use lorewright_panel_view::PanelView;
 use lorewright_plugin::Plugin;
@@ -54,14 +54,7 @@ fn open_keeping(spec: PanelSpec, keeps: Option<PathBuf>, cx: &mut TestAppContext
 
 fn gallery<'a>(tab: &str, cx: &'a mut TestAppContext) -> Bench<'a> {
     let mut b = open(lorewright_widget_gallery::spec(), cx);
-    let event = Event::Changed {
-        key: "tabs".into(),
-        value: tab.into(),
-        done: true,
-    };
-    let view = b.view.clone();
-    b.cx.update(|_, cx| view.update(cx, |v, cx| v.send(event, cx)));
-    b.settle();
+    b.show_tab(tab);
     b
 }
 
@@ -85,6 +78,18 @@ impl Bench<'_> {
     /// Wait until the panel has heard that a canvas came to rest.
     fn rest(&mut self) {
         self.cx.executor().advance_clock(Duration::from_secs(1));
+        self.settle();
+    }
+
+    /// Go to a tab of the gallery.
+    fn show_tab(&mut self, tab: &str) {
+        let event = Event::Changed {
+            key: "tabs".into(),
+            value: tab.into(),
+            done: true,
+        };
+        let view = self.view.clone();
+        self.cx.update(|_, cx| view.update(cx, |v, cx| v.send(event, cx)));
         self.settle();
     }
 
@@ -143,8 +148,24 @@ fn typing(cx: &mut TestAppContext) {
     assert!(b.shows("6 letters"));
     b.keys("ctrl-g");
     assert!(b.shows("A tree"), "on the next tab");
-    // Leaving the box sent what was in it, though it has gone.
-    b.heard("live is 'abcden'");
+    // What was in the box came first.
+    b.heard("Command next-tab");
+
+    // One that goes as its tab is left still sends what was in it.
+    b.show_tab("controls");
+    b.click("live");
+    b.keys("o");
+    b.show_tab("lists");
+    let sent = b.view.read_with(b.cx, |v, _| {
+        v.tree()
+            .walk()
+            .last()
+            .unwrap()
+            .props
+            .text("text")
+            .map(str::to_string)
+    });
+    assert!(sent.is_some_and(|t| t.starts_with("live is 'abcden") && t.contains('o')));
 }
 
 #[gpui_kit::test]
@@ -159,6 +180,49 @@ fn enter_adds_and_empties_the_box(cx: &mut TestAppContext) {
     assert!(b.shows("brass") && !b.shows("bonebrass"));
     // The button beside it is pressed too.
     b.heard("Clicked add-it");
+    // With the mouse it does the same.
+    b.cx.simulate_input("chalk");
+    b.click("add-it");
+    assert!(b.shows("chalk") && !b.shows("brasschalk"));
+}
+
+/// A box beside a button, which says what it knew of the box when it was pressed.
+#[derive(Default)]
+struct Message {
+    text: String,
+    sent: String,
+}
+
+impl Panel for Message {
+    fn view(&mut self, _: &Cx) -> Node {
+        let sent = text(format!("sent '{}'", self.sent));
+        column([input("message", self.text.clone()), button("send", "Send"), sent])
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        match event {
+            Event::Changed {
+                value: Value::Text(t),
+                ..
+            } => self.text = t,
+            Event::Clicked(_) => self.sent = self.text.clone(),
+            _ => {}
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_knows_what_was_just_typed(cx: &mut TestAppContext) {
+    let spec = PanelSpec {
+        role: "message",
+        make: &|_, _| Box::<Message>::default(),
+        ..SPOILER
+    };
+    let mut b = open(spec, cx);
+    b.click("message");
+    b.cx.simulate_input("The siege is over");
+    b.click("send");
+    assert!(b.shows("sent 'The siege is over'"));
 }
 
 #[gpui_kit::test]

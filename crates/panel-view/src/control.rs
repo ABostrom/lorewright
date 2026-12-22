@@ -368,6 +368,21 @@ impl PanelView {
         }
     }
 
+    /// Something was done outside the boxes, which counts as leaving them; `pressed` is the button, if
+    /// it was one. The button that goes with a box that waits for Enter is as good as Enter.
+    pub(crate) fn finish_all(&mut self, pressed: Option<&str>, cx: &mut Context<Self>) {
+        let keys: Vec<String> = self.controls.inputs.keys().cloned().collect();
+        for key in keys {
+            let enters = pressed.is_some() && enter_button(&self.tree, &key).as_deref() == pressed;
+            let text = self.controls.inputs[&key].text(cx);
+            if enters && text != self.controls.inputs[&key].draft.done {
+                self.send_text(&key, text, true, cx);
+            } else {
+                self.finish_typing(&key, cx);
+            }
+        }
+    }
+
     /// Take suggestion `ix` of an input.
     pub(crate) fn take_offer(&mut self, key: &str, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(input) = self.controls.inputs.get_mut(key) else {

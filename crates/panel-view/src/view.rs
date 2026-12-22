@@ -215,6 +215,12 @@ impl PanelView {
                 }
             }
         }
+        // What it leads to should see what was typed: a click doesn't take the keyboard out of a box.
+        match &event {
+            Event::Clicked(c) => self.finish_all(Some(&c.key), cx),
+            Event::Selected { .. } | Event::Opened { .. } | Event::Dropped(_) => self.finish_all(None, cx),
+            _ => {}
+        }
         self.ask(Ask::Event(event, None), cx)
     }
 

@@ -16,6 +16,8 @@ use crate::view::PanelView;
 pub(crate) struct PanelCommand {
     command: SharedString,
     typed: bool,
+    /// Escape, which gives up what was typed rather than being done with it.
+    escape: bool,
 }
 
 /// The roles whose keys are bound: once each, however often their panel is made.
@@ -47,6 +49,7 @@ pub(crate) fn bind(spec: &PanelSpec, cx: &mut App) {
         let action = PanelCommand {
             command: (*command).into(),
             typed: strokes.iter().all(writes),
+            escape: strokes.iter().any(|k| k.key == "escape"),
         };
         bindings.push(KeyBinding::new(keys, action, Some(&context)));
     }
@@ -71,6 +74,9 @@ impl PanelView {
         }
         let (key, shape) = self.keyboard_at(window, cx);
         let name = a.command.to_string();
+        if !a.escape {
+            self.finish_all(None, cx);
+        }
         self.send(Event::Command { name, key, shape }, cx);
     }
 

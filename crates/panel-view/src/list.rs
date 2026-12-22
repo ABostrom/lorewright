@@ -23,6 +23,8 @@ use crate::view::{PanelView, canvas_of, click, mods};
 
 /// Rows asked for beyond each edge of the screen, so that slow scrolling never shows a gap.
 const AROUND: usize = 30;
+/// The room between tiles, for a list that doesn't say.
+const TILE_GAP: f32 = 4.;
 /// How tall a list gets where its height isn't settled by what it is in.
 const TALLEST: f32 = 320.;
 const INDENT: f32 = 14.;
@@ -191,12 +193,16 @@ impl ListState {
     }
 
     /// The rows to ask for, now that these are on screen; None when they are on hand or on the way.
+    /// More are asked for well before the edge of those comes on screen, so scrolling shows no gaps.
     fn needs(&mut self, seen: Range<usize>) -> Option<Range<usize>> {
         self.seen = seen.clone();
-        if seen.is_empty() || (self.asked.start <= seen.start && seen.end <= self.asked.end) {
+        let around = AROUND.max(seen.len() * 2);
+        let wide = |by: usize| seen.start.saturating_sub(by)..(seen.end + by).min(self.count);
+        let near = wide(around / 2);
+        if seen.is_empty() || (self.asked.start <= near.start && near.end <= self.asked.end) {
             return None;
         }
-        self.asked = seen.start.saturating_sub(AROUND)..(seen.end + AROUND).min(self.count);
+        self.asked = wide(around);
         Some(self.asked.clone())
     }
 
@@ -442,6 +448,7 @@ impl PanelView {
                 .get(&node.key)
                 .is_some_and(|l| l.select != Select::None),
             menu: node.children.iter().any(|c| c.kind == "context-menu"),
+            gap: pixels(node, "gap").unwrap_or(px(TILE_GAP)).max(px(0.)),
             columns: columns.clone(),
         });
         let rows = uniform_list(
@@ -555,7 +562,7 @@ impl PanelView {
             let short = look.per - cells.len();
             for ix in cells {
                 let cell = self.draw_row(look, ix, &chosen, &all, window, cx);
-                across = across.child(div().flex_1().min_w_0().h_full().p(px(2.)).child(cell));
+                across = across.child(div().flex_1().min_w_0().h_full().p(look.gap / 2.).child(cell));
             }
             // The last line's tiles are as wide as the others'.
             across = across.children((0..short).map(|_| div().flex_1()));
@@ -630,7 +637,11 @@ impl PanelView {
                     cell = cell.children(lead.take());
                 }
                 if let Some(c) = cells.get(i) {
-                    cell = cell.child(self.draw(c, place.cell(i), window, cx));
+                    // One line, unless it asks for more.
+                    if c.props.number("lines").is_none_or(|n| n <= 1.) {
+                        cell = cell.truncate();
+                    }
+                    cell = cell.child(self.draw(c, place.child(i), window, cx));
                 }
                 d = d.child(cell);
             }
@@ -643,6 +654,12 @@ impl PanelView {
                 .children(self.draw_children(&row, place, window, cx));
         }
         d = dress(d, &row, &self.env.host, cx);
+        // A tile's own border gives way to what says it is chosen.
+        d = match tile {
+            true if here => d.border_color(theme.ring),
+            true if on => d.border_color(theme.primary),
+            _ => d,
+        };
         let d = self.answers(d.id(SharedString::from(row.key.clone())), &row, cx);
         let d = self.row_answers(d, look, ix, &row, on, all, cx);
         d.into_any_element()
@@ -804,7 +821,7 @@ impl PanelView {
                         .hover(|s| s.text_color(theme.foreground))
                         .on_click(cx.listener(move |v, ev: &ClickEvent, _, cx| v.clicked(&key, ev, cx)))
                 });
-            let under = self.draw_children(node, Place::row(usize::MAX).cell(i), window, cx);
+            let under = self.draw_children(node, Place::row(usize::MAX).across(false).child(i), window, cx);
             let mut cell = div()
                 .relative()
                 .flex()
@@ -871,6 +888,8 @@ struct Look {
     clicks_choose: bool,
     /// The list has a menu for its rows.
     menu: bool,
+    /// The room between tiles.
+    gap: Pixels,
     columns: Option<Rc<Columns>>,
 }
 
@@ -984,11 +1003,13 @@ mod tests {
     fn rows_are_asked_for_once_with_some_to_spare(cx: &mut TestAppContext) {
         cx.update(|cx| {
             let mut l = state(1000, cx);
-            assert_eq!(l.needs(100..120), Some(70..150));
+            assert_eq!(l.needs(100..120), Some(60..160));
             assert_eq!(l.needs(105..125), None);
-            assert_eq!(l.needs(140..160), Some(110..190));
-            assert_eq!(l.needs(980..1000), Some(950..1000));
-            assert_eq!(l.needs(985..1000), None);
+            // Before the edge of what is on hand is on screen.
+            assert_eq!(l.needs(130..150), Some(90..190));
+            assert_eq!(l.needs(200..205), Some(170..235));
+            assert_eq!(l.needs(980..1000), Some(940..1000));
+            assert_eq!(l.needs(975..995), None);
             // More rows came at the end, and they are on screen.
             l.set_node(&list("l", 1001, 20.));
             assert_eq!(l.needs(986..1001), Some(956..1001));

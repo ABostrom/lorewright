@@ -69,10 +69,12 @@ Three rules:
 - **Colours are roles** (`muted`, `accent`, `danger`, `trait:Character`; `COLOURS` lists them), so a
   panel follows the theme. Use `#rrggbb` only for colours that come from the vault.
 - **Keep typing to yourself only when done.** An input sends its value on Enter and on leaving it.
-  With `live` it sends every change, and Lorewright still owns the text in the box: the `value` a
-  tree gives back replaces it only when it differs from what was last sent. So give back what was
+  Pressing a button counts as leaving it, and so does a key of the panel's own but Escape: the value
+  comes first. With `live` it sends every change, and Lorewright still owns the text in the box: the
+  `value` a tree gives back replaces it only when it differs from what was last sent. So give back what was
   typed until the change is made (`Done`), or the box shows the old value for a moment. With `enter`
-  it sends on Enter alone, for a box that adds to a list: leaving it doesn't add half a word.
+  it sends on Enter alone, for a box that adds to a list: leaving it doesn't add half a word. The
+  button beside it marked `enter` sends it too.
 
 Dialogs and popovers are widgets too: put a `dialog` in the tree to open it, leave it out to shut it.
 `note` links open their note by themselves, and offer to make one that isn't written yet; `cx.link`

@@ -86,20 +86,15 @@ impl Place {
         }
     }
 
-    /// Column `i` of a row.
-    pub fn cell(self, i: usize) -> Self {
-        self.across(false).child(i)
-    }
-
     /// Where child `i` goes.
-    fn child(self, i: usize) -> Self {
+    pub fn child(self, i: usize) -> Self {
         let at = (self.at ^ (i as u64 + 1))
             .wrapping_mul(0x0100_0000_01b3)
             .rotate_left(5);
         Place { at, ..self }
     }
 
-    fn across(self, across: bool) -> Self {
+    pub fn across(self, across: bool) -> Self {
         Place { across, ..self }
     }
 
@@ -250,6 +245,11 @@ impl PanelView {
                         v.clicked(&middle, ev, cx);
                     }
                 }));
+            // One with a ground of its own keeps it.
+            if matches!(node.kind.as_str(), "row" | "column" | "card") && p.get("background").is_none() {
+                let hover = cx.theme().list_hover;
+                d = d.hover(move |s| s.bg(hover));
+            }
         }
         let menu = node.children.iter().any(|c| c.kind == "context-menu");
         if menu && !is_list(node) && node.kind != "item" {
@@ -541,8 +541,8 @@ impl PanelView {
                 Drawn::In(match shown {
                     Some(source) => img(source)
                         .object_fit(fit)
-                        .max_w_full()
-                        .when(sized, |i| i.size_full())
+                        // Not both: a greatest width is a greatest height too, by the picture's shape.
+                        .map(|i| if sized { i.size_full() } else { i.max_w_full() })
                         .into_any_element(),
                     None => div()
                         .text_xs()
