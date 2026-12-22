@@ -4670,6 +4670,7 @@ dependencies = [
  "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-site",
+ "lorewright-source",
  "regex",
  "serde_json",
 ]
@@ -5124,6 +5125,15 @@ dependencies = [
  "lorewright-ties",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "lorewright-source"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

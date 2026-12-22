@@ -17,6 +17,7 @@ ones to copy; what this page says of a `Plugin` holds for both.
 | `crates/panel-view` (`lorewright-panel-view`) | Draws panels in the app. |
 | `crates/plugins/<name>` | One plugin each, its panel included. None of them knows gpui. |
 | `crates/exchange` (`lorewright-exchange`) | The `export` and `import` commands, over the formats plugins bring. Listed as a plugin, so a vault can switch it off, but always built in: no package replaces it (`Native` in the registry's list). |
+| `crates/source` (`lorewright-source`) | What importers share: a folder or a zip as one list of files, and HTML as Markdown. |
 | `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain` or `Native` (never a package). `built_in()` and `all()` (with installed packages) read it. |
 | `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
@@ -143,6 +144,15 @@ fn csv(cx: &ImportCx) -> Result<Vec<Imported>, String> {
     Ok(vec![])
 }
 ```
+
+A note can bring files with it: `pictures` names each one's path in the source and the file name to keep
+it under, and Lorewright copies it into the vault's `images/` once the notes are written. It never writes
+over a file: a name another picture has gets a new one, in the note as well. Undo takes back the
+notes and leaves the pictures.
+
+`crates/source` (`lorewright-source`) is what the bundled importers share. `Source` reads a folder, a zip
+or bytes in memory as one list of files, zips inside zips too, and `html::markdown` turns HTML into
+Markdown, with a say for the importer in what each link and picture becomes.
 
 ## Callout types
 

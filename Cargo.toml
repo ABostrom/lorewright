@@ -55,6 +55,7 @@ members = [
     "crates/registry",
     "crates/site",
     "crates/starter",
+    "crates/source",
     "crates/sync",
     "crates/sync/api",
     "crates/web",
