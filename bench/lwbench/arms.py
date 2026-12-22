@@ -5,6 +5,11 @@ command and its output, so cost is measured on what an agent would have read.
               (narrow patterns, -l where it only needs file names, reading only what it must)
   naive-grep  literal grep: the same without those allowances. Exact-case patterns, and a line
               that links a note and also names it counts as linked
+  one-off     one script per question, as an agent that writes code would: a single pipeline where
+              one is enough, else a short Python program that reads every link in one pass. The
+              whole script is paid for on every question
+  saved-script  one helper file (vault_helper.py) that answers every family, written into the vault
+              once. Its text is a one-time cost, reported beside the questions, not in them
   lorewright  the Lorewright CLI, reading its --json output (more verbose than its text output,
               so this arm's cost is if anything overstated)
   lorewright-text  the same commands, costed on their text output
@@ -31,6 +36,9 @@ from pathlib import Path
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 
 
+TROUBLE = re.compile(r"(^|\n)(\S*(grep|find|awk|sed|xargs|bash|comm|python3?|lorewright)\S*: |error|Traceback)", re.I)
+
+
 @dataclass
 class Call:
     cmd: str
@@ -40,9 +48,10 @@ class Call:
 
 @dataclass
 class Run:
-    answer: object = None
+    answer: object = None  # None: the method gave no answer (an empty set is an answer)
     calls: list = field(default_factory=list)
     failed: str | None = None
+    warned: bool = False  # a command printed an error, or the budget ran out: the asker could tell
 
 
 class Shell:
@@ -58,6 +67,8 @@ class Shell:
         p = subprocess.run(["bash", "-c", cmd], cwd=self.root, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         out = p.stdout + p.stderr
+        if TROUBLE.search(p.stderr):
+            self.run.warned = True
         for long, short in self.shown.items():
             cmd = cmd.replace(long, short)
         self.run.calls.append(Call(cmd, out, time.perf_counter() - t))
@@ -121,6 +132,8 @@ class Grep:
 
     def lookup(self, sh, note, field):
         p = self.find(sh, note)
+        if not p:
+            return frozenset()  # no such note
         out = sh(f"grep -A20 -E {q('^' + field + ':')} {q(p)}")
         vals = frontmatter("---\n" + out.split("\n---")[0] + "\n---").get(field, [])
         return frozenset(vals)
@@ -163,7 +176,10 @@ class Grep:
                 if len(sh.run.calls) >= self.MAX_CALLS:
                     break
             frontier = nxt
-        return None
+        if frontier:  # out of commands with notes still to read: no answer, and it knows
+            sh.run.warned = True
+            return None
+        return "none"
 
     def neighbourhood(self, sh, note, kind, depth):
         seen, frontier = {note}, {note}
@@ -245,11 +261,43 @@ class Grep:
         out = sh(f"grep -rliF --include='*.md' {q(phrase)} docs")
         return frozenset(stem(x) for x in out.split("\n") if x.strip())
 
+    # The five families below are asked only in the hard set.
+
+    def chain(self, sh, note, fields):
+        now = {note}
+        for f in fields:
+            files = [p for p in (self.find(sh, x) for x in sorted(now)) if p]
+            now = {v for p in files for v in frontmatter(sh(f"cat {q(p)}")).get(f, [])}
+        return frozenset(now)
+
+    def common(self, sh, a, b):
+        return self.refs(sh, a) & self.refs(sh, b)
+
+    LOWER = "| tr '[:upper:]' '[:lower:]' "
+
+    def orphans(self, sh):
+        out = sh(f"comm -13 <(grep -rhoE --include='*.md' '\\[\\[[^]|#]+' docs | sed 's/\\[\\[//' {self.LOWER}| sort -u) "
+                 f"<(find docs -name '*.md' -printf '%f\\n' | sed 's/\\.md$//' {self.LOWER}| sort -u)")
+        return frozenset(x for x in out.split("\n") if x.strip())
+
+    def unset(self, sh, kind, field):
+        files = [f for f in sh(f"grep -rlF --include='*.md' {q(f'components: [{kind}]')} docs").split("\n") if f.strip()]
+        if not files:
+            return frozenset()
+        out = sh(f"grep -H -A1 -E {q('^' + field + ':')} " + " ".join(q(f) for f in files))
+        held = {m.group(1) for m in re.finditer(r"(?m)^(.*?\.md)[:-].*\[\[", out)}
+        return frozenset(stem(f) for f in files if f not in held)
+
+    def tagged(self, sh, tag):
+        out = sh(f"grep -rliE --include='*.md' {q(f'(^tags:.*[ ,[]|#){tag}([],/ ]|$)')} docs")
+        return frozenset(stem(x) for x in out.split("\n") if x.strip())
+
 
 class Naive(Grep):
     """Literal grep: matches a note's name exactly as typed, and drops any line that links the note
     when looking for plain mentions. Everything else is as link-aware grep."""
     name = "naive-grep"
+    LOWER = ""
 
     def refs(self, sh, note):
         out = sh(f"grep -rlF --include='*.md' {q('[[' + note + ']]')} docs")
@@ -267,7 +315,175 @@ class Naive(Grep):
                          if l.strip() and stem(l.split(":", 1)[0]) != note)
 
 
+# --- scripts ---------------------------------------------------------------------------------
+
+def rx(s: str) -> str:
+    """`s` for a grep -E or -P pattern: only what is special there is escaped, as a person would."""
+    return re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", s)
+
+
+class OneOff(Grep):
+    """One command per question, with no walking from note to note. Where one pipeline answers the
+    question it is a pipeline; where the links have to be followed it is a Python program that
+    reads every link in the vault once. Written to be short, because its text is part of the cost,
+    and knowing the notes' format, as every method here does. Prints names or paths, nothing else."""
+    name = "one-off"
+
+    # Every link, both ways, then a breadth-first search from one note: d holds the distances.
+    WALK = """python3 - <<'E'
+import re,glob,os
+from collections import defaultdict
+G=defaultdict(set);K={}
+for p in glob.glob('docs/**/*.md',recursive=True):
+  a=os.path.basename(p)[:-3];t=open(p).read()%s;K[a.lower()]=a,t
+  for b in re.findall(r'\\[\\[([^]|#]+)',t):b=b.lower();G[a.lower()].add(b);G[b].add(a.lower())
+d={%r:0};q=list(d)
+for x in q:
+  for y in G[x]:
+    if y not in d:d[y]=d[x]+1;q.append(y)
+%s
+E"""
+
+    @staticmethod
+    def stems(out):
+        return frozenset(stem(x) for x in out.split("\n") if x.strip())
+
+    @staticmethod
+    def lines(out):
+        return frozenset(x for x in out.split("\n") if x.strip())
+
+    def lookup(self, sh, note, field):
+        out = sh(f"find docs -iname {q(note + '.md')} -exec awk '/^[^ ]/{{p=0}} /^{field}:/{{p=1}} p' {{}} +")
+        return frozenset(m.group(1) for m in LINK.finditer(out))
+
+    def refs(self, sh, note):
+        return self.stems(sh(f"grep -rliE {q(r'\[\[' + rx(note) + r'(\||#|\])')} docs")) - {note}
+
+    def path(self, sh, a, b):
+        out = sh(self.WALK % ("", a.lower(), f"print(d.get({b.lower()!r}))")).strip()
+        return int(out) if out.isdigit() else "none" if out == "None" else None
+
+    def neighbourhood(self, sh, note, kind, depth):
+        # Fields only: the text before the frontmatter's closing line.
+        show = f"print(*[K[x][0] for x in q[1:] if d[x]<={depth} and x in K and '[{kind}]' in K[x][1]],sep='\\n')"
+        return self.lines(sh(self.WALK % (".split('\\n---')[0]", note.lower(), show)))
+
+    def filter(self, sh, kind, f1, x, f2, y):
+        # f2 is a list: its lines run on from the key, so the last grep reads the file whole (-z).
+        many = f"\\n{f2}:.*(\\n +- .*)*\\[\\[" + rx(y) + r"[]|]"
+        return self.stems(sh(f"grep -rlZE {q(f'^{f1}: \"\\[\\[' + rx(x) + r'[]|]')} docs | xargs -0r grep -lZ "
+                             f"'^components: .{kind}' | xargs -0r grep -lzP {q(many)}"))
+
+    def chain(self, sh, note, fields):
+        hop = "f(){ find docs -iname \"$1.md\" -exec awk \"/^[^ ]/{p=0} /^$2:/{p=1} p\" {} + | grep -oP '\\[\\[\\K[^]|]+'; }\n"
+        return self.lines(sh(hop + f"f {q(note)} {fields[0]}" + "".join(
+            f" | while read -r n; do f \"$n\" {f}; done" for f in fields[1:]) + " | sort -u"))
+
+    def common(self, sh, a, b):
+        to = lambda n: q(r"\[\[" + rx(n) + r"(\||#|\])")
+        return self.stems(sh(f"grep -rliZE {to(a)} docs | xargs -0r grep -liE {to(b)}")) - {a, b}
+
+    def orphans(self, sh):
+        low = "tr A-Z a-z | sort -u"
+        return self.lines(sh(f"comm -13 <(grep -rhoP '\\[\\[\\K[^]|#]+' docs | {low}) "
+                             f"<(find docs -name '*.md' -printf '%f\\n' | sed 's/\\.md$//' | {low})"))
+
+    def unset(self, sh, kind, field):
+        some = f"\\n{field}:.*(\\n +- .*)*\\[\\["
+        return self.stems(sh(f"grep -rlZ '^components: .{kind}' docs | xargs -0r grep -LzP {q(some)}"))
+
+    def tagged(self, sh, tag):
+        return self.stems(sh(f"grep -rliE {q(f'(^tags:.*[ ,[]|#){tag}([],/ ]|$)')} docs"))
+
+    def ancestors(self, sh, note, field, depth):
+        up = f"f(){{ find docs -iname \"$1.md\" -exec awk '/^[^ ]/{{p=0}} /^{field}:/{{p=1}} p' {{}} + | grep -oP '\\[\\[\\K[^]|]+'; }}\n"
+        step = " | tee /dev/stderr | while read -r n; do f \"$n\"; done"
+        return self.lines(sh(up + f"f {q(note)}" + step * (depth - 1)))
+
+    def missing(self, sh):
+        low = "tr A-Z a-z | sort -u"
+        return self.lines(sh(f"comm -23 <(grep -rhoP '\\[\\[\\K[^]|#]+' docs | {low}) "
+                             f"<(find docs -name '*.md' -printf '%f\\n' | sed 's/\\.md$//' | {low})"))
+
+    def unlinked(self, sh, note):
+        # Links are skipped whole, and so is every longer name that holds this one.
+        n = rx(note)
+        out = sh(f"L=$(find docs -name {q('*' + note + '*.md')} ! -name {q(note + '.md')} -printf '%f|' | sed 's/\\.md|/|/g')\n"
+                 f"grep -rlP \"(\\[\\[.*?\\]\\]|$L\\n)(*SKIP)(*F)|(?<!\\w){n}(?!\\w)\" docs")
+        return self.stems(out) - {note}
+
+    def phrase(self, sh, phrase):
+        return self.stems(sh(f"grep -rliF {q(phrase)} docs"))
+
+
+class SavedScript(Grep):
+    """A helper file an agent wrote once and keeps: every family is one short command."""
+    name = "saved-script"
+    HELPER = Path(__file__).resolve().parent / "vault_helper.py"
+
+    def __init__(self, root: Path):
+        super().__init__(root)
+        (root / "v.py").write_text(self.HELPER.read_text())
+
+    @classmethod
+    def setup_text(cls) -> str:
+        return cls.HELPER.read_text()
+
+    def ask(self, sh, *args):
+        out = sh("python3 v.py " + " ".join(q(str(a)) for a in args))
+        if "Traceback" in out:
+            raise RuntimeError(out.strip().split("\n")[-1])
+        return frozenset(x for x in out.split("\n") if x.strip())
+
+    def lookup(self, sh, note, field):
+        return self.ask(sh, "get", note, field)
+
+    def refs(self, sh, note):
+        return self.ask(sh, "refs", note)
+
+    def path(self, sh, a, b):
+        n = next(iter(self.ask(sh, "path", a, b)), "")
+        return int(n) if n.isdigit() else n or None
+
+    def neighbourhood(self, sh, note, kind, depth):
+        return self.ask(sh, "near", note, kind, depth)
+
+    def filter(self, sh, kind, f1, x, f2, y):
+        return self.ask(sh, "query", kind, f"{f1}={x}", f"{f2}={y}")
+
+    def ancestors(self, sh, note, field, depth):
+        return self.ask(sh, "up", note, field, depth)
+
+    def missing(self, sh):
+        return self.ask(sh, "missing")
+
+    def unlinked(self, sh, note):
+        return self.ask(sh, "unlinked", note)
+
+    def phrase(self, sh, phrase):
+        return self.ask(sh, "phrase", phrase)
+
+    def chain(self, sh, note, fields):
+        return self.ask(sh, "chain", note, *fields)
+
+    def common(self, sh, a, b):
+        return self.ask(sh, "refs", a, b)
+
+    def orphans(self, sh):
+        return self.ask(sh, "orphans")
+
+    def unset(self, sh, kind, field):
+        return self.ask(sh, "unset", kind, field)
+
+    def tagged(self, sh, tag):
+        return self.ask(sh, "tag", tag)
+
+
 # --- lorewright ------------------------------------------------------------------------------
+
+class NoSuchNote(Exception):
+    """The CLI said the vault has no note of that name: an answer, not a failure."""
+
 
 class Lorewright:
     name = "lorewright"
@@ -281,13 +497,21 @@ class Lorewright:
         self.sh = sh
         try:
             r.answer = getattr(self, task.family)(**task.args)
+        except NoSuchNote:
+            r.answer = frozenset()
         except Exception as e:
             r.failed = f"{type(e).__name__}: {e}"
         return r
 
     def lw(self, *args) -> dict | list:
-        out = self.sh(" ".join([q(self.exe)] + [q(a) for a in args] + ["--json"]))
-        return json.loads(out)
+        return self.read(self.sh(" ".join([q(self.exe)] + [q(a) for a in args] + ["--json"])))
+
+    @staticmethod
+    def read(out):
+        res = json.loads(out)
+        if isinstance(res, dict) and str(res.get("error", "")).startswith("no note called"):
+            raise NoSuchNote(res["error"])
+        return res
 
     @staticmethod
     def names(vals):
@@ -302,7 +526,7 @@ class Lorewright:
 
     def path(self, a, b):
         c = self.lw("chains", a, b, "--max", "1", "--len", "12", "--short", "--through-hubs")["chains"]
-        return len(c[0]) if c else None
+        return len(c[0]) if c else "none"
 
     def neighbourhood(self, note, kind, depth):
         d = self.lw("around", note, "--depth", str(depth), "--no-text", "--through-hubs",
@@ -333,6 +557,28 @@ class Lorewright:
     def phrase(self, phrase):
         return frozenset(h["name"] for h in self.lw("find", phrase, "--body", "--limit", "1000000")["hits"])
 
+    def chain(self, note, fields):
+        now = {note}
+        for f in fields:
+            now = {v for x in sorted(now) for v in self.names(self.lw("get", x, "--fields", f)["fields"].get(f) or [])}
+        return frozenset(now)
+
+    def found(self, expr):
+        return frozenset(r["name"] for r in self.lw("query", expr, "--limit", "1000000"))
+
+    def common(self, a, b):
+        # (`query 'links contains ...'` sees only links in the body.)
+        return self.refs(a) & self.refs(b)
+
+    def orphans(self):
+        return frozenset(r["name"] for r in self.lw("orphans"))
+
+    def unset(self, kind, field):
+        return self.found(f"{kind} && {field} == ''")
+
+    def tagged(self, tag):
+        return self.found(f"tags contains {tag}")
+
 
 class LorewrightText(Lorewright):
     """The same commands, costed on the CLI's text output (what an agent usually reads). The
@@ -344,7 +590,7 @@ class LorewrightText(Lorewright):
         self.sh(" ".join([q(self.exe)] + [q(a) for a in args]))
         p = subprocess.run([self.exe, *args, "--json"], cwd=self.root, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
-        return json.loads(p.stdout)
+        return self.read(p.stdout)
 
 
 def lorewright_exe() -> str | None:
