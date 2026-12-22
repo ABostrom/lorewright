@@ -38,7 +38,7 @@ date (`LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill` rewrites it).
 | Command | What you get |
 |---|---|
 | `get <note> [--fields a,b] [--section "History"] [--body]` | fields, a few fields, or one section |
-| `outline <note>` | headings with line counts |
+| `outline <note>` | headings, each with its section's lines and characters |
 | `context <note>` | fields, headings, links out, unwritten links, linked from: one call |
 | `query '<expr>' [--select a,b] [--count] [--limit n]` | matching notes, with chosen fields (`name`, `path`, `traits`, `tags`, `links` work too). `field == ''` finds notes with no value, `field != ''` notes with one |
 | `missing [--limit n]` | link targets with no note yet, most linked first |

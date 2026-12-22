@@ -1,0 +1,35 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='250' viewBox='0 0 760 250' font-family='-apple-system, Segoe UI, Helvetica, Arial, sans-serif'>
+<rect width='760' height='250' fill='#ffffff'/>
+<text x='16' y='26' font-size='16' font-weight='600' fill='#191919'>Average rank, seconds per search</text>
+<text x='16' y='46' font-size='12' fill='#666666'>48 problems (dataset x resample); bars join methods not significantly different</text>
+<line x1='230.0' y1='110' x2='530.0' y2='110' stroke='#191919'/>
+<line x1='230.0' y1='110' x2='230.0' y2='104' stroke='#191919'/>
+<text x='230.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>1</text>
+<line x1='290.0' y1='110' x2='290.0' y2='104' stroke='#191919'/>
+<text x='290.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>2</text>
+<line x1='350.0' y1='110' x2='350.0' y2='104' stroke='#191919'/>
+<text x='350.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>3</text>
+<line x1='410.0' y1='110' x2='410.0' y2='104' stroke='#191919'/>
+<text x='410.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>4</text>
+<line x1='470.0' y1='110' x2='470.0' y2='104' stroke='#191919'/>
+<text x='470.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>5</text>
+<line x1='530.0' y1='110' x2='530.0' y2='104' stroke='#191919'/>
+<text x='530.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>6</text>
+<line x1='230.0' y1='76' x2='295.3' y2='76' stroke='#191919' stroke-width='2'/>
+<text x='301.3' y='80' font-size='12' fill='#666666'>CD = 1.088</text>
+<polyline points='277.5,110 277.5,170 220,170' fill='none' stroke='#191919'/>
+<text x='216' y='174' font-size='13' text-anchor='end' fill='#191919'>talon (lexical) (1.79)</text>
+<polyline points='285.0,110 285.0,198 220,198' fill='none' stroke='#191919'/>
+<text x='216' y='202' font-size='13' text-anchor='end' fill='#191919'>grep (1.92)</text>
+<polyline points='348.8,110 348.8,226 220,226' fill='none' stroke='#191919'/>
+<text x='216' y='230' font-size='13' text-anchor='end' fill='#191919'>Ranked find (2.98)</text>
+<polyline points='430.0,110 430.0,226 540,226' fill='none' stroke='#191919'/>
+<text x='544' y='230' font-size='13' fill='#191919'>Search by meaning (4.33)</text>
+<polyline points='433.8,110 433.8,198 540,198' fill='none' stroke='#191919'/>
+<text x='544' y='202' font-size='13' fill='#191919'>talon (hybrid) (4.40)</text>
+<polyline points='505.0,110 505.0,170 540,170' fill='none' stroke='#191919'/>
+<text x='544' y='174' font-size='13' fill='#191919'>Meaning + find (5.58)</text>
+<line x1='273.5' y1='128' x2='289.0' y2='128' stroke='#191919' stroke-width='4'/>
+<line x1='281.0' y1='138' x2='352.8' y2='138' stroke='#191919' stroke-width='4'/>
+<line x1='426.0' y1='148' x2='437.8' y2='148' stroke='#191919' stroke-width='4'/>
+</svg>
