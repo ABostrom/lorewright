@@ -39,7 +39,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 - **Pick several**: Ctrl click, Shift click, Ctrl A. Right-click acts on all of them, as one undoable
   change: Open, Open in new tab, Copy link, Show on timeline, Rename…, Move to folder…, Set a
   field…, Add a trait…, Delete… (which warns if anything still links to them).
-- **Show on timeline** draws only these notes on the [[Timeline]]; **Show in graph** narrows the
+- **Show on timeline** (under **Show in**) draws only these notes on the [[Timeline]]; **Show in graph** narrows the
   [[Graph panel]] to them.
 
 How each trait's columns, chips, default order and sentence read can be tuned per vault
