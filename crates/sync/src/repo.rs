@@ -5,8 +5,10 @@
 //! `.lorewright/repo.toml` names another folder (`root = "../.."`, relative to the vault): for a
 //! wiki kept as its own repository inside the code it describes.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("git");
@@ -47,6 +49,27 @@ fn lines(s: String) -> Vec<String> {
         .collect()
 }
 
+/// The top of the repository `start` is in, as git says it. Every question needs it and starting git is
+/// most of what one costs, so it is remembered for as long as the same `.git` is the nearest.
+fn top_of(start: &Path) -> Result<PathBuf, String> {
+    static KNOWN: Mutex<BTreeMap<PathBuf, (PathBuf, PathBuf)>> = Mutex::new(BTreeMap::new());
+    let full = start.canonicalize().unwrap_or_else(|_| start.to_path_buf());
+    let nearest = full.ancestors().map(|a| a.join(".git")).find(|g| g.exists());
+    let known = || KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((git, top)) = known().get(&full)
+        && nearest.as_ref() == Some(git)
+    {
+        return Ok(top.clone());
+    }
+    let top = git(start, &["rev-parse", "--show-toplevel"])
+        .map_err(|_| format!("{} isn't in a git repository", start.display()))?;
+    let top = PathBuf::from(top.trim());
+    if let Some(git) = nearest {
+        known().insert(full, (git, top.clone()));
+    }
+    Ok(top)
+}
+
 /// The repository root for a vault.
 pub fn root(vault: &Path) -> Result<PathBuf, String> {
     #[derive(serde::Deserialize)]
@@ -61,9 +84,7 @@ pub fn root(vault: &Path) -> Result<PathBuf, String> {
         }
         Err(_) => vault.to_path_buf(),
     };
-    let top = git(&start, &["rev-parse", "--show-toplevel"])
-        .map_err(|_| format!("{} isn't in a git repository", start.display()))?;
-    let top = PathBuf::from(top.trim());
+    let top = top_of(&start)?;
     // A repository at the home folder or above it would let a plugin read far more than a
     // project: refuse it.
     if let Some(home) = dirs::home_dir()
@@ -183,13 +204,14 @@ pub fn files(root: &Path, folders: &[String]) -> Result<Vec<String>, String> {
 pub fn changed_since(root: &Path, rev: &str, folders: &[String]) -> Result<Vec<String>, String> {
     let r = safe_rev(rev)?;
     let within = Within::of(folders)?;
-    if !has_commit(root, r) {
-        return Err(format!("no commit '{rev}' in the repository"));
-    }
     // Files whose content differs between `rev` and HEAD: one tree comparison, fast even on
     // big repositories (walking every commit's file list took minutes on a 240,000-file one). Given
     // folders, git skips every tree outside them.
-    let mut out = within.ask(root, vec!["diff", "--name-only", "--no-renames", r, "HEAD"])?;
+    let asked = within.ask(root, vec!["diff", "--name-only", "--no-renames", r, "HEAD"]);
+    let mut out = asked.map_err(|why| match has_commit(root, r) {
+        true => why,
+        false => format!("no commit '{rev}' in the repository"),
+    })?;
     out.sort();
     out.dedup();
     Ok(out)

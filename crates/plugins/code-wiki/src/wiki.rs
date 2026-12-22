@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
 
 use lorewright_code_wiki_api as api;
 use lorewright_core::{Vault, glob, note::scalar};
@@ -105,6 +106,10 @@ fn why(problem: Problem) -> String {
     }
 }
 
+/// The names asked after so far, and whether each is a commit.
+#[derive(Default)]
+pub struct Known(Mutex<BTreeMap<String, bool>>);
+
 /// The code repository. Each question starts git, so it is asked few: once for every file the pages
 /// could cover, and once for each commit they were checked at.
 pub struct Code<'a> {
@@ -112,7 +117,7 @@ pub struct Code<'a> {
     pub repository: Repository,
     /// The files under the pages' folders, sorted ([`Code::list`]).
     listed: RefCell<Vec<String>>,
-    commits: RefCell<BTreeMap<String, bool>>,
+    commits: Arc<Known>,
 }
 
 impl<'a> Code<'a> {
@@ -122,19 +127,26 @@ impl<'a> Code<'a> {
             repository: REPOSITORY.ask(&seat, &All {}).map_err(why)?,
             seat,
             listed: RefCell::default(),
-            commits: RefCell::default(),
+            commits: Arc::default(),
         })
     }
 
+    /// With what others in the same check have learnt, and will.
+    pub fn knowing(self, commits: Arc<Known>) -> Self {
+        Code { commits, ..self }
+    }
+
     pub fn has(&self, commit: &str) -> Result<bool, String> {
-        if let Some(known) = self.commits.borrow().get(commit) {
+        // Held while git answers, so that rules side by side don't both ask.
+        let mut commits = self.commits.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(known) = commits.get(commit) {
             return Ok(*known);
         }
         let ask = Named {
             commit: commit.into(),
         };
         let has = COMMIT.ask(&self.seat, &ask).map_err(why)?.sha.is_some();
-        self.commits.borrow_mut().insert(commit.into(), has);
+        commits.insert(commit.into(), has);
         Ok(has)
     }
 
