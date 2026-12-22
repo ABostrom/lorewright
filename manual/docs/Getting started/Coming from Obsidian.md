@@ -23,7 +23,7 @@ open on one vault if you like. Lorewright notices changes made outside it and re
 **What carries over as it is**
 
 - Notes, folders, YAML frontmatter, `[[wikilinks]]` with `|display text` and `#heading` or `#^block`
-  anchors, `![[embeds]]`, `aliases:`, `tags:` and `#tags`, callouts (`> [!note]`) and
+  anchors, `![[embeds]]`, `aliases:`, `tags:` and `#tags`, callouts (`> [!note]`, folding with `-` and `+`), `==highlights==`, footnotes and
   `%% comments %%`. See [[Wikilinks]] and [[Callouts and comments]].
 - Templates: a trait can name the Obsidian template it came from ([[Templates]]).
 - The Timelines plugin's `aat-event-start-date` keys are read as dates ([[Dates]]).

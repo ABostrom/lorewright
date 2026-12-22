@@ -23,7 +23,7 @@ verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 
 The open note, in one of four modes (**Ctrl E** cycles them):
 
-- **Preview**: the note as it reads, links clickable, pictures in place, callouts drawn (a callout type a plugin gives meaning to, like `[!truth]`, in that plugin's colour).
+- **Preview**: the note as it reads, links clickable, pictures in place, `==highlights==` marked, footnotes (`[^1]` and `^[inline]`) numbered and listed at the end, callouts drawn and folding (a callout type a plugin gives meaning to, like `[!truth]`, in that plugin's colour).
 - **Live**: the preview, but you can type in it. The paragraph, heading, list item or table your
   cursor is in shows its Markdown; everything else shows as it reads.
 - **Split**: Markdown on the left, preview on the right.
@@ -64,6 +64,9 @@ The open note, in one of four modes (**Ctrl E** cycles them):
   or use [[Details]].
 - A click on a link follows it. To change a link's text, click beside it, or walk into it with the
   arrow keys.
+- The title of a callout that folds is a button, as in the preview: click its words below to type in it.
+- Footnotes show their numbers. Hover a number for its words, or click it to go to where they are
+  written.
 - While you search in the note (**Ctrl F**, with the cursor in the text) all of it shows as Markdown.
 - Task checkboxes can't be ticked with a click here; type the `x`.
 - Live is remembered: once you pick it, notes open in it until you pick another mode.

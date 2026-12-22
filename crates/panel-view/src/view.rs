@@ -76,6 +76,8 @@ pub struct PanelView {
     /// The vault's pictures by file, and the file to draw for each; None while a smaller copy of one
     /// too large for the screen is being made.
     pub(crate) pictures: HashMap<PathBuf, Option<Arc<std::path::Path>>>,
+    /// The callouts folded or opened by hand, by the place of the Markdown they are in.
+    pub(crate) folds: HashMap<u64, crate::callouts::Folds>,
     pub(crate) over: Over,
     pub(crate) jobs: crate::ask::Jobs,
     /// The waits it asked for, by key.
@@ -139,6 +141,7 @@ impl PanelView {
             canvases: HashMap::new(),
             blobs: HashMap::new(),
             pictures: HashMap::new(),
+            folds: HashMap::new(),
             over: Over::default(),
             jobs: Default::default(),
             waits: HashMap::new(),

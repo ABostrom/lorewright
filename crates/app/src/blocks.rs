@@ -100,6 +100,7 @@ fn block_at(lines: &[&str], i: usize, levels: &mut Vec<usize>) -> (Kind, usize) 
             || fence(l).is_some()
             || is_quote(l) != quoted
             || l.trim_start().starts_with("%%")
+            || !quoted && lorewright_core::footnotes::is_written(l)
             || item_indent(l).is_some() && !quoted;
         if starts_another {
             break;
@@ -258,12 +259,28 @@ pub fn place_in(source: &str, drawn: &str, at: usize) -> usize {
     if source == drawn {
         return at;
     }
+    // On a footnote's raised number, which the source has only as a label: beside it instead.
+    let rest = drawn[at..].split('\n').next().unwrap_or_default();
+    if rest.starts_with("](#fn-")
+        && let Some(number) = drawn[..at].rfind("<sup>")
+    {
+        if rest.find("</sup>").map(|n| n + "</sup>".len()) != Some(rest.len()) {
+            return place_in(source, drawn, number);
+        }
+        // The end of the line, which is as far from the last in both.
+        let lines = drawn[at..].matches('\n').count();
+        let mut ends = source.rmatch_indices('\n').map(|(n, _)| n);
+        return match lines {
+            0 => source.len(),
+            n => ends.nth(n - 1).unwrap_or(source.len()),
+        };
+    }
     let guess = if drawn.is_empty() {
         0
     } else {
         (at as f64 * source.len() as f64 / drawn.len() as f64) as usize
     };
-    let plain = |c: char| !"[]()*_`~=|>#\\\n".contains(c);
+    let plain = |c: char| !"[]()*_`~=|<>#\\\n".contains(c);
     let before: usize = drawn[..at]
         .chars()
         .rev()
@@ -474,6 +491,12 @@ mod tests {
         assert_eq!(place("road"), source.find("road").unwrap());
         assert_eq!(place_in(source, drawn, drawn.len()), source.len());
         assert_eq!(place_in("é", "é", 1), 0);
+
+        let source = "Ash.[^a] Oak.[^b]\nElm.";
+        let drawn = "Ash.<sup>[1](#fn-1)</sup> Oak.<sup>[2](#fn-2)</sup>\nElm.";
+        let place = |n: &str| place_in(source, drawn, drawn.find(n).unwrap());
+        assert_eq!(place("](#fn-1"), 4, "beside the label");
+        assert_eq!(place("](#fn-2"), 17, "the end of the line");
     }
 
     #[test]

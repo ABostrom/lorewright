@@ -17,6 +17,8 @@ use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::{ActiveTheme as _, ElementExt as _, Sizable as _, Size, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use lorewright_core::footnotes::{self, Footnotes};
+use lorewright_core::note;
 
 use super::NoteEditor;
 use crate::blocks::{self, Block, Kind};
@@ -32,6 +34,9 @@ const NEST: Pixels = px(24.);
 pub(super) struct Live {
     text: String,
     blocks: Vec<Block>,
+    footnotes: Footnotes,
+    /// The note's body with its links as plain words, for the cards of footnotes.
+    words: SharedString,
     /// The drawn blocks, by their Markdown, and by which of several alike.
     views: HashMap<(String, usize), Entity<TextViewState>>,
     /// Blocks as the plugins draw them, for the plugins of `plugins`.
@@ -80,6 +85,12 @@ impl Live {
         if self.text != text {
             self.text = text.to_string();
             self.blocks = blocks::split(text);
+            let body = note::split_frontmatter(text).1;
+            self.footnotes = Footnotes::of(body);
+            self.words = match self.footnotes.is_empty() {
+                true => SharedString::default(),
+                false => note::plain_links(body).into(),
+            };
         }
     }
 
@@ -238,9 +249,8 @@ impl NoteEditor {
                     // A picture or an embedded note stays in sight under its Markdown.
                     if block.lines == *lines
                         && self.live.source(i).trim_start().starts_with("![")
-                        && let Some((_, state)) = self.drawn_view(i, &mut drawing, cx)
+                        && let Some((_, _, inside)) = self.drawn_view(i, &mut drawing, cx)
                     {
-                        let inside = self.dress(TextView::new(&state), cx).into_any_element();
                         let kinds = (block.kind, block.kind);
                         column = column.child(self.piece(Piece::Beside, kinds, None, inside, cx));
                     }
@@ -248,10 +258,9 @@ impl NoteEditor {
                     continue;
                 }
             }
-            let view = self.drawn_view(i, &mut drawing, cx);
-            let inside = match &view {
-                Some((_, state)) => self.dress(TextView::new(state), cx).into_any_element(),
-                None => self.quiet(i, cx),
+            let (view, inside) = match self.drawn_view(i, &mut drawing, cx) {
+                Some((md, state, inside)) => (Some((md, state)), inside),
+                None => (None, self.quiet(i, cx)),
             };
             let place = Piece::Drawn(i, view);
             column = column.child(self.piece(place, (block.kind, block.kind), before.as_ref(), inside, cx));
@@ -289,14 +298,21 @@ impl NoteEditor {
 
     /// Block `i` as the preview would draw it, with the Markdown that was drawn. None if it draws
     /// nothing.
-    fn drawn_view(&mut self, i: usize, to: &mut Drawing, cx: &mut Context<Self>) -> Option<View> {
+    fn drawn_view(
+        &mut self,
+        i: usize,
+        to: &mut Drawing,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, Entity<TextViewState>, AnyElement)> {
         if matches!(self.live.blocks[i].kind, Kind::Fields | Kind::Comment) {
             return None;
         }
         let source = blocks::dedent(self.live.source(i));
         let drawn = self.drawn_block(&source, &mut to.missing);
-        let md = self.to_shown(&drawn, cx);
-        if md.trim().is_empty() {
+        let shown = self.to_shown(&self.live.footnotes.raise(&drawn), cx);
+        let md = shown.text;
+        // The words of a footnote nothing refers to aren't drawn.
+        if md.trim().is_empty() || footnotes::is_written(&md) {
             return None;
         }
         let n = to.alike.entry(md.clone()).or_default();
@@ -309,7 +325,13 @@ impl NoteEditor {
             .remove(&key)
             .unwrap_or_else(|| cx.new(|cx| TextViewState::markdown(&md, cx).hit_testable(true)));
         to.views.insert(key, state.clone());
-        Some((md, state))
+        let view = self.dress(
+            TextView::new(&state),
+            &shown.callouts,
+            self.live.words.clone(),
+            cx,
+        );
+        Some((md, state, view.into_any_element()))
     }
 
     /// A piece of the column with the space round it, noting where it ends up. `kind` and `last` are
@@ -568,6 +590,25 @@ impl NoteEditor {
         cx.notify();
     }
 
+    /// The number of footnote `n` was clicked: bring where it is written into sight. One written in
+    /// the sentence itself has no other place, and its words show on hover.
+    pub(super) fn live_footnote(&mut self, n: usize, _: &mut Window, cx: &mut Context<Self>) {
+        let live = &self.live;
+        let number = format!("<sup>{n}</sup> ");
+        let written = |i: &usize| live.footnotes.raise(live.source(*i)).starts_with(&number);
+        let top = live.places.borrow().iter().find_map(|(p, b)| match p {
+            Piece::Drawn(i, _) if written(i) => Some(b.top()),
+            _ => None,
+        });
+        if let Some(top) = top {
+            let view = live.scroll.bounds();
+            let to = live.scroll.offset().y - (top - view.top()) + view.size.height * 0.25;
+            let to = to.clamp(-live.scroll.max_offset().y, px(0.));
+            live.scroll.set_offset(point(px(0.), to));
+            cx.notify();
+        }
+    }
+
     /// A drag that began on a drawn block selects from there. One that began in the gap is the
     /// editor's own.
     fn live_drag(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -633,7 +674,10 @@ impl NoteEditor {
                 let near = hit
                     .and_then(|h| state.bounds_for_source_offset(h.offset(), h.affinity()))
                     .is_some_and(|c| (c.left() - at.x).abs() < cx.theme().font_size);
-                link = near && shown.is_some_and(|h| on_link(md, h));
+                // The title of a callout that folds is a button, as a link is.
+                let title = cx.theme().font_size * LINE + px(8.);
+                link = near && shown.is_some_and(|h| on_link(md, h))
+                    || folds(source) && at.y - bounds.top() < title;
                 let shown = shown.unwrap_or(if at.y > bounds.center().y { md.len() } else { 0 });
                 let own = blocks::dedent(source);
                 blocks::indented(source, blocks::place_in(&own, md, shown))
@@ -655,6 +699,13 @@ struct Spot {
     /// The top of the block, on screen.
     top: Option<Pixels>,
     link: bool,
+}
+
+/// Whether a block is a callout that folds: `> [!note]-` or `> [!note]+`.
+fn folds(source: &str) -> bool {
+    let marker = source.strip_prefix('>').map(|l| l.trim_start_matches(' '));
+    let after = marker.and_then(|l| l.strip_prefix("[!")?.split_once(']'));
+    after.is_some_and(|(_, l)| l.starts_with(['-', '+']))
 }
 
 /// Whether byte `at` of some Markdown is in the words of a link.
@@ -687,7 +738,7 @@ mod tests {
     // Rust's own, not the one `gpui_kit::*` brings in.
     use core::prelude::v1::test;
 
-    use super::{on_link, typing_lines};
+    use super::{folds, on_link, typing_lines};
     use crate::blocks::split;
 
     #[test]
@@ -701,6 +752,12 @@ mod tests {
         assert_eq!(at(2, 7), 0..3, "both blocks of a selection");
         assert_eq!(at(0, text.len()), 0..6);
         assert_eq!(typing_lines("", &[], 0..0), 0..1);
+    }
+
+    #[test]
+    fn callouts_that_fold() {
+        assert!(folds("> [!note]- Title\n> words") && folds(">[!tip|wide]+"));
+        assert!(!folds("> [!note] Title - x") && !folds("> [link]- x") && !folds("[!note]-"));
     }
 
     #[test]

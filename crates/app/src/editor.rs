@@ -13,6 +13,7 @@ use gpui_kit::*;
 use crate::state::drafts::{self, Clash};
 use crate::state::{Lore, LoreEvent, find_again, name_of};
 use crate::wikilinks;
+use lorewright_panel_view::callouts::{self, Folds};
 
 mod live;
 
@@ -82,6 +83,8 @@ pub struct NoteEditor {
     drawing: Option<Task<()>>,
     /// The note was saved and the check after it isn't back yet, so its answer goes in the status.
     awaiting_check: bool,
+    /// The callouts of this note folded or opened by hand in the preview.
+    folds: Folds,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -256,6 +259,7 @@ impl NoteEditor {
             drawn: None,
             drawing: None,
             awaiting_check: false,
+            folds: Folds::default(),
             _autosave: None,
             _subs: subs,
         };
@@ -875,6 +879,9 @@ impl NoteEditor {
         };
         let text = draft.map(|d| d.text.clone()).or_else(|| self.base.clone());
         self.agreed = text.unwrap_or_default();
+        if self.rel != rel {
+            self.folds = Folds::default();
+        }
         self.rel = rel;
         self.status = "".into();
         let text = self.agreed.clone();
@@ -1111,9 +1118,20 @@ impl NoteEditor {
     fn preview(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text(cx);
         let body = self.drawn_body(lorewright_core::note::split_frontmatter(&text).1, cx);
-        let source = self.to_shown(&body, cx);
-        let view = TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), source).selectable(true);
-        let view = self.dress(view, cx);
+        let shown = self.to_shown(&body, cx);
+        let text: SharedString = shown.text.into();
+        let view =
+            TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), text.clone()).selectable(true);
+        let scroll = self.preview_scroll.clone();
+        let view = self
+            .dress(view, &shown.callouts, text, cx)
+            // A footnote's number, or its way back, was clicked: bring its line into the upper part.
+            .on_reveal(move |line, window, _| {
+                let seen = scroll.bounds();
+                let to = scroll.offset().y - (line.top() - seen.top()) + seen.size.height * 0.25;
+                scroll.set_offset(point(px(0.), to.clamp(-scroll.max_offset().y, px(0.))));
+                window.refresh();
+            });
         div()
             .id("preview-scroll")
             .size_full()
@@ -1124,10 +1142,11 @@ impl NoteEditor {
 
     /// Markdown as notes are written, made into Markdown a `TextView` can draw: links to notes,
     /// embeds, callouts.
-    fn to_shown(&self, body: &str, cx: &App) -> String {
+    fn to_shown(&self, body: &str, cx: &App) -> wikilinks::Shown {
         let lore_r = self.lore.read(cx);
-        wikilinks::to_markdown_with(
+        wikilinks::shown(
             body,
+            &self.folds,
             &|t| {
                 lore_r
                     .vault
@@ -1148,61 +1167,100 @@ impl NoteEditor {
         )
     }
 
-    /// Pictures from the vault, and links that open notes and show what they reach.
-    fn dress(&self, view: TextView, cx: &mut Context<Self>) -> TextView {
+    /// Pictures from the vault, links that open notes and show what they reach, and the boxes of
+    /// `callouts`. `whole` has the words of the footnotes.
+    fn dress(
+        &self,
+        view: TextView,
+        callouts: &[callouts::Callout],
+        whole: SharedString,
+        cx: &mut Context<Self>,
+    ) -> TextView {
         let lore = self.lore.clone();
         let me = cx.entity().downgrade();
-        view.image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
-            Some(p) => ImageSource::from(p),
-            None => ImageSource::from(uri.to_string()),
-        })
-        .link_tooltip({
-            let lore = lore.clone();
-            move |url, _, cx| {
-                let peek = wikilinks::target_of(url)
-                    .and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
-                    .unwrap_or_else(|| crate::hover::Peek {
-                        title: url.to_string(),
-                        about: "Opens in your browser".into(),
-                        excerpt: String::new(),
-                    });
-                crate::hover::PeekCard::view(peek, cx)
+        let turn = {
+            let me = me.clone();
+            move |key: &str, _: &mut Window, cx: &mut App| {
+                let _ = me.update(cx, |e, cx| {
+                    e.folds.turn(key);
+                    cx.notify();
+                });
             }
-        })
-        .on_link_click(move |url, ev, window, cx| {
-            // Ctrl click (Cmd on a Mac): open the note in a new tab.
-            if ev.modifiers().secondary(cx)
-                && let Some(target) = wikilinks::target_of(url)
-                && !target.starts_with('#')
-                && lore.update(cx, |l, cx| l.follow_in_tab(&target, cx))
-            {
-                return;
-            }
-            if let Some(target) = wikilinks::target_of(url) {
-                // The clicked text goes away with the note; keep the keyboard here.
-                let _ = me.update(cx, |e, cx| e.focus_handle.focus(window, cx));
-                if let Some((name, h)) = target.split_once('#') {
-                    // `[[#Heading]]` is in this note; `[[Note#Heading]]` once it opens.
-                    let here = name.trim().is_empty();
-                    let _ = me.update(cx, |e, cx| {
-                        if here {
-                            e.jump_to_heading(h, window, cx)
-                        } else {
-                            e.jump = Some(h.to_string())
-                        }
-                    });
+        };
+        let fold = turn.clone();
+        // The text's links and pictures, which a callout's title has too.
+        let links = move |view: TextView| {
+            let (lore, me, fold, whole) = (lore.clone(), me.clone(), fold.clone(), whole.clone());
+            view.image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
+                Some(p) => ImageSource::from(p),
+                None => ImageSource::from(uri.to_string()),
+            })
+            .link_tooltip({
+                let lore = lore.clone();
+                move |url, _, cx| {
+                    let peek = crate::hover::Peek::in_note(&whole, url)
+                        .or_else(|| {
+                            wikilinks::target_of(url).and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
+                        })
+                        .unwrap_or_else(|| crate::hover::Peek {
+                            title: url.to_string(),
+                            about: "Opens in your browser".into(),
+                            excerpt: String::new(),
+                        });
+                    crate::hover::PeekCard::view(peek, cx)
                 }
-                let found = lore.update(cx, |l, cx| l.follow(&target, cx));
-                // A note not written yet: offer to create it, as Obsidian does.
-                if !found && !target.starts_with('#') {
-                    let name = target.split(['#', '^', '|']).next().unwrap_or("");
-                    let name = name.rsplit('/').next().unwrap_or(name).trim();
-                    crate::switcher::open_new_named(lore.clone(), name, window, cx);
+            })
+            .on_link_click(move |url, ev, window, cx| {
+                // A link in a callout's title doesn't fold it as well.
+                cx.stop_propagation();
+                if let Some(key) = wikilinks::fold_of(url) {
+                    return fold(&key, window, cx);
                 }
-            } else {
-                cx.open_url(url);
-            }
-        })
+                // Drawn whole, a note goes to its footnotes itself. A piece of it asks here.
+                if let Some(n) = url.strip_prefix("#fn-").and_then(|n| n.parse().ok()) {
+                    let _ = me.update(cx, |e, cx| e.live_footnote(n, window, cx));
+                    return;
+                }
+                // Ctrl click (Cmd on a Mac): open the note in a new tab.
+                if ev.modifiers().secondary(cx)
+                    && let Some(target) = wikilinks::target_of(url)
+                    && !target.starts_with('#')
+                    && lore.update(cx, |l, cx| l.follow_in_tab(&target, cx))
+                {
+                    return;
+                }
+                if let Some(target) = wikilinks::target_of(url) {
+                    // The clicked text goes away with the note; keep the keyboard here.
+                    let _ = me.update(cx, |e, cx| e.focus_handle.focus(window, cx));
+                    if let Some((name, h)) = target.split_once('#') {
+                        // `[[#Heading]]` is in this note; `[[Note#Heading]]` once it opens.
+                        let here = name.trim().is_empty();
+                        let _ = me.update(cx, |e, cx| {
+                            if here {
+                                e.jump_to_heading(h, window, cx)
+                            } else {
+                                e.jump = Some(h.to_string())
+                            }
+                        });
+                    }
+                    let found = lore.update(cx, |l, cx| l.follow(&target, cx));
+                    // A note not written yet: offer to create it, as Obsidian does.
+                    if !found && !target.starts_with('#') {
+                        let name = target.split(['#', '^', '|']).next().unwrap_or("");
+                        let name = name.rsplit('/').next().unwrap_or(name).trim();
+                        crate::switcher::open_new_named(lore.clone(), name, window, cx);
+                    }
+                } else {
+                    cx.open_url(url);
+                }
+            })
+        };
+        let how = callouts::Dress {
+            title: Arc::new(links.clone()),
+            turn: Arc::new(turn),
+            other: crate::look::colour("callout"),
+        };
+        callouts::dress(links(view), callouts, how)
     }
 }
 
