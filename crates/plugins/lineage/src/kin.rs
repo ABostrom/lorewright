@@ -305,10 +305,7 @@ mod tests {
         // The contract: a secret is told only to who may read it, and a word that names a third
         // person says who.
         let told = |reader: Trust, of: &str, steps: usize| {
-            let seat = Seat {
-                reader,
-                ..crate::full(&v)
-            };
+            let seat = crate::full(&v).reader(reader);
             let of = Of {
                 notes: Some(vec![format!("{of}.md")]),
                 steps,

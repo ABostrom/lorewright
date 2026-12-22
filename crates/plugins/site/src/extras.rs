@@ -19,11 +19,7 @@ use serde_json::{Value, json};
 pub fn extras(vault: &Vault, out: &Path, public: bool) -> Result<lorewright_site::Extras, String> {
     // A public site's lists are worked out from the vault with the unpublished notes and the secrets
     // cut out of it.
-    let seat = Seat {
-        vault,
-        schema: None,
-        reader: if public { Trust::Public } else { Trust::Full },
-    };
+    let seat = Seat::new(vault, None).reader(if public { Trust::Public } else { Trust::Full });
     let everyone = families::Of {
         notes: None,
         steps: 2,

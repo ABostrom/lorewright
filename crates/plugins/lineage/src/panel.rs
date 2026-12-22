@@ -19,13 +19,17 @@ use crate::tree::{
     house_key, house_of, lay_out,
 };
 
-// The tree is laid out in pixels, and shrunk whole when it doesn't fit.
-const CARD_W: f32 = 132.;
-const CARD_H: f32 = 44.;
-const COL_GAP: f32 = 24.;
-const ROW_GAP: f32 = 46.;
+// The tree is laid out in pixels. Its cards are narrowed first when it doesn't fit.
+const CARD_W: f64 = 132.;
+const CARD_H: f64 = 44.;
+const COL_GAP: f64 = 24.;
+/// The least room for one card and its gap; a tree wider than that allows is shrunk whole.
+const COL_LEAST: f64 = 80.;
+/// The gap left when cards are narrowed.
+const GAP_LEAST: f64 = 10.;
+const ROW_GAP: f64 = 46.;
 /// Bare room kept round the tree.
-const MARGIN: f32 = 12.;
+const MARGIN: f64 = 12.;
 
 pub fn spec() -> PanelSpec {
     PanelSpec {
@@ -84,6 +88,8 @@ struct FamilyPanel {
     down: usize,
     /// Goes up when the tree changes, so its layers are asked for again.
     rev: u64,
+    /// The canvas's width in pixels, once it is known.
+    room: Option<f64>,
     /// Adding someone to the open person's family: what they'll be, and the name typed so far.
     adding: Option<AddKin>,
     typed: String,
@@ -103,6 +109,7 @@ impl FamilyPanel {
             up: steps("up"),
             down: steps("down"),
             rev: 0,
+            room: None,
             adding: None,
             typed: String::new(),
             added: String::new(),
@@ -279,6 +286,17 @@ impl Panel for FamilyPanel {
             Event::VaultChanged => {
                 self.stale = true;
                 true
+            }
+            Event::Camera { width, .. } => {
+                self.refresh(cx.vault);
+                let card = |p: &Self| here(cx).map(|c| p.places(cx.vault, c).card);
+                let was = card(self);
+                self.room = Some(width.into());
+                let new = card(self) != was;
+                if new {
+                    self.fit(cx);
+                }
+                new
             }
             Event::Done { key, result } if key == "kin-added" => {
                 self.added = match result {
@@ -548,15 +566,19 @@ impl FamilyPanel {
 }
 
 /// Where each card's top middle is.
-struct Places(BTreeMap<usize, Point>);
+struct Places {
+    at: BTreeMap<usize, Point>,
+    /// How wide the cards are.
+    card: f64,
+}
 
 impl Places {
     /// The corners of the whole tree, with some room round it.
     fn bounds(&self) -> (Point, Point) {
-        let all = || self.0.values();
-        let x = all().map(|p| p.x.abs()).fold(0., f32::max) + CARD_W / 2. + MARGIN;
-        let top = all().map(|p| p.y).fold(0., f32::min) - MARGIN;
-        let bottom = all().map(|p| p.y).fold(0., f32::max) + CARD_H + MARGIN;
+        let all = || self.at.values();
+        let x = all().map(|p| p.x.abs()).fold(0., f64::max) + self.card / 2. + MARGIN;
+        let top = all().map(|p| p.y).fold(0., f64::min) - MARGIN;
+        let bottom = all().map(|p| p.y).fold(0., f64::max) + CARD_H + MARGIN;
         (at(-x, top), at(x, bottom))
     }
 }
@@ -564,15 +586,24 @@ impl Places {
 // The tree: cards in rows, a generation each, and the lines between them.
 impl FamilyPanel {
     fn places(&self, v: &Vault, c: usize) -> Places {
+        let rows = lay_out(&self.family, v, c, self.up, self.down).rows;
+        let widest = rows.iter().map(|(_, row)| row.len()).max().unwrap_or(1).max(1) as f64;
+        let full = CARD_W + COL_GAP;
+        let step = self
+            .room
+            .map_or(full, |w| ((w - 2. * MARGIN) / widest).clamp(COL_LEAST, full));
         let mut out = BTreeMap::new();
-        for (g, row) in lay_out(&self.family, v, c, self.up, self.down).rows {
-            let first = -(row.len() as f32 - 1.) / 2.;
+        for (g, row) in rows {
+            let first = -(row.len() as f64 - 1.) / 2.;
             for (k, i) in row.into_iter().enumerate() {
-                let x = (first + k as f32) * (CARD_W + COL_GAP);
-                out.insert(i, at(x, g as f32 * (CARD_H + ROW_GAP)));
+                let x = (first + k as f64) * step;
+                out.insert(i, at(x, g as f64 * (CARD_H + ROW_GAP)));
             }
         }
-        Places(out)
+        Places {
+            at: out,
+            card: (step - GAP_LEAST).min(CARD_W),
+        }
     }
 
     fn tree(&self, v: &Vault, c: usize) -> Node {
@@ -580,6 +611,7 @@ impl FamilyPanel {
         let layers = [layer("ties", self.rev), layer("cards", self.rev)];
         canvas("tree", from, to, layers)
             .prop("max-scale", 1)
+            .prop("watch-camera", true)
             .prop("min-zoom", 0.5)
             .prop("max-zoom", 6)
     }
@@ -588,8 +620,8 @@ impl FamilyPanel {
     /// side.
     fn tie_shapes(&self, places: &Places) -> Vec<Shape> {
         let mut out = Vec::new();
-        for (&i, &p) in &places.0 {
-            let on_tree = |k: &usize| places.0.get(k).map(|&q| (*k, q));
+        for (&i, &p) in &places.at {
+            let on_tree = |k: &usize| places.at.get(k).map(|&q| (*k, q));
             for (_, q) in self.family.children(i).iter().filter_map(on_tree) {
                 out.push(
                     line([at(p.x, p.y + CARD_H), q], 1.2)
@@ -618,11 +650,11 @@ impl FamilyPanel {
         let torn: BTreeSet<usize> = self
             .tensions
             .iter()
-            .filter(|t| places.0.contains_key(&t.a) && places.0.contains_key(&t.b))
+            .filter(|t| places.at.contains_key(&t.a) && places.at.contains_key(&t.b))
             .flat_map(|t| [t.a, t.b])
             .collect();
         let mut out = Vec::new();
-        for (&i, &p) in &places.0 {
+        for (&i, &p) in &places.at {
             let rival = torn.contains(&i);
             let word = if i == c {
                 rival.then(|| "rival side".to_string())
@@ -632,7 +664,7 @@ impl FamilyPanel {
                     .map(|w| self.family.marked(c, i, w))
                     .map(|w| if rival { format!("{w} · rival side") } else { w })
             };
-            self.card(&mut out, v, i, p, i == c, word.map(|w| (w, rival)));
+            self.card(&mut out, v, i, (p, places.card), i == c, word.map(|w| (w, rival)));
         }
         out
     }
@@ -644,14 +676,14 @@ impl FamilyPanel {
         out: &mut Vec<Shape>,
         v: &Vault,
         i: usize,
-        p: Point,
+        (p, wide): (Point, f64),
         open: bool,
         word: Option<(String, bool)>,
     ) {
         let n = &v.notes[i];
         let gone = dead(v, i);
-        let (left, top) = (p.x - CARD_W / 2., p.y);
-        let (corner, far) = (at(left, top), at(left + CARD_W, top + CARD_H));
+        let (left, top) = (p.x - wide / 2., p.y);
+        let (corner, far) = (at(left, top), at(left + wide, top + CARD_H));
         let edge = format!("trait:{}", house_key(v, i));
         // Only the edge fades: a see-through card would show the lines behind it.
         let faded = if gone { 0.45 } else { 1. };
@@ -682,12 +714,12 @@ impl FamilyPanel {
                 .prop("opacity", faded)
                 .prop("cursor", "pointer"),
         );
-        let mut write = |t: String, y: f32, size: f32, colour: &str, strong: bool| {
+        let mut write = |t: String, y: f64, size: f32, colour: &str, strong: bool| {
             let s = part(label(at(left + 12., top + y), t))
                 .size(size)
                 .colour(colour)
                 .prop("anchor", "left")
-                .prop("width", CARD_W - 20.);
+                .prop("width", wide - 20.);
             out.push(if strong { s.prop("strong", true) } else { s });
         };
         let name = if gone { "muted" } else { "text" };

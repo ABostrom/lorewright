@@ -209,13 +209,13 @@ fn a_note_lights_up_its_links_and_opens() {
 #[test]
 fn a_full_inner_ring_shows_its_names_when_pointed_at_or_zoomed_in() {
     let d = dir("full");
-    let many: String = (0..40).map(|i| format!("[[Spoke {i}]] ")).collect();
+    let many: String = (0..60).map(|i| format!("[[Spoke {i}]] ")).collect();
     std::fs::write(
         d.0.join("Hub.md"),
         format!("---\ncomponents: [region]\n---\n{many}"),
     )
     .unwrap();
-    for i in 0..40 {
+    for i in 0..60 {
         std::fs::write(
             d.0.join(format!("Spoke {i}.md")),
             "---\ncomponents: [character]\n---\n",
@@ -235,6 +235,14 @@ fn a_full_inner_ring_shows_its_names_when_pointed_at_or_zoomed_in() {
     };
     assert!(far.props.flag("only-near") && !close.props.flag("only-near"));
     assert_eq!(far.props.number("max-zoom"), close.props.number("min-zoom"));
+    // In a big window they have room as it is.
+    p.send(Event::Camera {
+        canvas: "graph".into(),
+        camera: Default::default(),
+        width: 1400.,
+        height: 1000.,
+    });
+    assert!(matches!(names(&p).as_slice(), [n] if !n.props.flag("only-near")));
 }
 
 #[test]

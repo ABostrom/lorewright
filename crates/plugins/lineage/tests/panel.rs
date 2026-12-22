@@ -196,6 +196,27 @@ fn a_card_opens_its_note_and_the_tree_comes_back_into_view() {
     assert_eq!(props.text("fill"), Some("hover"));
     assert_eq!(props.text("hover-fill"), Some("border"));
 
+    // In a narrow window the cards are narrowed, and the text keeps its size.
+    let across = |p: &Driver| {
+        let ends = &card(p, "Eve")[0].points;
+        ends[1].x - ends[0].x
+    };
+    let resize = |p: &mut Driver, width: f32| {
+        p.send(Event::Camera {
+            canvas: "tree".into(),
+            camera: Default::default(),
+            width,
+            height: 500.,
+        });
+    };
+    let full = across(&p);
+    resize(&mut p, 300.);
+    assert!(across(&p) < full);
+    assert!(matches!(p.asked().as_slice(), [Request::Show { points, .. }] if points[1].x <= 150.));
+    resize(&mut p, 900.);
+    assert_eq!(across(&p), full);
+    p.asked();
+
     // Two clicks on bare canvas bring the whole tree back.
     p.send(Event::Clicked(Click {
         key: "tree".into(),

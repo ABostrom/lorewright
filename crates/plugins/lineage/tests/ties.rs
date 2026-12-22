@@ -4,7 +4,7 @@ use lorewright_core::Vault;
 use lorewright_lineage::LINEAGE;
 use lorewright_lineage_api::{KIN, Of};
 use lorewright_plugin::contract::{Contract, Seat};
-use lorewright_plugin::{Info, Kind, Plugin, Plugins, Settings, Trust};
+use lorewright_plugin::{Info, Kind, Plugin, Plugins, Settings};
 use lorewright_ties::TIES;
 use lorewright_ties_api as ties;
 
@@ -60,11 +60,7 @@ fn any_plugin_may_say_who_is_whose_kin() {
     let vault = Vault::open(&root).unwrap();
     let _ = std::fs::remove_dir_all(&root);
     let told = |plugins: Vec<&'static dyn Plugin>, settings: &Settings| -> Vec<String> {
-        let seat = Seat {
-            vault: &vault,
-            schema: None,
-            reader: Trust::Full,
-        };
+        let seat = Seat::new(&vault, None);
         let of = Of {
             notes: None,
             steps: 2,

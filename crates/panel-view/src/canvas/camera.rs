@@ -234,8 +234,8 @@ impl View {
             }
             let zoom_y = if self.rules.even() { c.zoom_x } else { c.zoom_y };
             self.look = Look {
-                at: [c.x as f64, c.y as f64],
-                zoom: [c.zoom_x as f64, zoom_y as f64],
+                at: [c.x, c.y],
+                zoom: [c.zoom_x, zoom_y],
             };
             self.follow = Follow::Nothing;
             self.zoom_by(1., [self.size[0] / 2., self.size[1] / 2.]);
@@ -244,7 +244,7 @@ impl View {
         let r = Rect::around(
             points
                 .iter()
-                .map(|p| [p.x as f64, p.y as f64])
+                .map(|p| [p.x, p.y])
                 .filter(|p| p[0].is_finite() && p[1].is_finite()),
         );
         if r.is_empty() {
@@ -278,10 +278,10 @@ impl View {
 
     pub fn camera(&self) -> Camera {
         Camera {
-            x: self.look.at[0] as f32,
-            y: self.look.at[1] as f32,
-            zoom_x: self.look.zoom[0] as f32,
-            zoom_y: self.look.zoom[1] as f32,
+            x: self.look.at[0],
+            y: self.look.at[1],
+            zoom_x: self.look.zoom[0],
+            zoom_y: self.look.zoom[1],
         }
     }
 

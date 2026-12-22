@@ -90,11 +90,7 @@ impl Plugin for Lineage {
 
 /// The seat of whoever may read everything: the vault's keeper.
 pub(crate) fn full(vault: &lorewright_core::Vault) -> Seat<'_> {
-    Seat {
-        vault,
-        schema: None,
-        reader: lorewright_plugin::Trust::Full,
-    }
+    Seat::new(vault, None)
 }
 
 fn cmd_family(cx: &CommandCx, args: &[String]) -> Result<String, String> {

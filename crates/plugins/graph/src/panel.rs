@@ -16,7 +16,7 @@
 //! "Show in graph" fills it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 use lorewright_core::note::shorten;
 use lorewright_core::{Schema, Vault, query};
@@ -43,15 +43,13 @@ const CHAIN_LEN: usize = 6;
 const SUGGESTIONS: usize = 8;
 
 /// The outer ring's radius, in the canvas's units.
-const RADIUS: f32 = 100.;
+const RADIUS: f64 = 100.;
 /// The inner ring's, as a part of that, when there are two.
-const INNER: f32 = 0.55;
+const INNER: f64 = 0.55;
 /// Half of what the canvas shows at first: the ring, and room at the sides for names.
 const REACH: Point = Point { x: 165., y: 112. };
-/// Two steps out, the least space between inner notes for their names to show without pointing.
-const NAME_ROOM: f32 = 9.;
-/// How far to zoom in for them to show all the same.
-const CLOSER: f32 = 1.5;
+/// Two steps out, the least pixels between inner notes for their names to show without pointing.
+const NAME_ROOM: f64 = 15.;
 
 pub fn spec() -> PanelSpec {
     PanelSpec {
@@ -144,6 +142,8 @@ struct GraphPanel {
     typed: String,
     fields_only: bool,
     through_hubs: bool,
+    /// The pixels to one of the canvas's units when the whole picture is in view.
+    scale: f64,
 }
 
 /// A note in the picture.
@@ -181,6 +181,7 @@ impl GraphPanel {
             typed: String::new(),
             fields_only: flag("fields_only"),
             through_hubs: flag("through_hubs"),
+            scale: 2.,
         }
     }
 
@@ -331,6 +332,11 @@ impl Panel for GraphPanel {
             Event::VaultChanged => {
                 self.stale = true;
                 true
+            }
+            Event::Camera { width, height, .. } => {
+                let (across, down) = (f64::from(width) / REACH.x, f64::from(height) / REACH.y);
+                let was = std::mem::replace(&mut self.scale, across.min(down) / 2.);
+                self.depth > 1 && was != self.scale
             }
             Event::Query(q) => {
                 self.set_narrow(q, cx);
@@ -682,6 +688,7 @@ impl GraphPanel {
             [layer("links", rev), layer("notes", rev)],
         )
         .prop("focus-hover", true)
+        .prop("watch-camera", true)
         .prop("min-zoom", 0.5)
         .prop("max-zoom", 6)
         .grow();
@@ -747,7 +754,7 @@ impl GraphPanel {
     fn dots(&self, v: &Vault, c: usize) -> Vec<Dot> {
         let adj = &self.links.adj;
         let shown = |j: usize| self.keeps(j) && !self.hidden.contains(&first_trait(v, j));
-        let on = |r: f32, a: f32| at(r * a.cos(), r * a.sin());
+        let on = |r: f64, a: f64| at(r * a.cos(), r * a.sin());
 
         let mut inner: Vec<(String, usize)> = adj[c]
             .iter()
@@ -765,13 +772,13 @@ impl GraphPanel {
         // Each trait gets a slice of the circle in proportion to its count, with a gap between. The
         // gaps never take more than a quarter of the circle in all: a note linked to twenty kinds of
         // thing would otherwise have no room left for the notes themselves.
-        let groups = inner.chunk_by(|a, b| a.0 == b.0).count() as f32;
+        let groups = inner.chunk_by(|a, b| a.0 == b.0).count() as f64;
         let gap = if groups > 1. {
-            0.35f32.min(TAU * 0.25 / groups)
+            0.35f64.min(TAU * 0.25 / groups)
         } else {
             0.
         };
-        let step = (TAU - gap * groups) / inner.len().max(1) as f32;
+        let step = (TAU - gap * groups) / inner.len().max(1) as f64;
         let r = if self.depth > 1 { RADIUS * INNER } else { RADIUS };
         let mut angle = -FRAC_PI_2;
         for group in inner.chunk_by(|a, b| a.0 == b.0) {
@@ -799,10 +806,10 @@ impl GraphPanel {
                 );
             }
             outer.truncate(OUTER_MAX);
-            let step = TAU / outer.len().max(1) as f32;
+            let step = TAU / outer.len().max(1) as f64;
             dots.extend(outer.into_iter().enumerate().map(|(k, (parent, i))| Dot {
                 i,
-                at: on(RADIUS, -FRAC_PI_2 + (k as f32 + 0.5) * step),
+                at: on(RADIUS, -FRAC_PI_2 + (k as f64 + 0.5) * step),
                 ring: 2,
                 parent: Some(parent),
             }));
@@ -921,8 +928,9 @@ impl GraphPanel {
     fn note_shapes(&self, v: &Vault, c: usize, dots: &[Dot]) -> Vec<Shape> {
         let shown: BTreeSet<usize> = dots.iter().map(|d| d.i).collect();
         // Two steps out, the names of a full inner ring would lie across the outer one.
-        let inner = dots.iter().filter(|d| d.ring == 1).count().max(1) as f32;
-        let full = self.depth > 1 && RADIUS * INNER * TAU / inner < NAME_ROOM;
+        // This many times closer they have room.
+        let inner = dots.iter().filter(|d| d.ring == 1).count() as f64;
+        let closer = NAME_ROOM * inner / (RADIUS * INNER * TAU * self.scale);
         let mut out = Vec::new();
         let mut spots = Vec::new();
         for d in dots {
@@ -939,9 +947,9 @@ impl GraphPanel {
                 .prop("halo", true)
                 .prop("cursor", "pointer")
                 .prop(if d.i == c { "strong" } else { "cull" }, true);
-            if full && d.ring == 1 {
-                let lit = name.clone().prop("only-near", true).prop("max-zoom", CLOSER);
-                out.extend([lit, name.prop("min-zoom", CLOSER)]);
+            if self.depth > 1 && d.ring == 1 && closer > 1. {
+                let lit = name.clone().prop("only-near", true).prop("max-zoom", closer);
+                out.extend([lit, name.prop("min-zoom", closer)]);
             } else {
                 out.push(name);
             }
@@ -971,7 +979,7 @@ fn keys<'a>(of: impl IntoIterator<Item = &'a String>) -> Vec<String> {
 }
 
 /// The point `part` of the way from `a` to `b`.
-fn between(a: Point, b: Point, part: f32) -> Point {
+fn between(a: Point, b: Point, part: f64) -> Point {
     at(a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part)
 }
 
