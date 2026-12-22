@@ -7,11 +7,14 @@ license.workspace = true
 
 [features]
 # The desktop panel. Without it the crate is only the plugin's name and switch, for the CLI.
-ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:regex"]
+ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 
 [dependencies]
 lorewright-plugin = { path = "../../plugin" }
 lorewright-core = { path = "../../core" }
+lorewright-panel = { path = "../../panel" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }
-regex = { workspace = true, optional = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
