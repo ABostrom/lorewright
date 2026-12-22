@@ -40,11 +40,11 @@ jobs:
       - name: Build the APK (phones, and the emulator below)
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          npm install --no-save --no-package-lock @tauri-apps/cli@2
-          npx tauri android init --ci --skip-targets-install
-          npx tauri icon ../assets/logo-512.png --output /tmp/icons
+          npm ci
+          npm run tauri -- android init --ci --skip-targets-install
+          npm run tauri -- icon ../assets/logo-512.png --output /tmp/icons
           cp -r /tmp/icons/android/* src-tauri/gen/android/app/src/main/res/
-          npx tauri android build --ci --apk --target aarch64 x86_64
+          npm run tauri -- android build --ci --apk --target aarch64 x86_64
       # A key made for this run. Android refuses an update signed with another key, so a newer build
       # goes on only after the older one is removed. Proper releases will need a key that is kept.
       - name: Sign it
