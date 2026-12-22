@@ -14,9 +14,9 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 ## In short
 
-An installed copy (from `Lorewright-win-Setup.exe`) checks GitHub for updates when it starts and
+An installed copy (from `Lorewright-win-Setup.exe`, or `Lorewright-osx-Setup.pkg` on a Mac) checks GitHub for updates when it starts and
 every four hours, downloads one in the background, and shows **Restart to update** in the top bar.
-A portable copy never updates itself.
+A portable copy on Windows never updates itself.
 
 ## Details
 
@@ -25,6 +25,7 @@ A portable copy never updates itself.
 - **Check for updates** in the ☰ menu or the palette checks now; the outcome shows in
   [[Background tasks]]: up to date, ready (restart), not installed (portable), or couldn't reach
   GitHub.
+- The Mac app is built after the Windows one, so a new version reaches Macs up to an hour later.
 - While the window is in the background, timed checks wait until you come back to it, and the app
   draws less, so a game running beside it keeps its frame rate.
 - Releases come from

@@ -19,6 +19,11 @@ Install it with `Lorewright-win-Setup.exe` from the newest
 `Lorewright.exe`. The Linux command line tool is `lorewright-linux-x64.tar.gz` on the same release. Click **Open vault…** and pick the folder with your notes (the one holding
 `.types/`, if it has one). It remembers the vault next time. `lorewright init` starts a new vault from a command line.
 
+There is a **Mac** app too, as a beta: `Lorewright-osx-Setup.pkg`, on the newest release that has
+one. macOS asks you to allow it first; see
+[Install Lorewright](manual/docs/Getting%20started/Install%20Lorewright.md). On a Mac, read Cmd for
+Ctrl below.
+
 - **Left, Outliner:** the folders. Type in the filter box to find a note by name.
 - **Centre, the note:** Preview, Split or Markdown (Ctrl E cycles). Edits save themselves a moment
   after you stop typing; Ctrl S saves at once. Wikilinks in the preview are clickable.

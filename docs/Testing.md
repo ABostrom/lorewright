@@ -19,6 +19,9 @@ updates. Copies installed before the repo went public look in `ABostrom/lorewrig
 instead; while the repository variable `RELEASES_REPO` is set, each build goes there too, so
 they update once onto a build that looks here.
 
+`mac.yml` then builds the Mac app, tries it with `scripts/try-mac-app.sh`, and adds it to the release.
+It also runs on a pull request that changes the Mac parts, with all the tests on a Mac.
+
 `scripts/release-local.sh` is the fallback when Actions can't run. It builds what `release.yml`
 builds, on Linux (or WSL), and publishes it to this repo: the Velopack installer and update package that installed copies
 update to, plus the zip and the Linux CLI on the "latest" pre-release. `--setup` installs the tools
