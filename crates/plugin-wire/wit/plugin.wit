@@ -131,6 +131,10 @@ interface vault {
     record row { note: string, fields: list<list<string>>, more: list<prop> }
     rows: func(query: string, fields: list<string>) -> result<list<row>, string>;
 
+    /// The text of a note's file, which isn't always to be found under `docs`: in a vault without a
+    /// folder of its own for the notes, those at the top aren't. Only at full trust.
+    text: func(path: string) -> option<string>;
+
     /// What the other plugins hide in a body: those that are on, or else one of `keepers-off`.
     hides: func(body: string, keeper-off: option<string>) -> list<hidden>;
 

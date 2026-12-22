@@ -109,6 +109,21 @@ fn run(p: &Package, v: &Vault, words: &[&str]) -> Result<String, String> {
     run_with(p, v, false, words)
 }
 
+/// With no folder for the notes, those at the top are beside `.git` and the like, which no plugin sees.
+#[test]
+fn it_changes_a_note_at_the_top_of_a_vault_without_a_docs_folder() {
+    let p = package!();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Edda.md"), "---\n# why\nrole: heir\n---\nOpen.").unwrap();
+    let v = Vault::open(dir.path()).unwrap();
+    assert_eq!(run(p, &v, &["ops"]).unwrap(), "written");
+    let now = std::fs::read_to_string(dir.path().join("Edda.md")).unwrap();
+    assert!(
+        now.starts_with("---\n# why\nrole: heir\n---\n") && now.contains("Hello."),
+        "{now}"
+    );
+}
+
 /// From 2.0.0 on, a package built for one version runs on every later 2.x. So the test plugin as it was
 /// built for each release is kept in `kept/<version>/`, and has to go on working.
 #[test]

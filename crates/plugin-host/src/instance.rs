@@ -342,6 +342,12 @@ impl wit::vault::Host for State {
             .collect())
     }
 
+    fn text(&mut self, path: String) -> Option<String> {
+        let seat = self.lent().ok().filter(|s| s.reader == Trust::Full)?;
+        seat.vault.index_of(&path)?;
+        seat.vault.read_file(&path)
+    }
+
     fn hides(&mut self, body: String, keeper_off: Option<String>) -> Vec<wit::types::Hidden> {
         let found = self.hosting(|s| match keeper_off {
             Some(id) => visibility::idle()

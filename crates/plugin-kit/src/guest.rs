@@ -182,6 +182,7 @@ impl Here {
         if news.fresh {
             let files = news.files.unwrap_or_default();
             self.vault = Vault::assemble(PathBuf::from("/vault"), PathBuf::from(news.docs), notes, files);
+            self.vault.or_read_from(host::vault::text);
         } else {
             self.vault.sync(notes, &news.gone);
             if let Some(files) = news.files {

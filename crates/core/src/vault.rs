@@ -20,6 +20,8 @@ pub struct Vault {
     attachments: HashMap<String, PathBuf>,
     /// Files, notes included, as a planned change would leave them: see [`Vault::read_file`].
     planned: HashMap<String, Option<String>>,
+    /// Where a sandbox gets the text of a note it can't reach as a file.
+    elsewhere: Option<fn(&str) -> Option<String>>,
     stamp: u64,
 }
 
@@ -50,6 +52,7 @@ impl Vault {
             files: BTreeSet::new(),
             attachments: HashMap::new(),
             planned: HashMap::new(),
+            elsewhere: None,
             stamp: new_stamp(),
         }
     }
@@ -170,6 +173,7 @@ impl Vault {
             files,
             attachments,
             planned: HashMap::new(),
+            elsewhere: None,
             stamp: new_stamp(),
         })
     }
@@ -183,8 +187,15 @@ impl Vault {
             // As a transaction reads it: a stray byte that isn't UTF-8 doesn't lose the file.
             None => std::fs::read(self.path_of(rel))
                 .ok()
-                .map(|b| String::from_utf8_lossy(&b).into_owned()),
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .or_else(|| self.elsewhere?(rel)),
         }
+    }
+
+    /// Ask `text` for a file that [`Vault::read_file`] doesn't find: in a sandbox, where not every note
+    /// is there as a file.
+    pub fn or_read_from(&mut self, text: fn(&str) -> Option<String>) {
+        self.elsewhere = Some(text);
     }
 
     /// The files [`Vault::read_file`] answers for without the disk, with their text.

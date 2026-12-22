@@ -80,7 +80,8 @@ files at all. So the plain way, going through `cx.vault.notes`, is the safe one.
 readers itself, with `visibility::cut`, cuts what every other plugin hides too, and `unkept` names those
 that are off.
 
-`std::fs` works on those folders. Two traps: a path that climbs out of one folder into another
+`std::fs` works on those folders; read a note's own file with `cx.vault.read_file`, since in a vault with no
+folder for its notes the ones at the top aren't files the plugin can see. Two traps: a path that climbs out of one folder into another
 (`maps/../images/a.png`) is refused, so build it with `lorewright_core::walk::beside`; and the
 `walkdir` crate finds nothing there, so use `lorewright_core::walk::files`.
 
