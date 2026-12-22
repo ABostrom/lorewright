@@ -239,8 +239,10 @@ impl Vault {
             Some(i) if i > 0 => base[i..].to_lowercase(),
             _ => String::new(),
         };
-        if !ext.is_empty() && ext != ".md" {
-            return self.files.contains(&base.to_lowercase()).then_some(Target::File);
+        // A dot in the name is not always an extension: `[[v1.2.0]]` or `[[Dr. Vel]]` name notes.
+        // An attachment by that file name wins, as in Obsidian; otherwise look for a note.
+        if !ext.is_empty() && ext != ".md" && self.files.contains(&base.to_lowercase()) {
+            return Some(Target::File);
         }
         let key = base.strip_suffix(".md").unwrap_or(base).to_lowercase();
         let hits = self.by_stem.get(&key)?;
@@ -558,5 +560,23 @@ mod closest_tests {
             closest("provnce", ["province", "continent"]).as_deref(),
             Some("province")
         );
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::{Target, Vault};
+
+    #[test]
+    fn a_dot_in_a_note_name_is_not_an_extension() {
+        let mut v = Vault::empty();
+        v.put_many([
+            ("Releases/v1.2.0.md", Some("# v1.2.0\n")),
+            ("People/Dr. Vel.md", Some("# Dr. Vel\n")),
+        ]);
+        assert!(matches!(v.resolve("v1.2.0"), Some(Target::Note(_))));
+        assert!(matches!(v.resolve("V1.2.0"), Some(Target::Note(_))));
+        assert!(matches!(v.resolve("Dr. Vel"), Some(Target::Note(_))));
+        assert!(v.resolve("map.png").is_none());
     }
 }
