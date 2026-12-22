@@ -72,7 +72,10 @@ fn any_plugin_may_say_who_is_whose_kin() {
             let kin = k.kin.iter().map(|r| format!("{} {}", r.note, r.word));
             format!("{}: {}", k.note, kin.collect::<Vec<_>>().join(", "))
         };
-        all.unwrap().iter().map(line).collect()
+        // The notes come in the vault's order, which is the disk's.
+        let mut lines: Vec<String> = all.unwrap().iter().map(line).collect();
+        lines.sort();
+        lines
     };
 
     let usual = ["Ada.md: Bram.md child", "Bram.md: Ada.md parent"];
