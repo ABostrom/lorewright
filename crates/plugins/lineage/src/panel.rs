@@ -587,7 +587,7 @@ impl Places {
 impl FamilyPanel {
     fn places(&self, v: &Vault, c: usize) -> Places {
         let rows = lay_out(&self.family, v, c, self.up, self.down).rows;
-        let widest = rows.iter().map(|(_, row)| row.len()).max().unwrap_or(1).max(1) as f64;
+        let widest = rows.values().map(Vec::len).max().unwrap_or(1).max(1) as f64;
         let full = CARD_W + COL_GAP;
         let step = self
             .room
