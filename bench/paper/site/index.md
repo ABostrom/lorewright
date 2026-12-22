@@ -1,9 +1,9 @@
 ---
 layout: default
-title: "The linked notes bake off: an archive and an experimental evaluation of search methods for LLM agents"
+title: "The Linked Notes Archive: an experimental evaluation of search methods for LLM agents"
 ---
 
-# The linked notes bake off: an archive and an experimental evaluation of search methods for LLM agents
+# The Linked Notes Archive: an experimental evaluation of search methods for LLM agents
 
 Aaron Bostrom
 

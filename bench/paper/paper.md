@@ -1,4 +1,4 @@
-# The linked notes bake off: an archive and an experimental evaluation of search methods for LLM agents
+# The Linked Notes Archive: an experimental evaluation of search methods for LLM agents
 
 {{author}}
 
