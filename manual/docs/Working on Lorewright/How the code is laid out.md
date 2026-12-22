@@ -26,7 +26,7 @@ A small core, a plugin host, plugins, and three front ends (desktop, CLI, websit
 | `crates/calendar-model` (`lorewright-calendar-model`) | the calendar file, dates, day maths and the timeline's layout: a model the Timeline and Calendar plugins, the website and its browser app share |
 | `crates/plugin-ui` | how a plugin adds a panel: `Host`, `ViewSpec`, background tasks |
 | `crates/plugins/*` | one crate per built-in plugin; panels behind a `ui` feature. `vault-rules` holds the structural checker rules |
-| `crates/plugins/*/api`, `ties/graph`, `map/data` | what a plugin offers others: its contracts and services (contract crates) and models. No crate but the registry links a plugin itself |
+| `crates/plugins/*/api`, `ties/graph`, `map/data` | what a plugin offers others: its contracts (contract crates) and models. No crate but the registry links a plugin itself |
 | `crates/pictures` | small copies of pictures for the website and the map panel |
 | `crates/gen` (`lorewright-gen`) | the generator engine: pickers, pipelines, names, validators, fixers |
 | `crates/build` (`lorewright-build`) | map files, nested maps, place maps, region fill, tracing |

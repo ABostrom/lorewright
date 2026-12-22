@@ -342,13 +342,13 @@ let field = lorewright_plugin::config::of("stamp").text("field");   // flag(), n
 ```
 
 A plugin reads only its own settings. Another plugin's are that plugin's business: if others
-need a value, it offers it as a service.
+need a value, it answers it in a contract.
 
 ## Everything a plugin adds, as one value
 
 `Plugins::installed(&settings, root)` builds an `Installed` value with everything the switched-on
 plugins add (rules, traits, exporters, importers, callouts, hiders, actions, hook points, hooks,
-services, renderers, completers, commands, build steps, and the vault's plugin settings) without
+contracts, renderers, completers, commands, build steps, and the vault's plugin settings) without
 installing any of it. `Plugins::install` builds it and swaps it in as one
 `lorewright_core::snapshot::Snapshot`, an `Arc` behind one lock. Everything that asks what is
 installed (`check::rules()`, `hook::at()`, `lorewright_plugin::exporters()`, `config::value()`...)
@@ -377,47 +377,21 @@ The other plugin's one is left out and the rest of that plugin works as usual. `
 prints a note for each clash (`clashes` with `--json`), including a command named like one of the
 CLI's own, and the Plugins page says it on the row of the plugin that lost the name; in code they are `Installed::clashes`.
 
-## Dependencies and services
+## Dependencies and contracts
 
 `fn requires(&self) -> &'static [&'static str]` names the plugins one can't work without. It
 runs after them, and stays off while any is off or missing: `lorewright plugins` and the Plugins
 page say what it is waiting for, and switching it on switches them on too (`plugins --off ties`
 says which plugins go quiet with it).
 
-### Services: using what another plugin does
+### Contracts: using what another plugin does
 
 No plugin links another plugin's crate, and neither does the website: only `lorewright-registry`
-does, and a test there (`nothing_else_links_a_plugin_crate`) fails the build otherwise. A plugin
-offers what others may use as a **service**, declared in a small **contract crate** beside it: a
-`ServiceKey` (the name and its type together), the service's type, and plain data.
-
-```rust
-// the contract crate, with no plugin code in it
-pub const GREETER: ServiceKey<Greeter> = ServiceKey::new("hello.greeter");
-
-// the plugin offers it
-fn services(&self) -> Vec<Service> { vec![GREETER.offer(&MINE)] }
-
-// anyone reads it: None while that plugin is off or missing
-let Some(greeter) = hello_api::GREETER.get() else { return Ok(Vec::new()) };
-```
-
-None of Lorewright's own plugins offers one any more: what they do for one another is a contract, below.
-
-So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
-needs a map plugin on; secret kin ties need Knowledge on.
-
-Code with no plugin in it goes in a model crate anyone may depend on: `lorewright-calendar-model`
-(dates and calendars), `lorewright-ties-graph` (the tie graph and the kinship maths), the Map's
-`lorewright-map-data`, `lorewright-pictures`. Dev-dependencies don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
-none were installed; reading a service needs no such check.
-
-### Contracts: the same, as plain data (2.0)
-
-A service hands over Rust functions, so both plugins must be built into one program. A **contract**
-([`contract`](../crates/plugin/src/contract.rs)) carries JSON instead, so the two may run in
-sandboxes, be built apart and be replaced one at a time. It is a name, a version and some functions,
-declared once in a contract crate:
+does, and a test there (`nothing_else_links_a_plugin_crate`) fails the build otherwise. What a plugin
+does for others is a **contract** ([`contract`](../crates/plugin/src/contract.rs)): a name, a version and
+some functions that take and give JSON, so the two may run in sandboxes, be built apart and be replaced
+one at a time. It is declared once, in a small **contract crate** beside the plugin with no plugin code
+in it:
 
 ```rust
 pub const KIN: Function<Of, Vec<Relative>> = Function::new("lorewright.kin", "1.0", "of");
@@ -427,11 +401,19 @@ fn contracts(&self) -> Vec<Contract> {
     vec![Contract::new("lorewright.kin", "1.0", "Who is related to whom").answer(&KIN, |seat, of| ..)]
 }
 
-// anyone who says so asks; `Problem::Unavailable`
+// anyone who says so asks
 fn uses(&self) -> Vec<Use> { vec![KIN.used("Family trees")] }
-// ... `Problem::Unavailable` is an ordinary answer, to carry on without
+// `Problem::Unavailable` is an ordinary answer: nobody provides it, so carry on without
 let kin = KIN.ask(&seat, &Of { note });
 ```
+
+So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
+needs a map plugin on; secret kin ties need Knowledge on.
+
+Code with no plugin in it goes in a model crate anyone may depend on: `lorewright-calendar-model`
+(dates and calendars), `lorewright-ties-graph` (the tie graph and the kinship maths), the Map's
+`lorewright-map-data`, `lorewright-pictures`. Dev-dependencies don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
+none were installed; asking a contract needs no such check.
 
 | Contract | Crate | Gives | Asked by |
 |---|---|---|---|

@@ -483,10 +483,6 @@ mod tests {
             let there = hook::at(h.point).iter().any(|x| x.plugin == id);
             look("hook", h.point, there);
         }
-        for s in p.services() {
-            let owner = lorewright_plugin::service_owner(s.name);
-            look("service", s.name, owner == Some(id));
-        }
         for c in p.contracts() {
             let offers = lorewright_plugin::offers().unwrap();
             let there = offers
@@ -529,7 +525,6 @@ mod tests {
             + p.actions().len()
             + p.points().len()
             + p.hooks().len()
-            + p.services().len()
             + p.contracts().len()
             + p.renderers().len()
             + p.completions().len()
@@ -540,7 +535,7 @@ mod tests {
 
     /// Everything a plugin adds can be got at while it is on, and none of it once it is off:
     /// its commands, build steps, rules, traits, exporters, importers, callouts, actions, hook
-    /// points, hooks, services, renderers, completers, settings and what it hides. Asked through
+    /// points, hooks, contracts, renderers, completers, settings and what it hides. Asked through
     /// the getters everything else uses, for every built-in plugin and for extensions. (Its
     /// panels go too: the app makes them from the same switches, and the desktop e2e flow checks
     /// that.)

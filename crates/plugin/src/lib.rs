@@ -245,14 +245,8 @@ pub trait Plugin: Sync {
         &[]
     }
 
-    /// Things other plugins may use, by name, instead of compiling this plugin in: a graph
-    /// builder, map pages, claims. Declare a [`ServiceKey`] for each in a contract crate.
-    fn services(&self) -> Vec<Service> {
-        Vec::new()
-    }
-
     /// The contracts it provides: what it does for other plugins, as plain data, so that neither
-    /// links the other ([`contract`]). These replace [`Plugin::services`] on the way to 2.0.
+    /// links the other ([`contract`]).
     fn contracts(&self) -> Vec<contract::Contract> {
         Vec::new()
     }
@@ -412,14 +406,6 @@ impl Job {
     }
 }
 
-/// A value a plugin offers others by name. The type is agreed between the two plugins; a
-/// reader asking for the wrong type gets None.
-#[derive(Clone, Copy)]
-pub struct Service {
-    pub name: &'static str,
-    pub value: &'static (dyn std::any::Any + Send + Sync),
-}
-
 /// What the plugins offer one another and the CLI and app, beside what they add to the core: the
 /// host's half of the installed [`Snapshot`], swapped together with the core's.
 #[derive(Clone, Default)]
@@ -429,8 +415,7 @@ pub struct Offers {
     pub exporters: Vec<Exporter>,
     pub importers: Vec<Importer>,
     pub callouts: Vec<Callout>,
-    /// Each with the plugin it comes from, as are the next three.
-    pub services: Vec<(&'static str, Service)>,
+    /// Each with the plugin it comes from, as are the next two.
     pub contracts: Vec<(&'static str, contract::Contract)>,
     pub commands: Vec<(&'static str, Command)>,
     pub build_steps: Vec<(&'static str, BuildStep)>,
@@ -463,79 +448,14 @@ fn offered<T: Default>(part: impl FnOnce(&Offers) -> T) -> T {
     offers().map(|o| part(&o)).unwrap_or_default()
 }
 
-/// A service's name together with its type, declared once in the provider's contract crate (a
-/// small crate beside the plugin: the key, the service's type and plain data, no plugin code).
-/// The provider offers with it and a reader gets with it, so neither can disagree on the type and
-/// the reader never links the provider:
-///
-/// ```
-/// # use lorewright_plugin::{Service, ServiceKey};
-/// pub struct Greeter { pub greet: fn(&str) -> String }
-/// pub const GREETER: ServiceKey<Greeter> = ServiceKey::new("hello.greeter");
-/// // The provider's `services()`:
-/// static MINE: Greeter = Greeter { greet: |n| format!("Hello {n}") };
-/// let offered: Service = GREETER.offer(&MINE);
-/// // A reader: None while no switched-on plugin offers it.
-/// let words = GREETER.get().map(|g| (g.greet)("Edda"));
-/// # assert!(offered.name == "hello.greeter" && words.is_none());
-/// ```
-pub struct ServiceKey<T> {
-    name: &'static str,
-    of: std::marker::PhantomData<fn() -> T>,
-}
-
-impl<T: std::any::Any + Send + Sync> ServiceKey<T> {
-    /// Name it `<plugin id>.<what>`.
-    pub const fn new(name: &'static str) -> Self {
-        ServiceKey {
-            name,
-            of: std::marker::PhantomData,
-        }
-    }
-
-    pub fn name(&self) -> &'static str {
-        self.name
-    }
-
-    /// The entry for a provider's [`Plugin::services`].
-    pub fn offer(&self, value: &'static T) -> Service {
-        Service {
-            name: self.name,
-            value,
-        }
-    }
-
-    /// The service, while a plugin that offers it is switched on.
-    pub fn get(&self) -> Option<&'static T> {
-        service::<T>(self.name)
-    }
-}
-
-/// A switched-on plugin's service, by name, as the type it was offered as.
-pub fn service<T: 'static>(name: &str) -> Option<&'static T> {
-    offers()?
-        .services
-        .iter()
-        .find(|(_, s)| s.name == name)
-        .and_then(|(_, s)| s.value.downcast_ref::<T>())
-}
-
 /// Whether plugin `id` runs in this vault. False when no plugins were installed, so a caller that
 /// forgot to install gets nothing extra rather than everything; a test installs what it needs.
-/// To use what another plugin does, read its service ([`ServiceKey`]) instead: that needs neither
-/// this check nor the plugin's crate.
+/// To use what another plugin does, ask its contract ([`contract`]) instead: that needs
+/// neither this check nor the plugin's crate.
 pub fn is_running(id: &str) -> bool {
     offers().is_some_and(|o| o.running.contains(&id))
 }
 
-/// Which plugin offers a service, if any switched-on one does.
-pub fn service_owner(name: &str) -> Option<&'static str> {
-    offers()?
-        .services
-        .iter()
-        .find(|(_, s)| s.name == name)
-        .map(|(id, _)| *id)
-}
 pub use config::{Setting, SettingKind};
 pub use write::{Applied, Disk, Outcome, Terms, Writer};
 
@@ -1734,7 +1654,6 @@ impl Plugins {
             exporters: things(exporters),
             importers: things(importers),
             callouts: things(callouts),
-            services: owned(&on, |p| p.services()),
             contracts: {
                 let mut all = owned(&on, |p| p.contracts());
                 // The vault's choice of each goes first; the rest stay in plugin order.
@@ -1916,17 +1835,6 @@ mod order_tests {
         fn requires(&self) -> &'static [&'static str] {
             self.1
         }
-        fn services(&self) -> Vec<Service> {
-            static ANSWER: u32 = 42;
-            if self.0 == "base" {
-                vec![Service {
-                    name: "answer",
-                    value: &ANSWER,
-                }]
-            } else {
-                Vec::new()
-            }
-        }
     }
 
     #[test]
@@ -1949,15 +1857,10 @@ mod order_tests {
         assert_eq!(on(&s), ["base", "mid", "top"]);
         p.installed(&s, None).with(|| {
             assert!(is_running("base") && !is_running("nobody"));
-            assert_eq!(service::<u32>("answer"), Some(&42));
-            assert_eq!(service::<String>("answer"), None);
-            assert_eq!(service_owner("answer"), Some("base"));
         });
-        // Its provider off: the service is gone, and so is everything that requires it.
+        // It is off, and so is everything that requires it.
         s.set(&BASE.info(), false);
         p.installed(&s, None).with(|| {
-            assert_eq!(service::<u32>("answer"), None);
-            assert_eq!(service_owner("answer"), None);
             assert!(!is_running("base") && !is_running("top"));
         });
     }

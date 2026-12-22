@@ -101,7 +101,7 @@ pub trait Host: 'static {
     fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff>;
     /// A value one view shares with the others, by its type (see [`share`] and [`shared`]):
     /// the map's last clicked point is a `lorewright_map_data::MapPoint`. The type is agreed
-    /// between the plugins, as with services, so the host knows nothing of maps or points.
+    /// between the plugins, so the host knows nothing of maps or points.
     fn shared_value(&self, ty: TypeId, cx: &App) -> Option<Rc<dyn Any>>;
     /// Set or clear (None) the shared value of type `ty`. Views that read it are redrawn.
     fn set_shared_value(&self, ty: TypeId, value: Option<Rc<dyn Any>>, cx: &mut App);
