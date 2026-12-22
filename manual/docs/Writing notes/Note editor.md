@@ -21,7 +21,7 @@ verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 
 The open note, in one of three modes (**Ctrl E** cycles them):
 
-- **Preview**: the note as it reads, links clickable, pictures in place, callouts drawn (a callout type a plugin gives meaning to, like `[!truth]`, in that plugin's colour).
+- **Preview**: the note as it reads, links clickable, pictures in place, `==highlights==` marked, footnotes (`[^1]` and `^[inline]`) numbered and listed at the end, callouts drawn and folding (a callout type a plugin gives meaning to, like `[!truth]`, in that plugin's colour).
 - **Split**: Markdown on the left, preview on the right.
 - **Markdown**: the file's text, highlighted.
 

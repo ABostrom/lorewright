@@ -11,7 +11,7 @@ see_also:
 
 ## In short
 
-Obsidian's callouts (`> [!note] Title`) and comments (`%% like this %%`) work as in Obsidian.
+Obsidian's callouts (`> [!note] Title`), folding ones included, and comments (`%% like this %%`) work as in Obsidian.
 Some have a meaning of their own in Lorewright.
 
 ## Details
@@ -24,6 +24,11 @@ Some have a meaning of their own in Lorewright.
 | `> [!truth] ...` | a true claim, secret unless it says `secret:: false` ([[Claims and truth]]) |
 | `> [!claim] ...`, `> [!account] ...` | a claim with its truth and holders, another telling ([[Claims and truth]]) |
 | `%% map: start %%` ... `%% map: end %%` | the place map block `lorewright build` writes; don't edit it ([[Place maps]]) |
+
+The preview draws a callout as a box with an icon, in the colour of its type. With a `-` after the
+type (`> [!tip]- Title`) it starts folded, and with a `+` it starts open; click the title to fold or
+open it. That lasts until you go to another note and never changes the file. A callout inside a
+list or another callout shows a bold title instead of a box, with a small arrow if it folds.
 
 Inside a callout, `key:: value` lines are fields of the callout (the knowledge format uses them).
 
