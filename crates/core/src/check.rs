@@ -10,7 +10,8 @@
 //! broken-link-body = "off"     # or "warning", "error"
 //! ```
 //!
-//! Errors block a transaction that would add more of them; warnings are a to-do list.
+//! Errors block a transaction that would add more of them; warnings are a to-do list, and their rules
+//! don't run for a transaction at all.
 //!
 //! A rule that crashes becomes one finding of its own kind saying so, and the rest still run.
 
@@ -282,6 +283,23 @@ pub fn check(vault: &Vault, schema: &Schema) -> Findings {
     snapshot::with(snapshot::current(), || run(&rules(), &levels, vault, schema))
 }
 
+/// [`check`] with only the rules at the error level, for a change: it counts errors alone, so a rule that
+/// only warns, however slow, needn't run before and after every edit.
+pub fn check_errors(vault: &Vault, schema: &Schema) -> Findings {
+    let levels = levels(&vault.root).unwrap_or_default();
+    snapshot::with(snapshot::current(), || {
+        let mut rules = rules();
+        rules.retain(|r| level_of(*r, &levels) == Level::Error);
+        run(&rules, &levels, vault, schema)
+    })
+}
+
+/// How loud a rule is in a vault with these levels.
+fn level_of(rule: &dyn Rule, levels: &BTreeMap<String, Level>) -> Level {
+    let set = levels.get(&slug(rule.kind()));
+    set.copied().unwrap_or(rule.default_level())
+}
+
 /// Run these rules at these levels.
 pub fn run(
     rules: &[&'static dyn Rule],
@@ -317,12 +335,7 @@ pub fn run_timed(
     }];
     let active: Vec<(&'static dyn Rule, Level)> = rules
         .iter()
-        .map(|&r| {
-            (
-                r,
-                levels.get(&slug(r.kind())).copied().unwrap_or(r.default_level()),
-            )
-        })
+        .map(|&r| (r, level_of(r, levels)))
         .filter(|(_, level)| *level != Level::Off)
         .collect();
     let results = run_rules(&active, &cx);
@@ -552,6 +565,45 @@ mod tests {
         std::fs::write(levels_path(&root), "[rules]\nto-do = \"loud\"\n").unwrap();
         assert!(levels(&root).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_change_runs_no_rule_that_only_warns() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static RAN: AtomicUsize = AtomicUsize::new(0);
+        struct Slow;
+        impl Rule for Slow {
+            fn kind(&self) -> &'static str {
+                "slow"
+            }
+            fn default_level(&self) -> Level {
+                Level::Warning
+            }
+            fn check(&self, _: &Cx, out: &mut Vec<Finding>) {
+                RAN.fetch_add(1, Ordering::Relaxed);
+                out.push(Finding::new("A.md", "slow"));
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = Vault::empty();
+        vault.root = dir.path().to_path_buf();
+        vault.put_many([("A.md", Some("a"))]);
+        let snap = crate::snapshot::Snapshot {
+            rules: vec![&Slow, &Every],
+            ..Default::default()
+        };
+        snapshot::with(snap.into(), || {
+            let schema = Schema::default();
+            let counted = check_errors(&vault, &schema);
+            assert_eq!((counted.len(), error_count(&counted)), (1, 1));
+            assert_eq!(RAN.load(Ordering::Relaxed), 0);
+            assert_eq!(check(&vault, &schema).len(), 2);
+
+            // Made an error, it can refuse a change, so it runs.
+            std::fs::create_dir(dir.path().join(".lorewright")).unwrap();
+            std::fs::write(levels_path(dir.path()), "[rules]\nslow = \"error\"\n").unwrap();
+            assert_eq!(check_errors(&vault, &schema).len(), 2);
+        });
     }
 
     /// Crashes on a note called Bad, after finding something.
