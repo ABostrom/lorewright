@@ -26,6 +26,7 @@ It is open source under the MIT licence: use it, change it and ship it however y
 [release](https://github.com/ABostrom/lorewright/releases). It keeps itself up to date. Windows may
 say it "protected your PC", because the installer isn't signed yet: choose **More info**, then **Run anyway**.
 To run it without installing, unzip `Lorewright-windows-x64.zip` from the **Latest build** release and start `Lorewright.exe`.
+
 **Linux:** download `Lorewright.AppImage` from the same release, allow it to run (`chmod +x Lorewright.AppImage`)
 and open it. It keeps itself up to date too, and runs on Ubuntu 22.04, Debian 12, Fedora 36 or newer. The command
 line tool is `lorewright-linux-x64.tar.gz`. There is no Mac version yet.
@@ -104,7 +105,8 @@ Rust 2024 edition, latest stable Rust (1.100+; GPUI needs it). On Linux the app 
 
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To add a feature
 without changing Lorewright itself, write a plugin ([docs/Packages.md](docs/Packages.md)).
-Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
+Report security problems privately, as [SECURITY.md](SECURITY.md) explains. Lorewright collects
+nothing about you: see [PRIVACY.md](PRIVACY.md).
 
 ## Licence
 

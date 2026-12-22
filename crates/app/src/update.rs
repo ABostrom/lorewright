@@ -5,6 +5,8 @@
 //!
 //! Two channels: "latest" takes every build from main (published as pre-releases), "stable" only
 //! tagged releases. The setting lives in the app's config.
+//!
+//! A copy from the Microsoft Store is the Store's to update, and never asks GitHub.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI16, Ordering};
@@ -35,8 +37,26 @@ fn manager() -> Option<UpdateManager> {
     manager_for(REPO).ok()
 }
 
+/// Whether this copy came from the Microsoft Store: it runs as an installed package.
+#[cfg(windows)]
+pub fn from_store() -> bool {
+    use windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    let mut len = 0;
+    // SAFETY: with a length of 0 it only says how long the name is, and writes no name.
+    let r = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+    r != APPMODEL_ERROR_NO_PACKAGE
+}
+
+#[cfg(not(windows))]
+pub fn from_store() -> bool {
+    false
+}
+
 /// What a check found.
 pub enum Check {
+    /// From the Microsoft Store, which updates it.
+    Store,
     /// Run from an unzipped folder: nothing to update.
     NotInstalled,
     /// This version is the newest on its channel.
@@ -49,6 +69,9 @@ pub enum Check {
 
 /// Blocking: ask GitHub whether there's a newer version.
 pub fn check() -> Check {
+    if from_store() {
+        return Check::Store;
+    }
     let um = match manager_for(REPO) {
         Ok(um) => um,
         Err(Error::NotInstalled(_)) => return Check::NotInstalled,

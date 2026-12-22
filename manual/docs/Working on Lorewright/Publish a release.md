@@ -15,7 +15,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 Normally nothing needs doing: the release workflow builds and publishes a pre-release (the
 "latest" channel) on every push to main, and a stable release on every `v*` tag, to
 [ABostrom/lorewright](https://github.com/ABostrom/lorewright/releases). To cut a stable release, bump `version` in `Cargo.toml`
-and push a tag such as `v1.1.0`. The script below is the fallback for when Actions can't run.
+and push a tag such as `v1.1.0`. The same run makes the Microsoft Store package, which is uploaded by
+hand: `packaging/store/README.md` has the steps. The script below is the fallback for when Actions can't run.
 
 The Linux app and command line tool are built by `scripts/package-linux.sh` on Ubuntu 22.04
 (`.github/workflows/linux.yml`), opened once with `scripts/try-linux-app.sh`, and added to the release

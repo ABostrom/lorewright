@@ -21,7 +21,9 @@ stable ones.
 
 **Windows, installed (recommended).** Download `Lorewright-win-Setup.exe` and run it. It installs
 for you alone (no administrator prompt), adds a Start menu entry and keeps itself up to date: see
-[[Updates]].
+[[Updates]]. The installer isn't signed yet, so Windows may say it "protected your PC": choose
+**More info**, then **Run anyway**. If there is no **Run anyway**, Smart App Control is on, and it
+blocks unsigned programs.
 
 **Windows, portable.** Download `Lorewright-windows-x64.zip`, unzip it anywhere and run
 `Lorewright.exe`. A portable copy never updates itself; download a new zip when you want one.
