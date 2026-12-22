@@ -142,6 +142,8 @@ fn a_site_shows_each_reader_only_their_part() {
 
     let public = build(root, true);
     assert_eq!(public.family("Dara"), ["Aldo: father"]);
+    // Aldo is her father-in-law only through Esk, so saying so would give him away.
+    assert!(public.family("Fen").is_empty());
     assert_eq!(public.extra("Gil"), Value::Null);
     assert_eq!(public.extra("Cato"), Value::Null);
     assert_eq!(public.handouts, 0);

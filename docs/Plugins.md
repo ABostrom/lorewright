@@ -394,19 +394,17 @@ offers what others may use as a **service**, declared in a small **contract crat
 `ServiceKey` (the name and its type together), the service's type, and plain data.
 
 ```rust
-// crates/plugins/handout/api (lorewright-handout-api): the contract, with no Handouts code in it
-pub const PAGES: ServiceKey<PageService> = ServiceKey::new("handout.pages");
+// the contract crate, with no plugin code in it
+pub const GREETER: ServiceKey<Greeter> = ServiceKey::new("hello.greeter");
 
-// the Handouts plugin offers it
-fn services(&self) -> Vec<Service> { vec![PAGES.offer(&MY_PAGES)] }
+// the plugin offers it
+fn services(&self) -> Vec<Service> { vec![GREETER.offer(&MINE)] }
 
-// anyone reads it: None while Handouts is off or missing
-let Some(pages) = lorewright_handout_api::PAGES.get() else { return Ok(Vec::new()) };
+// anyone reads it: None while that plugin is off or missing
+let Some(greeter) = hello_api::GREETER.get() else { return Ok(Vec::new()) };
 ```
 
-| Service | Contract crate | Gives | Read by |
-|---|---|---|---|
-| `handout.pages` | `lorewright-handout-api` | a handout note as its page | the website (GM only) |
+None of Lorewright's own plugins offers one any more: what they do for one another is a contract, below.
 
 So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
 needs a map plugin on; secret kin ties need Knowledge on.
@@ -440,7 +438,7 @@ let kin = KIN.ask(&seat, &Of { note });
 | Contract | Crate | Gives | Asked by |
 |---|---|---|---|
 | `lorewright.places` | `lorewright-map-api` | every map with what is on it, and a clean picture of part of the world map | the website, Handouts |
-| `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | |
+| `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | the website (GM only) |
 | `lorewright.print` | `lorewright-print-api` | an HTML page as a PDF or a picture | Handouts |
 | `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
 | `lorewright.ties` | `lorewright-ties-api` | every parent, child and partner tie; who stands with a house or faction; ties across rival sides | Lineage, which reads the fields itself while nobody provides it |
@@ -458,8 +456,7 @@ minor version; changing what one means takes a new major one, and a provider can
 the schema and who will read the answer (`Trust`), so there is no flag to forget: a provider
 works from what that reader may see. Give new fields `#[serde(default)]` and never change what one
 means, and plugins built before the change keep working. A provider that crashes, or ends up asking
-itself the same thing, is a failed answer and nothing worse. New work should use contracts; the
-services above move over as their plugins do.
+itself the same thing, is a failed answer and nothing worse. New work should use contracts.
 
 Lorewright's git engine is one such provider. It runs `git`, which nothing in a sandbox can, so Publish
 and Note history are plugins that ask it ([`lorewright-sync-api`](../crates/sync/api/src/lib.rs)):
@@ -522,7 +519,7 @@ One at a time, each as its own change:
 | Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (HTML, and PDF or picture through Print), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
 | Print | tool | new, `crates/plugins/print`: answers `lorewright.print` with a headless Chrome or Edge. Built in and never a package, since a package can't run programs; packaged plugins ask it like any other contract |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
-| Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
+| Website | tool | native: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, on by default) is listed as a plugin but never a package, as it hides for every plugin at once. Its `site` command wraps `crates/site`, which the web build shares, and asks for the maps, families, claims and handout pages through contracts, once each for the whole vault. With `-q` it prints nothing (`CommandCx::quiet`) |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` has the panels and commands of Publish and Note history. The git and sync engine is Lorewright's own (`crates/sync`), offered to any plugin by `crates/plugins/sync` as the contracts `lorewright.sync` and `lorewright.history` |
 | Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode, and the `maps`, `here` and `trace` commands). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`; it brings the Map workspace too, which goes when it's off |
 | Outliner, Details, Content Browser | view | moved: `crates/plugins/outliner`, `details` and `browser`, on by default. Only the panels moved; what they show is worked out in the core. Saved layouts find them by their old panel names (`Outliner`, `Details`, `ContentBrowser`), and the app still gives them the side docks, the head of the ☰ menu's Panels list (not the Views menu) and the F6 order. Switched off, a panel leaves the screen and its dock keeps its place |

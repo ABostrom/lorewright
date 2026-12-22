@@ -37,14 +37,10 @@ impl Plugin for HandoutPlugin {
         }
     }
 
-    fn services(&self) -> Vec<lorewright_plugin::Service> {
-        vec![lorewright_handout_api::PAGES.offer(&PAGES)]
-    }
-
     fn contracts(&self) -> Vec<Contract> {
         vec![
             Contract::new(api::NAME, api::VERSION, "Handout notes as pages to print")
-                .answer(&api::ALL_PAGES, |seat, _| Ok(every_page(seat.vault))),
+                .answer(&api::PAGES, |seat, _| Ok(every_page(seat.vault))),
         ]
     }
 
@@ -90,12 +86,6 @@ impl lorewright_plugin_ui::UiPlugin for HandoutPlugin {
         }]
     }
 }
-
-/// The service other plugins read (`handout.pages`).
-static PAGES: lorewright_handout_api::PageService = lorewright_handout_api::PageService {
-    is_handout,
-    html: |v, i| own_page(v, &Handout::read(v, i)),
-};
 
 /// What the contract `lorewright.handouts` answers.
 fn every_page(vault: &Vault) -> Vec<api::Page> {
@@ -230,7 +220,7 @@ mod tests {
         let on = Plugins::new(vec![&HANDOUT, &lorewright_gm_notes::GM_NOTES]);
         let pages = on.installed(&Default::default(), None).with(|| {
             let seat = Seat::new(&vault, None);
-            api::ALL_PAGES.ask(&seat, &api::Pages {}).unwrap()
+            api::PAGES.ask(&seat, &api::Pages {}).unwrap()
         });
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0].note, "Story/Letter.md");

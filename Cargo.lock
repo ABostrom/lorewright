@@ -4774,7 +4774,6 @@ dependencies = [
 name = "lorewright-handout-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
  "serde",
 ]

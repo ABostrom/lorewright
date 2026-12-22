@@ -40,7 +40,9 @@ cargo run --release -p lorewright-plugin-host --example pack -- packages/ties ta
 LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
 ```
 
-`packages/` holds one such crate for each bundled plugin. A package in `LOREWRIGHT_PACKAGES` with a
+`packages/` holds one such crate for each bundled plugin, but for the few that are
+`Native` in the registry's list and always built in: the website, the `export` and `import` commands,
+printing, and git and sync. A package in `LOREWRIGHT_PACKAGES` with a
 built-in plugin's id runs instead of it; any other joins the list.
 
 ## Installing one
