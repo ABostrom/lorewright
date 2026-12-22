@@ -51,6 +51,9 @@ plugin. For more to copy from, see [`examples/`](../examples), each written as s
 | `csv-export` | the smallest: one exporter |
 | `status-checks` | two checker rules, an action that mends a finding, a setting, a command and a panel |
 
+[`plugins/search-by-meaning`](../plugins/search-by-meaning), an optional extra, carries data of its own (a
+language model) and does a long job a little at a time in its panel.
+
 For a whole one, with rules, commands, note types, a setting, a job, a panel and a contract, read
 [`crates/plugins/code-wiki`](../crates/plugins/code-wiki), which comes with Lorewright.
 
@@ -137,10 +140,10 @@ The Plugins page has a button for each where there is a choice.
 
 ## The catalogue
 
-As in Zed, the catalogue is a git repository of plugins (`lorewright-plugins`), whose CI runs
-`lorewright package pack` on each one and publishes the archives and an `index.json` as release assets.
-There is no server. Lorewright reads
-`https://github.com/ABostrom/lorewright-plugins/releases/latest/download/index.json`, or the URL or
+The catalogue is this repository's [`plugins`](../plugins) folder: optional extras that don't come with
+Lorewright, added by pull request. Every build of `main` runs `lorewright package pack` on each one and
+publishes the archives and an `index.json` in the `latest` release. There is no server. Lorewright reads
+`https://github.com/ABostrom/lorewright/releases/download/latest/index.json`, or the URL or
 file in `LOREWRIGHT_CATALOGUE`, to try a catalogue before publishing it. The Plugins page's Browse
 tab and `lorewright package catalogue` show what is in it.
 

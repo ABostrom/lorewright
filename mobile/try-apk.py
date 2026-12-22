@@ -126,7 +126,7 @@ wait("Back returning to the search", lambda i: field(i) and QUERY in i[0])
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 wait("Back returning to the first screen", words("Everything"))
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
-wait("Back leaving the app", lambda i: "Lorewright" in i[0])  # its icon, on the phone's home screen
+wait("Back leaving the app", words("Phone Phone"))  # on the phone's home screen
 
 adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
 adb("shell", "am", "force-stop", APP)

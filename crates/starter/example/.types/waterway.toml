@@ -1,0 +1,10 @@
+# Water with a name: a river, a lake, a sea. Added for this world, to show that a trait is only a file.
+name = "waterway"
+body = ["Overview", "Course"]
+place = true
+colour = { dark = "#6FC3D0", light = "#1B6672" }
+
+[fields]
+kind = { type = "enum", values = ["river", "lake", "sea"] }
+flows_through = { type = "list<link>", to = ["region"], place = true }
+flows_into = { type = "link", to = ["waterway"] }

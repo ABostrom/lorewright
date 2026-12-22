@@ -1,0 +1,10 @@
+# Something the players are given at the table: a letter, a notice, a map.
+name = "handout"
+body = ["Behind the Screen"]
+colour = { dark = "#D8C27A", light = "#7A6212" }
+
+[fields]
+format = { type = "enum", values = ["letter", "notice", "map", "journal", "contract"], open = true, default = "letter" }
+from = { type = "link", to = ["character", "faction"], note = "who wrote it in the world" }
+to = { type = "text", note = "who it is addressed to" }
+reveals = { type = "list<link>", note = "notes whose lore it shows the players" }

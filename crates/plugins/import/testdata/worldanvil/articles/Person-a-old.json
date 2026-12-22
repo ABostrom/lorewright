@@ -1,0 +1,61 @@
+{
+ "id": "a-old",
+ "title": "Old Voss",
+ "slug": "old voss",
+ "state": "private",
+ "isWip": false,
+ "isDraft": false,
+ "entityClass": "Person",
+ "icon": null,
+ "url": "https://www.worldanvil.com/w/reach/a/x",
+ "subscribergroups": [],
+ "folderId": "-1",
+ "tags": null,
+ "creationDate": {
+  "date": "2024-03-01 08:15:00.000000",
+  "timezone_type": 3,
+  "timezone": "UTC"
+ },
+ "updateDate": {
+  "date": "2026-01-10 08:15:00.000000",
+  "timezone_type": 3,
+  "timezone": "UTC"
+ },
+ "publicationDate": {
+  "date": "2024-03-01 08:15:00.000000",
+  "timezone_type": 3,
+  "timezone": "UTC"
+ },
+ "templateType": "person",
+ "world": {
+  "id": "w-1",
+  "title": "The Reach",
+  "entityClass": "World",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "author": {
+  "id": "u-1",
+  "title": "someone",
+  "entityClass": "User",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "editURL": "https://x",
+ "wordcount": 12,
+ "likes": 3,
+ "views": 90,
+ "content": "[p]Dead, or so Mara says.[/p]",
+ "scrapbook": null,
+ "authornotes": null,
+ "seeded": null,
+ "displaySidebar": true,
+ "allowComments": true,
+ "success": true,
+ "coverSource": "cover",
+ "cover": null,
+ "portrait": null,
+ "category": null
+}

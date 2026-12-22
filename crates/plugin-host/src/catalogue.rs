@@ -1,6 +1,6 @@
 //! The catalogue: plugins other people publish, to browse and install.
 //!
-//! As in Zed, the catalogue is a git repository of plugins (`lorewright-plugins`) whose CI packs
+//! The catalogue is the `plugins` folder of Lorewright's own repository, whose release build packs
 //! each one and publishes the archives and one `index.json` as release assets. There is no server:
 //! Lorewright reads `index.json`, and installing downloads one archive and checks its SHA-256.
 //!
@@ -25,8 +25,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 /// Where the published catalogue's index lives.
-pub const DEFAULT_INDEX: &str =
-    "https://github.com/ABostrom/lorewright-plugins/releases/latest/download/index.json";
+pub const DEFAULT_INDEX: &str = "https://github.com/ABostrom/lorewright/releases/download/latest/index.json";
 
 /// The index format this host reads.
 pub const INDEX_SCHEMA: u32 = 1;
@@ -218,6 +217,11 @@ pub fn fetch(src: &str) -> Result<Index, String> {
     let _ = std::fs::create_dir_all(plugins_dir());
     let _ = std::fs::write(cache_path(), &bytes);
     Ok(index)
+}
+
+/// Whether reading the index failed only because nobody has published the catalogue yet.
+pub fn unpublished(src: &str, error: &str) -> bool {
+    src == DEFAULT_INDEX && error.contains("404")
 }
 
 /// The index as last fetched, to show something at once while a fresh one comes.

@@ -1,0 +1,14 @@
+# A place people live, from hamlet to great city.
+name = "settlement"
+body = ["Overview", "Inhabitants", "Notable Locations", "History"]
+place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
+
+[fields]
+province = { type = "link", to = ["region"], inherit = true, place = true }
+size = { type = "enum", values = ["hamlet", "village", "town", "city"] }
+controlled_by = { type = "link", to = ["faction"] }
+
+# A town names its region here; the region's list is kept in step.
+[relations]
+province = { inverse = "region.settlements" }

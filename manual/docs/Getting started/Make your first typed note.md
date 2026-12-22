@@ -14,7 +14,7 @@ next: "[[Design your own traits]]"
 
 ## Before you start
 
-The vault needs traits: its own `.types/` folder, or the [[RPG world pack]] switched on. The
+The vault needs traits: its own `.types/` folder ([[Open a vault]] says how to get one), or the [[RPG world pack]] switched on. The
 example below uses a `settlement` and a `region`, which both have.
 
 ## Steps

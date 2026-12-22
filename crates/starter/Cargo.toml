@@ -1,0 +1,14 @@
+[package]
+name = "lorewright-starter"
+description = "Starting a vault: traits to begin with, set up from the notes already there, and an example world"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-plugin = { path = "../plugin" }
+
+[dev-dependencies]
+lorewright-registry = { path = "../registry" }
+tempfile = "3"

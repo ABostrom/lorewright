@@ -109,6 +109,18 @@ impl Vault {
         }
     }
 
+    /// A file was just made at `path`: links reach it without reading the whole vault again.
+    pub fn add_file(&mut self, path: &Path) {
+        if let Some(name) = path.file_name() {
+            let name = name.to_string_lossy().to_lowercase();
+            self.attachments
+                .entry(name.clone())
+                .or_insert_with(|| path.to_path_buf());
+            self.files.insert(name);
+            self.stamp = new_stamp();
+        }
+    }
+
     fn index_names(&mut self) {
         self.stamp = new_stamp();
         self.by_stem.clear();

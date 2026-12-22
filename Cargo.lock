@@ -4560,6 +4560,7 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-registry",
+ "lorewright-starter",
  "serde",
  "serde_json",
  "tempfile",
@@ -4574,15 +4575,20 @@ dependencies = [
  "dirs 6.0.0",
  "futures",
  "gpui-kit",
+ "image",
  "jiff 1.1.1",
  "log",
  "lorewright-core",
+ "lorewright-dataview",
+ "lorewright-import",
  "lorewright-panel",
  "lorewright-panel-view",
+ "lorewright-pictures",
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-plugin-ui",
  "lorewright-registry",
+ "lorewright-starter",
  "lorewright-sync",
  "lorewright-sync-api",
  "lsp-types",
@@ -4590,6 +4596,8 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "spellbook",
+ "sys-locale",
  "toml 1.2.3+spec-1.1.0",
  "velopack",
  "windows-sys 0.61.2",
@@ -4667,6 +4675,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-dataview"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "regex",
+ "tempfile",
+]
+
+[[package]]
 name = "lorewright-details"
 version = "0.1.0"
 dependencies = [
@@ -4680,12 +4697,15 @@ name = "lorewright-exchange"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-dataview",
  "lorewright-export",
  "lorewright-gm-notes",
  "lorewright-import",
  "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-site",
+ "lorewright-source",
+ "lorewright-vault-rules",
  "regex",
  "serde_json",
 ]
@@ -4756,6 +4776,7 @@ name = "lorewright-handout"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-dataview",
  "lorewright-gm-notes",
  "lorewright-handout-api",
  "lorewright-knowledge",
@@ -4783,9 +4804,14 @@ dependencies = [
 name = "lorewright-import"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "lorewright-core",
  "lorewright-plugin",
+ "lorewright-source",
+ "regex",
+ "roxmltree",
  "serde_json",
+ "zip",
 ]
 
 [[package]]
@@ -4903,6 +4929,7 @@ name = "lorewright-mobile"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-dataview",
  "lorewright-site",
  "rustls",
  "serde",
@@ -5127,10 +5154,12 @@ version = "0.1.0"
 dependencies = [
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-dataview",
  "pulldown-cmark",
  "regex",
  "serde",
  "serde_json",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -5157,11 +5186,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-source"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
 name = "lorewright-stamp"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-starter"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-registry",
  "tempfile",
 ]
 
@@ -8069,6 +8117,16 @@ checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "spellbook"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a"
+dependencies = [
+ "foldhash",
+ "hashbrown 0.17.2",
 ]
 
 [[package]]

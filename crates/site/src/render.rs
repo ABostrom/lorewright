@@ -3,6 +3,7 @@
 
 use std::sync::LazyLock;
 
+use lorewright_core::footnotes::{self, Footnotes};
 use pulldown_cmark::{Options, Parser, html};
 use regex::Regex;
 
@@ -109,7 +110,6 @@ fn markdown(md: &str) -> String {
     opts.insert(Options::ENABLE_TABLES);
     opts.insert(Options::ENABLE_STRIKETHROUGH);
     opts.insert(Options::ENABLE_TASKLISTS);
-    opts.insert(Options::ENABLE_FOOTNOTES);
     let mut s = String::new();
     html::push_html(&mut s, Parser::new_ext(md, opts));
     s
@@ -143,13 +143,29 @@ pub fn to_html(md: &str, r: &dyn Resolver) -> String {
     let prepared = lorewright_core::render::prepare(md);
     let md = COMMENT.replace_all(&prepared, "");
     let md = BLOCK_ID.replace_all(&md, "");
-    let md = links(&md, r);
+    let md = lorewright_core::note::highlights(&links(&md, r), "<mark>", "</mark>");
+    // Numbered before the callouts are taken out, so that the numbers run through them too.
+    let md = footnotes::gather(&md);
+    let notes = Footnotes::of(&md);
+    let raise = |md: &str| {
+        notes.raise_as(md, &|n| {
+            format!("<sup class=\"footnote-reference\" id=\"fnref-{n}\"><a href=\"#fn-{n}\">{n}</a></sup>")
+        })
+    };
+    let md = if notes.is_empty() {
+        md
+    } else {
+        raise(&footnotes::cut(&md))
+    };
     let lines: Vec<&str> = md.split('\n').collect();
+    // A callout written in code is an example of one.
+    let seen = lorewright_core::note::blank_code(&md);
+    let is_code: Vec<bool> = seen.split('\n').map(|l| l.trim().is_empty()).collect();
     let mut out = String::new();
     let mut plain: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < lines.len() {
-        let Some(c) = CALLOUT.captures(lines[i]) else {
+        let Some(c) = CALLOUT.captures(lines[i]).filter(|_| !is_code[i]) else {
             plain.push(lines[i]);
             i += 1;
             continue;
@@ -194,6 +210,16 @@ pub fn to_html(md: &str, r: &dyn Resolver) -> String {
         }
     }
     out.push_str(&markdown(&plain.join("\n")));
+    if !notes.is_empty() {
+        out.push_str("<ol class=\"footnotes\">\n");
+        for (n, words) in (1..).zip(notes.words()) {
+            let words = markdown(&raise(words));
+            out.push_str(&format!(
+                "<li id=\"fn-{n}\">{words}<a class=\"footnote-back\" href=\"#fnref-{n}\">↩</a></li>\n"
+            ));
+        }
+        out.push_str("</ol>\n");
+    }
     out
 }
 
@@ -257,6 +283,22 @@ mod tests {
         assert!(h.contains("callout-note"));
         assert!(h.contains("<a class=\"wl\" href=\"#/n/Greyvale\">Greyvale</a>"));
         assert!(h.contains("<p>After.</p>"));
+    }
+
+    #[test]
+    fn highlights_and_footnotes_run_through_the_whole_note() {
+        let md = "A ==[[Greyvale]] lie==[^1].\n\n> [!tip]- More\n> Of ==it==[^2]^[In [[Greyvale]].].\n\nEnd[^2].\n\n```\n> [!note] ==x==\n```\n\n[^1]: One.\n[^2]: Two.\n";
+        let h = to_html(md, &R);
+        assert!(h.contains("<mark><a class=\"wl\""), "{h}");
+        assert!(h.contains("Of <mark>it</mark><sup"), "{h}");
+        assert!(
+            !h.contains("[^") && h.matches("footnote-reference").count() == 4,
+            "{h}"
+        );
+        assert!(h.contains("<li id=\"fn-3\"><p>In <a class=\"wl\""), "{h}");
+        let at = |what: &str| h.find(what).unwrap_or_else(|| panic!("no {what} in {h}"));
+        assert!(at("lie") < at("<details") && at("</details>") < at("End"), "{h}");
+        assert!(h.contains("<code>&gt; [!note] ==x==\n</code>"), "{h}");
     }
 
     /// The site asks the core's hiders; here one stands in for the GM notes plugin.
