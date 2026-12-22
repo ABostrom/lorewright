@@ -132,7 +132,7 @@ file in `LOREWRIGHT_CATALOGUE`, to try a catalogue before publishing it. The Plu
 tab and `lorewright package catalogue` show what is in it.
 
 An entry says which version of the interface the plugin was built for, what it brings, which folders it
-writes in, and who made it (`authors` and `repository` in its `Cargo.toml`). `README.md` and `LICENSE` go
+reads and writes in, whether it looks at git, and who made it (`authors` and `repository` in its `Cargo.toml`). `README.md` and `LICENSE` go
 along in the archive. The same files always pack to the same bytes. Installing checks the archive's
 SHA-256 against the index, that the plugin runs on this Lorewright, and that it is the one the index named.
 
