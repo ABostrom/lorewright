@@ -34,16 +34,14 @@ impl Browser {
                 .prop("placeholder", "Search names…")
                 .prop("live", true)
                 .prop("clear", true)
-                .small()
                 .width(200.),
-            button("view-mode", mode).style("ghost").small(),
-            button("save-view", "Save view").style("ghost").small(),
+            button("view-mode", mode).style("ghost"),
+            button("save-view", "Save view").style("ghost"),
         ];
         // Each other panel that takes a query: the timeline, the graph...
         all.extend(cx.takers().iter().map(|t| {
             button(format!("show-in:{}", t.role), t.label(0))
                 .style("ghost")
-                .small()
                 .tip(t.takes.about.clone())
         }));
         all.push(caption(match self.out.results.len() {
@@ -60,10 +58,9 @@ impl Browser {
             input("name", name.clone())
                 .prop("placeholder", "Name this view")
                 .prop("focus", true)
-                .small()
                 .width(360.),
-            button("name-ok", "Rename").prop("enter", true).small(),
-            button("name-cancel", "Cancel").style("ghost").small(),
+            button("name-ok", "Rename").prop("enter", true),
+            button("name-cancel", "Cancel").style("ghost"),
         ]))
     }
 
@@ -81,7 +78,6 @@ impl Browser {
             .prop("clear", true)
             .prop("mono", true)
             .maybe("error", error.cloned())
-            .small()
             .grow();
         let mut all = vec![row([caption("QUERY"), bar]).gap(8.).align("center")];
         if let Some(e) = error {
