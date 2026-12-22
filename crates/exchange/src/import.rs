@@ -347,7 +347,7 @@ pub(crate) fn command() -> Command {
 #[derive(Parser)]
 #[command(
     name = "import",
-    after_help = "Examples:\n  lorewright import markdown ../old-notes --opt trait=character --dry-run\n  lorewright import json out/json/lore.json\n  lorewright import json out/json --update"
+    after_help = "Examples:\n  lorewright import markdown ../old-notes --opt trait=character --dry-run\n  lorewright import json out/json/lore.json\n  lorewright import json out/json --update\n  lorewright import notion Export.zip --opt trait.People=character --dry-run\n  lorewright import word \"World bible.docx\" --opt split=2 --opt trait=settlement"
 )]
 struct ImportArgs {
     /// markdown, json, or one a plugin adds. Leave it out to list them.
@@ -356,7 +356,9 @@ struct ImportArgs {
     source: Option<PathBuf>,
     /// A setting for the importer (repeatable): `trait=character` for markdown's notes with no
     /// `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's
-    /// folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note|text]]`.
+    /// folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note|text]]`; `trait.Characters=character` for
+    /// the notes in a Notion, LegendKeeper or Word folder of that name; `split=2` to make each
+    /// heading of a Word document down to that level a note.
     #[arg(long, value_name = "key=value")]
     opt: Vec<String>,
     /// Set the fields and replace the text of notes the vault already has (otherwise they are
@@ -440,7 +442,17 @@ fn run_import(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         )
     };
     match done.outcome {
-        Outcome::Refused => Err(format!("{}\n{out}", done.why)),
+        Outcome::Refused => {
+            // What most stops a first import: notes the source doesn't say the kind of.
+            let untyped = items.iter().filter(|i| i.traits.is_empty()).count();
+            let hint = match untyped {
+                0 => String::new(),
+                n => format!(
+                    "\n{n} note(s) have no traits: give them one with --opt trait=<trait>, or bring them in as they are with --force"
+                ),
+            };
+            Err(format!("{}\n{out}{hint}", done.why))
+        }
         _ => Ok(out),
     }
 }

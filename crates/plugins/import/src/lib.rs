@@ -1,16 +1,23 @@
 //! The sources Lorewright brings to `lorewright import`: a folder of Markdown (such as an Obsidian
-//! vault) and a `lorewright export json` file. Each only reads, and returns notes as data; making them
+//! vault), a `lorewright export json` file, and what Notion, LegendKeeper and Word save. Each only reads, and returns notes as data; making them
 //! one checked, undoable change is Lorewright's own (`crates/exchange`).
 
 use std::collections::BTreeMap;
 
 use lorewright_plugin::{Importer, Info, Kind, Plugin};
 
+mod common;
 mod json;
+mod legendkeeper;
 mod markdown;
+mod notion;
+mod word;
 
 pub use json::{from_export, import_json};
+pub use legendkeeper::import_legendkeeper;
 pub use markdown::import_markdown;
+pub use notion::import_notion;
+pub use word::import_word;
 
 pub struct Import;
 pub static IMPORT: Import = Import;
@@ -20,7 +27,7 @@ impl Plugin for Import {
         Info::new(
             "import",
             "Import formats",
-            "Sources for `lorewright import`: a folder of Markdown and a JSON export",
+            "Sources for `lorewright import`: a folder of Markdown, a JSON export, Notion, LegendKeeper and Word",
             Kind::Tool,
         )
     }
@@ -37,6 +44,21 @@ impl Plugin for Import {
                 "lore.json as `lorewright export json` writes it, so an export comes back in",
                 &import_json,
             ),
+            Importer::new(
+                "notion",
+                "a Markdown & CSV export from Notion (the .zip, or the folder it unpacks to): each page a note, a database's columns its fields",
+                &import_notion,
+            ),
+            Importer::new(
+                "legendkeeper",
+                "a .lk file from LegendKeeper's project settings: each page a note, its properties fields, what was hidden kept from players",
+                &import_legendkeeper,
+            ),
+            Importer::new(
+                "word",
+                "a Word document (.docx) or a folder of them: each a note, or each heading down to a level with --opt split=2",
+                &import_word,
+            ),
         ]
     }
 }
@@ -48,5 +70,7 @@ pub(crate) fn yes(options: &BTreeMap<String, String>, key: &str) -> bool {
         .is_some_and(|v| matches!(v.to_lowercase().as_str(), "yes" | "true" | "1" | "on"))
 }
 
+#[cfg(test)]
+mod export_tests;
 #[cfg(test)]
 mod tests;

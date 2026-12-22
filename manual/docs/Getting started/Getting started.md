@@ -5,6 +5,7 @@ summary: Install the app, open a vault, take the tour
 order: 1
 pages:
   - "[[Coming from Obsidian]]"
+  - "[[Import from Notion, LegendKeeper or Word]]"
   - "[[Install Lorewright]]"
   - "[[Make your first typed note]]"
   - "[[Open a vault]]"
@@ -25,5 +26,6 @@ or writes Obsidian's `.obsidian` folder, so both apps can share a vault.
 3. [[Take the tour]]
 4. [[Make your first typed note]]
 
-Then, depending on what you came for: [[Coming from Obsidian]], [[Design your own traits]],
+Then, depending on what you came for: [[Coming from Obsidian]],
+[[Import from Notion, LegendKeeper or Word]], [[Design your own traits]],
 [[Put your world on a map]] or [[Use Lorewright from scripts and agents]].

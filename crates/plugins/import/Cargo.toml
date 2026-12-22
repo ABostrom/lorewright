@@ -6,6 +6,12 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+flate2 = "1"
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
+lorewright-source = { path = "../../source" }
+roxmltree = "0.21"
 serde_json.workspace = true
+
+[dev-dependencies]
+zip = { version = "8", default-features = false, features = ["deflate"] }
