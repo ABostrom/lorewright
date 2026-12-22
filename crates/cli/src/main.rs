@@ -1071,7 +1071,11 @@ fn parse_sets(sets: &[String]) -> Res<Vec<(String, Vec<String>)>> {
 /// Plan a change, show it, and (unless --dry-run) commit it through the journal.
 fn change(cx: &Ctx, label: &str, f: impl FnOnce(&mut Ops) -> Res<()>) -> Res<ExitCode> {
     let pcx = cx.plugin("");
-    println!("{}", pcx.report_change(label, f)?);
+    let said = pcx.report_change(label, f)?;
+    for line in pcx.warnings.take() {
+        eprintln!("{line}");
+    }
+    println!("{said}");
     Ok(ExitCode::from(pcx.exit.get()))
 }
 
@@ -1742,11 +1746,15 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     } else {
         let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
         let gate = if cx.force { Gate::Warn } else { Gate::Block };
+        let worse = plan.worse();
         match plan.commit(gate, Some(&journal)) {
             Ok(_) => println!("notes: {} updated", files.len()),
             Err(e) => {
                 // The scripts read the notes, so they don't run on ones that weren't brought up to date.
-                trouble.push(e.to_string());
+                trouble.push(match (&e, worse) {
+                    (lorewright_core::tx::TxError::Worse { .. }, Some(why)) => why,
+                    _ => e.to_string(),
+                });
                 return Err(trouble.join("\n"));
             }
         }

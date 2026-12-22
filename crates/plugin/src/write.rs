@@ -3,6 +3,7 @@
 //! can undo.
 
 use lorewright_core::ops::{Change, Ops};
+use lorewright_core::tx::TxError;
 use lorewright_core::{Gate, Journal, Schema, Vault};
 
 /// What the user asked for on the command line.
@@ -49,7 +50,7 @@ impl Outcome {
 #[non_exhaustive]
 pub struct Applied {
     pub outcome: Outcome,
-    /// Why it was refused.
+    /// Why it was refused, or on a dry run why it would be.
     pub why: String,
     pub files: Vec<String>,
     /// The change as a unified diff, on a dry run.
@@ -91,6 +92,7 @@ impl Writer for Disk {
             });
         }
         let plan = ops.plan();
+        let worse = plan.worse().filter(|_| !terms.force);
         let mut done = Applied {
             files: plan.edits.iter().map(|e| e.rel.clone()).collect(),
             errors_before: plan.errors_before,
@@ -103,6 +105,7 @@ impl Writer for Disk {
         if terms.dry_run {
             done.outcome = Outcome::Shown;
             done.diff = plan.diff();
+            done.why = worse.unwrap_or_default();
             return Ok(done);
         }
         let journal = Journal::for_vault(&vault.root).map_err(|e| e.to_string())?;
@@ -111,7 +114,10 @@ impl Writer for Disk {
             Ok(_) => done.outcome = Outcome::Written,
             Err(e) => {
                 done.outcome = Outcome::Refused;
-                done.why = e.to_string();
+                done.why = match (&e, worse) {
+                    (TxError::Worse { .. }, Some(why)) => why,
+                    _ => e.to_string(),
+                };
             }
         }
         Ok(done)

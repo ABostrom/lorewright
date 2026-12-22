@@ -803,7 +803,7 @@ one go and records it so `lorewright undo` takes it back.
    <heading>`, and `query ... --select a,b`. Whole notes only when you need the prose.
 3. **Use `--json`** whenever you will parse the answer. A change prints
    `{"status": "written"|"dry-run"|"unchanged"|"refused", "files": [...], "did": [...],
-   "errors_before": n, "errors_after": n}`.
+   "errors_before": n, "errors_after": n}`, with `"why"` naming the new errors if it adds any.
 4. **`--dry-run` first** for anything wide: `--where`, `apply`, `fix --all`, `rename`,
    `move-folder`, `mentions --link`. It prints the diff and writes nothing.
 5. **Don't force past the checker.** A change that would add checker errors is refused (exit 1);
