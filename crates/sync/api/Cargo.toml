@@ -1,0 +1,11 @@
+[package]
+name = "lorewright-sync-api"
+description = "What Lorewright's git and sync engine does for plugins: the contracts lorewright.sync and lorewright.history"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+serde.workspace = true
