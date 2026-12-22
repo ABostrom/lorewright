@@ -1,6 +1,6 @@
 //! Lorewright's git and sync engine (`lorewright-sync`), offered to the other plugins as the contracts
-//! `lorewright.sync`, `lorewright.history` and `lorewright.repo`. It is always built in, never a package, because it runs
-//! the user's git; Publish and Note history are ordinary plugins over it, and any other may take
+//! `lorewright.sync` and `lorewright.history` ([`SYNC`]), and `lorewright.repo` ([`REPO`]). It is always
+//! built in, never a package, because it runs the user's git; Publish and Note history are ordinary plugins over it, and any other may take
 //! their place.
 //!
 //! The publish gates (`publish.before`, `publish.done`) are declared here too, beside the code that
@@ -128,9 +128,30 @@ impl Plugin for Sync {
                 read(seat)?;
                 history::since(&seat.vault.root, seat.vault, &ask.when)
             });
+        vec![sync, past]
+    }
+}
+
+/// Reads the code repository a vault documents, and nothing else: on where Git and sync is off,
+/// because another tool looks after the vault's own git.
+pub struct Repo;
+
+pub static REPO: Repo = Repo;
+
+impl Plugin for Repo {
+    fn info(&self) -> Info {
+        Info::new(
+            "repo",
+            "Code repository",
+            "Tells other plugins, such as Code wiki, which files the code a vault documents has and which changed. It only reads",
+            Kind::Tool,
+        )
+    }
+
+    fn contracts(&self) -> Vec<Contract> {
         let code = Contract::new(
             api::REPO,
-            "1.0",
+            "1.1",
             "The code repository the vault documents: its files' names, and which changed",
         )
         .answer(&api::REPOSITORY, |seat, All {}| {
@@ -145,12 +166,16 @@ impl Plugin for Sync {
             Ok(Commit { sha })
         })
         .answer(&api::FILES, |seat, ask| {
-            repo::files(&code(seat)?, &ask.folder).map(|files| Files { files })
+            let mut folders = ask.folders;
+            if !ask.folder.is_empty() {
+                folders.push(ask.folder);
+            }
+            repo::files(&code(seat)?, &folders).map(|files| Files { files })
         })
         .answer(&api::CHANGED, |seat, ask| {
-            repo::changed_since(&code(seat)?, &ask.commit).map(|files| Files { files })
+            repo::changed_since(&code(seat)?, &ask.commit, &ask.folders).map(|files| Files { files })
         });
-        vec![sync, past, code]
+        vec![code]
     }
 }
 
@@ -210,7 +235,7 @@ mod tests {
     }
 
     fn with_sync<T>(f: impl FnOnce() -> T) -> T {
-        let plugins = Plugins::new(vec![&SYNC]);
+        let plugins = Plugins::new(vec![&SYNC, &REPO]);
         plugins.installed(&Switches::default(), None).with(f)
     }
 
@@ -381,18 +406,23 @@ mod tests {
             for name in ["deadbeef1", &"d".repeat(40), "", "--all", "main:src"] {
                 assert_eq!(api::COMMIT.ask(&seat, &commit(name)).unwrap().sha, None, "{name}");
             }
-            let changed = api::CHANGED.ask(&seat, &commit("one")).unwrap().files;
-            assert_eq!(changed, ["src/Gone.cpp", "src/ball/été.cpp"]);
-            refused(
-                api::CHANGED.ask(&seat, &commit("--output=x")),
-                "isn't a commit name",
+            let changed = |name: &str| {
+                let commit = name.into();
+                let folders = Vec::new();
+                api::CHANGED.ask(&seat, &api::Differs { commit, folders })
+            };
+            assert_eq!(
+                changed("one").unwrap().files,
+                ["src/Gone.cpp", "src/ball/été.cpp"]
             );
-            refused(api::CHANGED.ask(&seat, &commit("deadbeef1")), "no commit");
+            refused(changed("--output=x"), "isn't a commit name");
+            refused(changed("deadbeef1"), "no commit");
             let files = |folder: &str| {
                 api::FILES.ask(
                     &seat,
                     &Under {
                         folder: folder.into(),
+                        ..Default::default()
                     },
                 )
             };

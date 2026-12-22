@@ -1,7 +1,7 @@
 # Code wiki
 
-A plugin for a wiki that documents a codebase, and an example of a Lorewright 2.0 plugin written from
-outside: one crate that is both the plugin and its package. Each page says which code it describes and
+The plugin for a wiki that documents a codebase. It comes with Lorewright, switched off: `lorewright
+plugins --on code-wiki`, or the Plugins page. Each page says which code it describes and
 which commit it was last checked against:
 
 ```yaml
@@ -42,25 +42,17 @@ root = "../.."
 
 A wiki whose pages don't list components wants `no-components = "off"` in `.lorewright/rules.toml`.
 
-## Building it
-
-```
-rustup target add wasm32-wasip2
-cargo run --release -p lorewright-plugin-host --example pack -- examples/code-wiki target/packages
-LOREWRIGHT_PACKAGES=target/packages lorewright --root <wiki> stale
-```
-
-Or **Install from folder** on the Plugins page.
+A vault with a `page` type of its own in `.types/` keeps it: the plugin's is only for one that has none.
 
 ## How it is made
 
 | | |
 |---|---|
-| `src/lib.rs` | what it adds to Lorewright: types, rules, commands, a setting |
+| `src/lib.rs` | what it adds to Lorewright: types, rules, commands, a setting, a contract |
 | `src/wiki.rs` | the pages held against the code, asked for by contract (`lorewright.repo`) |
 | `src/panel.rs` | the panel and the job that reads the repository for it |
-| `src/glob.rs` | path globs |
+| `api` | the contract `lorewright.code-wiki`: which pages cover a file |
 
-It never touches the repository itself. The "Git and sync" plugin does, and gives it the names of files
-and commits, not what is in them. Its tests are in `crates/plugins/sync/tests/code_wiki.rs`, as they need
-Lorewright to run it.
+It never touches the repository itself. The "Code repository" plugin does, and gives it the names of
+files and commits, not what is in them. Its tests on a real repository are in
+`crates/plugins/sync/tests/code_wiki.rs`.

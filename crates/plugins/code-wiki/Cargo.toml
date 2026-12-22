@@ -1,0 +1,18 @@
+[package]
+name = "lorewright-code-wiki"
+description = "Lorewright plugin: a wiki that documents code, and where it has fallen behind it"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-code-wiki-api = { path = "api" }
+lorewright-core = { path = "../../core" }
+lorewright-panel = { path = "../../panel" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-sync-api = { path = "../../sync/api" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

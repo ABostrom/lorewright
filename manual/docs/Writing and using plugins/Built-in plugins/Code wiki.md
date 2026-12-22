@@ -1,24 +1,24 @@
 ---
-components: [example]
+components: [plugin]
 status: done
 area: "[[Writing and using plugins]]"
+id: code-wiki
+crate: crates/plugins/code-wiki
+kind: world
+default: "off"
+panels: []
+commands: []
+rules: []
+files: []
+build_steps: []
+traits:
+  - page
 summary: For a wiki that documents code; reports pages whose code moved on
-plugin_id: code-wiki
-folder: examples/code-wiki
-brings:
-  - check stale-page
-  - check dead-cover
-  - check unknown-verified
-  - command pages
-  - command uncovered
-  - command stale
-  - panel Code wiki
-  - trait page
 covers:
-  - examples/code-wiki/**
+  - crates/plugins/code-wiki/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
-# code-wiki
+# Code wiki
 
 ## What it does
 
@@ -35,7 +35,7 @@ checker then reports:
 Commands: `pages <file>...` (which pages cover these files), `uncovered <folder>...` (source files
 no page covers), `stale` (every page behind its code, with the files).
 
-It reads the repository through [[Git and sync]]: file names and git history only, never contents. A wiki in its own repository inside the code names the code's root in
+It reads the repository through [[Code repository]]: file names and git history only, never contents. A wiki in its own repository inside the code names the code's root in
 `.lorewright/repo.toml` (`root = "../.."`).
 
 It has a panel too: **Behind** has the pages whose code
@@ -45,10 +45,19 @@ covered** the source files no page covers. Which folders it looks in is a settin
 This manual uses it on itself: plugin, panel and command pages cover their source files, so
 `lorewright stale` says which pages to re-read after a change to the code.
 
-## Trying it
+It brings a `page` trait, and `covers` and `verified_at` as fields any note may have. A vault with a
+`page` of its own keeps its own.
+
+Other plugins can ask it which pages cover a file: the contract `lorewright.code-wiki`.
+
+## Switching it off
+
+It is off until a vault asks for it:
 
 ```
-lorewright package install examples/code-wiki
-lorewright --root manual stale
-lorewright --root manual pages crates/plugins/graph/src/lib.rs
+lorewright plugins --on code-wiki
+lorewright stale
+lorewright pages crates/plugins/graph/src/lib.rs
 ```
+
+Its rules can go quiet one by one in the [[Rules file]] (`page-behind-its-code = "off"`).

@@ -1,0 +1,13 @@
+# Something that was decided, and why.
+name = "decision"
+body = ["Decision", "Why", "What else was considered"]
+
+[fields]
+decided = { type = "date" }
+affects = { type = "list<link>", to = ["page"], note = "the pages it changes" }
+replaces = { type = "link", to = ["decision"] }
+replaced_by = { type = "link", to = ["decision"] }
+
+[relations]
+affects = { inverse = "page.decisions" }
+replaces = { inverse = "decision.replaced_by" }

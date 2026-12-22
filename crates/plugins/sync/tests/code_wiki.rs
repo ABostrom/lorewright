@@ -1,6 +1,5 @@
-//! `examples/code-wiki`, the example of a plugin from outside, as a package on a small repository: what
-//! it finds, what its commands say and what its panel does. Lorewright's git engine answers what it
-//! asks. Needs the `wasm32-wasip2` target; without it these are skipped.
+//! The Code wiki plugin, as its package on a small repository: what it finds, what its commands say
+//! and what its panel does. Lorewright's git engine answers what it asks. Needs the `wasm32-wasip2` target; without it these are skipped.
 
 use std::path::Path;
 use std::process::Command;
@@ -11,7 +10,7 @@ use lorewright_core::{Schema, Vault};
 use lorewright_panel::{Driver, Event, Request};
 use lorewright_plugin::{CommandCx, Disk, JobCx, Plugin, Plugins, Settings};
 use lorewright_plugin_host::{Package, pack};
-use lorewright_sync_plugin::SYNC;
+use lorewright_sync_plugin::REPO;
 
 static PACKAGE: LazyLock<Option<&'static Package>> = LazyLock::new(|| {
     let target = Command::new("rustc")
@@ -24,7 +23,7 @@ static PACKAGE: LazyLock<Option<&'static Package>> = LazyLock::new(|| {
     }
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let to = repo.join("target/test-packages");
-    pack::build(&repo.join("examples/code-wiki"), &to).unwrap();
+    pack::build(&repo.join("packages/code-wiki"), &to).unwrap();
     Some(Package::load(&to.join("code-wiki"), true).unwrap())
 });
 
@@ -103,9 +102,9 @@ impl Desk {
         })
     }
 
-    /// With Lorewright's git engine to ask.
+    /// With Lorewright's reader of repositories to ask, and Git and sync off.
     fn with_sync<T>(&self, f: impl FnOnce() -> T) -> T {
-        let plugins = Plugins::new(vec![&SYNC]);
+        let plugins = Plugins::new(vec![&REPO]);
         plugins.installed(&Settings::default(), None).with(f)
     }
 
@@ -240,4 +239,53 @@ fn says_when_there_is_no_repository() {
     assert!(panel.shows(&why));
     panel.click("look");
     assert_eq!(panel.asked().len(), 1);
+}
+
+/// A plugin built when `lorewright.repo` was 1.0 asks as it did, and is answered.
+#[test]
+fn a_plugin_from_before_folders_is_answered() {
+    use lorewright_plugin::contract::{Function, Seat};
+    use lorewright_sync_api::{CHANGED, Differs, FILES, Files, REPO as CONTRACT, Under};
+
+    #[derive(serde::Serialize)]
+    struct Commit {
+        commit: String,
+    }
+    #[derive(serde::Serialize)]
+    struct Folder {
+        folder: String,
+    }
+    const OLD_CHANGED: Function<Commit, Files> = Function::new(CONTRACT, "1.0", "changed");
+    const OLD_FILES: Function<Folder, Files> = Function::new(CONTRACT, "1.0", "files");
+
+    let Some(desk) = Desk::new() else { return };
+    let seat = Seat::new(&desk.vault, None);
+    let commit = desk.was.clone();
+    desk.with_sync(|| {
+        let changed = OLD_CHANGED.ask(
+            &seat,
+            &Commit {
+                commit: commit.clone(),
+            },
+        );
+        assert_eq!(changed.unwrap().files, ["Source/Ball/Ball.cpp"]);
+        let folder = "Source/Turn".to_string();
+        let files = OLD_FILES.ask(&seat, &Folder { folder }).unwrap().files;
+        assert_eq!(files, ["Source/Turn/Turn.cpp"]);
+
+        // Asked as it is now, only in the folders named.
+        let changed = |folders: &[&str]| {
+            let folders = folders.iter().map(|f| f.to_string()).collect();
+            let commit = commit.clone();
+            CHANGED.ask(&seat, &Differs { commit, folders }).unwrap().files
+        };
+        assert_eq!(changed(&["Source/Turn"]), [""; 0]);
+        assert_eq!(changed(&["Source/Turn", "Source/Ball"]), ["Source/Ball/Ball.cpp"]);
+        let ask = Under {
+            folder: "Source/Turn".into(),
+            folders: vec!["Source/Loose/a.txt".into()],
+        };
+        let files = FILES.ask(&seat, &ask).unwrap().files;
+        assert_eq!(files, ["Source/Loose/a.txt", "Source/Turn/Turn.cpp"]);
+    });
 }

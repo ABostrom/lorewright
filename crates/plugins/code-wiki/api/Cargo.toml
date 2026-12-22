@@ -1,0 +1,10 @@
+[package]
+name = "lorewright-code-wiki-api"
+description = "The contract lorewright.code-wiki: which pages of a wiki describe a file of its code"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-plugin = { path = "../../../plugin" }
+serde.workspace = true

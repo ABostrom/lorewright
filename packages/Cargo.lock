@@ -215,6 +215,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "code-wiki"
+version = "2.0.0-rc.1"
+dependencies = [
+ "lorewright-code-wiki",
+ "lorewright-plugin-kit",
+]
+
+[[package]]
 name = "colorchoice"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -591,6 +599,27 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "lorewright-code-wiki"
+version = "0.1.0"
+dependencies = [
+ "lorewright-code-wiki-api",
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-sync-api",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lorewright-code-wiki-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]
