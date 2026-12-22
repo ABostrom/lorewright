@@ -970,6 +970,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "serde",
  "serde_json",
