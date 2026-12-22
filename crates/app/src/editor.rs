@@ -437,7 +437,6 @@ impl NoteEditor {
         use gpui_kit::component::input::TextDecoration;
         use gpui_kit::{FontStyle, FontWeight, HighlightStyle, UnderlineStyle};
         let text = self.text(cx);
-        let muted = cx.theme().muted_foreground;
         let lore = self.lore.read(cx);
         let marks = crate::highlight::marks(&text, lore.schema.as_deref(), &self.targets);
         let wavy = |c: gpui_kit::Hsla| HighlightStyle {
@@ -461,7 +460,6 @@ impl NoteEditor {
                     Mark::Link(t) => plain(trait_colour(&t)),
                     Mark::Missing => wavy(colour("missing")),
                     Mark::WrongKind | Mark::BadValue => wavy(colour("problem")),
-                    Mark::Alias => plain(muted),
                     Mark::Embed => HighlightStyle {
                         font_style: Some(FontStyle::Italic),
                         ..Default::default()
