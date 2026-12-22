@@ -26,6 +26,8 @@ pages:
   - "[[Extension catalogue]]"
   - "[[Extension manifest]]"
   - "[[Extensions]]"
+  - "[[Packages]]"
+  - "[[Write a package]]"
   - "[[Plugins file]]"
   - "[[Plugins page]]"
   - "[[Plugins]]"
@@ -56,6 +58,7 @@ off.
 - The built-in plugins: [[Graph]], [[Timeline plugin]], [[Calendar plugin]], [[Lineage]],
   [[Ties]], [[Knowledge]], [[Roles]], [[Map plugin]], [[Generate plugin]], [[Handout plugin]],
   [[Print]], [[Export plugin]], [[Git and sync]], [[Publish plugin]], [[Lore rules]], [[RPG world pack]].
-- [[Extensions]], [[Write an extension]], [[Write an exporter]], [[Extension catalogue]], and the
+- Your own: [[Packages]] and [[Write a package]].
+- The older kind: [[Extensions]], [[Write an extension]], [[Write an exporter]], [[Extension catalogue]], and the
   examples: [[status-checks]], [[csv-export]], [[code-wiki]].
 - In Rust, inside the repository: [[Write a plugin in Rust]].

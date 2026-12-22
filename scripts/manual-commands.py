@@ -57,13 +57,13 @@ GROUP = {
     "site": "share", "export": "share", "handout": "share", "handouts": "share",
     "status": "share", "pull": "share", "publish": "share", "sync": "share",
     "gen": "generate",
-    "plugins": "extensions", "extension": "extensions",
+    "plugins": "extensions", "extension": "extensions", "package": "extensions",
     "agents": "other", "commands": "other",
 }
 WRITES = {
     "set", "add", "remove", "rename", "move", "move-folder", "new", "write", "retype", "apply",
     "undo", "fix", "act", "build", "gen", "maps", "date", "dates", "publish", "pull", "sync", "plugins",
-    "extension", "views", "mentions", "site", "export", "handout", "handouts", "types-rust",
+    "extension", "package", "views", "mentions", "site", "export", "handout", "handouts", "types-rust",
     "restore",
 }
 PANEL = {
@@ -83,7 +83,7 @@ PANEL = {
     "maps": "Map panel", "trace": "Map panel", "here": "Map panel",
     "gen": "Generate panel", "handout": "Handout panel", "handouts": "Handout panel",
     "status": "Publish and Pull", "pull": "Publish and Pull", "publish": "Publish and Pull",
-    "sync": "Publish and Pull", "plugins": "Plugins page", "extension": "Plugins page",
+    "sync": "Publish and Pull", "plugins": "Plugins page", "extension": "Plugins page", "package": "Plugins page",
     "versions": "Note history", "compare": "Note history", "restore": "Note history",
     "deleted": "Note history", "since": "Note history",
 }
@@ -115,6 +115,7 @@ SEE = {
     "export": ["Exports"], "handout": ["Handouts"], "handouts": ["Print handouts for a session"],
     "status": ["Sync"], "pull": ["Sync"], "publish": ["Sync"], "sync": ["Sync", "Sync settings"],
     "plugins": ["Plugins", "Plugins file"], "extension": ["Extensions", "Extension catalogue"],
+    "package": ["Packages", "Write a package", "Extension catalogue"],
     "types-rust": ["Field types"], "stats": ["Command line basics"],
     "agents": ["Use Lorewright from scripts and agents"],
     "commands": ["Use Lorewright from scripts and agents", "Keep this manual up to date"],
@@ -159,6 +160,7 @@ EXAMPLES = {
     "rules": ["lorewright rules"],
     "callouts": ["lorewright callouts", "lorewright callouts --css > .obsidian/snippets/lorewright.css"],
     "extension": ["lorewright extension list", "lorewright extension install-dev extensions/status-checks", "lorewright extension catalogue", "lorewright extension update"],
+    "package": ["lorewright package new word-count", "lorewright package install word-count", "lorewright package list", "lorewright package pack word-count --out catalogue", "lorewright package update"],
     "build": ["lorewright build", "lorewright build --steps place-maps,world-map", "lorewright build --note \"Lion's Rest\"", "lorewright build --dry-run"],
     "site": ["lorewright site --out site", "lorewright site --out site --public --repo you/your-world"],
     "views": ["lorewright views list", "lorewright views run \"Towns\" --select province,size", "lorewright views save \"Towns\" 'settlement && size >= town'", "lorewright views rm \"Towns\""],

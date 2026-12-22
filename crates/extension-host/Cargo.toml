@@ -9,15 +9,11 @@ license.workspace = true
 lorewright-core = { path = "../core" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-sync = { path = "../sync" }
+lorewright-plugin-host = { path = "../plugin-host" }
 serde.workspace = true
 toml.workspace = true
 dirs.workspace = true
-serde_json.workspace = true
-ureq = "3"
-flate2 = "1"
-tar = "0.4"
 sha2 = "0.10"
-semver = "1"
 wasmtime = { version = "52", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
 wasmtime-wasi = { version = "52", default-features = false, features = ["p2"] }
 

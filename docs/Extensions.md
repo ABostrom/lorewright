@@ -442,6 +442,8 @@ formats follow without a restart. Installs and updates show in the bottom bar's 
 
 ## The catalogue
 
+(Plugins of the 2.0 interface share it: [Packages.md](Packages.md#the-catalogue).)
+
 Copied from Zed: a git repo of extensions (`lorewright-extensions`, one folder or submodule per
 extension, added by pull request), whose CI packs each one and publishes the archives and an
 `index.json` as release assets. No server. The app reads
