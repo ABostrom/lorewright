@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-plugin = { path = "../plugin" }
+lorewright-source = { path = "../source" }
 lorewright-site = { path = "../site" }
 regex.workspace = true
 serde_json.workspace = true

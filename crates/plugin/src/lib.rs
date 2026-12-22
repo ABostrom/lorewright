@@ -697,6 +697,30 @@ pub struct Imported {
     pub fields: Vec<(String, Vec<String>)>,
     /// Markdown after the frontmatter; empty keeps the trait's template headings.
     pub body: String,
+    /// Pictures and other files its text or fields show, which Lorewright copies out of the source
+    /// into the vault's `images/` folder.
+    pub pictures: Vec<Picture>,
+}
+
+/// A file an import brings along with a note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Picture {
+    /// Its path in the source, from the top of the folder or zip the user named. A file in a zip
+    /// inside that one is `inner.zip!path/in/it.png`.
+    pub from: String,
+    /// The file name to keep it under. The note shows it by this name (`![[Edda.png]]`); if the
+    /// vault has another file of that name, Lorewright picks a new one and changes the note to match.
+    pub name: String,
+}
+
+impl Picture {
+    pub fn new(from: impl Into<String>, name: impl Into<String>) -> Picture {
+        Picture {
+            from: from.into(),
+            name: name.into(),
+        }
+    }
 }
 
 impl Imported {
