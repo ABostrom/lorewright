@@ -71,8 +71,15 @@ jobs:
         with:
           name: Lorewright-linux
           path: dist
-      - run: sudo apt-get update -q && sudo apt-get install -y -q xvfb imagemagick mesa-vulkan-drivers
-      - run: scripts/try-linux-app.sh dist/releases-linux/Lorewright.AppImage manual screen.png
+      - name: A display and a software graphics card
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            xvfb imagemagick mesa-vulkan-drivers libxkbcommon0
+      - name: Open the app
+        timeout-minutes: 5
+        run: scripts/try-linux-app.sh dist/releases-linux/Lorewright.AppImage manual screen.png
       - name: The command line tool
         run: |
           mkdir tool && tar -xzf dist/lorewright-linux-x64.tar.gz -C tool
