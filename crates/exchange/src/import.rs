@@ -74,7 +74,7 @@ pub fn stage(ops: &mut Ops, items: &[Imported], update: bool) -> Report {
             if update {
                 staged.push(Staged {
                     rel: n.rel.clone(),
-                    traits: n.components.clone(),
+                    traits: n.traits.clone(),
                     item,
                     raw: false,
                     before: ops.text(&n.rel).ok(),
@@ -229,29 +229,12 @@ pub fn read(
     source: &Path,
     options: &BTreeMap<String, String>,
 ) -> Result<Vec<Imported>, String> {
-    let cx = ImportCx {
-        vault,
-        schema,
-        source,
-        options,
-        importer: importer.name,
-    };
+    let cx = ImportCx::new(vault, schema, source, options, importer.name);
     importer.call(&cx)
 }
 
 pub(crate) fn command() -> Command {
-    Command {
-        name: "import",
-        about: "<importer> <source> [--opt key=value] [--update]: bring notes in from a folder or file (markdown, json, or an importer a plugin adds)",
-        help: "",
-        effect: Effect::Writes,
-        group: "",
-        args: Some(Args {
-            clap: &ImportArgs::command,
-            effects: &[],
-        }),
-        run: &run_import,
-    }
+    Command::new("import", "<importer> <source> [--opt key=value] [--update]: bring notes in from a folder or file (markdown, json, or an importer a plugin adds)", &run_import).effect(Effect::Writes).args(Args::new(&ImportArgs::command))
 }
 
 /// Bring notes in from a folder or file. Everything goes in as one change: checked first, refused if
@@ -298,10 +281,7 @@ fn run_import(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 
     let mut ops = Ops::new(cx.vault, cx.schema, format!("import {name}"));
     let report = stage(&mut ops, &items, a.update);
-    let terms = Terms {
-        dry_run: cx.dry_run,
-        force: cx.force,
-    };
+    let terms = Terms::new(cx.dry_run, cx.force);
     let done = cx.writer.apply(cx.vault, cx.schema, ops.into_change(), terms)?;
     let files = &done.files;
     let (before, after) = (done.errors_before, done.errors_after);

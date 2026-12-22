@@ -12,24 +12,16 @@ use crate::model::{Case, Claim, Holder, Knowledge, Stance, Truth};
 use crate::write::{NewClaim, with_claim};
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "claims",
-        title: "Claims",
-        tip: "The open note's claims: what is true, and who lies or is fooled",
-        icon: "scale",
-        home: Dock::Right,
-        slots: vec![Slot {
-            workspace: "Everything".into(),
-            dock: Dock::Right,
-            stack: 1,
-            order: 2,
-            height: Some(300.),
-        }],
-        takes: None,
-        keys: &[],
-        was: &["ClaimsView"],
-        make: &make,
-    }
+    PanelSpec::new("claims", "Claims", Dock::Right, &make)
+        .tip("The open note's claims: what is true, and who lies or is fooled")
+        .icon("scale")
+        .slots(vec![
+            Slot::new("Everything", Dock::Right)
+                .stack(1)
+                .order(2)
+                .height(300.),
+        ])
+        .was(&["ClaimsView"])
 }
 
 pub fn make(_: &Cx, saved: Saved) -> Box<dyn Panel> {
@@ -300,7 +292,7 @@ impl Claims {
     fn page(&mut self, cx: &Cx) -> Vec<Node> {
         let v = cx.vault;
         let k = self.knowledge.get_or_insert_with(|| Knowledge::of(v));
-        let page = |name: &str, nodes: Vec<Node>| scroll(name, [column(nodes).gap(8.).pad(8.)]).grow();
+        let page = |name: &str, nodes: Vec<Node>| scroll(name, [column(nodes).gap(6.).pad(8.)]).grow();
         if self.all {
             return vec![page("every", every(v, k))];
         }
@@ -335,7 +327,8 @@ impl Claims {
                 .align("center"),
         ])
         .gap(4.)
-        .pad(8.);
+        .prop("pad-x", 8)
+        .prop("pad-y", 4);
         if !self.said.is_empty() {
             form = form.child(small(&self.said).muted());
         }
@@ -388,7 +381,7 @@ impl Panel for Claims {
         let page = self.page(cx);
         let on = if self.all { "all" } else { "note" };
         let mut show = [tab("note", "This note", []), tab("all", "Every claim", [])];
-        show[usize::from(self.all)].children = vec![column(page).grow()];
+        show[usize::from(self.all)].children = vec![column(page).gap(0.).grow()];
         tabs("show", on, show).grow()
     }
 
@@ -401,14 +394,10 @@ impl Panel for Claims {
                 ..
             } => match key.as_str() {
                 "show" => self.all = value == "all",
-                // The box shows it already.
-                "draft" => {
-                    self.draft = value;
-                    cx.same();
-                }
+                "draft" => self.draft = value,
                 _ => cx.same(),
             },
-            Event::Done { key, result } if key == "add" => {
+            Event::Done { key, result, .. } if key == "add" => {
                 let sent = self.adding.take();
                 self.said = match result {
                     Ok(_) => {
@@ -430,9 +419,6 @@ impl Panel for Claims {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            shared: Props::new().with("mode", if self.all { "all" } else { "note" }),
-            own: self.draft.clone(),
-        }
+        Saved::own(self.draft.clone()).with(Props::new().with("mode", if self.all { "all" } else { "note" }))
     }
 }

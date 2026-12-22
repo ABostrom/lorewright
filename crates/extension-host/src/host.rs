@@ -137,7 +137,7 @@ impl lorewright::extension::vault::Host for State {
     }
 
     fn components(&mut self, note: String) -> Vec<String> {
-        self.note(&note).map(|n| n.components.clone()).unwrap_or_default()
+        self.note(&note).map(|n| n.traits.clone()).unwrap_or_default()
     }
 
     fn field_names(&mut self, note: String) -> Vec<String> {
@@ -216,7 +216,7 @@ impl lorewright::extension::vault::Host for State {
                 fields: fields
                     .iter()
                     .map(|f| match f.as_str() {
-                        "components" => n.components.clone(),
+                        "components" => n.traits.clone(),
                         f => values_of(n, f),
                     })
                     .collect(),

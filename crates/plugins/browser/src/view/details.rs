@@ -37,7 +37,7 @@ impl ContentBrowser {
             }
             d = d.child(div().text_lg().child(n.stem.clone())).child(
                 div().text_xs().text_color(theme.primary).child(
-                    n.components
+                    n.traits
                         .iter()
                         .map(|c| browse::label(c))
                         .collect::<Vec<_>>()
@@ -124,7 +124,7 @@ impl ContentBrowser {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             // Narrow to the selected note's trait and its link and enum values.
                             let mut s = State {
-                                traits: me.components.first().cloned().into_iter().collect(),
+                                traits: me.traits.first().cloned().into_iter().collect(),
                                 mode: this.state.mode,
                                 ..State::default()
                             };

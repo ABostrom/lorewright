@@ -130,20 +130,8 @@ fn notes_open_by_click_and_key() {
         ctrl: true,
         ..Default::default()
     };
-    d.click_as(
-        "n:Start.md",
-        Click {
-            mods: ctrl,
-            ..Default::default()
-        },
-    );
-    d.click_as(
-        "n:Start.md",
-        Click {
-            middle: true,
-            ..Default::default()
-        },
-    );
+    d.click_as("n:Start.md", Click::default().mods(ctrl));
+    d.click_as("n:Start.md", Click::default().middle());
     assert_eq!(
         d.asked(),
         [

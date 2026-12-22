@@ -19,39 +19,27 @@ pub static BROWSER: Browser = Browser;
 
 impl Plugin for Browser {
     fn info(&self) -> Info {
-        Info {
-            id: "browser",
-            name: "Content Browser",
-            about: "Notes by trait, narrowed by clicking or a typed query, as tiles or a table; saved views",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "browser",
+            "Content Browser",
+            "Notes by trait, narrowed by clicking or a typed query, as tiles or a table; saved views",
+            Kind::View,
+        )
     }
 
     fn panels(&self) -> Vec<PanelSpec> {
-        vec![PanelSpec {
-            role: "content-browser",
-            title: "Content Browser",
-            tip: "Notes by trait, filter and query",
-            icon: "layout-grid",
-            home: Dock::Bottom,
-            slots: vec![Slot {
-                workspace: "*".into(),
-                dock: Dock::Bottom,
-                stack: 0,
-                order: 0,
-                height: None,
-            }],
-            takes: Some(Takes {
-                place: "in browser".into(),
-                about: "List these notes in the content browser".into(),
-                picked: false,
-            }),
-            keys: panel::KEYS,
-            was: &["ContentBrowser"],
-            make: &panel::make,
-        }]
+        vec![
+            PanelSpec::new("content-browser", "Content Browser", Dock::Bottom, &panel::make)
+                .tip("Notes by trait, filter and query")
+                .icon("layout-grid")
+                .slots(vec![Slot::new("*", Dock::Bottom)])
+                .takes(Takes::new(
+                    "in browser",
+                    "List these notes in the content browser",
+                ))
+                .keys(panel::KEYS)
+                .was(&["ContentBrowser"]),
+        ]
     }
 }
 

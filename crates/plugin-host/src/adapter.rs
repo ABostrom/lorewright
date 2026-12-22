@@ -228,13 +228,7 @@ impl Package {
         let call = Call {
             dry_run: cx.dry_run,
             makes: spec.is_some_and(|c| makes(c, words)),
-            writer: Some((
-                cx.writer,
-                Terms {
-                    dry_run: cx.dry_run,
-                    force: cx.force,
-                },
-            )),
+            writer: Some((cx.writer, Terms::new(cx.dry_run, cx.force))),
             ..Call::new(cx.vault, cx.schema, LONG)
         };
         // The files and folders its words name are lent to it, and nothing else outside the vault is.
@@ -259,6 +253,7 @@ impl Package {
             dry_run: cx.dry_run,
             force: cx.force,
             quiet: cx.quiet,
+            more: Vec::new(),
         };
         let real = place.clone();
         let outside = |text: &str| real.outside(&lent.outside(text, cx.json), cx.json);
@@ -329,10 +324,9 @@ impl Package {
             .map_err(|e| self.failed(e))?
             .map_err(|e| outside(&e))?;
         picked.give_back()?;
-        Ok(Answer {
-            line: outside(&done.line),
-            json: done.json,
-        })
+        let mut answer = Answer::new(outside(&done.line));
+        answer.json = done.json;
+        Ok(answer)
     }
 
     fn build(&self, cx: &BuildCx, ops: &mut Ops) -> Result<Vec<String>, String> {
@@ -342,6 +336,7 @@ impl Package {
             steps: cx.steps.iter().map(|s| s.to_string()).collect(),
             notes: cx.notes.to_vec(),
             dry_run: cx.dry_run,
+            more: Vec::new(),
         };
         let call = Call {
             dry_run: cx.dry_run,
@@ -360,6 +355,7 @@ impl Package {
             notes: cx.notes.iter().map(|&i| cx.vault.notes[i].rel.clone()).collect(),
             bundle: cx.bundle.into(),
             options: cx.options.clone().into_iter().collect(),
+            more: Vec::new(),
         };
         let call = Call {
             reader: cx.reader,
@@ -368,10 +364,7 @@ impl Package {
         let files = self.ask(&call, |p, s| p.exporters()?.call_run(s, &asked))?;
         Ok(files
             .into_iter()
-            .map(|f| OutFile {
-                path: f.path,
-                contents: f.contents,
-            })
+            .map(|f| OutFile::new(f.path, f.contents))
             .collect())
     }
 
@@ -401,18 +394,20 @@ impl Package {
             name: cx.importer.into(),
             source: inside,
             options: cx.options.clone().into_iter().collect(),
+            more: Vec::new(),
         };
         let notes = self
             .call_at(place, &call, |p, s| p.importers()?.call_run(s, &asked))
             .map_err(|e| self.failed(e))??;
         Ok(notes
             .into_iter()
-            .map(|n| Imported {
-                name: n.name,
-                traits: n.traits,
-                folder: n.folder,
-                fields: n.fields,
-                body: n.body,
+            .map(|n| {
+                let mut note = Imported::new(n.name);
+                note.traits = n.traits;
+                note.folder = n.folder;
+                note.fields = n.fields;
+                note.body = n.body;
+                note
             })
             .collect())
     }
@@ -438,12 +433,7 @@ impl Package {
         match list {
             Ok(list) => list
                 .into_iter()
-                .map(|c| Completion {
-                    label: c.label,
-                    insert: c.insert,
-                    replace: c.replace as usize,
-                    detail: c.detail,
-                })
+                .map(|c| Completion::new(c.label, c.insert, c.replace as usize).detail(c.detail))
                 .collect(),
             Err(e) => {
                 hook::note_trouble("complete", self.id, e.why);
@@ -458,18 +448,12 @@ impl Package {
         match list {
             Ok(list) => list
                 .into_iter()
-                .map(|h| Hidden {
-                    lines: h.start as usize..h.end as usize,
-                    from: from_trust(h.level),
-                })
+                .map(|h| Hidden::new(h.start as usize..h.end as usize, from_trust(h.level)))
                 .collect(),
             Err(why) => {
                 hook::note_trouble("visibility", self.id, format!("{why}; the whole note is hidden"));
                 // A keeper of secrets that can't answer keeps them all.
-                vec![Hidden {
-                    lines: 0..body.split('\n').count(),
-                    from: Trust::Shared,
-                }]
+                vec![Hidden::new(0..body.split('\n').count(), Trust::Shared)]
             }
         }
     }
@@ -480,6 +464,7 @@ impl Package {
             files: cx.files.to_vec(),
             edits: cx.edits.iter().cloned().map(to_edit).collect(),
             text: text.map(str::to_string),
+            more: Vec::new(),
         };
         let saving = [hook::NOTE_BEFORE_SAVE, hook::NOTE_SAVING].contains(&cx.point);
         let limit = if saving { SAVE } else { QUICK };
@@ -658,28 +643,28 @@ fn spot(cx: &ActionCx, now: impl Fn(&str) -> String) -> out::actions::Place {
     out::actions::Place {
         note: cx.note.map(|i| now(&cx.vault.notes[i].rel)),
         selection: cx.selection.as_ref().map(|r| (r.start as u32, r.end as u32)),
+        more: Vec::new(),
     }
 }
 
 fn finding(f: out::checks::Finding) -> Finding {
-    Finding {
-        fixes: f
-            .fixes
-            .into_iter()
-            .filter_map(|x| {
-                Some(Fix {
-                    name: leak(&x.name),
-                    rel: x.note,
-                    op: ["add", "set", "remove"].into_iter().find(|o| *o == x.op)?,
-                    field: x.field,
-                    value: x.value,
-                })
-            })
-            .collect(),
-        actions: f.actions.iter().map(|a| leak(a)).collect(),
-        guess: f.guess,
-        ..Finding::new(&f.note, f.message)
-    }
+    let mut finding = Finding::new(&f.note, f.message);
+    finding.fixes = f
+        .fixes
+        .into_iter()
+        .filter_map(|x| {
+            Some(Fix::new(
+                leak(&x.name),
+                x.note,
+                ["add", "set", "remove"].into_iter().find(|o| *o == x.op)?,
+                x.field,
+                x.value,
+            ))
+        })
+        .collect();
+    finding.actions = f.actions.iter().map(|a| leak(a)).collect();
+    finding.guess = f.guess;
+    finding
 }
 
 /// One of a package's rules.
@@ -740,19 +725,19 @@ impl Parts {
     fn of(me: &'static Package) -> Parts {
         let m = &me.manifest;
         Parts {
-            info: Info {
-                id: me.id,
-                name: leak(&m.name),
-                about: leak(&m.about),
-                kind: Kind::named(&m.kind).unwrap_or(Kind::Tool),
-                on_by_default: m.on_by_default,
-                experimental: m.experimental,
+            info: {
+                let mut info = Info::new(
+                    me.id,
+                    leak(&m.name),
+                    leak(&m.about),
+                    Kind::named(&m.kind).unwrap_or(Kind::Tool),
+                );
+                info.on_by_default = m.on_by_default;
+                info.experimental = m.experimental;
+                info
             },
             requires: leak_list(&m.requires),
-            order: Order {
-                after: leak_list(&m.after),
-                before: leak_list(&m.before),
-            },
+            order: Order::ANY.after(leak_list(&m.after)).before(leak_list(&m.before)),
             needs: m.needs.needs(),
             types: m.types.iter().map(|t| leak(t)).collect(),
             settings: m.settings.iter().map(|s| s.setting()).collect(),
@@ -780,67 +765,76 @@ impl Parts {
             actions: m
                 .actions
                 .iter()
-                .map(|a| Action {
-                    id: leak(&a.id),
-                    label: a.label.clone(),
-                    about: leak(&a.about),
-                    when: keep!(move |cx: &ActionCx| me.offers(cx)),
-                    run: keep!(move |cx: &ActionCx, ops: &mut Ops| me.act(cx, ops)),
+                .map(|a| {
+                    Action::new(
+                        leak(&a.id),
+                        a.label.clone(),
+                        leak(&a.about),
+                        keep!(move |cx: &ActionCx, ops: &mut Ops| me.act(cx, ops)),
+                    )
+                    .when(keep!(move |cx: &ActionCx| me.offers(cx)))
                 })
                 .collect(),
             jobs: m
                 .jobs
                 .iter()
-                .map(|j| Job {
-                    name: leak(&j.name),
-                    about: leak(&j.about),
-                    run: keep!(move |cx: &JobCx, json: &str| me.job(cx, json)),
+                .map(|j| {
+                    Job::new(
+                        leak(&j.name),
+                        leak(&j.about),
+                        keep!(move |cx: &JobCx, json: &str| me.job(cx, json)),
+                    )
                 })
                 .collect(),
             build_steps: m
                 .build_steps
                 .iter()
-                .map(|s| BuildStep {
-                    name: leak(&s.name),
-                    parts: leak_list(&s.parts),
-                    about: leak(&s.about),
-                    run: keep!(move |cx: &BuildCx, ops: &mut Ops| me.build(cx, ops)),
+                .map(|s| {
+                    BuildStep::new(
+                        leak(&s.name),
+                        leak(&s.about),
+                        keep!(move |cx: &BuildCx, ops: &mut Ops| me.build(cx, ops)),
+                    )
+                    .parts(leak_list(&s.parts))
                 })
                 .collect(),
             exporters: m
                 .exporters
                 .iter()
-                .map(|e| Exporter {
-                    name: leak(&e.name),
-                    about: leak(&e.about),
-                    run: keep!(move |cx: &ExportCx| me.export(cx)),
+                .map(|e| {
+                    Exporter::new(
+                        leak(&e.name),
+                        leak(&e.about),
+                        keep!(move |cx: &ExportCx| me.export(cx)),
+                    )
                 })
                 .collect(),
             importers: m
                 .importers
                 .iter()
-                .map(|e| Importer {
-                    name: leak(&e.name),
-                    about: leak(&e.about),
-                    run: keep!(move |cx: &ImportCx| me.import(cx)),
+                .map(|e| {
+                    Importer::new(
+                        leak(&e.name),
+                        leak(&e.about),
+                        keep!(move |cx: &ImportCx| me.import(cx)),
+                    )
                 })
                 .collect(),
             renderers: m
                 .renderers
                 .iter()
-                .map(|r| Renderer {
-                    lang: leak(&r.name),
-                    about: leak(&r.about),
-                    run: keep!(move |language: &str, code: &str| me.render(language, code)),
+                .map(|r| {
+                    Renderer::new(
+                        leak(&r.name),
+                        leak(&r.about),
+                        keep!(move |language: &str, code: &str| me.render(language, code)),
+                    )
                 })
                 .collect(),
             completers: m
                 .completions
                 .iter()
-                .map(|name| Completer {
-                    name: leak(name),
-                    run: keep!(move |cx: &CompleteCx| me.complete(name, cx)),
-                })
+                .map(|name| Completer::new(leak(name), keep!(move |cx: &CompleteCx| me.complete(name, cx))))
                 .collect(),
             callouts: m.callouts.iter().map(|c| c.callout()).collect(),
             points: m.points.iter().map(|p| p.point()).collect(),
@@ -854,9 +848,9 @@ impl Parts {
                         OnFailure::Allow
                     };
                     let point = leak(&h.point);
-                    Hook {
+                    Hook::new(
                         point,
-                        run: match h.kind.as_str() {
+                        match h.kind.as_str() {
                             "pipeline" => Handler::Pipeline(keep!(
                                 move |cx: &HookCx, text: &mut String| me.pipeline(cx, text)
                             )),
@@ -868,7 +862,7 @@ impl Parts {
                             ),
                             _ => Handler::Event(keep!(move |cx: &HookCx, ops: &mut Ops| me.event(cx, ops))),
                         },
-                    }
+                    )
                 })
                 .collect(),
             uses: leak_list(&m.uses.iter().map(|u| u.name.clone()).collect::<Vec<_>>()),
@@ -887,21 +881,24 @@ impl Parts {
                 .map(|p| {
                     let role = leak(&p.role);
                     let keys: Vec<_> = p.keys.iter().map(|(k, c)| (leak(k), leak(c))).collect();
-                    PanelSpec {
-                        role,
-                        title: leak(&p.title),
-                        tip: leak(&p.tip),
-                        icon: leak(&p.icon),
-                        home: p.home,
-                        slots: p.slots.clone(),
-                        takes: p.takes.clone(),
-                        keys: Box::leak(keys.into_boxed_slice()),
-                        was: leak_list(&p.was),
-                        make: keep!(move |cx: &lorewright_panel::Cx,
-                                          saved|
-                              -> Box<dyn lorewright_panel::Panel> {
-                            Box::new(Remote::open(me, role, cx, saved))
-                        }),
+                    {
+                        let mut spec = PanelSpec::new(
+                            role,
+                            leak(&p.title),
+                            p.home,
+                            keep!(move |cx: &lorewright_panel::Cx,
+                                        saved|
+                                  -> Box<dyn lorewright_panel::Panel> {
+                                Box::new(Remote::open(me, role, cx, saved))
+                            }),
+                        );
+                        spec.tip = leak(&p.tip);
+                        spec.icon = leak(&p.icon);
+                        spec.slots = p.slots.clone();
+                        spec.takes = p.takes.clone();
+                        spec.keys = Box::leak(keys.into_boxed_slice());
+                        spec.was = leak_list(&p.was);
+                        spec
                     }
                 })
                 .collect(),

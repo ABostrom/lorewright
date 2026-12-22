@@ -60,20 +60,13 @@ fn work(d: &mut Driver, plugin: &'static dyn Plugin, vault: &Vault) -> Vec<Reque
                 continue;
             };
             let found = plugin.jobs().into_iter().find(|j| j.name == job);
-            let cx = JobCx {
-                vault,
-                schema: None,
-                job,
-                writer: &Disk,
-                picked: &[],
-                tell: &|_, _| true,
-            };
+            let cx = JobCx::new(vault, None, job, &Disk, &[], &|_, _| true);
             let result = match found.filter(|j| READS.contains(&j.name)) {
                 Some(job) => job.call(&cx, json),
                 None => Err("not here".into()),
             };
             let key = key.clone();
-            d.send(Event::Done { key, result });
+            d.send(Event::done(key, result));
         }
         all.extend(asked);
     }
@@ -102,11 +95,12 @@ fn canvases(d: &Driver) -> Vec<(String, f64, f64)> {
 /// What is on show, every row of the lists, every shape, and what was asked for.
 fn seen(d: &mut Driver, plugin: &'static dyn Plugin, vault: &Vault) -> String {
     let asked = work(d, plugin, vault);
-    // The sandbox's sines differ from the computer's in the last digit, which nobody sees.
+    // The sandbox's sines differ from the computer's in the last digit, which nobody sees; a
+    // zero with a minus is the same place as one without, so adding 0 drops the minus.
     let round = |s: &Shape| {
         let mut s = s.clone();
         for p in &mut s.points {
-            (p.x, p.y) = ((p.x * 1000.).round(), (p.y * 1000.).round());
+            (p.x, p.y) = ((p.x * 1000.).round() + 0., (p.y * 1000.).round() + 0.);
         }
         s
     };
@@ -125,17 +119,17 @@ fn seen(d: &mut Driver, plugin: &'static dyn Plugin, vault: &Vault) -> String {
 /// Zoom each canvas to its middle, as the user would, and closer every time.
 fn look_closer(d: &mut Driver, zoom: f64) {
     for (canvas, x, y) in canvases(d) {
-        d.send(Event::Camera {
+        d.send(Event::camera(
             canvas,
-            camera: Camera {
+            Camera {
                 x,
                 y,
                 zoom_x: zoom,
                 zoom_y: zoom,
             },
-            width: 1000.,
-            height: 600.,
-        });
+            1000.,
+            600.,
+        ));
     }
 }
 

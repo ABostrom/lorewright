@@ -13,34 +13,15 @@ use lorewright_panel::*;
 use crate::form::{self, Control, Row};
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "details",
-        title: "Details",
-        tip: "The current note's traits, fields and links",
-        icon: "list",
-        home: Dock::Right,
+    PanelSpec::new("details", "Details", Dock::Right, &make)
+        .tip("The current note's traits, fields and links")
+        .icon("list")
         // Under the note in the Map workspace; at the side everywhere else.
-        slots: vec![
-            Slot {
-                workspace: "*".into(),
-                dock: Dock::Right,
-                stack: 0,
-                order: 0,
-                height: None,
-            },
-            Slot {
-                workspace: "Map".into(),
-                dock: Dock::Right,
-                stack: 1,
-                order: 0,
-                height: Some(280.),
-            },
-        ],
-        takes: None,
-        keys: &[],
-        was: &["Details"],
-        make: &make,
-    }
+        .slots(vec![
+            Slot::new("*", Dock::Right),
+            Slot::new("Map", Dock::Right).stack(1).height(280.),
+        ])
+        .was(&["Details"])
 }
 
 pub fn make(cx: &Cx, _: Saved) -> Box<dyn Panel> {
@@ -77,12 +58,16 @@ fn small(t: impl Into<String>) -> Node {
 }
 
 fn section(title: &str) -> Node {
-    small(title.to_uppercase()).muted().prop("pad-y", 6)
+    small(title.to_uppercase()).muted().prop("pad-y", 8)
 }
 
-/// The small × beside something that can be taken off.
+/// The small × beside something that can be taken off. Tab passes over it, to go from field to field
+/// and never leave Enter on something that deletes.
 fn cross(key: String, what: &str) -> Node {
-    icon_button(key, "x", format!("Remove {what}")).small().muted()
+    icon_button(key, "x", format!("Remove {what}"))
+        .small()
+        .muted()
+        .no_tab()
 }
 
 impl Details {
@@ -277,7 +262,7 @@ impl Details {
                     options.extend([divider(), option("", "None")]);
                 }
                 // As wide as its words, not stretched across the column.
-                row([select(set, now, options).prop("placeholder", "Choose…")])
+                row([select(set, now, options).prop("placeholder", "Choose…").small()])
             }
             Control::Link(kinds) | Control::Links(kinds) => {
                 let many = matches!(line.control, Control::Links(_));
@@ -361,11 +346,11 @@ impl Panel for Details {
         let mut body = vec![heading(3, n.stem.clone()), small(rel).muted()];
 
         let mut traits: Vec<Node> = Vec::new();
-        if n.components.is_empty() {
+        if n.traits.is_empty() {
             traits.push(badge("no traits").colour("warning"));
         }
-        for (k, c) in n.components.iter().enumerate() {
-            if !n.components[..k].contains(c) {
+        for (k, c) in n.traits.iter().enumerate() {
+            if !n.traits[..k].contains(c) {
                 let off = cross(key(&["drop", rel, c]), c);
                 traits.push(row([badge(c).colour("accent"), off]).align("center"));
             }
@@ -380,8 +365,8 @@ impl Panel for Details {
             )
             .prop("placeholder", "+ trait")
             .prop("search", true)
-            .width(110.)
-            .tip("Add a trait"),
+            .small()
+            .width(90.),
         );
         body.push(row(traits).prop("wrap", true).gap(4.).align("center"));
         body.push(row([button(key(&["new", rel]), "+ New note from here…")
@@ -399,11 +384,11 @@ impl Panel for Details {
             body.extend(empty.iter().map(|r| self.field(cx.vault, rel, r)));
         }
 
-        if !cx.problems().is_empty() {
+        if !cx.findings().is_empty() {
             body.push(section("Problems"));
-            body.extend(cx.problems().iter().map(|p| {
+            body.extend(cx.findings().iter().map(|p| {
                 let colour = if p.warning { "warning" } else { "danger" };
-                column([small(&p.kind).colour(colour), text(&p.message)])
+                column([small(&p.kind).colour(colour), text(&p.message)]).gap(2.)
             }));
         }
 
@@ -436,13 +421,14 @@ impl Panel for Details {
                 key,
                 value,
                 done: true,
+                ..
             } => match value {
                 Value::Text(text) => self.changed(&key, &text, cx),
                 Value::Number(n) => self.changed(&key, &n.to_string(), cx),
                 Value::Int(n) => self.changed(&key, &n.to_string(), cx),
                 _ => cx.same(),
             },
-            Event::Done { key, result } => {
+            Event::Done { key, result, .. } => {
                 match &result {
                     Ok(_) => {
                         self.typed.remove(&key);

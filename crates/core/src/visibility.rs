@@ -39,9 +39,17 @@ impl Trust {
 /// Lines of a body (0-based, `split('\n')`, end excluded) readers at a level of trust, and every
 /// level below it, mustn't read.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Hidden {
     pub lines: Range<usize>,
     pub from: Trust,
+}
+
+impl Hidden {
+    /// These lines are for readers trusted more than `from`.
+    pub const fn new(lines: Range<usize>, from: Trust) -> Hidden {
+        Hidden { lines, from }
+    }
 }
 
 /// A plugin's say on what to hide. Data only: it never edits the text.
@@ -411,10 +419,7 @@ mod tests {
             blocks(body)
                 .into_iter()
                 .filter(|b| b.callout() == Some("secret"))
-                .map(|b| Hidden {
-                    lines: b.lines,
-                    from: Trust::Shared,
-                })
+                .map(|b| Hidden::new(b.lines, Trust::Shared))
                 .collect()
         }
     }
@@ -481,16 +486,7 @@ mod tests {
 
     #[test]
     fn cut_drops_only_the_lines_kept_from_that_level() {
-        let h = vec![
-            Hidden {
-                lines: 1..2,
-                from: Trust::Public,
-            },
-            Hidden {
-                lines: 2..3,
-                from: Trust::Shared,
-            },
-        ];
+        let h = vec![Hidden::new(1..2, Trust::Public), Hidden::new(2..3, Trust::Shared)];
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Public, &h), "a\nd");
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Shared, &h), "a\nb\nd");
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Full, &h), "a\nb\nc\nd");

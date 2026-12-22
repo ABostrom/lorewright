@@ -327,23 +327,17 @@ mod tests {
     struct Ink;
     impl Plugin for Ink {
         fn info(&self) -> lorewright_plugin::Info {
-            lorewright_plugin::Info {
-                id: "map-ink",
-                name: "Ink map",
-                about: "",
-                kind: lorewright_plugin::Kind::Tool,
-                on_by_default: true,
-                experimental: false,
-            }
+            lorewright_plugin::Info::new("map-ink", "Ink map", "", lorewright_plugin::Kind::Tool)
         }
         fn panels(&self) -> Vec<PanelSpec> {
             let own = lorewright_registry::built_in();
             let graph = own.iter().find(|p| p.info().id == "graph").unwrap();
-            vec![PanelSpec {
-                role: "map",
-                title: "Map",
-                was: &["MapView"],
-                ..graph.panels().remove(0)
+            vec![{
+                let mut spec = graph.panels().remove(0);
+                spec.role = "map";
+                spec.title = "Map";
+                spec.was = &["MapView"];
+                spec
             }]
         }
     }

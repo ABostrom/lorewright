@@ -169,40 +169,23 @@ fn a_note_lights_up_its_links_and_opens() {
     assert!(matches!(p.asked().as_slice(), [Request::Show { canvas, .. }] if canvas == "graph"));
 
     // With Ctrl it opens in a tab; the second click of two, a right one and bare canvas do nothing.
-    let click = |shape: &str| Click {
-        key: "graph".into(),
-        shape: shape.into(),
-        count: 1,
-        ..Default::default()
-    };
+    let click = |shape: &str| Click::on("graph").shape(shape);
     let ctrl = Mods {
         ctrl: true,
         ..Default::default()
     };
-    p.send(Event::Clicked(Click {
-        mods: ctrl,
-        ..click("Town.md")
-    }));
+    p.send(Event::Clicked(click("Town.md").mods(ctrl)));
     assert!(matches!(
         p.asked().as_slice(),
         [Request::OpenNote { tab: true, .. }]
     ));
-    p.send(Event::Clicked(Click {
-        count: 2,
-        ..click("Town.md")
-    }));
-    p.send(Event::Clicked(Click {
-        right: true,
-        ..click("Town.md")
-    }));
+    p.send(Event::Clicked(click("Town.md").count(2)));
+    p.send(Event::Clicked(click("Town.md").right()));
     p.send(Event::Clicked(click("")));
     assert!(p.asked().is_empty());
 
     // Two clicks on bare canvas bring the whole picture back.
-    p.send(Event::Clicked(Click {
-        count: 2,
-        ..click("")
-    }));
+    p.send(Event::Clicked(click("").count(2)));
     assert!(matches!(p.asked().as_slice(), [Request::Show { canvas, .. }] if canvas == "graph"));
 }
 
@@ -236,12 +219,7 @@ fn a_full_inner_ring_shows_its_names_when_pointed_at_or_zoomed_in() {
     assert!(far.props.flag("only-near") && !close.props.flag("only-near"));
     assert_eq!(far.props.number("max-zoom"), close.props.number("min-zoom"));
     // In a big window they have room as it is.
-    p.send(Event::Camera {
-        canvas: "graph".into(),
-        camera: Default::default(),
-        width: 1400.,
-        height: 1000.,
-    });
+    p.send(Event::camera("graph", Default::default(), 1400., 1000.));
     assert!(matches!(names(&p).as_slice(), [n] if !n.props.flag("only-near")));
 }
 
@@ -259,11 +237,7 @@ fn narrowing_hides_what_does_not_match() {
     assert!(p.shows("1 of 2 linked match"));
 
     // Not a query yet: the box says so and nothing is hidden.
-    p.send(Event::Changed {
-        key: "narrow".into(),
-        value: "region &&".into(),
-        done: false,
-    });
+    p.send(Event::changed("narrow", "region &&".into(), false));
     assert!(p.node("narrow").props.text("error").is_some());
     assert_eq!(dots(&p).len(), 3);
 
@@ -323,13 +297,7 @@ fn chains_link_two_notes() {
     assert!(p.shows("Choose another note"));
 
     // Typing suggests names, those that start with it first, never the open note.
-    let typed = |p: &mut Driver, text: &str| {
-        p.send(Event::Changed {
-            key: "target".into(),
-            value: text.into(),
-            done: false,
-        })
-    };
+    let typed = |p: &mut Driver, text: &str| p.send(Event::changed("target", text.into(), false));
     let suggested = |p: &Driver| -> Vec<String> {
         let of = &p.node("target").children;
         of.iter()

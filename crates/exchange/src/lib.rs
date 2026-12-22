@@ -17,14 +17,12 @@ pub static EXCHANGE: Exchange = Exchange;
 
 impl Plugin for Exchange {
     fn info(&self) -> Info {
-        Info {
-            id: "exchange",
-            name: "Export and import",
-            about: "`lorewright export` and `lorewright import`: notes out to other tools and in from elsewhere, in the formats plugins bring",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "exchange",
+            "Export and import",
+            "`lorewright export` and `lorewright import`: notes out to other tools and in from elsewhere, in the formats plugins bring",
+            Kind::Tool,
+        )
     }
 
     fn commands(&self) -> Vec<Command> {

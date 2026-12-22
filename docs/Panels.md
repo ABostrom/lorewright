@@ -57,6 +57,9 @@ The vault's saved views belong to Lorewright. `cx.saved_views()` reads them and 
 asks for one change (`views::Edit`: save, rename, delete, move...), made to the list as it then is, so
 two panels never undo each other's. Every panel hears `Event::ViewsChanged`.
 
+A panel reads its plugin's settings when it draws, and hears `Event::SettingsChanged` when the user
+changes one.
+
 Panels have no clock of their own: `cx.after(key, wait)` sends `Event::Tick` later.
 
 ## Widgets
@@ -69,10 +72,13 @@ Three rules:
 - **Colours are roles** (`muted`, `accent`, `danger`, `trait:Character`; `COLOURS` lists them), so a
   panel follows the theme. Use `#rrggbb` only for colours that come from the vault.
 - **Keep typing to yourself only when done.** An input sends its value on Enter and on leaving it.
-  With `live` it sends every change, and Lorewright still owns the text in the box: the `value` a
-  tree gives back replaces it only when it differs from what was last sent. So give back what was
+  Pressing a button counts as leaving it, and so does a key of the panel's own but Escape: the value
+  comes first. With `live` it sends every change, and Lorewright still owns the text in the box: the
+  `value` a tree gives back replaces it only when it differs from what was last sent. So give back what was
   typed until the change is made (`Done`), or the box shows the old value for a moment. With `enter`
-  it sends on Enter alone, for a box that adds to a list: leaving it doesn't add half a word.
+  it sends on Enter alone, for a box that adds to a list: leaving it doesn't add half a word. The
+  button beside it marked `enter` sends it too. Never answer typing you keep with `cx.same()`: the box goes back to the last tree, and the letter is
+  gone. `Driver::typing` fails on that.
 
 Dialogs and popovers are widgets too: put a `dialog` in the tree to open it, leave it out to shut it.
 `note` links open their note by themselves, and offer to make one that isn't written yet; `cx.link`
@@ -84,6 +90,10 @@ by opening another note sends its text after that note is open.
 
 An input is also done when the user leaves it, on the way to Cancel perhaps, so never act on that:
 give the button that acts `enter`, and Enter presses it.
+
+Tab goes from one control to the next. Mark a small button between text boxes, such as the × that takes
+an item off a list, with `no-tab` and Tab passes over it. Then only the mouse reaches it, so do that
+only where the keyboard has another way, or can do without.
 
 A panel can't know how wide it is. Say what should happen instead: a `row` that may `wrap`, or one
 with `stack-under`, whose children go one under another when there is less room than that.

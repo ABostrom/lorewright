@@ -177,6 +177,7 @@ impl Contract {
 /// A contract a plugin asks others for, and what for: shown to the user, and in the sandbox the only
 /// ones it may ask. It must do without when there is no provider ([`Problem::Unavailable`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Use {
     pub contract: &'static str,
     /// The oldest version that has what it needs.
@@ -370,14 +371,7 @@ mod tests {
     struct Provider(&'static str);
     impl Plugin for Provider {
         fn info(&self) -> Info {
-            Info {
-                id: self.0,
-                name: self.0,
-                about: "",
-                kind: Kind::Tool,
-                on_by_default: true,
-                experimental: false,
-            }
+            Info::new(self.0, self.0, "", Kind::Tool)
         }
         fn contracts(&self) -> Vec<Contract> {
             let id = self.0;

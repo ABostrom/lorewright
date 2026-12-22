@@ -52,13 +52,12 @@ pub fn from_export(doc: &Value, flat: bool) -> Result<Vec<Imported>, String> {
             }
         }
         let body = n["text"].as_str().unwrap_or("").to_string();
-        out.push(Imported {
-            name,
-            traits,
-            folder,
-            fields,
-            body,
-        });
+        let mut note = Imported::new(name);
+        note.traits = traits;
+        note.folder = folder;
+        note.fields = fields;
+        note.body = body;
+        out.push(note);
     }
     Ok(out)
 }

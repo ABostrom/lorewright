@@ -156,7 +156,7 @@ impl PanelView {
 
     /// The user shut a dialog or popover.
     fn dismiss(&mut self, key: &str, cx: &mut Context<Self>) {
-        let seq = self.send(Event::Dismissed { key: key.into() }, cx);
+        let seq = self.send(Event::dismissed(key), cx);
         self.over.dismissed.insert(key.into(), seq);
         cx.notify();
     }
@@ -332,11 +332,7 @@ impl PanelView {
 
     /// Press a button by its key.
     pub(crate) fn press(&mut self, key: String, cx: &mut Context<Self>) {
-        let click = lorewright_panel::Click {
-            key,
-            count: 1,
-            ..Default::default()
-        };
+        let click = lorewright_panel::Click::on(key);
         self.send(Event::Clicked(click), cx);
     }
 }

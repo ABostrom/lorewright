@@ -40,16 +40,14 @@ fn typed_vault(files: &[(&str, &str)]) -> (PathBuf, Vault, Schema) {
 }
 
 fn item(name: &str, traits: &[&str], fields: &[(&str, &[&str])], body: &str) -> Imported {
-    Imported {
-        name: name.into(),
-        traits: traits.iter().map(|t| t.to_string()).collect(),
-        folder: String::new(),
-        fields: fields
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.iter().map(|x| x.to_string()).collect()))
-            .collect(),
-        body: body.into(),
-    }
+    let mut note = Imported::new(name);
+    note.traits = traits.iter().map(|t| t.to_string()).collect();
+    note.fields = fields
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.iter().map(|x| x.to_string()).collect()))
+        .collect();
+    note.body = body.into();
+    note
 }
 
 #[test]
@@ -129,10 +127,7 @@ fn dry_run_writes_nothing() {
         &[("Hollow.md", "---\ncomponents: [settlement]\n---\nA hollow.\n")],
     );
     let (root, v, s) = typed_vault(&[]);
-    let cx = CommandCx {
-        dry_run: true,
-        ..CommandCx::new(&root, &v, Some(&s), "import")
-    };
+    let cx = CommandCx::new(&root, &v, Some(&s), "import").dry_run(true);
     let args = vec!["markdown".to_string(), src.display().to_string()];
     let out = run_import(&cx, &args).unwrap();
     assert!(out.contains("+A hollow."), "{out}");
@@ -168,7 +163,7 @@ fn an_export_comes_back_with_its_fields() {
             .find(|b| b.stem == n.stem)
             .unwrap_or_else(|| panic!("{} didn't come back", n.stem));
         assert_eq!(b.rel, n.rel);
-        assert_eq!(b.components, n.components);
+        assert_eq!(b.traits, n.traits);
         for (k, raw) in &n.meta {
             let got = b.field(k).unwrap_or_else(|| panic!("{}.{k} is gone", n.stem));
             assert_eq!(list_items(got), list_items(raw), "{}.{k}", n.stem);

@@ -146,7 +146,7 @@ impl Roles {
             Some(Target::Note(i)) => Some(&vault.notes[i]),
             _ => None,
         };
-        let traits: Vec<String> = of_note.map(|n| n.components.clone()).unwrap_or_default();
+        let traits: Vec<String> = of_note.map(|n| n.traits.clone()).unwrap_or_default();
         let keys = self.keys(vault, &one("culture"), of_note);
         query::values(n, "role")
             .iter()

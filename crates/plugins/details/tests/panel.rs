@@ -101,17 +101,9 @@ fn it_shows_the_note_its_fields_and_its_links() {
         assert!(d.shows(words), "{words} in {:#?}", d.words());
     }
     assert!(!d.shows("PROBLEMS") && !d.shows("components"));
-    d.set_problems(vec![
-        Problem {
-            kind: "one-way".into(),
-            message: "Mira doesn't list Edda".into(),
-            warning: false,
-        },
-        Problem {
-            kind: "unwritten".into(),
-            message: "Nobody Yet has no note".into(),
-            warning: true,
-        },
+    d.set_findings(vec![
+        Found::new("one-way", "Mira doesn't list Edda", false),
+        Found::new("unwritten", "Nobody Yet has no note", true),
     ]);
     assert!(d.shows("PROBLEMS") && d.shows("one-way") && d.shows("Mira doesn't list Edda"));
     let colours: Vec<_> = d
@@ -260,11 +252,7 @@ fn boxes_save_what_fits_and_say_why_not() {
     d.set(&motto, "Stay");
     assert!(d.asked().is_empty());
     // Enter, then leaving it: one change. Typing that isn't done yet: none.
-    d.send(Event::Changed {
-        key: motto.clone(),
-        value: "Sta".into(),
-        done: false,
-    });
+    d.send(Event::changed(motto.clone(), "Sta".into(), false));
     d.set(&motto, "Go");
     d.set(&motto, "Go");
     assert!(value(&d, &motto) == "Go" && change(&mut d, EDDA).1.contains("motto: Go"));
@@ -296,11 +284,7 @@ fn text_left_in_a_box_goes_to_its_own_note() {
     let (mut d, _w) = open("leave");
     let motto = k(&["set", EDDA, "motto"]);
     d.open_note("Mira");
-    d.send(Event::Changed {
-        key: motto.clone(),
-        value: "Go".into(),
-        done: true,
-    });
+    d.send(Event::changed(motto.clone(), "Go".into(), true));
     let (_, text) = change(&mut d, EDDA);
     assert!(text.contains("motto: Go"));
     // How it went shows here only if it failed.

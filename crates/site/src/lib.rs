@@ -244,7 +244,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         notes.push(NoteOut {
             n: n.stem.clone(),
             p: n.rel.clone(),
-            t: n.components.clone(),
+            t: n.traits.clone(),
             fm: frontmatter(n),
             h,
             o,

@@ -127,17 +127,17 @@ widgets! {
     "image": "A picture: a file of the vault's (`path`), or one the panel sent (`blob`); `fit`: contain, cover, none" ["path", "blob", "fit"];
     "progress": "How far along something is, 0 to 1; without `part`, that it is busy" ["part"];
     // Controls
-    "button" (keyed): "`style`: plain, primary, ghost, danger, link; `enter`: Enter presses it, from an input beside it or anywhere in its dialog" ["text", "icon", "style", "small", "disabled", "selected", "keys", "enter"];
-    "switch" (keyed): "On or off" ["on", "text", "disabled"];
-    "checkbox" (keyed): "On or off, in a list" ["on", "text", "disabled"];
+    "button" (keyed): "`style`: plain, primary, ghost, danger, link; `enter`: Enter presses it, from an input beside it or anywhere in its dialog" ["text", "icon", "style", "small", "disabled", "selected", "keys", "enter", "no-tab"];
+    "switch" (keyed): "On or off" ["on", "text", "disabled", "no-tab"];
+    "checkbox" (keyed): "On or off, in a list" ["on", "text", "disabled", "no-tab"];
     "choice" (keyed): "Buttons in a row, one of them on; children are options" ["value", "small", "disabled"];
     "select" (keyed): "A drop-down; children are options" ["value", "placeholder", "disabled", "search", "small"];
     "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; `enter`: send on Enter alone, for a box that adds something; `clear`: a × that empties it; `mono`: fixed-width text; children are suggestions, shown as given: Enter sends the `value` of the one lit up (the first to start with), leaving the box sends what was typed" ["value", "placeholder", "mode", "live", "enter", "error", "disabled", "small", "focus", "clear", "mono"];
-    "pick-note" (keyed): "A button that opens the note picker, searched as the user types, and sends the chosen note's path; `traits` offers only notes with one of them; `title` heads the picker" ["text", "icon", "style", "small", "disabled", "title", "traits"];
+    "pick-note" (keyed): "A button that opens the note picker, searched as the user types, and sends the chosen note's path; `traits` offers only notes with one of them; `title` heads the picker" ["text", "icon", "style", "small", "disabled", "title", "traits", "no-tab"];
     "slider" (keyed): "A number between two ends" ["value", "min", "max", "step", "disabled"];
     "colour" (keyed): "A colour picker" ["value", "disabled"];
     "option": "One entry of a choice, select, menu or suggestion list; `value` is what is sent" ["value", "text", "icon", "about", "disabled", "checked", "keys", "danger"];
-    "menu" (keyed): "A button that opens a menu; children are options, dividers and more menus" ["text", "icon", "style", "small", "disabled"];
+    "menu" (keyed): "A button that opens a menu; children are options, dividers and more menus" ["text", "icon", "style", "small", "disabled", "no-tab"];
     "context-menu" (keyed): "The menu a right click on its parent opens; children as in a menu. In a list or table it is every row's, and the row clicked is chosen first; a row may hold its own instead" [];
     "tabs" (keyed): "Tabs across the top; children are tabs" ["value"];
     "tab": "One tab of tabs: its contents are its children, needed only while it is on" ["value", "text", "icon"];
@@ -234,7 +234,10 @@ impl Node {
         self.prop("tip", text.into())
     }
     pub fn small(self) -> Self {
-        self.prop("small", true)
+        match self.kind.as_str() {
+            "text" | "note" => self.style("small"),
+            _ => self.prop("small", true),
+        }
     }
     pub fn style(self, name: &str) -> Self {
         self.prop("style", name)
@@ -244,6 +247,11 @@ impl Node {
     }
     pub fn disabled(self, yes: bool) -> Self {
         self.prop("disabled", yes)
+    }
+    /// Tab passes over this button; clicking it still works. For the small ones between text boxes,
+    /// so that Tab goes from one box to the next.
+    pub fn no_tab(self) -> Self {
+        self.prop("no-tab", true)
     }
     pub fn selected(self, yes: bool) -> Self {
         self.prop("selected", yes)

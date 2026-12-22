@@ -197,7 +197,7 @@ pub fn to_json(sel: &Selection) -> Value {
         .iter()
         .map(|&i| {
             let n = &sel.vault.notes[i];
-            traits.extend(n.components.iter().cloned());
+            traits.extend(n.traits.iter().cloned());
             let (fields, links) = fields(sel, i);
             let text = rewrite_links(&clean_body(&n.body, sel.audience), sel, &|_, name, shown| {
                 if name == shown {
@@ -209,7 +209,7 @@ pub fn to_json(sel: &Selection) -> Value {
             json!({
                 "name": n.stem,
                 "path": n.rel,
-                "traits": n.components,
+                "traits": n.traits,
                 "fields": fields,
                 "links": links,
                 "text": text,
@@ -280,15 +280,15 @@ pub fn run(
     out: &Path,
 ) -> Result<usize, String> {
     let bundle = serde_json::to_string(&bundle(sel)).map_err(|e| e.to_string())?;
-    let cx = ExportCx {
-        vault: sel.vault,
+    let cx = ExportCx::new(
+        sel.vault,
         schema,
-        notes: &sel.notes,
-        reader: sel.audience,
-        bundle: &bundle,
-        exporter: exporter.name,
+        &sel.notes,
+        sel.audience,
+        &bundle,
+        exporter.name,
         options,
-    };
+    );
     let files = exporter.call(&cx)?;
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     save(&files, out)?;
@@ -296,18 +296,7 @@ pub fn run(
 }
 
 pub(crate) fn command() -> Command {
-    Command {
-        name: "export",
-        about: "<format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]: write the notes for another tool (json, foundry, or a format a plugin adds)",
-        help: "",
-        effect: Effect::Files,
-        group: "",
-        args: Some(Args {
-            clap: &ExportArgs::command,
-            effects: &[],
-        }),
-        run: &run_export,
-    }
+    Command::new("export", "<format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]: write the notes for another tool (json, foundry, or a format a plugin adds)", &run_export).effect(Effect::Files).args(Args::new(&ExportArgs::command))
 }
 
 /// Write the notes for another tool. Files go outside docs/ and nothing in the vault changes. The

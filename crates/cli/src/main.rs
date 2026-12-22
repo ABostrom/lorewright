@@ -550,13 +550,11 @@ struct Ctx {
 impl Ctx {
     /// The same, as a plugin's command `name` gets it.
     fn plugin<'a>(&'a self, name: &'a str) -> lorewright_plugin::CommandCx<'a> {
-        lorewright_plugin::CommandCx {
-            json: self.json,
-            dry_run: self.dry_run,
-            force: self.force,
-            quiet: self.quiet,
-            ..lorewright_plugin::CommandCx::new(&self.root, &self.vault, self.schema.as_ref(), name)
-        }
+        lorewright_plugin::CommandCx::new(&self.root, &self.vault, self.schema.as_ref(), name)
+            .json(self.json)
+            .dry_run(self.dry_run)
+            .force(self.force)
+            .quiet(self.quiet)
     }
 }
 
@@ -1316,7 +1314,7 @@ fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
                 "set" => {
                     let f = st.s("field").map_err(at)?;
                     for n in names.map_err(at)? {
-                        ops.set(&n, &f, &st.list("values")).map_err(at)?;
+                        ops.set(&n, &f, st.list("values")).map_err(at)?;
                     }
                 }
                 "add" | "remove" => {
@@ -1476,7 +1474,7 @@ fn cmd_get(cx: &Ctx, name: &str, fields: &[String], sec: Option<&str>, body: boo
         note_fields(n, fields)
     };
     if cx.json {
-        let mut o = json!({"name": n.stem, "path": n.rel, "traits": n.components});
+        let mut o = json!({"name": n.stem, "path": n.rel, "traits": n.traits});
         let mut m = serde_json::Map::new();
         for (k, v) in &fs {
             m.insert(k.clone(), field_json(v));
@@ -1560,11 +1558,11 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
         }
         println!(
             "{}",
-            json!({"name": n.stem, "path": n.rel, "traits": n.components, "fields": m, "headings": heads,
+            json!({"name": n.stem, "path": n.rel, "traits": n.traits, "fields": m, "headings": heads,
                    "links_out": out_links, "unwritten": missing, "linked_from": back})
         );
     } else {
-        println!("{} ({}) [{}]", n.stem, n.rel, n.components.join(", "));
+        println!("{} ({}) [{}]", n.stem, n.rel, n.traits.join(", "));
         for (k, v) in &fields {
             println!("{k}: {}", field_text(v));
         }
@@ -1844,10 +1842,10 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
     let mut status: BTreeMap<String, usize> = BTreeMap::new();
     let mut folders: BTreeMap<String, usize> = BTreeMap::new();
     for n in &cx.vault.notes {
-        for c in &n.components {
+        for c in &n.traits {
             *traits.entry(c.clone()).or_default() += 1;
         }
-        if n.components.is_empty() {
+        if n.traits.is_empty() {
             *traits.entry("(none)".into()).or_default() += 1;
         }
         let s = n.field("status").map(field_text).unwrap_or_default();
@@ -1897,12 +1895,7 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "build");
     // Every step is a plugin's (the map plugin draws the maps), in one transaction. One that fails
     // is left out, and said at the end.
-    let bcx = lorewright_plugin::BuildCx {
-        step: "",
-        steps: &want,
-        notes,
-        dry_run: cx.dry_run,
-    };
+    let bcx = lorewright_plugin::BuildCx::new("", &want, notes, cx.dry_run);
     let steps = lorewright_plugin::build_steps();
     let (lines, failed) = lorewright_plugin::run_build_steps(&steps, &bcx, &mut ops);
     for l in lines {
@@ -2347,7 +2340,7 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
     if cx.json {
         println!("{}", json!({"total": total, "findings": out}));
     } else {
-        let typed = cx.vault.notes.iter().filter(|n| !n.components.is_empty()).count();
+        let typed = cx.vault.notes.iter().filter(|n| !n.traits.is_empty()).count();
         println!(
             "\n{} notes, {typed} with components, {total} findings",
             cx.vault.notes.len()
@@ -2784,24 +2777,22 @@ mod agent_tests {
         struct Named(&'static str);
         impl lorewright_plugin::Plugin for Named {
             fn info(&self) -> lorewright_plugin::Info {
-                lorewright_plugin::Info {
-                    id: self.0,
-                    name: self.0,
-                    about: "",
-                    kind: lorewright_plugin::Kind::View,
-                    on_by_default: true,
-                    experimental: false,
+                {
+                    let mut new_info =
+                        lorewright_plugin::Info::new(self.0, self.0, "", lorewright_plugin::Kind::View);
+                    new_info.on_by_default = true;
+                    new_info.experimental = false;
+                    new_info
                 }
             }
             fn commands(&self) -> Vec<lorewright_plugin::Command> {
-                vec![lorewright_plugin::Command {
-                    name: "maps",
-                    about: "",
-                    help: "",
-                    effect: lorewright_plugin::Effect::Reads,
-                    group: "",
-                    args: None,
-                    run: &|_, _| Ok(String::new()),
+                vec![{
+                    let mut new_command =
+                        lorewright_plugin::Command::new("maps", "", &|_, _| Ok(String::new()));
+                    new_command.help = "";
+                    new_command.effect = lorewright_plugin::Effect::Reads;
+                    new_command.group = "";
+                    new_command
                 }]
             }
         }

@@ -99,12 +99,7 @@ fn look(d: &mut Driver, zoom: f64) {
         zoom_x: zoom,
         zoom_y: zoom,
     };
-    d.send(Event::Camera {
-        canvas,
-        camera,
-        width: 1200.,
-        height: 600.,
-    });
+    d.send(Event::camera(canvas, camera, 1200., 600.));
 }
 
 /// The canvas is a thousand wide, and this world half as tall.
@@ -113,12 +108,12 @@ fn spot(x: f64, y: f64) -> Point {
 }
 
 fn click_at(d: &mut Driver, shape: &str, x: f64, y: f64, count: u8) {
-    d.send(Event::Clicked(Click {
-        key: canvas(d),
-        shape: shape.into(),
-        at: spot(x, y),
-        count,
-        ..Default::default()
+    d.send(Event::Clicked({
+        let mut new_click = Click::on(canvas(d));
+        new_click.shape = shape.into();
+        new_click.at = spot(x, y);
+        new_click.count = count;
+        new_click
     }));
 }
 
@@ -132,17 +127,13 @@ fn tap(d: &mut Driver, x: f64, y: f64) {
 fn settle(d: &mut Driver) {
     for r in d.asked() {
         if let Request::After { key, .. } = r {
-            d.send(Event::Tick { key });
+            d.send(Event::tick(key));
         }
     }
 }
 
 fn command(d: &mut Driver, name: &str) {
-    d.send(Event::Command {
-        name: name.into(),
-        key: canvas(d),
-        shape: String::new(),
-    });
+    d.send(Event::command(name, canvas(d), String::new()));
 }
 
 fn shapes(d: &Driver) -> Vec<Shape> {
@@ -208,18 +199,11 @@ fn work(d: &mut Driver, root: &Path, picked: &[std::path::PathBuf]) {
         .expect("a job");
     let vault = Vault::open(root).unwrap();
     let schema = schema(root);
-    let cx = JobCx {
-        vault: &vault,
-        schema: schema.as_ref(),
-        job: &name,
-        writer: &Disk,
-        picked,
-        tell: &|_, _| true,
-    };
+    let cx = JobCx::new(&vault, schema.as_ref(), &name, &Disk, picked, &|_, _| true);
     let job = MAP.jobs().into_iter().find(|j| j.name == name).unwrap();
     let result = job.call(&cx, &json);
     d.change_vault(Vault::open(root).unwrap());
-    d.send(Event::Done { key, result });
+    d.send(Event::done(key, result));
 }
 
 fn on_disk(root: &Path) -> BTreeMap<String, Feature> {
@@ -353,11 +337,11 @@ fn maps_nest() {
     let dir = root();
     let mut d = open(dir.path());
     assert!(d.shows("Maps here (1)"));
-    d.send(Event::Clicked(Click {
-        key: "map:World".into(),
-        shape: "place:Town".into(),
-        count: 2,
-        ..Default::default()
+    d.send(Event::Clicked({
+        let mut new_click = Click::on("map:World");
+        new_click.shape = "place:Town".into();
+        new_click.count = 2;
+        new_click
     }));
     assert_eq!(canvas(&d), "map:Town");
     assert_eq!(names(&d), ["Old Gate"]);
@@ -437,16 +421,14 @@ fn editing(root: &Path, note: &str) -> Driver {
 fn drag(d: &mut Driver, shape: &str, to: Point, shift: bool, ended: bool) {
     let canvas = canvas(d);
     let from = d.shape(&canvas, shape).points[0];
-    d.send(Event::Dragged(Drag {
-        canvas,
-        shape: shape.into(),
-        from,
-        to,
-        ended,
-        mods: Mods {
+    d.send(Event::Dragged({
+        let mut new_drag = Drag::new(canvas, shape, from, to);
+        new_drag.ended = ended;
+        new_drag.mods = Mods {
             shift,
             ..Default::default()
-        },
+        };
+        new_drag
     }));
 }
 
@@ -524,16 +506,14 @@ fn a_name_is_dragged_alone_and_with_shift_the_whole_shape() {
     let near = |a: Point, b: Point| (a.x - b.x).abs() < 0.2 && (a.y - b.y).abs() < 0.2;
     assert!(near(outline(&d)[0], spot(0.2, 0.2)), "{:?}", outline(&d));
     drag(&mut d, "place:River", from, true, false);
-    d.send(Event::Dragged(Drag {
-        canvas: "map:World".into(),
-        shape: "place:River".into(),
-        from,
-        to,
-        ended: true,
-        mods: Mods {
+    d.send(Event::Dragged({
+        let mut new_drag = Drag::new("map:World", "place:River", from, to);
+        new_drag.ended = true;
+        new_drag.mods = Mods {
             shift: true,
             ..Default::default()
-        },
+        };
+        new_drag
     }));
     assert!(near(outline(&d)[0], spot(0.2, 0.2)));
     command(&mut d, "undo");
@@ -557,13 +537,10 @@ fn corners_are_moved_added_and_removed() {
     assert_eq!(outline(&d).len(), 4);
     assert_eq!(d.shape("map:World", "side:0:0").points, [spot(0.2, 0.3)]);
     let middle = spot(0.2, 0.15);
-    d.send(Event::Dragged(Drag {
-        canvas: "map:World".into(),
-        shape: "side:0:0".into(),
-        from: middle,
-        to: middle,
-        ended: true,
-        ..Default::default()
+    d.send(Event::Dragged({
+        let mut new_drag = Drag::new("map:World", "side:0:0", middle, middle);
+        new_drag.ended = true;
+        new_drag
     }));
     assert_eq!(outline(&d).len(), 3, "Escape takes it back");
     d.drag_shape("map:World", "side:0:0", spot(0.2, 0.3));
@@ -579,12 +556,12 @@ fn corners_are_moved_added_and_removed() {
         "or clicked"
     );
     command(&mut d, "remove");
-    d.send(Event::Clicked(Click {
-        key: "map:World".into(),
-        shape: "corner:0:1".into(),
-        count: 1,
-        right: true,
-        ..Default::default()
+    d.send(Event::Clicked({
+        let mut new_click = Click::on("map:World");
+        new_click.shape = "corner:0:1".into();
+        new_click.count = 1;
+        new_click.right = true;
+        new_click
     }));
     assert_eq!(outline(&d).len(), 2);
     d.click_shape("map:World", "corner:0:1");

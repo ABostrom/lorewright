@@ -13,31 +13,24 @@ pub static STAMP: Stamp = Stamp;
 
 impl Plugin for Stamp {
     fn info(&self) -> Info {
-        Info {
-            id: "stamp",
-            name: "Updated dates",
-            about: "keeps each note's `updated:` date current as it is saved",
-            kind: Kind::Tool,
-            on_by_default: false,
-            experimental: true,
-        }
+        Info::new(
+            "stamp",
+            "Updated dates",
+            "keeps each note's `updated:` date current as it is saved",
+            Kind::Tool,
+        )
+        .experimental()
     }
 
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting {
-            key: "field",
-            label: "Date field",
-            help: "the frontmatter field to keep current (only on notes that already have it)",
-            kind: SettingKind::Text,
-            default: "updated",
-        }]
+        vec![
+            Setting::new("field", "Date field", SettingKind::Text, "updated")
+                .help("the frontmatter field to keep current (only on notes that already have it)"),
+        ]
     }
 
     fn hooks(&self) -> Vec<Hook> {
-        vec![Hook {
-            point: hook::NOTE_SAVING,
-            run: Handler::Pipeline(&stamp),
-        }]
+        vec![Hook::new(hook::NOTE_SAVING, Handler::Pipeline(&stamp))]
     }
 }
 

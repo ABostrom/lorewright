@@ -52,29 +52,17 @@ const REACH: Point = Point { x: 165., y: 112. };
 const NAME_ROOM: f64 = 15.;
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "graph",
-        title: "Graph",
-        tip: "What the current note links to, and what links to it",
-        icon: "waypoints",
-        home: Dock::Centre,
-        slots: vec![Slot {
-            workspace: "Everything".into(),
-            dock: Dock::Left,
-            stack: 1,
-            order: 0,
-            height: Some(320.),
-        }],
-        takes: Some(Takes {
-            place: "in graph".into(),
-            about: "Narrow the Graph to these notes: its rings, references and the notes chains pass through"
-                .into(),
-            picked: false,
-        }),
-        keys: &[],
-        was: &["GraphView"],
-        make: &|_, saved| Box::new(GraphPanel::new(saved)),
-    }
+    PanelSpec::new("graph", "Graph", Dock::Centre, &|_, saved| {
+        Box::new(GraphPanel::new(saved))
+    })
+    .tip("What the current note links to, and what links to it")
+    .icon("waypoints")
+    .slots(vec![Slot::new("Everything", Dock::Left).stack(1).height(320.)])
+    .takes(Takes::new(
+        "in graph",
+        "Narrow the Graph to these notes: its rings, references and the notes chains pass through",
+    ))
+    .was(&["GraphView"])
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -323,7 +311,7 @@ impl Panel for GraphPanel {
 
     fn event(&mut self, event: Event, cx: &mut Cx) {
         let new = match event {
-            Event::Changed { key, value, done } => self.changed(&key, value, done, cx),
+            Event::Changed { key, value, done, .. } => self.changed(&key, value, done, cx),
             Event::Clicked(click) => self.clicked(&click, cx),
             Event::NoteOpened => {
                 self.fit(cx);
@@ -352,8 +340,8 @@ impl Panel for GraphPanel {
     }
 
     fn save(&self) -> Saved {
-        let mut saved = Saved {
-            own: serde_json::json!({
+        let mut saved = Saved::own(
+            serde_json::json!({
                 "depth": self.depth,
                 "hidden": self.hidden,
                 "refs_out": self.refs_out,
@@ -362,8 +350,7 @@ impl Panel for GraphPanel {
                 "through_hubs": self.through_hubs,
             })
             .to_string(),
-            ..Saved::default()
-        };
+        );
         saved.shared.set("mode", self.tab.id());
         saved.shared.set("query", self.narrow.as_str());
         saved
@@ -498,10 +485,9 @@ impl GraphPanel {
             }
         }
         for (f, notes) in by_field {
-            let field = small(f).prop("italic", true).width(110.);
-            col.push(flow(
-                std::iter::once(field).chain(notes.into_iter().map(|i| chip(v, i))),
-            ));
+            let field = small(f).prop("italic", true).width(106.);
+            let line = flow(std::iter::once(field).chain(notes.into_iter().map(|i| chip(v, i))));
+            col.push(line.gap(8.));
         }
         // Text links: the sentence under each.
         let mut mentions = shown
@@ -665,8 +651,9 @@ impl GraphPanel {
     }
 }
 
+/// A heading, nearer to what it is about than to what comes before.
 fn section(title: impl Into<String>) -> Node {
-    text(title).style("strong").muted().prop("pad-y", 4)
+    column([space().height(6.), text(title).style("strong").muted()]).gap(0.)
 }
 
 /// A chip with its name in bold.

@@ -35,8 +35,7 @@ const HEAD_H: f32 = BAND_H + SCALE_H;
 const TEXT: f32 = 11.;
 /// Farther than any window reaches, in pixels.
 const FAR: f32 = 10_000.;
-/// The scale is drawn this many pixels either side of the middle, and again once the middle is
-/// half as far from where it was.
+/// The scale is drawn this many pixels either side of the middle, to be there while the view moves.
 const SCALE_REACH: f64 = 4000.;
 /// How wide the strip is taken to be until it says.
 const GUESS_W: f64 = 1000.;
@@ -46,28 +45,15 @@ const UNDATED: &str = "undated";
 const AGES: [&str; 6] = ["#6e5035", "#35536e", "#366e35", "#5c356e", "#6e3535", "#356e5d"];
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "timeline",
-        title: "Timeline",
-        tip: "Every dated note on one strip, by age",
-        icon: "chart-gantt",
-        home: Dock::Centre,
-        slots: vec![Slot {
-            workspace: "Everything".into(),
-            dock: Dock::Centre,
-            stack: 0,
-            order: 2,
-            height: None,
-        }],
-        takes: Some(Takes {
-            place: "on timeline".into(),
-            about: "Draw only these notes on the Timeline".into(),
-            picked: true,
-        }),
-        keys: &[("ctrl-z", "undo"), ("escape", "cancel")],
-        was: &["TimelineView"],
-        make: &|cx, saved| Box::new(TimelinePanel::new(cx, saved)),
-    }
+    PanelSpec::new("timeline", "Timeline", Dock::Centre, &|cx, saved| {
+        Box::new(TimelinePanel::new(cx, saved))
+    })
+    .tip("Every dated note on one strip, by age")
+    .icon("chart-gantt")
+    .slots(vec![Slot::new("Everything", Dock::Centre).order(2)])
+    .takes(Takes::new("on timeline", "Draw only these notes on the Timeline").picked())
+    .keys(&[("ctrl-z", "undo"), ("escape", "cancel")])
+    .was(&["TimelineView"])
 }
 
 /// A lane as laid out at the zoom of the moment.
@@ -106,13 +92,10 @@ struct TimelinePanel {
     scale: f64,
     /// How wide the strip is beside the lane names, in pixels.
     wide: f64,
-    /// The middle of the stretch the scale is drawn for.
+    /// The middle of the view.
     middle: f64,
-    /// Goes up with every new picture; the two are the layers' own, so that moving along the strip
-    /// asks only for the scale again.
+    /// Goes up with every new picture.
     rev: u64,
-    marks_rev: u64,
-    scale_rev: u64,
     /// A new event waiting for its name: where on the axis, and its lane.
     new_at: Option<(f64, String)>,
     new_name: String,
@@ -141,8 +124,6 @@ impl TimelinePanel {
             wide: GUESS_W,
             middle: 0.,
             rev: 0,
-            marks_rev: 0,
-            scale_rev: 0,
             new_at: None,
             new_name: String::new(),
             status: wrong.unwrap_or_default(),
@@ -175,7 +156,8 @@ impl TimelinePanel {
         cx.show(STRIP, self.corners().into());
     }
 
-    /// Sort the marks into lanes and rows for the query, the lanes and the zoom as they are now.
+    /// Sort the marks into lanes and rows for the query, the lanes and the view as they are now. A lane
+    /// is as high as its marks in view need.
     fn lay_out(&mut self, cx: &Cx) {
         let tl = &self.world.tl;
         let keep = strip::matching(&self.query, tl, &cx.vault.notes, cx.schema);
@@ -191,14 +173,22 @@ impl TimelinePanel {
         // Where each note's mark is in the timeline's list.
         let at: BTreeMap<usize, usize> = tl.marks.iter().enumerate().map(|(k, m)| (m.note, k)).collect();
 
+        let left = self.middle - self.wide / 2. / self.scale;
         let mut top = 0.;
         let mut lanes = Vec::new();
         for (name, marks) in self.by.sort(shown, &self.order) {
             let x = |m: &Mark| {
-                let x0 = (m.u0 - tl.u0) * self.scale;
+                let x0 = (m.u0 - left) * self.scale;
                 (x0 as f32, (x0 + (m.u1 - m.u0).max(0.) * self.scale) as f32)
             };
-            let (placed, rows) = strip::pack(&marks, &on, x, None);
+            let (seen, rows) = strip::pack(&marks, &on, x, Some(self.wide as f32));
+            let seen: BTreeMap<usize, usize> = seen.iter().map(|p| (p.mark.note, p.row)).collect();
+            // The marks out of view share those rows until the view comes to rest over them.
+            let (mut placed, _) = strip::pack(&marks, &on, x, None);
+            for p in &mut placed {
+                let row = seen.get(&p.mark.note).copied();
+                p.row = row.unwrap_or(p.row.min(rows.max(1) - 1));
+            }
             let (height, placed) = if self.folded.contains(&name) {
                 (LANE_MIN, Vec::new())
             } else {
@@ -225,29 +215,18 @@ impl TimelinePanel {
 
     fn redraw(&mut self) {
         self.rev += 1;
-        self.marks_rev = self.rev;
-        self.scale_rev = self.rev;
     }
 
     /// The view came to rest somewhere. True when that calls for something new to be drawn.
     fn moved(&mut self, camera: Camera, width: f32, cx: &Cx) -> bool {
         let wide = f64::from(width - LEFT).max(1.);
-        let resized = wide != self.wide;
-        self.wide = wide;
-        let (scale, middle) = (camera.zoom_x, camera.x);
-        if (scale / self.scale - 1.).abs() > 1e-4 {
-            self.scale = scale;
-            self.middle = middle;
-            self.lay_out(cx);
-            return true;
+        let along = (camera.x - self.middle).abs() * camera.zoom_x;
+        if along < 1. && wide == self.wide && (camera.zoom_x / self.scale - 1.).abs() < 1e-4 {
+            return false;
         }
-        let gone = (middle - self.middle).abs() * scale > SCALE_REACH / 2.;
-        if gone {
-            self.middle = middle;
-            self.rev += 1;
-            self.scale_rev = self.rev;
-        }
-        gone || resized
+        (self.scale, self.middle, self.wide) = (camera.zoom_x, camera.x, wide);
+        self.lay_out(cx);
+        true
     }
 
     fn set_query(&mut self, query: String, cx: &Cx) {
@@ -490,7 +469,7 @@ impl Panel for TimelinePanel {
                 self.set_query(query, cx);
                 true
             }
-            Event::Done { key, result } => self.done(&key, result.map(|a| a.line)),
+            Event::Done { key, result, .. } => self.done(&key, result.map(|a| a.line)),
             _ => false,
         };
         if !new {
@@ -500,15 +479,14 @@ impl Panel for TimelinePanel {
 
     fn save(&self) -> Saved {
         let lanes = Lanes::ALL.iter().find(|(by, _)| *by == self.by);
-        let mut saved = Saved {
-            own: serde_json::json!({
+        let mut saved = Saved::own(
+            serde_json::json!({
                 "lanes": lanes.map(|(_, name)| name),
                 "folded": self.folded,
                 "order": self.order,
             })
             .to_string(),
-            ..Saved::default()
-        };
+        );
         saved.shared.set("query", self.query.as_str());
         saved
     }
@@ -625,7 +603,6 @@ impl TimelinePanel {
 
     fn strip(&self) -> Node {
         let [from, to] = self.corners();
-        let (marks, scale) = (self.marks_rev, self.scale_rev);
         // Never closer than a day can be told from the next.
         let first = self.wide / (to.x - from.x);
         canvas(
@@ -633,11 +610,11 @@ impl TimelinePanel {
             from,
             to,
             [
-                layer("wash", scale).prop("space", "x"),
-                layer("lines", marks).prop("space", "y"),
-                layer("marks", marks),
-                layer("names", marks).prop("space", "y"),
-                layer("head", scale).prop("space", "x"),
+                layer("wash", self.rev).prop("space", "x"),
+                layer("lines", self.rev).prop("space", "y"),
+                layer("marks", self.rev),
+                layer("names", self.rev).prop("space", "y"),
+                layer("head", self.rev).prop("space", "x"),
                 layer("corner", 1).prop("space", "screen"),
             ],
         )
@@ -672,7 +649,7 @@ impl TimelinePanel {
                     .size(0.)
                     .fill("muted")
                     .prop("hatch", true)
-                    .prop("opacity", 0.12)
+                    .prop("opacity", 0.07)
             } else {
                 upright(a.u0, 1.).colour("border").prop("opacity", 0.6)
             });

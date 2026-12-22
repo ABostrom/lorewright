@@ -13,16 +13,16 @@ pub const GIVE_MAP: &str = "give-map";
 
 pub fn all() -> Vec<Job> {
     vec![
-        Job {
-            name: SAVE,
-            about: "Writes the map file, and redraws the maps of the places that changed",
-            run: &save,
-        },
-        Job {
-            name: GIVE_MAP,
-            about: "Gives a place a map of its own, from a picture",
-            run: &give_map,
-        },
+        Job::new(
+            SAVE,
+            "Writes the map file, and redraws the maps of the places that changed",
+            &save,
+        ),
+        Job::new(
+            GIVE_MAP,
+            "Gives a place a map of its own, from a picture",
+            &give_map,
+        ),
     ]
 }
 
@@ -59,18 +59,15 @@ fn save(cx: &JobCx, json: &str) -> Result<Answer, String> {
         redrawn = ops.tx_mut().staged().len() - before;
         Ok(())
     })?;
-    Ok(Answer {
-        line: format!("Saved {} place(s); {redrawn} note(s) redrawn", names.len()),
-        json: None,
-    })
+    Ok(Answer::new(format!(
+        "Saved {} place(s); {redrawn} note(s) redrawn",
+        names.len()
+    )))
 }
 
 fn give_map(cx: &JobCx, json: &str) -> Result<Answer, String> {
     let name: String = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let picture = cx.picked.first().ok_or("no picture was picked")?;
     crate::atlas::create(&cx.vault.root, &name, picture)?;
-    Ok(Answer {
-        line: name,
-        json: None,
-    })
+    Ok(Answer::new(name))
 }

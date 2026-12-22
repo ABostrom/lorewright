@@ -5,12 +5,12 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lorewright_core::check::{self, Finding, Memo};
+use lorewright_core::check::{self, Finding};
 use lorewright_core::hook::HookCx;
 use lorewright_core::ops::{self, Ops};
 use lorewright_core::visibility::{Hidden, Hider, Idle, set_idle};
 use lorewright_core::{Note, Schema, Vault, snapshot};
-use lorewright_panel::{Around, Cx, Panel, Problem as Found, Taker, Takes};
+use lorewright_panel::{Around, Cx, Found, Panel, Taker, Takes};
 use lorewright_plugin::contract::{self, Problem, Seat};
 use lorewright_plugin::manifest::{Manifest, leak};
 use lorewright_plugin::{
@@ -53,8 +53,6 @@ fn me() -> &'static dyn Plugin {
 struct Here {
     vault: Vault,
     schema: Option<Schema>,
-    /// What the checker's rules worked out from this vault, dropped when it changes.
-    memo: Memo,
     call: host::context::Call,
     /// What a panel is told of the rest of the window.
     around: Around,
@@ -66,7 +64,6 @@ thread_local! {
     static HERE: RefCell<Here> = RefCell::new(Here {
         vault: Vault::empty(),
         schema: None,
-        memo: Memo::default(),
         call: host::context::Call {
             note: None,
             reader: host::types::Trust::Public,
@@ -129,10 +126,7 @@ impl Hider for Others {
     fn hidden(&self, body: &str) -> Vec<Hidden> {
         host::vault::hides(body, self.off.as_deref())
             .into_iter()
-            .map(|h| Hidden {
-                lines: h.start as usize..h.end as usize,
-                from: from_trust(h.level),
-            })
+            .map(|h| Hidden::new(h.start as usize..h.end as usize, from_trust(h.level)))
             .collect()
     }
 }
@@ -152,31 +146,23 @@ fn keepers_off(list: &[(String, String)]) {
 impl Here {
     fn catch_up(&mut self) {
         if let Some(a) = host::desk::look() {
-            self.around = Around {
-                takers: a
-                    .takers
-                    .into_iter()
-                    .map(|t| Taker {
-                        role: t.role,
-                        takes: Takes {
-                            place: t.place,
-                            about: t.about,
-                            picked: t.picked,
-                        },
-                    })
-                    .collect(),
-                shared: a.shared.into_iter().collect(),
-                problems: a
-                    .problems
-                    .into_iter()
-                    .map(|p| Found {
-                        kind: p.kind,
-                        message: p.message,
-                        warning: p.warning,
-                    })
-                    .collect(),
-                views: serde_json::from_str(&a.views).unwrap_or_default(),
-            };
+            let mut around = Around::default();
+            around.takers = a
+                .takers
+                .into_iter()
+                .map(|t| {
+                    let takes = Takes::new(t.place, t.about);
+                    Taker::new(t.role, if t.picked { takes.picked() } else { takes })
+                })
+                .collect();
+            around.shared = a.shared.into_iter().collect();
+            around.findings = a
+                .findings
+                .into_iter()
+                .map(|p| Found::new(p.kind, p.message, p.warning))
+                .collect();
+            around.views = serde_json::from_str(&a.views).unwrap_or_default();
+            self.around = around;
         }
         let news = host::vault::catch_up();
         let changed = news.fresh
@@ -188,7 +174,6 @@ impl Here {
         if !changed {
             return;
         }
-        self.memo = Memo::default();
         let notes = news
             .notes
             .into_iter()
@@ -197,6 +182,7 @@ impl Here {
         if news.fresh {
             let files = news.files.unwrap_or_default();
             self.vault = Vault::assemble(PathBuf::from("/vault"), PathBuf::from(news.docs), notes, files);
+            self.vault.or_read_from(host::vault::text);
         } else {
             self.vault.sync(notes, &news.gone);
             if let Some(files) = news.files {
@@ -284,21 +270,22 @@ impl Writer for HostWriter {
         let terms = host::vault::Terms {
             dry_run: terms.dry_run,
             force: terms.force,
+            more: Vec::new(),
         };
-        let a = host::vault::apply(&to_change(change), terms)?;
-        Ok(Applied {
-            outcome: match a.outcome {
-                host::vault::Outcome::Unchanged => Outcome::Unchanged,
-                host::vault::Outcome::Shown => Outcome::Shown,
-                host::vault::Outcome::Written => Outcome::Written,
-                host::vault::Outcome::Refused => Outcome::Refused,
-            },
-            why: a.why,
-            files: a.files,
-            diff: a.diff,
-            errors_before: a.errors_before as usize,
-            errors_after: a.errors_after as usize,
-        })
+        let a = host::vault::apply(&to_change(change), &terms)?;
+        let mut applied = Applied::default();
+        applied.outcome = match a.outcome {
+            host::vault::Outcome::Unchanged => Outcome::Unchanged,
+            host::vault::Outcome::Shown => Outcome::Shown,
+            host::vault::Outcome::Written => Outcome::Written,
+            host::vault::Outcome::Refused => Outcome::Refused,
+        };
+        applied.why = a.why;
+        applied.files = a.files;
+        applied.diff = a.diff;
+        applied.errors_before = a.errors_before as usize;
+        applied.errors_after = a.errors_after as usize;
+        Ok(applied)
     }
 }
 
@@ -315,11 +302,7 @@ impl out::checks::Guest for Kit {
     fn run(rules: Vec<String>) -> Vec<(String, Result<Vec<out::checks::Finding>, String>)> {
         call(true, |here| {
             let nothing = Schema::default();
-            let cx = check::Cx {
-                vault: &here.vault,
-                schema: here.schema().unwrap_or(&nothing),
-                memo: here.memo.clone(),
-            };
+            let cx = check::Cx::new(&here.vault, here.schema().unwrap_or(&nothing));
             let mine = me().check_rules();
             let run = |kind: &str| {
                 let rule = mine.iter().find(|r| r.kind() == kind);
@@ -365,14 +348,12 @@ impl out::commands::Guest for Kit {
         call(true, |here| {
             let command = me().commands().into_iter().find(|x| x.name == c.name);
             let command = command.ok_or_else(|| missing("command", &c.name))?;
-            let cx = CommandCx {
-                json: c.json,
-                dry_run: c.dry_run,
-                force: c.force,
-                quiet: c.quiet,
-                writer: &HostWriter,
-                ..CommandCx::new(here.root(), &here.vault, here.schema(), &c.name)
-            };
+            let cx = CommandCx::new(here.root(), &here.vault, here.schema(), &c.name)
+                .json(c.json)
+                .dry_run(c.dry_run)
+                .force(c.force)
+                .quiet(c.quiet)
+                .writer(&HostWriter);
             let text = (command.run)(&cx, &c.words);
             let errors = cx.warnings.take();
             match text {
@@ -442,14 +423,14 @@ impl out::jobs::Guest for Kit {
             let job = me().jobs().into_iter().find(|j| j.name == name);
             let job = job.ok_or_else(|| missing("job", &name))?;
             let picked: Vec<PathBuf> = picked.into_iter().map(PathBuf::from).collect();
-            let cx = JobCx {
-                picked: &picked,
-                vault: &here.vault,
-                schema: here.schema(),
-                job: &name,
-                writer: &HostWriter,
-                tell: &host::context::progress,
-            };
+            let cx = JobCx::new(
+                &here.vault,
+                here.schema(),
+                &name,
+                &HostWriter,
+                &picked,
+                &host::context::progress,
+            );
             let done = (job.run)(&cx, &json)?;
             Ok(out::jobs::Done {
                 line: done.line,
@@ -466,12 +447,7 @@ impl out::build_steps::Guest for Kit {
             let step = me().build_steps().into_iter().find(|s| s.name == b.step);
             let step = step.ok_or_else(|| missing("build step", &b.step))?;
             let steps: Vec<&str> = b.steps.iter().map(String::as_str).collect();
-            let cx = BuildCx {
-                step: &b.step,
-                steps: &steps,
-                notes: &b.notes,
-                dry_run: b.dry_run,
-            };
+            let cx = BuildCx::new(&b.step, &steps, &b.notes, b.dry_run);
             let mut ops = Ops::new(&here.vault, here.schema(), "build");
             let lines = (step.run)(&cx, &mut ops)?;
             Ok((lines, to_change(ops.into_change())))
@@ -484,15 +460,13 @@ impl out::hooks::Guest for Kit {
         use out::hooks::Answer;
         call(true, |here| {
             let edits: Vec<_> = m.edits.into_iter().map(from_edit).collect();
-            let cx = HookCx {
-                plugin: me().info().id,
-                root: Some(here.root()),
-                vault: Some(&here.vault),
-                schema: here.schema(),
-                files: &m.files,
-                edits: &edits,
-                ..HookCx::new(&m.point)
-            };
+            let mut cx = HookCx::new(&m.point);
+            cx.plugin = me().info().id;
+            cx.root = Some(here.root());
+            cx.vault = Some(&here.vault);
+            cx.schema = here.schema();
+            cx.files = &m.files;
+            cx.edits = &edits;
             let mut text = m.text;
             let mut ops = Ops::new(&here.vault, here.schema(), m.point.clone());
             for h in me().hooks().into_iter().filter(|h| h.point == m.point) {
@@ -527,6 +501,7 @@ impl out::visibility::Guest for Kit {
                     start: h.lines.start as u32,
                     end: h.lines.end as u32,
                     level: to_trust(h.from),
+                    more: Vec::new(),
                 })
                 .collect())
         })
@@ -549,14 +524,12 @@ impl out::completions::Guest for Kit {
             let Some(c) = me().completions().into_iter().find(|c| c.name == name) else {
                 return Vec::new();
             };
-            let cx = lorewright_core::complete::CompleteCx {
-                plugin: me().info().id,
-                vault: Some(&here.vault),
-                schema: here.schema(),
-                note: here.note().map(|i| here.vault.notes[i].stem.as_str()),
-                line: &line,
-                frontmatter,
-            };
+            let mut cx = lorewright_core::complete::CompleteCx::new(&line);
+            cx.plugin = me().info().id;
+            cx.vault = Some(&here.vault);
+            cx.schema = here.schema();
+            cx.note = here.note().map(|i| here.vault.notes[i].stem.as_str());
+            cx.frontmatter = frontmatter;
             (c.run)(&cx)
                 .into_iter()
                 .map(|s| out::completions::Suggestion {
@@ -576,15 +549,17 @@ impl out::exporters::Guest for Kit {
         call(true, |here| {
             let e = me().exporters().into_iter().find(|e| e.name == r.name);
             let e = e.ok_or_else(|| missing("exporter", &r.name))?;
-            let cx = ExportCx {
-                vault: &here.vault,
-                schema: here.schema(),
-                notes: &here.notes(&r.notes),
-                reader: here.reader(),
-                bundle: &r.bundle,
-                exporter: &r.name,
-                options: &r.options.into_iter().collect(),
-            };
+            let notes = here.notes(&r.notes);
+            let options = r.options.into_iter().collect();
+            let cx = ExportCx::new(
+                &here.vault,
+                here.schema(),
+                &notes,
+                here.reader(),
+                &r.bundle,
+                &r.name,
+                &options,
+            );
             Ok((e.run)(&cx)?
                 .into_iter()
                 .map(|f| host::types::File {
@@ -601,13 +576,14 @@ impl out::importers::Guest for Kit {
         call(true, |here| {
             let i = me().importers().into_iter().find(|i| i.name == r.name);
             let i = i.ok_or_else(|| missing("importer", &r.name))?;
-            let cx = ImportCx {
-                vault: &here.vault,
-                schema: here.schema(),
-                source: Path::new(&r.source),
-                options: &r.options.into_iter().collect(),
-                importer: &r.name,
-            };
+            let options = r.options.into_iter().collect();
+            let cx = ImportCx::new(
+                &here.vault,
+                here.schema(),
+                Path::new(&r.source),
+                &options,
+                &r.name,
+            );
             Ok((i.run)(&cx)?
                 .into_iter()
                 .map(|n| out::importers::Note {

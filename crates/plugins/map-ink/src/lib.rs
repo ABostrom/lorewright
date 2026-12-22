@@ -26,22 +26,19 @@ pub static INK: InkMap = InkMap;
 
 impl Plugin for InkMap {
     fn info(&self) -> Info {
-        Info {
-            id: "map-ink",
-            name: "Ink map",
-            about: "The vault's maps as a chart in ink on parchment, in place of the Map plugin",
-            kind: Kind::View,
-            on_by_default: false,
-            experimental: true,
-        }
+        Info::new(
+            "map-ink",
+            "Ink map",
+            "The vault's maps as a chart in ink on parchment, in place of the Map plugin",
+            Kind::View,
+        )
+        .off()
+        .experimental()
     }
 
     fn needs(&self) -> Needs {
-        Needs {
-            // The pictures are looked at for their size only.
-            read: &["maps", "images"],
-            write: &[],
-        }
+        // The pictures are looked at for their size only.
+        Needs::NONE.read(&["maps", "images"])
     }
 
     fn contracts(&self) -> Vec<Contract> {

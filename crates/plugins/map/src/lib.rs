@@ -40,21 +40,18 @@ pub static MAP: MapPlugin = MapPlugin;
 
 impl Plugin for MapPlugin {
     fn info(&self) -> Info {
-        Info {
-            id: "map",
-            name: "Map",
-            about: "The world map and maps of places, with every placed note on them; light map editing",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "map",
+            "Map",
+            "The world map and maps of places, with every placed note on them; light map editing",
+            Kind::View,
+        )
     }
 
     fn needs(&self) -> lorewright_plugin::Needs {
-        lorewright_plugin::Needs {
-            read: &["*"],
-            write: &["maps", "images"],
-        }
+        lorewright_plugin::Needs::NONE
+            .read(&["*"])
+            .write(&["maps", "images"])
     }
 
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
@@ -74,12 +71,7 @@ impl Plugin for MapPlugin {
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {
-        vec![BuildStep {
-            name: "maps",
-            parts: &["place-maps", "world-map", "map-report"],
-            about: "the map at the top of each placed note, the World Map note, and where map and notes disagree",
-            run: &maps_step,
-        }]
+        vec![BuildStep::new("maps", "the map at the top of each placed note, the World Map note, and where map and notes disagree", &maps_step).parts(&["place-maps", "world-map", "map-report"])]
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
@@ -91,10 +83,7 @@ impl Plugin for MapPlugin {
     }
 
     fn hooks(&self) -> Vec<Hook> {
-        vec![Hook {
-            point: hook::NOTE_RENAMED,
-            run: Handler::Event(&rename::follow),
-        }]
+        vec![Hook::new(hook::NOTE_RENAMED, Handler::Event(&rename::follow))]
     }
 }
 
@@ -117,16 +106,6 @@ const WORKSPACE: &str = "Map";
 
 #[cfg(feature = "ui")]
 impl lorewright_plugin_ui::UiPlugin for MapPlugin {
-    fn workspaces(&self) -> Vec<lorewright_plugin_ui::WorkspaceSpec> {
-        vec![lorewright_plugin_ui::WorkspaceSpec {
-            name: WORKSPACE,
-            about: "The map in the middle, with the note and its details beside it",
-            note: lorewright_plugin_ui::DockPlacement::Right,
-            open: [false, true, false],
-            sizes: [240., 440., 220.],
-        }]
-    }
-
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
         vec![lorewright_plugin_ui::ViewSpec {
             panel: "MapView",

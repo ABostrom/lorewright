@@ -29,7 +29,7 @@ use lorewright_core::{Schema, Vault};
 use crate::canvas::{Point, Shape};
 use crate::event::{Answer, Click, Drag, Drop, Event, Mods, Request};
 use crate::node::Node;
-use crate::panel::{Around, Cx, Panel, Problem, Saved, Taker};
+use crate::panel::{Around, Cx, Found, Panel, Saved, Taker};
 use crate::value::Value;
 
 /// How many rows of a list the driver asks for: a screenful.
@@ -150,10 +150,7 @@ impl Driver {
             Some(j) => self.around.shared.insert(topic.into(), j),
             None => self.around.shared.remove(topic),
         };
-        self.send(Event::Shared {
-            topic: topic.into(),
-            json,
-        });
+        self.send(Event::shared(topic, json));
     }
 
     /// The vault's saved views, as the panel sees them.
@@ -267,11 +264,7 @@ impl Driver {
         self.click(key);
         if self.node(key).props.flag("clicks") {
             let count = 2;
-            self.send(Event::Clicked(Click {
-                key: key.into(),
-                count,
-                ..Default::default()
-            }));
+            self.send(Event::Clicked(Click::on(key).count(count)));
         } else {
             self.open_row(key);
         }
@@ -283,7 +276,7 @@ impl Driver {
             .list_of(row)
             .unwrap_or_else(|| panic!("'{row}' isn't a row"))
             .key;
-        self.send(Event::Opened { key, row: row.into() });
+        self.send(Event::opened(key, row));
     }
 
     /// Fold a tree's row that is open, or unfold one that is shut, by its arrow.
@@ -296,11 +289,7 @@ impl Driver {
             panic!("'{row}' doesn't fold")
         };
         let open = !open;
-        self.send(Event::Folded {
-            key,
-            row: row.into(),
-            open,
-        });
+        self.send(Event::folded(key, row, open));
     }
 
     /// Choose rows of a list, on screen or not, the last one clicked last.
@@ -329,10 +318,7 @@ impl Driver {
     }
 
     fn choose_keys(&mut self, list: &str, keys: Vec<String>) {
-        self.send(Event::Selected {
-            key: list.into(),
-            keys,
-        });
+        self.send(Event::selected(list, keys));
     }
 
     /// Right click a widget or row, and pick `value` from the menu that opens.
@@ -378,11 +364,10 @@ impl Driver {
                 "'{key}' doesn't take a {kind}, only {accepts:?}"
             );
         }
-        self.send(Event::Dropped(Drop {
-            items: items.iter().map(|i| i.to_string()).collect(),
-            key: key.into(),
-            ..Default::default()
-        }));
+        self.send(Event::Dropped(Drop::on(
+            key,
+            items.iter().map(|i| i.to_string()).collect(),
+        )));
     }
 
     /// Give the control with this key a value, as typing and Enter, a switch or a menu would. A
@@ -400,22 +385,23 @@ impl Driver {
             };
             assert!(!found.props.flag("disabled"), "{value:?} in '{key}' is disabled");
         }
-        self.send(Event::Changed {
-            key: key.into(),
-            value,
-            done: true,
-        });
+        self.send(Event::changed(key, value, true));
     }
 
-    /// Type in a `live` input, still going on.
+    /// Type in a `live` input, still going on. Fails if the panel calls `cx.same()` on it, which would
+    /// wipe what the user is typing.
     pub fn typing(&mut self, key: &str, text: &str) {
         let n = self.node(key);
         assert!(n.props.flag("live"), "'{key}' doesn't send what is being typed");
-        self.send(Event::Changed {
-            key: key.into(),
-            value: text.into(),
-            done: false,
-        });
+        let redraw = self.tell(Event::changed(key, text.into(), false));
+        if redraw {
+            return self.draw();
+        }
+        let said = self.node(key).props.text("value").unwrap_or_default();
+        assert!(
+            said == text,
+            "'{key}' would go back to {said:?}: the panel took {text:?} and called `cx.same()`"
+        );
     }
 
     /// Type in an input and press Enter, which presses the `enter` button beside it or in its
@@ -442,13 +428,7 @@ impl Driver {
     /// Click a shape.
     pub fn click_shape(&mut self, canvas: &str, shape: &str) {
         let at = self.shape(canvas, shape).points[0];
-        self.send(Event::Clicked(Click {
-            key: canvas.into(),
-            shape: shape.into(),
-            at,
-            count: 1,
-            ..Default::default()
-        }));
+        self.send(Event::Clicked(Click::on(canvas).shape(shape).at(at)));
     }
 
     /// Drag a shape and let go of it at `to`.
@@ -457,14 +437,7 @@ impl Driver {
         assert!(s.props.get("drag").is_some(), "'{shape}' can't be dragged");
         let from = s.points[0];
         for ended in [false, true] {
-            self.send(Event::Dragged(Drag {
-                canvas: canvas.into(),
-                shape: shape.into(),
-                from,
-                to,
-                ended,
-                ..Default::default()
-            }));
+            self.send(Event::Dragged(Drag::new(canvas, shape, from, to).ended(ended)));
         }
     }
 
@@ -494,8 +467,8 @@ impl Driver {
     }
 
     /// What the checker now finds in the open note.
-    pub fn set_problems(&mut self, problems: Vec<Problem>) {
-        self.around.problems = problems;
+    pub fn set_findings(&mut self, findings: Vec<Found>) {
+        self.around.findings = findings;
         self.send(Event::Checked);
     }
 
@@ -509,15 +482,7 @@ impl Driver {
 
     /// Answer a request the panel is waiting on.
     pub fn done(&mut self, key: &str, result: Result<&str, &str>) {
-        self.send(Event::Done {
-            key: key.into(),
-            result: result
-                .map(|line| Answer {
-                    line: line.into(),
-                    json: None,
-                })
-                .map_err(str::to_string),
-        });
+        self.send(Event::done(key, result.map(Answer::new).map_err(str::to_string)));
     }
 
     /// The list with this key.

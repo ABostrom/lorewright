@@ -119,7 +119,7 @@ impl Handout {
 
 /// Whether a note has the handout component.
 pub fn is_handout(note: &Note) -> bool {
-    note.components.iter().any(|c| c == COMPONENT)
+    note.traits.iter().any(|c| c == COMPONENT)
 }
 
 /// A field as plain text, empty when it isn't there.

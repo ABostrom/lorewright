@@ -28,29 +28,16 @@ const SEAL: &str = "#a3271f";
 const NAMES_FROM: f64 = 1.4;
 
 pub fn spec() -> PanelSpec {
-    let slot = |workspace: &str, order| Slot {
-        workspace: workspace.into(),
-        dock: Dock::Centre,
-        stack: 0,
-        order,
-        height: None,
-    };
-    PanelSpec {
-        role: "map",
-        title: "Ink map",
-        tip: "The maps as an inked chart: click a place to open its note",
-        icon: "map",
-        home: Dock::Centre,
-        slots: vec![slot("Everything", 1), slot("Map", 0)],
-        takes: Some(Takes {
-            place: "on map".into(),
-            about: "Show only the places among these notes".into(),
-            picked: true,
-        }),
-        keys: &[],
-        was: &[],
-        make: &|cx, saved| Box::new(Chart::new(cx, saved)),
-    }
+    PanelSpec::new("map", "Ink map", Dock::Centre, &|cx, saved| {
+        Box::new(Chart::new(cx, saved))
+    })
+    .tip("The maps as an inked chart: click a place to open its note")
+    .icon("map")
+    .slots(vec![
+        Slot::new("Everything", Dock::Centre).order(1),
+        Slot::new("Map", Dock::Centre),
+    ])
+    .takes(Takes::new("on map", "Show only the places among these notes").picked())
 }
 
 struct Chart {
@@ -438,10 +425,7 @@ impl Panel for Chart {
     }
 
     fn save(&self) -> Saved {
-        let mut saved = Saved {
-            own: serde_json::json!({"map": self.map().map(|m| &m.name)}).to_string(),
-            ..Saved::default()
-        };
+        let mut saved = Saved::own(serde_json::json!({"map": self.map().map(|m| &m.name)}).to_string());
         saved.shared.set("query", self.query.as_str());
         saved
     }

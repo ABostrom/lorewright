@@ -46,14 +46,7 @@ struct FakePrint;
 
 impl Plugin for FakePrint {
     fn info(&self) -> Info {
-        Info {
-            id: "print",
-            name: "Print",
-            about: "",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new("print", "Print", "", Kind::Tool)
     }
 
     fn contracts(&self) -> Vec<Contract> {
@@ -128,28 +121,18 @@ fn run_job(p: &mut Driver, v: &Vault) -> usize {
     let said = std::cell::RefCell::new(Vec::new());
     let jobs = HANDOUT.jobs();
     let job = jobs.iter().find(|j| j.name == name).unwrap();
-    let cx = JobCx {
-        vault: v,
-        schema: None,
-        job: job.name,
-        writer: &Disk,
-        picked: &[],
-        tell: &|line, part| {
-            said.borrow_mut().push((line.to_string(), part));
-            true
-        },
+    let tell = |line: &str, part| {
+        said.borrow_mut().push((line.to_string(), part));
+        true
     };
+    let cx = JobCx::new(v, None, job.name, &Disk, &[], &tell);
     let result = job.call(&cx, &json);
     let said = said.into_inner();
     for (line, part) in &said {
-        p.send(Event::Progress {
-            key: key.clone(),
-            line: line.clone(),
-            part: *part,
-        });
+        p.send(Event::progress(key.clone(), line.clone(), *part));
         assert!(p.shows(&format!("Writing {line}…")));
     }
-    p.send(Event::Done { key, result });
+    p.send(Event::done(key, result));
     said.len()
 }
 
@@ -355,10 +338,9 @@ fn any_note_can_become_a_handout() {
         p.done("made", Err("the disk is full"));
         assert!(p.shows("the disk is full"));
         p.asked();
-        p.send(Event::Clicked(lorewright_panel::Click {
-            key: "make:Embers/Old Mill.md".into(),
-            ..Default::default()
-        }));
+        p.send(Event::Clicked(lorewright_panel::Click::on(
+            "make:Embers/Old Mill.md",
+        )));
         assert!(p.asked().is_empty());
     });
 }
@@ -375,11 +357,9 @@ fn a_handout_needs_a_campaign() {
 fn run(v: &Vault, dry_run: bool, json: bool, words: &[&str]) -> Result<String, String> {
     let commands = HANDOUT.commands();
     let c = commands.iter().find(|c| c.name == words[0]).unwrap();
-    let cx = CommandCx {
-        json,
-        dry_run,
-        ..CommandCx::new(&v.root, v, None, c.name)
-    };
+    let cx = CommandCx::new(&v.root, v, None, c.name)
+        .json(json)
+        .dry_run(dry_run);
     let args: Vec<String> = words[1..].iter().map(|s| s.to_string()).collect();
     c.call(&cx, &args)
 }

@@ -128,7 +128,7 @@ impl Browser {
         self.config = browse::Config::load(&cx.vault.root);
         self.pictures.clear();
         self.traits.clear();
-        for c in cx.vault.notes.iter().flat_map(|n| &n.components) {
+        for c in cx.vault.notes.iter().flat_map(|n| &n.traits) {
             *self.traits.entry(c.clone()).or_default() += 1;
         }
         // A note deleted or renamed is let go.
@@ -561,6 +561,7 @@ impl Panel for Browser {
                 key,
                 value: Value::Text(text),
                 done,
+                ..
             } => self.changed(&key, text, done, cx),
             Event::Selected { keys, .. } => {
                 let rels = keys.iter().filter_map(|k| k.strip_prefix("n:"));
@@ -573,13 +574,13 @@ impl Panel for Browser {
                     cx.open(rel);
                 }
             }
-            Event::Dismissed { key } if key == "dialog" => self.asking = None,
+            Event::Dismissed { key, .. } if key == "dialog" => self.asking = None,
             Event::Command { name, .. } => self.command(&name, cx),
-            Event::Done { key, result } => self.done(&key, result, cx),
+            Event::Done { key, result, .. } => self.done(&key, result, cx),
             // "Show in browser" from another panel: its query becomes ours.
             Event::Query(q) => self.load_query(&q, cx),
             // A saved view chosen in the Outliner.
-            Event::View { name, query } => {
+            Event::View { name, query, .. } => {
                 let saved = cx.saved_views();
                 match saved.index(&name) {
                     Some(k) => self.load_view(saved.list[k].clone(), cx),
@@ -608,9 +609,7 @@ impl Panel for Browser {
             Mode::Grid => "grid",
             Mode::Table => "table",
         };
-        Saved {
-            shared: Props::new().with("mode", mode).with("query", self.query.clone()),
-            own: serde_json::to_string(&kept).unwrap_or_default(),
-        }
+        Saved::own(serde_json::to_string(&kept).unwrap_or_default())
+            .with(Props::new().with("mode", mode).with("query", self.query.clone()))
     }
 }

@@ -2,6 +2,7 @@
 //! carries on when the panel is slow or has crashed.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,6 +73,9 @@ pub struct PanelView {
     pub(crate) canvases: HashMap<String, Entity<Canvas>>,
     /// The panel's own pictures; None while one is asked for.
     pub(crate) blobs: HashMap<String, Option<Arc<Image>>>,
+    /// The vault's pictures by file, and the file to draw for each; None while a smaller copy of one
+    /// too large for the screen is being made.
+    pub(crate) pictures: HashMap<PathBuf, Option<Arc<std::path::Path>>>,
     pub(crate) over: Over,
     pub(crate) jobs: crate::ask::Jobs,
     /// The waits it asked for, by key.
@@ -134,6 +138,7 @@ impl PanelView {
             lists: HashMap::new(),
             canvases: HashMap::new(),
             blobs: HashMap::new(),
+            pictures: HashMap::new(),
             over: Over::default(),
             jobs: Default::default(),
             waits: HashMap::new(),
@@ -210,6 +215,12 @@ impl PanelView {
                 }
             }
         }
+        // What it leads to should see what was typed: a click doesn't take the keyboard out of a box.
+        match &event {
+            Event::Clicked(c) => self.finish_all(Some(&c.key), cx),
+            Event::Selected { .. } | Event::Opened { .. } | Event::Dropped(_) => self.finish_all(None, cx),
+            _ => {}
+        }
         self.ask(Ask::Event(event, None), cx)
     }
 
@@ -228,11 +239,7 @@ impl PanelView {
 
     /// A control has a new value, shown at once and taken back if the panel doesn't agree.
     pub(crate) fn changed(&mut self, key: &str, value: Value, done: bool, cx: &mut Context<Self>) -> u64 {
-        let event = Event::Changed {
-            key: key.into(),
-            value: value.clone(),
-            done,
-        };
+        let event = Event::changed(key, value.clone(), done);
         let seq = self.send(event, cx);
         self.controls.pending.insert(key.into(), (value, seq));
         cx.notify();
@@ -276,11 +283,14 @@ impl PanelView {
             HostEvent::ViewsChanged => {
                 self.tell(Event::ViewsChanged, cx);
             }
+            HostEvent::SettingsChanged => {
+                self.tell(Event::SettingsChanged, cx);
+            }
             HostEvent::ViewChosen(k) => {
                 let chosen = self.env.host.saved_views(cx).and_then(|v| v.list.get(k));
                 if let Some(v) = chosen.filter(|_| self.env.shows_views) {
                     let (name, query) = (v.name.clone(), v.query.clone());
-                    self.tell(Event::View { name, query }, cx);
+                    self.tell(Event::view(name, query), cx);
                 }
             }
             HostEvent::Checked | HostEvent::Other => self.look(cx),
@@ -292,7 +302,7 @@ impl PanelView {
         let (Some(now), Some(old)) = (self.env.world(cx), self.world.clone()) else {
             return;
         };
-        if now.around.problems != old.around.problems {
+        if now.around.findings != old.around.findings {
             self.tell(Event::Checked, cx);
         } else if now.around != old.around {
             let now = Arc::new(now);
@@ -305,7 +315,7 @@ impl PanelView {
         let Some(world) = self.env.world(cx) else { return };
         let json = world.around.shared.get(topic).cloned();
         let topic = topic.to_string();
-        self.tell(Event::Shared { topic, json }, cx);
+        self.tell(Event::shared(topic, json), cx);
     }
 
     fn hear(&mut self, said: Said, window: &mut Window, cx: &mut Context<Self>) {
@@ -359,9 +369,7 @@ impl PanelView {
                     Some(i) => self.blobs.insert(name, Some(i)),
                     None => self.blobs.insert(name, None),
                 };
-                for c in self.canvases.values() {
-                    c.update(cx, |_, cx| cx.notify());
-                }
+                self.redraw_canvases(cx);
             }
             Said::Crashed(why) => {
                 log::error!("the panel '{}' crashed: {why}", self.spec.role);
@@ -394,6 +402,13 @@ impl PanelView {
         self.settle(window, cx);
         if tree.seq > 0 {
             self.save_soon(cx);
+        }
+    }
+
+    /// Canvases don't draw again with the rest; a picture of theirs may have come.
+    pub(crate) fn redraw_canvases(&self, cx: &mut Context<Self>) {
+        for c in self.canvases.values() {
+            c.update(cx, |_, cx| cx.notify());
         }
     }
 
@@ -661,13 +676,10 @@ impl PanelView {
 
 /// What a click says to the panel.
 pub(crate) fn click(key: &str, ev: &ClickEvent, cx: &App) -> Click {
-    Click {
-        key: key.into(),
-        count: ev.click_count().min(2) as u8,
-        middle: ev.is_middle_click(),
-        mods: mods(ev.modifiers(), cx),
-        ..Default::default()
-    }
+    let mut click = Click::on(key).count(ev.click_count().min(2) as u8);
+    click.middle = ev.is_middle_click();
+    click.mods = mods(ev.modifiers(), cx);
+    click
 }
 
 pub(crate) fn mods(m: Modifiers, cx: &App) -> Mods {

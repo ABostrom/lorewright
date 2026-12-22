@@ -80,10 +80,7 @@ impl Panel for Dots {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            own: self.said.clone(),
-            ..Default::default()
-        }
+        Saved::own(self.said.clone())
     }
 }
 
@@ -156,7 +153,7 @@ fn mistakes_in_a_tree_are_named() {
     assert_eq!(shape.problems().len(), 2, "{:?}", shape.problems());
 }
 
-/// The open note's links and problems, with a box that adds a line to it.
+/// The open note's links and findings, with a box that adds a line to it.
 struct Lines;
 
 impl Panel for Lines {
@@ -171,7 +168,7 @@ impl Panel for Lines {
             input(format!("add:{rel}"), "").prop("enter", true),
             pick_note("pick", "Link", "Choose a note"),
         ])
-        .children(cx.problems().iter().map(|p| text(p.message.clone())))
+        .children(cx.findings().iter().map(|p| text(p.message.clone())))
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx) {
@@ -188,18 +185,14 @@ impl Panel for Lines {
 }
 
 #[test]
-fn changes_can_be_made_and_problems_found() {
+fn changes_can_be_made_and_findings_read() {
     let dir = std::env::temp_dir().join(format!("lw-panel-lines-{}", std::process::id()));
     let mut d = Driver::open(|_, _| Box::new(Lines), vault(&dir), None);
     d.open_note("Edda");
     d.set("add:Edda.md", "She left.");
     d.make_changes();
     assert!(d.asked().is_empty() && d.shows("She left."));
-    d.set_problems(vec![Problem {
-        kind: "no-traits".into(),
-        message: "Edda has no traits".into(),
-        warning: true,
-    }]);
+    d.set_findings(vec![Found::new("no-traits", "Edda has no traits", true)]);
     assert!(d.shows("Edda has no traits"));
     std::fs::remove_dir_all(dir).unwrap();
 }

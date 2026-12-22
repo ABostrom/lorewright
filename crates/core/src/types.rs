@@ -240,13 +240,11 @@ impl Schema {
             for ((here, field), (there, back), from_child) in [(child, parent, true), (parent, child, false)]
             {
                 for (note, n) in vault.notes.iter().enumerate() {
-                    if !n.components.contains(here) {
+                    if !n.traits.contains(here) {
                         continue;
                     }
                     for to in vault.linked(note, field) {
-                        if vault.notes[to].components.contains(there)
-                            && !vault.linked(to, back).contains(&note)
-                        {
+                        if vault.notes[to].traits.contains(there) && !vault.linked(to, back).contains(&note) {
                             out.push(OneSided {
                                 note,
                                 field: field.clone(),

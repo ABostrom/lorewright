@@ -15,14 +15,13 @@ pub static WIDGET_GALLERY: WidgetGallery = WidgetGallery;
 
 impl Plugin for WidgetGallery {
     fn info(&self) -> Info {
-        Info {
-            id: "widget-gallery",
-            name: "Widget gallery",
-            about: "a panel with every widget 2.0 panels can use, for people writing panels",
-            kind: Kind::Tool,
-            on_by_default: false,
-            experimental: true,
-        }
+        Info::new(
+            "widget-gallery",
+            "Widget gallery",
+            "a panel with every widget 2.0 panels can use, for people writing panels",
+            Kind::Tool,
+        )
+        .experimental()
     }
 
     fn panels(&self) -> Vec<PanelSpec> {
@@ -30,27 +29,20 @@ impl Plugin for WidgetGallery {
     }
 
     fn jobs(&self) -> Vec<Job> {
-        vec![Job {
-            name: "count",
-            about: "Counting to twenty",
-            run: &count,
-        }]
+        vec![Job::new("count", "Counting to twenty", &count)]
     }
 }
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "widget-gallery.all",
-        title: "Widget gallery",
-        tip: "Every widget a panel can use",
-        icon: "shapes",
-        home: Dock::Centre,
-        slots: Vec::new(),
-        takes: None,
-        keys: &[("ctrl-g", "next-tab"), ("n", "count")],
-        was: &[],
-        make: &|_, saved| Box::new(Gallery::new(saved)),
-    }
+    PanelSpec::new(
+        "widget-gallery.all",
+        "Widget gallery",
+        Dock::Centre,
+        &|_, saved| Box::new(Gallery::new(saved)),
+    )
+    .tip("Every widget a panel can use")
+    .icon("shapes")
+    .keys(&[("ctrl-g", "next-tab"), ("n", "count")])
 }
 
 /// Slow on purpose, so that there is something to watch and to stop.
@@ -59,10 +51,7 @@ fn count(cx: &JobCx, _: &str) -> Result<Answer, String> {
         std::thread::sleep(Duration::from_millis(150));
         cx.progress(&format!("{i} of 20"), Some(i as f32 / 20.))?;
     }
-    Ok(Answer {
-        line: "Counted to twenty".into(),
-        json: None,
-    })
+    Ok(Answer::new("Counted to twenty"))
 }
 
 const TABS: &[(&str, &str)] = &[
@@ -800,8 +789,8 @@ impl Panel for Gallery {
                     }
                 }
             },
-            Event::Changed { key, value, done } => self.set(&key, value, done),
-            Event::Selected { key, keys } if key == "rows" => self.chosen = keys,
+            Event::Changed { key, value, done, .. } => self.set(&key, value, done),
+            Event::Selected { key, keys, .. } if key == "rows" => self.chosen = keys,
             Event::Folded { row, open, .. } => {
                 let name = row.trim_start_matches("tree-");
                 match TREE.iter().find(|(n, ..)| *n == name) {
@@ -809,7 +798,7 @@ impl Panel for Gallery {
                     _ => self.folded.retain(|n| *n != name),
                 }
             }
-            Event::Dismissed { key } if key == "dialog" => self.dialog = false,
+            Event::Dismissed { key, .. } if key == "dialog" => self.dialog = false,
             Event::Dismissed { .. } => self.popover = false,
             Event::Dragged(d) if d.ended => {
                 if let Some(i) = d.shape.strip_prefix("dot-").and_then(|i| i.parse().ok()) {
@@ -822,7 +811,7 @@ impl Panel for Gallery {
             }
             Event::Command { .. } => self.count += 1,
             Event::Progress { line, part, .. } => self.job = Some((line, part)),
-            Event::Done { key, result } if key == "job" => {
+            Event::Done { key, result, .. } if key == "job" => {
                 self.job = None;
                 match result {
                     Ok(a) => cx.say(a.line),
@@ -834,10 +823,7 @@ impl Panel for Gallery {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            shared: Props::new().with("tab", self.tab.clone()),
-            own: String::new(),
-        }
+        Saved::own(String::new()).with(Props::new().with("tab", self.tab.clone()))
     }
 }
 
@@ -865,7 +851,7 @@ fn said(event: &Event) -> Option<String> {
     Some(match event {
         Event::Clicked(c) if !c.shape.is_empty() => format!("Clicked {} in {}", c.shape, c.key),
         Event::Clicked(c) => format!("Clicked {}", c.key),
-        Event::Changed { key, value, done } => {
+        Event::Changed { key, value, done, .. } => {
             let on = if *done { "" } else { " so far" };
             match value {
                 Value::Text(t) => format!("{key} is '{t}'{on}"),
@@ -876,18 +862,18 @@ fn said(event: &Event) -> Option<String> {
                 _ => format!("{key} is something newer"),
             }
         }
-        Event::Selected { key, keys } if keys.len() > 3 => format!("Selected {} in {key}", keys.len()),
-        Event::Selected { key, keys } => format!("Selected {} in {key}", keys.join(", ")),
+        Event::Selected { key, keys, .. } if keys.len() > 3 => format!("Selected {} in {key}", keys.len()),
+        Event::Selected { key, keys, .. } => format!("Selected {} in {key}", keys.join(", ")),
         Event::Opened { row, .. } => format!("Opened {row}"),
         Event::Folded { row, open, .. } => format!("{} {row}", if *open { "Unfolded" } else { "Folded" }),
         Event::Dropped(d) => format!("Dropped {} on {}", d.items.join(", "), d.key),
         Event::Dragged(d) if d.ended => format!("Moved {} to {:.0}, {:.0}", d.shape, d.to.x, d.to.y),
-        Event::Dismissed { key } => format!("Dismissed {key}"),
-        Event::Command { name, key, shape } if !shape.is_empty() => {
+        Event::Dismissed { key, .. } => format!("Dismissed {key}"),
+        Event::Command { name, key, shape, .. } if !shape.is_empty() => {
             format!("Command {name} on {shape} in {key}")
         }
         Event::Command { name, .. } => format!("Command {name}"),
-        Event::Done { key, result } => match result {
+        Event::Done { key, result, .. } => match result {
             Ok(_) => format!("Done {key}"),
             Err(e) => format!("Failed {key}: {e}"),
         },

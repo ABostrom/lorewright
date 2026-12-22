@@ -33,14 +33,12 @@ impl Plugin for Publish {
     }
 
     fn info(&self) -> Info {
-        Info {
-            id: "publish",
-            name: "Publish and pull",
-            about: "Publish the vault to its git remote (GitHub or any other), and pull in changes made elsewhere (uses your own git)",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "publish",
+            "Publish and pull",
+            "Publish the vault to its git remote (GitHub or any other), and pull in changes made elsewhere (uses your own git)",
+            Kind::Tool,
+        )
     }
 
     fn commands(&self) -> Vec<Command> {
@@ -72,14 +70,7 @@ impl Plugin for History {
     }
 
     fn info(&self) -> Info {
-        Info {
-            id: "history",
-            name: "Note history",
-            about: "Every saved version of a note from git: compare, put one back, bring back deleted notes, see what changed lately",
-            kind: Kind::Tool,
-            on_by_default: false,
-            experimental: true,
-        }
+        Info::new("history", "Note history", "Every saved version of a note from git: compare, put one back, bring back deleted notes, see what changed lately", Kind::Tool).experimental()
     }
 
     fn commands(&self) -> Vec<Command> {
@@ -144,16 +135,13 @@ fn given<T: DeserializeOwned>(json: &str) -> Result<T, String> {
 /// A job's result, as data for its panel.
 fn answer(result: Result<impl Serialize, Problem>) -> Result<Answer, String> {
     let json = serde_json::to_string(&result.map_err(why)?).map_err(|e| e.to_string())?;
-    Ok(Answer {
-        line: String::new(),
-        json: Some(json),
-    })
+    Ok(Answer::new(String::new()).json(json))
 }
 
 /// A job's result, as a line to show.
 fn tell(result: Result<Done, Problem>) -> Result<Answer, String> {
     let Done { line } = result.map_err(why)?;
-    Ok(Answer { line, json: None })
+    Ok(Answer::new(line))
 }
 
 /// Why Lorewright's git engine didn't do it.

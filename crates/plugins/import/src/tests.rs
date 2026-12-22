@@ -65,13 +65,7 @@ fn markdown_reads_a_folder_with_its_frontmatter() {
     );
     let (_root, v, s) = typed_vault(&[]);
     let options = opts(&[("trait", "settlement")]);
-    let cx = ImportCx {
-        vault: &v,
-        schema: Some(&s),
-        source: &src,
-        options: &options,
-        importer: "markdown",
-    };
+    let cx = ImportCx::new(&v, Some(&s), &src, &options, "markdown");
     let got = import_markdown(&cx).unwrap();
     let names: Vec<&str> = got.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(names, ["Loose thought", "Aldric Vey"]);
@@ -92,13 +86,7 @@ fn markdown_reads_a_folder_with_its_frontmatter() {
     // flat: no folders; one file as the source.
     let options = opts(&[("flat", "yes")]);
     let one = src.join("People/Aldric Vey.md");
-    let cx = ImportCx {
-        vault: &v,
-        schema: Some(&s),
-        source: &one,
-        options: &options,
-        importer: "markdown",
-    };
+    let cx = ImportCx::new(&v, Some(&s), &one, &options, "markdown");
     let got = import_markdown(&cx).unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].folder, "");
@@ -135,13 +123,7 @@ fn json_reads_an_export_and_makes_links_again() {
     let dir = folder("json", &[("lore.json", &doc.to_string())]);
     let (_root, v, s) = typed_vault(&[]);
     let options = BTreeMap::new();
-    let cx = ImportCx {
-        vault: &v,
-        schema: Some(&s),
-        source: &dir,
-        options: &options,
-        importer: "json",
-    };
+    let cx = ImportCx::new(&v, Some(&s), &dir, &options, "json");
     assert_eq!(import_json(&cx).unwrap(), got);
     let _ = std::fs::remove_dir_all(&dir);
 }

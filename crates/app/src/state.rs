@@ -35,6 +35,8 @@ pub enum LoreEvent {
     QueryChosen(usize),
     /// The saved queries changed.
     QueriesChanged,
+    /// A plugin's settings changed, for this vault.
+    PluginSettings,
     /// A plugin was switched on or off for this vault.
     PluginsChanged,
     /// The user asked to see the current note (Ctrl K, search): bring the note panel to the front,
@@ -690,7 +692,7 @@ mod check_tests {
                     return;
                 }
                 for _ in n.body.matches("bad") {
-                    out.push(Finding::new(&n.rel, "bad".into()));
+                    out.push(Finding::new(&n.rel, "bad"));
                 }
             }
         }

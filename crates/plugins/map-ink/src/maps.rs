@@ -210,7 +210,7 @@ pub enum Sort {
 /// By the traits of its note; a name with no note yet goes by its shape.
 pub fn sort(vault: &Vault, name: &str, place: &Place) -> Sort {
     let traits = match vault.resolve(name) {
-        Some(Target::Note(i)) => vault.notes[i].components.as_slice(),
+        Some(Target::Note(i)) => vault.notes[i].traits.as_slice(),
         _ => &[],
     };
     let known = traits.iter().find_map(|t| match t.as_str() {

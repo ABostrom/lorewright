@@ -16,46 +16,13 @@ const GROUP: &str = "Maps";
 
 pub fn commands() -> Vec<Command> {
     vec![
-        Command {
-            name: "here",
-            about: "<x,y>: what the world map knows about a point: the region, rivers, coast, mountains and settlements around it",
-            help: "",
-            effect: Effect::Reads,
-            group: GROUP,
-            args: Some(Args {
-                clap: &HereArgs::command,
-                effects: &[],
-            }),
-            run: &run_here,
-        },
-        Command {
-            name: "trace",
-            about: "<x,y> <x,y> [--map place]: follow the painted map from one point to another and print the corners",
-            help: "",
-            effect: Effect::Reads,
-            group: GROUP,
-            args: Some(Args {
-                clap: &TraceArgs::command,
-                effects: &[],
-            }),
-            run: &run_trace,
-        },
-        Command {
-            name: "maps",
-            about: "<list|new|place|find|fill>: the vault's maps, the world map and maps of single places",
-            help: "",
-            effect: Effect::Reads,
-            group: GROUP,
-            args: Some(Args {
-                clap: &MapsArgs::command,
-                effects: &[
+        Command::new("here", "<x,y>: what the world map knows about a point: the region, rivers, coast, mountains and settlements around it", &run_here).group(GROUP).args(Args::new(&HereArgs::command)),
+        Command::new("trace", "<x,y> <x,y> [--map place]: follow the painted map from one point to another and print the corners", &run_trace).group(GROUP).args(Args::new(&TraceArgs::command)),
+        Command::new("maps", "<list|new|place|find|fill>: the vault's maps, the world map and maps of single places", &run_maps).group(GROUP).args(Args::new(&MapsArgs::command).effects(&[
                     ("new", Effect::Writes),
                     ("place", Effect::Writes),
                     ("fill", Effect::WritesWith("--save")),
-                ],
-            }),
-            run: &run_maps,
-        },
+                ])),
     ]
 }
 
@@ -376,10 +343,7 @@ mod tests {
         image::RgbImage::new(20, 20).save(root.join("plan.png")).unwrap();
         let vault = lorewright_core::Vault::open(root).unwrap();
         let run = |dry_run: bool, words: &[&str]| {
-            let cx = CommandCx {
-                dry_run,
-                ..CommandCx::new(root, &vault, None, "maps")
-            };
+            let cx = CommandCx::new(root, &vault, None, "maps").dry_run(dry_run);
             let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
             run_maps(&cx, &args)
         };

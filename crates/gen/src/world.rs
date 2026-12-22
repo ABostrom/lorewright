@@ -57,7 +57,7 @@ impl World for Ops<'_> {
     fn home_of(&self, trait_: &str) -> String {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for n in &self.vault().notes {
-            if n.components.first().is_some_and(|c| c == trait_) {
+            if n.traits.first().is_some_and(|c| c == trait_) {
                 *counts.entry(self.kind_folder(&n.rel)).or_default() += 1;
             }
         }

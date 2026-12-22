@@ -23,41 +23,19 @@ const FAR: Function<String, String> = Function::new("native.far", "1.0", "say");
 
 impl Plugin for Test {
     fn info(&self) -> Info {
-        Info {
-            id: "test-plugin",
-            name: "Test",
-            about: "Misbehaves on purpose",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new("test-plugin", "Test", "Misbehaves on purpose", Kind::Tool)
     }
 
     fn needs(&self) -> Needs {
-        Needs {
-            read: &[],
-            write: &["maps", "exports"],
-        }
+        Needs::NONE.write(&["maps", "exports"])
     }
 
     fn commands(&self) -> Vec<Command> {
-        vec![Command {
-            name: "misbehave",
-            about: "<how>",
-            help: "",
-            effect: Effect::Writes,
-            group: "",
-            args: None,
-            run: &misbehave,
-        }]
+        vec![Command::new("misbehave", "<how>", &misbehave).effect(Effect::Writes)]
     }
 
     fn jobs(&self) -> Vec<Job> {
-        vec![Job {
-            name: "shout",
-            about: "Writes a picked file in capitals",
-            run: &shout,
-        }]
+        vec![Job::new("shout", "Writes a picked file in capitals", &shout)]
     }
 
     fn contracts(&self) -> Vec<Contract> {
@@ -97,44 +75,28 @@ impl Plugin for Test {
             body.split('\n')
                 .enumerate()
                 .filter(|(_, l)| l.starts_with("SECRET"))
-                .map(|(i, _)| Hidden {
-                    lines: i..i + 1,
-                    from: Trust::Shared,
-                })
+                .map(|(i, _)| Hidden::new(i..i + 1, Trust::Shared))
                 .collect()
         })
     }
 
     fn panels(&self) -> Vec<PanelSpec> {
-        vec![PanelSpec {
-            role: "test-plugin.counter",
-            title: "Test",
-            tip: "",
-            icon: "flask",
-            home: Dock::Right,
-            slots: Vec::new(),
-            takes: None,
-            keys: &[],
-            was: &[],
-            make: &|_, saved| {
+        vec![
+            PanelSpec::new("test-plugin.counter", "Test", Dock::Right, &|_, saved| {
                 Box::new(Counter {
                     count: saved.shared.number("count").unwrap_or(0.) as usize,
                 })
-            },
-        }]
+            })
+            .icon("flask"),
+        ]
     }
 }
 
 fn change(path: &str, after: &str) -> Change {
-    Change {
-        label: "misbehave".into(),
-        edits: vec![Edit {
-            rel: path.into(),
-            before: None,
-            after: Some(after.into()),
-        }],
-        ..Default::default()
-    }
+    let mut change = Change::default();
+    change.label = "misbehave".into();
+    change.edits = vec![Edit::new(path, None, Some(after.into()))];
+    change
 }
 
 fn misbehave(cx: &CommandCx, words: &[String]) -> Result<String, String> {
@@ -201,10 +163,7 @@ fn misbehave(cx: &CommandCx, words: &[String]) -> Result<String, String> {
         }
         // What only the user may decide.
         ["force", path] => {
-            let forced = Terms {
-                force: true,
-                dry_run: false,
-            };
+            let forced = Terms::new(false, true);
             let done = cx
                 .writer
                 .apply(cx.vault, cx.schema, change(path, "[[Nobody]]"), forced)?;
@@ -227,10 +186,10 @@ fn shout(cx: &JobCx, json: &str) -> Result<lorewright_plugin_kit::panel::Answer,
     let read = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let neighbours = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
     std::fs::write(path, read.to_uppercase()).map_err(|e| e.to_string())?;
-    Ok(lorewright_plugin_kit::panel::Answer {
-        line: format!("{} beside {neighbours}", path.display()),
-        json: Some(json.into()),
-    })
+    Ok(
+        lorewright_plugin_kit::panel::Answer::new(format!("{} beside {neighbours}", path.display()))
+            .json(json),
+    )
 }
 
 struct Counter {
@@ -283,10 +242,7 @@ impl Panel for Counter {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            shared: Props::new().with("count", self.count),
-            own: String::new(),
-        }
+        Saved::own(String::new()).with(Props::new().with("count", self.count))
     }
 }
 

@@ -27,24 +27,18 @@ pub static HANDOUT: HandoutPlugin = HandoutPlugin;
 
 impl Plugin for HandoutPlugin {
     fn info(&self) -> Info {
-        Info {
-            id: "handout",
-            name: "Handouts",
-            about: "Handout notes as pages for the players: printed, as a PDF or as a picture, with the GM's parts kept off",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
-    }
-
-    fn services(&self) -> Vec<lorewright_plugin::Service> {
-        vec![lorewright_handout_api::PAGES.offer(&PAGES)]
+        Info::new(
+            "handout",
+            "Handouts",
+            "Handout notes as pages for the players: printed, as a PDF or as a picture, with the GM's parts kept off",
+            Kind::View,
+        )
     }
 
     fn contracts(&self) -> Vec<Contract> {
         vec![
             Contract::new(api::NAME, api::VERSION, "Handout notes as pages to print")
-                .answer(&api::ALL_PAGES, |seat, _| Ok(every_page(seat.vault))),
+                .answer(&api::PAGES, |seat, _| Ok(every_page(seat.vault))),
         ]
     }
 
@@ -56,11 +50,10 @@ impl Plugin for HandoutPlugin {
     }
 
     fn needs(&self) -> Needs {
-        Needs {
+        Needs::NONE
             // A handout's pictures can be anywhere in the vault.
-            read: &["*"],
-            write: &[export::FOLDER],
-        }
+            .read(&["*"])
+            .write(&[export::FOLDER])
     }
 
     fn commands(&self) -> Vec<Command> {
@@ -90,12 +83,6 @@ impl lorewright_plugin_ui::UiPlugin for HandoutPlugin {
         }]
     }
 }
-
-/// The service other plugins read (`handout.pages`).
-static PAGES: lorewright_handout_api::PageService = lorewright_handout_api::PageService {
-    is_handout,
-    html: |v, i| own_page(v, &Handout::read(v, i)),
-};
 
 /// What the contract `lorewright.handouts` answers.
 fn every_page(vault: &Vault) -> Vec<api::Page> {
@@ -164,7 +151,7 @@ pub fn campaigns(vault: &Vault) -> Vec<String> {
     let mut out: Vec<String> = vault
         .notes
         .iter()
-        .filter(|n| n.components.iter().any(|c| c == "campaign"))
+        .filter(|n| n.traits.iter().any(|c| c == "campaign"))
         .filter_map(|n| {
             let rest = n.rel.strip_prefix("Story/")?;
             let (dir, _) = rest.split_once('/')?;
@@ -230,7 +217,7 @@ mod tests {
         let on = Plugins::new(vec![&HANDOUT, &lorewright_gm_notes::GM_NOTES]);
         let pages = on.installed(&Default::default(), None).with(|| {
             let seat = Seat::new(&vault, None);
-            api::ALL_PAGES.ask(&seat, &api::Pages {}).unwrap()
+            api::PAGES.ask(&seat, &api::Pages {}).unwrap()
         });
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0].note, "Story/Letter.md");

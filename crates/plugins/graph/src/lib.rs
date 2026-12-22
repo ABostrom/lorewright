@@ -21,14 +21,12 @@ pub static GRAPH: Graph = Graph;
 
 impl Plugin for Graph {
     fn info(&self) -> Info {
-        Info {
-            id: "graph",
-            name: "Graph",
-            about: "The notes around the current one, who refers to it, and the chains of links between notes",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "graph",
+            "Graph",
+            "The notes around the current one, who refers to it, and the chains of links between notes",
+            Kind::View,
+        )
     }
 
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
@@ -149,7 +147,7 @@ impl Links {
 /// The trait a note is grouped under: its first, or "note".
 pub fn first_trait(v: &Vault, i: usize) -> String {
     v.notes[i]
-        .components
+        .traits
         .first()
         .cloned()
         .unwrap_or_else(|| "note".into())

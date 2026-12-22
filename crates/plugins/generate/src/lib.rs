@@ -19,22 +19,19 @@ pub static GENERATE: Generate = Generate;
 
 impl Plugin for Generate {
     fn info(&self) -> Info {
-        Info {
-            id: "generate",
-            name: "Generate",
-            about: "Draft villages, people and buildings from the vault's generators, then lock them in",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "generate",
+            "Generate",
+            "Draft villages, people and buildings from the vault's generators, then lock them in",
+            Kind::Tool,
+        )
     }
 
     fn needs(&self) -> lorewright_plugin::Needs {
-        lorewright_plugin::Needs {
+        lorewright_plugin::Needs::NONE
             // The world map's picture, to tell land from sea: it can be anywhere in the vault.
-            read: &["*"],
-            write: &["maps"],
-        }
+            .read(&["*"])
+            .write(&["maps"])
     }
 
     fn uses(&self) -> Vec<lorewright_plugin::contract::Use> {

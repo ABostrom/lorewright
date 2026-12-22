@@ -10,7 +10,10 @@ use gpui_kit::component::{Root, ThemeMode};
 use gpui_kit::*;
 use lorewright_core::check::{self, Finding, Rule};
 use lorewright_core::snapshot::{self, Snapshot};
-use lorewright_panel::{Cx, Event, Node, Panel, PanelSpec, button, column, input, list, text};
+use lorewright_panel::{
+    Camera, Cx, Event, Node, Panel, PanelSpec, Shape, Value, at as pt, button, canvas, card, column, input,
+    layer, list, option, rect, row, select, space, stack, text,
+};
 use lorewright_panel_view::PanelView;
 use lorewright_plugin::Plugin;
 use lorewright_plugin_host::{Package, pack};
@@ -51,14 +54,7 @@ fn open_keeping(spec: PanelSpec, keeps: Option<PathBuf>, cx: &mut TestAppContext
 
 fn gallery<'a>(tab: &str, cx: &'a mut TestAppContext) -> Bench<'a> {
     let mut b = open(lorewright_widget_gallery::spec(), cx);
-    let event = Event::Changed {
-        key: "tabs".into(),
-        value: tab.into(),
-        done: true,
-    };
-    let view = b.view.clone();
-    b.cx.update(|_, cx| view.update(cx, |v, cx| v.send(event, cx)));
-    b.settle();
+    b.show_tab(tab);
     b
 }
 
@@ -77,6 +73,20 @@ impl Bench<'_> {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// Wait until the panel has heard that a canvas came to rest.
+    fn rest(&mut self) {
+        self.cx.executor().advance_clock(Duration::from_secs(1));
+        self.settle();
+    }
+
+    /// Go to a tab of the gallery.
+    fn show_tab(&mut self, tab: &str) {
+        let event = Event::changed("tabs", tab.into(), true);
+        let view = self.view.clone();
+        self.cx.update(|_, cx| view.update(cx, |v, cx| v.send(event, cx)));
+        self.settle();
     }
 
     fn at(&mut self, key: &str) -> Point<Pixels> {
@@ -134,8 +144,24 @@ fn typing(cx: &mut TestAppContext) {
     assert!(b.shows("6 letters"));
     b.keys("ctrl-g");
     assert!(b.shows("A tree"), "on the next tab");
-    // Leaving the box sent what was in it, though it has gone.
-    b.heard("live is 'abcden'");
+    // What was in the box came first.
+    b.heard("Command next-tab");
+
+    // One that goes as its tab is left still sends what was in it.
+    b.show_tab("controls");
+    b.click("live");
+    b.keys("o");
+    b.show_tab("lists");
+    let sent = b.view.read_with(b.cx, |v, _| {
+        v.tree()
+            .walk()
+            .last()
+            .unwrap()
+            .props
+            .text("text")
+            .map(str::to_string)
+    });
+    assert!(sent.is_some_and(|t| t.starts_with("live is 'abcden") && t.contains('o')));
 }
 
 #[gpui_kit::test]
@@ -150,6 +176,81 @@ fn enter_adds_and_empties_the_box(cx: &mut TestAppContext) {
     assert!(b.shows("brass") && !b.shows("bonebrass"));
     // The button beside it is pressed too.
     b.heard("Clicked add-it");
+    // With the mouse it does the same.
+    b.cx.simulate_input("chalk");
+    b.click("add-it");
+    assert!(b.shows("chalk") && !b.shows("brasschalk"));
+}
+
+/// A small drop-down against the window's right edge, with an option longer than what it shows.
+struct Edge;
+
+impl Panel for Edge {
+    fn view(&mut self, _: &Cx) -> Node {
+        let long = option("location", "Location").prop("about", "a place with a pin on the map");
+        let state = select("state", "x", [option("x", "x"), long]).small();
+        row([space().grow(), state])
+    }
+
+    fn event(&mut self, _: Event, _: &mut Cx) {}
+}
+
+#[gpui_kit::test]
+fn a_menu_is_as_wide_as_its_words_and_stays_in_the_window(cx: &mut TestAppContext) {
+    let spec = {
+        let mut spec = SPOILER;
+        spec.role = "edge";
+        spec.make = &|_, _| Box::new(Edge);
+        spec
+    };
+    let mut b = open(spec, cx);
+    let shut = b.cx.debug_bounds("state").unwrap();
+    assert!(shut.size.width < px(80.), "{shut:?}");
+    b.click("state");
+    b.rest();
+    let line = b.cx.debug_bounds("option:location").unwrap();
+    assert!(line.size.width > px(200.), "{line:?}");
+    assert!(line.right() < px(1000.) && line.left() > px(0.), "{line:?}");
+}
+
+/// A box beside a button, which says what it knew of the box when it was pressed.
+#[derive(Default)]
+struct Message {
+    text: String,
+    sent: String,
+}
+
+impl Panel for Message {
+    fn view(&mut self, _: &Cx) -> Node {
+        let sent = text(format!("sent '{}'", self.sent));
+        column([input("message", self.text.clone()), button("send", "Send"), sent])
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        match event {
+            Event::Changed {
+                value: Value::Text(t),
+                ..
+            } => self.text = t,
+            Event::Clicked(_) => self.sent = self.text.clone(),
+            _ => {}
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_knows_what_was_just_typed(cx: &mut TestAppContext) {
+    let spec = {
+        let mut spec = SPOILER;
+        spec.role = "message";
+        spec.make = &|_, _| Box::<Message>::default();
+        spec
+    };
+    let mut b = open(spec, cx);
+    b.click("message");
+    b.cx.simulate_input("The siege is over");
+    b.click("send");
+    assert!(b.shows("sent 'The siege is over'"));
 }
 
 #[gpui_kit::test]
@@ -326,22 +427,12 @@ struct Spoiler {
     said: String,
 }
 
-const SPOILER: PanelSpec = PanelSpec {
-    role: "spoiler",
-    title: "Spoiler",
-    tip: "",
-    icon: "bomb",
-    home: lorewright_panel::Dock::Centre,
-    slots: Vec::new(),
-    takes: None,
-    keys: &[],
-    was: &[],
-    make: &|_, _| {
-        Box::new(Spoiler {
-            said: "not started".into(),
-        })
-    },
-};
+const SPOILER: PanelSpec = PanelSpec::new("spoiler", "Spoiler", lorewright_panel::Dock::Centre, &|_, _| {
+    Box::new(Spoiler {
+        said: "not started".into(),
+    })
+})
+.icon("bomb");
 
 impl Panel for Spoiler {
     fn view(&mut self, _: &Cx) -> Node {
@@ -394,7 +485,7 @@ impl Rule for Bad {
     }
     fn check(&self, cx: &check::Cx, out: &mut Vec<Finding>) {
         let bad = cx.vault.notes.iter().filter(|n| n.body.contains("bad"));
-        out.extend(bad.map(|n| Finding::new(&n.rel, "it is bad".into())));
+        out.extend(bad.map(|n| Finding::new(&n.rel, "it is bad")));
     }
 }
 
@@ -446,11 +537,9 @@ impl Panel for Low {
 
 #[gpui_kit::test]
 fn a_list_lower_than_a_row_shows_the_first(cx: &mut TestAppContext) {
-    let spec = PanelSpec {
-        role: "low",
-        make: &|_, _| Box::new(Low),
-        ..SPOILER
-    };
+    let mut spec = SPOILER;
+    spec.role = "low";
+    spec.make = &|_, _| Box::new(Low);
     let mut b = open(spec, cx);
     let at = b.at("r0");
     assert_eq!(LOW_ASKED.load(Ordering::Relaxed), 1);
@@ -487,11 +576,9 @@ impl Panel for Tipped {
 
 #[gpui_kit::test]
 fn a_tip_says_what_the_panel_says_now(cx: &mut TestAppContext) {
-    let spec = PanelSpec {
-        role: "tipped",
-        make: &|_, _| Box::new(Tipped(0)),
-        ..SPOILER
-    };
+    let mut spec = SPOILER;
+    spec.role = "tipped";
+    spec.make = &|_, _| Box::new(Tipped(0));
     let mut b = open(spec, cx);
     let at = b.at("go");
     let none = Modifiers::default();
@@ -504,27 +591,160 @@ fn a_tip_says_what_the_panel_says_now(cx: &mut TestAppContext) {
     b.at("tip:1 so far");
 }
 
+/// A canvas that comes with the first press, with a card pinned over it.
+#[derive(Default)]
+struct Board {
+    open: bool,
+    camera: Camera,
+}
+
+impl Panel for Board {
+    fn view(&mut self, _: &Cx) -> Node {
+        let mut parts = vec![button("open", "Open")];
+        if self.open {
+            let board = canvas("board", pt(0., 0.), pt(100., 100.), [layer("all", 1)]);
+            let tools = card([space().height(80.), button("tool", "Draw")]).prop("at", "top-left");
+            parts.push(stack([
+                board.prop("watch-camera", true).height(400.),
+                tools.width(200.),
+            ]));
+        }
+        let Camera { x, y, zoom_x, .. } = self.camera;
+        parts.push(text(format!("at {x:.0} {y:.0}, {zoom_x:.1} to one")));
+        column(parts)
+    }
+
+    fn layer(&mut self, _: &str, _: &str, _: &Cx) -> Vec<Shape> {
+        vec![rect(pt(0., 0.), pt(100., 100.)).fill("muted")]
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx) {
+        match event {
+            Event::Clicked(c) if c.key == "open" => {
+                self.open = true;
+                cx.show("board", vec![pt(10., 10.), pt(20., 20.)]);
+            }
+            Event::Camera { camera, .. } => self.camera = camera,
+            _ => {}
+        }
+    }
+}
+
+fn board() -> PanelSpec {
+    PanelSpec::new("board", "Board", lorewright_panel::Dock::Centre, &|_, _| {
+        Box::<Board>::default()
+    })
+}
+
+#[gpui_kit::test]
+fn a_new_canvas_goes_where_it_is_asked_to(cx: &mut TestAppContext) {
+    let mut b = open(board(), cx);
+    b.click("open");
+    b.rest();
+    assert!(b.shows("at 15 15"));
+}
+
+#[gpui_kit::test]
+fn a_card_over_a_canvas_keeps_the_mouse(cx: &mut TestAppContext) {
+    let mut b = open(board(), cx);
+    b.click("open");
+    b.rest();
+    let none = Modifiers::default();
+    let sight = |b: &mut Bench| {
+        b.view.read_with(b.cx, |v, _| {
+            v.tree().children[2].props.text("text").map(str::to_string)
+        })
+    };
+    let first = sight(&mut b);
+    // On the card, clear of its button.
+    let on = b.at("tool") - point(px(0.), px(50.));
+    let drag = |b: &mut Bench, from: Point<Pixels>| {
+        b.cx.simulate_mouse_down(from, MouseButton::Left, none);
+        for i in 1..5 {
+            let to = from + point(px(20. * i as f32), px(0.));
+            b.cx.simulate_mouse_move(to, Some(MouseButton::Left), none);
+        }
+        b.cx.simulate_mouse_up(from + point(px(80.), px(0.)), MouseButton::Left, none);
+        b.rest();
+    };
+    let wheel = |b: &mut Bench, at: Point<Pixels>| {
+        b.cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Lines(point(0., 1.)),
+            ..Default::default()
+        });
+        b.rest();
+    };
+    drag(&mut b, on);
+    assert_eq!(sight(&mut b), first, "a drag on the card moved the canvas");
+    wheel(&mut b, on);
+    assert_eq!(sight(&mut b), first, "the wheel over the card zoomed the canvas");
+    // Beside it, both do.
+    let beside = on + point(px(400.), px(0.));
+    drag(&mut b, beside);
+    assert_ne!(sight(&mut b), first);
+}
+
+/// Two boxes with a button between them that Tab passes over, and one after that it doesn't.
+struct Between(String);
+
+impl Panel for Between {
+    fn view(&mut self, _: &Cx) -> Node {
+        column([
+            input("first", ""),
+            button("off", "Off").no_tab(),
+            input("second", ""),
+            button("go", "Go"),
+            text(self.0.clone()),
+        ])
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        match event {
+            Event::Clicked(c) => self.0 = format!("pressed {}", c.key),
+            Event::Changed { key, value, .. } => self.0 = format!("{key} is {value:?}"),
+            _ => {}
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn tab_passes_over_what_says_so(cx: &mut TestAppContext) {
+    let spec = PanelSpec::new("between", "Between", lorewright_panel::Dock::Centre, &|_, _| {
+        Box::new(Between(String::new()))
+    });
+    let mut b = open(spec, cx);
+    b.click("first");
+    b.keys("tab");
+    b.cx.simulate_input("bone");
+    b.keys("enter");
+    assert!(b.shows("second is Text(\"bone\")"));
+    // The button after it is still a stop: Tab, and its key goes down and up.
+    b.keys("tab");
+    let enter = Keystroke::parse("enter").unwrap();
+    b.cx.simulate_event(KeyDownEvent {
+        keystroke: enter.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    b.cx.simulate_event(KeyUpEvent { keystroke: enter });
+    b.settle();
+    assert!(b.shows("pressed go"));
+    b.click("off");
+    assert!(b.shows("pressed off"), "clicking it still works");
+}
+
 /// Made for a later Lorewright, with a widget this one has never heard of.
 struct Later {
     heard: String,
 }
 
-const LATER: PanelSpec = PanelSpec {
-    role: "later",
-    title: "Later",
-    tip: "",
-    icon: "sparkles",
-    home: lorewright_panel::Dock::Centre,
-    slots: Vec::new(),
-    takes: None,
-    keys: &[],
-    was: &[],
-    make: &|_, _| {
-        Box::new(Later {
-            heard: "ready".into(),
-        })
-    },
-};
+const LATER: PanelSpec = PanelSpec::new("later", "Later", lorewright_panel::Dock::Centre, &|_, _| {
+    Box::new(Later {
+        heard: "ready".into(),
+    })
+})
+.icon("sparkles");
 
 impl Panel for Later {
     fn view(&mut self, _: &Cx) -> Node {

@@ -15,6 +15,7 @@
 
 /// One code-block language a plugin draws.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Renderer {
     /// The word after the opening fence: `dice`, `chart`.
     pub lang: &'static str,
@@ -22,6 +23,16 @@ pub struct Renderer {
     pub about: &'static str,
     /// The language and the block's text (without the fences) to Markdown.
     pub run: &'static (dyn Fn(&str, &str) -> Result<String, String> + Sync),
+}
+
+impl Renderer {
+    pub const fn new(
+        lang: &'static str,
+        about: &'static str,
+        run: &'static (dyn Fn(&str, &str) -> Result<String, String> + Sync),
+    ) -> Renderer {
+        Renderer { lang, about, run }
+    }
 }
 
 /// Whether any plugin may change what [`prepare`] is given (so it isn't just a copy).
@@ -113,16 +124,7 @@ mod tests {
 
     #[test]
     fn draws_its_blocks_and_leaves_the_rest() {
-        let renderer = |plugin, run| {
-            (
-                plugin,
-                Renderer {
-                    lang: "shouttest",
-                    about: "",
-                    run,
-                },
-            )
-        };
+        let renderer = |plugin, run| (plugin, Renderer::new("shouttest", "", run));
         let installed = Snapshot {
             // A language given twice keeps the first.
             renderers: vec![

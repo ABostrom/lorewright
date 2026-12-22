@@ -1,5 +1,6 @@
 //! Widgets to elements. The rules of layout, for panel authors, are in docs/Panels.md.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -85,20 +86,15 @@ impl Place {
         }
     }
 
-    /// Column `i` of a row.
-    pub fn cell(self, i: usize) -> Self {
-        self.across(false).child(i)
-    }
-
     /// Where child `i` goes.
-    fn child(self, i: usize) -> Self {
+    pub fn child(self, i: usize) -> Self {
         let at = (self.at ^ (i as u64 + 1))
             .wrapping_mul(0x0100_0000_01b3)
             .rotate_left(5);
         Place { at, ..self }
     }
 
-    fn across(self, across: bool) -> Self {
+    pub fn across(self, across: bool) -> Self {
         Place { across, ..self }
     }
 
@@ -249,6 +245,11 @@ impl PanelView {
                         v.clicked(&middle, ev, cx);
                     }
                 }));
+            // One with a ground of its own keeps it.
+            if matches!(node.kind.as_str(), "row" | "column" | "card") && p.get("background").is_none() {
+                let hover = cx.theme().list_hover;
+                d = d.hover(move |s| s.bg(hover));
+            }
         }
         let menu = node.children.iter().any(|c| c.kind == "context-menu");
         if menu && !is_list(node) && node.kind != "item" {
@@ -329,14 +330,7 @@ impl PanelView {
     fn dropped(&mut self, key: &str, items: Vec<String>, cx: &mut Context<Self>) {
         if !items.is_empty() {
             let key = key.to_string();
-            self.send(
-                Event::Dropped(Drop {
-                    items,
-                    key,
-                    ..Default::default()
-                }),
-                cx,
-            );
+            self.send(Event::Dropped(Drop::on(key, items)), cx);
         }
     }
 
@@ -412,7 +406,17 @@ impl PanelView {
                     let pinned = c.props.text("at");
                     let el = self.draw(c, down.child(i), window, cx);
                     d = match pinned {
-                        Some(corner) => d.child(pin(corner).child(el)),
+                        // It covers what it lies on: a drag or the wheel over it stays with it.
+                        Some(corner) => {
+                            let cover = div()
+                                .occlude()
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .max_w_full()
+                                .max_h_full();
+                            d.child(pin(corner).child(cover.child(el)))
+                        }
                         // The first one gives the stack its size, and the others lie over it.
                         None if i == 0 => d.child(el),
                         None => d.child(div().absolute().inset_0().flex().flex_col().child(el)),
@@ -525,16 +529,18 @@ impl PanelView {
                 };
                 let sized = p.number("height").is_some();
                 let shown = self.picture(&name, blob.is_some(), cx);
+                // One on its way says nothing yet.
+                let coming = blob.is_some() || self.pictures.values().any(Option::is_none);
                 Drawn::In(match shown {
                     Some(source) => img(source)
                         .object_fit(fit)
-                        .max_w_full()
-                        .when(sized, |i| i.size_full())
+                        // Not both: a greatest width is a greatest height too, by the picture's shape.
+                        .map(|i| if sized { i.size_full() } else { i.max_w_full() })
                         .into_any_element(),
                     None => div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child(if blob.is_some() { "" } else { "No such picture" })
+                        .child(if coming { "" } else { "No such picture" })
                         .into_any_element(),
                 })
             }
@@ -564,11 +570,13 @@ impl PanelView {
             "switch" | "checkbox" => {
                 let on = matches!(self.controls.value(node, "on"), Some(Value::Flag(true)));
                 let (key, label, off) = (node.key.clone(), text("text"), p.flag("disabled"));
+                let stops = !p.flag("no-tab");
                 let set = cx.listener(move |v, on: &bool, _, cx| {
                     v.changed(&key, (*on).into(), true, cx);
                 });
                 Drawn::In(if node.kind == "switch" {
                     let s = Switch::new("on").small().checked(on).disabled(off).on_click(set);
+                    let s = s.tab_stop(stops);
                     let s = if label.is_empty() { s } else { s.label(label) };
                     s.into_any_element()
                 } else {
@@ -576,6 +584,7 @@ impl PanelView {
                         .small()
                         .checked(on)
                         .disabled(off)
+                        .tab_stop(stops)
                         .on_click(set);
                     let c = if label.is_empty() { c } else { c.label(label) };
                     c.into_any_element()
@@ -586,7 +595,12 @@ impl PanelView {
                 let Some(s) = self.controls.selects.get(&node.key) else {
                     return Drawn::of(Empty);
                 };
-                let select = Select::new(&s.state);
+                // The menu is as wide as the box, or as its longest line if that is wider.
+                let menu: Length = match s.widest > s.width {
+                    true => s.widest.min(px(MENU)).max(s.width).into(),
+                    false => Length::Auto,
+                };
+                let select = Select::new(&s.state).menu_width(menu);
                 let small = p.flag("small");
                 let select = if small { select.xsmall() } else { select.small() }
                     .placeholder(text("placeholder"))
@@ -596,7 +610,17 @@ impl PanelView {
                     true => div().min_w(px(40.)).max_w(px(FIELD)),
                     false => self.field(node, at),
                 };
-                Drawn::Around(d.child(select))
+                let (key, me) = (node.key.clone(), cx.entity().downgrade());
+                let measure = canvas_of(move |b, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        if let Some(s) = v.controls.selects.get_mut(&key)
+                            && std::mem::replace(&mut s.width, b.size.width) != b.size.width
+                        {
+                            cx.notify();
+                        }
+                    });
+                });
+                Drawn::Around(d.relative().child(measure).child(select))
             }
             "input" => self.draw_input(node, at, window, cx),
             "slider" => {
@@ -818,7 +842,37 @@ impl PanelView {
             Some(path) => path,
             None => vault.attachment(name)?.to_path_buf(),
         };
-        Some(ImageSource::from(path))
+        self.on_disk(path, cx)
+    }
+
+    /// A picture file, or the smaller copy that is drawn for one too large.
+    fn on_disk(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Option<ImageSource> {
+        if let Some(known) = self.pictures.get(&path) {
+            return known.clone().map(ImageSource::from);
+        }
+        if !lorewright_pictures::too_large(&path) {
+            self.pictures
+                .insert(path.clone(), Some(Arc::from(path.as_path())));
+            return Some(ImageSource::from(path));
+        }
+        self.pictures.insert(path.clone(), None);
+        let from = path.clone();
+        let small = cx
+            .background_executor()
+            .spawn(async move { lorewright_pictures::for_screen(&from) });
+        cx.spawn(async move |this, cx| {
+            let drawn = small.await.map(|(small, _)| small).unwrap_or_else(|why| {
+                log::warn!("no smaller copy of a picture: {why}");
+                path.clone()
+            });
+            let _ = this.update(cx, |v, cx| {
+                v.pictures.insert(path, Some(drawn.into()));
+                v.redraw_canvases(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        None
     }
 
     // ---- Controls ----
@@ -835,7 +889,8 @@ impl PanelView {
             Some("primary") => b.primary(),
             Some("ghost") => b.ghost(),
             Some("danger") => b.danger(),
-            Some("link") => b.link(),
+            // Its colour says what it is, as a `note` link's does.
+            Some("link") => b.link().text_decoration_0(),
             _ => b,
         };
         if let Some(i) = p.text("icon").filter(|i| !i.is_empty()) {
@@ -850,6 +905,7 @@ impl PanelView {
         b.when_some(hue, |b, c| b.text_color(c))
             .selected(p.flag("selected"))
             .disabled(p.flag("disabled"))
+            .tab_stop(!p.flag("no-tab"))
             .when(wide, |b| b.w_full())
     }
 
@@ -1017,6 +1073,8 @@ impl PanelView {
 
 /// How wide a box in a row is when it doesn't say.
 const FIELD: f32 = 180.;
+/// The widest a drop-down's menu gets, unless its box is wider.
+const MENU: f32 = 360.;
 
 fn says_width(node: &Node) -> bool {
     let props = ["width", "grow", "max-width"];

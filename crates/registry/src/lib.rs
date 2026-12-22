@@ -68,7 +68,7 @@ fn list() -> Vec<Entry> {
         Native(&lorewright_exchange::EXCHANGE),
         Plain(&lorewright_export::EXPORT),
         Plain(&lorewright_import::IMPORT),
-        Plain(&lorewright_site_plugin::SITE),
+        Native(&lorewright_site_plugin::SITE),
         Plain(&lorewright_rpg_pack::RPG_PACK),
         // Experimental, off by default.
         Plain(&lorewright_stamp::STAMP),
@@ -184,10 +184,10 @@ impl lorewright_core::visibility::Hider for AllHider {
         if body.trim().is_empty() {
             return Vec::new();
         }
-        vec![lorewright_core::visibility::Hidden {
-            lines: 0..body.split('\n').count(),
-            from: lorewright_core::visibility::Trust::Shared,
-        }]
+        vec![lorewright_core::visibility::Hidden::new(
+            0..body.split('\n').count(),
+            lorewright_core::visibility::Trust::Shared,
+        )]
     }
 }
 
@@ -198,10 +198,10 @@ struct OffHider(lorewright_plugin::Hides);
 impl lorewright_core::visibility::Hider for OffHider {
     fn hidden(&self, body: &str) -> Vec<lorewright_core::visibility::Hidden> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.0)(body))).unwrap_or_else(|_| {
-            vec![lorewright_core::visibility::Hidden {
-                lines: 0..body.split('\n').count(),
-                from: lorewright_core::visibility::Trust::Full,
-            }]
+            vec![lorewright_core::visibility::Hidden::new(
+                0..body.split('\n').count(),
+                lorewright_core::visibility::Trust::Full,
+            )]
         })
     }
 }
@@ -400,10 +400,7 @@ mod tests {
                 } else {
                     shared
                 };
-                let saved = Saved {
-                    shared: shared.clone(),
-                    own: "what another plugin wrote".into(),
-                };
+                let saved = Saved::own("what another plugin wrote").with(shared.clone());
                 let d = Driver::reopen(spec.make, saved, lorewright_core::Vault::empty(), None);
                 let kept = d.panel().save();
                 assert_eq!(role.problems(&kept), [""; 0]);
@@ -486,10 +483,6 @@ mod tests {
             let there = hook::at(h.point).iter().any(|x| x.plugin == id);
             look("hook", h.point, there);
         }
-        for s in p.services() {
-            let owner = lorewright_plugin::service_owner(s.name);
-            look("service", s.name, owner == Some(id));
-        }
         for c in p.contracts() {
             let offers = lorewright_plugin::offers().unwrap();
             let there = offers
@@ -532,7 +525,6 @@ mod tests {
             + p.actions().len()
             + p.points().len()
             + p.hooks().len()
-            + p.services().len()
             + p.contracts().len()
             + p.renderers().len()
             + p.completions().len()
@@ -543,7 +535,7 @@ mod tests {
 
     /// Everything a plugin adds can be got at while it is on, and none of it once it is off:
     /// its commands, build steps, rules, traits, exporters, importers, callouts, actions, hook
-    /// points, hooks, services, renderers, completers, settings and what it hides. Asked through
+    /// points, hooks, contracts, renderers, completers, settings and what it hides. Asked through
     /// the getters everything else uses, for every built-in plugin and for extensions. (Its
     /// panels go too: the app makes them from the same switches, and the desktop e2e flow checks
     /// that.)

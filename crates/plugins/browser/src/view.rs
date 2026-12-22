@@ -252,7 +252,7 @@ impl ContentBrowser {
                 let mut t: Vec<String> = vault
                     .notes
                     .iter()
-                    .flat_map(|n| n.components.iter().cloned())
+                    .flat_map(|n| n.traits.iter().cloned())
                     .collect();
                 t.sort();
                 t.dedup();

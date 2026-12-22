@@ -23,6 +23,7 @@ pub enum Dock {
 
 /// A panel's place in a built-in workspace.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct Slot {
     /// The workspace's name, or `*` for every one the panel has no slot of its own in.
     pub workspace: String,
@@ -38,8 +39,40 @@ pub struct Slot {
     pub height: Option<f32>,
 }
 
+impl Slot {
+    /// The first tab of the first stack in `dock`, in the workspace of that name (`*`: every other).
+    pub fn new(workspace: impl Into<String>, dock: Dock) -> Slot {
+        Slot {
+            workspace: workspace.into(),
+            dock,
+            stack: 0,
+            order: 0,
+            height: None,
+        }
+    }
+
+    /// Which stack of tabs, from the top.
+    pub const fn stack(mut self, nth: usize) -> Self {
+        self.stack = nth;
+        self
+    }
+
+    /// Its place among the stack's tabs, lowest first.
+    pub const fn order(mut self, place: i32) -> Self {
+        self.order = place;
+        self
+    }
+
+    /// The stack's height in pixels.
+    pub const fn height(mut self, pixels: f32) -> Self {
+        self.height = Some(pixels);
+        self
+    }
+}
+
 /// How a panel that can show a query's notes is offered: "Show" and then `place`.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct Takes {
     pub place: String,
     pub about: String,
@@ -48,11 +81,38 @@ pub struct Takes {
     pub picked: bool,
 }
 
+impl Takes {
+    /// "Show" and then `place`.
+    pub fn new(place: impl Into<String>, about: impl Into<String>) -> Takes {
+        Takes {
+            place: place.into(),
+            about: about.into(),
+            picked: false,
+        }
+    }
+
+    /// Offer it for a few picked notes too.
+    pub const fn picked(mut self) -> Self {
+        self.picked = true;
+        self
+    }
+}
+
 /// A panel that can be handed a query now ([`PanelSpec::takes`]).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct Taker {
     pub role: String,
     pub takes: Takes,
+}
+
+impl Taker {
+    pub fn new(role: impl Into<String>, takes: Takes) -> Taker {
+        Taker {
+            role: role.into(),
+            takes,
+        }
+    }
 }
 
 impl Taker {
@@ -67,6 +127,7 @@ impl Taker {
 
 /// What a panel can know of the others, which the app keeps.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Around {
     /// The panels that take queries, in button order, without the one that asks.
     pub takers: Vec<Taker>,
@@ -74,14 +135,14 @@ pub struct Around {
     /// `browser/selection`.
     pub shared: BTreeMap<String, String>,
     /// What the checker finds in the open note.
-    pub problems: Vec<Problem>,
+    pub findings: Vec<Found>,
     pub views: views::Saved,
 }
 
 static ALONE: Around = Around {
     takers: Vec::new(),
     shared: BTreeMap::new(),
-    problems: Vec::new(),
+    findings: Vec::new(),
     views: views::Saved {
         list: Vec::new(),
         loaded: None,
@@ -94,6 +155,7 @@ pub type Make = &'static (dyn Fn(&Cx, Saved) -> Box<dyn Panel> + Sync);
 
 /// One panel a plugin adds.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct PanelSpec {
     /// What it stands in for (`map`, `graph`). Layouts, hand-overs and shared state find a panel by
     /// this, so another plugin's panel with the same role takes its place. Never change it. One of
@@ -113,8 +175,62 @@ pub struct PanelSpec {
     pub make: Make,
 }
 
+impl PanelSpec {
+    pub const fn new(role: &'static str, title: &'static str, home: Dock, make: Make) -> PanelSpec {
+        PanelSpec {
+            role,
+            title,
+            tip: "",
+            icon: "",
+            home,
+            slots: Vec::new(),
+            takes: None,
+            keys: &[],
+            was: &[],
+            make,
+        }
+    }
+
+    /// What its button says it is for.
+    pub const fn tip(mut self, line: &'static str) -> Self {
+        self.tip = line;
+        self
+    }
+
+    /// A Lucide icon name.
+    pub const fn icon(mut self, name: &'static str) -> Self {
+        self.icon = name;
+        self
+    }
+
+    /// Its places in the built-in workspaces.
+    pub fn slots(mut self, slots: Vec<Slot>) -> Self {
+        self.slots = slots;
+        self
+    }
+
+    /// It can show the notes of a query.
+    pub fn takes(mut self, takes: Takes) -> Self {
+        self.takes = Some(takes);
+        self
+    }
+
+    /// Its keyboard commands: the keys, and the name each is sent by.
+    pub const fn keys(mut self, keys: &'static [(&'static str, &'static str)]) -> Self {
+        self.keys = keys;
+        self
+    }
+
+    /// The names it had before roles.
+    pub const fn was(mut self, names: &'static [&'static str]) -> Self {
+        self.was = names;
+        self
+    }
+}
+
 /// What a panel keeps while it is shut.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Saved {
     /// What any panel in this role understands (`query`, `mode`): a replacement starts from it.
     /// Cameras are kept by Lorewright and aren't the panel's concern.
@@ -123,8 +239,25 @@ pub struct Saved {
     pub own: String,
 }
 
+impl Saved {
+    /// Keep `own`, in the plugin's own form.
+    pub fn own(own: impl Into<String>) -> Saved {
+        Saved {
+            own: own.into(),
+            ..Default::default()
+        }
+    }
+
+    /// And this, which any panel in the role understands.
+    pub fn with(mut self, shared: Props) -> Saved {
+        self.shared = shared;
+        self
+    }
+}
+
 /// A panel's button in the bottom bar.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct Status {
     pub text: String,
     pub icon: String,
@@ -133,14 +266,50 @@ pub struct Status {
     pub loud: bool,
 }
 
+impl Status {
+    pub fn new(text: impl Into<String>) -> Status {
+        Status {
+            text: text.into(),
+            ..Default::default()
+        }
+    }
+
+    pub fn icon(mut self, name: impl Into<String>) -> Self {
+        self.icon = name.into();
+        self
+    }
+
+    pub fn tip(mut self, line: impl Into<String>) -> Self {
+        self.tip = line.into();
+        self
+    }
+
+    /// Draw it so that it asks for attention.
+    pub fn loud(mut self, on: bool) -> Self {
+        self.loud = on;
+        self
+    }
+}
+
 /// Something the checker found in the open note.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Problem {
+#[non_exhaustive]
+pub struct Found {
     /// The rule's name: `unknown-link`.
     pub kind: String,
     pub message: String,
     /// Only a warning.
     pub warning: bool,
+}
+
+impl Found {
+    pub fn new(kind: impl Into<String>, message: impl Into<String>, warning: bool) -> Found {
+        Found {
+            kind: kind.into(),
+            message: message.into(),
+            warning,
+        }
+    }
 }
 
 /// What a panel sees and asks through, for the length of one call.
@@ -258,8 +427,8 @@ impl<'a> Cx<'a> {
     }
 
     /// What the checker last found in the open note, by every rule that is on.
-    pub fn problems(&self) -> &'a [Problem] {
-        &self.around.problems
+    pub fn findings(&self) -> &'a [Found] {
+        &self.around.findings
     }
 
     /// The vault's saved views, which one is loaded, and the last one removed.
@@ -278,7 +447,8 @@ impl<'a> Cx<'a> {
         crate::node::note(note.rel.clone()).prop("text", note.stem.clone())
     }
 
-    /// Nothing on show changed, so don't ask for the tree again.
+    /// Nothing on show changed, so don't ask for the tree again. A control the user has just changed
+    /// goes back to what the last tree said, so never call it for a value you took.
     pub fn same(&mut self) {
         self.same = true;
     }

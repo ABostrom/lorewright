@@ -46,40 +46,27 @@ const NAMES_FROM: f64 = 0.35;
 const WIDE_NAMES_FROM: f64 = 0.6;
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "map",
-        title: "Map",
-        tip: "The world map: every placed note, click to open",
-        icon: "map",
-        home: Dock::Centre,
-        slots: ["Everything", crate::WORKSPACE]
-            .into_iter()
-            .map(|workspace| Slot {
-                workspace: workspace.into(),
-                dock: Dock::Centre,
-                stack: 0,
-                order: i32::from(workspace != crate::WORKSPACE),
-                height: None,
-            })
-            .collect(),
-        takes: Some(Takes {
-            place: "on map".into(),
-            about: "Narrow the map to the places among these notes".into(),
-            picked: true,
-        }),
-        keys: &[
-            ("ctrl-z", "undo"),
-            ("ctrl-shift-z", "redo"),
-            ("ctrl-y", "redo"),
-            ("ctrl-s", "save"),
-            ("enter", "finish"),
-            ("backspace", "remove"),
-            ("delete", "remove"),
-            ("escape", "stop"),
-        ],
-        was: &["MapView"],
-        make: &|cx, saved| Box::new(MapPanel::new(cx, saved)),
-    }
+    PanelSpec::new("map", "Map", Dock::Centre, &|cx, saved| {
+        Box::new(MapPanel::new(cx, saved))
+    })
+    .tip("The world map: every placed note, click to open")
+    .icon("map")
+    .slots(vec![
+        Slot::new("Everything", Dock::Centre).order(1),
+        Slot::new(crate::WORKSPACE, Dock::Centre),
+    ])
+    .takes(Takes::new("on map", "Narrow the map to the places among these notes").picked())
+    .keys(&[
+        ("ctrl-z", "undo"),
+        ("ctrl-shift-z", "redo"),
+        ("ctrl-y", "redo"),
+        ("ctrl-s", "save"),
+        ("enter", "finish"),
+        ("backspace", "remove"),
+        ("delete", "remove"),
+        ("escape", "stop"),
+    ])
+    .was(&["MapView"])
 }
 
 /// The map on show.
@@ -309,7 +296,7 @@ impl MapPanel {
                 };
                 let pin = Pin {
                     note: note.map(|n| n.rel.clone()),
-                    kind: note.map_or("unwritten", |n| kinds::of(&n.components)),
+                    kind: note.map_or("unwritten", |n| kinds::of(&n.traits)),
                     inner: self.atlas.of_place(name).filter(|k| Some(*k) != here),
                 };
                 (name.clone(), pin)
@@ -602,6 +589,7 @@ impl Panel for MapPanel {
                 camera,
                 width,
                 height,
+                ..
             } => match &self.shown {
                 Some(s) if s.canvas == canvas => {
                     self.camera = Some(camera);
@@ -633,11 +621,11 @@ impl Panel for MapPanel {
                 true
             }
             Event::Tick { .. } => self.paint(cx),
-            Event::Progress { key, line, part } if key == "save" => {
+            Event::Progress { key, line, part, .. } if key == "save" => {
                 self.busy = Some(Busy { line, part });
                 true
             }
-            Event::Done { key, result } => self.done(&key, result, cx),
+            Event::Done { key, result, .. } => self.done(&key, result, cx),
             _ => false,
         };
         if !new {
@@ -647,8 +635,8 @@ impl Panel for MapPanel {
 
     fn save(&self) -> Saved {
         let map = self.shown.as_ref().map(|s| &self.atlas.maps[s.at].name);
-        let mut saved = Saved {
-            own: serde_json::json!({
+        let mut saved = Saved::own(
+            serde_json::json!({
                 "names": self.names,
                 "key": self.key,
                 "hidden": self.hidden,
@@ -656,8 +644,7 @@ impl Panel for MapPanel {
                 "map": map,
             })
             .to_string(),
-            ..Saved::default()
-        };
+        );
         saved.shared.set("query", self.narrow.as_str());
         saved
     }

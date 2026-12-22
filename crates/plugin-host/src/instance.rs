@@ -315,7 +315,7 @@ impl wit::vault::Host for State {
             q => Some(query::parse(q)?),
         };
         let values = |n: &lorewright_core::Note, f: &String| match f.as_str() {
-            "components" => n.components.clone(),
+            "components" => n.traits.clone(),
             "name" => vec![n.stem.clone()],
             f => match n.field(f) {
                 None | Some("") => Vec::new(),
@@ -337,8 +337,15 @@ impl wit::vault::Host for State {
             .map(|n| wit::vault::Row {
                 note: n.rel.clone(),
                 fields: fields.iter().map(|f| values(n, f)).collect(),
+                more: Vec::new(),
             })
             .collect())
+    }
+
+    fn text(&mut self, path: String) -> Option<String> {
+        let seat = self.lent().ok().filter(|s| s.reader == Trust::Full)?;
+        seat.vault.index_of(&path)?;
+        seat.vault.read_file(&path)
     }
 
     fn hides(&mut self, body: String, keeper_off: Option<String>) -> Vec<wit::types::Hidden> {
@@ -360,6 +367,7 @@ impl wit::vault::Host for State {
                 start: h.lines.start as u32,
                 end: h.lines.end as u32,
                 level: to_trust(h.from),
+                more: Vec::new(),
             })
             .collect()
     }
@@ -384,10 +392,7 @@ impl State {
         let writer = self.lent.and_then(|l| l.writer).map(|(w, t)| (unsafe { &*w }, t));
         let (writer, asked) = writer.ok_or("changes can only be made at once from a command or a job")?;
         // A dry run stays one whatever the plugin says, and only the user can force a change through.
-        let terms = Terms {
-            dry_run: terms.dry_run || asked.dry_run,
-            force: terms.force && asked.force,
-        };
+        let terms = Terms::new(terms.dry_run || asked.dry_run, terms.force && asked.force);
         let change = crate::scope::checked(seat.vault, &self.needs, from_change(change))?;
         let a = writer.apply(seat.vault, seat.schema, change, terms)?;
         Ok(wit::vault::Applied {
@@ -424,16 +429,18 @@ impl wit::desk::Host for State {
                     place: t.takes.place.clone(),
                     about: t.takes.about.clone(),
                     picked: t.takes.picked,
+                    more: Vec::new(),
                 })
                 .collect(),
             shared: now.shared.clone().into_iter().collect(),
-            problems: now
-                .problems
+            findings: now
+                .findings
                 .iter()
-                .map(|p| wit::desk::Problem {
+                .map(|p| wit::desk::Found {
                     kind: p.kind.clone(),
                     message: p.message.clone(),
                     warning: p.warning,
+                    more: Vec::new(),
                 })
                 .collect(),
             views: serde_json::to_string(&now.views).unwrap_or_default(),

@@ -16,29 +16,25 @@ pub static WRITING_AIDS: WritingAids = WritingAids;
 
 impl Plugin for WritingAids {
     fn info(&self) -> Info {
-        Info {
-            id: "writing-aids",
-            name: "Writing aids",
-            about: "dice tables from ```dice blocks, and callout types offered as you type `> [!`",
-            kind: Kind::Tool,
-            on_by_default: false,
-            experimental: true,
-        }
+        Info::new(
+            "writing-aids",
+            "Writing aids",
+            "dice tables from ```dice blocks, and callout types offered as you type `> [!`",
+            Kind::Tool,
+        )
+        .experimental()
     }
 
     fn renderers(&self) -> Vec<Renderer> {
-        vec![Renderer {
-            lang: "dice",
-            about: "a roll table: `d20 Title` on the first line, then one entry per line",
-            run: &dice,
-        }]
+        vec![Renderer::new(
+            "dice",
+            "a roll table: `d20 Title` on the first line, then one entry per line",
+            &dice,
+        )]
     }
 
     fn completions(&self) -> Vec<Completer> {
-        vec![Completer {
-            name: "callout types",
-            run: &callout_types,
-        }]
+        vec![Completer::new("callout types", &callout_types)]
     }
 }
 
@@ -98,11 +94,13 @@ fn callout_types(cx: &CompleteCx) -> Vec<Completion> {
     lorewright_plugin::callouts()
         .into_iter()
         .filter(|c| c.name.starts_with(&q))
-        .map(|c| Completion {
-            label: format!("{} ({})", c.name, c.label),
-            insert: format!("{}] ", c.name),
-            replace: typed.len(),
-            detail: c.about.to_string(),
+        .map(|c| {
+            Completion::new(
+                format!("{} ({})", c.name, c.label),
+                format!("{}] ", c.name),
+                typed.len(),
+            )
+            .detail(c.about.to_string())
         })
         .collect()
 }
@@ -127,14 +125,7 @@ mod tests {
 
     #[test]
     fn offers_callouts_after_the_bang() {
-        let cx = |line| CompleteCx {
-            plugin: "writing-aids",
-            vault: None,
-            schema: None,
-            note: None,
-            line,
-            frontmatter: false,
-        };
+        let cx = CompleteCx::new;
         // No plugin callouts installed here: nothing to offer, and nothing outside a quote.
         assert!(callout_types(&cx("[!no")).is_empty());
         assert!(callout_types(&cx("> [!tip] done")).is_empty());

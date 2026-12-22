@@ -84,10 +84,7 @@ impl World {
     }
 
     fn reopen(&self, own: &str) -> Driver {
-        let saved = Saved {
-            own: own.into(),
-            ..Default::default()
-        };
+        let saved = Saved::own(own);
         Driver::reopen(
             GENERATE.panels()[0].make,
             saved,
@@ -111,16 +108,10 @@ impl World {
                 _ => None,
             })
             .expect("the panel asked for a check");
-        let cx = JobCx {
-            vault: &self.vault(),
-            schema: Some(&self.schema()),
-            job: "check",
-            writer: &Disk,
-            picked: &[],
-            tell: &|_, _| true,
-        };
+        let (vault, schema) = (self.vault(), self.schema());
+        let cx = JobCx::new(&vault, Some(&schema), "check", &Disk, &[], &|_, _| true);
         let result = GENERATE.jobs()[0].call(&cx, &json);
-        p.send(Event::Done { key, result });
+        p.send(Event::done(key, result));
     }
 }
 
@@ -255,12 +246,11 @@ fn conflicts_have_fixers_and_the_check_counts_errors() {
         };
         key
     };
-    let found = |key: &str, n: usize| Event::Done {
-        key: key.into(),
-        result: Ok(lorewright_panel::Answer {
-            line: String::new(),
-            json: Some(format!("{{\"new_errors\": {n}}}")),
-        }),
+    let found = |key: &str, n: usize| {
+        Event::done(
+            key,
+            Ok(lorewright_panel::Answer::new(String::new()).json(format!("{{\"new_errors\": {n}}}"))),
+        )
     };
     let old = start(&mut p);
     p.send(found(&old, 2));

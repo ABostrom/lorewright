@@ -177,13 +177,11 @@ fn chart(d: &Driver) -> String {
 }
 
 fn click(d: &mut Driver, shape: &str, count: u8) {
-    d.send(Event::Clicked(Click {
-        key: chart(d),
-        shape: shape.into(),
-        at: at(250., 125.),
-        count,
-        ..Default::default()
-    }));
+    let mut click = Click::on(chart(d));
+    click.shape = shape.into();
+    click.at = at(250., 125.);
+    click.count = count;
+    d.send(Event::Clicked(click));
 }
 
 #[test]

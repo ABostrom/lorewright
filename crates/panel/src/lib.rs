@@ -22,7 +22,7 @@ pub use canvas::{
 pub use driver::Driver;
 pub use event::{Answer, Camera, Click, Drag, Drop, Event, Mods, Request, may_open, may_visit};
 pub use node::*;
-pub use panel::{Around, Cx, Dock, Make, Panel, PanelSpec, Problem, Saved, Slot, Status, Taker, Takes};
+pub use panel::{Around, Cx, Dock, Found, Make, Panel, PanelSpec, Saved, Slot, Status, Taker, Takes};
 pub use value::{Props, Value};
 
 /// The most widgets in one tree, and the most one may be nested. What goes past these limits is a

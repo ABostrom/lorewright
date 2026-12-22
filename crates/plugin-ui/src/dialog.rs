@@ -109,7 +109,7 @@ pub fn candidates(vault: &Vault, kinds: &[String], query: &str) -> Vec<usize> {
         .notes
         .iter()
         .enumerate()
-        .filter(|(_, n)| kinds.is_empty() || n.components.iter().any(|c| kinds.contains(c)))
+        .filter(|(_, n)| kinds.is_empty() || n.traits.iter().any(|c| kinds.contains(c)))
         .filter_map(|(i, n)| {
             let name = n.stem.to_lowercase();
             let s = if q.is_empty() || name == q {
@@ -202,7 +202,7 @@ fn pick(
                     .iter()
                     .filter_map(|&i| vault?.notes.get(i))
                     .map(|n| {
-                        let (stem, traits) = (n.stem.clone(), n.components.join(", "));
+                        let (stem, traits) = (n.stem.clone(), n.traits.join(", "));
                         CommandItem::new().label(stem.clone()).child(move |_, cx| {
                             h_flex()
                                 .w_full()

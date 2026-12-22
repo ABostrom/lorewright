@@ -466,11 +466,9 @@ pub fn publish(root: &Path, paths: &[String], message: &str) -> Result<Pulled, S
 /// Ask the plugins' `publish.before` gates; a refusal stops the push.
 pub fn before_push(root: &Path, paths: &[String]) -> Result<(), String> {
     use lorewright_core::hook::{self, HookCx};
-    let cx = HookCx {
-        root: Some(root),
-        files: paths,
-        ..HookCx::new(crate::BEFORE)
-    };
+    let mut cx = HookCx::new(crate::BEFORE);
+    cx.root = Some(root);
+    cx.files = paths;
     hook::gate(&cx).map_err(|r| format!("not published: {r}"))
 }
 
@@ -485,13 +483,11 @@ pub fn after_push(root: &Path, paths: &[String]) {
     };
     let schema = lorewright_core::Schema::load(&root.join(".types")).ok();
     let mut ops = lorewright_core::ops::Ops::new(&vault, schema.as_ref(), "after publishing");
-    let cx = HookCx {
-        root: Some(root),
-        vault: Some(&vault),
-        schema: schema.as_ref(),
-        files: paths,
-        ..HookCx::new(crate::DONE)
-    };
+    let mut cx = HookCx::new(crate::DONE);
+    cx.root = Some(root);
+    cx.vault = Some(&vault);
+    cx.schema = schema.as_ref();
+    cx.files = paths;
     if hook::event(&cx, &mut ops) {
         let plan = ops.plan();
         if !plan.is_empty() {

@@ -28,7 +28,7 @@ turns it into a package:
 crate-type = ["cdylib"]
 
 [dependencies]
-lorewright-plugin-kit = "2.0.0-alpha.2"
+lorewright-plugin-kit = "2.0.0-alpha.3"
 ```
 ```rust
 lorewright_plugin_kit::export!(my_plugin::MINE);
@@ -40,7 +40,9 @@ cargo run --release -p lorewright-plugin-host --example pack -- packages/ties ta
 LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
 ```
 
-`packages/` holds one such crate for each bundled plugin. A package in `LOREWRIGHT_PACKAGES` with a
+`packages/` holds one such crate for each bundled plugin, but for the few that are
+`Native` in the registry's list and always built in: the website, the `export` and `import` commands,
+printing, and git and sync. A package in `LOREWRIGHT_PACKAGES` with a
 built-in plugin's id runs instead of it; any other joins the list.
 
 ## Installing one
@@ -78,7 +80,8 @@ files at all. So the plain way, going through `cx.vault.notes`, is the safe one.
 readers itself, with `visibility::cut`, cuts what every other plugin hides too, and `unkept` names those
 that are off.
 
-`std::fs` works on those folders. Two traps: a path that climbs out of one folder into another
+`std::fs` works on those folders; read a note's own file with `cx.vault.read_file`, since in a vault with no
+folder for its notes the ones at the top aren't files the plugin can see. Two traps: a path that climbs out of one folder into another
 (`maps/../images/a.png`) is refused, so build it with `lorewright_core::walk::beside`; and the
 `walkdir` crate finds nothing there, so use `lorewright_core::walk::files`.
 
@@ -90,7 +93,7 @@ that are off.
   `Ops::plan` in a sandbox knows only the plugin's own rules: `cx.try_out` asks Lorewright.
 - **Dry runs** write nothing: `cx.apply` shows the change, and the folders it could write are read-only
   for that call.
-- **Ask other plugins** for the [contracts](Plugins.md#contracts-the-same-as-plain-data-20) in `uses()`.
+- **Ask other plugins** for the [contracts](Plugins.md#contracts-using-what-another-plugin-does) in `uses()`.
 - **Open** notes, web and mail links, and documents and pictures of the vault, but not programs.
 - **Say where a file is**: `/vault/exports/a.pdf` in what a command, a job or their errors say becomes the
   real path.
@@ -147,7 +150,7 @@ stops every older plugin from loading, so 2.x grows by these alone:
 |---|---|
 | something new to ask Lorewright for | a new function in `context`, `vault`, `desk` or `contracts`, or a new interface |
 | a new kind of plugin work | a new interface, which older plugins simply don't have; never a new function in one that plugins already provide |
-| detail in a call to a plugin | the `props` of `context.call` |
+| detail in a call to a plugin | its `more` props, or the `props` of `context.call` if it is about any call |
 | detail in an answer, a change, an event or a request | its `more` props |
 | a new event, request or hook answer | the `other` case |
 | a widget, a shape, or a prop of one | its name, in `crates/panel`: older code passes it through |
@@ -157,6 +160,13 @@ So that a contract can grow like that, ask and answer with structs from the star
 there is nothing to say yet: `()` is sent as `null`, which can't gain a field. What changes settings
 takes only the fields to change, or an asker built for an older version would reset the ones it doesn't
 know.
+
+That keeps a built package running. For the source of one to go on compiling with a newer kit, the
+types it writes with are `#[non_exhaustive]`: make them with `new` (or `Click::on`, `Saved::own`,
+`Order::ANY`) and the setters, as in `Command::new("near", "<note>", &near).effect(Effect::Writes)`, or
+start from `Default` and set fields. A pattern on an event or a request ends with `..`, and a `match`
+has a last arm for kinds that come later. A new type here gets the same, and a new method of `Plugin` or
+`Panel` a body that does nothing.
 
 A plugin that wants to know what it is running on reads the `lorewright` prop: the interface's version.
 A panel that uses a widget an older Lorewright doesn't know still opens: the widget's children are

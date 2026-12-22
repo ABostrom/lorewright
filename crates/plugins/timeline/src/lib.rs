@@ -16,14 +16,12 @@ pub static TIMELINE: TimelinePlugin = TimelinePlugin;
 
 impl lorewright_plugin::Plugin for TimelinePlugin {
     fn info(&self) -> lorewright_plugin::Info {
-        lorewright_plugin::Info {
-            id: "timeline",
-            name: "Timeline",
-            about: "Ages, dates in the world's own form, and every dated note on one zoomable strip",
-            kind: lorewright_plugin::Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        lorewright_plugin::Info::new(
+            "timeline",
+            "Timeline",
+            "Ages, dates in the world's own form, and every dated note on one zoomable strip",
+            lorewright_plugin::Kind::View,
+        )
     }
 
     fn commands(&self) -> Vec<lorewright_plugin::Command> {

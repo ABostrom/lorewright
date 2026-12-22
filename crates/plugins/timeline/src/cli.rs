@@ -14,78 +14,12 @@ const GROUP: &str = "Timeline";
 
 pub fn commands() -> Vec<Command> {
     vec![
-        Command {
-            name: "timeline",
-            about: "[--where q] [--from date] [--to date]: dated notes in order (ages, events, lives), in the world's own dates",
-            help: "",
-            effect: Effect::Reads,
-            group: GROUP,
-            args: Some(Args {
-                clap: &TimelineArgs::command,
-                effects: &[],
-            }),
-            run: &run_timeline,
-        },
-        Command {
-            name: "when",
-            about: "<note>: when a note happened, in world form and as the absolute year, and how sure it is",
-            help: "",
-            effect: Effect::Reads,
-            group: GROUP,
-            args: Some(Args {
-                clap: &WhenArgs::command,
-                effects: &[],
-            }),
-            run: &run_when,
-        },
-        Command {
-            name: "between",
-            about: "<a> <b> [--where q]: what happened between two dates or notes",
-            help: "",
-            effect: Effect::Reads,
-            group: GROUP,
-            args: Some(Args {
-                clap: &BetweenArgs::command,
-                effects: &[],
-            }),
-            run: &run_between,
-        },
-        Command {
-            name: "alive",
-            about: "<date> [--where q]: who was alive at a date (or during a note's span)",
-            help: "",
-            effect: Effect::Reads,
-            group: GROUP,
-            args: Some(Args {
-                clap: &AliveArgs::command,
-                effects: &[],
-            }),
-            run: &run_alive,
-        },
-        Command {
-            name: "date",
-            about: "<set>: change a note's date",
-            help: "",
-            effect: Effect::Writes,
-            group: GROUP,
-            args: Some(Args {
-                clap: &DateArgs::command,
-                effects: &[],
-            }),
-            run: &run_date,
-        },
-        Command {
-            name: "dates",
-            about: "<migrate>: work on dates across the vault",
-            help: "",
-            effect: Effect::Writes,
-            group: GROUP,
-            args: Some(Args {
-                clap: &DatesArgs::command,
-                effects: &[],
-            }),
-            run: &run_dates,
-        },
+        Command::new("timeline", "[--where q] [--from date] [--to date]: dated notes in order (ages, events, lives), in the world's own dates", &run_timeline).group(GROUP).args(Args::new(&TimelineArgs::command)),
+        Command::new("when", "<note>: when a note happened, in world form and as the absolute year, and how sure it is", &run_when).group(GROUP).args(Args::new(&WhenArgs::command)),
+        Command::new("between", "<a> <b> [--where q]: what happened between two dates or notes", &run_between).group(GROUP).args(Args::new(&BetweenArgs::command)),
+        Command::new("alive", "<date> [--where q]: who was alive at a date (or during a note's span)", &run_alive).group(GROUP).args(Args::new(&AliveArgs::command)),
+        Command::new("date", "<set>: change a note's date", &run_date).effect(Effect::Writes).group(GROUP).args(Args::new(&DateArgs::command)),
+        Command::new("dates", "<migrate>: work on dates across the vault", &run_dates).effect(Effect::Writes).group(GROUP).args(Args::new(&DatesArgs::command)),
     ]
 }
 
@@ -457,10 +391,7 @@ mod tests {
     /// Run a command as the CLI does: what it prints, and its exit code.
     fn run(command: &str, words: &[&str]) -> (Res<String>, u8) {
         let (dir, v) = vault();
-        let cx = CommandCx {
-            dry_run: true,
-            ..CommandCx::new(dir.path(), &v, None, command)
-        };
+        let cx = CommandCx::new(dir.path(), &v, None, command).dry_run(true);
         let c = commands().into_iter().find(|c| c.name == command).unwrap();
         let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         let out = c.call(&cx, &args);

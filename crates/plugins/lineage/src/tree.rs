@@ -145,7 +145,7 @@ pub fn house_key(v: &Vault, i: usize) -> String {
 /// The house a note is about: itself when it is a house, else its `house`, else the first
 /// house among its affiliations.
 pub fn house_of(v: &Vault, c: usize) -> Option<usize> {
-    let is_house = |i: usize| v.notes[i].components.iter().any(|t| t == "house");
+    let is_house = |i: usize| v.notes[i].traits.iter().any(|t| t == "house");
     if is_house(c) {
         return Some(c);
     }
@@ -273,8 +273,8 @@ impl AddKin {
             AddKin::Parent => ("parents", "children"),
             AddKin::Child => ("children", "parents"),
             AddKin::Spouse => {
-                ops.set(me, "spouse", &link(them))?;
-                return ops.set(them, "spouse", &link(me));
+                ops.set(me, "spouse", link(them))?;
+                return ops.set(them, "spouse", link(me));
             }
             AddKin::Friend => ("friends", "friends"),
         };
@@ -287,7 +287,7 @@ impl AddKin {
 /// says who is a person, and nobody who is close family already.
 pub fn candidates(f: &Family, v: &Vault, c: usize, typed: &str) -> Vec<usize> {
     let q = typed.trim().to_lowercase();
-    let person = |i: usize| v.notes[i].components.iter().any(|t| t == "character");
+    let person = |i: usize| v.notes[i].traits.iter().any(|t| t == "character");
     let any = (0..v.notes.len()).any(person);
     let close = |i: usize| {
         [f.parents(c), f.children(c), f.partners(c)]

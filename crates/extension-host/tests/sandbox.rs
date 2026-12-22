@@ -648,13 +648,7 @@ fn an_extension_importer_reads_the_files_it_asked_for() {
     let (_d, v) = vault();
     let mut options = std::collections::BTreeMap::new();
     options.insert("status".to_string(), "draft".to_string());
-    let cx = lorewright_plugin::ImportCx {
-        vault: &v,
-        schema: None,
-        source: src.path(),
-        options: &options,
-        importer: "roster",
-    };
+    let cx = lorewright_plugin::ImportCx::new(&v, None, src.path(), &options, "roster");
     let made = (importers[0].run)(&cx).unwrap();
     let names: Vec<_> = made.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(names, ["Mira", "Tal"]);
@@ -679,12 +673,7 @@ fn an_extension_adds_a_build_step() {
     assert_eq!(steps[0].name, "mark-places");
     let (_d, v) = vault();
     let mut ops = lorewright_core::ops::Ops::new(&v, None, "build");
-    let cx = lorewright_plugin::BuildCx {
-        step: "mark-places",
-        steps: &[],
-        notes: &[],
-        dry_run: true,
-    };
+    let cx = lorewright_plugin::BuildCx::new("mark-places", &[], &[], true);
     let lines = (steps[0].run)(&cx, &mut ops).unwrap();
     assert_eq!(lines, ["mark-places: 1 places"]);
     let plan = ops.plan();
@@ -707,14 +696,7 @@ fn an_extension_answers_at_hook_points() {
     struct Publisher;
     impl Plugin for Publisher {
         fn info(&self) -> lorewright_plugin::Info {
-            lorewright_plugin::Info {
-                id: "publish",
-                name: "Publish",
-                about: "",
-                kind: lorewright_plugin::Kind::Tool,
-                on_by_default: true,
-                experimental: false,
-            }
+            lorewright_plugin::Info::new("publish", "Publish", "", lorewright_plugin::Kind::Tool)
         }
         fn points(&self) -> Vec<hook::Point> {
             vec![hook::Point::new(PUBLISH_BEFORE, hook::Kind::Gate, "before pushing").refusing()]
@@ -743,10 +725,8 @@ fn an_extension_answers_at_hook_points() {
 
     // A gate.
     let secret = ["Secret plans.md".to_string()];
-    let cx = HookCx {
-        files: &secret,
-        ..HookCx::new(PUBLISH_BEFORE)
-    };
+    let mut cx = HookCx::new(PUBLISH_BEFORE);
+    cx.files = &secret;
     let refused = hook::gate(&cx).unwrap_err();
     assert_eq!(refused.reason, "Secret notes stay home");
     assert!(hook::gate(&HookCx::new(PUBLISH_BEFORE)).is_ok());
@@ -758,10 +738,8 @@ fn an_extension_answers_at_hook_points() {
         ("Forever.md", "too "),
     ] {
         let files = [file.to_string()];
-        let cx = HookCx {
-            files: &files,
-            ..HookCx::new(PUBLISH_BEFORE)
-        };
+        let mut cx = HookCx::new(PUBLISH_BEFORE);
+        cx.files = &files;
         let r = hook::gate(&cx).unwrap_err();
         assert!(r.reason.contains(why), "{file}: {r}");
     }
@@ -818,10 +796,8 @@ fn p_text(plugins: &lorewright_plugin::Plugins, cx: &lorewright_core::hook::Hook
         panic!("not a pipeline")
     };
     let mut t = text.to_string();
-    let cx = lorewright_core::hook::HookCx {
-        plugin: "test-extension",
-        ..*cx
-    };
+    let mut cx = *cx;
+    cx.plugin = "test-extension";
     run(&cx, &mut t).unwrap();
     t
 }
@@ -841,14 +817,10 @@ fn an_extension_draws_blocks_and_completes() {
     let c = p.completions();
     assert_eq!(c.len(), 1);
     let (_d, v) = vault();
-    let cx = CompleteCx {
-        plugin: "test-extension",
-        vault: Some(&v),
-        schema: None,
-        note: None,
-        line: "Met @Ka",
-        frontmatter: false,
-    };
+    let mut cx = CompleteCx::new("Met @Ka");
+    cx.plugin = "test-extension";
+    cx.vault = Some(&v);
+    cx.frontmatter = false;
     let got = (c[0].run)(&cx);
     assert_eq!(got.len(), 1);
     assert_eq!((got[0].insert.as_str(), got[0].replace), ("[[Kas]]", 3));

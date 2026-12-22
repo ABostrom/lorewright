@@ -20,22 +20,16 @@ use crate::history::{self, Comparison};
 use crate::{answer, given};
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "history",
-        title: "History",
-        tip: "Every saved version of the open note, deleted notes, and what changed lately",
-        icon: "rotate-ccw-clock",
-        home: Dock::Right,
-        slots: Vec::new(),
-        takes: None,
-        keys: &[],
-        was: &["HistoryView"],
-        make: &|cx, saved| Box::new(HistoryPanel::new(cx, saved)),
-    }
+    PanelSpec::new("history", "History", Dock::Right, &|cx, saved| {
+        Box::new(HistoryPanel::new(cx, saved))
+    })
+    .tip("Every saved version of the open note, deleted notes, and what changed lately")
+    .icon("rotate-ccw-clock")
+    .was(&["HistoryView"])
 }
 
 pub fn jobs() -> Vec<Job> {
-    let job = |name, about, run| Job { name, about, run };
+    let job = |name, about, run| Job::new(name, about, run);
     vec![
         job("versions", "Reading the history", &|cx, json| {
             answer(api::VERSIONS.ask(&cx.seat(), &given(json)?))
@@ -84,10 +78,7 @@ fn put_back(cx: &JobCx, json: &str) -> Result<Answer, String> {
     })?;
     match done.outcome {
         Outcome::Refused => Err(done.why),
-        _ => Ok(Answer {
-            line: ask.what,
-            json: None,
-        }),
+        _ => Ok(Answer::new(ask.what)),
     }
 }
 
@@ -377,7 +368,7 @@ impl HistoryPanel {
                 .colour(colour)
         };
         let fields = c.fields.iter().map(|f| {
-            let name = text(format!("{}:", f.field)).style("strong");
+            let name = text(format!("{}:", f.field)).style("small");
             let (was, is) = (value(&f.before, "danger"), value(&f.after, "success"));
             row([name, was, text("->").style("small"), is]).prop("wrap", true)
         });
@@ -388,15 +379,20 @@ impl HistoryPanel {
             Some(b'@') => text("…").muted(),
             _ => text(l),
         });
-        let lines = column(lines.map(|l| l.style("mono"))).gap(0.);
+        // Notes are prose, which a fixed width only makes longer.
+        let lines = column(lines.map(|l| l.style("small"))).gap(2.);
         let back = button("restore", format!("Put back version {}", p.version.n))
             .small()
             .disabled(self.putting.is_some())
             .tip("Make the note as it was then. Undo takes it back; nothing is committed.");
         let head = small(&format!("VERSION {} -> NOW", p.version.n));
-        column([head].into_iter().chain(fields).chain([lines, row([back])]))
+        let all = column([head].into_iter().chain(fields).chain([lines, row([back])]));
+        // A line down the side ties it to its version.
+        let side = Node::new("divider").prop("axis", "y");
+        row([side, all.gap(4.).grow()])
+            .prop("align", "stretch")
             .pad(8.)
-            .gap(2.)
+            .gap(8.)
     }
 
     fn deleted_tab(&self) -> Node {
@@ -446,8 +442,11 @@ fn shown<T>(read: &Read<Vec<T>>) -> Result<&[T], Node> {
 
 impl Panel for HistoryPanel {
     fn view(&mut self, _: &Cx) -> Node {
+        // How the last restore went, under the tabs.
+        let said = || text(&self.said).style("small").muted().pad(8.);
+        let said = || (!self.said.is_empty()).then(said);
         let on = |id: &str, body: &dyn Fn() -> Node| match self.left.tab == id {
-            true => vec![body()],
+            true => said().into_iter().chain([body()]).collect(),
             false => Vec::new(),
         };
         let all = tabs(
@@ -459,9 +458,7 @@ impl Panel for HistoryPanel {
                 tab("since", "Since", on("since", &|| self.since_tab())),
             ],
         );
-        let said = text(&self.said).style("small").muted().prop("pad-x", 8);
-        let said = (!self.said.is_empty()).then_some(said);
-        column(said.into_iter().chain([all.grow()])).grow()
+        column([all.grow()]).grow()
     }
 
     fn rows(&mut self, list: &str, range: std::ops::Range<usize>, cx: &Cx) -> Vec<Node> {
@@ -533,16 +530,13 @@ impl Panel for HistoryPanel {
                 }
                 self.read_tab(cx);
             }
-            Event::Done { key, result } => self.done(&key, result, cx),
+            Event::Done { key, result, .. } => self.done(&key, result, cx),
             _ => cx.same(),
         }
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            own: serde_json::to_string(&self.left).unwrap_or_default(),
-            ..Saved::default()
-        }
+        Saved::own(serde_json::to_string(&self.left).unwrap_or_default())
     }
 }
 
@@ -576,8 +570,8 @@ mod tests {
     }
 
     fn give(d: &mut Driver, key: &str, value: &impl Serialize) {
-        let (key, result) = (key.into(), answer(Ok(value)));
-        d.send(Event::Done { key, result });
+        let result = answer(Ok(value));
+        d.send(Event::done(key, result));
     }
 
     fn started(d: &mut Driver) -> Vec<(String, String)> {
@@ -698,10 +692,7 @@ mod tests {
     #[test]
     fn lists_what_changed_lately() {
         let (_dir, v) = vault("");
-        let saved = Saved {
-            own: r#"{"tab":"since","since":"midnight"}"#.into(),
-            ..Saved::default()
-        };
+        let saved = Saved::own(r#"{"tab":"since","since":"midnight"}"#);
         let mut d = Driver::reopen(spec().make, saved, v, None);
         assert_eq!(keys(&mut d), ["since:midnight"]);
         d.set("when", "1 week ago");

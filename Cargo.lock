@@ -4779,7 +4779,6 @@ dependencies = [
 name = "lorewright-handout-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
  "serde",
 ]
@@ -4854,7 +4853,6 @@ name = "lorewright-map"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
- "dirs 6.0.0",
  "gpui-kit",
  "image",
  "imageproc",
@@ -4942,6 +4940,7 @@ dependencies = [
  "log",
  "lorewright-core",
  "lorewright-panel",
+ "lorewright-pictures",
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-plugin-ui",
@@ -4956,7 +4955,9 @@ dependencies = [
 name = "lorewright-pictures"
 version = "0.1.0"
 dependencies = [
+ "dirs 6.0.0",
  "image",
+ "tempfile",
 ]
 
 [[package]]

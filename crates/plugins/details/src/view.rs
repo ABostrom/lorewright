@@ -530,10 +530,10 @@ impl Render for Details {
 
         // Traits.
         let mut traits = h_flex().flex_wrap().gap_1().mt_2();
-        if note.components.is_empty() {
+        if note.traits.is_empty() {
             traits = traits.child(Tag::warning().small().child("no traits"));
         }
-        for c in &note.components {
+        for c in &note.traits {
             let t = c.clone();
             traits = traits.child(
                 h_flex()

@@ -274,7 +274,7 @@ impl Outliner {
             .prop("pad-x", 4)
             .prop("pad-y", 2)
             .align("center")
-            .prop("rounded", true)
+            .prop("rounded", 4)
             .when(loaded == Some(k), |r| r.background("hover"))
         });
         let title = text("SAVED VIEWS").style("small").muted();
@@ -349,8 +349,7 @@ impl Panel for Outliner {
         let filter = input("filter", self.filter.clone())
             .prop("placeholder", "Filter notes…")
             .prop("live", true)
-            .prop("clear", true)
-            .small();
+            .prop("clear", true);
         let tree = list(TREE, self.rows.len(), 24.)
             .prop("select", "one")
             .prop("selected", vec![self.chosen.clone()])
@@ -447,7 +446,7 @@ impl Panel for Outliner {
                     self.move_into(&d.items, onto.folder(), cx);
                 }
             }
-            Event::Done { key, result } if key == "moved" => match result {
+            Event::Done { key, result, .. } if key == "moved" => match result {
                 Ok(done) => cx.say(done.line),
                 Err(e) => cx.say_error(format!("Not moved: {e}")),
             },
@@ -462,9 +461,6 @@ impl Panel for Outliner {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            own: serde_json::to_string(&self.open).unwrap_or_default(),
-            ..Default::default()
-        }
+        Saved::own(serde_json::to_string(&self.open).unwrap_or_default())
     }
 }

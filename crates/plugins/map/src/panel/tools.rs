@@ -135,8 +135,8 @@ impl MapPanel {
             .align("start")
             .gap(8.),
         ];
-        if !note.components.is_empty() {
-            lines.push(small(note.components.join(", ")).muted());
+        if !note.traits.is_empty() {
+            lines.push(small(note.traits.join(", ")).muted());
         }
         lines.push(match words.is_empty() {
             true => text("Nothing written yet.").prop("italic", true).muted(),
@@ -261,7 +261,7 @@ impl MapPanel {
 
     /// What can be done with the open note, on the map or not.
     fn place_tools(&self, name: &str, cx: &Cx) -> Vec<Node> {
-        let traits: &[String] = cx.note.map_or(&[], |n| &n.components);
+        let traits: &[String] = cx.note.map_or(&[], |n| &n.traits);
         let usual = Shape::for_traits(traits);
         let mut out = Vec::new();
         match self.sheet.get(name) {

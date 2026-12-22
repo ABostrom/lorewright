@@ -26,10 +26,10 @@ impl Browser {
         }
         if let Some(p) = self.picture(i, cx) {
             let picture = Node::new("image").prop("path", p).prop("fit", "cover");
-            all.push(picture.height(140.).prop("rounded", true));
+            all.push(picture.height(140.).prop("rounded", 4));
         }
-        all.push(text(n.stem.clone()).style("strong"));
-        let traits: Vec<String> = n.components.iter().map(|c| browse::label(c)).collect();
+        all.push(text(n.stem.clone()).style("heading3"));
+        let traits: Vec<String> = n.traits.iter().map(|c| browse::label(c)).collect();
         all.push(small(traits.join(", ")).colour("accent"));
         for c in &self.out.columns {
             let values = browse::cell_values(n, &c.field);
@@ -53,7 +53,7 @@ impl Browser {
         if !opening.is_empty() {
             all.push(text(opening));
         }
-        all.push(row([button("open-note", "Open note").small()]));
+        all.push(row([button("open-note", "Open note").grow()]));
         self.like_this(i, cx, &mut all);
         Some(scroll("details", all).width(260.).pad(8.).gap(4.))
     }
@@ -80,7 +80,8 @@ impl Browser {
                 .prop("clicks", true)
                 .prop("pad-x", 4)
                 .prop("pad-y", 2)
-                .prop("rounded", true),
+                .gap(0.)
+                .prop("rounded", 4),
             );
         }
         let narrow = button("narrow-like", "Show everything like this");
@@ -92,7 +93,7 @@ impl Browser {
         let Some(i) = self.at_index(cx) else { return };
         let n = &cx.vault.notes[i];
         let mut state = State {
-            traits: n.components.first().cloned().into_iter().collect(),
+            traits: n.traits.first().cloned().into_iter().collect(),
             mode: self.state.mode,
             ..State::default()
         };

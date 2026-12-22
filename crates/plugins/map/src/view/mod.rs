@@ -12,7 +12,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::atlas::Atlas;
@@ -36,9 +36,6 @@ use crate::kinds::KINDS;
 /// The card by a clicked place: its width, and about its tallest.
 const PEEK_W: f32 = 280.;
 const PEEK_H: f32 = 250.;
-
-/// Largest side of the picture the view draws. The full map can be bigger than a GPU texture allows.
-const PREVIEW: u32 = 4096;
 
 struct Place {
     name: String,
@@ -263,9 +260,7 @@ impl MapView {
                     Some(Target::Note(i)) => Some(i),
                     _ => None,
                 };
-                let traits = note
-                    .map(|i| vault.notes[i].components.clone())
-                    .unwrap_or_default();
+                let traits = note.map(|i| vault.notes[i].traits.clone()).unwrap_or_default();
                 Place {
                     name,
                     feature,
@@ -279,15 +274,17 @@ impl MapView {
         let full = files.image.clone();
         let data = files.data.clone();
         cx.spawn(async move |this, cx| {
-            let made = cx.background_spawn(async move { preview(&image) }).await;
+            let made = cx
+                .background_spawn(async move { lorewright_pictures::for_screen(&image) })
+                .await;
             let _ = this.update(cx, |v: &mut MapView, cx| {
                 match made {
-                    Ok((picture, size)) => {
+                    Ok((picture, (w, h))) => {
                         v.map = Some(Loaded {
                             data,
                             picture,
                             image: full,
-                            size,
+                            size: (w as f32, h as f32),
                             places,
                         });
                         if v.zoom == 0. {
@@ -418,33 +415,6 @@ impl MapView {
             (f32::from(l.y) / h).clamp(0., 1.) as f64,
         ]))
     }
-}
-
-/// A smaller copy of the map image, kept in the user's cache folder, and its size.
-fn preview(image: &Path) -> Result<(PathBuf, (f32, f32)), String> {
-    let meta = std::fs::metadata(image).map_err(|e| format!("{}: {e}", image.display()))?;
-    let stamp = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let key = image
-        .to_string_lossy()
-        .bytes()
-        .fold(1469598103934665603u64, |h, b| {
-            (h ^ b as u64).wrapping_mul(1099511628211)
-        });
-    let dir = dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Lorewright")
-        .join("maps");
-    let out = dir.join(format!("{key:x}-{stamp}.jpg"));
-    if let Ok((w, h)) = image::image_dimensions(&out) {
-        return Ok((out, (w as f32, h as f32)));
-    }
-    let (w, h) = lorewright_pictures::shrink(image, &out, PREVIEW)?;
-    Ok((out, (w as f32, h as f32)))
 }
 
 impl EventEmitter<PanelEvent> for MapView {}

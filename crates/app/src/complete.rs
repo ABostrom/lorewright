@@ -149,7 +149,7 @@ impl CompletionProvider for LinkCompletions {
         let full = rope.to_string();
         let fm = frontmatter_before(&full, offset);
         let traits = if fm.is_some() {
-            lorewright_core::note::Note::parse(String::new(), &full).components
+            lorewright_core::note::Note::parse(String::new(), &full).traits
         } else {
             Vec::new()
         };
@@ -294,14 +294,12 @@ impl LinkCompletions {
         let plugins = lorewright_core::snapshot::current();
         Some(cx.background_spawn(async move {
             let _turn = turn;
-            let cx = lorewright_core::complete::CompleteCx {
-                plugin: "",
-                vault: vault.as_deref(),
-                schema: schema.as_deref(),
-                note: note.as_deref(),
-                line: &line,
-                frontmatter,
-            };
+            let mut cx = lorewright_core::complete::CompleteCx::new(&line);
+            cx.plugin = "";
+            cx.vault = vault.as_deref();
+            cx.schema = schema.as_deref();
+            cx.note = note.as_deref();
+            cx.frontmatter = frontmatter;
             lorewright_core::snapshot::with(plugins, || lorewright_core::complete::complete(&cx))
         }))
     }

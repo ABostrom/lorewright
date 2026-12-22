@@ -297,13 +297,13 @@ const RELINK: &str = "relink-pin";
 
 /// The action that mends a stale pin.
 pub fn relink() -> Action {
-    Action {
-        id: RELINK,
-        label: "Relink its map pin".into(),
-        about: "put this note's name on the map places left under its old one",
-        when: &|cx| cx.note.is_some() && (cx.finding.is_some() || !mine(cx).is_empty()),
-        run: &relink_run,
-    }
+    Action::new(
+        RELINK,
+        "Relink its map pin",
+        "put this note's name on the map places left under its old one",
+        &relink_run,
+    )
+    .when(&|cx| cx.note.is_some() && (cx.finding.is_some() || !mine(cx).is_empty()))
 }
 
 /// The stale pins an action is about: the finding's, else all that belong to the note.

@@ -95,7 +95,9 @@ pub fn rust_module(schema: &Schema) -> String {
         ));
         out.push_str(&format!("    pub const TRAIT: &str = {name:?};\n"));
         out.push_str("\n    /// Whether a note has this trait.\n");
-        out.push_str("    pub fn is(note: &Note) -> bool {\n        note.components.iter().any(|c| c == TRAIT)\n    }\n");
+        out.push_str(
+            "    pub fn is(note: &Note) -> bool {\n        note.traits.iter().any(|c| c == TRAIT)\n    }\n",
+        );
         for (field, f) in &t.fields {
             let many = f.kind.starts_with("list");
             let doc = if f.to.is_empty() {

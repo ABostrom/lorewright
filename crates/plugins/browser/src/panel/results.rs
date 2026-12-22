@@ -25,7 +25,10 @@ impl Browser {
     pub(super) fn results(&self, cx: &Cx) -> Node {
         let count = self.out.results.len();
         let list = match self.state.mode {
-            Mode::Grid => list(LIST, count, 128.).prop("tile-width", TILE_W).gap(8.),
+            Mode::Grid => list(LIST, count, 128.)
+                .prop("tile-width", TILE_W)
+                .gap(8.)
+                .prop("pad-x", 6),
             Mode::Table => list(LIST, count, 24.)
                 .children(self.columns(cx))
                 .prop("sort", self.out.sort.field.clone())
@@ -96,10 +99,10 @@ impl Browser {
         let n = &cx.vault.notes[i];
         let picture = match self.picture(i, cx) {
             Some(p) => Node::new("image").prop("path", p).prop("fit", "cover"),
-            None => row([text(crate::notes::monogram(&n.stem)).style("heading2").muted()])
+            None => row([text(crate::notes::monogram(&n.stem)).style("heading1").muted()])
                 .align("center")
                 .prop("justify", "center")
-                .background("surface"),
+                .background("hover"),
         };
         let name = text(n.stem.clone()).style("small").prop("lines", 1);
         item(
@@ -113,8 +116,10 @@ impl Browser {
         .prop("clicks", true)
         .prop("drag", format!("note:{}", n.rel))
         .prop("strong", cx.note.is_some_and(|open| open.rel == n.rel))
+        // The picture reaches the tile's edges.
+        .prop("pad-x", 0)
         .prop("border", "border")
-        .prop("rounded", true)
+        .prop("rounded", 6)
     }
 
     /// The note's picture, by its path from the vault's folder.
@@ -169,7 +174,7 @@ impl Browser {
         let takers = cx.takers().iter().filter(|t| t.takes.picked);
         all.extend(takers.map(|t| option(format!("show-in:{}", t.role), t.label(n))));
         if let [i] = picked.as_slice()
-            && let Some(kind) = cx.vault.notes[*i].components.first()
+            && let Some(kind) = cx.vault.notes[*i].traits.first()
         {
             let label = browse::label(kind);
             all.push(option("only", format!("Show only {label} notes")));
@@ -202,7 +207,7 @@ impl Browser {
                 cx.copy(links.join("\n"));
             }
             "only" => {
-                let kind = vault.notes[first].components.first().cloned();
+                let kind = vault.notes[first].traits.first().cloned();
                 self.edit(cx, |s| {
                     s.traits = kind.into_iter().collect();
                     s.filters.clear();

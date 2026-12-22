@@ -40,7 +40,7 @@ fn account_notes(v: &Vault, k: &Knowledge, n: usize) -> Vec<usize> {
         .filter(|&c| {
             let cl = &k.claims[c];
             cl.form == Form::Note
-                && v.notes[cl.note].components.iter().any(|x| x == "account")
+                && v.notes[cl.note].traits.iter().any(|x| x == "account")
                 && cl
                     .field("about")
                     .map(linked_items)

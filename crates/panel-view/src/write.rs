@@ -166,7 +166,7 @@ mod tests {
             }
             fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
                 let bad = cx.vault.notes.iter().filter(|n| n.body.contains("bad"));
-                out.extend(bad.map(|n| Finding::new(&n.rel, "it is bad".into())));
+                out.extend(bad.map(|n| Finding::new(&n.rel, "it is bad")));
             }
         }
         let notes = ["A", "B"].map(|n| Note::parse(format!("{n}.md"), if n == "A" { "bad" } else { "good" }));

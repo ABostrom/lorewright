@@ -36,14 +36,12 @@ fn change(seat: &Seat, what: &str) -> Result<(), String> {
 
 impl Plugin for Sync {
     fn info(&self) -> Info {
-        Info {
-            id: "sync",
-            name: "Git and sync",
-            about: "Keeps the vault in step with its git remote, for Publish, Note history and any plugin like them (uses your own git)",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "sync",
+            "Git and sync",
+            "Keeps the vault in step with its git remote, for Publish, Note history and any plugin like them (uses your own git)",
+            Kind::Tool,
+        )
     }
 
     fn points(&self) -> Vec<Point> {

@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use lorewright_core::vault::Vault;
 use lorewright_panel::{
     Click, Cx, Dock, Event, Node, Panel, PanelSpec, Point, Saved, Shape, Value, at, badge, button, canvas,
-    choice, column, divider, input, label, layer, line, note, nothing, option, rect, row, scroll, text,
+    choice, column, divider, input, label, layer, line, note, nothing, option, rect, row, scroll, space,
+    text,
 };
 
 use crate::kin::Family;
@@ -32,18 +33,12 @@ const ROW_GAP: f64 = 46.;
 const MARGIN: f64 = 12.;
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "family",
-        title: "Family",
-        tip: "The current character's family tree",
-        icon: "users",
-        home: Dock::Centre,
-        slots: Vec::new(),
-        takes: None,
-        keys: &[],
-        was: &["FamilyTree"],
-        make: &|_, saved| Box::new(FamilyPanel::new(saved)),
-    }
+    PanelSpec::new("family", "Family", Dock::Centre, &|_, saved| {
+        Box::new(FamilyPanel::new(saved))
+    })
+    .tip("The current character's family tree")
+    .icon("users")
+    .was(&["FamilyTree"])
 }
 
 /// What the panel shows.
@@ -298,7 +293,7 @@ impl Panel for FamilyPanel {
                 }
                 new
             }
-            Event::Done { key, result } if key == "kin-added" => {
+            Event::Done { key, result, .. } if key == "kin-added" => {
                 self.added = match result {
                     Ok(_) => format!(
                         "{} (Undo takes it back).",
@@ -318,10 +313,7 @@ impl Panel for FamilyPanel {
     }
 
     fn save(&self) -> Saved {
-        let mut saved = Saved {
-            own: serde_json::json!({ "up": self.up, "down": self.down }).to_string(),
-            ..Saved::default()
-        };
+        let mut saved = Saved::own(serde_json::json!({ "up": self.up, "down": self.down }).to_string());
         saved.shared.set("mode", Tab::ALL[self.tab as usize].1);
         saved
     }
@@ -331,8 +323,9 @@ fn small(t: impl Into<String>) -> Node {
     text(t).style("small").muted()
 }
 
+/// A heading, nearer to what it is about than to what comes before.
 fn section(title: &str) -> Node {
-    small(title.to_uppercase()).prop("pad-y", 4)
+    column([space().height(6.), small(title.to_uppercase())]).gap(0.)
 }
 
 /// Things side by side, running on when the line is full.

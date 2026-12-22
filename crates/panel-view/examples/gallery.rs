@@ -70,18 +70,8 @@ fn shots(folder: &str) {
                 .unwrap();
             let view = view.unwrap();
             settle(&mut cx, &view);
-            let tab = Event::Changed {
-                key: "tabs".into(),
-                value: (*tab).into(),
-                done: true,
-            };
-            let click = |key: &&str| {
-                Event::Clicked(Click {
-                    key: key.to_string(),
-                    count: 1,
-                    ..Default::default()
-                })
-            };
+            let tab = Event::changed("tabs", (*tab).into(), true);
+            let click = |key: &&str| Event::Clicked(Click::on(*key));
             for event in std::iter::once(tab).chain(presses.iter().map(click)) {
                 cx.update_window(window.into(), |_, _, cx| {
                     view.update(cx, |v, cx| v.send(event, cx))

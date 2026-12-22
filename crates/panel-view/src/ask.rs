@@ -57,7 +57,7 @@ impl PanelView {
                     // The panel may be the one that is asking just now.
                     window.defer(cx, move |_, cx| {
                         let result = result.map(line);
-                        let _ = me.update(cx, |v, cx| v.send(Event::Done { key, result }, cx));
+                        let _ = me.update(cx, |v, cx| v.send(Event::done(key, result), cx));
                     });
                 });
                 if warned {
@@ -118,7 +118,7 @@ impl PanelView {
                     wait.await;
                     let _ = this.update(cx, |v, cx| {
                         v.waits.remove(&tick);
-                        v.send(Event::Tick { key: tick }, cx)
+                        v.send(Event::tick(tick), cx)
                     });
                 });
                 // One already waiting with this key is dropped.
@@ -183,7 +183,7 @@ impl PanelView {
         cx: &mut Context<Self>,
     ) {
         cx.defer_in(window, |v, _, cx| {
-            v.send(Event::Done { key, result }, cx);
+            v.send(Event::done(key, result), cx);
         });
     }
 
@@ -279,7 +279,7 @@ impl PanelView {
                         Some(p) => line(v.jobs.name_for(p)),
                         None => Answer::default(),
                     });
-                    v.send(Event::Done { key, result }, cx);
+                    v.send(Event::done(key, result), cx);
                 });
             };
         if save && !folder {
@@ -340,17 +340,11 @@ impl PanelView {
         let say = tell.clone();
         let started = thread.spawn(move || {
             let writer = ThroughApp(say.clone());
-            let cx = JobCx {
-                vault: &vault,
-                schema: schema.as_deref(),
-                job: job.name,
-                writer: &writer,
-                picked: &picked,
-                tell: &|line, part| {
-                    let _ = say.try_send(Told::Progress(line.to_string(), part));
-                    !stop.load(Ordering::Relaxed)
-                },
+            let tell = |line: &str, part| {
+                let _ = say.try_send(Told::Progress(line.to_string(), part));
+                !stop.load(Ordering::Relaxed)
             };
+            let cx = JobCx::new(&vault, schema.as_deref(), job.name, &writer, &picked, &tell);
             let result = job.call(&cx, &json);
             let _ = say.try_send(Told::Done(result));
         });
@@ -411,11 +405,7 @@ fn hear_job(told: Told, key: &str, panel: &WeakEntity<PanelView>, id: Option<tas
             if let Some(id) = id {
                 tasks::progress(id, line.clone(), part, cx);
             }
-            Event::Progress {
-                key: key.into(),
-                line,
-                part,
-            }
+            Event::progress(key, line, part)
         }
         Told::Write(..) => return,
         Told::Done(result) => {
@@ -423,10 +413,7 @@ fn hear_job(told: Told, key: &str, panel: &WeakEntity<PanelView>, id: Option<tas
                 let said = result.as_ref().map(|a| a.line.clone()).map_err(Clone::clone);
                 tasks::finish(id, said, cx);
             }
-            Event::Done {
-                key: key.into(),
-                result,
-            }
+            Event::done(key, result)
         }
     };
     let _ = panel.update(cx, |v, cx| {
@@ -457,10 +444,8 @@ impl Writer for ThroughApp {
         let gone = "Lorewright is closing";
         let asked = self.0.try_send(Told::Write(change, answer));
         asked.map_err(|_| gone.to_string())?;
-        let mut done = Applied {
-            files,
-            ..Default::default()
-        };
+        let mut done = Applied::default();
+        done.files = files;
         match answered.recv().map_err(|_| gone.to_string())? {
             Ok(_) => done.outcome = Outcome::Written,
             Err(why) => {
@@ -479,7 +464,7 @@ pub(crate) fn named(note: &str) -> &str {
 }
 
 fn line(line: String) -> Answer {
-    Answer { line, json: None }
+    Answer::new(line)
 }
 
 fn say(line: String, error: bool, window: &mut Window, cx: &mut App) {

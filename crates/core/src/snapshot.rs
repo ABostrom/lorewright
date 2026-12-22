@@ -34,7 +34,7 @@ pub struct Snapshot {
     pub hooks: Vec<hook::Installed>,
     pub renderers: Vec<(&'static str, Renderer)>,
     pub completers: Vec<(&'static str, Completer)>,
-    /// The plugin host's own part (exporters, services, settings...). The core only carries it,
+    /// The plugin host's own part (exporters, contracts, settings...). The core only carries it,
     /// so that it is swapped together with the rest.
     pub host: Option<Arc<dyn Any + Send + Sync>>,
 }

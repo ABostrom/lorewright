@@ -3,24 +3,21 @@
 
 use lorewright_map_api::places::Map;
 use lorewright_plugin::clap::{self, CommandFactory, Parser, Subcommand};
-use lorewright_plugin::{Args, Command, CommandCx, Effect};
+use lorewright_plugin::{Args, Command, CommandCx};
 use serde_json::json;
 
 use crate::maps;
 
 pub fn commands() -> Vec<Command> {
-    vec![Command {
-        name: "maps",
-        about: "<list|find>: the vault's maps, the world map and maps of single places",
-        help: "",
-        effect: Effect::Reads,
-        group: "Maps",
-        args: Some(Args {
-            clap: &MapsArgs::command,
-            effects: &[],
-        }),
-        run: &run,
-    }]
+    vec![
+        Command::new(
+            "maps",
+            "<list|find>: the vault's maps, the world map and maps of single places",
+            &run,
+        )
+        .group("Maps")
+        .args(Args::new(&MapsArgs::command)),
+    ]
 }
 
 /// The vault's maps: the world map, and maps of single places (a city, a district).
