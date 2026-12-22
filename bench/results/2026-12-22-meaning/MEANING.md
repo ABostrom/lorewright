@@ -1,6 +1,6 @@
 # Search by meaning: public question sets
 
-Lorewright main c945926 (recall: search-by-meaning 0.1.0 built from plugins/); find: PR #272 at 6383ccd (ranked find, not yet merged); talon 0.4.6; tokens o200k_base (gpt-tokenizer). Vaults capped at 2500 notes; 8 resamples of 25 questions.
+Lorewright main c945926 (recall: search-by-meaning 0.1.0 built from plugins/); find: PR #272 at 6383ccd (ranked find; the same code shipped in 2.0.7-pre.153 through #274); talon 0.4.6; tokens o200k_base (gpt-tokenizer). Vaults capped at 2500 notes; 8 resamples of 25 questions.
 
 | Dataset | notes | questions |
 |---|---|---|

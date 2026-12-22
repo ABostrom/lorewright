@@ -229,7 +229,7 @@ Each document becomes a note, named by its title. Each vault holds every documen
 Each method returns its best ten notes, best first, for the question as typed.
 
 - **Search by meaning** (`lorewright recall`): the plugin. A static word-piece embedding (potion-base-32M, cut to 160 dimensions), averaged over passages of about 80 words, plus a bonus for rare words shared with the question. No index is kept: the vault is read and embedded in memory on every search.
-- **Ranked find** (`lorewright find`): word search ranked by BM25, without a model or a saved index. This is the version in an open pull request (#272), not yet released; the released `find` returns only lines that hold every word, and so almost nothing for a whole question.
+- **Ranked find** (`lorewright find`): word search ranked by BM25, without a model or a saved index. We ran it from its pull request (#272); the same ranking code shipped in build 2.0.7-pre.153 (through #274). Earlier releases' `find` returns only lines that hold every word, and so almost nothing for a whole question.
 - **Meaning + find**: both, combined by reciprocal rank fusion (k = 60).
 - **Meaning + links** and **find + links** (HotpotQA only): a search gives the starting notes and their scores; Lorewright's `context` command gives the links out of and into the best three; a linked note gains half the score of the best note that links it. For `find`, which gives ranks only, a note's score is one over its place.
 - **grep**: the question's content words (stop words removed), and the files that hold the most of them, in one pipeline.
