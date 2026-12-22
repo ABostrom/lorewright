@@ -36,6 +36,10 @@ $m.Save((Join-Path $stage "AppxManifest.xml"))
 # The index that lets Windows pick the icon of the right size.
 $pri = Join-Path $Out "priconfig.xml"
 Sdk makepri.exe createconfig /cf $pri /dq en-US /o
+# Everything in the one index: the default splits larger icons off for a bundle, which this isn't.
+[xml] $c = Get-Content $pri
+$c.resources.RemoveChild($c.resources.SelectSingleNode("packaging")) | Out-Null
+$c.Save($pri)
 Sdk makepri.exe new /pr $stage /cf $pri /mn (Join-Path $stage "AppxManifest.xml") /of (Join-Path $stage "resources.pri") /o
 
 $msix = Join-Path $Out "Lorewright-$v-x64.msix"
@@ -65,9 +69,10 @@ Write-Host "Installed $family"
 
 # The command line tool, by its alias, with its plugins.
 $cli = "$env:LOCALAPPDATA\Microsoft\WindowsApps\$family\lorewright-cli.exe"
-$vault = Join-Path ([IO.Path]::GetTempPath()) "lorewright-store-test"
+# Not in the temporary folder, which is in AppData: Windows keeps a package's writes there apart.
+$vault = Join-Path $env:USERPROFILE "Documents\lorewright-store-test"
 if (Test-Path $vault) { Remove-Item -Recurse -Force $vault }
-New-Item -ItemType Directory $vault | Out-Null
+New-Item -ItemType Directory -Force $vault | Out-Null
 foreach ($a in @("--version"), @("plugins", "--check"), @("--root", $vault, "init")) {
   & $cli @a | Out-Host
   if ($LASTEXITCODE) { throw "lorewright-cli $a failed ($LASTEXITCODE)" }

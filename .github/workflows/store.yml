@@ -23,6 +23,8 @@ jobs:
         with:
           targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - run: cargo build --release -p lorewright-app -p lorewright
       - name: Pack, install and start it
         shell: pwsh
