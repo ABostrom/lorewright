@@ -1,5 +1,6 @@
 //! Lorewright's git and sync engine. [`git`] is plain git for any host, [`github`] GitHub's own part,
-//! [`round`] a whole safe round of pull, commit and push, and [`history`] a note's versions.
+//! [`round`] a whole safe round of pull, commit and push, [`history`] a note's versions, and
+//! [`repo`] the code repository a vault documents.
 //!
 //! It is part of Lorewright, not of a plugin: it runs programs and holds the user's sign-in, which
 //! nothing in a sandbox may. Plugins reach it through the contracts in `lorewright-sync-api`, which
@@ -9,6 +10,7 @@ pub mod git;
 pub mod github;
 pub mod history;
 pub mod live;
+pub mod repo;
 pub mod round;
 pub mod settings;
 

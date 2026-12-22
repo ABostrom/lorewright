@@ -20,12 +20,13 @@ deliberate attack would need doesn't belong in it.
 
 ## Making one
 
-Copy one of the two in [`examples/`](../examples):
+Copy one of the three in [`examples/`](../examples):
 
 | | |
 |---|---|
 | `csv-export` | the smallest: one exporter |
 | `status-checks` | two checker rules, an action that mends a finding, a setting, a command and a panel |
+| `code-wiki` | a whole one: rules, commands, note types, a setting, a job and a panel, over the code repository's history (`lorewright.repo`) |
 
 A package is one crate, outside Lorewright's own workspace. Its `Cargo.toml`:
 

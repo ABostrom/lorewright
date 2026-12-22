@@ -90,7 +90,8 @@ before install ("Also: ...").
   `changed_since(rev)`). The repository is the one holding the vault, or the folder named by
   `root` in the vault's `.lorewright/repo.toml`. File names and history only, never contents;
   paths can't leave the repository. Git runs with fsmonitor and hooks switched off, and a
-  repository holding the home folder is refused. For wikis that document code: `extensions/code-wiki`.
+  repository holding the home folder is refused. For wikis that document code: `extensions/code-wiki`. A
+  2.0 plugin asks the contract `lorewright.repo` instead ([Plugins.md](Plugins.md)).
   `lorewright_extension_api::glob` matches path globs (`*`, `**`, `?`) the way such wikis write
   them.
 

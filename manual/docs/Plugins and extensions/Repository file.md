@@ -9,14 +9,15 @@ written_by: you
 see_also:
   - "[[code-wiki]]"
 covers:
-  - crates/extension-host/src/**
+  - crates/sync/src/repo.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Repository file
 
 ## What it holds
 
-The code repository an extension with the `repo` capability reads. Without it, that is the git
+The code repository that [[code-wiki]] and plugins like it read, through [[Git and sync]] or, for an
+extension, the `repo` capability. Without it, that is the git
 repository holding the vault.
 
 ## Format

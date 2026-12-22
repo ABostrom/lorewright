@@ -14,7 +14,7 @@
 pub mod catalogue;
 mod host;
 pub mod manifest;
-pub mod repo;
+pub use lorewright_sync::repo;
 pub mod store;
 
 use std::path::{Path, PathBuf};
