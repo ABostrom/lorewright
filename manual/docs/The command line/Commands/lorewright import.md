@@ -18,9 +18,9 @@ Bring notes in from a folder or file (markdown, json, or an importer another plu
 
 | Argument | What |
 |---|---|
-| `<importer>` | markdown, json, or one a plugin adds. Leave it out to list them |
+| `<importer>` | markdown, json, kanka, worldanvil, notion, legendkeeper, word, or one a plugin adds. Leave it out to list them |
 | `<source>` | The file or folder to read from |
-| `--opt <key=value>` | A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note\|text]]`; `trait.Characters=character` for the notes in a Notion, LegendKeeper or Word folder of that name; `split=2` to make each heading of a Word document down to that level a note |
+| `--opt <key=value>` | A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`, or for World Anvil articles the vault has no trait for; `flat=yes` to file notes where their trait usually lives, not in the source's folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note\|text]]`; `item=artifact` to choose the trait for a kind of Kanka entry; `unpublished=yes` to keep all of a Kanka campaign off the public site; `trait.Characters=character` for the notes in a Notion, LegendKeeper or Word folder of that name; `split=2` to make each heading of a Word document down to that level a note |
 | `--update` | Set the fields and replace the text of notes the vault already has (otherwise they are skipped) |
 
 Everything goes in as one change: checked first, refused if it adds checker errors (unless --force), and `lorewright undo` takes it back

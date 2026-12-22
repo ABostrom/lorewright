@@ -731,10 +731,12 @@ dependencies = [
 name = "lorewright-import"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-source",
  "regex",
+ "roxmltree",
  "serde_json",
 ]
 
@@ -1413,6 +1415,15 @@ version = "2.0.0"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-roles",
+]
+
+[[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
