@@ -60,7 +60,8 @@ pub struct Drop {
 }
 
 /// Which part of a canvas is on screen: its middle, in the canvas's units, and how many pixels one
-/// unit takes along each axis.
+/// unit takes along each axis. With `inset-left` and the like, it is the middle of the part that no
+/// ruler covers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Camera {
     pub x: f64,
@@ -115,7 +116,7 @@ pub enum Event {
         at: Point,
     },
     /// A canvas with `watch-camera` came to rest somewhere else, or has another size: `width` and
-    /// `height` are its pixels. Comes once when it is first drawn, too.
+    /// `height` are the pixels of all of it, rulers included. Comes once when it is first drawn, too.
     Camera {
         canvas: String,
         camera: Camera,
