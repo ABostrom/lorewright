@@ -14,28 +14,26 @@ commands:
   - "[[lorewright status]]"
   - "[[lorewright sync]]"
 rules: []
-files:
-  - "[[Sync settings]]"
+files: []
 build_steps: []
 traits: []
 summary: Publish the vault to GitHub and pull in changes made elsewhere, with your own git
 covers:
   - crates/plugins/publish/**
-verified_at: 8fefad3c6b648c83060ff1f8e357ae5cf212b3c7
+verified_at: 1694191a79cb27494d0d8fdced85312450487024
 ---
 # Publish plugin
 
 ## What it does
 
 The bottom bar's **Publish** button and the [[Publish and Pull]] panel, automatic [[Sync]], and
-`status`, `pull`, `publish` and `sync` on the command line. These four commands are the plugin's
-own. Its git plumbing also serves the [[History plugin]].
+`status`, `pull`, `publish` and `sync` on the command line. It asks [[Git and sync]] to do the work,
+so another plugin's panel can stand in for it.
 
-Plain git (any host) and GitHub's own parts are kept apart: only the panel's "paste a GitHub
-address" box knows GitHub, by adding a remote called `github`. To publish to another host, name its
-remote in [[Sync settings]] or make it the branch's upstream.
+Only the panel's "paste a GitHub address" box is GitHub's own: it adds a remote called `github`. To
+publish to another host, name its remote in [[Sync settings]] or make it the branch's upstream.
 
 ## Switching it off
 
-The button, panel and commands go (`lorewright plugins --off publish`). Git still works as it
+The button, panel, commands and automatic sync go (`lorewright plugins --off publish`). Git still works as it
 always did.

@@ -1,0 +1,11 @@
+[package]
+name = "lorewright-sync"
+description = "Lorewright's git and sync engine: what changed, publish, pull, background rounds and a note's history"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-sync-api = { path = "api" }
+toml.workspace = true
