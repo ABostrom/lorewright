@@ -1,6 +1,7 @@
 //! What a canvas holds, and what the pointer does to it. No window in here: every method takes
 //! positions in pixels from the canvas's top left and gives back the events to send.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{Bounds, CursorStyle, Pixels};
@@ -108,10 +109,9 @@ pub struct Board {
     carried: Option<Carried>,
     /// The shape under the pointer.
     pub under: Option<Spot>,
-    /// `focus-hover`: pointing at a shape fades those that aren't near it.
+    /// `focus-hover`: pointing at a shape fades those that aren't lit.
     fades: bool,
-    /// The keys that stay as they are, while the rest is faded.
-    lit: Option<HashSet<String>>,
+    lit: Option<Lit>,
     /// The shape with the keyboard, by key, and whether it was the keyboard that went there.
     focus: Option<(String, bool)>,
     /// Escape gave up the shapes, so the next Tab goes on to what is after the canvas.
@@ -122,6 +122,15 @@ pub struct Board {
     pub target: Option<Option<Spot>>,
     /// Something on screen changed.
     pub dirty: bool,
+}
+
+/// What the user points at, or went to with the keyboard.
+#[derive(PartialEq)]
+struct Lit {
+    /// The key of the shape itself.
+    from: String,
+    /// It, and those it has in `near`.
+    keys: HashSet<String>,
 }
 
 impl Board {
@@ -261,23 +270,24 @@ impl Board {
             .map(|(i, l)| (i, l, self.view.map(l.space)))
     }
 
-    /// Work out which shapes stay as they are: the one pointed at (or with the keyboard), those it
-    /// has in `near`, and those that have it in theirs, which is how a line names its two ends.
+    /// Work out which shapes are lit: the one pointed at (or with the keyboard), those it has in
+    /// `near`, and those that have it in theirs, which is how a line names its two ends.
     fn light(&mut self) {
         let of = |s: Spot| self.item(s).map(|i| i.key.to_string());
-        let key = self
+        let matters = self.fades || self.layers.iter().any(|l| l.glows);
+        let from = self
             .under
             .and_then(of)
             .or_else(|| self.ringed().map(str::to_string))
-            .filter(|k| self.fades && !k.is_empty());
-        let lit = key.map(|key| {
+            .filter(|k| matters && !k.is_empty());
+        let lit = from.map(|from| {
             let items = self.layers.iter().flat_map(|l| &l.items);
-            let mut lit: HashSet<String> = items
-                .filter(|i| i.key.as_ref() == key)
+            let mut keys: HashSet<String> = items
+                .filter(|i| i.key.as_ref() == from)
                 .flat_map(|i| i.near.iter().cloned())
                 .collect();
-            lit.insert(key);
-            lit
+            keys.insert(from.clone());
+            Lit { from, keys }
         });
         if lit != self.lit {
             self.lit = lit;
@@ -285,16 +295,29 @@ impl Board {
         }
     }
 
-    /// Whether a shape is faded, for not being near the one pointed at.
+    pub fn is_lit(&self, item: &Item) -> bool {
+        self.lit
+            .as_ref()
+            .is_some_and(|lit| lit.keys.contains(item.key.as_ref()) || item.near.contains(&lit.from))
+    }
+
+    /// Whether a shape is faded, for not being lit while others are.
     pub fn faded(&self, item: &Item) -> bool {
-        let Some(lit) = &self.lit else {
-            return false;
-        };
-        let at = |k: &String| {
-            self.under.and_then(|s| self.item(s)).map(|i| i.key.as_ref()) == Some(k)
-                || self.ringed() == Some(k)
-        };
-        !lit.contains(item.key.as_ref()) && !item.near.iter().any(at)
+        self.fades && self.lit.is_some() && !self.is_lit(item)
+    }
+
+    /// Whether a shape is drawn at all, wherever it is.
+    pub fn draws(&self, item: &Item) -> bool {
+        item.zooms.has(self.view.times()) && (!item.only_near || self.is_lit(item))
+    }
+
+    /// A shape as it looks now.
+    pub fn look<'a>(&self, item: &'a Item) -> Cow<'a, Item> {
+        if item.glow.is_some() && self.is_lit(item) {
+            item.glowing()
+        } else {
+            Cow::Borrowed(item)
+        }
     }
 
     /// The shape the keyboard went to, to be marked as such.
@@ -313,12 +336,11 @@ impl Board {
 
     /// The first shape on show with a key.
     pub fn spot(&self, key: &str) -> Option<Spot> {
-        let times = self.view.times();
         self.shown().find_map(|(l, layer, _)| {
             let i = layer
                 .items
                 .iter()
-                .position(|i| i.key.as_ref() == key && i.zooms.has(times))?;
+                .position(|i| i.key.as_ref() == key && self.draws(i))?;
             Some((l, i))
         })
     }
@@ -340,7 +362,11 @@ impl Board {
         let mut keys: Vec<(&str, Spot)> = Vec::new();
         for (l, layer, _) in self.shown() {
             for (i, item) in layer.items.iter().enumerate() {
-                if !item.key.is_empty() && item.zooms.has(times) && known.insert(item.key.as_ref()) {
+                if !item.key.is_empty()
+                    && item.zooms.has(times)
+                    && !item.only_near
+                    && known.insert(item.key.as_ref())
+                {
                     keys.push((&item.key, (l, i)));
                 }
             }
@@ -421,11 +447,10 @@ impl Board {
     /// The topmost shape at a point that `fits`. A small one missed by a hair beats a big one
     /// underneath, so a dot on a region needn't be hit exactly.
     fn find(&self, p: P, fits: impl Fn(&Item) -> bool) -> Option<Spot> {
-        let times = self.view.times();
         let mut near: Option<(f64, Spot)> = None;
         for (l, layer, map) in self.shown().rev() {
             for (i, item) in layer.items.iter().enumerate().rev() {
-                if !fits(item) || !item.zooms.has(times) {
+                if !fits(item) || !self.draws(item) {
                     continue;
                 }
                 let off = if matches!(item.kind, Kind::Label(_)) {
@@ -683,12 +708,11 @@ impl Board {
     /// The keys of the shapes in a box, in the canvas's units.
     fn within(&self, chosen: Rect) -> Vec<String> {
         let chosen = self.view.map(Space::World).rect(&chosen);
-        let times = self.view.times();
         let mut seen = HashSet::new();
         let mut keys = Vec::new();
         for (l, layer, map) in self.shown() {
             for (i, item) in layer.items.iter().enumerate() {
-                if item.key.is_empty() || !item.zooms.has(times) || seen.contains(&item.key) {
+                if item.key.is_empty() || !self.draws(item) || seen.contains(&item.key) {
                     continue;
                 }
                 let inside = match item.place(&map, Shift::None) {
