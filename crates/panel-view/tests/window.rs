@@ -83,11 +83,7 @@ impl Bench<'_> {
 
     /// Go to a tab of the gallery.
     fn show_tab(&mut self, tab: &str) {
-        let event = Event::Changed {
-            key: "tabs".into(),
-            value: tab.into(),
-            done: true,
-        };
+        let event = Event::changed("tabs", tab.into(), true);
         let view = self.view.clone();
         self.cx.update(|_, cx| view.update(cx, |v, cx| v.send(event, cx)));
         self.settle();
@@ -201,10 +197,11 @@ impl Panel for Edge {
 
 #[gpui_kit::test]
 fn a_menu_is_as_wide_as_its_words_and_stays_in_the_window(cx: &mut TestAppContext) {
-    let spec = PanelSpec {
-        role: "edge",
-        make: &|_, _| Box::new(Edge),
-        ..SPOILER
+    let spec = {
+        let mut new_panelspec = SPOILER;
+        new_panelspec.role = "edge";
+        new_panelspec.make = &|_, _| Box::new(Edge);
+        new_panelspec
     };
     let mut b = open(spec, cx);
     let shut = b.cx.debug_bounds("state").unwrap();
@@ -243,10 +240,11 @@ impl Panel for Message {
 
 #[gpui_kit::test]
 fn a_button_knows_what_was_just_typed(cx: &mut TestAppContext) {
-    let spec = PanelSpec {
-        role: "message",
-        make: &|_, _| Box::<Message>::default(),
-        ..SPOILER
+    let spec = {
+        let mut new_panelspec = SPOILER;
+        new_panelspec.role = "message";
+        new_panelspec.make = &|_, _| Box::<Message>::default();
+        new_panelspec
     };
     let mut b = open(spec, cx);
     b.click("message");
@@ -633,10 +631,11 @@ impl Panel for Board {
 }
 
 fn board() -> PanelSpec {
-    PanelSpec {
-        role: "board",
-        make: &|_, _| Box::<Board>::default(),
-        ..SPOILER
+    {
+        let mut new_panelspec = SPOILER;
+        new_panelspec.role = "board";
+        new_panelspec.make = &|_, _| Box::<Board>::default();
+        new_panelspec
     }
 }
 
