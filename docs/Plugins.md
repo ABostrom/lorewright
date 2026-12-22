@@ -226,9 +226,9 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 | Point | Kind | When |
 |---|---|---|
 | `note.renamed` | event | as a note is renamed (`files`: old path, new path; `cx.renamed()` has the names); edits join the rename's own change, one undo for both |
-| `note.before-save` | gate | before any save is written; `Err(reason)` refuses the whole change |
-| `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small) |
-| `note.saved` | event | after a save; edits made into the `Ops` are one more checked, undoable change |
+| `note.before-save` | gate | before any save is written; `Err(reason)` refuses the whole change. In the app this and `note.saving` get one second together, then the save goes ahead as typed |
+| `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small); not asked by undo |
+| `note.saved` | event | after a save (in the app: in the background); edits made into the `Ops` are one more checked, undoable change |
 | `render.body` | pipeline | a body's Markdown before it becomes HTML (site, exports, handouts) |
 | `publish.before` | gate | before `publish` or a sync pushes (Publish's own point) |
 | `publish.done` | event | after `publish` or a sync pushed (Publish's own point) |
@@ -430,18 +430,28 @@ sandboxes, be built apart and be replaced one at a time. It is a name, a version
 declared once in a contract crate:
 
 ```rust
-pub const KIN: Function<Of, Vec<Relative>> = Function::new("lorewright.kin", "of");
+pub const KIN: Function<Of, Vec<Relative>> = Function::new("lorewright.kin", "1.0", "of");
 
 // a provider
 fn contracts(&self) -> Vec<Contract> {
     vec![Contract::new("lorewright.kin", "1.0", "Who is related to whom").answer(&KIN, |seat, of| ..)]
 }
 
-// anyone asks; `Problem::Unavailable` is an ordinary answer, to carry on without
+// anyone who says so asks; `Problem::Unavailable`
+fn uses(&self) -> Vec<Use> { vec![KIN.used("Family trees")] }
+// ... `Problem::Unavailable` is an ordinary answer, to carry on without
 let kin = KIN.ask(&seat, &Of { note });
 ```
 
-`ask` goes to the first provider that is on, `ask_all` to every one. The `Seat` holds the vault,
+**Names.** `lorewright.<thing>` is one of ours: its crate is in this repository, and any plugin may
+provide it. Any other contract is `<plugin id>.<thing>`. The manifest check refuses the rest.
+
+**Versions.** The version in a `Function` is the oldest contract that has it. Only a provider of the
+same major version and at least that minor one is asked. Adding a function or a field raises the
+minor version; changing what one means takes a new major one, and a provider can offer both.
+
+`ask` goes to the vault's provider: the one named in `.lorewright/plugins.toml` under `[contracts]`
+(`"lorewright.kin" = "lineage"`), or the first that is on. `ask_all` goes to every one. The `Seat` holds the vault,
 the schema and who will read the answer (`Trust`), so there is no flag to forget: a provider
 works from what that reader may see. Give new fields `#[serde(default)]` and never change what one
 means, and plugins built before the change keep working. A provider that crashes, or ends up asking
@@ -456,7 +466,8 @@ hand. A test in `lorewright-registry` takes every built-in plugin through it and
 
 `Plugin::jobs()` are long work its panels start (`Job`): each says how far it has got with
 `JobCx::progress`, and can be stopped. `Plugin::needs()` names the folders of the vault it uses
-besides the notes (`maps`, `images`), to read or to write.
+besides the notes (`maps`, `images`), to read or to write. [Packages.md](Packages.md) says what a
+packaged plugin sees and may do.
 
 ## Experimental plugins
 

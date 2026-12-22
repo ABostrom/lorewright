@@ -4,16 +4,22 @@
 //! edits, a diff, and what the checker says before and after. [`Plan::commit`] writes the files
 //! atomically (temp file, then rename), refuses if a file changed on disk since it was read, and
 //! records the edits in a [`Journal`] so they can be undone later, even from another session.
+//!
+//! A commit is two halves, for a caller that mustn't wait (the app's window): [`Plan::ask`] is the
+//! slow one, where plugins have their say and nothing is written, and [`Ready::write`] is the quick
+//! one, which runs no plugin code.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::check::check;
 use crate::hook::{self, HookCx};
+use crate::note::Note;
 use crate::types::Schema;
 use crate::vault::Vault;
 
@@ -83,16 +89,13 @@ pub struct Tx<'a> {
     vault: &'a Vault,
     label: String,
     staged: BTreeMap<String, Option<String>>,
+    /// Files as they were when first read here. The change was worked out from this text, so it is
+    /// what must still be there when the change is written.
+    seen: RefCell<BTreeMap<String, Option<String>>>,
 }
 
 fn read_disk(docs: &Path, rel: &str) -> Option<String> {
-    // `..` is taken off here rather than by the system: a plugin's sandbox opens docs/ and the
-    // folders beside it one by one, and a path may not climb out of one.
-    let path = match (rel.strip_prefix("../"), docs.parent()) {
-        (Some(beside), Some(up)) => up.join(beside),
-        _ => docs.join(rel),
-    };
-    std::fs::read(path)
+    std::fs::read(docs.join(rel))
         .ok()
         .map(|b| String::from_utf8_lossy(&b).into_owned())
 }
@@ -112,18 +115,29 @@ impl<'a> Tx<'a> {
             vault,
             label: label.into(),
             staged: BTreeMap::new(),
+            seen: RefCell::default(),
         }
+    }
+
+    /// A file's text on disk, as it was when this transaction first read it.
+    fn first_read(&self, rel: &str) -> Option<String> {
+        self.seen
+            .borrow_mut()
+            .entry(rel.to_string())
+            .or_insert_with(|| self.vault.read_file(rel))
+            .clone()
     }
 
     pub fn label(&self) -> &str {
         &self.label
     }
 
-    /// Current text of a note: staged if changed, else from disk.
+    /// Current text of a note: staged if changed, else from disk (or as a change planned around
+    /// this one leaves it: see [`Vault::read_file`]).
     pub fn read(&self, rel: &str) -> Option<String> {
         match self.staged.get(rel) {
             Some(t) => t.clone(),
-            None => read_disk(&self.vault.docs, rel),
+            None => self.first_read(rel),
         }
     }
 
@@ -145,7 +159,7 @@ impl<'a> Tx<'a> {
     }
 
     /// Work out the edits and run the checker over the result, without writing anything.
-    pub fn plan(self, schema: Option<&Schema>) -> Plan {
+    pub fn plan(mut self, schema: Option<&Schema>) -> Plan {
         let mut edits = Vec::new();
         let deleted: Vec<String> = self
             .staged
@@ -153,14 +167,14 @@ impl<'a> Tx<'a> {
             .filter(|(_, a)| a.is_none())
             .map(|(r, _)| r.clone())
             .collect();
-        for (rel, after) in self.staged {
+        for (rel, after) in std::mem::take(&mut self.staged) {
             // Renaming `leonford` to `Leonford`: on Windows and macOS both names are one file, which
             // already holds the text. Treat the new name as new, so the write isn't dropped and
             // only the old name's delete left (which would delete the note).
             let before = if after.is_some() && case_twin(&rel, &deleted) {
                 None
             } else {
-                read_disk(&self.vault.docs, &rel)
+                self.first_read(&rel)
             };
             let after = after.map(|a| match_line_ends(before.as_deref(), &a));
             if before != after {
@@ -183,6 +197,7 @@ impl<'a> Tx<'a> {
             moved: Vec::new(),
             errors_before,
             errors_after,
+            exact: false,
         }
     }
 }
@@ -196,7 +211,7 @@ fn case_twin(rel: &str, deleted: &[String]) -> bool {
 }
 
 /// A worked-out transaction: look at it, then commit it or drop it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Plan {
     pub label: String,
     docs: PathBuf,
@@ -205,20 +220,46 @@ pub struct Plan {
     pub(crate) moved: Vec<(String, String)>,
     pub errors_before: usize,
     pub errors_after: usize,
+    /// Write exactly this text: an undo puts back what was there, so no plugin rewrites it.
+    exact: bool,
 }
 
-/// Write `text` to `path` so a crash never leaves half a file.
+/// Whether every part of a path is an ordinary name, and none is the git repository.
+fn plain_path(rel: &str) -> bool {
+    !rel.is_empty()
+        && !rel.contains(['\\', ':', '\0'])
+        && rel.split('/').all(|p| {
+            // Windows drops dots and spaces at the end, and knows `.git` as `git~1` too.
+            let name = p.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+            !name.is_empty() && name != ".git" && !name.starts_with("git~")
+        })
+}
+
+/// Write `text` to `path` so a crash never leaves half a file, and so that a link never leads the
+/// text elsewhere: the file beside it is always a new one, and the rename replaces a link at `path`.
 fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::hash::BuildHasher;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("md.lorewright-tmp");
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
+    let mut tries = 0;
+    let (tmp, mut f) = loop {
+        // A new random number each time: nobody can put something in its place beforehand.
+        let n = std::hash::RandomState::new().hash_one(tries);
+        let tmp = path.with_extension(format!("{n:016x}.lorewright-tmp"));
+        match std::fs::File::create_new(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
+            Err(e) => return Err(e),
+        }
+    };
+    let done = (f.write_all(text.as_bytes()))
+        .and_then(|()| f.sync_all())
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    std::fs::rename(&tmp, path)
+    done
 }
 
 impl Plan {
@@ -243,9 +284,81 @@ impl Plan {
         out
     }
 
+    /// Where a note's path ends up after the renames and moves in this change.
+    pub fn follow(&self, rel: &str) -> String {
+        // Each move once: two notes may have swapped names.
+        self.moved.iter().fold(
+            rel.to_string(),
+            |at, (from, to)| {
+                if *from == at { to.clone() } else { at }
+            },
+        )
+    }
+
+    /// The first note this edits whose text wasn't as `vault` has it when the change was worked
+    /// out: `vault` was read earlier, so the edits may rest on text that is gone.
+    pub fn changed_since(&self, vault: &Vault) -> Option<&str> {
+        self.edits
+            .iter()
+            .filter(|e| e.rel.ends_with(".md"))
+            .find(|e| {
+                let was = vault.index_of(&e.rel).map(|i| &vault.notes[i]);
+                let now = e
+                    .before
+                    .as_ref()
+                    .map(|t| Note::parse(e.rel.clone(), &t.replace("\r\n", "\n")));
+                was != now.as_ref()
+            })
+            .map(|e| e.rel.as_str())
+    }
+
     /// Write the edits. Refuses, writing nothing, if any file changed on disk since it was read or
-    /// (with [`Gate::Block`]) if the checker would report more errors.
-    pub fn commit(mut self, gate: Gate, journal: Option<&Journal>) -> Result<Committed, TxError> {
+    /// (with [`Gate::Block`]) if the checker would report more errors. Then plugins hear of the
+    /// save (`note.saved`), and what they change is written too.
+    pub fn commit(self, gate: Gate, journal: Option<&Journal>) -> Result<Committed, TxError> {
+        let docs = self.docs.clone();
+        let mut done = self.ask(gate)?.write(journal)?;
+        done.followed = hook::after_save(&docs, &done.files, journal);
+        Ok(done)
+    }
+
+    /// Ask the plugins about the edits: a gate may refuse the whole change, a pipeline may touch
+    /// each note's text. Nothing is written until [`Ready::write`]. A plugin can be slow, so a
+    /// window asks from the background, or with [`Plan::ask_within`].
+    pub fn ask(self, gate: Gate) -> Result<Ready, TxError> {
+        self.allowed(gate)?;
+        self.ask_plugins()
+    }
+
+    /// [`ask`](Plan::ask), waiting for the plugins at most `limit`. If they aren't done by then the
+    /// edits go ahead as they are ([`Ready::late`]), and what the plugins say later is dropped.
+    pub fn ask_within(self, gate: Gate, limit: Duration) -> Result<Ready, TxError> {
+        self.allowed(gate)?;
+        if !hook::asked_to_save() {
+            return Ok(self.ready());
+        }
+        let asked = self.clone();
+        hook::within(limit, move || asked.ask_plugins()).unwrap_or_else(|| {
+            let what = format!("took over {} ms; saved without it", limit.as_millis());
+            hook::note_trouble(hook::NOTE_SAVING, "", what);
+            Ok(Ready {
+                late: true,
+                ..self.ready()
+            })
+        })
+    }
+
+    fn ready(self) -> Ready {
+        Ready {
+            plan: self,
+            unasked: None,
+            late: false,
+        }
+    }
+
+    /// What can be said without the plugins: there is something to write, the checker allows it,
+    /// and it stays inside the vault.
+    fn allowed(&self, gate: Gate) -> Result<(), TxError> {
         if self.edits.is_empty() {
             return Err(TxError::Nothing);
         }
@@ -257,16 +370,21 @@ impl Plan {
         }
         for e in &self.edits {
             // Notes live under docs/; vault files such as maps/*.json are reached as `../maps/…`.
-            // Nothing may go further out than the vault, or be written by an absolute path.
-            let rest = e.rel.strip_prefix("../").unwrap_or(&e.rel);
-            if !Path::new(rest)
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)))
-            {
+            // Nothing may go further out than the vault, be written by an absolute path, or touch
+            // the git repository, whose hooks run as programs.
+            let beside = if self.docs == hook::vault_root(&self.docs) {
+                None
+            } else {
+                e.rel.strip_prefix("../")
+            };
+            if !plain_path(beside.unwrap_or(&e.rel)) {
                 return Err(TxError::Outside(e.rel.clone()));
             }
         }
-        // Plugins' say: a gate may refuse the whole change; a pipeline may touch each note's text.
+        Ok(())
+    }
+
+    fn ask_plugins(mut self) -> Result<Ready, TxError> {
         let files: Vec<String> = self.edits.iter().map(|e| e.rel.clone()).collect();
         let cx = HookCx {
             root: Some(hook::vault_root(&self.docs)),
@@ -275,22 +393,73 @@ impl Plan {
             ..HookCx::new(hook::NOTE_BEFORE_SAVE)
         };
         hook::gate(&cx).map_err(TxError::Refused)?;
-        if hook::listening(hook::NOTE_SAVING) {
-            for e in &mut self.edits {
-                let Some(after) = e.after.take() else { continue };
-                let one = [e.rel.clone()];
-                let cx = HookCx {
-                    root: Some(hook::vault_root(&self.docs)),
-                    files: &one,
-                    ..HookCx::new(hook::NOTE_SAVING)
-                };
-                e.after = Some(hook::pipeline(&cx, after));
-            }
-            self.edits.retain(|e| e.before != e.after);
-            if self.edits.is_empty() {
-                return Err(TxError::Nothing);
-            }
+        if self.exact || !hook::listening(hook::NOTE_SAVING) {
+            return Ok(self.ready());
         }
+        let unasked = self.edits.clone();
+        for e in &mut self.edits {
+            let Some(after) = e.after.take() else { continue };
+            let one = [e.rel.clone()];
+            let cx = HookCx {
+                root: Some(hook::vault_root(&self.docs)),
+                files: &one,
+                ..HookCx::new(hook::NOTE_SAVING)
+            };
+            e.after = Some(hook::pipeline(&cx, after));
+        }
+        self.edits.retain(|e| e.before != e.after);
+        if self.edits.is_empty() {
+            return Err(TxError::Nothing);
+        }
+        Ok(Ready {
+            unasked: Some(unasked),
+            ..self.ready()
+        })
+    }
+}
+
+/// A change the plugins have had their say on ([`Plan::ask`]), ready to write.
+#[derive(Debug)]
+pub struct Ready {
+    plan: Plan,
+    /// The edits as they were before a pipeline touched them.
+    unasked: Option<Vec<Edit>>,
+    late: bool,
+}
+
+impl Ready {
+    /// What will be written.
+    pub fn edits(&self) -> &[Edit] {
+        &self.plan.edits
+    }
+
+    /// Whether the plugins ran out of time, so the edits are as they were planned.
+    pub fn late(&self) -> bool {
+        self.late
+    }
+
+    /// Drop what the plugins rewrote (their refusal still stands): for text typed on since.
+    pub fn as_planned(mut self) -> Self {
+        if let Some(edits) = self.unasked.take() {
+            self.plan.edits = edits;
+        }
+        self
+    }
+
+    /// See [`Plan::follow`].
+    pub fn follow(&self, rel: &str) -> String {
+        self.plan.follow(rel)
+    }
+
+    /// Write the edits, or nothing if any file changed on disk since it was read. Runs no plugin
+    /// code: telling them of the save is the caller's to do ([`hook::follow_up`]).
+    pub fn write(self, journal: Option<&Journal>) -> Result<Committed, TxError> {
+        self.plan.write(journal)
+    }
+}
+
+impl Plan {
+    fn write(self, journal: Option<&Journal>) -> Result<Committed, TxError> {
         let deleted: Vec<String> = self
             .edits
             .iter()
@@ -343,14 +512,12 @@ impl Plan {
         if let Some(j) = journal {
             j.record(&self.label, &self.edits, &self.moved)?;
         }
-        let files: Vec<String> = self.edits.iter().map(|e| e.rel.clone()).collect();
-        let followed = hook::after_save(&self.docs, &files, journal);
         Ok(Committed {
             label: self.label,
-            files,
+            files: self.edits.into_iter().map(|e| e.rel).collect(),
             errors_before: self.errors_before,
             errors_after: self.errors_after,
-            followed,
+            followed: Vec::new(),
         })
     }
 }
@@ -456,6 +623,11 @@ impl Journal {
                 .join("journal")
                 .join(format!("{name}-{h:016x}")),
         )
+    }
+
+    /// Its folder, where the app also keeps what else it remembers about the vault.
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     fn path(&self, id: u64) -> PathBuf {
@@ -568,10 +740,17 @@ impl Journal {
 
     /// Undo the newest entry: write each file back as it was. Refuses if a file has changed since.
     pub fn undo(&self, vault: &Vault) -> Result<Entry, TxError> {
-        let Some(entry) = self.last() else {
-            return Err(TxError::Nothing);
-        };
-        let reverse = Plan {
+        let (entry, plan) = self.plan_undo(vault)?;
+        plan.commit(Gate::Warn, None)?;
+        self.undone(&entry)?;
+        Ok(entry)
+    }
+
+    /// The newest entry and the change that takes it back. Once that is written (without a
+    /// journal), say so with [`Journal::undone`].
+    pub fn plan_undo(&self, vault: &Vault) -> Result<(Entry, Plan), TxError> {
+        let entry = self.last().ok_or(TxError::Nothing)?;
+        let plan = Plan {
             label: format!("undo: {}", entry.label),
             docs: vault.docs.clone(),
             edits: entry
@@ -587,16 +766,39 @@ impl Journal {
             moved: Vec::new(),
             errors_before: 0,
             errors_after: 0,
+            exact: true,
         };
-        reverse.commit(Gate::Warn, None)?;
-        std::fs::remove_file(self.path(entry.id))?;
-        Ok(entry)
+        Ok((entry, plan))
+    }
+
+    /// Drop an entry that has been taken back.
+    pub fn undone(&self, entry: &Entry) -> std::io::Result<()> {
+        std::fs::remove_file(self.path(entry.id))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn writing_a_file_never_goes_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, secret) = (dir.path().join("a.md"), dir.path().join("secret"));
+        std::fs::write(&secret, "mine").unwrap();
+        std::os::unix::fs::symlink(&secret, &file).unwrap();
+        std::os::unix::fs::symlink(&secret, dir.path().join("a.md.lorewright-tmp")).unwrap();
+        write_atomic(&file, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&secret).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert!(!file.is_symlink());
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            3,
+            "nothing is left over"
+        );
+    }
 
     fn temp_vault(name: &str) -> (PathBuf, Vault) {
         let root = std::env::temp_dir().join(format!("lw-tx-{name}-{}", std::process::id()));
@@ -653,6 +855,36 @@ mod tests {
         );
         assert_eq!(journal.undo(&vault).unwrap().label, "first");
         assert!(!root.join("docs/C.md").exists());
+    }
+
+    #[test]
+    fn only_ordinary_paths_in_the_vault_are_written() {
+        for good in [
+            "A.md",
+            "People/Edda Vey.md",
+            "maps/world.json",
+            ".lorewright/look.toml",
+            "a.git/x.md",
+        ] {
+            assert!(plain_path(good), "{good}");
+        }
+        for bad in [
+            "",
+            "/etc/x",
+            "a//b",
+            "..",
+            "../x",
+            "a/../../x",
+            "./x",
+            "C:/x",
+            "a\\b",
+            ".git/hooks/pre-commit",
+            "docs/.GIT/config",
+            ".git./config",
+            "GIT~1/config",
+        ] {
+            assert!(!plain_path(bad), "{bad}");
+        }
     }
 
     #[test]
@@ -737,5 +969,24 @@ mod tests {
         assert_eq!(journal.entries().len(), 1);
         journal.undo(&vault).unwrap();
         assert_eq!(std::fs::read_to_string(root.join("docs/B.md")).unwrap(), "# B\n");
+    }
+
+    /// A change is held to the text it was worked out from, not to what is there when it is planned.
+    #[test]
+    fn a_change_rests_on_what_it_first_read() {
+        let (root, vault) = temp_vault("first-read");
+        let disk = root.join("docs/B.md");
+        let mut tx = Tx::new(&vault, "edit");
+        let read = tx.read("B.md").unwrap();
+        std::fs::write(&disk, "# B\nTyped meanwhile.\n").unwrap();
+        tx.write("B.md", format!("{read}Added.\n"));
+        let plan = tx.plan(None);
+        assert_eq!(plan.changed_since(&vault), None);
+        assert!(matches!(plan.commit(Gate::Warn, None), Err(TxError::Conflict(_))));
+        assert_eq!(std::fs::read_to_string(&disk).unwrap(), "# B\nTyped meanwhile.\n");
+        // Read afresh, the edit would land, but `vault` is older than the text it rests on.
+        let mut tx = Tx::new(&vault, "edit");
+        tx.write("B.md", "# B\n");
+        assert_eq!(tx.plan(None).changed_since(&vault), Some("B.md"));
     }
 }

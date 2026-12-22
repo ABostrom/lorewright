@@ -77,9 +77,28 @@ pub const SHAPES: &[(&str, &[&str])] = &[
 /// may be dropped on it. `min-zoom` and `max-zoom`: drawn only between them, as times the first view.
 /// `scales`, `opacity`.
 ///
+/// Pointing at a shape, or reaching it with Tab, can change the drawing without asking the panel. That
+/// shape is lit, and so is one that names it in `near` or that it names in its own (a dot's
+/// neighbours; a line's two ends). A lit shape is drawn with its `hover-colour`, `hover-fill` and
+/// `hover-size` where it has them, and one with `only-near` is drawn only while lit. With
+/// `focus-hover` on the canvas, the ones not lit fade.
+///
 /// A shape sent again while it is dragged goes where the panel puts it, so a panel can snap it.
 pub const SHAPE_COMMON: &[&str] = &[
-    "drag", "with", "tip", "accept", "min-zoom", "max-zoom", "scales", "opacity", "cursor",
+    "drag",
+    "with",
+    "tip",
+    "accept",
+    "min-zoom",
+    "max-zoom",
+    "scales",
+    "opacity",
+    "cursor",
+    "near",
+    "only-near",
+    "hover-colour",
+    "hover-fill",
+    "hover-size",
 ];
 
 impl Shape {
@@ -182,6 +201,7 @@ pub fn handle(at: Point) -> Shape {
 /// is in pixels and scrolls, and otherwise one scale serves both. `min-zoom` and `max-zoom` are times the first view. `pan`: `both`, `x`, `y`, `none`.
 /// `keep-inside`: never scroll past the edges. `pick`: what dragging bare canvas does, `pan` (as
 /// without it), `box` (choose shapes) or `draw` (sends [`crate::Event::Dragged`] with no key).
+/// `focus-hover`: while the user points at a shape, those not lit fade ([`SHAPE_COMMON`]).
 /// `hover`: send [`crate::Event::Hovered`], for `shapes` as the pointer comes to one, or for `points`
 /// as it moves at all (tracing a line to the pointer). `watch-camera`: send [`crate::Event::Camera`] when it
 /// comes to rest.

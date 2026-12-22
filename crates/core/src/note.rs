@@ -73,7 +73,7 @@ pub fn plain_links(text: &str) -> String {
 
 static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Za-z_][\w -]*?):(.*)$").unwrap());
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
     /// Path relative to the docs root, with `/` separators.
     pub rel: String,
@@ -83,6 +83,9 @@ pub struct Note {
     /// Frontmatter keys in file order, each with its raw value text (scalars and lists alike).
     pub meta: Vec<(String, String)>,
     pub components: Vec<String>,
+    /// The line of the file, from 1, that `body` starts on: with frontmatter, its closing `---`,
+    /// whose line break is the body's first character.
+    pub body_line: usize,
     pub body: String,
 }
 
@@ -96,11 +99,19 @@ impl Note {
     pub fn parse(rel: String, text: &str) -> Self {
         let (fm, body) = split_frontmatter(text);
         let meta = fm.map(parse_meta).unwrap_or_default();
-        Self::from_parts(rel, fm.is_some(), meta, body.to_string())
+        let before = &text[..text.len() - body.len()];
+        let line = before.matches('\n').count() + 1;
+        Self::from_parts(rel, fm.is_some(), meta, line, body.to_string())
     }
 
     /// A note from what [`Note::parse`] finds in its text: how a plugin's sandbox is sent one.
-    pub fn from_parts(rel: String, has_frontmatter: bool, meta: Vec<(String, String)>, body: String) -> Self {
+    pub fn from_parts(
+        rel: String,
+        has_frontmatter: bool,
+        meta: Vec<(String, String)>,
+        body_line: usize,
+        body: String,
+    ) -> Self {
         let stem = rel
             .rsplit('/')
             .next()
@@ -118,6 +129,7 @@ impl Note {
             has_frontmatter,
             meta,
             components,
+            body_line,
             body,
         }
     }

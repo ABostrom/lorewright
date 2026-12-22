@@ -1,0 +1,13 @@
+[package]
+name = "generate"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+lorewright-plugin-kit.workspace = true
+lorewright-generate = { path = "../../crates/plugins/generate" }

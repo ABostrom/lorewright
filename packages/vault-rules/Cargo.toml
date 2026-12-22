@@ -1,0 +1,13 @@
+[package]
+name = "vault-rules"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+lorewright-plugin-kit.workspace = true
+lorewright-vault-rules = { path = "../../crates/plugins/vault-rules" }

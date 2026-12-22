@@ -5,6 +5,9 @@
 //! In the dock, a dropped panel leaves a [`Vacant`] one in its tab: never drawn, but saved in the
 //! layout under the same name. So the panel's place survives restarts and saved workspaces, and
 //! switching the plugin back on puts a new panel exactly there.
+//!
+//! A panel can come in two makes, an old view and a 2.0 panel ([`crate::new_panels`]), which share
+//! one place. The setting for 2.0 panels says which is made.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,8 +18,9 @@ use gpui_kit::component::dock::{
     BasePanel, BasePanelView, DockArea, InsertTarget, NodeId, PaneRef, PaneTree, Panel, PanelEvent, PanelId,
 };
 use gpui_kit::*;
-use lorewright_plugin_ui::{Status, Unsaved, ViewSpec};
+use lorewright_plugin_ui::{Status, StatusButton, Unsaved, ViewSpec};
 
+use crate::new_panels::{self, Offer};
 use crate::plugins::LoreHost;
 use crate::workspaces::{self, PanelSlot, Panels};
 
@@ -51,7 +55,9 @@ impl Render for Vacant {
 /// A panel that has been made.
 struct Live {
     slot: PanelSlot,
-    /// Its status button, if it keeps one (then it has no plain button).
+    /// It is the 2.0 one.
+    new: bool,
+    /// Gives its status button, while it has one (then it has no plain button).
     status: Option<Status>,
     unsaved: Option<Unsaved>,
     _redraw: Option<Subscription>,
@@ -60,7 +66,10 @@ struct Live {
 /// One panel a plugin offers, made or not.
 struct Seat {
     plugin: &'static str,
-    spec: ViewSpec,
+    /// Its name in the dock.
+    panel: &'static str,
+    old: Option<ViewSpec>,
+    new: Option<&'static Offer>,
     vacant: PanelSlot,
     live: Option<Live>,
     on: bool,
@@ -81,28 +90,40 @@ impl PluginPanels {
     /// Every panel the plugins offer, none of them made yet, known to the dock by name.
     pub fn new(host: Rc<LoreHost>, redraw: Rc<dyn Fn(&mut App)>, cx: &mut App) -> Self {
         let in_dock = InDock::default();
-        let mut seats = Vec::new();
+        let mut offered = Vec::new();
         for p in crate::plugins::with_views() {
-            for spec in p.views() {
-                let vacant = cx.new(|cx| Vacant {
-                    panel: spec.panel,
-                    focus_handle: cx.focus_handle(),
-                });
-                let vacant = PanelSlot::new(vacant, spec.label, spec.home);
-                in_dock.borrow_mut().insert(spec.panel, vacant.view.clone());
-                let views = in_dock.clone();
-                gpui_kit::component::dock::register_panel(cx, spec.panel, move |_, _, _| {
-                    views.borrow()[spec.panel].clone()
-                });
-                seats.push(Seat {
-                    plugin: p.info().id,
-                    spec,
-                    vacant,
-                    live: None,
-                    on: false,
-                });
+            for old in p.views() {
+                let new = new_panels::all().iter().find(|o| o.panel == old.panel);
+                offered.push((p.info().id, old.panel, old.label, old.home, Some(old), new));
             }
         }
+        for o in new_panels::all() {
+            if offered.iter().all(|(_, panel, ..)| *panel != o.panel) {
+                offered.push((o.plugin, o.panel, o.spec.title, o.home, None, Some(o)));
+            }
+        }
+        let seat = |(plugin, panel, label, home, old, new)| {
+            let vacant = cx.new(|cx| Vacant {
+                panel,
+                focus_handle: cx.focus_handle(),
+            });
+            let vacant = PanelSlot::new(vacant, label, home);
+            in_dock.borrow_mut().insert(panel, vacant.view.clone());
+            let views = in_dock.clone();
+            gpui_kit::component::dock::register_panel(cx, panel, move |_, _, _| {
+                views.borrow()[panel].clone()
+            });
+            Seat {
+                plugin,
+                panel,
+                old,
+                new,
+                vacant,
+                live: None,
+                on: false,
+            }
+        };
+        let seats = offered.into_iter().map(seat).collect();
         PluginPanels {
             host,
             seats,
@@ -112,36 +133,49 @@ impl PluginPanels {
     }
 
     /// Make the panels of the plugins that are on and drop the others, each keeping its place in
-    /// the dock. `opened` says a vault was just opened, which new panels are then told.
+    /// the dock. `new` shows the 2.0 panels where there are any. `opened` says a vault was just
+    /// opened, which new panels are then told.
     pub fn follow(
         &mut self,
         on: impl Fn(&str) -> bool,
+        new: bool,
         opened: bool,
         area: &Entity<DockArea>,
         window: &mut Window,
         cx: &mut App,
     ) {
         for seat in &mut self.seats {
-            seat.on = on(seat.plugin);
-            if seat.on {
-                if seat.live.is_none() {
+            let make = match (seat.new.filter(|_| new), &seat.old) {
+                (Some(new), _) => Some(Make::New(new)),
+                (None, Some(old)) => Some(Make::Old(old)),
+                (None, None) => None,
+            };
+            seat.on = make.is_some() && on(seat.plugin);
+            if let Some(make) = make.filter(|_| seat.on) {
+                // The other make goes, unless it holds work that isn't saved.
+                let other = |l: &mut Live| l.new != make.is_new() && (opened || !l.holds_work(cx));
+                let before = match seat.live.take_if(other) {
+                    Some(live) => live.slot,
+                    None => seat.vacant.clone(),
+                };
+                let live = seat.live.get_or_insert_with(|| {
                     self.host.opening.set(opened);
-                    seat.live = Some(make(&seat.spec, &self.host, &self.redraw, window, cx));
+                    let live = make.live(&self.host, &self.redraw, window, cx);
                     self.host.opening.set(false);
-                }
-                let slot = &seat.live.as_ref().unwrap().slot;
+                    live
+                });
                 self.in_dock
                     .borrow_mut()
-                    .insert(seat.spec.panel, slot.view.clone());
-                area.update(cx, |area, cx| swap(area, &seat.vacant, slot, window, cx));
+                    .insert(seat.panel, live.slot.view.clone());
+                area.update(cx, |area, cx| swap(area, &before, &live.slot, window, cx));
             } else if let Some(live) = &seat.live {
                 self.in_dock
                     .borrow_mut()
-                    .insert(seat.spec.panel, seat.vacant.view.clone());
+                    .insert(seat.panel, seat.vacant.view.clone());
                 area.update(cx, |area, cx| swap(area, &live.slot, &seat.vacant, window, cx));
                 // Work not saved yet waits, out of sight, for the plugin to come back on. It
                 // belongs to this vault, so opening another lets it go.
-                if opened || !live.unsaved.as_ref().is_some_and(|f| f(cx)) {
+                if opened || !live.holds_work(cx) {
                     seat.live = None;
                 }
             }
@@ -153,7 +187,7 @@ impl PluginPanels {
         self.seats
             .iter()
             .filter(|s| s.on)
-            .filter_map(|s| Some((s.spec.panel, s.live.as_ref()?.slot.clone())))
+            .filter_map(|s| Some((s.panel, s.live.as_ref()?.slot.clone())))
             .collect()
     }
 
@@ -167,42 +201,72 @@ impl PluginPanels {
             plugins: panels.plugins.clone(),
         };
         for s in self.seats.iter().filter(|s| !s.on) {
-            if workspaces::CORE_PANELS.contains(&s.spec.panel) {
-                out.plugins.push((s.spec.panel, s.vacant.clone()));
+            if workspaces::CORE_PANELS.contains(&s.panel) {
+                out.plugins.push((s.panel, s.vacant.clone()));
             }
         }
         out
     }
 
-    /// The status buttons of the panels that keep one, by panel name.
-    pub fn statuses(&self) -> impl Iterator<Item = (&'static str, &Status)> {
-        self.seats
-            .iter()
-            .filter(|s| s.on)
-            .filter_map(|s| Some((s.spec.panel, s.live.as_ref()?.status.as_ref()?)))
+    /// The panels that keep a status button in place of a plain one, by name, with the button
+    /// while they show it.
+    pub fn statuses(&self, cx: &App) -> Vec<(&'static str, Option<StatusButton>)> {
+        let live = self.seats.iter().filter(|s| s.on);
+        live.filter_map(|s| {
+            let live = s.live.as_ref()?;
+            let button = live.status.as_ref()?(cx);
+            // A 2.0 panel may give one or not. It keeps its plain button for as long as it doesn't.
+            (!live.new || button.is_some()).then_some((s.panel, button))
+        })
+        .collect()
     }
 }
 
-fn make(
-    spec: &ViewSpec,
-    host: &Rc<LoreHost>,
-    redraw: &Rc<dyn Fn(&mut App)>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Live {
-    let made = (spec.make)(host.clone(), window, cx);
-    let status = made.status.clone();
-    let unsaved = made.unsaved.clone();
-    // A panel with a status button redraws the bars when it changes.
-    let _redraw = status.is_some().then(|| {
-        let redraw = redraw.clone();
-        (made.observe)(cx, Box::new(move |cx| redraw(cx)))
-    });
-    Live {
-        slot: PanelSlot::from_view(made, spec.label, spec.home),
-        status,
-        unsaved,
-        _redraw,
+impl Live {
+    fn holds_work(&self, cx: &App) -> bool {
+        self.unsaved.as_ref().is_some_and(|f| f(cx))
+    }
+}
+
+/// Which of a seat's panels to make.
+enum Make<'a> {
+    Old(&'a ViewSpec),
+    New(&'static Offer),
+}
+
+impl Make<'_> {
+    fn is_new(&self) -> bool {
+        matches!(self, Make::New(_))
+    }
+
+    fn live(
+        &self,
+        host: &Rc<LoreHost>,
+        redraw: &Rc<dyn Fn(&mut App)>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Live {
+        let (made, label, home) = match self {
+            Make::Old(v) => ((v.make)(host.clone(), window, cx), v.label, v.home),
+            Make::New(o) => {
+                let made = lorewright_panel_view::made(o.spec.clone(), new_panels::env(o, host), window, cx);
+                (made, o.spec.title, o.home)
+            }
+        };
+        let status = made.status.clone();
+        let unsaved = made.unsaved.clone();
+        // A panel with a status button redraws the bars when it changes.
+        let _redraw = status.is_some().then(|| {
+            let redraw = redraw.clone();
+            (made.observe)(cx, Box::new(move |cx| redraw(cx)))
+        });
+        Live {
+            slot: PanelSlot::from_view(made, label, home),
+            new: self.is_new(),
+            status,
+            unsaved,
+            _redraw,
+        }
     }
 }
 
@@ -291,7 +355,7 @@ mod tests {
             let (area, _skin) = DockSkin::dock_area("test", Some(1), window, cx);
             let host = Rc::new(LoreHost::new(lore));
             let mut p = PluginPanels::new(host, Rc::new(|_| {}), cx);
-            p.follow(|_| true, false, &area, window, cx);
+            p.follow(|_| true, false, false, &area, window, cx);
 
             // Two groups in the middle: Family is the second group's middle tab, on show.
             let layout = |names: &[&str], active, cx: &App| {
@@ -311,14 +375,14 @@ mod tests {
             let family = slot(&p, "FamilyTree").view.view().downgrade();
 
             // Off: the place is kept, the panel isn't.
-            p.follow(|id| id != "lineage", false, &area, window, cx);
+            p.follow(|id| id != "lineage", false, false, &area, window, cx);
             assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
             assert!(p.on().iter().all(|(n, _)| *n != "FamilyTree"));
             let saved = area.read(cx).dump(cx);
 
             // On again, after the layout was saved and loaded: a new panel in the same tab.
             area.update(cx, |area, cx| area.load(saved, window, cx)).unwrap();
-            p.follow(|_| true, false, &area, window, cx);
+            p.follow(|_| true, false, false, &area, window, cx);
             assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
             let again = slot(&p, "FamilyTree");
             assert!(again.is_shown(area.read(cx), cx));
@@ -326,24 +390,67 @@ mod tests {
         });
     }
 
+    /// The setting for 2.0 panels swaps one make for the other in the same tab.
+    #[gpui_kit::test]
+    fn new_panels_take_the_old_ones_places(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::component::init);
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let lore = cx.new(|_| Lore::new());
+            let (area, _skin) = DockSkin::dock_area("test", Some(1), window, cx);
+            let mut p = PluginPanels::new(Rc::new(LoreHost::new(lore)), Rc::new(|_| {}), cx);
+            p.follow(|_| true, false, false, &area, window, cx);
+            let layout = ["GraphView", "FamilyTree", "ClaimsView"]
+                .iter()
+                .fold(DockLayout::tabs(), |t, n| t.panel_view(slot(&p, n).view, cx))
+                .active_index(1);
+            area.update(cx, |area, cx| area.set_center(layout, window, cx));
+            let before = tabs(area.read(cx), DockPlacement::Center, cx);
+            let is_new = |p: &PluginPanels, name: &str| {
+                let seat = p.seats.iter().find(|s| s.panel == name).unwrap();
+                seat.live.as_ref().map(|l| l.new)
+            };
+            assert_eq!(is_new(&p, "FamilyTree"), Some(false));
+            assert_eq!(is_new(&p, "widget-gallery.all"), None);
+
+            p.follow(|_| true, true, false, &area, window, cx);
+            assert_eq!(is_new(&p, "FamilyTree"), Some(true));
+            assert_eq!(is_new(&p, "MapView"), Some(false), "it has no 2.0 panel");
+            assert!(p.on().iter().any(|(n, _)| *n == "widget-gallery.all"));
+            assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
+
+            p.follow(|_| true, false, false, &area, window, cx);
+            assert_eq!(is_new(&p, "FamilyTree"), Some(false));
+            assert!(p.on().iter().all(|(n, _)| *n != "widget-gallery.all"));
+            assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
+        });
+    }
+
     /// A dropped panel is freed, whichever plugin made it: nothing it listens to keeps it alive.
     #[gpui_kit::test]
     fn switching_off_frees_every_panel(cx: &mut TestAppContext) {
         cx.update(gpui_kit::component::init);
+        for new in [false, true] {
+            frees_every_panel(new, cx);
+        }
+    }
+
+    fn frees_every_panel(new: bool, cx: &mut TestAppContext) {
         let window = cx.add_empty_window();
         let (_p, _area, views) = window.update(|window, cx| {
             let lore = cx.new(|_| Lore::new());
             let (area, _skin) = DockSkin::dock_area("test", Some(1), window, cx);
             let mut p = PluginPanels::new(Rc::new(LoreHost::new(lore)), Rc::new(|_| {}), cx);
-            p.follow(|_| true, false, &area, window, cx);
+            p.follow(|_| true, new, false, &area, window, cx);
             let made = p.on();
-            assert_eq!(made.len(), p.seats.len());
+            let all = p.seats.iter().filter(|s| new || s.old.is_some());
+            assert_eq!(made.len(), all.count());
             let views: Vec<_> = made
                 .iter()
                 .map(|(n, s)| (*n, s.view.view().downgrade()))
                 .collect();
             drop(made);
-            p.follow(|_| false, false, &area, window, cx);
+            p.follow(|_| false, new, false, &area, window, cx);
             (p, area, views)
         });
         window.run_until_parked();

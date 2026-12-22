@@ -236,10 +236,9 @@ pub fn apply_built_in(
     let Some(spec) = built_in(p).into_iter().find(|w| w.name == name) else {
         return false;
     };
-    let views: Vec<(Slot, &PanelSlot)> = crate::plugins::with_views()
+    let views: Vec<(Slot, &PanelSlot)> = crate::new_panels::places(crate::new_panels::on())
         .into_iter()
-        .flat_map(|u| u.views())
-        .filter_map(|v| Some((slot_in(v.slots, name)?, p.plugin(v.panel)?)))
+        .filter_map(|(panel, slots)| Some((slot_in(&slots, name)?, p.plugin(panel)?)))
         .collect();
     let layout = |dock: DockPlacement, cx: &App| {
         let note = (spec.note == dock).then_some(&p.editor);

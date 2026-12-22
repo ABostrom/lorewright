@@ -1,0 +1,89 @@
+# What scripts/compare-packages.py runs. Notes are Renascitur's; `!` may change the vault.
+plugins
+commands --json
+rules
+callouts
+callouts --css
+settings
+hooks
+# vault-rules, lore-rules
+check
+check --json
+check --summary
+!fix --all
+# ties
+ties Ishna
+ties Ishna --json
+kin Ishna
+kin Ishna --up 4 --json
+kin
+kin NoSuchNote
+kin --bogus
+relation Ishna Vecna
+path Ishna Vecna
+path Ishna Vecna --via affiliation
+sides
+sides "The Flamebound"
+tensions
+tensions --json
+# graph
+refs Vecna
+refs Vecna --depth 2 --json
+around Vecna --depth 2 --where character
+chains Ishna Vecna
+find "black sun"
+find Vecna --json --limit 5
+# lineage, roles, knowledge
+family Ishna
+family Vecna --json
+titles
+titles "Kheros Medani" --json
+claims Vecna
+lies
+believes Vecna
+who-knows "Vecna#^x"
+view-as Ishna Vecna
+# timeline, calendar
+timeline
+timeline --json
+when Vecna
+between Ishna Vecna
+alive "1A 100"
+!date set Vecna "1A 100"
+!dates migrate
+calendar
+calendar day "1A 100"
+# generate
+gen list
+gen nonsense
+gen village --seed 7
+!gen village --seed 7 --lock
+!gen village --seed 7 --save draft.json
+gen --request nowhere.json
+# maps
+here 0.5,0.5
+trace 0.4,0.4 0.5,0.5
+maps list
+maps find "Magnus's Rest"
+!maps new Magisteria images/maps/renascita-map.jpg
+!maps place Renascita Vecna --at 0.5,0.5
+!build
+!build --steps place-maps
+# handouts
+handouts
+handouts --json
+!handout "The Khadi's Summons" --out out/khadi.html
+!handouts --export html --out out
+# export, import, site
+!export json --out out
+!export foundry --out out
+!export json --out out --audience gm
+!export nonsense --out out
+!import markdown docs/Races
+!site --out out
+!site --out out --public
+# saving, with every save hook on
+!plugins --on stamp,writing-aids,claim-tools
+!set Vecna status draft
+!undo
+actions Vecna

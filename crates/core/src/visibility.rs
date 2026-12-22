@@ -11,6 +11,8 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use regex::Regex;
 
+use crate::vault::Vault;
+
 /// How far a reader is trusted, least first. What is hidden from one level is hidden from every
 /// level before it too. Who they are is the vault's business: in a game, `Shared` is the players and
 /// `Full` the GM.
@@ -51,6 +53,82 @@ pub trait Hider: Send + Sync {
 pub fn hidden(body: &str) -> Vec<Hidden> {
     let now = crate::snapshot::current();
     now.hiders.iter().flat_map(|h| h.hidden(body)).collect()
+}
+
+/// Whether a note is for anyone but the vault's keeper: not under `Story/`, and not `publish: false`.
+pub fn is_published(rel: &str, publish: Option<&str>) -> bool {
+    let p = publish.map(|v| v.trim().trim_matches(['\'', '"']).to_lowercase());
+    !rel.starts_with("Story/") && !matches!(p.as_deref(), Some("false" | "no"))
+}
+
+/// The names of the files the notes link or show, lowercase.
+fn files_named(notes: &[crate::Note]) -> std::collections::HashSet<String> {
+    let name = |target: &str| {
+        let path = target.split(['#', '|']).next().unwrap_or(target);
+        path.rsplit('/').next().unwrap_or(path).trim().to_lowercase()
+    };
+    let mut out = std::collections::HashSet::new();
+    for n in notes {
+        for text in n.meta.iter().map(|(_, v)| v.as_str()).chain([n.body.as_str()]) {
+            out.extend(crate::note::links(text).iter().map(|t| name(t)));
+            // `![](images/a.png)`, and a field that is just a path.
+            for (_, rest) in text.match_indices("](").map(|(i, m)| text.split_at(i + m.len())) {
+                if let Some((path, _)) = rest.split_once([')', '\n']) {
+                    out.insert(name(&path.replace("%20", " ")));
+                }
+            }
+        }
+        out.extend(n.meta.iter().map(|(_, v)| name(v.trim_matches(['\'', '"']))));
+    }
+    out
+}
+
+/// The vault as a reader trusted this far may see it: the notes that are published
+/// ([`is_published`]), every body cut, and of the other files' names only those the notes left
+/// mention. The same value for the same vault and plugins, so what is worked out from it can be kept.
+pub fn for_reader(vault: &Vault, trust: Trust) -> std::borrow::Cow<'_, Vault> {
+    use std::borrow::Cow;
+    use std::sync::{Arc, Mutex};
+    type Cut = (u64, Trust, Arc<crate::snapshot::Snapshot>, Arc<Vault>);
+    static LAST: Mutex<Vec<Cut>> = Mutex::new(Vec::new());
+    if trust == Trust::Full {
+        return Cow::Borrowed(vault);
+    }
+    let now = crate::snapshot::current();
+    let known = LAST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find_map(|(stamp, t, s, v)| {
+            (*stamp == vault.stamp() && *t == trust && Arc::ptr_eq(s, &now)).then(|| v.clone())
+        });
+    if let Some(v) = known {
+        return Cow::Owned((*v).clone());
+    }
+    let (seen, kept_back): (Vec<_>, Vec<_>) =
+        (vault.notes.iter()).partition(|n| is_published(&n.rel, n.field("publish")));
+    let kept_back: Vec<String> = kept_back.iter().map(|n| n.rel.clone()).collect();
+    let changed: Vec<_> = seen
+        .into_iter()
+        .filter_map(|n| {
+            let body = cut(&n.body, trust);
+            (body != n.body).then(|| crate::Note { body, ..n.clone() })
+        })
+        .collect();
+    let mut out = vault.clone();
+    out.sync(changed, &kept_back);
+    let named = files_named(&out.notes);
+    let mut files = out.files();
+    files.retain(|f| named.contains(&f.rsplit('/').next().unwrap_or(f).to_lowercase()));
+    out.set_files(files);
+    // The text of files a planned change holds is uncut, so none of it goes along.
+    out.set_planned([]);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.len() >= 4 {
+        last.remove(0);
+    }
+    last.push((vault.stamp(), trust, now, Arc::new(out.clone())));
+    Cow::Owned(out)
 }
 
 /// The body without the lines hidden from readers trusted this far.

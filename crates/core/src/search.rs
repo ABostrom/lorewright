@@ -212,9 +212,98 @@ fn names_of(vault: &Vault, i: usize) -> Vec<String> {
     names
 }
 
+/// Every note's names (name and aliases, as [`names_of`] gives them) with their lower-case forms,
+/// read once so a pass over many notes doesn't re-read them for each.
+pub struct AllNames(Vec<Vec<(String, String)>>);
+
+impl AllNames {
+    pub fn of(vault: &Vault) -> Self {
+        AllNames(
+            (0..vault.notes.len())
+                .map(|j| {
+                    names_of(vault, j)
+                        .into_iter()
+                        .map(|n| {
+                            let low = n.to_lowercase();
+                            (n, low)
+                        })
+                        .collect()
+                })
+                .collect(),
+        )
+    }
+
+    /// Other notes' names and aliases that hold one of note `i`'s names as a whole word: "Vel"
+    /// inside "Vel Harrow", "2026-09-21" inside "2026-09-21 Design sync". Words that say the
+    /// longer name are about that note, not this one.
+    pub fn longer(&self, i: usize) -> Vec<String> {
+        let ours = &self.0[i];
+        let mut words: Option<Vec<regex::Regex>> = None;
+        let mut out: Vec<String> = Vec::new();
+        for (j, theirs) in self.0.iter().enumerate() {
+            if j == i {
+                continue;
+            }
+            for (other, low) in theirs {
+                // Cheap test first: most names hold none of ours at all.
+                if !ours
+                    .iter()
+                    .any(|(_, n)| low.len() > n.len() && low.contains(n.as_str()))
+                {
+                    continue;
+                }
+                let words = words.get_or_insert_with(|| {
+                    ours.iter()
+                        .filter_map(|(n, _)| {
+                            regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(n))).ok()
+                        })
+                        .collect()
+                });
+                if words.iter().any(|w| w.is_match(other))
+                    && !ours.iter().any(|(_, n)| n == low)
+                    && !out.iter().any(|o| o.eq_ignore_ascii_case(other))
+                {
+                    out.push(other.clone());
+                }
+            }
+        }
+        out.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
+        out
+    }
+}
+
+/// Other notes' names and aliases that hold one of note `i`'s names as a whole word (see
+/// [`AllNames::longer`]).
+pub fn longer_names(vault: &Vault, i: usize) -> Vec<String> {
+    AllNames::of(vault).longer(i)
+}
+
+/// A pattern for any of `names` as whole words, or None when there are none.
+fn any_of(names: &[String]) -> Option<regex::Regex> {
+    if names.is_empty() {
+        return None;
+    }
+    let alts: Vec<String> = names.iter().map(|n| regex::escape(n)).collect();
+    regex::Regex::new(&format!(r"(?i)\b(?:{})\b", alts.join("|"))).ok()
+}
+
+/// `s` with every match of `re` (when there is one) turned into spaces, so positions stay put.
+fn blank<'a>(re: Option<&regex::Regex>, s: &'a str) -> std::borrow::Cow<'a, str> {
+    match re {
+        Some(re) => re.replace_all(s, |c: &regex::Captures| " ".repeat(c[0].len())),
+        None => std::borrow::Cow::Borrowed(s),
+    }
+}
+
 /// Every line of another note's body that names note `i` (or an alias) as a whole word outside any
 /// link. One per line; stops after `limit`.
 pub fn unlinked_mentions(vault: &Vault, i: usize, limit: usize) -> Vec<Mention> {
+    unlinked_mentions_in(vault, &AllNames::of(vault), i, limit)
+}
+
+/// As [`unlinked_mentions`], with every note's names read once beforehand ([`AllNames::of`]), for
+/// passes over many notes.
+pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usize) -> Vec<Mention> {
     let names = names_of(vault, i);
     if names.is_empty() {
         return Vec::new();
@@ -224,33 +313,26 @@ pub fn unlinked_mentions(vault: &Vault, i: usize, limit: usize) -> Vec<Mention> 
         return Vec::new();
     };
     let links = regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern");
+    let longer = any_of(&all.longer(i));
     let mut out = Vec::new();
     for (j, n) in vault.notes.iter().enumerate() {
-        // Most notes never say the name: skip them without reading the file.
+        // Most notes never say the name: skip them without going line by line.
         if j == i || !re.is_match(&n.body) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(vault.docs.join(&n.rel)) else {
-            continue;
-        };
-        let mut in_fm = text.starts_with("---");
-        for (k, line) in text.lines().enumerate() {
-            if in_fm {
-                if k > 0 && line.trim() == "---" {
-                    in_fm = false;
-                }
-                continue;
-            }
+        for (k, line) in n.body.lines().enumerate() {
             if line.trim_start().starts_with('#') {
                 continue;
             }
-            // Blank out links so a name inside one doesn't count.
+            // Blank out links so a name inside one doesn't count, and other notes' longer names
+            // that hold this one ("Vel" in "Vel Harrow").
             let plain = links.replace_all(line, |c: &regex::Captures| " ".repeat(c[0].len()));
+            let plain = blank(longer.as_ref(), &plain);
             if let Some(m) = re.find(&plain) {
                 out.push(Mention {
                     hit: Hit {
                         note: j,
-                        line: k + 1,
+                        line: n.body_line + k,
                         text: snippet(line, m.start()),
                     },
                     said: line[m.start()..m.end()].to_string(),
@@ -267,8 +349,16 @@ pub fn unlinked_mentions(vault: &Vault, i: usize, limit: usize) -> Vec<Mention> 
 /// `line` with its first unlinked `said` made into a link to `target` (`[[target]]`, or
 /// `[[target|said]]` when the words differ from the name). None if it isn't there any more.
 pub fn link_in_line(line: &str, said: &str, target: &str) -> Option<String> {
+    link_in_line_except(line, said, target, &[])
+}
+
+/// As [`link_in_line`], skipping `said` where it is part of one of the `longer` names (from
+/// [`longer_names`]).
+pub fn link_in_line_except(line: &str, said: &str, target: &str, longer: &[String]) -> Option<String> {
     let links = regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern");
     let plain = links.replace_all(line, |c: &regex::Captures| " ".repeat(c[0].len()));
+    let longer = any_of(longer);
+    let plain = blank(longer.as_ref(), &plain);
     let re = regex::Regex::new(&format!(r"\b{}\b", regex::escape(said))).ok()?;
     let m = re.find(&plain)?;
     let link = if said == target {
@@ -302,6 +392,26 @@ mod tests {
             Some("| [[Unimus\\|Old Lion]] | x |")
         );
         assert_eq!(link_in_line("[[Vialux]] only", "Vialux", "Vialux"), None);
+    }
+
+    #[test]
+    fn mentions_give_the_line_of_the_file() {
+        // In memory alone: nothing is read from the disk.
+        let mut v = Vault::empty();
+        let with = "---\ntitle: Edda\n---\n# Edda\n\n[[Edda]] and Edda left.\n";
+        v.put_many([
+            ("Edda.md", Some("Text.\n")),
+            ("With.md", Some(with)),
+            ("Without.md", Some("Saw Edda.\n")),
+            ("Empty.md", Some("---\n---\nEdda.\n")),
+        ]);
+        let said = unlinked_mentions(&v, v.index_of("Edda.md").unwrap(), 10);
+        let at: Vec<_> = said
+            .iter()
+            .map(|m| (v.notes[m.hit.note].stem.as_str(), m.hit.line))
+            .collect();
+        assert_eq!(at, [("With", 6), ("Without", 1), ("Empty", 3)]);
+        assert_eq!(with.lines().nth(5), Some("[[Edda]] and Edda left."));
     }
 
     #[test]
@@ -390,5 +500,50 @@ mod tests {
             link_in_line("See [[Lion's Rest]].", "Lion's Rest", "Lion's Rest"),
             None
         );
+    }
+
+    #[test]
+    fn a_name_inside_a_longer_name_is_not_a_mention() {
+        let root = std::env::temp_dir().join(format!("lw-longer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/Vel.md"), "# Vel\n").unwrap();
+        std::fs::write(
+            root.join("docs/Vel Harrow.md"),
+            "---\naliases: [Old Harrow]\n---\n# Vel Harrow\nVel Harrow is a town.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("docs/B.md"),
+            "# B\nThe road to Vel Harrow is long.\nPast vel harrow, then Vel itself.\nOld Harrow says nothing.\n",
+        )
+        .unwrap();
+        let v = Vault::open(&root).unwrap();
+        let vel = v.index_of("Vel.md").unwrap();
+        assert_eq!(longer_names(&v, vel), vec!["Vel Harrow".to_string()]);
+        let m = unlinked_mentions(&v, vel, 10);
+        let at: Vec<(String, usize)> = m
+            .iter()
+            .map(|m| (v.notes[m.hit.note].stem.clone(), m.hit.line))
+            .collect();
+        assert_eq!(at, vec![("B".to_string(), 3)]);
+        assert_eq!(m[0].said, "Vel");
+        assert_eq!(
+            link_in_line_except(
+                "Past vel harrow, then Vel itself.",
+                "Vel",
+                "Vel",
+                &longer_names(&v, vel)
+            )
+            .as_deref(),
+            Some("Past vel harrow, then [[Vel]] itself.")
+        );
+        // The longer note still finds its own mentions, by name and by alias.
+        let harrow = v.index_of("Vel Harrow.md").unwrap();
+        let lines: Vec<usize> = unlinked_mentions(&v, harrow, 10)
+            .iter()
+            .map(|m| m.hit.line)
+            .collect();
+        assert_eq!(lines, vec![2, 3, 4]);
     }
 }

@@ -12,20 +12,24 @@ mod highlight;
 mod hover;
 mod look;
 mod new_note;
+mod new_panels;
 mod note_actions;
 mod plugin_panels;
 mod plugins;
 mod plugins_page;
+mod run_action;
 mod search;
 mod settings_view;
 mod state;
 mod switcher;
 mod tasks_bar;
+#[cfg(test)]
+mod typing_tests;
 mod update;
 mod watch;
-mod wikilinks;
 mod workspaces;
 
+use lorewright_panel_view::wikilinks;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -149,7 +153,7 @@ impl Workspace {
         // The panels of the plugins on in the vault about to open; with none, the defaults.
         let root = start.or_else(config::last_vault);
         let on = plugins::running(root.as_deref());
-        plugin_panels.follow(on, false, &dock_area, window, cx);
+        plugin_panels.follow(on, new_panels::on(), false, &dock_area, window, cx);
         let panels = workspaces::Panels {
             editor: PanelSlot::new(editor.clone(), "Note", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
@@ -221,6 +225,9 @@ impl Workspace {
                             .update(cx, |e, cx| e.show_line(line, window, cx));
                     }
                 }
+                if let LoreEvent::ShowDraft(_) = ev {
+                    this.show_note_panel(window, cx);
+                }
                 if let LoreEvent::QueryHandedTo(panel) = ev
                     && let Some(slot) = this.panels.plugin(panel).cloned()
                 {
@@ -243,6 +250,14 @@ impl Workspace {
                 cx.notify()
             }),
         ]);
+
+        // However the app closes, what was typed goes in first.
+        let closing = lore.clone();
+        cx.on_app_quit(move |_, cx| {
+            closing.update(cx, |l, cx| l.close(cx));
+            async {}
+        })
+        .detach();
 
         if let Some(root) = root {
             lore.update(cx, |l, cx| l.open_vault(&root, cx));
@@ -402,11 +417,7 @@ impl Workspace {
 
     /// Save typing in every note panel.
     fn save_notes(&mut self, cx: &mut Context<Self>) {
-        self.tabs.borrow_mut().retain(|t| t.upgrade().is_some());
-        let tabs: Vec<_> = self.tabs.borrow().iter().filter_map(|t| t.upgrade()).collect();
-        for e in std::iter::once(self.editor.clone()).chain(tabs) {
-            e.update(cx, |e, cx| e.save_now(cx));
-        }
+        self.lore.update(cx, |l, cx| l.save_all(cx));
     }
 
     /// Bring the note panel in use to the front.
@@ -543,7 +554,8 @@ impl Workspace {
         let on = plugins::running(self.lore.read(cx).root().as_deref());
         // Let go of the panels listed now, so a dropped one is really gone.
         self.panels.plugins.clear();
-        self.plugin_panels.follow(on, opened, &self.dock_area, window, cx);
+        self.plugin_panels
+            .follow(on, new_panels::on(), opened, &self.dock_area, window, cx);
         self.panels.plugins = self.plugin_panels.on();
         cx.notify();
     }
@@ -773,7 +785,8 @@ impl Workspace {
                                 PopupMenuItem::new(format!("Restart to update ({v})"))
                                     .icon(IconName::RefreshCw)
                                     .on_click(move |_, _, cx| {
-                                        let _ = weak.update(cx, |w, cx| w.save_notes(cx));
+                                        let _ =
+                                            weak.update(cx, |w, cx| w.lore.update(cx, |l, cx| l.close(cx)));
                                         update::restart();
                                     }),
                             )
@@ -793,6 +806,7 @@ impl Workspace {
     /// button where each used to have its own.
     fn views_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity().downgrade();
+        let statuses = self.plugin_panels.statuses(cx);
         let views: Vec<(&'static str, &'static str)> = self
             .panels
             .plugins
@@ -800,8 +814,7 @@ impl Workspace {
             .filter(|(panel, _)| {
                 // The core panels are in the Panels list instead, and views with a status button
                 // (Publish) open from the bottom bar.
-                !workspaces::CORE_PANELS.contains(panel)
-                    && !self.plugin_panels.statuses().any(|(p, _)| p == *panel)
+                !workspaces::CORE_PANELS.contains(panel) && !statuses.iter().any(|(p, _)| p == panel)
             })
             .map(|(panel, slot)| (*panel, slot.title))
             .collect();
@@ -947,37 +960,19 @@ impl Workspace {
             out.push(PaletteEntry {
                 label: a.label.clone().into(),
                 keys: "".into(),
-                run: Rc::new(move |_: &mut Window, cx: &mut App| {
+                run: Rc::new(move |window: &mut Window, cx: &mut App| {
                     let a = a.clone();
-                    let _ = this.update(cx, |w, cx| w.run_action(&a, cx));
+                    let _ = this.update(cx, |w, cx| {
+                        let on = run_action::On {
+                            rel: w.lore.read(cx).current_rel(),
+                            selection: None,
+                        };
+                        run_action::run(w.lore.clone(), a, on, window, cx);
+                    });
                 }),
             });
         }
         out
-    }
-
-    /// Run a plugin's action on the open note as one checked, undoable change, and say how it went.
-    fn run_action(&mut self, a: &lorewright_core::Action, cx: &mut Context<Self>) {
-        let mut said = String::new();
-        let result = self.lore.update(cx, |l, cx| {
-            let note = l.current;
-            l.run(
-                &a.label,
-                |ops| {
-                    let vault = ops.vault();
-                    let acx = lorewright_core::ActionCx::new(vault, ops.schema(), note, a.id);
-                    said = lorewright_core::action::run(a, &acx, ops)?;
-                    Ok(())
-                },
-                cx,
-            )
-        });
-        let msg = match result {
-            Ok(_) if !said.is_empty() => said,
-            Ok(done) => done,
-            Err(e) => format!("{}: {e}", a.label),
-        };
-        self.note_panel(cx).update(cx, |e, cx| e.set_status(msg, cx));
     }
 
     /// Ctrl = / Ctrl - / Ctrl 0: text size up, down, or back to the vault's look, as in any
@@ -1001,7 +996,8 @@ impl Workspace {
     }
 
     fn undo_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_notes(cx);
+        // Typing not saved yet is the newest change.
+        self.lore.update(cx, |l, cx| l.finish_saves(cx));
         let label = self.lore.read(cx).newest_step();
         let result = self.lore.update(cx, |l, cx| l.undo(cx));
         let msg = match result {
@@ -1094,7 +1090,7 @@ impl Render for Workspace {
                         .xsmall()
                         .label(format!("Restart to update ({v})"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.save_notes(cx);
+                            this.lore.update(cx, |l, cx| l.close(cx));
                             update::restart();
                         })),
                 )
@@ -1147,8 +1143,9 @@ impl Render for Workspace {
         // Plugin views' status buttons (Publish (3) · 1 to pull), for plugins that are on.
         let plugin_status: Vec<_> = self
             .plugin_panels
-            .statuses()
-            .filter_map(|(panel, status)| Some((panel, status(cx)?)))
+            .statuses(cx)
+            .into_iter()
+            .filter_map(|(panel, button)| Some((panel, button?)))
             .map(|(panel, b)| {
                 Button::new(SharedString::from(format!("status-{panel}")))
                     .xsmall()
@@ -1204,11 +1201,26 @@ impl Render for Workspace {
                         .xsmall()
                         .label(format!("Restart to update ({v})"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.save_notes(cx);
+                            this.lore.update(cx, |l, cx| l.close(cx));
                             update::restart();
                         })),
                 )
             });
+        // A note left with a clash is out of sight otherwise.
+        let status = match self.lore.read(cx).clashes().next().map(str::to_string) {
+            Some(rel) => status.right(
+                Button::new("settle")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::TriangleAlert)
+                    .label(format!("{} isn't saved", state::name_of(&rel)))
+                    .tooltip("It changed outside while you were typing. Click to pick which text to keep")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.lore.update(cx, |l, cx| l.show_draft(&rel, cx))
+                    })),
+            ),
+            None => status,
+        };
         let status = plugin_status
             .into_iter()
             .fold(status, |s, b| s.right(b))
@@ -1313,7 +1325,8 @@ fn main() {
     crashlog::init();
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        // All of them, since a plugin's panel names its icons in words.
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             look::init(cx);

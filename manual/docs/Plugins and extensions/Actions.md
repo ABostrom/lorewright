@@ -26,6 +26,9 @@ undo it afterwards ([[Undo and the journal]]).
   action says which notes it fits, or that it needs selected text). On the command line,
   `lorewright actions [<note>]` lists them and `lorewright act <id> --note <n>` runs one; add
   `--dry-run` to see the diff.
+- **While one runs** you can carry on: it works in the background, on the notes as they were when it
+  started, and shows in the bottom bar. If a note it changes was edited meanwhile, nothing is written
+  and you're offered **Run again**.
 - **As fixes**: a checker finding can name the actions that mend it, beside its field fixes (which
   run as actions too). `lorewright fix <id>=<action>` runs one ([[Keep a vault clean]]).
 - **Extensions never write files.** An extension's action answers with the edits it wants (set,

@@ -52,3 +52,5 @@ What changed:
   design's watch-based reruns describe. A full check at 10k notes is already under the edit budget,
   so this waits until a vault or a plugin's rules need it.
 - Read the vault in parallel on open (130 ms at 10k notes, all of it parsing).
+
+Plugins in a sandbox have costs of their own: see [Packages.md](Packages.md#what-it-costs).

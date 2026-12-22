@@ -46,6 +46,13 @@ impl Plugin for MapPlugin {
         }
     }
 
+    fn needs(&self) -> lorewright_plugin::Needs {
+        lorewright_plugin::Needs {
+            read: &["*"],
+            write: &["maps", "images"],
+        }
+    }
+
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
         cli::commands()
     }

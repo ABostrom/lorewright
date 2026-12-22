@@ -1,0 +1,12 @@
+[package]
+name = "lorewright-plugin-wire"
+description = "What crosses between Lorewright and a plugin in its sandbox: the WIT interface, and conversions both sides share"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-panel = { path = "../panel" }
+lorewright-plugin = { path = "../plugin" }
+serde_json.workspace = true

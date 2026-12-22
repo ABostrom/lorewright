@@ -158,7 +158,8 @@ pub const CONFIG_DIRS: [&str; 4] = ["generators", "lists", "names", "pipelines"]
 pub fn config_files(root: &Path) -> Result<Vec<ConfigFile>, String> {
     let mut out = Vec::new();
     for dir in CONFIG_DIRS {
-        for path in toml_files(&root.join(".lorewright").join(dir)) {
+        let folder = root.join(".lorewright").join(dir);
+        for path in toml_files(&folder).map_err(|e| format!("{}: {e}", folder.display()))? {
             let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             out.push(ConfigFile {
                 dir: dir.to_string(),
@@ -170,15 +171,10 @@ pub fn config_files(root: &Path) -> Result<Vec<ConfigFile>, String> {
     Ok(out)
 }
 
-pub(crate) fn toml_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    let mut out: Vec<_> = walkdir::WalkDir::new(dir)
-        .into_iter()
-        .filter_map(Result::ok)
-        .map(|e| e.into_path())
-        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
-        .collect();
-    out.sort();
-    out
+pub(crate) fn toml_files(dir: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    lorewright_core::walk::files(dir, |p, folder| {
+        folder || p.extension().is_some_and(|x| x == "toml")
+    })
 }
 
 pub(crate) fn id_of(path: &Path) -> String {

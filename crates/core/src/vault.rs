@@ -18,8 +18,15 @@ pub struct Vault {
     by_stem: HashMap<String, Vec<usize>>,
     files: BTreeSet<String>,
     attachments: HashMap<String, PathBuf>,
-    /// Files that aren't notes, as a planned change would leave them: see [`Vault::read_file`].
+    /// Files, notes included, as a planned change would leave them: see [`Vault::read_file`].
     planned: HashMap<String, Option<String>>,
+    stamp: u64,
+}
+
+/// A number no other state of a vault has had.
+fn new_stamp() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +50,14 @@ impl Vault {
             files: BTreeSet::new(),
             attachments: HashMap::new(),
             planned: HashMap::new(),
+            stamp: new_stamp(),
         }
+    }
+
+    /// Changes whenever the vault's content does through these methods, and is the same in a copy
+    /// that hasn't changed since: whoever keeps something worked out from a vault can tell by it.
+    pub fn stamp(&self) -> u64 {
+        self.stamp
     }
 
     /// A vault from its parts, for a plugin's sandbox, which is handed the notes rather than
@@ -80,6 +94,7 @@ impl Vault {
 
     /// Replace the list of files, as [`Vault::files`] gives it.
     pub fn set_files(&mut self, files: Vec<String>) {
+        self.stamp = new_stamp();
         self.files.clear();
         self.attachments.clear();
         for f in files {
@@ -92,6 +107,7 @@ impl Vault {
     }
 
     fn index_names(&mut self) {
+        self.stamp = new_stamp();
         self.by_stem.clear();
         for (i, n) in self.notes.iter().enumerate() {
             self.by_stem.entry(n.stem.to_lowercase()).or_default().push(i);
@@ -154,16 +170,20 @@ impl Vault {
             files,
             attachments,
             planned: HashMap::new(),
+            stamp: new_stamp(),
         })
     }
 
-    /// The text of a file that isn't a note, by its path from docs/ (`../maps/world.json`): as the
+    /// The text of a file, by its path from docs/ (`../maps/world.json`): as the
     /// change being checked would leave it, else as it is on disk. Checker rules that read such
     /// files use this, so a change is judged by its own result.
     pub fn read_file(&self, rel: &str) -> Option<String> {
         match self.planned.get(rel) {
             Some(text) => text.clone(),
-            None => std::fs::read_to_string(self.path_of(rel)).ok(),
+            // As a transaction reads it: a stray byte that isn't UTF-8 doesn't lose the file.
+            None => std::fs::read(self.path_of(rel))
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned()),
         }
     }
 
@@ -175,18 +195,23 @@ impl Vault {
     /// Hold files' text for [`Vault::read_file`], in place of what was held before.
     pub fn set_planned(&mut self, files: impl IntoIterator<Item = (String, Option<String>)>) {
         self.planned = files.into_iter().collect();
+        self.stamp = new_stamp();
     }
 
     /// Files that aren't notes and that the change being checked writes (true) or deletes (false).
     pub fn planned_files(&self) -> impl Iterator<Item = (&str, bool)> {
-        self.planned.iter().map(|(rel, t)| (rel.as_str(), t.is_some()))
+        self.planned
+            .iter()
+            .filter(|(rel, _)| !rel.ends_with(".md"))
+            .map(|(rel, t)| (rel.as_str(), t.is_some()))
     }
 
     /// Hold a planned change's other files, for [`Vault::read_file`].
     pub(crate) fn plan_files<'t>(&mut self, edits: impl IntoIterator<Item = (&'t str, Option<&'t str>)>) {
-        for (rel, text) in edits.into_iter().filter(|(rel, _)| !rel.ends_with(".md")) {
+        for (rel, text) in edits {
             self.planned.insert(rel.to_string(), text.map(str::to_string));
         }
+        self.stamp = new_stamp();
     }
 
     /// Notes sharing a name (case-insensitive), in load order.
@@ -315,12 +340,16 @@ impl Vault {
         let path = self.docs.join(&self.notes[i].rel);
         let fresh = Note::load(&self.docs, &path)?;
         self.notes[i] = fresh;
+        self.stamp = new_stamp();
         Ok(())
     }
 
     /// The index of the note with this vault-relative path.
     pub fn index_of(&self, rel: &str) -> Option<usize> {
-        self.notes.iter().position(|n| n.rel == rel)
+        let file = rel.rsplit('/').next().unwrap_or(rel);
+        let stem = file.strip_suffix(".md").unwrap_or(file).to_lowercase();
+        let hits = self.by_stem.get(&stem)?;
+        hits.iter().copied().find(|&i| self.notes[i].rel == rel)
     }
 
     /// Notes whose frontmatter or body links to note `i`.

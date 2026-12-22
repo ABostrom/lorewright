@@ -87,13 +87,7 @@ impl Host for LoreHost {
     }
 
     fn reload_from_disk(&self, cx: &mut App) {
-        self.lore.update(cx, |l, cx| {
-            // Stay on the same note even if files were added or removed around it.
-            let keep = l
-                .current
-                .and_then(|i| l.vault.as_ref().map(|v| v.notes[i].rel.clone()));
-            l.reload_from_disk(keep, cx)
-        });
+        self.lore.update(cx, |l, cx| l.reload_here(cx));
     }
 
     fn run(&self, label: &str, f: lorewright_plugin_ui::Change<'_>, cx: &mut App) -> Result<String, String> {
@@ -115,7 +109,9 @@ impl Host for LoreHost {
     }
 
     fn takers(&self, _: &App) -> Vec<Taker> {
-        lorewright_plugin_ui::takers(&with_views(), lorewright_plugin_ui::is_running)
+        let on = lorewright_plugin_ui::is_running;
+        let old = lorewright_plugin_ui::takers(&with_views(), on);
+        crate::new_panels::takers(old, crate::new_panels::on(), on)
     }
 
     fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff> {
@@ -173,13 +169,16 @@ impl Host for LoreHost {
                 match ev {
                     LoreEvent::VaultOpened => HostEvent::VaultOpened,
                     LoreEvent::NoteOpened => HostEvent::NoteOpened,
-                    LoreEvent::NoteSaved => HostEvent::NoteSaved,
+                    LoreEvent::NoteSaved { .. } => HostEvent::NoteSaved,
                     LoreEvent::Reloaded => HostEvent::Reloaded,
                     LoreEvent::QueryHandedTo(_) => HostEvent::QueryHandedOver,
                     LoreEvent::QueryChosen(k) => HostEvent::ViewChosen(*k),
                     LoreEvent::QueriesChanged => HostEvent::ViewsChanged,
+                    LoreEvent::Checked { .. } => HostEvent::Checked,
                     LoreEvent::PluginsChanged
-                    | LoreEvent::Checked { .. }
+                    | LoreEvent::NotSaved(_)
+                    | LoreEvent::ShowDraft(_)
+                    | LoreEvent::Said(_)
                     | LoreEvent::ShowNote { .. }
                     | LoreEvent::OpenTab(_)
                     | LoreEvent::TabClosed => HostEvent::Other,
