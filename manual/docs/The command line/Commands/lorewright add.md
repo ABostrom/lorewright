@@ -32,8 +32,8 @@ Add items to a list field. `add <note> <field> <items...>` or with --where.
 ## Examples
 
 ```
-lorewright add "House Orien" members "Ammon Vey"
-lorewright add tags reviewed --where 'waterway && continent == [[Pyrosia]]'
+lorewright add "Salt Company" leadership "Linnet Quill"
+lorewright add tags reviewed --where 'waterway && kind == river'
 ```
 
 ## Notes

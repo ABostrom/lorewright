@@ -16,7 +16,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 A field is a frontmatter key a trait defines, with a type:
 `province = { type = "link", to = ["region"] }`. The note holds the value:
-`province: "[[Vasir]]"`.
+`province: "[[Greyfen]]"`.
 
 ## Details
 

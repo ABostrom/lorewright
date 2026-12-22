@@ -24,14 +24,14 @@ truth and every label changes with it.
 **Claims in a note**
 
 ```markdown
-> [!truth] The blade corrupted him ^kas-turned
-> Vecna reforged the blade; it turned him.
+> [!truth] The gate was opened from inside ^gate-opened
+> The Company paid for one night's delay in closing it, to cheapen the land.
 
-> [!claim] Kas chose betrayal freely ^kas-chose
+> [!claim] The gate was rotten ^gate-rotten
 > truth:: false
-> told_by:: [[War Council]] (lie), [[Court poets]]
-> believed_by:: [[Imperial scholars]]
-> The court histories say Kas sought the throne for himself.
+> told_by:: [[Tobias Quill]] (lie), [[Linnet Quill]]
+> believed_by:: [[Salt Company]]
+> The Company's report says the wardens let the oak rot, and the gate gave way.
 ```
 
 - `[!truth]` is a true claim and a **secret** (left off the public website and player exports)
@@ -46,12 +46,12 @@ truth and every label changes with it.
 **Accounts**: another telling of a note, false unless it says otherwise:
 
 ```markdown
-> [!account] As the Imperial court tells it ^court
-> told_by:: [[Firebrand Empire]] (lie)
-> believed_by:: [[Imperials]]
+> [!account] As the Company tells it ^company
+> told_by:: [[Tobias Quill]] (lie)
+> believed_by:: [[Salt Company]]
 > living_status:: deceased
 > retells:: History
-> Kas fell in battle, loyal to the last.
+> The oak was rotten, and no warden had looked at it in years.
 ```
 
 A long account or a big claim (a prophecy, a founding myth) can be a note of its own with the
@@ -86,9 +86,9 @@ Checker rules: [[Unknown truth]], [[Mixed stance]], [[Unknown claim]].
 ## Examples
 
 ```
-lorewright claims Kas
-lorewright lies --by "War Council"
-lorewright believes "Imperial scholars" --false
-lorewright who-knows "Kas#^kas-chose"
-lorewright view-as "Imperial scholars" Kas
+lorewright claims "The Drowning"
+lorewright lies --by "Tobias Quill"
+lorewright believes "Salt Company" --false
+lorewright who-knows "The Drowning#^gate-rotten"
+lorewright view-as "Salt Company" "The Drowning"
 ```

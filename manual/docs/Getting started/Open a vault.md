@@ -18,7 +18,7 @@ in the folder (and its sub-folders) is a note. See [[Vaults]].
 
 ## Steps
 
-1. Start Lorewright. The first time, it offers three ways in:
+1. Start Lorewright. The first time, it offers four ways in:
    - **New vault…** asks for a folder, then what the vault is for: a world or a wiki. That gives it a
      few traits to start with, and opens the [[New note dialog]] for the first note.
    - **Open vault…** opens a folder of notes you have, an Obsidian vault included. If the notes are in
@@ -40,7 +40,7 @@ in the folder (and its sub-folders) is a note. See [[Vaults]].
 From the command line, run commands from the vault's folder or pass `--root <folder>`:
 
 ```
-lorewright --root "D:\Worlds\Renascitur" stats
+lorewright --root "D:\Worlds\Saltreach" stats
 ```
 
 ## What next

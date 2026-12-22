@@ -33,8 +33,8 @@ With --dry-run, shows the diff only
 ## Examples
 
 ```
-lorewright act link-kin-both-ways --note Kas --dry-run
-lorewright act link-kin-both-ways --note Kas
+lorewright act link-kin-both-ways --note "Wren Marrin" --dry-run
+lorewright act link-kin-both-ways --note "Wren Marrin"
 ```
 
 ## Notes

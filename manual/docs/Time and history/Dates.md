@@ -25,7 +25,7 @@ factions and places `founded:` and `dissolved:`. Which fields count is set in th
 |---|---|
 | `11500` | that year on the one absolute count |
 | `2A 450`, `450 2A` | year 450 of the age tagged `2A` (tags come from the calendar file) |
-| `2A 450 Emberfall 14` | a day, once the calendar has months |
+| `2A 450 Harvest 14` | a day, once the calendar has months |
 | `2A late`, `2A early`, `2A mid` | the last, first or middle third of the age: a soft bar |
 | `2A 400s`, `11500s` | a century or a decade: a soft bar |
 | `c. 450`, `around 450` | roughly: a soft bar a little either side |
@@ -42,9 +42,11 @@ factions and places `founded:` and `dissolved:`. Which fields count is set in th
 
 ## Examples
 
+In the example world, which counts its years in one long run:
+
 ```
-lorewright when "The Sundering"
-lorewright date set "The Sundering" "2A 450"
-lorewright between "2A 400" "2A 500" --where event
-lorewright alive "2A 450" --where 'affiliation contains [[House Orien]]'
+lorewright when "The Drowning"
+lorewright date set "The Drowning" "212 Stormgate 15"
+lorewright between 94 212 --where event
+lorewright alive 212 --where 'affiliation contains [[Tidewardens]]'
 ```

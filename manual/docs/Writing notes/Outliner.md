@@ -11,7 +11,7 @@ commands:
   - "[[lorewright move-folder]]"
   - "[[lorewright rename]]"
 covers:
-  - crates/app/src/outliner.rs
+  - crates/plugins/outliner/src/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Outliner

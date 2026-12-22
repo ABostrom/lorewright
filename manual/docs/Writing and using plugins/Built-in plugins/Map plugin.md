@@ -22,7 +22,7 @@ traits: []
 summary: The world map and maps of places, with every placed note on them; map editing
 covers:
   - crates/plugins/map/**
-  - crates/build/**
+  - crates/plugins/map/data/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Map plugin
@@ -39,5 +39,6 @@ leaves its pin under the old name; back on, [[Stale map pin]] finds it.
 
 ## Under the hood
 
-The drawing itself is `lorewright-build` (`crates/build`): map files, nesting (`atlas.rs`), region
-fill (`fill.rs`), tracing (`trace.rs`). The panel name is still `MapView`.
+Map files, nesting (`atlas.rs`) and tracing (`trace.rs`) are the plugin's model, `crates/plugins/map/data`,
+which the website and generators read too. The drawing (`render.rs`) and region fill (`fill.rs`) are the
+plugin's own. The panel name is still `MapView`.

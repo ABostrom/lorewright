@@ -32,7 +32,7 @@ Kin is read from parents/father/mother, children and spouse/partners, both ways.
 ## Examples
 
 ```
-lorewright kin "Kheros Medani" --up 2 --down 1
+lorewright kin "Isolde Marrin" --up 2 --down 1
 ```
 
 ## Notes

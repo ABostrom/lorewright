@@ -31,8 +31,8 @@ Skips realm/continent/era notes and notes linked from very many others unless --
 ## Examples
 
 ```
-lorewright path "Kheros Medani" "Lion's Rest"
-lorewright path "Kheros Medani" "Lion's Rest" --via affiliation,location
+lorewright path "Isolde Marrin" "Salt Company"
+lorewright path "Isolde Marrin" "Salt Company" --via affiliation,rival_factions
 ```
 
 ## Notes

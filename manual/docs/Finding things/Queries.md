@@ -27,8 +27,8 @@ Graph's Narrow box, the timeline's narrowing, generators and exports.
 | `Character.house` | that have the trait and the field |
 | `size == town`, `size != town` | with that value (`== ''` means empty, `!= ''` filled) |
 | `age > 16`, `age <= 40` | numbers as numbers; enums in their `values` order: `size >= town` |
-| `house == [[House Orien]]` | links compare by target, whatever the display text |
-| `affiliation contains [[The Ember Court]]` | a list holding it; text holding the words |
+| `location == [[Harrowmouth]]` | links compare by target, whatever the display text |
+| `affiliation contains [[Tidewardens]]` | a list holding it; text holding the words |
 | `size in [town, city]` | one of these |
 | `a && b`, `a \|\| b`, `!a`, `( )` | and, or, not, grouping |
 
@@ -39,19 +39,19 @@ named like a trait (a `panel` field on commands, say), write the trait with a ca
 Pseudo-fields every note has: `name`, `path`, `traits`, `body` (its text), `links` (every link in
 its text) and `tags` ([[Tags]]).
 
-Values may be bare words, several words, or quoted: `location == Lion's Rest`,
-`name == "The Ashen Omen"`.
+Values may be bare words, several words, or quoted: `location == Harrowmouth`,
+`name == "The Salt Charter"`.
 
 ## Examples
 
 ```
-settlement && province == [[Vasir]] && size >= town
-character && living_status == deceased && !house
-event && body contains "siege"
-path contains "Story/" || tags contains secret
+settlement && province == [[Greyfen]] && size >= town
+character && living_status == deceased && !location
+event && body contains "tide"
+path contains "History/" || tags contains secret
 ```
 
 ```
 lorewright query 'settlement && size >= town' --select province,size --limit 20
-lorewright query 'character && house == ""' --count
+lorewright query 'character && spouse == ""' --count
 ```
