@@ -28,12 +28,6 @@ async fn image(phone: Engine<'_>, name: String) -> Result<Response, String> {
     wait(&phone, move |p| p.image(&name)).await.map(Response::new)
 }
 
-/// Back on the first screen: close the app.
-#[tauri::command]
-fn leave(app: tauri::AppHandle) {
-    app.exit(0);
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -43,7 +37,7 @@ pub fn run() {
             app.manage(Arc::new(Phone::new(dir, GitHub::default())));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, image, leave])
+        .invoke_handler(tauri::generate_handler![call, image])
         .run(tauri::generate_context!())
         .expect("the app's window opens");
 }
