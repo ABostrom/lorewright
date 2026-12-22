@@ -5164,9 +5164,12 @@ name = "lorewright-sync-plugin"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
+ "lorewright-plugin-host",
  "lorewright-sync",
  "lorewright-sync-api",
+ "serde_json",
  "tempfile",
 ]
 
