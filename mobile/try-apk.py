@@ -54,7 +54,9 @@ def wait(what, match, seconds=60):
         time.sleep(1)
     shot("failed")
     print("on screen:", [w for w, *_ in screen() if w])
-    print(adb("logcat", "-d", "-t", "200").decode(errors="replace"))
+    print("crashes:", adb("logcat", "-d", "-b", "crash").decode(errors="replace"))
+    log = adb("logcat", "-d").decode(errors="replace").splitlines()
+    print(*[line for line in log if APP in line][-60:], *log[-200:], sep="\n")
     sys.exit(f"FAILED: never saw {what}")
 
 
@@ -123,7 +125,8 @@ wait("Back returning to the search", lambda i: field(i) and QUERY in i[0])
 
 adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
 adb("shell", "am", "force-stop", APP)
-adb(*start)
+time.sleep(3)  # Android is still closing its window: one opened too soon is closed with it
+print(adb(*start).decode(errors="replace"), flush=True)
 wait("the vault open with no connection", words("Everything"))
 search_and_read("4-offline")
 print("All of it worked.")
