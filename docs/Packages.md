@@ -263,6 +263,5 @@ drawn in its place.
 
 Tests hold us to it. Each release's `plugin.wit` is kept in `crates/plugin-wire/tests/kept`, and
 `additions.rs` fails when anything in one has changed. Each release's test plugin is kept, built, in
-`crates/plugin-host/tests/kept`, and `sandbox.rs` runs it. Once the version has no `-` in it, both
-tests fail until that release's copies are there. `2.0.0-rc.1` is kept already, so the promise holds from
-there on; its copies make way for those of 2.0.0 when that is released.
+`crates/plugin-host/tests/kept`, and `sandbox.rs` runs it. Both tests
+fail until a new release's copies are there. `2.0.0` is the first, so the promise holds from there on.
