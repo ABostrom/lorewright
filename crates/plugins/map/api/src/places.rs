@@ -82,8 +82,11 @@ pub struct Place {
     pub label: Option<[f64; 2]>,
 }
 
-/// A spot on a map. The panel in the role `map` shares the one last clicked as the topic `point`, so
-/// that another can make a place there.
+/// The topic a map panel shares the [`Spot`] last clicked as, whichever plugin it comes from, so that
+/// another panel can make a place there: `cx.shared::<Spot>(POINT)`.
+pub const POINT: &str = "lorewright.places/point";
+
+/// A spot on a map.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Spot {
     /// The note whose map it is on; None for the world map.
