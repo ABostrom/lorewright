@@ -62,9 +62,6 @@ jobs:
         with:
           name: lorewright-android
           path: mobile/lorewright.apk
-      - run: gh run download 51115607366 -n lorewright-android -D old && mv old/lorewright.apk old.apk
-        env:
-          GH_TOKEN: ${{ github.token }}
       - name: Let the emulator use the machine's virtualisation
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -78,10 +75,40 @@ jobs:
           profile: pixel_7
           disable-animations: true
           working-directory: mobile
-          script: python3 stress.py old.apk lorewright.apk && python3 try-apk.py lorewright.apk
+          script: python3 try-apk.py lorewright.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: phone-screenshots
           path: mobile/shots
           if-no-files-found: ignore
+
+  # TEMPORARY, not to be merged.
+  stress:
+    needs: android
+    if: always()
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ["51115607366 a", "51115607366 b", "new a", "new b"]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -- ${{ matrix.run }}
+          [ "$1" = new ] && id=${{ github.run_id }} || id=$1
+          gh run download $id -n lorewright-android -D mobile/$1
+          mv mobile/$1/lorewright.apk mobile/stress.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          working-directory: mobile
+          script: python3 stress.py stress.apk
