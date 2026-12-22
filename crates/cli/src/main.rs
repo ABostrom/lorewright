@@ -1314,7 +1314,7 @@ fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
                 "set" => {
                     let f = st.s("field").map_err(at)?;
                     for n in names.map_err(at)? {
-                        ops.set(&n, &f, &st.list("values")).map_err(at)?;
+                        ops.set(&n, &f, st.list("values")).map_err(at)?;
                     }
                 }
                 "add" | "remove" => {
