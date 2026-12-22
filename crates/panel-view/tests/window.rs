@@ -12,7 +12,7 @@ use lorewright_core::check::{self, Finding, Rule};
 use lorewright_core::snapshot::{self, Snapshot};
 use lorewright_panel::{
     Camera, Cx, Event, Node, Panel, PanelSpec, Shape, Value, at as pt, button, canvas, card, column, input,
-    layer, list, rect, space, stack, text,
+    layer, list, option, rect, row, select, space, stack, text,
 };
 use lorewright_panel_view::PanelView;
 use lorewright_plugin::Plugin;
@@ -184,6 +184,36 @@ fn enter_adds_and_empties_the_box(cx: &mut TestAppContext) {
     b.cx.simulate_input("chalk");
     b.click("add-it");
     assert!(b.shows("chalk") && !b.shows("brasschalk"));
+}
+
+/// A small drop-down against the window's right edge, with an option longer than what it shows.
+struct Edge;
+
+impl Panel for Edge {
+    fn view(&mut self, _: &Cx) -> Node {
+        let long = option("location", "Location").prop("about", "a place with a pin on the map");
+        let state = select("state", "x", [option("x", "x"), long]).small();
+        row([space().grow(), state])
+    }
+
+    fn event(&mut self, _: Event, _: &mut Cx) {}
+}
+
+#[gpui_kit::test]
+fn a_menu_is_as_wide_as_its_words_and_stays_in_the_window(cx: &mut TestAppContext) {
+    let spec = PanelSpec {
+        role: "edge",
+        make: &|_, _| Box::new(Edge),
+        ..SPOILER
+    };
+    let mut b = open(spec, cx);
+    let shut = b.cx.debug_bounds("state").unwrap();
+    assert!(shut.size.width < px(80.), "{shut:?}");
+    b.click("state");
+    b.rest();
+    let line = b.cx.debug_bounds("option:location").unwrap();
+    assert!(line.size.width > px(200.), "{line:?}");
+    assert!(line.right() < px(1000.) && line.left() > px(0.), "{line:?}");
 }
 
 /// A box beside a button, which says what it knew of the box when it was pressed.

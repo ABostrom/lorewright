@@ -473,6 +473,8 @@ impl PanelView {
                 node.key.clone(),
                 Choose {
                     state,
+                    width: px(0.),
+                    widest: widest(&options, window, cx),
                     options,
                     value,
                     _heard: heard,
@@ -485,6 +487,7 @@ impl PanelView {
         };
         let new = options != s.options;
         if new {
+            s.widest = widest(&options, window, cx);
             s.options = options.clone();
             let items = SearchableVec::new(options);
             s.state.update(cx, |s, cx| s.set_items(items, window, cx));
@@ -596,6 +599,9 @@ type Choices = SearchableVec<Choice>;
 
 pub(crate) struct Choose {
     pub state: Entity<SelectState<Choices>>,
+    /// How wide its box was when last drawn, and how wide its longest option is.
+    pub width: Pixels,
+    pub widest: Pixels,
     options: Vec<Choice>,
     value: String,
     _heard: Subscription,
@@ -624,6 +630,30 @@ impl Choice {
     }
 }
 
+/// The width of a drop-down's longest line, with the room round it and for the tick beside it.
+fn widest(options: &[Choice], window: &Window, cx: &App) -> Pixels {
+    let mut style = window.text_style();
+    style.font_family = cx.theme().font_family.clone();
+    let rem = window.rem_size();
+    let wide = |text: &SharedString, rems: f32| match text.contains('\n') || text.is_empty() {
+        true => px(0.),
+        false => {
+            let run = style.to_run(text.len());
+            let line = window
+                .text_system()
+                .shape_line(text.clone(), rem * rems, &[run], None);
+            line.width
+        }
+    };
+    let line = |o: &Choice| {
+        let icon = if o.icon.is_some() { px(24.) } else { px(0.) };
+        let about = if o.about.is_empty() { px(0.) } else { px(8.) };
+        // `text_sm` and `text_xs`, as it is drawn.
+        icon + wide(&o.text, 0.875) + about + wide(&o.about, 0.75)
+    };
+    options.iter().map(line).fold(px(0.), Pixels::max) + px(56.)
+}
+
 impl SelectItem for Choice {
     type Value = String;
 
@@ -632,7 +662,9 @@ impl SelectItem for Choice {
     }
 
     fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let value = self.value.clone();
         h_flex()
+            .debug_selector(move || format!("option:{value}"))
             .gap_2()
             .children(self.icon.as_deref().map(crate::look::icon))
             .child(self.text.clone())

@@ -599,7 +599,12 @@ impl PanelView {
                 let Some(s) = self.controls.selects.get(&node.key) else {
                     return Drawn::of(Empty);
                 };
-                let select = Select::new(&s.state);
+                // The menu is as wide as the box, or as its longest line if that is wider.
+                let menu: Length = match s.widest > s.width {
+                    true => s.widest.min(px(MENU)).max(s.width).into(),
+                    false => Length::Auto,
+                };
+                let select = Select::new(&s.state).menu_width(menu);
                 let small = p.flag("small");
                 let select = if small { select.xsmall() } else { select.small() }
                     .placeholder(text("placeholder"))
@@ -609,7 +614,17 @@ impl PanelView {
                     true => div().min_w(px(40.)).max_w(px(FIELD)),
                     false => self.field(node, at),
                 };
-                Drawn::Around(d.child(select))
+                let (key, me) = (node.key.clone(), cx.entity().downgrade());
+                let measure = canvas_of(move |b, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        if let Some(s) = v.controls.selects.get_mut(&key)
+                            && std::mem::replace(&mut s.width, b.size.width) != b.size.width
+                        {
+                            cx.notify();
+                        }
+                    });
+                });
+                Drawn::Around(d.relative().child(measure).child(select))
             }
             "input" => self.draw_input(node, at, window, cx),
             "slider" => {
@@ -878,7 +893,8 @@ impl PanelView {
             Some("primary") => b.primary(),
             Some("ghost") => b.ghost(),
             Some("danger") => b.danger(),
-            Some("link") => b.link(),
+            // Its colour says what it is, as a `note` link's does.
+            Some("link") => b.link().text_decoration_0(),
             _ => b,
         };
         if let Some(i) = p.text("icon").filter(|i| !i.is_empty()) {
@@ -1060,6 +1076,8 @@ impl PanelView {
 
 /// How wide a box in a row is when it doesn't say.
 const FIELD: f32 = 180.;
+/// The widest a drop-down's menu gets, unless its box is wider.
+const MENU: f32 = 360.;
 
 fn says_width(node: &Node) -> bool {
     let props = ["width", "grow", "max-width"];
