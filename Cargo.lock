@@ -4773,11 +4773,14 @@ dependencies = [
 name = "lorewright-import"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "lorewright-core",
  "lorewright-plugin",
  "lorewright-source",
  "regex",
+ "roxmltree",
  "serde_json",
+ "zip",
 ]
 
 [[package]]

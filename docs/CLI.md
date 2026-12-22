@@ -325,9 +325,13 @@ frontmatter and folder (`--opt trait=<trait>` for files with no `components:`, `
 file them where their trait usually lives, `--opt wikilinks=yes` to write their `[text](Note.md)` links
 as `[[Note|text]]`; either way they count as links); `json` reads the `lore.json` that `export json` writes;
 `worldanvil` reads a World Anvil world export in JSON, zipped or not (its secrets go behind the screen; see the
-manual's "Bring a world from World Anvil").
+manual's "Bring a world from World Anvil");
 `kanka` reads a campaign exported from Kanka as JSON, the zip or its folder (`--opt <kind>=<trait>`, such as
 `item=artifact`, to choose a kind's trait, `--opt unpublished=yes` for `publish: false` on every note).
+`notion` reads a Markdown & CSV export (the zip or its folder), `legendkeeper` a `.lk` file, and `word` a
+`.docx` or a folder of them (`--opt split=2` makes each heading down to level 2 a note). In these three a
+folder, page or database named after a trait (`Characters`) gives its notes that trait, `--opt
+trait.<Folder>=<trait>` says it for any other, and `--opt trait=<trait>` covers the rest.
 Everything goes in as one change, checked and journalled like `set`: `--dry-run` shows the diff,
 `--force` writes despite new checker errors, and `undo` takes it back. A note the vault already
 has is skipped and reported; `--update` sets its fields and replaces its text instead. These

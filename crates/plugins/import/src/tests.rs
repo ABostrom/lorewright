@@ -25,7 +25,7 @@ pub(crate) fn folder(tag: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 /// A vault with the fixture's traits and these notes under docs/.
-fn typed_vault(files: &[(&str, &str)]) -> (PathBuf, Vault, Schema) {
+pub(crate) fn typed_vault(files: &[(&str, &str)]) -> (PathBuf, Vault, Schema) {
     let docs: Vec<(String, &str)> = files.iter().map(|(r, t)| (format!("docs/{r}"), *t)).collect();
     let docs: Vec<(&str, &str)> = docs.iter().map(|(r, t)| (r.as_str(), *t)).collect();
     let root = folder("vault", &docs);

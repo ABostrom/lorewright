@@ -131,12 +131,12 @@ skipped, or with `--update` set over. The change is checked and journalled like 
 
 The importers of the `import` plugin (`crates/plugins/import`) are `markdown` (a folder of `.md` files, such as an Obsidian
 vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
-`components:`), `json` (`lore.json` from `lorewright export json`, so an export comes back in) and
-`worldanvil` (a World Anvil world export in JSON; what it reads is told at the top of
-`crates/plugins/import/src/worldanvil/mod.rs`).
-`components:`), `json` (`lore.json` from `lorewright export json`, so an export comes back in) and `kanka`
+`components:`), `json` (`lore.json` from `lorewright export json`, so an export comes back in), `kanka`
 (a campaign's JSON export: links go in the fields the vault's traits have for them, the rest is written
-out in the note, and what Kanka hides goes behind the screen).
+out in the note, and what Kanka hides goes behind the screen), `worldanvil` (a World Anvil world export
+in JSON; what it reads is told at the top of `crates/plugins/import/src/worldanvil/mod.rs`), `notion` (a
+Markdown & CSV export), `legendkeeper` (a `.lk` file) and `word` (`.docx`). How the last three make names,
+traits and fields is in `common.rs`.
 
 ```rust
 fn importers(&self) -> Vec<Importer> {

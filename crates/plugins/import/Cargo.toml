@@ -1,14 +1,18 @@
 [package]
 name = "lorewright-import"
-description = "Lorewright plugin: import formats (a folder of Markdown, a JSON export, a World Anvil export)"
-description = "Lorewright plugin: import formats (a folder of Markdown, a JSON export, a Kanka campaign)"
+description = "Lorewright plugin: import formats (Markdown, a JSON export, Kanka, World Anvil, Notion, LegendKeeper, Word)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [dependencies]
+flate2 = "1"
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-source = { path = "../../source" }
 regex.workspace = true
+roxmltree = "0.21"
 serde_json.workspace = true
+
+[dev-dependencies]
+zip = { version = "8", default-features = false, features = ["deflate"] }
