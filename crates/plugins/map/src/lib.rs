@@ -9,8 +9,8 @@
 //! behind the `maps` step of `lorewright build` (the place maps, the World Map note, the map
 //! report: [`draw`], [`render`]), filling an area from the painted map ([`fill`]), carrying places over
 //! when their note is renamed and finding the ones left behind ([`rename`]), the `maps`, `here` and
-//! `trace` commands ([`cli`]), and the view. Other plugins read the maps through its service
-//! (`lorewright-map-api`).
+//! `trace` commands ([`cli`]), and the view. Other plugins read the maps through the contract
+//! `lorewright.places` (`lorewright-map-api`).
 
 use lorewright_core::hook::{self, Handler, Hook};
 use lorewright_plugin::{Action, BuildCx, BuildStep, CheckRule, Info, Kind, Plugin};
@@ -57,8 +57,8 @@ impl Plugin for MapPlugin {
         cli::commands()
     }
 
-    fn services(&self) -> Vec<lorewright_plugin::Service> {
-        vec![lorewright_map_api::MAPS.offer(&service::MAPS)]
+    fn contracts(&self) -> Vec<lorewright_plugin::contract::Contract> {
+        vec![service::contract()]
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {

@@ -36,6 +36,10 @@ impl Plugin for HandoutPlugin {
         vec![lorewright_handout_api::PAGES.offer(&PAGES)]
     }
 
+    fn uses(&self) -> Vec<lorewright_plugin::contract::Use> {
+        vec![lorewright_map_api::places::PICTURE.used("The map on a map handout")]
+    }
+
     fn commands(&self) -> Vec<Command> {
         vec![
             Command {

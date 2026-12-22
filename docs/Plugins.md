@@ -393,15 +393,14 @@ offers what others may use as a **service**, declared in a small **contract crat
 `ServiceKey` (the name and its type together), the service's type, and plain data.
 
 ```rust
-// crates/plugins/map/api (lorewright-map-api): the contract, with no Map code in it
-pub const MAPS: ServiceKey<MapService> = ServiceKey::new("map.maps");
-pub struct MapService { pub all: fn(&Path) -> Result<Vec<Map>, String>, /* ... */ }
+// crates/plugins/handout/api (lorewright-handout-api): the contract, with no Handouts code in it
+pub const PAGES: ServiceKey<PageService> = ServiceKey::new("handout.pages");
 
-// the Map plugin offers it
-fn services(&self) -> Vec<Service> { vec![MAPS.offer(&service::MAPS)] }
+// the Handouts plugin offers it
+fn services(&self) -> Vec<Service> { vec![PAGES.offer(&MY_PAGES)] }
 
-// anyone reads it: None while the Map is off or missing
-let Some(maps) = lorewright_map_api::MAPS.get() else { return Ok(Vec::new()) };
+// anyone reads it: None while Handouts is off or missing
+let Some(pages) = lorewright_handout_api::PAGES.get() else { return Ok(Vec::new()) };
 ```
 
 | Service | Contract crate | Gives | Read by |
@@ -410,10 +409,9 @@ let Some(maps) = lorewright_map_api::MAPS.get() else { return Ok(Vec::new()) };
 | `lineage.families` | `lorewright-lineage-api` | a note's kin in words, with or without secret ties | the website |
 | `knowledge.claims` | `lorewright-knowledge-api` | a note's claims, and links known only from secrets | the website (GM only), Lineage |
 | `handout.pages` | `lorewright-handout-api` | a handout note as its page | the website (GM only) |
-| `map.maps` | `lorewright-map-api` | every map, and a clean crop of the world map | the website, Handouts |
 
 So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
-needs the Map on; secret kin ties need Knowledge on. A service that can tell secrets makes the
+needs a map plugin on; secret kin ties need Knowledge on. A service that can tell secrets makes the
 caller say whether it wants them (`lineage.families` takes `secrets`): pass false for anything
 players or the public will read.
 
@@ -442,6 +440,10 @@ fn uses(&self) -> Vec<Use> { vec![KIN.used("Family trees")] }
 // ... `Problem::Unavailable` is an ordinary answer, to carry on without
 let kin = KIN.ask(&seat, &Of { note });
 ```
+
+| Contract | Crate | Gives | Asked by |
+|---|---|---|---|
+| `lorewright.places` | `lorewright-map-api` | every map with what is on it, and a clean picture of part of the world map | the website, Handouts |
 
 **Names.** `lorewright.<thing>` is one of ours: its crate is in this repository, and any plugin may
 provide it. Any other contract is `<plugin id>.<thing>`. The manifest check refuses the rest.
