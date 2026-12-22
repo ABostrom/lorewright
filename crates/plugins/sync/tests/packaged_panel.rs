@@ -114,18 +114,11 @@ impl Desk {
                 continue;
             };
             let run = self.package.jobs().into_iter().find(|j| j.name == job);
-            let cx = JobCx {
-                vault: &vault,
-                schema: None,
-                job: &job,
-                writer: &Disk,
-                picked: &[],
-                tell: &|_, _| true,
-            };
+            let cx = JobCx::new(&vault, None, &job, &Disk, &[], &|_, _| true);
             let installed = Plugins::new(vec![&SYNC]).installed(&Settings::default(), None);
             let result = installed.with(|| run.unwrap().call(&cx, &json));
             self.told();
-            self.panel.send(Event::Done { key, result });
+            self.panel.send(Event::done(key, result));
         }
         assert!(!self.panel.shows("Syncing…"));
         let said = self.panel.words().into_iter();
