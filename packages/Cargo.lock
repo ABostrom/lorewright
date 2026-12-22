@@ -692,7 +692,6 @@ dependencies = [
 name = "lorewright-handout-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
  "serde",
 ]
@@ -813,6 +812,7 @@ dependencies = [
 ]
 
 [[package]]
+<<<<<<< HEAD
 name = "lorewright-pictures"
 version = "0.1.0"
 dependencies = [
@@ -821,6 +821,8 @@ dependencies = [
 ]
 
 [[package]]
+=======
+>>>>>>> pr216
 name = "lorewright-plugin"
 version = "0.1.0"
 dependencies = [
@@ -906,21 +908,6 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
-]
-
-[[package]]
-name = "lorewright-site-plugin"
-version = "0.1.0"
-dependencies = [
- "lorewright-core",
- "lorewright-handout-api",
- "lorewright-knowledge-api",
- "lorewright-lineage-api",
- "lorewright-map-api",
- "lorewright-pictures",
- "lorewright-plugin",
- "lorewright-site",
- "serde_json",
 ]
 
 [[package]]
@@ -1493,14 +1480,6 @@ name = "similar"
 version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
-
-[[package]]
-name = "site"
-version = "2.0.0-alpha.2"
-dependencies = [
- "lorewright-plugin-kit",
- "lorewright-site-plugin",
-]
 
 [[package]]
 name = "slab"

@@ -68,7 +68,7 @@ fn list() -> Vec<Entry> {
         Native(&lorewright_exchange::EXCHANGE),
         Plain(&lorewright_export::EXPORT),
         Plain(&lorewright_import::IMPORT),
-        Plain(&lorewright_site_plugin::SITE),
+        Native(&lorewright_site_plugin::SITE),
         Plain(&lorewright_rpg_pack::RPG_PACK),
         // Experimental, off by default.
         Plain(&lorewright_stamp::STAMP),

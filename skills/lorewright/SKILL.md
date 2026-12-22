@@ -258,4 +258,4 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Website (plugin)
 
-- `lorewright site [--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*
+- `lorewright site [--out <dir>] [--public] [--allow-unhidden] [--title <t>] [--repo <owner/name>] [--branch <b>]`: Write the vault as a website: the browser app, every note as HTML, the maps and pictures *(writes files)*

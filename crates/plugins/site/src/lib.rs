@@ -1,8 +1,12 @@
-//! The website plugin: `lorewright site`, the vault written out as a website (the browser app,
+//! The website: `lorewright site`, the vault written out as a website (the browser app,
 //! every note as HTML, the maps and pictures). The writing itself is `lorewright-site`'s, which
 //! the web build shares; this crate is the command, the maps it hands over and what
 //! other plugins add to a note's page ([`extras`]). Maps, families, claims and handouts come
-//! through those plugins' contracts and services, so none of them is linked in here.
+//! through contracts, each asked once for the whole vault, so none of them is linked in here.
+//!
+//! It is listed as a plugin so that a vault can switch it off, but it is always built in, never a
+//! package: it hides for every plugin at once, and that mustn't rest on which are installed. Another
+//! website is an exporter (`lorewright export`), which gets notes already cut to its readers.
 
 mod extras;
 
@@ -10,8 +14,9 @@ use std::path::{Path, PathBuf};
 
 use lorewright_core::visibility;
 use lorewright_map_api::places::{All, MAPS};
+use lorewright_plugin::clap::{self, CommandFactory, Parser};
 use lorewright_plugin::contract::{Problem, Seat, Use};
-use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
+use lorewright_plugin::{Args, Command, CommandCx, Effect, Info, Kind, Plugin};
 use serde_json::json;
 
 pub struct SitePlugin;
@@ -34,74 +39,51 @@ impl Plugin for SitePlugin {
             MAPS.used("The maps, and what is on them"),
             lorewright_lineage_api::KIN.used("The family list on a person's page"),
             lorewright_knowledge_api::CLAIMS.used("A note's claims, on the GM's site"),
+            lorewright_handout_api::PAGES.used("Handouts to print, on the GM's site"),
         ]
     }
 
     fn commands(&self) -> Vec<Command> {
-        vec![Command::new("site", "[--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]: write the vault as a website (the browser app, every note as HTML, the map and pictures)", &run_site).help(concat!(
-                "`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, and what the switched-on plugins hide: \"Behind the screen\" with GM notes, secret `[!truth]` callouts with Knowledge). While a plugin that hides secrets is off, a public site that would carry them is refused.\n",
-                "Options:\n",
-                "  --out <dir>             folder to write the site into (default \"site\")\n",
-                "  --public                keep the wiki's hiding rules (for a site others will read)\n",
-                "  --allow-unhidden        with --public: write it even though a switched-off plugin's secrets would show\n",
-                "  --title <t>             the site's title (default: the vault folder's name)\n",
-                "  --repo <owner/name>     GitHub repository the app's Edit button saves to\n",
-                "  --branch <b>            the branch the Edit button commits to (default \"master\")\n",
-                "Examples:\n",
-                "  lorewright site --out site\n",
-                "  lorewright site --out public --public --repo owner/name"
-            )).effect(Effect::Files)]
+        vec![Command::new("site", "[--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]: write the vault as a website (the browser app, every note as HTML, the map and pictures)", &run_site)
+.effect(Effect::Files)
+.args(Args::new(&SiteArgs::command))]
     }
 }
 
-/// The words after `site`.
-#[derive(Debug, PartialEq)]
-struct Args {
+/// Write the vault as a website: the browser app, every note as HTML, the maps and pictures.
+///
+/// `--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, and what the
+/// switched-on plugins hide: "Behind the screen" with GM notes, secret `[!truth]` callouts with
+/// Knowledge). While a plugin that hides secrets is off, a public site that would carry them is
+/// refused.
+#[derive(Parser)]
+#[command(
+    name = "site",
+    after_help = "Examples:\n  lorewright site --out site\n  lorewright site --out public --public --repo owner/name"
+)]
+struct SiteArgs {
+    /// Folder to write the site into.
+    #[arg(long, value_name = "dir", default_value = "site")]
     out: PathBuf,
+    /// Keep the wiki's hiding rules (for a site others will read).
+    #[arg(long)]
     public: bool,
+    /// With --public: write it even though a switched-off plugin's secrets would show.
+    #[arg(long)]
     allow_unhidden: bool,
+    /// The site's title (default: the vault folder's name).
+    #[arg(long, value_name = "t")]
     title: Option<String>,
+    /// GitHub repository the app's Edit button saves to.
+    #[arg(long, value_name = "owner/name")]
     repo: Option<String>,
+    /// The branch the Edit button commits to.
+    #[arg(long, value_name = "b", default_value = "master")]
     branch: String,
 }
 
-fn parse(args: &[String]) -> Result<Args, String> {
-    let mut a = Args {
-        out: PathBuf::from("site"),
-        public: false,
-        allow_unhidden: false,
-        title: None,
-        repo: None,
-        branch: "master".into(),
-    };
-    let mut it = args.iter();
-    while let Some(w) = it.next() {
-        let (flag, inline) = match w.split_once('=') {
-            Some((f, v)) if f.starts_with("--") => (f, Some(v.to_string())),
-            _ => (w.as_str(), None),
-        };
-        let mut value = |name: &str| -> Result<String, String> {
-            match &inline {
-                Some(v) => Ok(v.clone()),
-                None => it.next().cloned().ok_or(format!("{name} needs a value")),
-            }
-        };
-        match flag {
-            "--out" => a.out = PathBuf::from(value("--out")?),
-            "--title" => a.title = Some(value("--title")?),
-            "--repo" => a.repo = Some(value("--repo")?),
-            "--branch" => a.branch = value("--branch")?,
-            "--public" if inline.is_none() => a.public = true,
-            "--allow-unhidden" if inline.is_none() => a.allow_unhidden = true,
-            _ if flag.starts_with('-') => return Err(format!("unknown option {w}")),
-            _ => return Err(format!("unexpected argument {w} (see `lorewright site --help`)")),
-        }
-    }
-    Ok(a)
-}
-
 fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
-    let a = parse(args)?;
+    let a: SiteArgs = cx.parse(args)?;
     if a.public && !a.allow_unhidden {
         let notes = cx
             .vault
@@ -190,40 +172,4 @@ fn maps(cx: &CommandCx, out: &Path) -> Result<Vec<lorewright_site::Map>, String>
         });
     }
     Ok(maps)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn words(s: &str) -> Vec<String> {
-        s.split_whitespace().map(String::from).collect()
-    }
-
-    #[test]
-    fn options_parse_like_the_old_flags() {
-        let a = parse(&words(
-            "--out public --public --title=Lore --repo o/n --branch main",
-        ))
-        .unwrap();
-        assert_eq!(
-            a,
-            Args {
-                out: PathBuf::from("public"),
-                public: true,
-                allow_unhidden: false,
-                title: Some("Lore".into()),
-                repo: Some("o/n".into()),
-                branch: "main".into(),
-            }
-        );
-        let d = parse(&[]).unwrap();
-        assert_eq!(
-            (d.out, d.public, d.branch.as_str()),
-            (PathBuf::from("site"), false, "master")
-        );
-        assert!(parse(&words("--out")).is_err());
-        assert!(parse(&words("--nope")).is_err());
-        assert!(parse(&words("stray")).is_err());
-    }
 }
