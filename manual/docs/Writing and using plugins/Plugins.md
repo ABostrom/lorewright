@@ -65,3 +65,22 @@ And these switched off, for you to try:
 | `widget-gallery` | tool | experimental: every widget a panel can use, for people writing panels |
 
 `lorewright plugins` lists the ones your copy has. More are in the [[Plugin catalogue]].
+| Plugin | Kind | On by default | Brings |
+|---|---|---|---|
+| [[Graph]] | view | yes | Graph panel; `refs`, `around`, `chains` |
+| [[Timeline plugin]] | view | yes | Timeline panel; `timeline`, `when`, `between`, `alive`, `date`, `dates` |
+| [[Calendar plugin]] | view | yes | Calendar panel; `calendar` |
+| [[Lineage]] | view | yes | Family panel; `family`; build step `kin-pairs` |
+| [[Ties]] | tool | yes | `ties`, `kin`, `relation`, `path`, `sides`, `tensions` |
+| [[Knowledge]] | tool | yes | Claims panel; `claims`, `lies`, `believes`, `who-knows`, `view-as`; three rules; `claim` and `account` traits |
+| [[Roles]] | tool | yes | `titles` |
+| [[Map plugin]] | view | yes | Map panel; build step `maps` |
+| [[Generate plugin]] | tool | yes | Generate panel |
+| [[Handout plugin]] | view | yes | Handout panel; `handout`, `handouts` |
+| [[Print]] | tool | yes | PDFs and pictures for the plugins that ask |
+| [[Export plugin]] | tool | yes | The `json` and `foundry` formats of `export` |
+| [[Git and sync]] | tool | yes | keeps the vault in step with its git remote, for the next two |
+| [[Publish plugin]] | tool | yes | Publish button and panel; `status`, `pull`, `publish`, `sync` |
+| [[Lore rules]] | rules | yes | `alias-clash`, `self-link` |
+| [[RPG world pack]] | world | no | 34 traits for a tabletop world |
+| [[Task board]] | view | no | Tasks and Page tasks panels; `tasks`, `task`; two rules; the `task` trait |

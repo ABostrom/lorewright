@@ -70,7 +70,11 @@ fn list() -> Vec<Entry> {
         // Experimental, off by default.
         Plain(&lorewright_stamp::STAMP),
         Plain(&lorewright_writing_aids::WRITING_AIDS),
+<<<<<<< HEAD
         Plain(&lorewright_diagrams::DIAGRAMS),
+=======
+        Plain(&lorewright_tasks::TASK_BOARD),
+>>>>>>> origin/claude/project-thread-bws1hf
         Plain(&lorewright_widget_gallery::WIDGET_GALLERY),
     ]
 }
