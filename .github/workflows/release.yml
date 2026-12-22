@@ -94,6 +94,8 @@ jobs:
           Copy-Item target/release/lorewright-app.exe dist/Lorewright/Lorewright.exe
           Copy-Item target/release/lorewright.exe dist/Lorewright/lorewright-cli.exe
           Copy-Item README.md, LICENSE dist/Lorewright/
+          # The spelling dictionaries ask for their notice to come with them.
+          Copy-Item assets/dictionaries/LICENSE dist/Lorewright/LICENSE-dictionaries.txt
           # Lorewright's own plugins as packages, which the app and the CLI find beside themselves.
           cargo run --release -p lorewright-plugin-host --example pack -- packages dist/Lorewright/packages --compile x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

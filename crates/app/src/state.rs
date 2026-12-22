@@ -431,6 +431,25 @@ impl Lore {
         self.written.extend(found);
     }
 
+    /// A picture was put in the vault at `path`: links reach it now, and sync commits it with the
+    /// note it was put in.
+    pub fn file_added(&mut self, path: &Path) {
+        self.file_written(path);
+        if let Some(v) = self.vault.as_mut() {
+            Arc::make_mut(v).add_file(path);
+        }
+    }
+
+    /// The app wrote a file of the vault's that isn't a note: sync commits it too.
+    pub fn file_written(&mut self, path: &Path) {
+        if let Some(rel) = self
+            .root()
+            .and_then(|r| Some(path.strip_prefix(r).ok()?.to_path_buf()))
+        {
+            self.written.insert(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
+
     /// The files written since this was last asked, for sync to commit (and only those).
     pub fn take_written(&mut self) -> Vec<String> {
         std::mem::take(&mut self.written).into_iter().collect()

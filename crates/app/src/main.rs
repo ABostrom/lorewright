@@ -15,6 +15,7 @@ mod look;
 mod new_note;
 mod note_actions;
 mod panels;
+mod pictures;
 mod plugin_panels;
 mod plugins;
 mod plugins_page;
@@ -22,6 +23,7 @@ mod run_action;
 mod search;
 mod settings_view;
 mod setup;
+mod spelling;
 mod state;
 mod switcher;
 mod sync;
@@ -137,6 +139,7 @@ impl Workspace {
         let lore = cx.new(|_| Lore::new());
         let dock_area = dock_skin::dock_area("lorewright-dock", Some(1), window, cx);
 
+        spelling::start(&lore, cx);
         let editor = cx.new(|cx| NoteEditor::new(lore.clone(), window, cx));
         let views = Views {
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
@@ -281,6 +284,7 @@ impl Workspace {
                 if poll.update(cx, |l, cx| l.poll_outside_changes(cx)).is_err() {
                     break;
                 }
+                cx.update(spelling::look);
             }
         })
         .detach();

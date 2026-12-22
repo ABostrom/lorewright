@@ -23,10 +23,18 @@ struct Config {
     /// Vaults of plain notes to stop offering traits for.
     #[serde(default)]
     left_plain: std::collections::BTreeSet<String>,
+    /// The dictionary spelling is checked with (see [`crate::spelling`]), or "off".
+    #[serde(default)]
+    spelling: Option<String>,
+}
+
+/// The app's own folder, outside any vault.
+pub fn folder() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join("Lorewright"))
 }
 
 fn config_file() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("Lorewright").join("config.toml"))
+    Some(folder()?.join("config.toml"))
 }
 
 fn load() -> Config {
@@ -144,6 +152,17 @@ pub fn save_layout(state: &gpui_kit::component::dock::DockAreaState) {
         let _ = std::fs::create_dir_all(path.parent().unwrap());
         let _ = std::fs::write(path, text);
     }
+}
+
+/// The dictionary the user chose, if they have.
+pub fn spelling() -> Option<String> {
+    load().spelling
+}
+
+pub fn set_spelling(id: &str) {
+    let mut c = load();
+    c.spelling = Some(id.to_string());
+    store(&c);
 }
 
 /// The user's own keyboard shortcuts, by command id.
