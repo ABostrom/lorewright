@@ -43,7 +43,7 @@ one was. Everything else a panel keeps goes in `own`. A panel of a new kind has 
 | `save` | when the panel shuts, and now and then before |
 
 `cx` has the vault, its types, the open note and what the checker found in it. In `event` it also takes requests: change notes
-(`cx.change`), open one, hand a query to another panel, start a job. They are done after `event`
+(`cx.change`, or `cx.change_here` to stay on the open note when it makes another), open one, hand a query to another panel, start a job. They are done after `event`
 returns, and a change's or a job's outcome arrives as `Event::Done`.
 
 **A note is its path** (`People/Edda Vey.md`) in every event, request, prop and drop: names can be
@@ -128,7 +128,11 @@ it changes. `columns` gives tiles a fixed number across.
 - A `column` and a `row` leave the same small gap between their children, and a `row` lines them up on
   their middles.
 - Lists, tables, canvases, scrolls and tabs fill what room is left. In a row, siblings that all
-  `grow` by 1 are equally wide.
+  `grow` by 1 are equally wide. With `fit`, a scroll and a column round it are only as tall as what is in
+  them until that is all the room there is. When both a `fit` column and the one round it `accept`, only the
+  inner one lights up, for either.
+- A `card` with `drag` follows the pointer as it looks, and leaves an empty place behind. Anything else is
+  carried by its name.
 - A box in a row is 180 pixels wide, and in a column as wide as the column.
 - A `number` input sends a number when what is typed reads as one, and otherwise the text, so the
   panel can say what is wrong with it.
