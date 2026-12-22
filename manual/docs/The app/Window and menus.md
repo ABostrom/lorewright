@@ -21,14 +21,15 @@ note**, and ^ to hide the bar.
 plugins' included), **Workspaces ▸**, Hide or show the top bar, Command palette, Plugins, Settings,
 Check for updates, Quit.
 
-**Bottom bar**: dock toggles (left, bottom, right), the note count, the problem count (click for
-the list), [[Background tasks]], plugin buttons such as **Publish**, and the version and update
+**Bottom bar**: the note count, the problem count (click for the list), [[Background tasks]], plugin buttons such as **Publish**, and the version and update
 channel (click for [[Settings]]).
 
 ## Using it
 
 - Drag a panel's tab to move it to another dock, beside another panel, or into a tab group.
   Drag a dock's edge to resize it.
+- Each side has a button that hides it, at the window's edge on its own tab bar. Click the same
+  corner again to bring it back. The bottom dock's is at the left of its tabs.
 - **F6** / **Shift F6** move the keyboard between panels.
 - With the top bar hidden, the bottom bar gets a ☰ and a button to bring the bar back.
 - The layout is saved when you quit; [[Workspaces]] keep named layouts.

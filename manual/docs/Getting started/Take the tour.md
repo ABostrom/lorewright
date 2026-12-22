@@ -38,7 +38,7 @@ Open a vault ([[Open a vault]]). Any vault will do; this manual's own `manual` f
 7. **Ctrl Shift P: the [[Command palette]].** Every action, with its keys.
 8. **The top bar.** ☰ holds everything else: Panels (Map, Timeline, Graph, Family, Calendar,
    Claims, Generate, Handout...), [[Workspaces]], [[Settings]] and updates.
-9. **The bottom bar.** Panel toggles, the note and problem counts, background tasks (an update
+9. **The bottom bar.** The note and problem counts, background tasks (an update
    check, a sync) and the version. **Publish** sends your changes to GitHub ([[Publish and Pull]]).
 10. **Undo anything: Ctrl Alt Z.** Every change is journalled outside the vault, even across
     restarts ([[Undo and the journal]]).

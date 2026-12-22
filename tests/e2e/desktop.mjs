@@ -199,7 +199,8 @@ async function moveMillford(picture) {
   x("mouseup", "1");
   await sleep(600);
   grab(picture);
-  await clickText("Save");
+  // The map's own, not the Content Browser's "Save view" further right.
+  await clickText("Save", { before: outliner.x + 500 });
   const end = Date.now() + 6000;
   let after = before;
   while (Date.now() < end) {
@@ -374,9 +375,9 @@ await test("a plugin's panel goes when it is switched off and comes back in its 
   await openView("Family");
   const before = await until("no Family tab", () => inTabs("Family"));
   // The ☰ menu, at the left end of the top bar.
-  const outliner = await waitFor("Outliner");
+  const outliner = await waitFor("Filter notes");
   const views = await waitFor("Views");
-  click(outliner.left + 5, views.y);
+  click(outliner.left + 3, views.y);
   await sleep(500);
   await clickText("Plugins", { below: views.y + 10, before: 340 });
   const top = await waitFor("Built in");
