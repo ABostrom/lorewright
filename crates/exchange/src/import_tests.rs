@@ -174,3 +174,162 @@ fn an_export_comes_back_with_its_fields() {
     assert_eq!(millford.body.trim(), "Near [[Greyvale]] and Nowhere.");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// An importer whose notes show two pictures of the source, both called `Edda.png`.
+fn with_pictures(_: &ImportCx) -> Result<Vec<Imported>, String> {
+    let mut a = item("Edda", &[], &[("portrait", &["Edda.png"])], "![[Edda.png]] x");
+    a.pictures = vec![
+        Picture::new("a/1.png", "Edda.png"),
+        Picture::new("a/none.png", "None.png"),
+        Picture::new("a/1.png", "../../Bad.png"),
+        Picture::new("a/1.png", "run.exe"),
+    ];
+    let mut b = item("Other", &[], &[], "![[Edda.png|200]]");
+    b.pictures = vec![Picture::new("b/2.png", "Edda.png")];
+    Ok(vec![a, b])
+}
+
+struct Pictures;
+impl lorewright_plugin::Plugin for Pictures {
+    fn info(&self) -> lorewright_plugin::Info {
+        lorewright_plugin::Info::new("pics", "Pics", "for a test", lorewright_plugin::Kind::Tool)
+    }
+    fn importers(&self) -> Vec<Importer> {
+        vec![Importer::new("pics", "for a test", &with_pictures)]
+    }
+}
+
+#[test]
+fn pictures_go_to_images_and_never_over_another() {
+    let formats = lorewright_plugin::Plugins::new(vec![&Pictures]);
+    let on = formats.installed(&Default::default(), None).into_snapshot();
+    let _on = lorewright_core::snapshot::pin(on.settled());
+    let src = folder("pics", &[("a/1.png", "one"), ("b/2.png", "two")]);
+    let root = folder("vault", &[("docs/Here.md", "x\n"), ("images/Edda.png", "mine")]);
+    let args = ["pics".to_string(), src.display().to_string()];
+    let run = |dry: bool, more: &[&str]| {
+        let v = Vault::open(&root).unwrap();
+        let args: Vec<String> = args
+            .iter()
+            .cloned()
+            .chain(more.iter().map(|m| m.to_string()))
+            .collect();
+        run_import(&CommandCx::new(&root, &v, None, "import").dry_run(dry), &args).unwrap()
+    };
+    let text = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+
+    run(true, &[]);
+    assert!(
+        !root.join("images/Edda 2.png").exists(),
+        "a dry run copies nothing"
+    );
+    let out = run(false, &[]);
+    assert!(out.contains("2 picture(s)"), "{out}");
+    assert!(out.contains("skipped None.png"), "{out}");
+    assert!(out.contains("skipped run.exe"), "{out}");
+    assert_eq!(text("images/Edda.png"), "mine");
+    assert_eq!(text("images/Edda 2.png"), "one");
+    assert_eq!(text("images/Edda 3.png"), "two");
+    assert!(text("docs/Edda.md").contains("portrait: Edda 2.png"));
+    assert!(text("docs/Edda.md").contains("![[Edda 2.png]] x"));
+    assert!(text("docs/Other.md").contains("![[Edda 3.png|200]]"));
+
+    // Again: the notes are there, and so are their pictures.
+    let out = run(false, &["--update"]);
+    assert!(!out.contains("picture(s)"), "{out}");
+    assert_eq!(std::fs::read_dir(root.join("images")).unwrap().count(), 3);
+    let _ = std::fs::remove_dir_all(&src);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A World Anvil export through the whole of it: no finding for the checker, and nothing the author
+/// alone saw in what the public reads.
+#[test]
+fn a_world_anvil_export_comes_in_sound_and_keeps_its_secrets() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let formats = lorewright_plugin::Plugins::new(vec![
+        &lorewright_import::IMPORT,
+        &lorewright_gm_notes::GM_NOTES,
+        &lorewright_vault_rules::VAULT_RULES,
+    ]);
+    let on = formats.installed(&Default::default(), None).into_snapshot();
+    let _on = lorewright_core::snapshot::pin(on.settled());
+    let root = folder(
+        "anvil",
+        &[("docs/Home.md", "---\ncomponents: [essay]\n---\nHome.\n")],
+    );
+    let v = Vault::open(&root).unwrap();
+    let s = Schema::load(&here.join("../plugins/rpg-pack/types")).unwrap();
+    let source = here.join("../plugins/import/testdata/worldanvil");
+    let read = importers().into_iter().find(|i| i.name == "worldanvil").unwrap();
+    let items = super::read(&read, &v, Some(&s), &source, &Default::default()).unwrap();
+    let mut ops = Ops::new(&v, Some(&s), "import worldanvil");
+    let r = stage(&mut ops, &items, false);
+    assert_eq!((r.created.len(), r.skipped.len()), (13, 0), "{:?}", r.skipped);
+    ops.plan().commit(lorewright_core::Gate::Warn, None).unwrap();
+
+    let back = Vault::open(&root).unwrap();
+    let found = lorewright_core::check::check(&back, &s);
+    assert!(found.is_empty(), "{found:?}");
+    use crate::export::{Selection, Trust, to_json};
+    let public = to_json(&Selection::new(&back, None, Trust::Public, None).unwrap()).to_string();
+    assert!(public.contains("sea gate"));
+    for secret in [
+        "drowned bell",
+        "is **false**",
+        "rewrite this",
+        "They know",
+        "Draft two",
+        "Maybe it sinks",
+        "Drowning",
+        "She swore",
+        "The sea wins",
+        "or so Mara says",
+        "Old Voss",
+        "Tide Lamp",
+    ] {
+        assert!(!public.contains(secret), "{secret}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_folder_gives_its_trait_to_the_folders_in_it() {
+    let source = folder(
+        "folders",
+        &[
+            ("World/People/Edda.md", "She waits.\n"),
+            ("World/People/Old/Brann.md", "He waited.\n"),
+            ("World/Oldtown.md", "A town.\n"),
+            ("World/Sworn.md", "---\ncomponents: [faction]\n---\nA band.\n"),
+        ],
+    );
+    let (_, v, s) = typed_vault(&[]);
+    let on_offer = lorewright_plugin::Plugin::importers(&lorewright_import::IMPORT);
+    let ask = Ask {
+        importer: on_offer.into_iter().find(|i| i.name == "markdown").unwrap(),
+        source,
+        options: BTreeMap::new(),
+        update: false,
+    };
+    let mut incoming = Incoming::read(&ask, &v, Some(&s)).unwrap();
+    let untyped: Vec<_> = incoming.untyped().into_iter().collect();
+    let expected = [("World", 1), ("World/People", 1), ("World/People/Old", 1)];
+    assert_eq!(untyped, expected.map(|(f, n)| (f.to_string(), n)));
+
+    let chosen = [("", "settlement"), ("World/People", "character")];
+    incoming.give_traits(&chosen.map(|(f, t)| (f.to_string(), t.to_string())).into());
+    let mut got: Vec<_> = incoming
+        .items
+        .iter()
+        .map(|i| (i.name.as_str(), i.traits.join(",")))
+        .collect();
+    got.sort();
+    let expected = [
+        ("Brann", "character"),
+        ("Edda", "character"),
+        ("Oldtown", "settlement"),
+        ("Sworn", "faction"),
+    ];
+    assert_eq!(got, expected.map(|(n, t)| (n, t.to_string())));
+}

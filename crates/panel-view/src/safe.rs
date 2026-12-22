@@ -7,6 +7,8 @@ use std::sync::{Arc, LazyLock};
 use gpui_kit::{Image, ImageFormat};
 use regex::{Captures, Regex};
 
+use crate::wikilinks::{MARK, MARK_END};
+
 /// The most dots a panel's picture may have once unpacked.
 const DOTS: u64 = 64_000_000;
 
@@ -51,7 +53,8 @@ fn alone(svg: &str) -> Option<Cow<'_, str>> {
     }))
 }
 
-/// Markdown with its HTML as plain text: `<` is escaped everywhere but in code, which shows it.
+/// Markdown with its HTML as plain text: `<` is escaped everywhere but in code, which shows it, and
+/// in our own highlights.
 pub(crate) fn no_html(markdown: &str) -> Cow<'_, str> {
     if !markdown.contains('<') {
         return markdown.into();
@@ -102,6 +105,8 @@ fn spans(words: &str, out: &mut String) {
             closing(&rest[ticks..], ticks).map_or(ticks, |end| ticks + end + ticks)
         } else if rest.starts_with("\\<") || rest.starts_with("\\`") || rest.starts_with(r"\\") {
             2
+        } else if let Some(ours) = [MARK, MARK_END].iter().find(|m| rest.starts_with(**m)) {
+            ours.len()
         } else if rest.starts_with('<') {
             out.push('\\');
             1
@@ -149,6 +154,8 @@ mod tests {
         ] {
             assert_eq!(no_html(from), to, "{from}");
         }
+        let marked = crate::wikilinks::highlighted("==a== <mark>");
+        assert_eq!(no_html(&marked), format!(r"{MARK}a{MARK_END} \<mark>"));
     }
 
     #[test]

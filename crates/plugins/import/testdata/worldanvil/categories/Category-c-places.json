@@ -1,0 +1,10 @@
+{
+ "id": "c-places",
+ "title": "Places",
+ "entityClass": "Category",
+ "isDraft": false,
+ "folderId": "-1",
+ "icon": null,
+ "state": null,
+ "description": null
+}

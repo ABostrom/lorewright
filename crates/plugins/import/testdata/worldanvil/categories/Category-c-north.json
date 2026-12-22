@@ -1,0 +1,17 @@
+{
+ "id": "c-north",
+ "title": "The North: Cold Lands",
+ "entityClass": "Category",
+ "isDraft": false,
+ "folderId": "-1",
+ "icon": null,
+ "parent": {
+  "id": "c-places",
+  "title": "Places",
+  "entityClass": "Category",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "description": "[p]Where the ice never leaves.[/p]"
+}

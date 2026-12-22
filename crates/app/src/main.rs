@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod background;
+mod blocks;
 mod commands;
 mod complete;
 mod config;
@@ -11,16 +12,20 @@ mod dock_skin;
 mod editor;
 mod highlight;
 mod hover;
+mod import;
 mod look;
 mod new_note;
 mod note_actions;
 mod panels;
+mod pictures;
 mod plugin_panels;
 mod plugins;
 mod plugins_page;
 mod run_action;
 mod search;
 mod settings_view;
+mod setup;
+mod spelling;
 mod state;
 mod switcher;
 mod sync;
@@ -56,6 +61,10 @@ actions!(
     [
         OpenSwitcher,
         OpenVault,
+        NewVault,
+        ExampleVault,
+        SetUpVault,
+        ImportNotes,
         NewTab,
         CloseTab,
         QuickNewNote,
@@ -133,6 +142,7 @@ impl Workspace {
         let lore = cx.new(|_| Lore::new());
         let dock_area = dock_skin::dock_area("lorewright-dock", Some(1), window, cx);
 
+        spelling::start(&lore, cx);
         let editor = cx.new(|cx| NoteEditor::new(lore.clone(), window, cx));
         let views = Views {
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
@@ -277,6 +287,7 @@ impl Workspace {
                 if poll.update(cx, |l, cx| l.poll_outside_changes(cx)).is_err() {
                     break;
                 }
+                cx.update(spelling::look);
             }
         })
         .detach();
@@ -687,6 +698,9 @@ impl Workspace {
                 move |menu, window, cx| {
                     let Some(ws) = this.upgrade() else { return menu };
                     let w = ws.read(cx);
+                    // (`has_traits` is one look at the disk, when the menu opens.)
+                    let bare =
+                        (w.lore.read(cx).root()).is_some_and(|root| !lorewright_starter::has_traits(&root));
                     let area = w.dock_area.read(cx);
                     let shown: Vec<(&'static str, bool)> = w
                         .panels
@@ -704,6 +718,10 @@ impl Workspace {
                         .action_context(focus.clone())
                         .min_w(px(240.))
                         .menu_with_icon("Open vault…", IconName::FolderOpen, Box::new(OpenVault))
+                        .menu("New vault…", Box::new(NewVault))
+                        .menu("Example world", Box::new(ExampleVault))
+                        .when(bare, |m| m.menu("Set up this vault…", Box::new(SetUpVault)))
+                        .menu("Import from another program…", Box::new(ImportNotes))
                         .separator()
                         .menu("Go to note…", Box::new(OpenSwitcher))
                         .menu("Search inside notes…", Box::new(SearchNotes))
@@ -861,7 +879,44 @@ impl Workspace {
         .detach();
     }
 
-    /// Undo the last saved change to the vault (from the journal, so it survives restarts).
+    /// Pick a folder for a new vault, open it, and ask what it is for; then what is `next`.
+    fn new_vault_dialog(&mut self, next: setup::Next, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Make the vault here".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(root) = paths.into_iter().next()
+            {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.lore.update(cx, |l, cx| l.open_vault(&root, cx));
+                    if this.lore.read(cx).error.is_some() {
+                        return;
+                    }
+                    if !lorewright_starter::has_traits(&root) {
+                        setup::open(this.lore.clone(), next, window, cx);
+                    } else if next == setup::Next::Import {
+                        import::open(this.lore.clone(), window, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Bring notes in from another program: into the open vault, or a new one.
+    fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lore.read(cx).vault.is_some() {
+            self.save_notes(cx);
+            import::open(self.lore.clone(), window, cx);
+        } else {
+            self.new_vault_dialog(setup::Next::Import, window, cx);
+        }
+    }
+
     /// The command palette's list: every workspace action with its keys, then every view.
     fn palette_entries(&self, cx: &mut Context<Self>) -> Vec<note_actions::PaletteEntry> {
         use note_actions::PaletteEntry;
@@ -1003,6 +1058,7 @@ impl Workspace {
         cx.refresh_windows();
     }
 
+    /// Undo the last saved change to the vault (from the journal, so it survives restarts).
     fn undo_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Typing not saved yet is the newest change.
         self.lore.update(cx, |l, cx| l.finish_saves(cx));
@@ -1112,20 +1168,49 @@ impl Render for Workspace {
                 .items_center()
                 .justify_center()
                 .gap_3()
-                .child(div().text_xl().font_semibold().child("Open your vault to begin"))
+                .child(div().text_xl().font_semibold().child("Welcome to Lorewright"))
                 .child(
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child("Pick the repo folder (the one holding docs/ and .types/), or any folder of markdown notes."),
+                        .child("A vault is a folder of Markdown notes on your own computer. An Obsidian vault opens as it is."),
                 )
                 .when_some(error, |d, e| d.child(div().text_sm().text_color(theme.danger).child(e)))
                 .child(
-                    Button::new("welcome-open")
-                        .primary()
-                        .icon(IconName::FolderOpen)
-                        .label("Open vault…")
-                        .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
+                    h_flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap_2()
+                        .child(
+                            Button::new("welcome-new")
+                                .primary()
+                                .icon(IconName::Plus)
+                                .label("New vault…")
+                                .on_click(cx.listener(|this, _, window, cx| this.new_vault_dialog(setup::Next::NewNote, window, cx))),
+                        )
+                        .child(
+                            Button::new("welcome-open")
+                                .outline()
+                                .icon(IconName::FolderOpen)
+                                .label("Open vault…")
+                                .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
+                        )
+                        .child(
+                            Button::new("welcome-import")
+                                .outline()
+                                .icon(IconName::ArrowDown)
+                                .label("Import from another program…")
+                                .on_click(cx.listener(|this, _, window, cx| this.import(window, cx))),
+                        )
+                        .child(
+                            Button::new("welcome-example")
+                                .outline()
+                                .icon(IconName::Map)
+                                .label("Try the example world")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    setup::try_example(&this.lore, window, cx)
+                                })),
+                        ),
                 )
                 .into_any_element()
         };
@@ -1224,6 +1309,16 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, _: &OpenVault, _, cx| this.open_vault_dialog(cx)))
+            .on_action(cx.listener(|this, _: &NewVault, window, cx| {
+                this.new_vault_dialog(setup::Next::NewNote, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &ExampleVault, window, cx| setup::try_example(&this.lore, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &SetUpVault, window, cx| {
+                setup::open(this.lore.clone(), setup::Next::NewNote, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ImportNotes, window, cx| this.import(window, cx)))
             .on_action(cx.listener(|this, _: &NewTab, window, cx| {
                 if let Some(i) = this.lore.read(cx).current {
                     this.open_tab(i, window, cx)
@@ -1281,6 +1376,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ToggleTopBar, _, cx| this.toggle_top_bar(cx)))
             .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| this.check_for_updates(cx)))
             .when(!hidden, |d| d.child(top))
+            .children(setup::bar(&self.lore, cx))
             .child(div().flex_1().min_h_0().child(main))
             .child(status)
     }
@@ -1291,6 +1387,8 @@ fn main() {
     // Must run first: Velopack's install/update hooks call the exe and expect it to exit quickly.
     velopack::VelopackApp::build().run();
     crashlog::init();
+    // So that a Dataview query's `date(today)` is today here.
+    lorewright_dataview::set_zone(jiff::ZonedDateTime::now().offset().seconds());
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
         // All of them, since a plugin's panel names its icons in words.

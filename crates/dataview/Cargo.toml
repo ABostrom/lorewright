@@ -1,0 +1,13 @@
+[package]
+name = "lorewright-dataview"
+description = "Dataview queries in a note, answered from the vault and written out as Markdown"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+regex.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

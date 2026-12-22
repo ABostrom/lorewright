@@ -24,9 +24,10 @@ Open a vault ([[Open a vault]]). Any vault will do; this manual's own `manual` f
 
 1. **Left: the [[Outliner]].** Your folders and notes. Type in its filter box to narrow it; drag a
    note onto a folder to move it; right-click for rename, move and new note.
-2. **Middle: the note ([[Note editor]]).** Preview, Split or Markdown: **Ctrl E** cycles. Edits save
-   a moment after you stop typing; **Ctrl S** saves at once. Click a link to follow it,
-   **Ctrl click** to open it in a new tab. Hover a link for a preview.
+2. **Middle: the note ([[Note editor]]).** Preview, Live (the preview, but you can type in it), Split
+   or Markdown: **Ctrl E** cycles. Edits save a moment after you stop typing; **Ctrl S** saves at
+   once. Click a link to follow it, **Ctrl click** to open it in a new tab. Hover a link for a
+   preview.
 3. **Right: [[Details]].** What the note is (its traits) and its fields as a form: pick a province
    from a list instead of typing `"[[...]]"`. Below: the checker's problems on this note, what links
    here, and plain-text mentions that could be links.

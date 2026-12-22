@@ -159,6 +159,52 @@ impl Drop for Desk<'_> {
     }
 }
 
+/// Live mode is the same editor seen through a gap: typing, moving from block to block, undo and
+/// saving all work as in Markdown mode, and a click on a drawn block goes to what was clicked.
+#[gpui_kit::test]
+fn live_mode_types_in_place(cx: &mut TestAppContext) {
+    let mut d = desk("live", &[], cx);
+    let note = "---\nstatus: draft\n---\n# Ash\n\nA **grim** city.\n\n- salt\n- iron\n";
+    d.outside("A.md", Some(note));
+    d.editor
+        .update_in(d.cx, |e, window, cx| e.set_mode(Mode::Live, window, cx));
+    d.cx.run_until_parked();
+    // It starts in the text, not in the fields.
+    d.type_("X");
+    assert_eq!(d.shown(), note.replace("# Ash", "X# Ash"));
+    // Down through a blank line into the paragraph, which is drawn until the cursor is in it.
+    d.cx.simulate_keystrokes("down down end");
+    d.type_(" Old");
+    let typed = note.replace("# Ash", "X# Ash").replace("city.", "city. Old");
+    assert_eq!(d.shown(), typed);
+    let place = d.editor.read_with(d.cx, |e, _| e.live_spot_of("iron")).unwrap();
+    d.cx.simulate_click(place, Default::default());
+    d.cx.simulate_keystrokes("end");
+    d.type_("!");
+    assert_eq!(d.shown(), typed.replace("- iron", "- iron!"));
+    d.pause();
+    assert_eq!(d.disk("A.md"), Some(typed.replace("- iron", "- iron!")));
+    d.cx.simulate_keystrokes("secondary-z");
+    assert_eq!(d.shown(), typed);
+
+    // A picture let go over a drawn paragraph goes below it.
+    use gpui_kit::{ExternalPaths, FileDropEvent};
+    let from = d.root.with_extension("crest.png");
+    std::fs::write(&from, png(3)).unwrap();
+    let position = d.editor.read_with(d.cx, |e, _| e.live_spot_of("grim")).unwrap();
+    d.cx.simulate_event(FileDropEvent::Entered {
+        position,
+        paths: ExternalPaths(vec![from.clone()].into()),
+    });
+    d.cx.run_until_parked();
+    d.cx.simulate_event(FileDropEvent::Submit { position });
+    let name = from.file_name().unwrap().to_string_lossy().into_owned();
+    d.until("the dropped picture", |d| d.shown().contains(&name));
+    let with = format!("city. Old\n\n![[{name}]]\n");
+    assert_eq!(d.shown(), typed.replace("city. Old\n", &with));
+    let _ = std::fs::remove_file(&from);
+}
+
 #[gpui_kit::test]
 fn a_reload_keeps_what_is_typed(cx: &mut TestAppContext) {
     let mut d = desk("reload", &[], cx);
@@ -462,4 +508,62 @@ fn a_change_right_after_a_save_is_noticed(cx: &mut TestAppContext) {
         poll(d);
         d.shown() == "abone\n"
     });
+}
+
+fn png(shade: u8) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    let img = image::RgbImage::from_pixel(4, 4, image::Rgb([shade; 3]));
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// A pasted picture goes where the cursor is, into the vault, and to sync; one dropped on the
+/// preview goes at the end of the note.
+#[gpui_kit::test]
+fn a_pasted_picture_is_kept_and_shown(cx: &mut TestAppContext) {
+    use gpui_kit::{ClipboardItem, ExternalPaths, FileDropEvent, Image, ImageFormat, point, px};
+    let mut d = desk("paste", &[], cx);
+    d.type_("ab ");
+    d.cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
+        ImageFormat::Png,
+        png(1),
+    )));
+    d.cx.dispatch_action(gpui_kit::component::input::Paste);
+    // Typed before it is in: it still goes where it was pasted.
+    d.type_("c");
+    d.until("the picture", |d| d.shown().contains("![["));
+    assert_eq!(d.shown(), "ab ![[A picture.png]]cone\n");
+    d.pause();
+    assert_eq!(d.disk("A.md").as_deref(), Some("ab ![[A picture.png]]cone\n"));
+    assert_eq!(
+        std::fs::read(d.root.join("images/A picture.png")).unwrap(),
+        png(1)
+    );
+    let (found, written) = d.lore.update(d.cx, |l, _| {
+        let found = l.vault.as_ref().unwrap().attachment("A picture.png").is_some();
+        (found, l.take_written())
+    });
+    assert!(found);
+    assert_eq!(written, ["docs/A.md", "images/A picture.png"]);
+    // Text is pasted as ever.
+    d.cx.write_to_clipboard(ClipboardItem::new_string("d".into()));
+    d.cx.dispatch_action(gpui_kit::component::input::Paste);
+    assert_eq!(d.shown(), "ab ![[A picture.png]]cdone\n");
+
+    let from = d.root.with_extension("seal.png");
+    std::fs::write(&from, png(2)).unwrap();
+    let editor = d.editor.clone();
+    d.cx.update(|window, cx| editor.update(cx, |e, cx| e.set_mode(Mode::Preview, window, cx)));
+    d.cx.run_until_parked();
+    let position = point(px(200.), px(200.));
+    d.cx.simulate_event(FileDropEvent::Entered {
+        position,
+        paths: ExternalPaths(vec![from.clone()].into()),
+    });
+    d.cx.run_until_parked();
+    d.cx.simulate_event(FileDropEvent::Submit { position });
+    let name = from.file_name().unwrap().to_string_lossy().into_owned();
+    d.until("the dropped one", |d| d.shown().contains(&name));
+    assert_eq!(d.shown(), format!("ab ![[A picture.png]]cdone\n\n![[{name}]]\n"));
+    let _ = std::fs::remove_file(&from);
 }

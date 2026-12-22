@@ -1,0 +1,9 @@
+{
+ "id": "m-1",
+ "title": "Reach Map",
+ "entityClass": "Map",
+ "isDraft": false,
+ "folderId": "-1",
+ "icon": null,
+ "state": "public"
+}

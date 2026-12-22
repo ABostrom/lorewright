@@ -9,7 +9,8 @@ use lorewright_plugin_kit::panel::{
 };
 use lorewright_plugin_kit::plugin::contract::{Contract, Function, Seat, Use};
 use lorewright_plugin_kit::plugin::{
-    Command, CommandCx, Effect, Hidden, Hides, Info, Job, JobCx, Kind, Needs, Plugin, Terms, Trust,
+    Command, CommandCx, Effect, Hidden, Hides, ImportCx, Imported, Importer, Info, Job, JobCx, Kind, Needs,
+    Picture, Plugin, Terms, Trust,
 };
 
 lorewright_plugin_kit::export!(TEST);
@@ -36,6 +37,10 @@ impl Plugin for Test {
 
     fn jobs(&self) -> Vec<Job> {
         vec![Job::new("shout", "Writes a picked file in capitals", &shout)]
+    }
+
+    fn importers(&self) -> Vec<Importer> {
+        vec![Importer::new("one-note", "A note with a picture", &one_note)]
     }
 
     fn contracts(&self) -> Vec<Contract> {
@@ -248,3 +253,13 @@ impl Panel for Counter {
 
 // The type `Seat` is named so that a change to it shows up here.
 const _: fn(&Seat) -> usize = |s| s.vault.notes.len();
+
+fn one_note(cx: &ImportCx) -> Result<Vec<Imported>, String> {
+    let mut note = Imported::new("Edda");
+    note.body = std::fs::read_to_string(cx.source).map_err(|e| e.to_string())?;
+    note.pictures = vec![
+        Picture::new("a/1.png", "Edda.png"),
+        Picture::new("b.png", "Door.png"),
+    ];
+    Ok(vec![note])
+}

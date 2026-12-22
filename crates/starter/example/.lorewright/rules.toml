@@ -1,0 +1,4 @@
+# How loud each checker rule is here: "error", "warning" or "off".
+[rules]
+# The front page has no trait, and that's fine here.
+no-components = "off"

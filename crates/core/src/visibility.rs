@@ -378,10 +378,16 @@ pub fn blocks(body: &str) -> Vec<Block> {
         } else if let Some(h) = HEADING.captures(inner) {
             let level = h[1].len();
             let mut end = i + 1;
+            let mut code = false;
             while end < lines.len() {
                 let (d, text) = unquote(lines[end]);
-                if d < depth || (d == depth && HEADING.captures(text).is_some_and(|h2| h2[1].len() <= level))
-                {
+                let t = text.trim_start();
+                if t.starts_with("```") || t.starts_with("~~~") {
+                    code = !code;
+                }
+                // A `# comment` in code is not a heading, and mustn't end a hidden section.
+                let heading = || HEADING.captures(text).is_some_and(|h2| h2[1].len() <= level);
+                if d < depth || (d == depth && !code && heading()) {
                     break;
                 }
                 end += 1;

@@ -76,6 +76,8 @@ pub struct Lore {
     /// What was wrong before the saves not checked yet, to tell what they added.
     before_saves: Option<Arc<Findings>>,
     pub error: Option<String>,
+    /// The vault has no traits of its own, and the user hasn't said to leave it that way.
+    pub offer_setup: bool,
     /// Every write is journalled here so it can be undone, even after a restart.
     pub journal: Option<Journal>,
     /// Text typed but not in its file yet, by note.
@@ -126,6 +128,7 @@ impl Lore {
             last_check: None,
             before_saves: None,
             error: None,
+            offer_setup: false,
             journal: None,
             drafts: Default::default(),
             drafts_kept: false,
@@ -164,6 +167,7 @@ impl Lore {
                 self.history.clear();
                 self.history_pos = 0;
                 self.error = None;
+                self.offer_setup = !lorewright_starter::has_traits(root) && !crate::config::left_plain(root);
                 // Another vault's problems aren't this one's, nor is its check.
                 self.checking = None;
                 self.show_findings(&Default::default());
@@ -194,6 +198,15 @@ impl Lore {
                 self.error = Some(format!("Couldn't open {}: {e}", root.display()));
             }
         }
+        cx.notify();
+    }
+
+    /// Stop offering this vault traits.
+    pub fn wave_setup_away(&mut self, cx: &mut Context<Self>) {
+        if let Some(root) = self.root() {
+            crate::config::leave_plain(&root);
+        }
+        self.offer_setup = false;
         cx.notify();
     }
 
@@ -416,6 +429,25 @@ impl Lore {
             };
         }
         self.written.extend(found);
+    }
+
+    /// A picture was put in the vault at `path`: links reach it now, and sync commits it with the
+    /// note it was put in.
+    pub fn file_added(&mut self, path: &Path) {
+        self.file_written(path);
+        if let Some(v) = self.vault.as_mut() {
+            Arc::make_mut(v).add_file(path);
+        }
+    }
+
+    /// The app wrote a file of the vault's that isn't a note: sync commits it too.
+    pub fn file_written(&mut self, path: &Path) {
+        if let Some(rel) = self
+            .root()
+            .and_then(|r| Some(path.strip_prefix(r).ok()?.to_path_buf()))
+        {
+            self.written.insert(rel.to_string_lossy().replace('\\', "/"));
+        }
     }
 
     /// The files written since this was last asked, for sync to commit (and only those).

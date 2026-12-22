@@ -24,6 +24,7 @@ pages:
   - "[[Code repository]]"
   - "[[csv-export]]"
   - "[[status-checks]]"
+  - "[[search-by-meaning]]"
   - "[[Plugin catalogue]]"
   - "[[Packages]]"
   - "[[Write a package]]"
@@ -58,5 +59,5 @@ either on or off.
   [[Print]], [[Export plugin]], [[Git and sync]], [[Publish plugin]], [[Lore rules]],
   [[RPG world pack]], [[Code wiki]], [[Code repository]].
 - Your own: [[Packages]], [[Write a package]], [[Write an exporter]], [[Plugin catalogue]], and the
-  examples: [[csv-export]], [[status-checks]].
+  examples: [[csv-export]], [[status-checks]], [[search-by-meaning]].
 - One that comes with Lorewright: [[Write a plugin in Rust]].
