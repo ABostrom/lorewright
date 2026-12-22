@@ -22,8 +22,8 @@ use lorewright_core::note::shorten;
 use lorewright_core::{Schema, Vault, query};
 use lorewright_panel::{
     Click, Cx, Dock, Event, Node, Panel, PanelSpec, Point, Saved, Shape, Slot, Takes, Value, at, button,
-    canvas, choice, circle, column, divider, heading, input, label, layer, line, menu, note, nothing, option,
-    row, scroll, space, text,
+    canvas, choice, circle, column, divider, input, label, layer, line, menu, note, nothing, option, row,
+    scroll, space, text,
 };
 
 use crate::walk::{self, Hop, Walk};
@@ -44,8 +44,14 @@ const SUGGESTIONS: usize = 8;
 
 /// The outer ring's radius, in the canvas's units.
 const RADIUS: f32 = 100.;
+/// The inner ring's, as a part of that, when there are two.
+const INNER: f32 = 0.55;
 /// Half of what the canvas shows at first: the ring, and room at the sides for names.
 const REACH: Point = Point { x: 165., y: 112. };
+/// Two steps out, the least space between inner notes for their names to show without pointing.
+const NAME_ROOM: f32 = 9.;
+/// How far to zoom in for them to show all the same.
+const CLOSER: f32 = 1.5;
 
 pub fn spec() -> PanelSpec {
     PanelSpec {
@@ -238,6 +244,11 @@ impl GraphPanel {
 
     fn clicked(&mut self, click: &Click, cx: &mut Cx) -> bool {
         match click.key.as_str() {
+            // Back to the whole picture, after zooming in or away.
+            "graph" if click.count == 2 && click.shape.is_empty() => {
+                self.fit(cx);
+                return false;
+            }
             // The second click of a double click would land on whatever the first one brought there.
             "graph" if click.right || click.count > 1 => return false,
             "graph" => {
@@ -246,7 +257,10 @@ impl GraphPanel {
                 }
                 return false;
             }
-            "depth" => self.depth = 3 - self.depth,
+            "depth" => {
+                self.depth = 3 - self.depth;
+                self.fit(cx);
+            }
             "fields-only" => self.fields_only = !self.fields_only,
             "through-hubs" => self.through_hubs = !self.through_hubs,
             "clear-target" => {
@@ -292,7 +306,7 @@ impl Panel for GraphPanel {
             Tab::Refs => self.references(cx.vault, c),
             Tab::Chains => self.chains(cx.vault, c),
         };
-        column([self.toolbar(cx), divider(), body.grow()])
+        column([self.toolbar(cx), divider(), body.grow()]).gap(0.)
     }
 
     fn layer(&mut self, _canvas: &str, layer: &str, cx: &Cx) -> Vec<Shape> {
@@ -364,7 +378,7 @@ fn chip(v: &Vault, i: usize) -> Node {
     let n = &v.notes[i];
     row([
         dot(&first_trait(v, i), 8.),
-        note(&n.rel).prop("text", n.stem.as_str()),
+        note(&n.rel).prop("text", n.stem.as_str()).colour("text"),
     ])
     .align("center")
     .gap(4.)
@@ -496,8 +510,8 @@ impl GraphPanel {
             }));
         }
         for r in mentions {
-            col.push(chip(v, r.from));
-            col.extend(r.quote.as_deref().map(|q| small(q).prop("pad-x", 18)));
+            let quote = r.quote.as_deref().map(|q| small(q).prop("pad-x", 18));
+            col.push(column(std::iter::once(chip(v, r.from)).chain(quote)).gap(0.));
         }
         if !self.refs_out && self.steps > 1 {
             let further = walk::ref_chains(v, l, c, self.steps, &Walk::all());
@@ -640,13 +654,13 @@ impl GraphPanel {
                     }
                 }
             }
-            col.push(column(std::iter::once(flow(steps)).chain(quotes)).prop("pad-y", 4));
+            col.push(column(std::iter::once(flow(steps)).chain(quotes)).gap(0.));
         }
     }
 }
 
 fn section(title: impl Into<String>) -> Node {
-    heading(3, title).muted().prop("pad-y", 4)
+    text(title).style("strong").muted().prop("pad-y", 4)
 }
 
 /// A chip with its name in bold.
@@ -668,6 +682,8 @@ impl GraphPanel {
             [layer("links", rev), layer("notes", rev)],
         )
         .prop("focus-hover", true)
+        .prop("min-zoom", 0.5)
+        .prop("max-zoom", 6)
         .grow();
         row([self.legend(v, c), picture])
             .prop("stack-under", NARROW)
@@ -699,6 +715,7 @@ impl GraphPanel {
                 .when(off, |n| n.prop("opacity", 0.4))
                 .align("center")
                 .gap(8.)
+                .prop("pad-x", 4)
         });
         let means = [
             ("──", "linked by a field"),
@@ -714,12 +731,14 @@ impl GraphPanel {
         flow(
             std::iter::once(small(total))
                 .chain(entries)
+                .chain([space().height(4.)])
                 .chain(means)
                 .map(|n| n.prop("min-width", 130))
                 .chain([button("depth", further).style("ghost").small()]),
         )
         .width(158.)
         .pad(8.)
+        .gap(2.)
         .align("start")
     }
 
@@ -753,7 +772,7 @@ impl GraphPanel {
             0.
         };
         let step = (TAU - gap * groups) / inner.len().max(1) as f32;
-        let r = if self.depth > 1 { RADIUS * 0.55 } else { RADIUS };
+        let r = if self.depth > 1 { RADIUS * INNER } else { RADIUS };
         let mut angle = -FRAC_PI_2;
         for group in inner.chunk_by(|a, b| a.0 == b.0) {
             for &(_, i) in group {
@@ -811,7 +830,7 @@ impl GraphPanel {
             let (width, colour, opacity) = if ring == 1 {
                 (1.5, "muted", 0.6)
             } else {
-                (1., "border", 1.)
+                (1., "border", 0.85)
             };
             let ends = [&v.notes[a].rel, &v.notes[b].rel];
             for l in self.link((a, pos[&a]), (b, pos[&b])) {
@@ -901,6 +920,9 @@ impl GraphPanel {
     /// ring's. The dots lie over the names, so that none is half covered.
     fn note_shapes(&self, v: &Vault, c: usize, dots: &[Dot]) -> Vec<Shape> {
         let shown: BTreeSet<usize> = dots.iter().map(|d| d.i).collect();
+        // Two steps out, the names of a full inner ring would lie across the outer one.
+        let inner = dots.iter().filter(|d| d.ring == 1).count().max(1) as f32;
+        let full = self.depth > 1 && RADIUS * INNER * TAU / inner < NAME_ROOM;
         let mut out = Vec::new();
         let mut spots = Vec::new();
         for d in dots {
@@ -915,24 +937,28 @@ impl GraphPanel {
                 .prop("anchor", if left { "right" } else { "left" })
                 .prop("dx", if left { -radius - 4. } else { radius + 4. })
                 .prop("halo", true)
-                .prop("cursor", "pointer");
-            out.push(name.prop(if d.i == c { "strong" } else { "cull" }, true));
+                .prop("cursor", "pointer")
+                .prop(if d.i == c { "strong" } else { "cull" }, true);
+            if full && d.ring == 1 {
+                let lit = name.clone().prop("only-near", true).prop("max-zoom", CLOSER);
+                out.extend([lit, name.prop("min-zoom", CLOSER)]);
+            } else {
+                out.push(name);
+            }
 
             let linked = self.links.adj[d.i].iter().filter(|k| shown.contains(k));
-            spots.push(
-                circle(d.at, radius)
-                    .key(&n.rel)
-                    .fill(format!("trait:{}", first_trait(v, d.i)))
-                    .prop("near", keys(linked.map(|&k| &v.notes[k].rel)))
-                    .prop("cursor", "pointer"),
-            );
-            // A ring round the open note, and round the one pointed at.
-            let ring = circle(d.at, radius).colour("text").prop("outline", 2);
-            spots.push(if d.i == c {
-                ring
+            let spot = circle(d.at, radius)
+                .key(&n.rel)
+                .fill(format!("trait:{}", first_trait(v, d.i)))
+                .prop("near", keys(linked.map(|&k| &v.notes[k].rel)))
+                .prop("cursor", "pointer");
+            // The open note has a ring round it, and the one pointed at gets one.
+            if d.i == c {
+                spots.push(spot.colour("text").prop("outline", 2));
             } else {
-                ring.prop("near", keys([&n.rel])).prop("only-near", true)
-            });
+                let ring = circle(d.at, radius).colour("text").prop("outline", 2);
+                spots.extend([spot, ring.prop("near", keys([&n.rel])).prop("only-near", true)]);
+            }
         }
         out.extend(spots);
         out

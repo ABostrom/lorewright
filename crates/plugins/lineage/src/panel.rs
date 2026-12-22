@@ -22,7 +22,7 @@ use crate::tree::{
 // The tree is laid out in pixels, and shrunk whole when it doesn't fit.
 const CARD_W: f32 = 132.;
 const CARD_H: f32 = 44.;
-const COL_GAP: f32 = 16.;
+const COL_GAP: f32 = 24.;
 const ROW_GAP: f32 = 46.;
 /// Bare room kept round the tree.
 const MARGIN: f32 = 12.;
@@ -131,6 +131,11 @@ impl FamilyPanel {
 
     fn clicked(&mut self, click: &Click, cx: &mut Cx) -> bool {
         match click.key.as_str() {
+            // Back to the whole tree, after zooming in or away.
+            "tree" if click.count == 2 && click.shape.is_empty() => {
+                self.fit(cx);
+                return false;
+            }
             "tree" => {
                 // The second click of a double click would land on whoever the first one brought there.
                 if let Some(i) = cx.vault.index_of(&click.shape)
@@ -248,6 +253,7 @@ impl Panel for FamilyPanel {
             divider(),
             body.grow(),
         ])
+        .gap(0.)
     }
 
     fn layer(&mut self, _canvas: &str, layer: &str, cx: &Cx) -> Vec<Shape> {
@@ -533,6 +539,7 @@ impl FamilyPanel {
                     flow([person(v, t.a), small(format!("({})", t.tie)), person(v, t.b)]),
                     small(t.why.as_str()),
                 ])
+                .gap(0.)
                 .prop("pad-y", 2)
             }));
         }
@@ -571,7 +578,10 @@ impl FamilyPanel {
     fn tree(&self, v: &Vault, c: usize) -> Node {
         let (from, to) = self.places(v, c).bounds();
         let layers = [layer("ties", self.rev), layer("cards", self.rev)];
-        canvas("tree", from, to, layers).prop("max-scale", 1)
+        canvas("tree", from, to, layers)
+            .prop("max-scale", 1)
+            .prop("min-zoom", 0.5)
+            .prop("max-zoom", 6)
     }
 
     /// Lines from a parent's bottom to a child's top, with an elbow, and between partners side by
@@ -650,27 +660,27 @@ impl FamilyPanel {
             Some((w, _)) => format!("{}, {w}", n.stem),
             None => n.stem.clone(),
         };
+        // The thick side is a box behind the card, so that it follows the card's corners. A box the
+        // colour of the panel behind that keeps the lines from showing through a faded one.
+        let plate =
+            |from: Point, to: Point, rounded: i32| part(rect(from, to)).size(0.).prop("rounded", rounded);
+        out.push(plate(corner, far, 6).fill("background"));
+        out.push(plate(corner, far, 6).fill(edge.as_str()).prop("opacity", faded));
         out.push(
-            part(rect(corner, far))
-                .size(0.)
-                .fill(if open { "hover" } else { "surface" })
-                .prop("hover-fill", "hover")
-                .prop("rounded", 6)
+            plate(at(left + 4., top), far, 5)
+                .fill(if open { "border" } else { "hover" })
+                .prop("hover-fill", "border")
                 .tip(tip),
         );
+        // The rest is in pixels, so that it doesn't vanish when a wide tree is drawn small.
         out.push(
-            part(rect(corner, far))
+            rect(corner, far)
+                .key(&n.rel)
                 .size(if open { 2. } else { 1. })
-                .colour(&edge)
+                .colour(edge)
                 .prop("rounded", 6)
-                .prop("opacity", faded),
-        );
-        out.push(
-            part(rect(corner, at(left + 4., far.y)))
-                .size(0.)
-                .fill(edge)
-                .prop("rounded", 2)
-                .prop("opacity", faded),
+                .prop("opacity", faded)
+                .prop("cursor", "pointer"),
         );
         let mut write = |t: String, y: f32, size: f32, colour: &str, strong: bool| {
             let s = part(label(at(left + 12., top + y), t))
@@ -681,10 +691,10 @@ impl FamilyPanel {
             out.push(if strong { s.prop("strong", true) } else { s });
         };
         let name = if gone { "muted" } else { "text" };
-        let middle = if word.is_some() { 14. } else { CARD_H / 2. };
-        write(n.stem.clone(), middle, 14., name, open);
+        let middle = if word.is_some() { 13. } else { CARD_H / 2. };
+        write(n.stem.clone(), middle, 12., name, open);
         if let Some((w, rival)) = word {
-            write(w, 31., 12., if rival { "danger" } else { "muted" }, false);
+            write(w, 31., 10.5, if rival { "danger" } else { "muted" }, false);
         }
     }
 }

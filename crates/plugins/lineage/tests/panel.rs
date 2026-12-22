@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use lorewright_core::{Schema, Vault};
 use lorewright_lineage::LINEAGE;
-use lorewright_panel::{Driver, Event, Request, Saved, Shape};
+use lorewright_panel::{Click, Driver, Event, Request, Saved, Shape};
 use lorewright_plugin::Plugin as _;
 
 /// Three generations: old Ada, her sons Bram (dead) and Cole, Bram's wife Dova of a rival house,
@@ -133,8 +133,8 @@ fn the_tree_shows_who_everyone_is() {
     };
     assert!(faded(&p, "Bram") && !faded(&p, "Dova"));
     // Their edges are in the colours of their houses.
-    assert_eq!(card(&p, "Dova")[1].colour, "trait:House Elm");
-    assert_eq!(card(&p, "Finn")[1].colour, "trait:character");
+    assert_eq!(card(&p, "Dova")[1].props.text("fill"), Some("trait:House Elm"));
+    assert_eq!(card(&p, "Finn")[1].props.text("fill"), Some("trait:character"));
 
     // Ada to Bram, Bram and Dova to Eve; two couples.
     let lines = |p: &Driver| {
@@ -192,9 +192,17 @@ fn a_card_opens_its_note_and_the_tree_comes_back_into_view() {
     }
 
     // Under the pointer a card lights up.
-    let props = &card(&p, "Eve")[0].props;
-    assert_eq!(props.text("fill"), Some("surface"));
-    assert_eq!(props.text("hover-fill"), Some("hover"));
+    let props = &card(&p, "Eve")[2].props;
+    assert_eq!(props.text("fill"), Some("hover"));
+    assert_eq!(props.text("hover-fill"), Some("border"));
+
+    // Two clicks on bare canvas bring the whole tree back.
+    p.send(Event::Clicked(Click {
+        key: "tree".into(),
+        count: 2,
+        ..Default::default()
+    }));
+    assert!(matches!(p.asked().as_slice(), [Request::Show { canvas, .. }] if canvas == "tree"));
 
     p.click("copy-mermaid");
     assert!(
