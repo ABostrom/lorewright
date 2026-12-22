@@ -982,13 +982,11 @@ impl Table {
             .small();
         let [columns, group] = self.pickers(cx);
         row([
-            text(title).style("strong"),
+            text(title).style("strong").prop("lines", 1),
             text(self.about(cx.vault)).small().muted().prop("lines", 1).grow(),
-            narrow,
-            columns,
-            group,
-            tab,
+            row([narrow, columns, group, tab]).gap(8.).align("center"),
         ])
+        .prop("wrap", true)
         .gap(8.)
         .align("center")
         .prop("pad-x", 10)
@@ -1134,6 +1132,7 @@ impl Table {
 
 fn bar_of(parts: Vec<Node>) -> Node {
     row(parts)
+        .prop("wrap", true)
         .gap(8.)
         .align("center")
         .prop("pad-x", 12)
