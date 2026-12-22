@@ -380,13 +380,16 @@ mod tests {
         assert_eq!(now(&s), None);
     }
 
-    /// Saved layouts and the buttons that hand queries over work the same with either.
+    /// Saved layouts and the buttons that hand queries over work the same with either. A new panel may
+    /// take a query where the old view took none, as the map does.
     #[test]
     fn a_new_panel_does_for_the_old_view() {
         let old = crate::plugins::with_views();
         let old = || lorewright_plugin_ui::takers(&old, |_| true);
         let views = |t: Vec<Taker>| -> Vec<&str> { t.iter().map(|t| t.view.0).collect() };
         let new: Vec<_> = all().iter().filter(|o| !o.extra).collect();
-        assert_eq!(views(with_new(old(), &new)), views(old()));
+        let with = views(with_new(old(), &new));
+        assert!(views(old()).iter().all(|v| with.contains(v)), "{with:?}");
+        assert!(with.contains(&"MapView"));
     }
 }
