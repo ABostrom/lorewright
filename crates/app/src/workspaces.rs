@@ -181,7 +181,7 @@ const OWN: &[WorkspaceSpec] = &[
         sizes: SIZES,
     },
 ];
-const SIZES: [f32; 3] = [280., 320., 240.];
+const SIZES: [f32; 3] = [280., 320., 280.];
 
 /// The built-in workspaces for these panels' places. The one built round the map is there while a panel
 /// is in the middle of it, whichever plugin that is of.

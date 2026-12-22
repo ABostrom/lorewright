@@ -24,6 +24,7 @@ fn strip(children: Vec<Node>) -> Node {
 }
 
 impl Browser {
+    /// One line in all but the narrowest panel: the results need the height.
     pub(super) fn toolbar(&self, cx: &Cx) -> Node {
         let mode = match self.state.mode {
             Mode::Grid => "Table",
@@ -34,20 +35,21 @@ impl Browser {
                 .prop("placeholder", "Search names…")
                 .prop("live", true)
                 .prop("clear", true)
-                .width(200.),
+                .width(160.)
+                .prop("max-width", 280)
+                .grow(),
             button("view-mode", mode).style("ghost"),
             button("save-view", "Save view").style("ghost"),
         ];
         // Each other panel that takes a query: the timeline, the graph...
-        all.extend(cx.takers().iter().map(|t| {
-            button(format!("show-in:{}", t.role), t.label(0))
-                .style("ghost")
-                .tip(t.takes.about.clone())
-        }));
-        all.push(caption(match self.out.results.len() {
-            1 => "1 note".to_string(),
-            n => format!("{n} notes"),
-        }));
+        let takers = cx.takers().iter();
+        let others: Vec<_> = takers
+            .map(|t| option(t.role.clone(), t.label(0)).tip(t.takes.about.clone()))
+            .collect();
+        if !others.is_empty() {
+            let about = "Show these notes in another panel";
+            all.push(menu("show-in", "Show in", others).style("ghost").tip(about));
+        }
         row(all).prop("wrap", true).gap(8.).pad(4.).align("center")
     }
 
@@ -97,7 +99,11 @@ impl Browser {
             });
         }
         let more = button("add-filter", "+ narrow by…").style("ghost").small();
-        strip(vec![row(all).prop("wrap", true).gap(0.), more])
+        let count = caption(match self.out.results.len() {
+            1 => "1 note".to_string(),
+            n => format!("{n} notes"),
+        });
+        strip(vec![row(all).prop("wrap", true).gap(0.), count, more])
     }
 
     /// The open field's options: the dropdown the sentence, the chips and the table share.

@@ -532,7 +532,7 @@ fn results_are_shown_elsewhere() {
     let (_f, mut d) = people("takers");
     d.set_takers(vec![taker("timeline", false), taker("map", true)]);
     assert!(d.shows("Show on timeline"));
-    d.click("show-in:timeline");
+    d.set("show-in", "timeline");
     d.click(&person("Edda"));
     d.click_as(&person("Mira"), held(true, false));
     assert!(d.shows("Show 2 on map") && !d.shows("Show 2 on timeline"));

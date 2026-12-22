@@ -413,10 +413,6 @@ impl Browser {
     /// A click on one of several: `what:arg`.
     fn clicked_one(&mut self, what: &str, arg: &str, c: &Click, cx: &mut Cx) {
         match what {
-            "show-in" => {
-                let q = self.query.clone();
-                cx.hand(arg, q);
-            }
             "fold" => {
                 if !self.folded.remove(arg) {
                     self.folded.insert(arg.into());
@@ -496,6 +492,10 @@ impl Browser {
                 }
             }
             "menu" => self.menu_pick(&text, cx),
+            "show-in" => {
+                let q = self.query.clone();
+                cx.hand(&text, q);
+            }
             _ => match key.split_once(':') {
                 // One field's box may be on show twice: under its heading, and as the open options.
                 Some(("box" | "openbox", field)) => self.type_box(field, text, done, cx),
