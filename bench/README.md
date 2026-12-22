@@ -50,7 +50,8 @@ questions per method, tokens counted with o200k_base.
 
 - **Accuracy.** Lorewright answered every question exactly. Careful grep: mean F1 0.953, all of
   its misses but three from running out of its 400-command budget on `path` in bigger vaults.
-  Hurried grep: 0.898 (link case, display text, names inside names, unwritten-note lists). Ranked
+  Hurried grep: 0.898 (it also loses links written in another case, and mentions on a line that
+  links the note). Ranked
   over problems, Lorewright and careful grep are not significantly different on accuracy; both
   beat hurried grep (Friedman, Nemenyi, alpha 0.05).
 - **Cost.** Lorewright (text) ranks first, significantly cheaper than every other method. Per
@@ -127,11 +128,12 @@ tool lets an agent find and what it costs to read, not how well a model reasons.
 every command and its full output; that transcript is what gets counted. `examples.md` in a
 results folder shows one transcript per family per arm.
 
-- `grep`: find, grep and cat used well: case-insensitive where links are, `-l` where only names
-  are needed, links cut out before looking for plain mentions, at most 400 commands per task
-  (an agent with no graph tool walks links one note at a time).
-- `naive-grep`: the same with a hurried first try's shortcuts (exact case; a line that links a
-  note and also names it counts as linked).
+- `grep` (careful grep in the paper): find, grep and cat, allowing for the ways a link can be
+  written: links in any case, link targets and file names compared in lower case, links cut out of
+  a line before looking for plain mentions. At most 400 commands per task (an agent with no graph
+  tool walks links one note at a time).
+- `naive-grep` (hurried grep): the same without those three allowances. It differs only on `refs`,
+  `missing` and `unlinked`; on the other six families it runs the same commands.
 - `lorewright`: the CLI with `--json` (wordier than its text output, so its cost is, if anything,
   overstated).
 
