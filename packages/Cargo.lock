@@ -812,17 +812,6 @@ dependencies = [
 ]
 
 [[package]]
-<<<<<<< HEAD
-name = "lorewright-pictures"
-version = "0.1.0"
-dependencies = [
- "dirs",
- "image",
-]
-
-[[package]]
-=======
->>>>>>> pr216
 name = "lorewright-plugin"
 version = "0.1.0"
 dependencies = [
