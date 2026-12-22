@@ -442,7 +442,7 @@ impl Manifest {
 
     /// Read a `plugin.toml`, or say what is wrong with it.
     pub fn read(text: &str) -> Result<Manifest, String> {
-        let m: Manifest = toml::from_str(text).map_err(|e| format!("plugin.toml: {e}"))?;
+        let m = Manifest::parse(text)?;
         let problems = m.problems();
         if problems.is_empty() {
             Ok(m)
@@ -451,14 +451,16 @@ impl Manifest {
         }
     }
 
+    /// Read one that may be for another Lorewright, to say what it is; [`Manifest::problems`] says
+    /// whether it can be used.
+    pub fn parse(text: &str) -> Result<Manifest, String> {
+        toml::from_str(text).map_err(|e| format!("plugin.toml: {e}"))
+    }
+
     /// What would stop Lorewright from using it.
     pub fn problems(&self) -> Vec<String> {
         let mut out = Vec::new();
-        let plain = |s: &str| {
-            !s.is_empty()
-                && s.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        };
+        let plain = is_id;
         if !plain(&self.id) {
             out.push(format!(
                 "the id '{}' should be lowercase letters, digits and dashes",
@@ -468,7 +470,7 @@ impl Manifest {
         if self.version.is_empty() {
             out.push("it has no version".into());
         }
-        if !runs(API, &self.api) {
+        if !runs_here(&self.api) {
             out.push(format!(
                 "it was built for version {} of the plugin interface, and this Lorewright has {API}",
                 if self.api.is_empty() { "?" } else { &self.api }
@@ -553,6 +555,17 @@ impl Manifest {
         }
         out
     }
+}
+
+/// Whether `s` can be a plugin's id: lowercase letters, digits and dashes.
+pub fn is_id(s: &str) -> bool {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    !s.is_empty() && s.chars().all(plain)
+}
+
+/// Whether this Lorewright runs a plugin built for version `api` of the interface.
+pub fn runs_here(api: &str) -> bool {
+    runs(API, api)
 }
 
 /// Whether a Lorewright that speaks `mine` runs a plugin built for `theirs`.

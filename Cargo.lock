@@ -4541,6 +4541,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-extension-host",
  "lorewright-plugin",
+ "lorewright-plugin-host",
  "lorewright-registry",
  "serde",
  "serde_json",
@@ -4684,17 +4685,13 @@ name = "lorewright-extension-host"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
- "flate2",
  "lorewright-core",
  "lorewright-plugin",
- "semver",
+ "lorewright-plugin-host",
  "serde",
- "serde_json",
  "sha2 0.10.9",
- "tar",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
- "ureq",
  "wasmtime",
  "wasmtime-wasi",
 ]
@@ -4978,14 +4975,19 @@ name = "lorewright-plugin-host"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "flate2",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-wire",
+ "semver",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tar",
  "tempfile",
  "tokio",
+ "ureq",
  "wasmtime",
  "wasmtime-wasi",
 ]

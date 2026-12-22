@@ -1,0 +1,21 @@
+[package]
+name = "{id}"
+version = "0.1.0"
+edition = "2024"
+# Shown in the catalogue, when you share it.
+authors = []
+repository = ""
+
+# On its own, wherever its folder is.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+lorewright-plugin-kit = { {kit} }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"

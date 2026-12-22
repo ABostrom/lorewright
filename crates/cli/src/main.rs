@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod agents;
+mod package;
 
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
@@ -422,6 +423,10 @@ enum Cmd {
     /// Extensions: plugins other people write, run sandboxed (docs/Extensions.md).
     #[command(subcommand)]
     Extension(ExtCmd),
+    /// Packages: plugins of the 2.0 interface, run in a sandbox. Start one, build it, share it and
+    /// install it (docs/Packages.md).
+    #[command(subcommand)]
+    Package(package::PackageCmd),
     /// A command a plugin adds (`lorewright plugins` lists them).
     #[command(external_subcommand)]
     Plugin(Vec<String>),
@@ -738,7 +743,7 @@ fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
             if json {
                 let o: Vec<Json> = rows
                     .iter()
-                    .map(|(e, s)| json!({"id": e.id, "name": e.name, "version": e.version, "description": e.description, "provides": e.provides, "status": word(s), "runs_here": e.runs_here()}))
+                    .map(|(e, s)| json!({"id": e.id, "name": e.name, "version": e.version, "description": e.description, "provides": e.provides, "status": word(s), "runs_here": catalogue::runs_here(e)}))
                     .collect();
                 println!("{}", json!({"extensions": o, "index": src}));
             } else if rows.is_empty() {
@@ -795,6 +800,9 @@ fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
 fn run(cli: Cli) -> Res<ExitCode> {
     if let Cmd::Extension(e) = &cli.cmd {
         return cmd_extension(e, cli.json);
+    }
+    if let Cmd::Package(p) = &cli.cmd {
+        return package::run(p, cli.json);
     }
     // These need no vault: they describe the CLI (and read plugin switches if there is one).
     match &cli.cmd {
@@ -1005,7 +1013,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Hooks => cmd_hooks(&cx),
         Cmd::Settings { plugin, set, reset } => cmd_settings(&cx, plugin.as_deref(), &set, reset),
         Cmd::Rules => cmd_rules(&cx),
-        Cmd::Extension(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
+        Cmd::Extension(_) | Cmd::Package(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
             unreachable!("handled before the vault opens")
         }
         Cmd::Plugin(words) => {
@@ -2613,7 +2621,7 @@ fn cmd_commands(cli: &Cli, name: &[String]) -> Res<ExitCode> {
                     "write": "changes notes in the vault: checked first, refused (exit 1) if it adds checker errors, journalled so `lorewright undo` takes it back; --dry-run prints the diff instead",
                     "files": "writes files outside the notes (an export, a website, a handout)",
                     "git": "commits, pulls or pushes the vault's git repository",
-                    "computer": "installs or removes extensions on this computer",
+                    "computer": "makes, installs or removes plugins on this computer",
                 },
                 "exit_codes": {"0": "done", "1": "a change was refused, or check found errors", "2": "the command failed: the message is on stderr (as {\"error\": ...} with --json)"},
                 "commands": list.iter().map(agents::to_json).collect::<Vec<_>>(),

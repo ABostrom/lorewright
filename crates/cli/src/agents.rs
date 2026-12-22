@@ -63,8 +63,9 @@ fn built_in_effect(name: &str) -> Effect {
         "agents" => Effect::FilesWith("--write"),
         "settings" => Effect::FilesWith("--set/--reset"),
         "types-rust" => Effect::FilesWith("--out"),
-        "extension list" | "extension catalogue" => Effect::Reads,
-        n if n.starts_with("extension ") => Effect::Computer,
+        "extension list" | "extension catalogue" | "package list" | "package catalogue" => Effect::Reads,
+        "package new" | "package build" | "package pack" => Effect::Files,
+        n if n.starts_with("extension ") || n.starts_with("package ") => Effect::Computer,
         _ => Effect::Reads,
     }
 }
@@ -76,6 +77,7 @@ const BUILT_IN_GROUPS: &[&str] = &[
     "Change notes",
     "Check and mend",
     "Build",
+    "Packages",
     "Extensions",
     "Other",
 ];
@@ -94,6 +96,7 @@ fn group_of(name: &str) -> &'static str {
         }
         "build" => "Build",
         "extension" => "Extensions",
+        "package" => "Packages",
         _ => "Other",
     }
 }

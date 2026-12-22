@@ -85,6 +85,7 @@ pages:
   - "[[lorewright hooks]]"
   - "[[lorewright panel]]"
   - "[[lorewright settings]]"
+  - "[[lorewright package]]"
 ---
 # The command line
 

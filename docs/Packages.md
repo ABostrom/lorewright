@@ -20,23 +20,32 @@ deliberate attack would need doesn't belong in it.
 
 ## Making one
 
-Write the plugin as [Plugins.md](Plugins.md) says; nothing in it knows where it runs. Then a small crate
-turns it into a package:
-
-```toml
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-lorewright-plugin-kit = "2.0.0-alpha.3"
 ```
-```rust
-lorewright_plugin_kit::export!(my_plugin::MINE);
+rustup target add wasm32-wasip2                # once
+lorewright package new word-count              # a small crate that works
+lorewright package install word-count          # build it and install it; again after a change
+lorewright word-count "Edda Vey"
 ```
 
+The crate's `src/lib.rs` is a plugin written as [Plugins.md](Plugins.md) says; nothing in it knows where
+it runs, so `cargo test` tests it like any crate. `lorewright_plugin_kit::export!(MINE)` is what makes it a
+package, with the version in its `Cargo.toml`. Until the kit is on crates.io, it comes from this
+repository: `cargo update` brings the newest, and `package new --lorewright <checkout>` uses one on your
+disk.
+
+| `lorewright package` | |
+|---|---|
+| `new <folder>` | start a plugin; the folder's name is its id |
+| `build <folder> [--out <folder>]` | `plugin.toml` and `plugin.wasm`, in `target/packages/<id>` |
+| `install <folder>`, `uninstall <id>` | put it in this computer's Lorewright, or take it out |
+| `list` | what is installed, and why one can't run |
+| `pack <folder> --out <catalogue>` | an archive and its entry in `index.json`, to share it |
+| `catalogue`, `get <id>`, `update` | see what is shared, install one, bring them up to date |
+
+To run Lorewright's own plugins as packages:
+
 ```
-rustup target add wasm32-wasip2
-cargo run --release -p lorewright-plugin-host --example pack -- packages/ties target/packages
+lorewright package build packages --out target/packages
 LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
 ```
 
@@ -47,7 +56,7 @@ built-in plugin's id runs instead of it; any other joins the list.
 
 ## Installing one
 
-On the Plugins page, **Install from folder** takes the folder of a package, or of its crate, which is
+On the Plugins page, **Install from folder** (`lorewright package install`) takes the folder of a package, or of its crate, which is
 built first. It is asked what it is there and then, so one made for another version of the interface is
 refused at once. It is kept in `extensions/packages/<id>` in Lorewright's data folder, for every vault on
 this computer, and each vault switches it like any plugin. Its panels open without a restart. Install it
@@ -62,6 +71,23 @@ map = "map-ink"
 ```
 
 The Plugins page has a button for each where there is a choice.
+
+## The catalogue
+
+As in Zed, the catalogue is a git repository of plugins (`lorewright-extensions`), whose CI runs
+`lorewright package pack` on each one and publishes the archives and an `index.json` as release assets.
+There is no server. Lorewright reads
+`https://github.com/ABostrom/lorewright-extensions/releases/latest/download/index.json`, or the URL or
+file in `LOREWRIGHT_EXTENSIONS_INDEX`, to try a catalogue before publishing it. The Plugins page's Browse
+tab and `lorewright package catalogue` show what is in it.
+
+An entry says which version of the interface the plugin was built for, what it brings, which folders it
+writes in, and who made it (`authors` and `repository` in its `Cargo.toml`). `README.md` and `LICENSE` go
+along in the archive. The same files always pack to the same bytes. Installing checks the archive's
+SHA-256 against the index, that the plugin runs on this Lorewright, and that it is the one the index named.
+
+A package is under `packages` in the index. `extensions` are those of the [old interface](Extensions.md),
+which is all a Lorewright older than 2.0 looks at, so a plugin can be in both while people move over.
 
 ## What it sees
 
