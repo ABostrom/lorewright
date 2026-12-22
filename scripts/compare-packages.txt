@@ -58,6 +58,7 @@ gen list
 gen nonsense
 gen village --seed 7
 !gen village --seed 7 --lock
+!gen village --seed 7 --at 0.42,0.55 --lock
 !gen village --seed 7 --save draft.json
 gen --request nowhere.json
 # maps
@@ -73,13 +74,20 @@ maps find "Magnus's Rest"
 handouts
 handouts --json
 !handout "The Khadi's Summons" --out out/khadi.html
-!handouts --export html --out out
+!handout "The Khadi's Summons" --html
+!handout "Magic in Thraysia" --png
+handout "The Khadi's Summons" --check
+handout "The Khadi's Summons" --check --json
+!handouts --export html
 # export, import, site
 !export json --out out
 !export foundry --out out
 !export json --out out --audience gm
+!export foundry --out out --audience gm --where character
 !export nonsense --out out
 !import markdown docs/Races
+!import markdown docs/Races --update
+!import json nowhere
 !site --out out
 !site --out out --public
 # saving, with every save hook on

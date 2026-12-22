@@ -2,11 +2,10 @@
 //! from here, so a plugin added to [`list`] is a command, a check, a build step and (with the
 //! `ui` feature) a panel everywhere at once.
 
+pub mod packages;
+
 /// What packaged plugins have printed since this was last asked, for whoever is writing one.
 pub use lorewright_plugin_host::take_log;
-
-use std::collections::BTreeMap;
-use std::sync::OnceLock;
 
 use lorewright_plugin::{Plugin, Plugins, Settings};
 
@@ -21,13 +20,25 @@ type WithPanels = dyn Plugin;
 enum Entry {
     Plain(&'static dyn Plugin),
     Panels(&'static WithPanels),
+    /// Lorewright's own work rather than a plugin's, listed here so that it has a switch and its
+    /// commands: no package runs in its place.
+    Native(&'static dyn Plugin),
+}
+
+impl Entry {
+    fn plugin(&self) -> &'static dyn Plugin {
+        match *self {
+            Entry::Plain(p) | Entry::Native(p) => p,
+            Entry::Panels(p) => p as &'static dyn Plugin,
+        }
+    }
 }
 
 /// The one list of built-in plugins. Its order is the order everything runs and is shown in: checks,
 /// build steps, commands, and the panels' buttons. (A plugin's own `order` and `requires` can still
 /// move it, see [`lorewright_plugin::ordered`]; the buttons keep this order.)
 fn list() -> Vec<Entry> {
-    use Entry::{Panels, Plain};
+    use Entry::{Native, Panels, Plain};
     vec![
         // The structural checks first, so their findings head the report.
         Plain(&lorewright_vault_rules::VAULT_RULES),
@@ -49,10 +60,12 @@ fn list() -> Vec<Entry> {
         Panels(&lorewright_generate::GENERATE),
         Panels(&lorewright_timeline::TIMELINE),
         Panels(&lorewright_handout::HANDOUT),
+        Native(&lorewright_print::PRINT),
         Panels(&lorewright_calendar::CALENDAR),
-        Plain(&lorewright_sync_plugin::SYNC),
+        Native(&lorewright_sync_plugin::SYNC),
         Panels(&lorewright_publish::PUBLISH),
         Panels(&lorewright_publish::HISTORY),
+        Native(&lorewright_exchange::EXCHANGE),
         Plain(&lorewright_export::EXPORT),
         Plain(&lorewright_import::IMPORT),
         Plain(&lorewright_site_plugin::SITE),
@@ -67,72 +80,49 @@ fn list() -> Vec<Entry> {
 
 /// The built-in plugins, in the list's order.
 pub fn built_in() -> Vec<&'static dyn Plugin> {
-    list()
-        .into_iter()
-        .map(|e| match e {
-            Entry::Plain(p) => p,
-            Entry::Panels(p) => p as &'static dyn Plugin,
-        })
-        .collect()
+    list().iter().map(Entry::plugin).collect()
 }
 
-/// Where Lorewright's own plugins are as packages: `$LOREWRIGHT_PACKAGES`, or `packages` beside the
-/// program.
-fn packages_dir() -> Option<std::path::PathBuf> {
-    if let Some(dir) = std::env::var_os("LOREWRIGHT_PACKAGES") {
-        return (!dir.is_empty()).then(|| dir.into());
-    }
-    let dir = std::env::current_exe().ok()?.with_file_name("packages");
-    dir.is_dir().then_some(dir)
-}
-
-/// Lorewright's own plugins that are packages, by id; the same ones for as long as it runs.
-fn packages() -> &'static BTreeMap<&'static str, &'static dyn Plugin> {
-    static ALL: OnceLock<BTreeMap<&'static str, &'static dyn Plugin>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let mut out = BTreeMap::new();
-        for e in packages_dir()
-            .and_then(|d| std::fs::read_dir(d).ok())
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            if !e.path().join("plugin.toml").is_file() {
-                continue;
-            }
-            match lorewright_plugin_host::Package::load(&e.path(), true) {
-                Ok(p) => {
-                    out.insert(p.info().id, p as &'static dyn Plugin);
-                }
-                Err(why) => eprintln!("package not loaded: {why}"),
-            }
-        }
-        out
-    })
-}
-
-/// Lorewright's own plugins as they run: the package of each that has one, or else the one built in.
+/// The plugins that came with Lorewright, as they run: the package of each built-in one that has one,
+/// or else the one built in, then the packages of plugins that aren't built in.
 pub fn bundled() -> Vec<&'static dyn Plugin> {
-    let packages = packages();
-    built_in()
-        .into_iter()
-        .map(|p| packages.get(p.info().id).copied().unwrap_or(p))
-        .collect()
+    let mut packages = packages::bundled().clone();
+    let mut all: Vec<_> = list()
+        .iter()
+        .map(|e| {
+            let p = e.plugin();
+            match (e, packages.remove(p.info().id)) {
+                (Entry::Native(_), _) | (_, None) => p,
+                (_, Some(package)) => package,
+            }
+        })
+        .collect();
+    all.extend(packages.into_values());
+    all
 }
 
-/// Every plugin: Lorewright's own, then each extension installed on this computer.
-pub fn all() -> Plugins {
+/// Every plugin, in the list's order: those that came with Lorewright, then each package and
+/// extension installed on this computer.
+pub fn every() -> Vec<&'static dyn Plugin> {
     let mut list = bundled();
-    for e in lorewright_extension_host::all() {
-        let id = e.info().id;
-        // A built-in plugin's id is taken: such an extension is left out, never run in its name.
+    let packages = packages::installed().into_iter().map(|p| p as _);
+    let extensions = lorewright_extension_host::all().into_iter().map(|e| e as _);
+    for p in packages.chain(extensions) {
+        let p: &'static dyn Plugin = p;
+        let id = p.info().id;
+        // A plugin is never run in another's name, least of all a built-in one's.
         if list.iter().any(|p| p.info().id == id) {
-            eprintln!("extension not loaded: '{id}' is a built-in plugin's name");
+            eprintln!("plugin not loaded: another one is named '{id}'");
             continue;
         }
-        list.push(e);
+        list.push(p);
     }
-    Plugins::new(list)
+    list
+}
+
+/// [`every`] plugin, ready to install.
+pub fn all() -> Plugins {
+    Plugins::new(every())
 }
 
 /// Install what the vault's switched-on plugins add ([`Plugins::install`]), and record the
@@ -222,7 +212,7 @@ pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
     list()
         .into_iter()
         .filter_map(|e| match e {
-            Entry::Plain(_) => None,
+            Entry::Plain(_) | Entry::Native(_) => None,
             Entry::Panels(p) => Some(p),
         })
         .collect()
@@ -264,7 +254,7 @@ mod tests {
     #[test]
     fn view_plugins_are_listed_with_their_panels() {
         for e in list() {
-            if let Entry::Plain(p) = e {
+            if let Entry::Plain(p) | Entry::Native(p) = e {
                 let info = p.info();
                 assert!(
                     info.kind != Kind::View,

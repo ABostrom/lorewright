@@ -230,6 +230,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "details"
+version = "2.0.0-alpha.2"
+dependencies = [
+ "lorewright-details",
+ "lorewright-plugin-kit",
+]
+
+[[package]]
 name = "dirs"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -570,6 +578,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "serde_json",
 ]
@@ -595,6 +604,15 @@ dependencies = [
  "similar",
  "toml",
  "walkdir",
+]
+
+[[package]]
+name = "lorewright-details"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
 ]
 
 [[package]]
@@ -627,8 +645,11 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-gen",
+ "lorewright-map-api",
  "lorewright-map-data",
+ "lorewright-panel",
  "lorewright-plugin",
+ "serde",
  "serde_json",
 ]
 
@@ -657,9 +678,12 @@ dependencies = [
  "lorewright-core",
  "lorewright-handout-api",
  "lorewright-map-api",
+ "lorewright-panel",
  "lorewright-plugin",
+ "lorewright-print-api",
  "lorewright-site",
  "regex",
+ "serde",
  "serde_json",
  "toml",
 ]
@@ -688,6 +712,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-knowledge-api",
+ "lorewright-panel",
  "lorewright-plugin",
  "serde_json",
 ]
@@ -696,9 +721,8 @@ dependencies = [
 name = "lorewright-knowledge-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
- "serde_json",
+ "serde",
 ]
 
 [[package]]
@@ -710,7 +734,9 @@ dependencies = [
  "lorewright-lineage-api",
  "lorewright-panel",
  "lorewright-plugin",
+ "lorewright-ties-api",
  "lorewright-ties-graph",
+ "serde",
  "serde_json",
 ]
 
@@ -718,8 +744,8 @@ dependencies = [
 name = "lorewright-lineage-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]
@@ -828,6 +854,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-print-api"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "lorewright-plugin",
+ "serde",
+]
+
+[[package]]
 name = "lorewright-publish"
 version = "0.1.0"
 dependencies = [
@@ -910,9 +945,18 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+ "lorewright-ties-api",
  "lorewright-ties-graph",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-ties-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]
@@ -920,7 +964,6 @@ name = "lorewright-ties-graph"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
- "lorewright-plugin",
  "serde",
 ]
 
@@ -930,6 +973,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "serde",
  "serde_json",

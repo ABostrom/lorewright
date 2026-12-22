@@ -155,8 +155,8 @@ impl Workspace {
         let mut plugin_panels = plugin_panels::PluginPanels::new(host, redraw, cx);
         // The panels of the plugins on in the vault about to open; with none, the defaults.
         let root = start.or_else(config::last_vault);
-        let on = plugins::running(root.as_deref());
-        plugin_panels.follow(on, new_panels::on(), false, &dock_area, window, cx);
+        let seating = plugins::seating(root.as_deref());
+        plugin_panels.follow(&seating, false, &dock_area, window, cx);
         let panels = workspaces::Panels {
             editor: PanelSlot::new(editor.clone(), "Note", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
@@ -188,6 +188,7 @@ impl Workspace {
         });
         // Then the arrangement the user left last time, if there is one.
         if let Some(state) = config::load_layout() {
+            plugin_panels.keep_places(&state, cx);
             dock_area.update(cx, |area, cx| {
                 if let Err(e) = area.load(state, window, cx) {
                     log::warn!("saved layout not used: {e}");
@@ -557,11 +558,11 @@ impl Workspace {
     /// Read the open vault's `.lorewright/plugins.toml`: make the panels of plugins it has on, and
     /// drop any switched-off plugin's. `opened` says the vault was just opened.
     fn use_plugin_settings(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let on = plugins::running(self.lore.read(cx).root().as_deref());
+        let seating = plugins::seating(self.lore.read(cx).root().as_deref());
         // Let go of the panels listed now, so a dropped one is really gone.
         self.panels.plugins.clear();
         self.plugin_panels
-            .follow(on, new_panels::on(), opened, &self.dock_area, window, cx);
+            .follow(&seating, opened, &self.dock_area, window, cx);
         self.panels.plugins = self.plugin_panels.on();
         cx.notify();
     }
@@ -575,8 +576,11 @@ impl Workspace {
 
     /// Switch to a workspace: a built-in one, or one saved by name.
     fn use_workspace(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let panels = &self.plugin_panels.for_layout(&self.panels);
         let state = self.saved.saved.get(name).cloned();
+        if let Some(state) = &state {
+            self.plugin_panels.keep_places(state, cx);
+        }
+        let panels = &self.plugin_panels.for_layout(&self.panels);
         let ok = self.dock_area.update(cx, |area, cx| match state {
             Some(state) => area
                 .load(state, window, cx)

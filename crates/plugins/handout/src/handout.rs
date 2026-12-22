@@ -122,7 +122,8 @@ pub fn is_handout(note: &Note) -> bool {
     note.components.iter().any(|c| c == COMPONENT)
 }
 
-fn field(note: &Note, key: &str) -> String {
+/// A field as plain text, empty when it isn't there.
+pub(crate) fn field(note: &Note, key: &str) -> String {
     note.field(key)
         .map(|v| lorewright_core::note::scalar(v).trim().to_string())
         .unwrap_or_default()

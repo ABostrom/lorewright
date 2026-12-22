@@ -1,0 +1,11 @@
+[package]
+name = "lorewright-print-api"
+description = "The contract `lorewright.print`: an HTML page as a PDF or a picture"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-plugin = { path = "../../../plugin" }
+base64 = "0.23"
+serde.workspace = true

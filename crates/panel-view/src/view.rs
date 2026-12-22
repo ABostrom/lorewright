@@ -365,7 +365,12 @@ impl PanelView {
             }
             Said::Crashed(why) => {
                 log::error!("the panel '{}' crashed: {why}", self.spec.role);
-                self.fail(format!("It crashed: {why}"), window, cx);
+                // A packaged plugin's message says already what went wrong, and in which plugin.
+                let why = match why.strip_prefix("the plugin '") {
+                    Some(rest) => format!("The plugin '{rest}"),
+                    None => format!("It crashed: {why}"),
+                };
+                self.fail(why, window, cx);
             }
         }
         cx.notify();

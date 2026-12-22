@@ -1,9 +1,11 @@
 //! The timeline plugin: history laid out on one axis. The calendar, world dates and layout are
 //! `lorewright-calendar-model`'s, which the website reads too; [`cli`] is the `timeline`, `when`, `between`,
-//! `alive`, `date` and `dates` commands; the app gets the Timeline panel ([`view`], behind the `ui`
-//! feature).
+//! `alive`, `date` and `dates` commands. The Timeline panel is there twice while 2.0 is being built: as
+//! plain data ([`panel`]) and as the app shows it by default ([`view`], behind the `ui` feature).
 
 pub mod cli;
+mod panel;
+mod strip;
 #[cfg(feature = "ui")]
 pub mod view;
 
@@ -26,6 +28,10 @@ impl lorewright_plugin::Plugin for TimelinePlugin {
 
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
         cli::commands()
+    }
+
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        vec![panel::spec()]
     }
 }
 

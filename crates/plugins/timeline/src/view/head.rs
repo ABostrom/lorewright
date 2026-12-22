@@ -4,7 +4,8 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{BAND_H, LEFT, SCALE_H, TimelineView, timeline_u_to_year};
+use super::{BAND_H, LEFT, SCALE_H, TimelineView};
+use crate::strip;
 use lorewright_calendar_model::{Calendar, Timeline};
 
 /// The three layers of the strip's head.
@@ -102,10 +103,8 @@ impl TimelineView {
             .overflow_hidden()
             .border_b_1()
             .border_color(theme.border);
-        let step = self.step();
         let lo_u = self.left_u;
         let hi_u = self.left_u + strip_w as f64 / self.ppu;
-        let mut ticks = 0;
         // Where the present-day labels sit, so the tick labels under them step aside (a rough
         // width: small text runs about 6.5 px a character).
         let text_w = |t: &str| t.chars().count() as f32 * 6.5 + 8.;
@@ -118,67 +117,34 @@ impl TimelineView {
             .iter()
             .map(|(x, t)| (x - 2., x + 3. + text_w(t)))
             .collect();
-        for s in &tl.axis {
-            let y0 = timeline_u_to_year(s, lo_u.max(s.u0));
-            let y1 = timeline_u_to_year(s, hi_u.min(s.u1));
-            if y1 < y0 {
-                continue;
-            }
-            let mut y = (y0 / step).ceil() * step;
-            while y <= y1 && ticks < 400 {
-                let x = self.x_of(s.u0 + (y - s.y0));
-                let label = tl.world(y);
-                let (a, b) = (x, x + text_w(&label));
-                let hidden = taken.iter().any(|&(l, r)| a < r && b > l);
-                scale = scale.child(
-                    div()
-                        .absolute()
-                        .left(px(LEFT + x))
-                        .top_0()
-                        .h_full()
-                        .border_l_1()
-                        .border_color(theme.border)
-                        .pl_1()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .when(!hidden, |d| d.child(label)),
-                );
-                y += step;
-                ticks += 1;
-            }
+        for (u, label) in strip::ticks(tl, self.ppu, lo_u, hi_u) {
+            let x = self.x_of(u);
+            let (a, b) = (x, x + text_w(&label));
+            let hidden = taken.iter().any(|&(l, r)| a < r && b > l);
+            scale = scale.child(
+                div()
+                    .absolute()
+                    .left(px(LEFT + x))
+                    .top_0()
+                    .h_full()
+                    .border_l_1()
+                    .border_color(theme.border)
+                    .pl_1()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .when(!hidden, |d| d.child(label)),
+            );
         }
-        // Festivals, when zoomed in far enough to see single years.
-        if self.ppu > 60. && !cal.months.is_empty() {
-            let days: u32 = cal.months.iter().map(|m| m.days).sum::<u32>().max(1);
-            for f in &cal.festivals {
-                let Some(mi) = cal
-                    .months
-                    .iter()
-                    .position(|m| m.name.eq_ignore_ascii_case(&f.month))
-                else {
-                    continue;
-                };
-                let before: u32 = cal.months[..mi].iter().map(|m| m.days).sum();
-                let frac = (before + f.day.saturating_sub(1)) as f64 / days as f64;
-                for s in &tl.axis {
-                    let y0 = timeline_u_to_year(s, lo_u.max(s.u0)).floor();
-                    let y1 = timeline_u_to_year(s, hi_u.min(s.u1)).ceil();
-                    let mut y = y0;
-                    while y <= y1 {
-                        let x = self.x_of(s.u0 + (y + frac - s.y0));
-                        wash = wash.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .bottom_0()
-                                .left(px(x))
-                                .w(px(1.))
-                                .bg(theme.primary.opacity(0.15)),
-                        );
-                        y += 1.;
-                    }
-                }
-            }
+        for u in strip::festivals(cal, tl, self.ppu, lo_u, hi_u) {
+            wash = wash.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(self.x_of(u)))
+                    .w(px(1.))
+                    .bg(theme.primary.opacity(0.15)),
+            );
         }
         // The present day.
         for (p, (_, label)) in tl.present.iter().zip(present) {

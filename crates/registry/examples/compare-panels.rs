@@ -1,14 +1,16 @@
 //! Every 2.0 panel, built in and from its package, side by side: opened on a vault, taken from note to
-//! note, and clicked, with rows of their lists chosen, they must show the same. The jobs that only read
-//! are run, each way; the vault is left as it is.
+//! note, clicked, with rows of their lists chosen, and looked at more closely where they have a canvas,
+//! they must show the same. The jobs that only read are run, each way; the vault is left as it is.
 //!
-//!     cargo run --release -p lorewright-registry --example compare-panels -- <vault> <packages>
+//!     cargo run --release -p lorewright-registry --example compare-panels -- <vault> <packages> [<note>...]
+//!
+//! It opens notes from all over the vault, and the notes named.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use lorewright_core::{Schema, Vault};
-use lorewright_panel::{Driver, Event, Node, PanelSpec, Request};
+use lorewright_panel::{Camera, Driver, Event, Node, PanelSpec, Request, Saved, Shape};
 use lorewright_plugin::Settings;
 use lorewright_plugin::contract::Seat;
 use lorewright_plugin::{Disk, JobCx, Plugin};
@@ -87,11 +89,54 @@ fn choosable(d: &Driver) -> Vec<String> {
     chooses.map(|n| n.key.clone()).collect()
 }
 
-/// What is on show, every row of the lists, and what was asked for.
+/// The panel's canvases, and the middle of what each shows at first.
+fn canvases(d: &Driver) -> Vec<(String, f64, f64)> {
+    let all = d.tree().walk().filter(|n| n.kind == "canvas");
+    all.map(|n| {
+        let middle = |a, b| (n.props.number(a).unwrap_or(0.) + n.props.number(b).unwrap_or(1.)) / 2.;
+        (n.key.clone(), middle("x0", "x1"), middle("y0", "y1"))
+    })
+    .collect()
+}
+
+/// What is on show, every row of the lists, every shape, and what was asked for.
 fn seen(d: &mut Driver, plugin: &'static dyn Plugin, vault: &Vault) -> String {
     let asked = work(d, plugin, vault);
+    // The sandbox's sines differ from the computer's in the last digit, which nobody sees.
+    let round = |s: &Shape| {
+        let mut s = s.clone();
+        for p in &mut s.points {
+            (p.x, p.y) = ((p.x * 1000.).round(), (p.y * 1000.).round());
+        }
+        s
+    };
+    let shapes: Vec<Shape> = (canvases(d).iter())
+        .flat_map(|(key, ..)| d.shapes(key))
+        .map(round)
+        .collect();
     let rows: Vec<Vec<String>> = choosable(d).iter().map(|l| d.row_keys(l)).collect();
-    format!("{:#?}\n{:#?}\n{rows:#?}\n{asked:#?}", d.tree(), d.words())
+    format!(
+        "{:#?}\n{:#?}\n{rows:#?}\n{shapes:#?}\n{asked:#?}",
+        d.tree(),
+        d.words()
+    )
+}
+
+/// Zoom each canvas to its middle, as the user would, and closer every time.
+fn look_closer(d: &mut Driver, zoom: f64) {
+    for (canvas, x, y) in canvases(d) {
+        d.send(Event::Camera {
+            canvas,
+            camera: Camera {
+                x,
+                y,
+                zoom_x: zoom,
+                zoom_y: zoom,
+            },
+            width: 1000.,
+            height: 600.,
+        });
+    }
 }
 
 fn main() -> Result<(), String> {
@@ -118,14 +163,17 @@ fn main() -> Result<(), String> {
         }
         let package = Package::load(&dir, true)?;
         for (one, two) in panels.iter().zip(package.panels()) {
-            let open = |s: &PanelSpec| Driver::open(s.make, vault.clone(), types());
-            let (mut a, mut b) = (open(one), open(&two));
+            let open = |s: &PanelSpec, saved: Saved| Driver::reopen(s.make, saved, vault.clone(), types());
+            // Both start from what one keeps, which holds the seed of a panel that rolls dice.
+            let kept = open(one, Saved::default()).panel().save();
+            let (mut a, mut b) = (open(one, kept.clone()), open(&two, kept));
             a.share(STATE, Some(state.clone()));
             b.share(STATE, Some(state.clone()));
             let mut steps = 0;
             let mut wrong = BTreeSet::new();
             let step = vault.notes.len().div_ceil(NOTES).max(1);
-            for note in vault.notes.iter().step_by(step) {
+            let named = vault.notes.iter().filter(|n| args[2..].contains(&n.stem));
+            for note in vault.notes.iter().step_by(step).chain(named) {
                 a.open_note(&note.stem);
                 b.open_note(&note.stem);
                 let mut what = format!("{}: opened", note.stem);
@@ -169,6 +217,10 @@ fn main() -> Result<(), String> {
                             what += " and clicked it";
                         }
                     }
+                    let zoom = 0.02 * 3f64.powi((CLICKS - left) as i32 % 9);
+                    look_closer(&mut a, zoom);
+                    look_closer(&mut b, zoom);
+                    what += &format!(", at {zoom} pixels a unit");
                 }
             }
             println!("{}: {} of {steps} steps the same", one.role, steps - wrong.len());

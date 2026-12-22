@@ -48,12 +48,7 @@ impl Family {
     /// The families held in a [`Graph`]'s parent, child and partner links.
     pub fn from_graph(g: &Graph) -> Self {
         let n = g.vault.notes.len();
-        let mut f = Family {
-            parents: vec![BTreeSet::new(); n],
-            children: vec![BTreeSet::new(); n],
-            partners: vec![BTreeSet::new(); n],
-            secret: BTreeSet::new(),
-        };
+        let mut f = Family::none(n);
         for i in 0..n {
             f.parents[i].extend(g.parents(i));
             f.children[i].extend(g.children(i));
@@ -62,20 +57,42 @@ impl Family {
         f
     }
 
+    /// No families yet, for a vault of `n` notes: add the ties one by one.
+    pub fn none(n: usize) -> Self {
+        Family {
+            parents: vec![BTreeSet::new(); n],
+            children: vec![BTreeSet::new(); n],
+            partners: vec![BTreeSet::new(); n],
+            secret: BTreeSet::new(),
+        }
+    }
+
+    /// Add a parent; false when they were known already.
+    pub fn add_parent(&mut self, child: usize, parent: usize) -> bool {
+        self.children[parent].insert(child);
+        self.parents[child].insert(parent)
+    }
+
+    /// Add two people as partners; false when they were known already.
+    pub fn add_partners(&mut self, a: usize, b: usize) -> bool {
+        self.partners[a].insert(b);
+        self.partners[b].insert(a)
+    }
+
     /// Add a tie known only from a secret (`parents:: [[X]]` inside a `[!truth]` callout): `i`'s
     /// `field` (one of [`PARENTS`], [`CHILDREN`] or [`PARTNERS`]) names `j`. It counts like any
     /// other tie, and is marked secret unless the open fields already state it.
     pub fn add_secret(&mut self, i: usize, field: &str, j: usize) {
-        let known = if PARENTS.contains(&field) {
-            !self.parents[i].insert(j) | !self.children[j].insert(i)
+        let new = if PARENTS.contains(&field) {
+            self.add_parent(i, j)
         } else if CHILDREN.contains(&field) {
-            !self.children[i].insert(j) | !self.parents[j].insert(i)
+            self.add_parent(j, i)
         } else if PARTNERS.contains(&field) {
-            !self.partners[i].insert(j) | !self.partners[j].insert(i)
+            self.add_partners(i, j)
         } else {
             return;
         };
-        if !known {
+        if new {
             self.secret.insert((i.min(j), i.max(j)));
         }
     }

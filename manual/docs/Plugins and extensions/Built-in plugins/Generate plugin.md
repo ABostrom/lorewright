@@ -27,5 +27,4 @@ The [[Generate panel]], and pinning made places on town maps. See [[Generators]]
 
 ## Switching it off
 
-The panel goes. `lorewright gen` stays: the engine is in `lorewright-gen` (`crates/gen`), part of the
-core tools.
+The panel and `lorewright gen` go. The generator files stay as they are.

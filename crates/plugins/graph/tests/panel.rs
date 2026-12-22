@@ -65,7 +65,10 @@ fn at_town(d: &Dir) -> Driver {
 /// The notes in the picture, the middle one first.
 fn dots(p: &Driver) -> Vec<&str> {
     let circles = p.shapes("graph").into_iter().filter(|s| s.kind == "circle");
-    circles.map(|s| s.key.trim_end_matches(".md")).collect()
+    circles
+        .map(|s| s.key.trim_end_matches(".md"))
+        .filter(|k| !k.is_empty())
+        .collect()
 }
 
 fn lines(p: &Driver) -> Vec<&Shape> {
@@ -80,16 +83,12 @@ fn labels(p: &Driver) -> Vec<&str> {
     labels.map(|s| s.text.as_str()).collect()
 }
 
-fn hover(p: &mut Driver, note: &str) {
-    p.send(Event::Hovered {
-        canvas: "graph".into(),
-        shape: if note.is_empty() {
-            String::new()
-        } else {
-            format!("{note}.md")
-        },
-        at: at(0., 0.),
-    });
+/// Whether pointing at a note lights a shape, as the canvas has it.
+fn lights(p: &Driver, note: &str, shape: &Shape) -> bool {
+    let key = format!("{note}.md");
+    let names = |s: &Shape, k: &str| s.props.texts("near").iter().any(|n| n == k);
+    let mut pointed = p.shapes("graph").into_iter().filter(|s| s.key == key);
+    shape.key == key || names(shape, &key) || !shape.key.is_empty() && pointed.any(|s| names(s, &shape.key))
 }
 
 #[test]
@@ -127,15 +126,37 @@ fn a_note_lights_up_its_links_and_opens() {
     let d = dir("hover");
     let mut p = at_town(&d);
     p.click("depth");
-    hover(&mut p, "Vale");
-    let seen = |p: &Driver, n: &str| p.shape("graph", &format!("{n}.md")).props.number("opacity") == Some(1.);
-    assert!(seen(&p, "Vale") && seen(&p, "Town") && seen(&p, "Lord Ash") && !seen(&p, "Hill"));
-    assert!(labels(&p).contains(&"home, ruler"));
-    let bright = lines(&p).iter().filter(|l| l.colour == "text").count();
-    assert_eq!(bright, 2, "Vale to Town and to Lord Ash");
-    hover(&mut p, "");
-    assert!(seen(&p, "Hill"));
+    assert!(p.node("graph").props.flag("focus-hover"));
+    let lit = |note: &str| -> Vec<&Shape> {
+        let all = p.shapes("graph").into_iter();
+        all.filter(|s| lights(&p, note, s)).collect()
+    };
+    let notes = |note: &str| -> Vec<String> {
+        let dots = lit(note).into_iter().filter(|s| s.kind == "circle");
+        dots.map(|s| s.key.trim_end_matches(".md").to_string())
+            .filter(|k| !k.is_empty())
+            .collect()
+    };
+    assert_eq!(notes("Vale"), ["Town", "Vale", "Lord Ash"], "not Hill");
+    let of = |note: &str, kind: &str| lit(note).into_iter().filter(|s| s.kind == kind).count();
+    assert_eq!(of("Vale", "line"), 2, "Vale to Town and to Lord Ash");
+    let home = |s: &&Shape| s.text == "home, ruler";
+    assert!(
+        lit("Vale")
+            .into_iter()
+            .any(|s| home(&s) && s.props.flag("only-near"))
+    );
+    assert!(!lit("Hill").iter().any(home));
+    // Only the note pointed at gets a ring, not those linked to it.
+    let rings = |note: &str| {
+        lit(note)
+            .into_iter()
+            .filter(|s| s.props.flag("only-near") && s.kind == "circle")
+            .count()
+    };
+    assert_eq!((rings("Vale"), rings("Town")), (1, 0));
 
+    p.asked();
     // A click opens the note, the picture turns round it and comes back into view.
     p.click_shape("graph", "Vale.md");
     let asked = p.asked();
@@ -176,6 +197,52 @@ fn a_note_lights_up_its_links_and_opens() {
     }));
     p.send(Event::Clicked(click("")));
     assert!(p.asked().is_empty());
+
+    // Two clicks on bare canvas bring the whole picture back.
+    p.send(Event::Clicked(Click {
+        count: 2,
+        ..click("")
+    }));
+    assert!(matches!(p.asked().as_slice(), [Request::Show { canvas, .. }] if canvas == "graph"));
+}
+
+#[test]
+fn a_full_inner_ring_shows_its_names_when_pointed_at_or_zoomed_in() {
+    let d = dir("full");
+    let many: String = (0..60).map(|i| format!("[[Spoke {i}]] ")).collect();
+    std::fs::write(
+        d.0.join("Hub.md"),
+        format!("---\ncomponents: [region]\n---\n{many}"),
+    )
+    .unwrap();
+    for i in 0..60 {
+        std::fs::write(
+            d.0.join(format!("Spoke {i}.md")),
+            "---\ncomponents: [character]\n---\n",
+        )
+        .unwrap();
+    }
+    let mut p = open(&d, Saved::default());
+    p.open_note("Hub");
+    let names = |p: &Driver| -> Vec<Shape> {
+        let all = p.shapes("graph").into_iter();
+        all.filter(|s| s.text == "Spoke 7").cloned().collect()
+    };
+    assert!(matches!(names(&p).as_slice(), [n] if !n.props.flag("only-near")));
+    p.click("depth");
+    let [far, close] = &names(&p)[..] else {
+        panic!("one for far off and one for close by")
+    };
+    assert!(far.props.flag("only-near") && !close.props.flag("only-near"));
+    assert_eq!(far.props.number("max-zoom"), close.props.number("min-zoom"));
+    // In a big window they have room as it is.
+    p.send(Event::Camera {
+        canvas: "graph".into(),
+        camera: Default::default(),
+        width: 1400.,
+        height: 1000.,
+    });
+    assert!(matches!(names(&p).as_slice(), [n] if !n.props.flag("only-near")));
 }
 
 #[test]

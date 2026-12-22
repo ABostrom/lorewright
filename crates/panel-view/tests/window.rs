@@ -1,8 +1,9 @@
 //! Panels in a window: what the mouse and the keyboard do to them, and what they hear of it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::prelude::v1::test;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::{Root, ThemeMode};
@@ -11,6 +12,8 @@ use lorewright_core::check::{self, Finding, Rule};
 use lorewright_core::snapshot::{self, Snapshot};
 use lorewright_panel::{Cx, Event, Node, Panel, PanelSpec, button, column, input, list, text};
 use lorewright_panel_view::PanelView;
+use lorewright_plugin::Plugin;
+use lorewright_plugin_host::{Package, pack};
 
 mod desk;
 
@@ -257,6 +260,38 @@ fn a_crash_stops_only_the_panel(cx: &mut TestAppContext) {
     assert!(b.shows("Nothing heard yet"));
 }
 
+/// The same for a plugin in a sandbox. Needs the `wasm32-wasip2` target; without it this is skipped.
+#[gpui_kit::test]
+fn a_crash_in_a_package_stops_only_its_panel(cx: &mut TestAppContext) {
+    let target = std::process::Command::new("rustc")
+        .args(["--print", "target-libdir", "--target", "wasm32-wasip2"])
+        .output()
+        .is_ok_and(|o| Path::new(String::from_utf8_lossy(&o.stdout).trim()).is_dir());
+    if !target && std::env::var_os("CI").is_none() {
+        eprintln!("skipped: rustup target add wasm32-wasip2");
+        return;
+    }
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let to = tempfile::tempdir().unwrap();
+    pack::build(&crates.join("plugin-host/test-plugin"), to.path()).unwrap();
+    let plugin = Package::load(&to.path().join("test-plugin"), false).unwrap();
+
+    let mut b = open(plugin.panels().remove(0), cx);
+    b.click("add");
+    assert!(b.shows("1 so far"));
+    b.click("panic");
+    let why = b.view.read_with(b.cx, |v, _| v.failed().map(str::to_string));
+    let why = why.expect("it should have failed");
+    assert!(
+        why.starts_with("The plugin 'test-plugin' failed") && why.contains("on purpose"),
+        "{why}"
+    );
+    b.click("restart");
+    assert!(b.shows("so far"));
+    b.click("add");
+    assert!(b.view.read_with(b.cx, |v, _| v.failed().is_none()));
+}
+
 #[gpui_kit::test]
 fn a_tab_stays_until_the_next_is_filled(cx: &mut TestAppContext) {
     let mut b = gallery("trouble", cx);
@@ -388,6 +423,85 @@ fn a_change_that_adds_problems_waits_for_the_user(cx: &mut TestAppContext) {
     // The panel has asked already.
     b.click("warned");
     assert_eq!(b.desk.made.borrow().len(), 2);
+}
+
+/// Has room for less than one of its rows, and counts how often it is asked for them.
+struct Low;
+static LOW_ASKED: AtomicUsize = AtomicUsize::new(0);
+
+impl Panel for Low {
+    fn view(&mut self, _: &Cx) -> Node {
+        list("rows", 1000, 900.).prop("rev", 1)
+    }
+
+    fn rows(&mut self, _: &str, range: std::ops::Range<usize>, _: &Cx) -> Vec<Node> {
+        LOW_ASKED.fetch_add(1, Ordering::Relaxed);
+        range
+            .map(|i| text(format!("Row {i}")).key(format!("r{i}")))
+            .collect()
+    }
+
+    fn event(&mut self, _: Event, _: &mut Cx) {}
+}
+
+#[gpui_kit::test]
+fn a_list_lower_than_a_row_shows_the_first(cx: &mut TestAppContext) {
+    let spec = PanelSpec {
+        role: "low",
+        make: &|_, _| Box::new(Low),
+        ..SPOILER
+    };
+    let mut b = open(spec, cx);
+    let at = b.at("r0");
+    assert_eq!(LOW_ASKED.load(Ordering::Relaxed), 1);
+    let wheel = |by: f32| ScrollEvent {
+        position: point(at.x, px(300.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+        ..Default::default()
+    };
+    // Far down, measuring by the first line doesn't take the rows on screen away.
+    b.cx.simulate_event(wheel(-450_000.));
+    b.settle();
+    b.at("r500");
+    assert_eq!(LOW_ASKED.load(Ordering::Relaxed), 2);
+    b.cx.simulate_event(wheel(450_000.));
+    b.settle();
+    b.at("r0");
+}
+
+/// A button whose tip says what it will do next.
+struct Tipped(usize);
+
+impl Panel for Tipped {
+    fn view(&mut self, _: &Cx) -> Node {
+        button("go", "Go").tip(format!("{} so far", self.0))
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        if let Event::Clicked(_) = event {
+            std::thread::sleep(Duration::from_millis(50));
+            self.0 += 1;
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_tip_says_what_the_panel_says_now(cx: &mut TestAppContext) {
+    let spec = PanelSpec {
+        role: "tipped",
+        make: &|_, _| Box::new(Tipped(0)),
+        ..SPOILER
+    };
+    let mut b = open(spec, cx);
+    let at = b.at("go");
+    let none = Modifiers::default();
+    b.cx.simulate_click(at, none);
+    // Pointed at again before the panel has answered.
+    b.cx.simulate_mouse_move(at + point(px(1.), px(1.)), None, none);
+    b.settle();
+    b.cx.executor().advance_clock(Duration::from_secs(2));
+    b.settle();
+    b.at("tip:1 so far");
 }
 
 /// Made for a later Lorewright, with a widget this one has never heard of.

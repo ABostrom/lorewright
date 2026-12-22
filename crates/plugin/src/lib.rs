@@ -528,8 +528,8 @@ pub struct ExportCx<'a> {
     pub schema: Option<&'a lorewright_core::Schema>,
     /// The exported notes, as indices into `vault.notes`, sorted by name.
     pub notes: &'a [usize],
-    /// Exporting for the public (the wiki's hiding rules), not the GM.
-    pub public: bool,
+    /// Who will read the export.
+    pub reader: Trust,
     /// The export bundle as JSON text: every exported note with its fields, links and text
     /// (Markdown and HTML), hidden parts already cut. Its shape is in docs/Export.md.
     pub bundle: &'a str,
@@ -1038,6 +1038,9 @@ pub struct Settings {
     /// Which plugin provides a contract, where more than one could: `"lorewright.kin" = "lineage"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub contracts: BTreeMap<String, String>,
+    /// Which plugin's panel is shown for a role, where more than one could be: `map = "map-ink"`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub panels: BTreeMap<String, String>,
     /// Installed plugins that have kept secrets in this vault. While one of them is off or missing,
     /// nothing goes out to the public without a warning. Lorewright adds them as they are switched on;
     /// take one out to let its secrets go.
@@ -1823,7 +1826,7 @@ mod crash_tests {
             vault: &vault,
             schema: None,
             notes: &[],
-            public: true,
+            reader: Trust::Public,
             bundle: "{}",
             exporter: "boom",
             options: &none,

@@ -14,7 +14,8 @@ these (see [Extensions](Extensions.md)).
 | `crates/panel` (`lorewright-panel`) | What a 2.0 panel is made of: widgets, canvas, events and a test driver, as plain data. See [Panels](Panels.md). |
 | `crates/plugin-ui` (`lorewright-plugin-ui`) | How a plugin adds a panel: the `Host` a view talks to, `ViewSpec`, `MadeView`, `UiPlugin`. |
 | `crates/plugins/<name>` | One plugin each. Its headless part is always built; its panel sits behind a `ui` feature. |
-| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain` or `Panels`. `built_in()`, `all()` (with installed extensions) and, under `ui`, `with_views()` all read it. |
+| `crates/exchange` (`lorewright-exchange`) | The `export` and `import` commands, over the formats plugins bring. Listed as a plugin, so a vault can switch it off, but always built in: no package replaces it (`Native` in the registry's list). |
+| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain`, `Panels` or `Native` (never a package). `built_in()`, `all()` (with installed extensions) and, under `ui`, `with_views()` all read it. |
 | `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
 ## Switching plugins per vault
@@ -119,19 +120,19 @@ factions, history and play to fill in.
 
 ## Exporters
 
-`Plugin::exporters` adds formats to `lorewright export`. The export plugin picks the notes and
+`Plugin::exporters` adds formats to `lorewright export`, which is Lorewright's own command
+(`crates/exchange`, built in, never a package). It picks the notes and
 cuts what the audience mustn't see, then hands each `Exporter` an `ExportCx` (the vault, schema,
 chosen notes, audience, `--opt` settings and the shared JSON bundle); the exporter returns
-`OutFile`s, which are written inside `--out`. JSON and Foundry are the export plugin's own
-exporters; extensions can add more. See [Export.md](Export.md).
+`OutFile`s, which are written inside `--out`. JSON and Foundry are the
+exporters of the `export` plugin; extensions can add more. See [Export.md](Export.md).
 
 ## Importers
 
-`Plugin::importers` adds sources to `lorewright import`, the import plugin's command
-(`crates/plugins/import`, id `import`). An `Importer` (`name`, `about`, `run`) is handed an
+`Plugin::importers` adds sources to `lorewright import`, Lorewright's own command as well. An `Importer` (`name`, `about`, `run`) is handed an
 `ImportCx` (the vault, schema, `source` path the user gave, `--opt` settings and its own name) and
 only reads: it returns `Imported` notes as data (`name`, `traits`, `folder`, empty for where the
-first trait's notes usually live, `fields` as `(field, values)`, and `body`). The import plugin
+first trait's notes usually live, `fields` as `(field, values)`, and `body`). Lorewright
 makes them one transaction: a new name is created from its traits' templates (`Ops::create`, or
 by hand when the vault doesn't know a trait), then its fields are set as given, links shaped by
 the schema, and its body written (`Ops::set_body`). Fields are taken as the source has them, with
@@ -139,7 +140,7 @@ no two-way links added, so a sound source comes back sound. A name the vault has
 skipped, or with `--update` set over. The change is checked and journalled like any other:
 `--dry-run` shows the diff, and `lorewright undo` takes the whole import back.
 
-The import plugin's own importers are `markdown` (a folder of `.md` files, such as an Obsidian
+The importers of the `import` plugin (`crates/plugins/import`) are `markdown` (a folder of `.md` files, such as an Obsidian
 vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
 `components:`) and `json` (`lore.json` from `lorewright export json`, so an export comes back in).
 
@@ -405,19 +406,14 @@ let Some(pages) = lorewright_handout_api::PAGES.get() else { return Ok(Vec::new(
 
 | Service | Contract crate | Gives | Read by |
 |---|---|---|---|
-| `ties.graph` | `lorewright-ties-graph` | the tie graph (the crate also holds the kinship maths) | Lineage |
-| `lineage.families` | `lorewright-lineage-api` | a note's kin in words, with or without secret ties | the website |
-| `knowledge.claims` | `lorewright-knowledge-api` | a note's claims, and links known only from secrets | the website (GM only), Lineage |
 | `handout.pages` | `lorewright-handout-api` | a handout note as its page | the website (GM only) |
 
 So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
-needs a map plugin on; secret kin ties need Knowledge on. A service that can tell secrets makes the
-caller say whether it wants them (`lineage.families` takes `secrets`): pass false for anything
-players or the public will read.
+needs a map plugin on; secret kin ties need Knowledge on.
 
 Code with no plugin in it goes in a model crate anyone may depend on: `lorewright-calendar-model`
-(dates and calendars), the Map's `lorewright-map-data`, `lorewright-pictures`. Dev-dependencies
-don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
+(dates and calendars), `lorewright-ties-graph` (the tie graph and the kinship maths), the Map's
+`lorewright-map-data`, `lorewright-pictures`. Dev-dependencies don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
 none were installed; reading a service needs no such check.
 
 ### Contracts: the same, as plain data (2.0)
@@ -444,6 +440,11 @@ let kin = KIN.ask(&seat, &Of { note });
 | Contract | Crate | Gives | Asked by |
 |---|---|---|---|
 | `lorewright.places` | `lorewright-map-api` | every map with what is on it, and a clean picture of part of the world map | the website, Handouts |
+| `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | |
+| `lorewright.print` | `lorewright-print-api` | an HTML page as a PDF or a picture | Handouts |
+| `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
+| `lorewright.ties` | `lorewright-ties-api` | every parent, child and partner tie; who stands with a house or faction; ties across rival sides | Lineage, which reads the fields itself while nobody provides it |
+| `lorewright.families` | `lorewright-lineage-api` | the kin of some notes, or of all, in words | the website |
 
 **Names.** `lorewright.<thing>` is one of ours: its crate is in this repository, and any plugin may
 provide it. Any other contract is `<plugin id>.<thing>`. The manifest check refuses the rest.
@@ -451,8 +452,6 @@ provide it. Any other contract is `<plugin id>.<thing>`. The manifest check refu
 **Versions.** The version in a `Function` is the oldest contract that has it. Only a provider of the
 same major version and at least that minor one is asked. Adding a function or a field raises the
 minor version; changing what one means takes a new major one, and a provider can offer both.
-
-Today: `lorewright.handouts` (`crates/plugins/handout/api`), every handout note as its page.
 
 `ask` goes to the vault's provider: the one named in `.lorewright/plugins.toml` under `[contracts]`
 (`"lorewright.kin" = "lineage"`), or the first that is on. `ask_all` goes to every one. The `Seat` holds the vault,
@@ -506,21 +505,22 @@ One at a time, each as its own change:
 
 | Feature | Kind | State |
 |---|---|---|
-| Import (new) | tool | `crates/plugins/import`: `lorewright import` (a folder of Markdown, a JSON export), see [Importers](#importers) |
-| Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
+| Import (new) | tool | `lorewright import` is native (`crates/exchange`); `crates/plugins/import` brings its sources (a folder of Markdown, a JSON export), see [Importers](#importers) |
+| Export (new) | tool | `lorewright export` is native (`crates/exchange`); `crates/plugins/export` brings its formats (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |
-| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from the Ties plugin's graph, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
-| Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage builds its families on the same graph; switching Ties off removes only the commands |
+| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
+| Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage asks for the ties by the contract `lorewright.ties`, so another plugin can say who is whose kin; with Ties off it reads them itself |
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Old Ashstead"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the same calendar file as the timeline, through `crates/calendar-model`. See [Calendar](Calendar.md) |
-| Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, the `gen` command, and pinning made places on town maps). The engine stays in `lorewright-gen` |
+| Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, old and 2.0, the `gen` command, and pinning made places on the maps, which it may write). The engine stays in `lorewright-gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | RPG template bundle | world | new, `crates/plugins/rpg-pack` (id `rpg`, off until a vault turns it on): 34 traits for a tabletop world, from Renascitur's with its names taken out. Turned on, it types a vault with no `.types` folder; a vault's own trait files still win |
 | Qualities, professions, class and ranks | world | the types hook is ready; these belong in a world's own pack (Renascitur's), not the engine |
-| Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
+| Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (HTML, and PDF or picture through Print), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
+| Print | tool | new, `crates/plugins/print`: answers `lorewright.print` with a headless Chrome or Edge. Built in and never a package, since a package can't run programs; packaged plugins ask it like any other contract |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
 | Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` has the panels and commands of Publish and Note history. The git and sync engine is Lorewright's own (`crates/sync`), offered to any plugin by `crates/plugins/sync` as the contracts `lorewright.sync` and `lorewright.history` |

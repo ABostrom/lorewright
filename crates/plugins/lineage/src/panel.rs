@@ -11,18 +11,22 @@ use lorewright_panel::{
     Click, Cx, Dock, Event, Node, Panel, PanelSpec, Point, Saved, Shape, Value, at, badge, button, canvas,
     choice, column, divider, input, label, layer, line, note, nothing, option, rect, row, scroll, text,
 };
-use lorewright_ties_graph::graph::Tension;
 
 use crate::kin::Family;
+use crate::ties::Tension;
 use crate::tree::{
     AddKin, KIN_STEPS, MAX_STEPS, MERMAID_STEPS, born_or_wed, candidates, dead, either_way, generations,
     house_key, house_of, lay_out,
 };
 
-// The tree is laid out in pixels, and shrunk whole when it doesn't fit.
+// The tree is laid out in pixels. Its cards are narrowed first when it doesn't fit.
 const CARD_W: f64 = 132.;
 const CARD_H: f64 = 44.;
-const COL_GAP: f64 = 16.;
+const COL_GAP: f64 = 24.;
+/// The least room for one card and its gap; a tree wider than that allows is shrunk whole.
+const COL_LEAST: f64 = 80.;
+/// The gap left when cards are narrowed.
+const GAP_LEAST: f64 = 10.;
 const ROW_GAP: f64 = 46.;
 /// Bare room kept round the tree.
 const MARGIN: f64 = 12.;
@@ -82,9 +86,10 @@ struct FamilyPanel {
     /// Generations shown above and below.
     up: usize,
     down: usize,
-    hovered: Option<usize>,
     /// Goes up when the tree changes, so its layers are asked for again.
     rev: u64,
+    /// The canvas's width in pixels, once it is known.
+    room: Option<f64>,
     /// Adding someone to the open person's family: what they'll be, and the name typed so far.
     adding: Option<AddKin>,
     typed: String,
@@ -103,8 +108,8 @@ impl FamilyPanel {
             tab: saved.shared.text("mode").and_then(Tab::of).unwrap_or(Tab::Tree),
             up: steps("up"),
             down: steps("down"),
-            hovered: None,
             rev: 0,
+            room: None,
             adding: None,
             typed: String::new(),
             added: String::new(),
@@ -114,8 +119,8 @@ impl FamilyPanel {
     fn refresh(&mut self, v: &Vault) {
         if self.stale {
             self.stale = false;
-            self.family = crate::kin::family(v);
-            self.tensions = crate::ties_graph(v).tensions();
+            self.family = crate::kin::family(&crate::full(v));
+            self.tensions = crate::ties::tensions(&crate::full(v));
         }
     }
 
@@ -133,6 +138,11 @@ impl FamilyPanel {
 
     fn clicked(&mut self, click: &Click, cx: &mut Cx) -> bool {
         match click.key.as_str() {
+            // Back to the whole tree, after zooming in or away.
+            "tree" if click.count == 2 && click.shape.is_empty() => {
+                self.fit(cx);
+                return false;
+            }
             "tree" => {
                 // The second click of a double click would land on whoever the first one brought there.
                 if let Some(i) = cx.vault.index_of(&click.shape)
@@ -250,6 +260,7 @@ impl Panel for FamilyPanel {
             divider(),
             body.grow(),
         ])
+        .gap(0.)
     }
 
     fn layer(&mut self, _canvas: &str, layer: &str, cx: &Cx) -> Vec<Shape> {
@@ -268,19 +279,24 @@ impl Panel for FamilyPanel {
         let new = match event {
             Event::Changed { key, value, .. } => self.changed(&key, value, cx),
             Event::Clicked(click) => self.clicked(&click, cx),
-            Event::Hovered { shape, .. } => {
-                let to = cx.vault.index_of(&shape);
-                std::mem::replace(&mut self.hovered, to) != to
-            }
             Event::NoteOpened => {
-                self.hovered = None;
                 self.fit(cx);
                 true
             }
             Event::VaultChanged => {
-                self.hovered = None;
                 self.stale = true;
                 true
+            }
+            Event::Camera { width, .. } => {
+                self.refresh(cx.vault);
+                let card = |p: &Self| here(cx).map(|c| p.places(cx.vault, c).card);
+                let was = card(self);
+                self.room = Some(width.into());
+                let new = card(self) != was;
+                if new {
+                    self.fit(cx);
+                }
+                new
             }
             Event::Done { key, result } if key == "kin-added" => {
                 self.added = match result {
@@ -485,7 +501,7 @@ impl FamilyPanel {
                     .muted(),
             ];
         };
-        let inside: BTreeSet<usize> = crate::ties_graph(v).members(h).into_iter().collect();
+        let inside = crate::ties::members(&crate::full(v), h);
         let mut out = vec![flow([person(v, h), small(format!("{} members", inside.len()))])];
         if inside.is_empty() {
             out.push(text("No one names this house in their house or affiliation fields yet.").muted());
@@ -513,19 +529,15 @@ impl FamilyPanel {
         }
         let me = v.notes[c].stem.as_str();
         let kin = self.family.kin_list(v, c, KIN_STEPS);
-        let kin: BTreeSet<&str> = kin.iter().map(|(k, _)| v.notes[*k].stem.as_str()).collect();
+        let kin: BTreeSet<usize> = kin.into_iter().map(|(k, _)| k).collect();
         let near = |t: &Tension| {
-            if t.a == me || t.b == me {
+            if t.a == c || t.b == c {
                 0
-            } else if kin.contains(t.a.as_str()) || kin.contains(t.b.as_str()) {
+            } else if kin.contains(&t.a) || kin.contains(&t.b) {
                 1
             } else {
                 2
             }
-        };
-        let who = |name: &str| match v.notes.iter().position(|n| n.stem == name) {
-            Some(i) => person(v, i),
-            None => text(name),
         };
         let mut out = Vec::new();
         for (k, title) in [
@@ -542,9 +554,10 @@ impl FamilyPanel {
             }
             out.extend(here.map(|t| {
                 column([
-                    flow([who(&t.a), small(format!("({})", t.tie)), who(&t.b)]),
+                    flow([person(v, t.a), small(format!("({})", t.tie)), person(v, t.b)]),
                     small(t.why.as_str()),
                 ])
+                .gap(0.)
                 .prop("pad-y", 2)
             }));
         }
@@ -553,13 +566,17 @@ impl FamilyPanel {
 }
 
 /// Where each card's top middle is.
-struct Places(BTreeMap<usize, Point>);
+struct Places {
+    at: BTreeMap<usize, Point>,
+    /// How wide the cards are.
+    card: f64,
+}
 
 impl Places {
     /// The corners of the whole tree, with some room round it.
     fn bounds(&self) -> (Point, Point) {
-        let all = || self.0.values();
-        let x = all().map(|p| p.x.abs()).fold(0., f64::max) + CARD_W / 2. + MARGIN;
+        let all = || self.at.values();
+        let x = all().map(|p| p.x.abs()).fold(0., f64::max) + self.card / 2. + MARGIN;
         let top = all().map(|p| p.y).fold(0., f64::min) - MARGIN;
         let bottom = all().map(|p| p.y).fold(0., f64::max) + CARD_H + MARGIN;
         (at(-x, top), at(x, bottom))
@@ -569,15 +586,24 @@ impl Places {
 // The tree: cards in rows, a generation each, and the lines between them.
 impl FamilyPanel {
     fn places(&self, v: &Vault, c: usize) -> Places {
+        let rows = lay_out(&self.family, v, c, self.up, self.down).rows;
+        let widest = rows.values().map(Vec::len).max().unwrap_or(1).max(1) as f64;
+        let full = CARD_W + COL_GAP;
+        let step = self
+            .room
+            .map_or(full, |w| ((w - 2. * MARGIN) / widest).clamp(COL_LEAST, full));
         let mut out = BTreeMap::new();
-        for (g, row) in lay_out(&self.family, v, c, self.up, self.down).rows {
+        for (g, row) in rows {
             let first = -(row.len() as f64 - 1.) / 2.;
             for (k, i) in row.into_iter().enumerate() {
-                let x = (first + k as f64) * (CARD_W + COL_GAP);
+                let x = (first + k as f64) * step;
                 out.insert(i, at(x, g as f64 * (CARD_H + ROW_GAP)));
             }
         }
-        Places(out)
+        Places {
+            at: out,
+            card: (step - GAP_LEAST).min(CARD_W),
+        }
     }
 
     fn tree(&self, v: &Vault, c: usize) -> Node {
@@ -585,15 +611,17 @@ impl FamilyPanel {
         let layers = [layer("ties", self.rev), layer("cards", self.rev)];
         canvas("tree", from, to, layers)
             .prop("max-scale", 1)
-            .prop("hover", "shapes")
+            .prop("watch-camera", true)
+            .prop("min-zoom", 0.5)
+            .prop("max-zoom", 6)
     }
 
     /// Lines from a parent's bottom to a child's top, with an elbow, and between partners side by
     /// side.
     fn tie_shapes(&self, places: &Places) -> Vec<Shape> {
         let mut out = Vec::new();
-        for (&i, &p) in &places.0 {
-            let on_tree = |k: &usize| places.0.get(k).map(|&q| (*k, q));
+        for (&i, &p) in &places.at {
+            let on_tree = |k: &usize| places.at.get(k).map(|&q| (*k, q));
             for (_, q) in self.family.children(i).iter().filter_map(on_tree) {
                 out.push(
                     line([at(p.x, p.y + CARD_H), q], 1.2)
@@ -619,17 +647,15 @@ impl FamilyPanel {
     fn cards(&self, v: &Vault, c: usize, places: &Places) -> Vec<Shape> {
         // People on the tree tied to someone else on it across rival sides (the Tensions tab says
         // why): their card says so.
-        let on_tree: BTreeSet<&str> = places.0.keys().map(|&i| v.notes[i].stem.as_str()).collect();
-        let torn: BTreeSet<&str> = self
+        let torn: BTreeSet<usize> = self
             .tensions
             .iter()
-            .filter(|t| on_tree.contains(t.a.as_str()) && on_tree.contains(t.b.as_str()))
-            .flat_map(|t| [t.a.as_str(), t.b.as_str()])
+            .filter(|t| places.at.contains_key(&t.a) && places.at.contains_key(&t.b))
+            .flat_map(|t| [t.a, t.b])
             .collect();
         let mut out = Vec::new();
-        for (&i, &p) in &places.0 {
-            let n = &v.notes[i];
-            let rival = torn.contains(n.stem.as_str());
+        for (&i, &p) in &places.at {
+            let rival = torn.contains(&i);
             let word = if i == c {
                 rival.then(|| "rival side".to_string())
             } else {
@@ -638,7 +664,7 @@ impl FamilyPanel {
                     .map(|w| self.family.marked(c, i, w))
                     .map(|w| if rival { format!("{w} · rival side") } else { w })
             };
-            self.card(&mut out, v, i, p, i == c, word.map(|w| (w, rival)));
+            self.card(&mut out, v, i, (p, places.card), i == c, word.map(|w| (w, rival)));
         }
         out
     }
@@ -650,14 +676,14 @@ impl FamilyPanel {
         out: &mut Vec<Shape>,
         v: &Vault,
         i: usize,
-        p: Point,
+        (p, wide): (Point, f64),
         open: bool,
         word: Option<(String, bool)>,
     ) {
         let n = &v.notes[i];
         let gone = dead(v, i);
-        let (left, top) = (p.x - CARD_W / 2., p.y);
-        let (corner, far) = (at(left, top), at(left + CARD_W, top + CARD_H));
+        let (left, top) = (p.x - wide / 2., p.y);
+        let (corner, far) = (at(left, top), at(left + wide, top + CARD_H));
         let edge = format!("trait:{}", house_key(v, i));
         // Only the edge fades: a see-through card would show the lines behind it.
         let faded = if gone { 0.45 } else { 1. };
@@ -666,41 +692,41 @@ impl FamilyPanel {
             Some((w, _)) => format!("{}, {w}", n.stem),
             None => n.stem.clone(),
         };
-        let lit = open || self.hovered == Some(i);
+        // The thick side is a box behind the card, so that it follows the card's corners. A box the
+        // colour of the panel behind that keeps the lines from showing through a faded one.
+        let plate =
+            |from: Point, to: Point, rounded: i32| part(rect(from, to)).size(0.).prop("rounded", rounded);
+        out.push(plate(corner, far, 6).fill("background"));
+        out.push(plate(corner, far, 6).fill(edge.as_str()).prop("opacity", faded));
         out.push(
-            part(rect(corner, far))
-                .size(0.)
-                .fill(if lit { "hover" } else { "surface" })
-                .prop("rounded", 6)
+            plate(at(left + 4., top), far, 5)
+                .fill(if open { "border" } else { "hover" })
+                .prop("hover-fill", "border")
                 .tip(tip),
         );
+        // The rest is in pixels, so that it doesn't vanish when a wide tree is drawn small.
         out.push(
-            part(rect(corner, far))
+            rect(corner, far)
+                .key(&n.rel)
                 .size(if open { 2. } else { 1. })
-                .colour(&edge)
+                .colour(edge)
                 .prop("rounded", 6)
-                .prop("opacity", faded),
-        );
-        out.push(
-            part(rect(corner, at(left + 4., far.y)))
-                .size(0.)
-                .fill(edge)
-                .prop("rounded", 2)
-                .prop("opacity", faded),
+                .prop("opacity", faded)
+                .prop("cursor", "pointer"),
         );
         let mut write = |t: String, y: f64, size: f32, colour: &str, strong: bool| {
             let s = part(label(at(left + 12., top + y), t))
                 .size(size)
                 .colour(colour)
                 .prop("anchor", "left")
-                .prop("width", CARD_W - 20.);
+                .prop("width", wide - 20.);
             out.push(if strong { s.prop("strong", true) } else { s });
         };
         let name = if gone { "muted" } else { "text" };
-        let middle = if word.is_some() { 14. } else { CARD_H / 2. };
-        write(n.stem.clone(), middle, 14., name, open);
+        let middle = if word.is_some() { 13. } else { CARD_H / 2. };
+        write(n.stem.clone(), middle, 12., name, open);
         if let Some((w, rival)) = word {
-            write(w, 31., 12., if rival { "danger" } else { "muted" }, false);
+            write(w, 31., 10.5, if rival { "danger" } else { "muted" }, false);
         }
     }
 }

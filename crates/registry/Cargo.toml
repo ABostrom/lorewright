@@ -29,6 +29,7 @@ lorewright-core = { path = "../core" }
 lorewright-panel = { path = "../panel" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-plugin-ui = { path = "../plugin-ui", optional = true }
+lorewright-exchange = { path = "../exchange" }
 lorewright-extension-host = { path = "../extension-host" }
 lorewright-plugin-host = { path = "../plugin-host" }
 lorewright-outliner = { path = "../plugins/outliner" }
@@ -55,8 +56,10 @@ lorewright-export = { path = "../plugins/export" }
 lorewright-import = { path = "../plugins/import" }
 lorewright-site-plugin = { path = "../plugins/site" }
 lorewright-handout = { path = "../plugins/handout" }
+lorewright-print = { path = "../plugins/print" }
 lorewright-calendar = { path = "../plugins/calendar" }
 lorewright-rpg-pack = { path = "../plugins/rpg-pack" }
+tempfile = "3"
 
 [dev-dependencies]
 toml.workspace = true

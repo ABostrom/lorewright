@@ -1,6 +1,6 @@
 [package]
 name = "lorewright-import"
-description = "Lorewright plugin: bring notes in from elsewhere (a folder of Markdown, a JSON export) as one undoable change"
+description = "Lorewright plugin: import formats (a folder of Markdown, a JSON export)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -9,6 +9,3 @@ license.workspace = true
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 serde_json.workspace = true
-
-[dev-dependencies]
-lorewright-export = { path = "../export" }

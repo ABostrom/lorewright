@@ -4598,6 +4598,7 @@ dependencies = [
  "gpui-kit",
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde_json",
@@ -4634,8 +4635,24 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+]
+
+[[package]]
+name = "lorewright-exchange"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-export",
+ "lorewright-gm-notes",
+ "lorewright-import",
+ "lorewright-knowledge",
+ "lorewright-plugin",
+ "lorewright-site",
+ "regex",
+ "serde_json",
 ]
 
 [[package]]
@@ -4643,8 +4660,6 @@ name = "lorewright-export"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
- "lorewright-gm-notes",
- "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-site",
  "regex",
@@ -4703,9 +4718,12 @@ dependencies = [
  "gpui-kit",
  "lorewright-core",
  "lorewright-gen",
+ "lorewright-map-api",
  "lorewright-map-data",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "serde",
  "serde_json",
  "tempfile",
 ]
@@ -4740,11 +4758,15 @@ dependencies = [
  "lorewright-handout-api",
  "lorewright-knowledge",
  "lorewright-map-api",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "lorewright-print-api",
  "lorewright-site",
  "regex",
+ "serde",
  "serde_json",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -4762,7 +4784,6 @@ name = "lorewright-import"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
- "lorewright-export",
  "lorewright-plugin",
  "serde_json",
 ]
@@ -4774,6 +4795,7 @@ dependencies = [
  "gpui-kit",
  "lorewright-core",
  "lorewright-knowledge-api",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde_json",
@@ -4783,9 +4805,8 @@ dependencies = [
 name = "lorewright-knowledge-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
- "serde_json",
+ "serde",
 ]
 
 [[package]]
@@ -4800,7 +4821,10 @@ dependencies = [
  "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "lorewright-ties",
+ "lorewright-ties-api",
  "lorewright-ties-graph",
+ "serde",
  "serde_json",
 ]
 
@@ -4808,8 +4832,8 @@ dependencies = [
 name = "lorewright-lineage-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]
@@ -4895,11 +4919,13 @@ dependencies = [
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
+ "lorewright-plugin-host",
  "lorewright-plugin-ui",
  "lorewright-widget-gallery",
  "regex",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -4972,6 +4998,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-print"
+version = "0.1.0"
+dependencies = [
+ "lorewright-plugin",
+ "lorewright-print-api",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-print-api"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "lorewright-plugin",
+ "serde",
+]
+
+[[package]]
 name = "lorewright-publish"
 version = "0.1.0"
 dependencies = [
@@ -4996,6 +5040,7 @@ dependencies = [
  "lorewright-calendar",
  "lorewright-core",
  "lorewright-details",
+ "lorewright-exchange",
  "lorewright-export",
  "lorewright-ext-panels",
  "lorewright-extension-host",
@@ -5013,6 +5058,7 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-plugin-ui",
+ "lorewright-print",
  "lorewright-publish",
  "lorewright-roles",
  "lorewright-rpg-pack",
@@ -5026,6 +5072,7 @@ dependencies = [
  "lorewright-widget-gallery",
  "lorewright-writing-aids",
  "serde_json",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -5127,9 +5174,18 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+ "lorewright-ties-api",
  "lorewright-ties-graph",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-ties-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]
@@ -5137,7 +5193,6 @@ name = "lorewright-ties-graph"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
- "lorewright-plugin",
  "serde",
 ]
 
@@ -5148,6 +5203,7 @@ dependencies = [
  "gpui-kit",
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde",

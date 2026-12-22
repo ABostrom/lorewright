@@ -161,7 +161,7 @@ impl Board {
 
     /// Take the canvas as a new tree has it. Layers keep their shapes until new ones come.
     pub fn set_node(&mut self, node: &Node) {
-        self.view.rules = Rules::of(node);
+        self.view.set_rules(Rules::of(node));
 
         self.pick = match node.props.text("pick") {
             Some("box") => Pick::Box,
@@ -375,7 +375,7 @@ impl Board {
             .focus
             .as_ref()
             .and_then(|(key, _)| keys.iter().position(|(k, _)| k == key));
-        let window = self.window();
+        let window = self.view.open();
         let next = match now {
             Some(i) if back => i.checked_sub(1),
             Some(i) => Some(i + 1),
@@ -401,15 +401,6 @@ impl Board {
         }
         self.light();
         true
-    }
-
-    fn window(&self) -> Rect {
-        Rect {
-            x0: 0.,
-            y0: 0.,
-            x1: self.view.size[0],
-            y1: self.view.size[1],
-        }
     }
 
     /// How far a shape is from where its panel put it.
@@ -884,7 +875,7 @@ impl Board {
 
     /// A key the panel had no use for. None when the canvas hasn't either.
     pub fn press(&mut self, key: &str, mods: Mods) -> Option<Vec<Event>> {
-        let middle = [self.view.size[0] / 2., self.view.size[1] / 2.];
+        let middle = self.view.open().middle();
         let zoom = self.view.rules.zoom;
         let by = match key {
             "escape" if self.busy() => return Some(self.cancel()),

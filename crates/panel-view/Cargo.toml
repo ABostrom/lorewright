@@ -19,5 +19,7 @@ serde = { workspace = true }
 serde_json.workspace = true
 
 [dev-dependencies]
+lorewright-plugin-host = { path = "../plugin-host" }
 lorewright-widget-gallery = { path = "../plugins/widget-gallery" }
+tempfile = "3"
 gpui-kit = { version = "1", features = ["test-support"] }

@@ -7,13 +7,12 @@ crate: crates/plugins/export
 kind: tool
 default: "on"
 panels: []
-commands:
-  - "[[lorewright export]]"
+commands: []
 rules: []
 files: []
 build_steps: []
 traits: []
-summary: Write the lore out for a game engine (JSON) or Foundry VTT, keeping secrets hidden
+summary: "Formats for lorewright export: JSON for game engines and scripts, and Foundry VTT journals"
 covers:
   - crates/plugins/export/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
@@ -22,9 +21,9 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 ## What it does
 
-`lorewright export` with the `json` and `foundry` formats, and the exporter hook other plugins and
-extensions add formats through. See [[Exports]] and [[Write an exporter]].
+The `json` and `foundry` formats of [[lorewright export]]. The command itself is Lorewright's own, and
+other plugins and extensions add formats to it too. See [[Exports]] and [[Write an exporter]].
 
 ## Switching it off
 
-`export` goes, and with it every format extensions add.
+The `json` and `foundry` formats go. `lorewright export` stays, with the formats extensions add.

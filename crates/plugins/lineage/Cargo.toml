@@ -15,10 +15,13 @@ lorewright-panel = { path = "../../panel" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-lineage-api = { path = "api" }
 lorewright-knowledge-api = { path = "../knowledge/api" }
+lorewright-ties-api = { path = "../ties/api" }
 lorewright-ties-graph = { path = "../ties/graph" }
+serde.workspace = true
 serde_json.workspace = true
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }
 
 [dev-dependencies]
+lorewright-ties = { path = "../ties" }
 lorewright-knowledge = { path = "../knowledge" }

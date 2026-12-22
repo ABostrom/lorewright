@@ -6,10 +6,11 @@
 //! Wheel zooms about the cursor (Shift + wheel, or a touchpad, pans). Drag a mark to change its
 //! date (drag a bar's right end to change when it ended); Ctrl Z takes it back. Double-click empty
 //! space in a lane to start a new event there. Undated events wait in the tray at the bottom: drag
-//! one onto the strip to date it. All of the date logic is in [`lorewright_calendar_model::timeline`].
+//! one onto the strip to date it. What is where is worked out in [`crate::strip`], shared with the 2.0
+//! panel, and the date logic is in [`lorewright_calendar_model::timeline`].
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -18,10 +19,12 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_calendar_model::timeline::{self, Calendar, How, Kind, Mark, Timeline};
-use lorewright_core::query;
+use lorewright_calendar_model::World;
+use lorewright_calendar_model::timeline::{Calendar, How, Kind, Mark, Timeline};
 
 use lorewright_plugin_ui::{Handoff, HostEvent, HostRef, MadeView, ViewId};
+
+use crate::strip::{self, CLOSEST, LANE_MIN, LANE_PAD, Lanes, NewEvent, OTHER, Placed, ROW_H, Redate};
 
 mod extras;
 mod head;
@@ -31,54 +34,8 @@ use head::Head;
 const LEFT: f32 = 150.;
 const BAND_H: f32 = 30.;
 const SCALE_H: f32 = 22.;
-const ROW_H: f32 = 22.;
-const LANE_PAD: f32 = 6.;
-/// A parent event opens out to show what happened inside it once its bar is this wide.
-const OPEN_AT: f32 = 140.;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Lanes {
-    Tag,
-    Kind,
-    Place,
-    Group,
-    One,
-}
-
-impl Lanes {
-    const ALL: [(Lanes, &'static str); 5] = [
-        (Lanes::Tag, "Tag"),
-        (Lanes::Kind, "Kind"),
-        (Lanes::Place, "Place"),
-        (Lanes::Group, "Group"),
-        (Lanes::One, "One lane"),
-    ];
-}
-
-const OTHER: &str = "Other";
 /// The panel's name, which other views hand queries to.
 pub const PANEL: &str = "TimelineView";
-
-fn lane_keys(m: &Mark, mode: Lanes) -> Vec<String> {
-    match mode {
-        Lanes::Tag if m.tags.is_empty() => vec![OTHER.into()],
-        Lanes::Tag => m.tags.clone(),
-        Lanes::Kind => vec![match m.kind {
-            Kind::Event => "Events".into(),
-            Kind::Life => "People".into(),
-            Kind::Span => {
-                let mut t = m.trait_.clone();
-                if let Some(c) = t.get_mut(0..1) {
-                    c.make_ascii_uppercase();
-                }
-                if t.is_empty() { OTHER.into() } else { t }
-            }
-        }],
-        Lanes::Place => vec![m.place.clone().unwrap_or_else(|| OTHER.into())],
-        Lanes::Group => vec![m.group.clone().unwrap_or_else(|| OTHER.into())],
-        Lanes::One => vec!["Everything".into()],
-    }
-}
 
 /// A mark being dragged to a new date.
 struct Drag {
@@ -193,14 +150,10 @@ impl TimelineView {
             self.built = None;
             return;
         };
-        let cal = match Calendar::load(&v.root) {
-            Ok(c) => c,
-            Err(e) => {
-                self.status = e;
-                Calendar::default()
-            }
-        };
-        let tl = Timeline::build(&v.notes, &cal);
+        let (World { cal, tl }, wrong) = strip::read(v);
+        if let Some(e) = wrong {
+            self.status = e;
+        }
         self.built = Some((cal, tl));
     }
 
@@ -229,13 +182,12 @@ impl TimelineView {
 
     fn zoom_at(&mut self, factor: f64, window_x: Pixels, cx: &mut Context<Self>) {
         let u = self.u_at(window_x);
-        let max = 400.;
         let min = self
             .built
             .as_ref()
             .map(|(_, tl)| self.strip_w() as f64 * 0.2 / (tl.u1 - tl.u0).max(1.))
             .unwrap_or(1e-6);
-        self.ppu = (self.ppu * factor).clamp(min, max);
+        self.ppu = (self.ppu * factor).clamp(min, CLOSEST);
         let x = f32::from(window_x - self.view.get().origin.x) - LEFT;
         self.left_u = u - x as f64 / self.ppu;
         cx.notify();
@@ -247,70 +199,24 @@ impl TimelineView {
         cx.notify();
     }
 
-    /// A tidy step between ticks, in years, for the current zoom.
-    fn step(&self) -> f64 {
-        let raw = 90. / self.ppu;
-        let mag = 10f64.powf(raw.log10().floor());
-        let n = raw / mag;
-        let m = if n < 1.5 {
-            1.
-        } else if n < 3.5 {
-            2.
-        } else if n < 7.5 {
-            5.
-        } else {
-            10.
-        };
-        m * mag
-    }
-
-    /// Snap a year to the unit the zoom shows: whole years at least, or days when months exist.
-    fn snap(&self, y: f64, months: bool) -> f64 {
-        let s = self.step() / 10.;
-        if s < 1. && months {
-            return y;
-        }
-        let unit = if s < 1. { 1. } else { 10f64.powf(s.log10().floor()) };
-        (y / unit).round() * unit
-    }
-
     fn set_date(&mut self, note: usize, end: bool, u: f64, cx: &mut Context<Self>) {
         let Some((cal, tl)) = &self.built else { return };
-        let Some(y) = tl.u_to_year(u) else {
-            let age = tl.age_at(u).map(|k| tl.ages[k].name.clone()).unwrap_or_default();
-            self.status = format!("{age} keeps no years: set this one by its age or order instead.");
-            cx.notify();
-            return;
-        };
-        let y = self.snap(y, !cal.months.is_empty());
-        let value = tl.world(y);
         let host = self.host.clone();
         let Some(v) = host.vault(cx) else { return };
-        let target = timeline::write_target(tl, &v.notes, cal, note, end, &value);
-        let name = v.notes[note].stem.clone();
-        let (field, value) = match target {
-            Ok(t) => t,
+        let redate = match Redate::at(cal, tl, &v.notes, note, end, u, self.ppu) {
+            Ok(r) => r,
             Err(e) => {
                 self.status = e;
                 cx.notify();
                 return;
             }
         };
-        let plain = value.parse::<f64>().ok();
-        let label = format!("date {name}");
-        let result = self.host.clone().run(
-            &label,
-            Box::new(|ops| match plain {
-                Some(y) => ops.set_number(&name, &field, y),
-                None => ops.set(&name, &field, std::slice::from_ref(&value)),
-            }),
-            cx,
-        );
+        let result = self
+            .host
+            .clone()
+            .run(&redate.label(), Box::new(|ops| redate.write(ops)), cx);
         self.status = match result {
-            Ok(_) => format!(
-                "{name}: {} {value} (Ctrl Z takes it back)",
-                if end { "ends" } else { "now" }
-            ),
+            Ok(_) => redate.done(),
             Err(e) => e,
         };
         self.dirty = true;
@@ -326,79 +232,31 @@ impl TimelineView {
             .as_ref()
             .map(|n| n.read(cx).value().to_string())
             .unwrap_or_default();
-        let name = name.trim().to_string();
-        if name.is_empty() {
-            self.status = "Give the new event a name.".into();
-            cx.notify();
-            return;
-        }
         let Some((cal, tl)) = &self.built else { return };
-        let date = match tl.u_to_year(u) {
-            Some(y) => tl.world(self.snap(y, !cal.months.is_empty())),
-            // In an age without years, the event belongs to the age.
-            None => match tl.age_at(u).and_then(|k| tl.ages[k].note) {
-                Some(i) => format!("[[{}]]", self.host.vault(cx).unwrap().notes[i].stem),
-                None => String::new(),
-            },
-        };
         let host = self.host.clone();
         let Some(v) = host.vault(cx) else { return };
-        // File it beside the nearest event in time.
-        let folder = tl
-            .marks
-            .iter()
-            .filter(|m| m.kind == Kind::Event)
-            .min_by(|a, b| {
-                (a.u0 - u)
-                    .abs()
-                    .partial_cmp(&(b.u0 - u).abs())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .map(|m| {
-                let rel = &v.notes[m.note].rel;
-                rel.rsplit_once('/')
-                    .map(|(d, _)| d.to_string())
-                    .unwrap_or_default()
-            })
-            .unwrap_or_default();
-        // Where it happened: the field the types mark as an event's place.
-        let place_field = host
-            .schema(cx)
-            .and_then(|s| s.place_field(&["event".to_string()]));
-        let place_field = place_field.map(str::to_string);
-        let has = |field: &str| {
-            host.schema(cx)
-                .is_none_or(|s| s.field(&["event".to_string()], field).is_some())
-        };
-        let mut fields: Vec<(String, Vec<String>)> = Vec::new();
-        let year = date.parse::<f64>().ok();
-        if !date.is_empty() && year.is_none() {
-            let key = if date.starts_with("[[") { "era" } else { "date" };
-            fields.push((key.into(), vec![date.clone()]));
-        }
-        if lane != OTHER {
-            match self.mode {
-                Lanes::Tag => fields.push(("timelines".into(), vec![lane.clone()])),
-                Lanes::Place => fields.extend(place_field.map(|f| (f, vec![format!("[[{lane}]]")]))),
-                Lanes::Group if has("participants") => {
-                    fields.push(("participants".into(), vec![format!("[[{lane}]]")]))
-                }
-                _ => {}
-            }
-        }
-        let result = self.host.clone().run(
-            &format!("new event {name}"),
-            Box::new(|ops| {
-                ops.create(&["event".to_string()], &name, &folder, &fields)?;
-                if let Some(y) = year {
-                    ops.set_number(&name, "date", y)?;
-                }
-                Ok(())
-            }),
-            cx,
+        let event = NewEvent::at(
+            (cal, tl),
+            (v, host.schema(cx)),
+            &name,
+            (self.mode, &lane),
+            u,
+            self.ppu,
         );
+        let event = match event {
+            Ok(e) => e,
+            Err(e) => {
+                self.status = e;
+                cx.notify();
+                return;
+            }
+        };
+        let result = self
+            .host
+            .clone()
+            .run(&event.label(), Box::new(|ops| event.write(ops)), cx);
         self.status = match result {
-            Ok(_) => format!("Made {name} ({date})."),
+            Ok(_) => event.done(),
             Err(e) => e,
         };
         self.new_at = None;
@@ -467,20 +325,6 @@ impl Panel for TimelineView {
     }
 }
 
-/// Rough width of a label in pixels (text_xs).
-fn label_w(s: &str) -> f32 {
-    s.chars().count() as f32 * 6.4 + 10.
-}
-
-struct Placed<'a> {
-    m: &'a Mark,
-    x0: f32,
-    x1: f32,
-    row: usize,
-    /// Its parent is too narrow to open: it hides inside, and the parent shows how many.
-    inside: usize,
-}
-
 impl Render for TimelineView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
@@ -523,23 +367,9 @@ impl Render for TimelineView {
             .unwrap_or_default();
 
         // Narrow by query.
-        let (keep, filter_error): (Option<BTreeSet<usize>>, Option<String>) = if self.filter.trim().is_empty()
-        {
-            (None, None)
-        } else {
-            match query::parse(&self.filter) {
-                Ok(e) => (
-                    Some(
-                        tl.marks
-                            .iter()
-                            .filter(|m| query::matches(&e, &notes[m.note], host.schema(cx)))
-                            .map(|m| m.note)
-                            .collect(),
-                    ),
-                    None,
-                ),
-                Err(e) => (None, Some(e)),
-            }
+        let (keep, filter_error) = match strip::matching(&self.filter, tl, notes, host.schema(cx)) {
+            Ok(keep) => (keep, None),
+            Err(e) => (None, Some(e)),
         };
         self.filter_error = filter_error;
         let shown: Vec<&Mark> = tl
@@ -555,17 +385,8 @@ impl Render for TimelineView {
             .filter(|d| !d.from_tray)
             .map(|d| (d.note, d.end, d.dx));
 
-        // Lanes, biggest first, unless moved by hand.
-        let mut lanes: BTreeMap<String, Vec<&Mark>> = BTreeMap::new();
-        for m in &shown {
-            for k in lane_keys(m, self.mode) {
-                lanes.entry(k).or_default().push(m);
-            }
-        }
-        let mut names: Vec<String> = lanes.keys().cloned().collect();
-        names.sort_by_key(|k| (k == OTHER, std::cmp::Reverse(lanes[k].len()), k.to_lowercase()));
-        let rank = |k: &String| self.order.iter().position(|o| o == k).unwrap_or(usize::MAX);
-        names.sort_by_key(|k| rank(k));
+        let lanes = self.mode.sort(shown.iter().copied(), &self.order);
+        let names: Vec<String> = lanes.iter().map(|(name, _)| name.clone()).collect();
 
         let Head { bands, scale, wash } = self.head(cal, tl, cx);
 
@@ -573,98 +394,21 @@ impl Render for TimelineView {
         let mut body = div().relative().w_full();
         let mut y_top = -self.vscroll;
         let on = shown.iter().map(|m| m.note).collect::<BTreeSet<_>>();
-        for key in &names {
-            let list = &lanes[key];
+        for (key, list) in &lanes {
             let collapsed = self.collapsed.contains(key);
-            // Which children are hidden in a parent too narrow to open.
-            let parent_w = |p: usize| -> Option<f32> {
-                let m = list.iter().find(|m| m.note == p)?;
-                Some(((m.u1 - m.u0) * self.ppu) as f32)
+            let x = |m: &Mark| {
+                let x0 = self.x_of(m.u0);
+                let x1 = self.x_of(m.u1).max(x0);
+                match drag_note.filter(|(n, ..)| *n == m.note) {
+                    Some((_, true, dx)) => (x0, x1 + dx),
+                    Some((_, false, dx)) => (x0 + dx, x1 + dx),
+                    None => (x0, x1),
+                }
             };
-            let mut placed: Vec<Placed> = Vec::new();
-            let mut hidden_in: BTreeMap<usize, usize> = BTreeMap::new();
-            for m in list.iter() {
-                if let Some(p) = m.parent.filter(|p| on.contains(p))
-                    && parent_w(p).is_some_and(|w| w < OPEN_AT)
-                {
-                    *hidden_in.entry(p).or_default() += 1;
-                    continue;
-                }
-                let mut x0 = self.x_of(m.u0);
-                let mut x1 = self.x_of(m.u1).max(x0);
-                if let Some((n, end, dx)) = drag_note
-                    && n == m.note
-                {
-                    if end {
-                        x1 += dx;
-                    } else {
-                        x0 += dx;
-                        x1 += dx;
-                    }
-                }
-                let point = x1 - x0 < 6.;
-                let reach = if point {
-                    x0 + 8. + label_w(&m.name)
-                } else {
-                    x1.max(x0 + label_w(&m.name))
-                };
-                if reach < -20. || x0 > strip_w + 20. {
-                    placed.push(Placed {
-                        m,
-                        x0,
-                        x1,
-                        row: usize::MAX,
-                        inside: 0,
-                    });
-                    continue;
-                }
-                placed.push(Placed {
-                    m,
-                    x0,
-                    x1,
-                    row: 0,
-                    inside: 0,
-                });
-            }
-            for p in &mut placed {
-                p.inside = hidden_in.get(&p.m.note).copied().unwrap_or(0);
-            }
-            // Pack into rows: parents before their children, then left to right.
-            let mut rows: Vec<f32> = Vec::new();
-            let mut order: Vec<usize> = (0..placed.len())
-                .filter(|&i| placed[i].row != usize::MAX)
-                .collect();
-            order.sort_by(|&a, &b| {
-                placed[a]
-                    .x0
-                    .partial_cmp(&placed[b].x0)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then((placed[a].m.parent.is_some()).cmp(&placed[b].m.parent.is_some()))
-            });
-            for i in order {
-                let p = &placed[i];
-                let point = p.x1 - p.x0 < 6.;
-                let start = if point { p.x0 - 6. } else { p.x0 };
-                let mut label = label_w(&p.m.name);
-                if p.inside > 0 {
-                    label += 24.;
-                }
-                let end = if point {
-                    p.x0 + 8. + label
-                } else {
-                    p.x1.max(p.x0 + label)
-                };
-                let row = rows.iter().position(|&r| r + 6. < start).unwrap_or_else(|| {
-                    rows.push(f32::MIN);
-                    rows.len() - 1
-                });
-                rows[row] = end;
-                placed[i].row = row;
-            }
-            let nrows = if collapsed { 0 } else { rows.len().max(1) };
+            let (placed, rows) = strip::pack(list, &on, x, Some(strip_w));
+            let nrows = if collapsed { 0 } else { rows.max(1) };
             let lane_h = nrows as f32 * ROW_H + LANE_PAD * 2.;
-            let head_h: f32 = 22.;
-            let total_h = head_h.max(if collapsed { head_h } else { lane_h });
+            let total_h = if collapsed { LANE_MIN } else { lane_h.max(LANE_MIN) };
             let k1 = key.clone();
             let k2 = key.clone();
             let k3 = key.clone();
@@ -773,7 +517,7 @@ impl Render for TimelineView {
                     }),
                 );
             if !collapsed {
-                for p in placed.iter().filter(|p| p.row != usize::MAX) {
+                for p in &placed {
                     lane = lane.child(self.mark(p, current, &theme, cx));
                 }
             }
@@ -816,11 +560,7 @@ impl Render for TimelineView {
                 }))
         }));
         let new_box = self.new_at.as_ref().map(|(u, lane)| {
-            let when = tl
-                .u_to_year(*u)
-                .map(|y| tl.world(self.snap(y, !cal.months.is_empty())))
-                .or_else(|| tl.age_at(*u).map(|k| tl.ages[k].name.clone()))
-                .unwrap_or_default();
+            let when = strip::when(cal, tl, *u, self.ppu);
             h_flex()
                 .gap_2()
                 .px_2()
@@ -1067,12 +807,7 @@ impl Render for TimelineView {
                                     } else {
                                         let Some((_, tl)) = &this.built else { return };
                                         let Some(m) = tl.mark_of(d.note) else { return };
-                                        let base = if d.end {
-                                            m.end.as_ref().map(|x| x.u1).unwrap_or(m.u1)
-                                        } else {
-                                            m.start.u0
-                                        };
-                                        base + d.dx as f64 / this.ppu
+                                        strip::held_at(m, d.end) + d.dx as f64 / this.ppu
                                     };
                                     this.set_date(d.note, d.end, u, cx);
                                 }
@@ -1093,11 +828,6 @@ impl Render for TimelineView {
     }
 }
 
-/// The year at `u` inside one stretch of the axis.
-fn timeline_u_to_year(s: &timeline::Seg, u: f64) -> f64 {
-    s.y0 + (u - s.u0)
-}
-
 impl TimelineView {
     /// One mark: a dot, a bar or a soft bar, its name, and any other tellers' dates as ghosts.
     fn mark(
@@ -1107,26 +837,20 @@ impl TimelineView {
         theme: &gpui_kit::component::Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let m = p.m;
+        let m = p.mark;
         let i = m.note;
         let colour = self.host.trait_colour(&m.trait_);
         let top = LANE_PAD + p.row as f32 * ROW_H;
         let selected = current == Some(i);
-        let point = p.x1 - p.x0 < 6.;
-        let soft = m.start.soft() || m.end.as_ref().is_some_and(|e| e.soft());
-        let draggable = matches!(m.start.how, How::Exact | How::Around) && m.start.years.is_some();
+        let point = p.dot();
+        let soft = strip::soft(m);
+        let draggable = strip::draggable(m);
         let bar_h = match m.kind {
             Kind::Life => 3.,
             Kind::Span => 4.,
             Kind::Event => 6.,
         };
-        let name = if p.inside > 0 {
-            format!("{}  +{}", m.name, p.inside)
-        } else if m.parent.is_some() {
-            format!("↳ {}", m.name)
-        } else {
-            m.name.clone()
-        };
+        let name = p.name();
         let accent = theme.primary;
         let mut el = div()
             .id(("tl-mark", i))

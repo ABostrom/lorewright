@@ -9,6 +9,7 @@ see_also:
 covers:
   - crates/site/src/**
   - crates/plugins/export/src/**
+  - crates/exchange/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Hiding from the public

@@ -1487,25 +1487,25 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 
 ### handout
 
-write a handout for the players
+Write a handout for the players
 
 ```
-lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]
+lorewright handout <note> [--style <s>] [--paper <size>] [--title] [--no-title] [--out <file>] [--pdf] [--png] [--html] [--check] [--allow-unhidden]
 ```
 
-```
-Arguments:
-  <note>            a handout note (or any note: then its whole public text)
-Options:
-  --style S         page style (default from the note's format; extra styles in .lorewright/handouts/)
-  --paper A4|Letter paper size (default from the vault's settings)
-  --title, --no-title  print the note's name as a title, or not
-  --out FILE        where to write; the extension picks PDF, PNG or HTML
-  --pdf|--png|--html  the kind, when --out is left out (default PDF, written beside the vault, kept out of git)
-  --check           write nothing; report names the players aren't meant to see yet, missing pictures
-  --allow-unhidden  write it even though a switched-off plugin (GM notes, Knowledge) would have kept part of it back
-Needs Chrome or Edge for PDF and PNG. The players' part is the "For the players" callout.
-```
+It holds the "For the players" callout and what follows it, with the GM's parts kept off. PDFs and pictures need the Print plugin, and Chrome or Edge.
+
+- `<note>`: A handout note (or any note: then its whole public text)
+- `--style <s>`: Page style (default from the note's format; extra styles in .lorewright/handouts/)
+- `--paper <size>`: Paper size: A4 or Letter (default from the vault's settings)
+- `--title`: Print the note's name as a title
+- `--no-title`: Leave the title off
+- `--out <file>`: Where to write; the extension picks PDF, PNG or HTML
+- `--pdf`: A PDF (what it is without --out: written to exports/handouts/ in the vault, kept out of git)
+- `--png`: A picture of the first page
+- `--html`: The page itself
+- `--check`: Write nothing; report names the players aren't meant to see yet, missing pictures
+- `--allow-unhidden`: Write it even though a switched-off plugin (GM notes, Knowledge) would have kept part of it back
 
 ```
 lorewright handout "The Reeve's Summons" --check --json
@@ -1516,18 +1516,15 @@ Changes: files outside the notes. From: plugin handout.
 
 ### handouts
 
-the vault's handout notes (or a campaign's, or the ones a session links to), and write them all
+List the vault's handout notes, and with --export write each one
 
 ```
-lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]
+lorewright handouts [--campaign <c>] [--from <note>] [--export <kind>]
 ```
 
-```
-Options:
-  --campaign C        only this campaign's handouts
-  --from NOTE         only the handouts this note (a session) links to
-  --export pdf|png|html  also write each one
-```
+- `--campaign <c>`: Only this campaign's handouts
+- `--from <note>`: Only the handouts this note (a session) links to
+- `--export <kind>`: Also write each one, to exports/handouts/
 
 ```
 lorewright handouts --json
@@ -1653,58 +1650,47 @@ lorewright sync --refs
 
 Changes: the git repository (commits, pulls or pushes). From: plugin publish.
 
-## Export (plugin)
+## Export and import (plugin)
 
 ### export
 
-write the notes for another tool (json, foundry, or a format an extension adds)
+Write the notes for another tool
 
 ```
-lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]
+lorewright export [<format>] [--out <dir>] [--where <query>] [--view <name>] [--audience <public|gm>] [--allow-unhidden] [--opt <key=value>]
 ```
 
-```
-Arguments:
-  <format>            json, foundry, or one an extension adds (`lorewright plugins` lists them)
-Options:
-  --out <dir>         folder to write into (required)
-  --where <query>     only notes this query matches
-  --view <name>       only notes a saved view finds
-  --audience public|gm  public (default) keeps the wiki's hiding rules; gm exports everything
-  --allow-unhidden    export for the public even though a switched-off plugin's secrets would show
-  --opt key=value     a setting for the exporter (repeatable)
-Writes files outside docs/; nothing in the vault changes. Shapes: docs/Export.md.
-```
+Files go outside docs/ and nothing in the vault changes. The shapes are in docs/Export.md
+
+- `<format>`: json, foundry, or one a plugin adds. Leave it out to list them
+- `--out <dir>`: Folder to write into (required)
+- `--where <query>`: Only notes this query matches
+- `--view <name>`: Only notes a saved view finds
+- `--audience <public|gm>`: `public` keeps the wiki's hiding rules; `gm` exports everything (default public)
+- `--allow-unhidden`: Export for the public even though a switched-off plugin's secrets would show
+- `--opt <key=value>`: A setting for the exporter (repeatable) (repeatable)
 
 ```
 lorewright export json --out out/json
 lorewright export foundry --out out/foundry --audience gm --where "character"
 ```
 
-Changes: files outside the notes. From: plugin export.
-
-## Import (plugin)
+Changes: files outside the notes. From: plugin exchange.
 
 ### import
 
-bring notes in from a folder or file (markdown, json, or an importer an extension adds)
+Bring notes in from a folder or file
 
 ```
-lorewright import <importer> <source> [--opt key=value] [--update]
+lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]
 ```
 
-```
-Arguments:
-  <importer>          markdown, json, or one an extension adds (`lorewright plugins` lists them)
-  <source>            the file or folder to read from
-Options:
-  --opt key=value     a setting for the importer (repeatable)
-  --update            set the fields and replace the text of notes the vault already has (otherwise they are skipped)
-  --dry-run           show the change as a diff and write nothing
-  --force             write even if the import adds checker errors
-Settings: markdown takes trait=<trait> (the trait for notes with no components:) and flat=yes (put notes where their trait usually lives, not in the source's folders); json takes flat=yes.
-Everything goes in as one change: checked first, refused if it adds checker errors, and `lorewright undo` takes it back.
-```
+Everything goes in as one change: checked first, refused if it adds checker errors (unless --force), and `lorewright undo` takes it back
+
+- `<importer>`: markdown, json, or one a plugin adds. Leave it out to list them
+- `<source>`: The file or folder to read from
+- `--opt <key=value>`: A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's folders (repeatable)
+- `--update`: Set the fields and replace the text of notes the vault already has (otherwise they are skipped)
 
 ```
 lorewright import markdown ../old-notes --opt trait=character --dry-run
@@ -1712,7 +1698,7 @@ lorewright import json out/json/lore.json
 lorewright import json out/json --update
 ```
 
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin import.
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin exchange.
 
 ## Website (plugin)
 

@@ -1,0 +1,11 @@
+[package]
+name = "lorewright-print"
+description = "Lorewright plugin: pages as PDFs and pictures, made by the browser on this computer"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-plugin = { path = "../../plugin" }
+lorewright-print-api = { path = "api" }
+tempfile = "3"

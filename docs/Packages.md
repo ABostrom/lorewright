@@ -40,8 +40,26 @@ cargo run --release -p lorewright-plugin-host --example pack -- packages/ties ta
 LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
 ```
 
-`packages/` holds one such crate for each bundled plugin. A package there with a built-in plugin's id
-runs instead of it.
+`packages/` holds one such crate for each bundled plugin. A package in `LOREWRIGHT_PACKAGES` with a
+built-in plugin's id runs instead of it; any other joins the list.
+
+## Installing one
+
+On the Plugins page, **Install from folder** takes the folder of a package, or of its crate, which is
+built first. It is asked what it is there and then, so one made for another version of the interface is
+refused at once. It is kept in `extensions/packages/<id>` in Lorewright's data folder, for every vault on
+this computer, and each vault switches it like any plugin. Its panels open without a restart. Install it
+again to update it; **Remove** takes it away, and its tab's place is kept in case it comes back.
+
+Panels in the same [role](Panels.md) share one place. Of the plugins that are on, the one the vault names
+in `.lorewright/plugins.toml` has it, and otherwise the first:
+
+```toml
+[panels]
+map = "map-ink"
+```
+
+The Plugins page has a button for each where there is a choice.
 
 ## What it sees
 
@@ -82,10 +100,11 @@ that are off.
 ## When it goes wrong
 
 A crash, or a call that takes too long, is an error naming the plugin and why, and ends only that call;
-the next one starts it afresh. A save waits a second for it at most, a menu or a panel five, a check
-thirty, a command two minutes and a job an hour. It gets 1 GB of memory. There is a limit too on what
-one answer may hold: a panel's widgets, a list's rows, a layer's shapes, a picture's size (`MOST_*` in
-`crates/panel`).
+the next one starts it afresh. A panel that fails says why over what it last showed, with a Restart
+button, and the rest of the window carries on. A save waits a second for it at most, a menu or a panel
+five, a check thirty, a command two minutes and a job an hour. It gets 1 GB of memory. There is a limit
+too on what one answer may hold: a panel's widgets, a list's rows, a layer's shapes, a picture's size
+(`MOST_*` in `crates/panel`).
 
 While a plugin that hides secrets (`hides()`) is off, missing or failing, Lorewright refuses to write
 anything for readers who shouldn't see them. The vault remembers which plugins those are.
@@ -133,6 +152,11 @@ stops every older plugin from loading, so 2.x grows by these alone:
 | a new event, request or hook answer | the `other` case |
 | a widget, a shape, or a prop of one | its name, in `crates/panel`: older code passes it through |
 | a function or field of a contract | the contract's next minor version, the new field with `#[serde(default)]` |
+
+So that a contract can grow like that, ask and answer with structs from the start, an empty one where
+there is nothing to say yet: `()` is sent as `null`, which can't gain a field. What changes settings
+takes only the fields to change, or an asker built for an older version would reset the ones it doesn't
+know.
 
 A plugin that wants to know what it is running on reads the `lorewright` prop: the interface's version.
 A panel that uses a widget an older Lorewright doesn't know still opens: the widget's children are

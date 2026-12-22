@@ -719,6 +719,19 @@ fn deleting_asks_first() {
 }
 
 #[test]
+fn a_delete_agreed_to_in_the_dialog_is_not_asked_about_again() {
+    let (_f, mut d) = people("delete-once");
+    d.right_click(&person("Edda"), "delete");
+    d.asked();
+    d.click("dialog-ok");
+    let asked = d.asked();
+    assert!(
+        matches!(&asked[..], [Request::Change { warned: true, .. }]),
+        "{asked:?}"
+    );
+}
+
+#[test]
 fn it_opens_as_it_was_left() {
     let (f, mut d) = people("kept");
     d.click("filter:fate");

@@ -237,8 +237,8 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Handouts (plugin)
 
-- `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]`: write a handout for the players *(writes files)*
-- `lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all *(changes with a flag)*
+- `lorewright handout <note> [--style <s>] [--paper <size>] [--title] [--no-title] [--out <file>] [--pdf] [--png] [--html] [--check] [--allow-unhidden]`: Write a handout for the players *(writes files)*
+- `lorewright handouts [--campaign <c>] [--from <note>] [--export <kind>]`: List the vault's handout notes, and with --export write each one *(changes with a flag)*
 
 ### Calendar (plugin)
 
@@ -251,13 +251,10 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright publish [-m <message>] [<files>...]`: commit the given files and push them to the remote *(git)*
 - `lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]`: one safe round of pull, commit and push *(git)*
 
-### Export (plugin)
+### Export and import (plugin)
 
-- `lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`: write the notes for another tool (json, foundry, or a format an extension adds) *(writes files)*
-
-### Import (plugin)
-
-- `lorewright import <importer> <source> [--opt key=value] [--update]`: bring notes in from a folder or file (markdown, json, or an importer an extension adds) *(changes notes)*
+- `lorewright export [<format>] [--out <dir>] [--where <query>] [--view <name>] [--audience <public|gm>] [--allow-unhidden] [--opt <key=value>]`: Write the notes for another tool *(writes files)*
+- `lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]`: Bring notes in from a folder or file *(changes notes)*
 
 ### Website (plugin)
 

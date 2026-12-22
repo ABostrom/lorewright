@@ -354,8 +354,7 @@ impl Package {
     }
 
     fn export(&self, cx: &ExportCx) -> Result<Vec<OutFile>, String> {
-        let reader = if cx.public { Trust::Public } else { Trust::Full };
-        let vault = visibility::for_reader(cx.vault, reader);
+        let vault = visibility::for_reader(cx.vault, cx.reader);
         let asked = out::exporters::Request {
             name: cx.exporter.into(),
             notes: cx.notes.iter().map(|&i| cx.vault.notes[i].rel.clone()).collect(),
@@ -363,7 +362,7 @@ impl Package {
             options: cx.options.clone().into_iter().collect(),
         };
         let call = Call {
-            reader,
+            reader: cx.reader,
             ..Call::new(&vault, cx.schema, LONG)
         };
         let files = self.ask(&call, |p, s| p.exporters()?.call_run(s, &asked))?;

@@ -526,8 +526,10 @@ impl PanelView {
             return Vec::new();
         };
         let count = l.count;
-        // The list measures itself by its first line, which says nothing of what is on screen.
-        if lines != (0..1) || count <= look.per {
+        // The list measures itself by its first line, which says nothing of what is on screen, unless
+        // it is scrolled to the top: then that may be all there is room for.
+        let at_top = l.scroll.0.borrow().base_handle.offset().y > -look.row_height;
+        if lines != (0..1) || at_top {
             let seen = lines.start * look.per..(lines.end * look.per).min(count);
             if let Some(range) = l.needs(seen) {
                 let list = look.list.clone();
