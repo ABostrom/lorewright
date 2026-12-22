@@ -667,7 +667,12 @@ impl Panel for Gallery {
                             .key(format!("dot-{i}"))
                             .fill("accent")
                             .prop("drag", "free")
+                            .prop("hover-size", 11)
                             .tip("Drag me"),
+                        circle(spots[i], 16.)
+                            .colour("accent")
+                            .prop("near", vec![format!("dot-{i}")])
+                            .prop("only-near", true),
                         label(spots[i], *name)
                             .key(format!("dot-{i}"))
                             .prop("anchor", "left")
@@ -801,6 +806,9 @@ fn said(event: &Event) -> Option<String> {
         Event::Dropped(d) => format!("Dropped {} on {}", d.items.join(", "), d.key),
         Event::Dragged(d) if d.ended => format!("Moved {} to {:.0}, {:.0}", d.shape, d.to.x, d.to.y),
         Event::Dismissed { key } => format!("Dismissed {key}"),
+        Event::Command { name, key, shape } if !shape.is_empty() => {
+            format!("Command {name} on {shape} in {key}")
+        }
         Event::Command { name, .. } => format!("Command {name}"),
         Event::Done { key, result } => match result {
             Ok(_) => format!("Done {key}"),
