@@ -4,6 +4,8 @@
 use std::path::Path;
 
 use lorewright_core::Vault;
+use lorewright_map_api::places::{Around, PICTURE};
+use lorewright_plugin::contract::{Problem, Seat};
 use lorewright_site::{Resolver, render::escape, to_html};
 
 use crate::handout::Handout;
@@ -200,16 +202,24 @@ pub fn html(vault: &Vault, h: &Handout, style: &str, title: bool, paper: Paper) 
     let mut body = mark_signature(&to_html(&hard_breaks(&h.text), &Inline { vault }));
     // A map handout with no picture of its own gets the world map around what it reveals.
     if style == "map" && !h.text.contains("![[") && !h.reveals.is_empty() {
-        let excerpt = match lorewright_map_api::MAPS.get() {
-            Some(maps) => (maps.excerpt)(vault, &h.reveals),
-            None => Err("the Map plugin is off".into()),
+        let ask = Around {
+            places: h.reveals.clone(),
+            ..Default::default()
         };
-        let pic = match excerpt {
-            Ok(bytes) => format!(
+        // Drawn from the map files, which a lesser reader isn't lent; it shows only what is asked for.
+        let seat = Seat::new(vault, None);
+        let pic = match PICTURE.ask(&seat, &ask) {
+            Ok(p) => format!(
                 "<img class=\"excerpt\" src=\"{}\" alt=\"\">\n",
-                data_url("image/jpeg", &bytes)
+                escape(&p.data_url())
             ),
-            Err(e) => format!("<p class=\"excerpt-missing\">(No map: {})</p>\n", escape(&e)),
+            Err(e) => {
+                let why = match e {
+                    Problem::Unavailable => "no map plugin is on".into(),
+                    Problem::Failed(why) => why,
+                };
+                format!("<p class=\"excerpt-missing\">(No map: {})</p>\n", escape(&why))
+            }
         };
         body = pic + &body;
     }

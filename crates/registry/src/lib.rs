@@ -62,6 +62,7 @@ fn list() -> Vec<Entry> {
         Panels(&lorewright_timeline::TIMELINE),
         Panels(&lorewright_handout::HANDOUT),
         Panels(&lorewright_calendar::CALENDAR),
+        Plain(&lorewright_sync_plugin::SYNC),
         Panels(&lorewright_publish::PUBLISH),
         Panels(&lorewright_publish::HISTORY),
         Native(&lorewright_exchange::EXCHANGE),

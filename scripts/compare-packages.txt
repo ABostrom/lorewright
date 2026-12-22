@@ -90,3 +90,21 @@ handouts --json
 !set Vecna status draft
 !undo
 actions Vecna
+# publish, history (with --git; the second needs `lorewright plugins --on history` in the vault)
+status
+status --json
+sync --refs
+!publish --dry-run
+!sync --dry-run
+versions "Glyph Magic"
+versions "Glyph Magic" --limit 3 --json
+compare "Glyph Magic" 2
+compare "Glyph Magic" 3 1 --json
+!restore "Glyph Magic" 2
+!restore "Glyph Magic" 2 --dry-run
+!restore --deleted NoSuchNote
+!restore --deleted "Divan-e Tilsim"
+deleted
+deleted --json
+since "1 month ago"
+since 2026-12-10 --json

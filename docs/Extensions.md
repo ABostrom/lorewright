@@ -296,7 +296,7 @@ fn run_build_step(&self, step: &str, notes: &[String]) -> Result<ActionResult, S
 ## Hook points
 
 List the points to answer at the top of `extension.toml` (`lorewright hooks` lists them all,
-with whose each is). A point another plugin owns, such as Publish's `publish.before`, works
+with whose each is). A point another plugin owns, such as Git and sync's `publish.before`, works
 only while that plugin is switched on; otherwise the hook is reported and skipped.
 
 ```toml

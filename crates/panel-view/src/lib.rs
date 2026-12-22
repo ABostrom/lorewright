@@ -17,7 +17,7 @@ mod view;
 pub mod wikilinks;
 mod write;
 
-pub use env::{Env, Seats};
+pub use env::{Env, Seats, Topics};
 pub use view::{PanelView, made};
 
 use gpui_kit::component::ActiveTheme as _;

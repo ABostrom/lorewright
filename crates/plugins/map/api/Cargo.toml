@@ -1,11 +1,14 @@
 [package]
 name = "lorewright-map-api"
-description = "The Map plugin's service: a vault's maps, and a clean picture of part of the world map"
+description = "The contract `lorewright.places`: a vault's maps, and a clean picture of part of the world map"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [dependencies]
-lorewright-core = { path = "../../../core" }
 lorewright-plugin = { path = "../../../plugin" }
-serde_json.workspace = true
+base64 = "0.23"
+serde.workspace = true
+
+[dev-dependencies]
+lorewright-core = { path = "../../../core" }
