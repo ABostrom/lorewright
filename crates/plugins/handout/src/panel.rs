@@ -63,22 +63,17 @@ impl Panel for HandoutPanel {
         let h = Handout::read(cx.vault, i);
         let style = self.style_of(&note.rel, &h);
         let titled = self.title_of(&note.rel, &style);
-        let mut top = vec![self.toolbar(&style, titled)];
+        let mut top = vec![self.toolbar(&style, titled), divider()];
         let said = for_the_gm(&h);
         if !said.is_empty() {
             top.push(column(said).gap(2.).prop("pad-x", 8).prop("pad-y", 4));
         }
         top.extend(self.status_line(&note.rel));
-        top.push(divider());
         // On its own ground, in the middle.
-        let desk = row([
-            space().grow(),
-            sheet(&h, &style, titled).prop("grow", 20),
-            space().grow(),
-        ]);
+        let desk = row([sheet(&h, &style, titled).grow()]).prop("justify", "center");
         top.push(
-            scroll("sheet", [desk.align("start").pad(16.)])
-                .background("muted")
+            scroll("sheet", [desk.align("start").pad(14.)])
+                .background("surface")
                 .grow(),
         );
         column(top).gap(0.)
@@ -409,8 +404,9 @@ fn sheet(h: &Handout, style: &str, titled: bool) -> Node {
         out.push(column(lines).gap(0.).align(if sign { "end" } else { align }));
     }
     card(out)
-        .gap(8.)
-        .pad(32.)
+        .gap(7.)
+        // With the card's border, 28 from the paper's edge to the text.
+        .pad(27.)
         .prop("max-width", 620)
         .colour("#2a2017")
         .background(if parchment { "#eeddb6" } else { "#fffdf8" })
