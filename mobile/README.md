@@ -7,6 +7,7 @@ can't edit yet, and nothing it does changes the repository.
 - `ui/`: the screens, in plain HTML, CSS and JavaScript.
 - `../crates/mobile`: the engine they ask for everything, built on `lorewright-core`. Tested with the
   rest of the workspace.
+- `MainActivity.kt`: replaces the one `tauri android init` makes, to keep the phone's clock readable.
 - `src-tauri/`: the Android shell ([Tauri](https://tauri.app)). A workspace of its own, so building
   Lorewright never needs Tauri.
 

@@ -44,6 +44,7 @@ jobs:
           npm run tauri -- android init --ci --skip-targets-install
           npm run tauri -- icon ../assets/logo-512.png --output /tmp/icons
           cp -r /tmp/icons/android/* src-tauri/gen/android/app/src/main/res/
+          cp MainActivity.kt src-tauri/gen/android/app/src/main/java/io/github/abostrom/lorewright/
           npm run tauri -- android build --ci --apk --target aarch64 x86_64
       # A key made for this run. Android refuses an update signed with another key, so a newer build
       # goes on only after the older one is removed. Proper releases will need a key that is kept.
