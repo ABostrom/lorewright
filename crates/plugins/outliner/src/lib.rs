@@ -4,7 +4,12 @@
 //! `.lorewright/plugins.toml`. The panel works only through the app's `Host`; what it shows is
 //! worked out in `lorewright-core`.
 
+use lorewright_panel::{Dock, PanelSpec, Slot};
 use lorewright_plugin::{Info, Kind, Plugin};
+
+mod panel;
+#[cfg(test)]
+mod panel_tests;
 
 #[cfg(feature = "ui")]
 pub mod view;
@@ -23,6 +28,27 @@ impl Plugin for Outliner {
             on_by_default: true,
             experimental: false,
         }
+    }
+
+    fn panels(&self) -> Vec<PanelSpec> {
+        vec![PanelSpec {
+            role: "outliner",
+            title: "Outliner",
+            tip: "The vault's folders and notes",
+            icon: "folder-tree",
+            home: Dock::Left,
+            slots: vec![Slot {
+                workspace: "*".into(),
+                dock: Dock::Left,
+                stack: 0,
+                order: 0,
+                height: None,
+            }],
+            takes: None,
+            keys: &[],
+            was: &["Outliner"],
+            make: &panel::make,
+        }]
     }
 }
 
