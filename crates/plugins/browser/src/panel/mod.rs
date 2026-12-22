@@ -533,7 +533,7 @@ impl Panel for Browser {
         main.extend(self.chips(cx));
         main.push(self.results(cx));
         let line = || divider().prop("axis", "y");
-        let mut all = vec![self.left(cx), line(), column(main).grow()];
+        let mut all = vec![self.left(cx), line(), column(main).gap(2.).grow()];
         if let Some(d) = self.details(cx) {
             all.extend([line(), d]);
         }

@@ -186,6 +186,8 @@ fn it_follows_the_open_note() {
     d.open_note("Start");
     assert_eq!((chosen(&d), d.asked()), ("n:Start.md".into(), vec![]));
     assert!(d.node("n:Start.md").props.flag("strong"));
+    d.open_note("Start");
+    assert_eq!(d.asked(), vec![], "the app may say it twice");
 
     d.fold("d:People");
     d.open_note("Borin");

@@ -104,10 +104,11 @@ impl Browser {
         let name = text(n.stem.clone()).style("small").prop("lines", 1);
         item(
             key(&n.rel),
-            [column([
-                picture.height(96.),
-                name.prop("pad-x", 6).prop("pad-y", 4),
-            ])],
+            [
+                column([picture.height(96.), name.prop("pad-x", 6).prop("pad-y", 4)])
+                    .gap(0.)
+                    .grow(),
+            ],
         )
         .prop("clicks", true)
         .prop("drag", format!("note:{}", n.rel))

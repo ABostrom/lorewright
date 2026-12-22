@@ -10,7 +10,7 @@ use super::Browser;
 const MAX_OPTIONS: usize = 60;
 
 fn caption(t: impl Into<String>) -> Node {
-    text(t).style("small").muted()
+    text(t).style("small").prop("lines", 1).muted()
 }
 
 /// Children side by side, onto more lines when they don't fit.
@@ -50,7 +50,7 @@ impl Browser {
             1 => "1 note".to_string(),
             n => format!("{n} notes"),
         }));
-        row(all).gap(8.).pad(4.).align("center")
+        row(all).prop("wrap", true).gap(8.).pad(4.).align("center")
     }
 
     /// The name box, while a view is being renamed.
@@ -101,7 +101,7 @@ impl Browser {
             });
         }
         let more = button("add-filter", "+ narrow by…").style("ghost").small();
-        strip(vec![row(all).prop("wrap", true), more])
+        strip(vec![row(all).prop("wrap", true).gap(0.), more])
     }
 
     /// The open field's options: the dropdown the sentence, the chips and the table share.

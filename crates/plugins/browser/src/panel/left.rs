@@ -17,7 +17,7 @@ fn way(key: String, label: String, count: Option<usize>, on: bool) -> Node {
         .gap(4.)
         .align("center")
         .prop("rounded", true)
-        .when(on, |r| r.background("accent"))
+        .when(on, |r| r.background("hover"))
 }
 
 impl Browser {

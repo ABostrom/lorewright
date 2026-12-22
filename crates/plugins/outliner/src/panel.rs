@@ -27,8 +27,8 @@ struct Outliner {
     rev: usize,
     /// The chosen row, by key.
     chosen: String,
-    /// The vault just opened: stay at the top rather than go to its start note.
-    quiet: bool,
+    /// The note followed last, by path. None until the vault's start note is open.
+    followed: Option<String>,
 }
 
 /// A folder or a note, by path under docs/.
@@ -130,7 +130,7 @@ impl Outliner {
             rows: Vec::new(),
             rev: 0,
             chosen: String::new(),
-            quiet: cx.note.is_none(),
+            followed: cx.note.map(|n| n.rel.clone()),
         };
         o.rebuild(cx);
         o.choose_current(cx);
@@ -169,7 +169,9 @@ impl Outliner {
 
     /// Another note was opened: open the folders down to it and scroll to it, as VS Code does.
     fn follow_note(&mut self, cx: &mut Cx) {
-        let quiet = std::mem::take(&mut self.quiet);
+        let was = std::mem::replace(&mut self.followed, cx.note.map(|n| n.rel.clone()));
+        // Stay at the top rather than go to the note the vault starts with.
+        let quiet = was.is_none() || was == self.followed;
         if !quiet && let Some(n) = cx.note {
             let mut folder = parent(&n.rel);
             while !folder.is_empty() {
@@ -273,7 +275,7 @@ impl Outliner {
             .prop("pad-y", 2)
             .align("center")
             .prop("rounded", true)
-            .when(loaded == Some(k), |r| r.background("accent"))
+            .when(loaded == Some(k), |r| r.background("hover"))
         });
         let title = text("SAVED VIEWS").style("small").muted();
         (!saved.list.is_empty()).then(|| column([title].into_iter().chain(rows)))

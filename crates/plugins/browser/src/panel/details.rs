@@ -28,7 +28,7 @@ impl Browser {
             let picture = Node::new("image").prop("path", p).prop("fit", "cover");
             all.push(picture.height(140.).prop("rounded", true));
         }
-        all.push(heading(3, n.stem.clone()));
+        all.push(text(n.stem.clone()).style("strong"));
         let traits: Vec<String> = n.components.iter().map(|c| browse::label(c)).collect();
         all.push(small(traits.join(", ")).colour("accent"));
         for c in &self.out.columns {
