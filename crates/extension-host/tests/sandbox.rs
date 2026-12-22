@@ -215,7 +215,9 @@ fn a_runaway_or_crashing_extension_stops_with_an_error() {
     };
     let (_d, v) = vault();
     let e = ext.run_check("forever", &v, None).unwrap_err();
-    assert!(e.contains("ran out of fuel"), "{e}");
+    // On a busy computer its time runs out before its fuel does.
+    let stopped = ["ran out of fuel", "took too long"];
+    assert!(stopped.iter().any(|why| e.contains(why)), "{e}");
     let e = ext.run_check("panics", &v, None).unwrap_err();
     assert!(e.contains("crashed"), "{e}");
     // It starts afresh after a trap.

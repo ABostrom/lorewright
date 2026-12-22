@@ -28,7 +28,8 @@ for you alone (no administrator prompt), adds a Start menu entry and keeps itsel
 
 **The command line.** The Windows app ships the tool beside it as `lorewright-cli.exe`
 (`%LOCALAPPDATA%\Lorewright\current\lorewright-cli.exe` for an installed copy). On Linux, download
-`lorewright-linux-x64.tar.gz`, unpack it and put `lorewright` on your `PATH`. Check it with:
+`lorewright-linux-x64.tar.gz`, unpack it and put `lorewright` on your `PATH` (a link to it will do), leaving the `packages` folder
+beside it: those are its plugins. Check it with:
 
 ```
 lorewright --version

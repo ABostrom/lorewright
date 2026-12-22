@@ -575,13 +575,14 @@ Changes: nothing (read only). From: built-in.
 The plugins built into this CLI that the vault has on (.lorewright/plugins.toml)
 
 ```
-lorewright plugins [--on <ids>] [--off <ids>]
+lorewright plugins [--on <ids>] [--off <ids>] [--check]
 ```
 
 Views live in the app, so only plugins that work without it are listed
 
 - `--on <ids>`: Switch these on (plugin ids) (repeatable)
 - `--off <ids>`: Switch these off (repeatable)
+- `--check`: Start each one that runs from its package, to see that this Lorewright is whole
 
 ```
 lorewright plugins

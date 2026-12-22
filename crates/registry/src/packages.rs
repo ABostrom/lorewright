@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
@@ -39,16 +40,64 @@ fn load(dir: &Path, bundled: bool) -> Option<&'static Package> {
 }
 
 /// The packages that came with Lorewright, by id; the same ones for as long as it runs.
-pub(crate) fn bundled() -> &'static BTreeMap<&'static str, &'static dyn Plugin> {
-    static ALL: OnceLock<BTreeMap<&'static str, &'static dyn Plugin>> = OnceLock::new();
+pub(crate) fn bundled() -> &'static BTreeMap<&'static str, &'static Package> {
+    static ALL: OnceLock<BTreeMap<&'static str, &'static Package>> = OnceLock::new();
     ALL.get_or_init(|| {
         let dirs = bundled_dir().map(|d| folders(&d)).unwrap_or_default();
         dirs.iter()
             .filter_map(|d| load(d, true))
-            .map(|p| (p.info().id, p as &'static dyn Plugin))
+            .map(|p| (p.info().id, p))
             .collect()
     })
 }
+
+static INSTEAD: AtomicBool = AtomicBool::new(true);
+
+/// Whether the packages that came with Lorewright run instead of the built-in plugins they are
+/// packages of, as they do unless this says otherwise. A plugin that is only a package always runs.
+/// What was asked for before, such as [`crate::all`], keeps what it had.
+pub fn run_instead(on: bool) {
+    INSTEAD.store(on, Ordering::Relaxed);
+    if !on {
+        bundled().values().for_each(|p| p.stop());
+    }
+}
+
+/// Whether [`run_instead`] is on.
+pub(crate) fn instead() -> bool {
+    INSTEAD.load(Ordering::Relaxed)
+}
+
+/// The package that came with Lorewright and runs as the plugin `id`, unless the built-in one does.
+pub fn running(id: &str) -> Option<&'static Package> {
+    let package = *bundled().get(id)?;
+    match crate::list().iter().find(|e| e.plugin().info().id == id) {
+        Some(crate::Entry::Native(_)) => None,
+        Some(_) => instead().then_some(package),
+        None => Some(package),
+    }
+}
+
+/// The built-in plugins that a release has as packages too.
+pub fn packed() -> Vec<&'static str> {
+    crate::list()
+        .iter()
+        .filter(|e| !matches!(e, crate::Entry::Native(_)))
+        .map(|e| e.plugin().info().id)
+        .filter(|id| !NOT_PACKED.contains(id))
+        .collect()
+}
+
+/// Those of them that aren't here.
+pub fn missing() -> Vec<&'static str> {
+    let mut ids = packed();
+    ids.retain(|id| !bundled().contains_key(id));
+    ids
+}
+
+/// Built-in plugins with no package that aren't Lorewright's own work either: the panels of the old
+/// extensions, which go when those do, and the gallery for people drawing panels.
+const NOT_PACKED: [&str; 2] = ["ext-panels", "widget-gallery"];
 
 /// Where the packages the user installs are kept.
 pub fn installed_dir() -> PathBuf {

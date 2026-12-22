@@ -850,14 +850,14 @@ impl Render for SettingsView {
                     .label("2.0 panels (experimental)")
                     .on_click(cx.listener(|this, on: &bool, _, cx| {
                         crate::new_panels::switch(*on);
-                        // The panels are made again, as when a plugin is switched.
-                        this.lore.update(cx, |_, cx| cx.emit(LoreEvent::PluginsChanged));
+                        this.lore.update(cx, |l, cx| l.extensions_changed(cx));
                         cx.notify();
                     })),
             )
             .child(div().text_xs().text_color(theme.muted_foreground).child(
-                "Shows the new version of each panel that has one. A new panel that breaks \
-                         stops alone, and you can restart it. Switch this off to go back.",
+                "Shows the new version of each panel that has one, and runs Lorewright's own \
+                         plugins as packages, each on its own. One that breaks stops alone, and you \
+                         can restart its panel. Switch this off to go back.",
             ));
 
         let channel = {

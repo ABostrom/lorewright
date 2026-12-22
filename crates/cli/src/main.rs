@@ -387,6 +387,9 @@ enum Cmd {
         /// Switch these off.
         #[arg(long, value_delimiter = ',', value_name = "ids")]
         off: Vec<String>,
+        /// Start each one that runs from its package, to see that this Lorewright is whole.
+        #[arg(long, conflicts_with_all = ["on", "off"])]
+        check: bool,
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
     #[command(after_help = "Examples:\n  lorewright rules --json")]
@@ -805,6 +808,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             out,
             generic,
         } => return cmd_agents(&cli, *write, for_, out.as_deref(), *generic),
+        Cmd::Plugins { check: true, .. } => return check_packages(cli.json),
         Cmd::Plugin(words) if words.iter().skip(1).any(|a| a == "--help" || a == "-h") => {
             return cmd_commands(&cli, &words[..1]);
         }
@@ -1000,7 +1004,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             ..
         } => cmd_mentions(&cx, note.as_deref().unwrap_or_default(), link, first, limit),
         Cmd::Stats => cmd_stats(&cx),
-        Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
+        Cmd::Plugins { on, off, .. } => cmd_plugins(&cx, &on, &off),
         Cmd::Callouts { css } => cmd_callouts(&cx, css),
         Cmd::Hooks => cmd_hooks(&cx),
         Cmd::Settings { plugin, set, reset } => cmd_settings(&cx, plugin.as_deref(), &set, reset),
@@ -2092,6 +2096,40 @@ fn cmd_callouts(cx: &Ctx, css: bool) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// `plugins --check`: start every package that came with Lorewright, and name the ones it lacks.
+fn check_packages(json: bool) -> Res<ExitCode> {
+    use lorewright_registry::packages;
+    let packages: Vec<_> = lorewright_registry::bundled()
+        .iter()
+        .filter_map(|p| packages::running(p.info().id))
+        .collect();
+    let missing = packages::missing();
+    let tried: Vec<_> = packages.iter().map(|p| (p, p.try_out())).collect();
+    let whole = missing.is_empty() && tried.iter().all(|(_, r)| r.is_ok());
+    if json {
+        let rows: Vec<Json> = tried
+            .iter()
+            .map(|(p, r)| json!({"id": p.manifest.id, "version": p.manifest.version, "error": r.as_ref().err()}))
+            .collect();
+        println!("{}", json!({"packages": rows, "missing": missing}));
+    } else {
+        for (p, r) in &tried {
+            let how = r.as_ref().err().map_or("starts", |why| why);
+            println!("{:<14} {:<14} {how}", p.manifest.id, p.manifest.version);
+        }
+        if !missing.is_empty() {
+            println!(
+                "No package here, so the built-in copy runs: {}",
+                missing.join(", ")
+            );
+        }
+    }
+    Ok(match whole {
+        true => ExitCode::SUCCESS,
+        false => ExitCode::FAILURE,
+    })
+}
+
 fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
     let all = plugins();
     let mut settings = lorewright_plugin::Settings::load(&cx.root)?;
@@ -2144,6 +2182,7 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         let o: Vec<Json> = rows
             .iter()
             .map(|(i, on)| json!({"id": i.id, "name": i.name, "kind": i.kind.name(), "on": on, "experimental": i.experimental,
+                "package": lorewright_registry::packages::running(i.id).map(|p| &p.manifest.version),
                 "requires": all.get(i.id).map(|p| p.requires().to_vec()).unwrap_or_default(),
                 "waiting_for": all.needs_missing(&settings, i.id), "about": i.about}))
             .collect();
@@ -2175,6 +2214,11 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         }
         for l in &said {
             println!("note: {l}");
+        }
+        let packed = |i: &&str| lorewright_registry::packages::running(i).is_some();
+        let packed = rows.iter().map(|(i, _)| i.id).filter(packed).count();
+        if packed > 0 {
+            println!("note: {packed} run as packages, not as built in (`--check` starts each)");
         }
         for l in all.order_problems() {
             println!("note: {l}");

@@ -156,7 +156,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 ### Check and mend
 
 - `lorewright check [--summary] [--only <path>] [--profile]`: Check notes against the trait schemas
-- `lorewright plugins [--on <ids>] [--off <ids>]`: The plugins built into this CLI that the vault has on (.lorewright/plugins.toml) *(changes with a flag)*
+- `lorewright plugins [--on <ids>] [--off <ids>] [--check]`: The plugins built into this CLI that the vault has on (.lorewright/plugins.toml) *(changes with a flag)*
 - `lorewright rules`: Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml)
 - `lorewright callouts [--css]`: The callout types the switched-on plugins give meaning to (`[!truth]`...)
 - `lorewright settings [<plugin>] [--set <set>] [--reset]`: Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset *(changes with a flag)*

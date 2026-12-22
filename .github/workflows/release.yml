@@ -33,7 +33,7 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
-      - run: rustup target add wasm32-unknown-unknown && sh scripts/build-web.sh
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip2 && sh scripts/build-web.sh
         shell: bash
       # Tagged builds are the "stable" channel; builds from main are "latest" pre-releases and
       # sort just above the newest tag (v1.0.0 -> 1.0.1-pre.<run>), so both channels move forward.
@@ -74,13 +74,21 @@ jobs:
           Copy-Item target/release/lorewright-app.exe dist/Lorewright/Lorewright.exe
           Copy-Item target/release/lorewright.exe dist/Lorewright/lorewright-cli.exe
           Copy-Item README.md, LICENSE dist/Lorewright/
+          # Lorewright's own plugins as packages, which the app and the CLI find beside themselves.
+          cargo run --release -p lorewright-plugin-host --example pack -- packages dist/Lorewright/packages --compile x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dist/Lorewright/lorewright-cli.exe plugins --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Compress-Archive -Path dist/Lorewright -DestinationPath dist/Lorewright-windows-x64.zip -Force
           Get-ChildItem dist/Lorewright, dist/Lorewright-windows-x64.zip | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: Lorewright-windows-x64
           path: dist/Lorewright
+      # Only for what is published: another branch, run by hand, gives the folder above, which never
+      # updates itself, and not an installer whose copy would go over to main's builds.
       - name: Installer (Velopack)
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           dotnet tool install -g vpk
@@ -89,6 +97,7 @@ jobs:
             --packTitle Lorewright --packAuthors "Aaron Bostrom" --icon assets/lorewright.ico --outputDir dist/releases
           Get-ChildItem dist/releases | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         with:
           name: Lorewright-Setup
           path: dist/releases/*Setup.exe
@@ -135,10 +144,15 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
-      - run: rustup target add wasm32-unknown-unknown && sh scripts/build-web.sh
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip2 && sh scripts/build-web.sh
         shell: bash
       - run: cargo build --release -p lorewright
-      - run: tar -czf lorewright-linux-x64.tar.gz -C target/release lorewright
+      - name: Package, with Lorewright's own plugins beside the program
+        run: |
+          mkdir -p dist && cp target/release/lorewright dist/
+          cargo run --release -p lorewright-plugin-host --example pack -- packages dist/packages --compile x86_64-unknown-linux-gnu
+          dist/lorewright plugins --check
+          tar -czf lorewright-linux-x64.tar.gz -C dist lorewright packages
       - uses: actions/upload-artifact@v4
         with:
           name: lorewright-linux-x64
