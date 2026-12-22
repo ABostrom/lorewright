@@ -321,9 +321,21 @@ pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usiz
         if j == i || !re.is_match(&n.body) {
             continue;
         }
+        // The fence of the code we are in, in a quote or not. A link there would only spoil the code.
+        let mut fence: Option<&str> = None;
         for (k, line) in n.body.lines().enumerate() {
-            if line.trim_start().starts_with('#') {
-                continue;
+            let inner = crate::visibility::unquote(line).1.trim_start();
+            match fence {
+                Some(f) => {
+                    fence = Some(f).filter(|f| !inner.starts_with(f));
+                    continue;
+                }
+                None if inner.starts_with("```") || inner.starts_with("~~~") => {
+                    fence = Some(&inner[..3]);
+                    continue;
+                }
+                None if line.trim_start().starts_with('#') => continue,
+                None => {}
             }
             // Blank out links so a name inside one doesn't count, and other notes' longer names
             // that hold this one ("Vel" in "Vel Harrow").
@@ -501,7 +513,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("docs/B.md"),
-            "---\nprovince: Lion's Rest\n---\n# Lion's Rest roads\nThe road to [[Lion's Rest]] is long.\nTraders reach lion's rest by noon.\nSome call it the den city.\n",
+            "---\nprovince: Lion's Rest\n---\n# Lion's Rest roads\nThe road to [[Lion's Rest]] is long.\nTraders reach lion's rest by noon.\nSome call it the den city.\n> ```mermaid\n> A[Lion's Rest]\n> ```\n",
         )
         .unwrap();
         let v = Vault::open(&root).unwrap();

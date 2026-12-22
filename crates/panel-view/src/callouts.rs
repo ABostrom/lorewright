@@ -188,6 +188,9 @@ fn look(kind: &str, other: Hsla, cx: &App) -> Look {
 /// Told the key of a callout whose title was clicked.
 pub type Turn = Arc<dyn Fn(&str, &mut Window, &mut App) + Send + Sync>;
 
+/// Told the address of a link to follow, and whether in a new tab.
+pub type Open = Arc<dyn Fn(&str, bool, &mut Window, &mut App) + Send + Sync>;
+
 /// What [`dress`] needs of whoever shows the text.
 #[derive(Clone)]
 pub struct Dress {
@@ -195,19 +198,22 @@ pub struct Dress {
     pub title: Arc<dyn Fn(TextView) -> TextView + Send + Sync>,
     /// A callout's title was clicked: [`Folds::turn`] it.
     pub turn: Turn,
+    /// A box in a drawing was clicked that leads somewhere. The address is as the text's links have it.
+    pub open: Open,
     /// The colour of a kind of callout nothing says more about.
     pub other: Hsla,
 }
 
-/// `view`, which shows a [`Shown`](crate::wikilinks::Shown)'s text, with the boxes of its callouts and
-/// its maths.
+/// `view`, which shows a [`Shown`](crate::wikilinks::Shown)'s text, with the boxes of its callouts,
+/// its drawings and its maths.
 pub fn dress(view: TextView, callouts: &[Callout], how: Dress) -> TextView {
     let mut boxes = MarkdownExtensions::default()
         .block_parser(|node, cx| {
             let nothing = cx.node_source(node).is_some_and(|s| s == NOTHING);
             nothing.then(|| MarkdownNode::new(NOTHING, ()))
         })
-        .block_renderer(NOTHING, |_, _, _| div());
+        .block_renderer(NOTHING, |_, _, _| div())
+        .plugin(crate::drawings::Drawings(how.open.clone()));
     for (i, c) in callouts.iter().enumerate() {
         let (c, how) = (c.clone(), how.clone());
         boxes = boxes.block_surface(name(i), move |_, cx| draw(i, &c, &how, cx));
