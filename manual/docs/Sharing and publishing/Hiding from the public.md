@@ -47,5 +47,5 @@ players is hidden from the public too.
 | [[GM notes]] | "Behind the screen" sections and callouts, from the players |
 | [[Knowledge]] | secret `[!truth]` callouts whole, and the stance lines of claims and accounts |
 
-Switch a plugin off and its parts are printed. A new plugin or extension can hide its own markup
+Switch a plugin off and its parts are printed. A new plugin can hide its own markup
 the same way ([[Write a plugin in Rust]]).

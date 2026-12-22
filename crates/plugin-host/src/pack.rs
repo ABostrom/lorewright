@@ -117,7 +117,7 @@ pub fn pack(dir: &Path, out: &Path) -> Result<Vec<Entry>, String> {
             .map(|n| (n.to_string(), from.join(n)))
             .filter(|(_, p)| p.is_file())
             .collect();
-        catalogue::publish(e, &files, out, |i| &mut i.packages)
+        catalogue::publish(e, &files, out)
     };
     all.into_iter().map(one).collect()
 }

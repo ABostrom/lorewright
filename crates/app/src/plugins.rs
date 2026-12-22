@@ -19,7 +19,7 @@ pub fn with_views() -> Vec<&'static dyn UiPlugin> {
     lorewright_registry::with_views()
 }
 
-/// Every plugin compiled in, views or not, then the extensions installed on this computer.
+/// Every plugin compiled in, views or not, then those installed on this computer.
 pub fn all() -> Plugins {
     lorewright_registry::all()
 }

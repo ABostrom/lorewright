@@ -1,8 +1,0 @@
-# A page of a code wiki: one subsystem, how it works and how to connect to it.
-name = "page"
-body = ["Purpose", "How it works", "Connect here", "Owners", "Traps"]
-
-[fields]
-title = { type = "text" }
-covers = { type = "list<text>", note = "path globs of the code this page describes: Source/Ball/**" }
-verified_at = { type = "text", note = "the commit the page was last checked against" }

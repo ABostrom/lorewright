@@ -88,7 +88,7 @@ struct Drawn {
 }
 
 /// How long a draw of the preview waits for the plugins before it goes ahead with what it has.
-/// Most answer well within it, so nothing flickers; a slow extension costs this once per change.
+/// Most answer well within it, so nothing flickers; a slow package costs this once per change.
 const DRAW_WAIT: Duration = Duration::from_millis(20);
 
 impl NoteEditor {
@@ -960,7 +960,7 @@ impl NoteEditor {
     }
 
     /// `body` as the plugins want it shown. They are asked once per change, in the background: the
-    /// preview draws many times a second, and an extension's renderer may be slow. Until they
+    /// preview draws many times a second, and a package's renderer may be slow. Until they
     /// answer, the note's last drawing stands in, or its plain Markdown.
     fn drawn_body(&mut self, body: &str, cx: &mut Context<Self>) -> String {
         use lorewright_core::{render, snapshot};

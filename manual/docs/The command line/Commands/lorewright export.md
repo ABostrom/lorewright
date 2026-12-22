@@ -11,7 +11,7 @@ see_also:
 ---
 # lorewright export
 
-Formats are json, foundry and any an extension adds.
+Formats are json, foundry and any another plugin adds.
 
 ## Usage
 

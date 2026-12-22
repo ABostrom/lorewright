@@ -44,7 +44,7 @@ pub fn on() -> bool {
 }
 
 /// The built-in plugins run as their packages while it is on, so everything a vault uses is put in
-/// again after this ([`crate::state::Lore::extensions_changed`]).
+/// again after this ([`crate::state::Lore::plugins_changed`]).
 pub fn switch(on: bool) {
     ON.store(on, Ordering::Relaxed);
     crate::config::set_new_panels(on);

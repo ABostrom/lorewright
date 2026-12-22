@@ -4,4 +4,4 @@ body = ["Overview", "Start here"]
 
 [fields]
 order = { type = "number", note = "where it sits on the home page" }
-pages = { type = "list<link>", to = ["guide", "concept", "panel", "command", "plugin", "file", "rule", "extension"], note = "every page in this part (kept in step with each page's `area`)" }
+pages = { type = "list<link>", to = ["guide", "concept", "panel", "command", "plugin", "file", "rule", "example"], note = "every page in this part (kept in step with each page's `area`)" }

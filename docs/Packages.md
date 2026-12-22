@@ -108,9 +108,9 @@ Each release is checked with it as it is built. A new built-in plugin needs a cr
 
 On the Plugins page, **Install from folder** (`lorewright package install`) takes the folder of a
 package, or of its crate, which is built first. It is asked what it is there and then, so one made for
-another version of the interface is refused at once. It is kept in `extensions/packages/<id>` in Lorewright's data folder, for every vault on
-this computer, and each vault switches it like any plugin. Its panels open without a restart. Install it
-again to update it; **Remove** takes it away, and its tab's place is kept in case it comes back.
+another version of the interface is refused at once. It is kept in `plugins/<id>` in
+Lorewright's data folder, for every vault on this computer, and each vault switches it like any
+plugin. Its panels open without a restart. Install it again to update it; **Remove** takes it away, and its tab's place is kept in case it comes back.
 
 Panels in the same [role](Panels.md) share one place. Of the plugins that are on, the one the vault names
 in `.lorewright/plugins.toml` has it, and otherwise the first:
@@ -124,11 +124,11 @@ The Plugins page has a button for each where there is a choice.
 
 ## The catalogue
 
-As in Zed, the catalogue is a git repository of plugins (`lorewright-extensions`), whose CI runs
+As in Zed, the catalogue is a git repository of plugins (`lorewright-plugins`), whose CI runs
 `lorewright package pack` on each one and publishes the archives and an `index.json` as release assets.
 There is no server. Lorewright reads
-`https://github.com/ABostrom/lorewright-extensions/releases/latest/download/index.json`, or the URL or
-file in `LOREWRIGHT_EXTENSIONS_INDEX`, to try a catalogue before publishing it. The Plugins page's Browse
+`https://github.com/ABostrom/lorewright-plugins/releases/latest/download/index.json`, or the URL or
+file in `LOREWRIGHT_CATALOGUE`, to try a catalogue before publishing it. The Plugins page's Browse
 tab and `lorewright package catalogue` show what is in it.
 
 An entry says which version of the interface the plugin was built for, what it brings, which folders it
@@ -136,8 +136,8 @@ writes in, and who made it (`authors` and `repository` in its `Cargo.toml`). `RE
 along in the archive. The same files always pack to the same bytes. Installing checks the archive's
 SHA-256 against the index, that the plugin runs on this Lorewright, and that it is the one the index named.
 
-A package is under `packages` in the index. `extensions` are those of the [old interface](Extensions.md),
-which is all a Lorewright older than 2.0 looks at, so a plugin can be in both while people move over.
+A plugin written for Lorewright 1.x (a folder with an `extension.toml`) doesn't run on 2.0 and has to be
+rewritten as a package: `lorewright package new` is the place to start.
 
 ## What it sees
 

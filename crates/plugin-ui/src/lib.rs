@@ -22,8 +22,8 @@ use gpui_kit::{App, Context, Entity, Hsla, SharedString, Subscription, Window, a
 actions!(lorewright, [Save]);
 use lorewright_core::{Schema, Vault};
 pub use lorewright_plugin::{
-    Audience, Callout, Hidden, Info, Kind, Plugin, Plugins, Setting, SettingKind, Settings, callout,
-    callouts, config, is_running,
+    Callout, Hidden, Info, Kind, Plugin, Plugins, Setting, SettingKind, Settings, Trust, callout, callouts,
+    config, is_running,
 };
 
 /// What happened in the app, as a view needs to know it.

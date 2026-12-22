@@ -29,7 +29,7 @@ pub struct ActionCx<'a> {
     pub selection: Option<Range<usize>>,
     /// The finding it mends, for a finding's actions.
     pub finding: Option<&'a Finding>,
-    /// The action's id as asked for, so one `run` can serve several (an extension's).
+    /// The action's id as asked for, so one `run` can serve several (a package's).
     pub action: &'a str,
 }
 

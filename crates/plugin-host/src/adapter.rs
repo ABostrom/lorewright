@@ -935,7 +935,7 @@ impl Plugin for Package {
     fn info(&self) -> Info {
         self.parts().info
     }
-    fn is_extension(&self) -> bool {
+    fn is_package(&self) -> bool {
         !self.bundled
     }
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {

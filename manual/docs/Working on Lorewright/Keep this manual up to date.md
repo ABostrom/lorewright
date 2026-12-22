@@ -32,7 +32,7 @@ and `docs/`. Open it in the app like any vault.
 3. **Check it**: `lorewright --root manual check` must be clean (unwritten links in the text are
    warnings: pages still to write).
 4. **Stale pages**: pages say what code they cover (`covers:`) and when they were last checked
-   against it (`verified_at:`). With the [[code-wiki]] extension installed,
+   against it (`verified_at:`). With the [[code-wiki]] plugin installed,
    `lorewright --root manual stale` lists pages whose code changed since. Re-read them, fix them,
    and set `verified_at` to the commit you checked against.
 5. **See it as a website**: `lorewright site --root manual --out /tmp/manual-site`.

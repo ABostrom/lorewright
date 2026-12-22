@@ -73,7 +73,6 @@ fn list() -> Vec<Entry> {
         // Experimental, off by default.
         Plain(&lorewright_stamp::STAMP),
         Plain(&lorewright_writing_aids::WRITING_AIDS),
-        Panels(&lorewright_ext_panels::EXT_PANELS),
         Plain(&lorewright_widget_gallery::WIDGET_GALLERY),
     ]
 }
@@ -103,14 +102,11 @@ pub fn bundled() -> Vec<&'static dyn Plugin> {
     all
 }
 
-/// Every plugin, in the list's order: those that came with Lorewright, then each package and
-/// extension installed on this computer.
+/// Every plugin, in the list's order: those that came with Lorewright, then each package
+/// installed on this computer.
 pub fn every() -> Vec<&'static dyn Plugin> {
     let mut list = bundled();
-    let packages = packages::installed().into_iter().map(|p| p as _);
-    let extensions = lorewright_extension_host::all().into_iter().map(|e| e as _);
-    for p in packages.chain(extensions) {
-        let p: &'static dyn Plugin = p;
+    for p in packages::installed() {
         let id = p.info().id;
         // A plugin is never run in another's name, least of all a built-in one's.
         if list.iter().any(|p| p.info().id == id) {
@@ -141,8 +137,8 @@ pub fn install(all: &Plugins, settings: &Settings, root: Option<&std::path::Path
 const KEEPERS: &[&str] = &["gm-notes", "knowledge"];
 
 /// Record who would keep secrets and isn't running: Lorewright's own plugins that are off in
-/// `settings`, with their hiders, and any keeper that is off or not installed. An extension that is
-/// off is never run, so one of those counts as hiding everything it might.
+/// `settings`, with their hiders, and any keeper that is off or not installed. A package
+/// that is off is never run, so one of those counts as hiding everything it might.
 pub fn keep_watch(all: &Plugins, settings: &Settings) {
     use lorewright_core::visibility::{Idle, set_idle};
     let mine = bundled();
@@ -422,18 +418,22 @@ mod tests {
         assert!(clashes.is_empty(), "{clashes:?}");
     }
 
-    /// The in-tree extensions that between them add every kind of thing an extension can, or none
-    /// where wasm32-wasip2 isn't installed.
-    fn extensions() -> Vec<&'static dyn Plugin> {
-        use lorewright_extension_host::{Extension, ExtensionPlugin, Source, store};
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions");
+    /// Packages that between them add every kind of thing a package can, or none where wasm32-wasip2
+    /// isn't installed.
+    fn outside() -> Vec<&'static dyn Plugin> {
+        use lorewright_plugin_host::{Package, pack};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let to = root.join("target/test-packages");
         let mut out: Vec<&'static dyn Plugin> = Vec::new();
-        for name in ["test-extension", "status-checks", "csv-export"] {
-            match store::build(&dir.join(name)) {
-                Ok(_) => out.push(ExtensionPlugin::new(
-                    Extension::load(&dir.join(name), Source::Dev).unwrap(),
-                )),
-                Err(e) if e.contains("rustup target add") || e.contains("can't run cargo") => {
+        for krate in [
+            "crates/plugin-host/test-plugin",
+            "examples/status-checks",
+            "examples/csv-export",
+            "examples/code-wiki",
+        ] {
+            match pack::build(&root.join(krate), &to) {
+                Ok(made) => out.push(Package::load(&to.join(&made[0].id), true).unwrap()),
+                Err(e) if e.contains("rustup target add") && std::env::var_os("CI").is_none() => {
                     eprintln!("skipped: {e}");
                     return Vec::new();
                 }
@@ -538,13 +538,13 @@ mod tests {
     /// Everything a plugin adds can be got at while it is on, and none of it once it is off:
     /// its commands, build steps, rules, traits, exporters, importers, callouts, actions, hook
     /// points, hooks, contracts, renderers, completers, settings and what it hides. Asked through
-    /// the getters everything else uses, for every built-in plugin and for extensions. (Its
+    /// the getters everything else uses, for every built-in plugin and for packages. (Its
     /// panels go too: the app makes them from the same switches, and the desktop e2e flow checks
     /// that.)
     #[test]
     fn a_plugin_switched_off_leaves_nothing_behind() {
         let mut list = built_in();
-        list.extend(extensions());
+        list.extend(outside());
         let plugins = Plugins::new(list);
         let mut all_on = lorewright_plugin::Settings::default();
         for p in plugins.all() {

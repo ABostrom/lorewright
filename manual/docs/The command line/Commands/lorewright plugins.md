@@ -4,7 +4,7 @@ status: done
 summary: "The plugins built into this CLI that the vault has on (.lorewright/plugins.toml)"
 area: "[[The command line]]"
 usage: "lorewright plugins [--on <ids>] [--off <ids>] [--check]"
-group: extensions
+group: plugins
 writes: "yes"
 in_app: "[[Plugins page]]"
 see_also:

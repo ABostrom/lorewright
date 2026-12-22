@@ -273,7 +273,7 @@ impl CompletionProvider for LinkCompletions {
 
 impl LinkCompletions {
     /// Ask the switched-on plugins what they suggest here, off the window's thread: an
-    /// extension's completer may be slow. None when there is nobody to ask, or the last asking is
+    /// package's completer may be slow. None when there is nobody to ask, or the last asking is
     /// still under way.
     fn ask_plugins(
         &self,

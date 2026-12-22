@@ -128,9 +128,9 @@ impl Order {
 pub trait Plugin: Sync {
     fn info(&self) -> Info;
 
-    /// Whether this is an extension installed on the computer rather than a plugin built into
-    /// Lorewright. An extension can't take a built-in plugin's names (see [`Clash`]).
-    fn is_extension(&self) -> bool {
+    /// Whether this runs as a package rather than being built into Lorewright. The host says; a
+    /// plugin leaves it alone. A package can't take a built-in plugin's names (see [`Clash`]).
+    fn is_package(&self) -> bool {
         false
     }
 
@@ -462,7 +462,7 @@ pub use write::{Applied, Disk, Outcome, Terms, Writer};
 pub use lorewright_core::action::{Action, ActionCx};
 use lorewright_core::crash;
 use lorewright_core::snapshot::{self, Snapshot};
-pub use lorewright_core::visibility::{Audience, Hidden, Trust};
+pub use lorewright_core::visibility::{Hidden, Trust};
 
 /// A callout type a plugin brings: `> [!name] Title`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -574,7 +574,7 @@ pub struct ExportCx<'a> {
     /// The export bundle as JSON text: every exported note with its fields, links and text
     /// (Markdown and HTML), hidden parts already cut. Its shape is in docs/Export.md.
     pub bundle: &'a str,
-    /// The exporter's name as asked for, so one `run` can serve several (an extension's).
+    /// The exporter's name as asked for, so one `run` can serve several (a package's).
     pub exporter: &'a str,
     /// `--opt key=value` settings, for the exporter to read as it likes.
     pub options: &'a std::collections::BTreeMap<String, String>,
@@ -660,7 +660,7 @@ pub struct ImportCx<'a> {
     pub source: &'a Path,
     /// `--opt key=value` settings, for the importer to read as it likes.
     pub options: &'a BTreeMap<String, String>,
-    /// The importer's name as asked for, so one `run` can serve several (an extension's).
+    /// The importer's name as asked for, so one `run` can serve several (a package's).
     pub importer: &'a str,
 }
 
@@ -821,7 +821,7 @@ pub fn run_build_steps(
 /// What a build step is told about the run.
 #[non_exhaustive]
 pub struct BuildCx<'a> {
-    /// The step running now, by name, so one `run` can serve several (an extension's).
+    /// The step running now, by name, so one `run` can serve several (a package's).
     pub step: &'a str,
     /// `--steps`: the steps asked for; empty for all of them.
     pub steps: &'a [&'a str],
@@ -868,7 +868,7 @@ pub struct CommandCx<'a> {
     pub force: bool,
     /// `-q` was given: print only the answer, no summary lines.
     pub quiet: bool,
-    /// The command's name as typed, so one `run` can serve several commands (an extension's).
+    /// The command's name as typed, so one `run` can serve several commands (a package's).
     pub command: &'a str,
     /// The exit code once `run` has returned text: 0 unless the command sets another (1: a change
     /// was refused, or there was nothing to answer with). An `Err` always exits 2.
@@ -1316,7 +1316,7 @@ impl Settings {
 }
 
 /// Two plugins with the same name for the same kind of thing (a command, an action...). One keeps
-/// it and the other's is left out: a built-in plugin's name always beats an extension's, even
+/// it and the other's is left out: a built-in plugin's name always beats a package's, even
 /// while the built-in one is off; otherwise the plugin that runs first keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Clash {
@@ -1394,7 +1394,7 @@ pub fn ordered(list: Vec<&'static dyn Plugin>) -> (Vec<&'static dyn Plugin>, Vec
 
 impl Plugins {
     /// The plugins, put in run order ([`ordered`]). Of two with one id the first is kept and the
-    /// other left out, which [`Plugins::order_problems`] reports: an extension named like
+    /// other left out, which [`Plugins::order_problems`] reports: a package named like
     /// another plugin must never stop the app from starting.
     pub fn new(all: Vec<&'static dyn Plugin>) -> Self {
         let mut seen = std::collections::BTreeSet::new();
@@ -1503,7 +1503,7 @@ impl Plugins {
         let mut todo = vec![id];
         while let Some(x) = todo.pop() {
             let Some(p) = self.get(x) else { continue };
-            if p.is_extension() && p.hides().is_some() {
+            if p.is_package() && p.hides().is_some() {
                 settings.keepers.insert(x.to_string());
             }
             if !settings.is_on(&p.info()) {
@@ -1518,14 +1518,14 @@ impl Plugins {
     }
 
     /// The names built-in plugins use for one kind of thing, switched on or not, each with its
-    /// plugin: an extension can't have them.
+    /// plugin: a package can't have them.
     fn built_in_names<T>(
         &self,
         list: impl Fn(&'static dyn Plugin) -> Vec<T>,
         names: impl Fn(&T) -> Vec<&'static str>,
     ) -> Vec<(&'static str, &'static str)> {
         let mut out = Vec::new();
-        for p in self.all.iter().filter(|p| !p.is_extension()) {
+        for p in self.all.iter().filter(|p| !p.is_package()) {
             for item in list(*p) {
                 out.extend(names(&item).into_iter().map(|n| (n, p.info().id)));
             }
@@ -1543,8 +1543,8 @@ impl Plugins {
         names: impl Fn(&T) -> Vec<&'static str>,
         clashes: &mut Vec<Clash>,
     ) -> Vec<(&'static str, T)> {
-        // Extensions are rare, so the built-in names are only gathered when one is on.
-        let reserved = if on.iter().any(|p| p.is_extension()) {
+        // Packages from elsewhere are rare, so the built-in names are only gathered when one is on.
+        let reserved = if on.iter().any(|p| p.is_package()) {
             self.built_in_names(&list, &names)
         } else {
             Vec::new()
@@ -1561,7 +1561,7 @@ impl Plugins {
                         .copied()
                 };
                 let before = p
-                    .is_extension()
+                    .is_package()
                     .then(|| holder(&reserved))
                     .flatten()
                     .or_else(|| holder(&taken));
@@ -1588,9 +1588,7 @@ impl Plugins {
         self.all
             .iter()
             .flat_map(|p| p.commands().into_iter().map(move |c| (*p, c)))
-            .filter(|(p, c)| {
-                !p.is_extension() || !reserved.iter().any(|(n, _)| n.eq_ignore_ascii_case(c.name))
-            })
+            .filter(|(p, c)| !p.is_package() || !reserved.iter().any(|(n, _)| n.eq_ignore_ascii_case(c.name)))
             .collect()
     }
 
@@ -2041,10 +2039,7 @@ mod crash_tests {
         use lorewright_core::visibility::Hider as _;
         let hidden = PluginHider("crashy", Crashy.hides().unwrap()).hidden("one\ntwo");
         assert_eq!(hidden.len(), 1);
-        assert_eq!(
-            (hidden[0].lines.clone(), hidden[0].from),
-            (0..2, Audience::Players)
-        );
+        assert_eq!((hidden[0].lines.clone(), hidden[0].from), (0..2, Trust::Shared));
     }
 }
 
@@ -2056,7 +2051,7 @@ mod clash_tests {
     struct Named {
         id: &'static str,
         name: &'static str,
-        extension: bool,
+        package: bool,
         order: Order,
     }
 
@@ -2064,8 +2059,8 @@ mod clash_tests {
         fn info(&self) -> Info {
             Info::new(self.id, self.id, "", Kind::Tool)
         }
-        fn is_extension(&self) -> bool {
-            self.extension
+        fn is_package(&self) -> bool {
+            self.package
         }
         fn order(&self) -> Order {
             self.order
@@ -2101,19 +2096,19 @@ mod clash_tests {
     static MAP: Named = Named {
         id: "map",
         name: "maps",
-        extension: false,
+        package: false,
         order: Order::ANY,
     };
     static ATLAS: Named = Named {
         id: "atlas",
         name: "Maps",
-        extension: false,
+        package: false,
         order: FIRST,
     };
     static PIRATE: Named = Named {
         id: "pirate",
         name: "Maps",
-        extension: true,
+        package: true,
         order: FIRST,
     };
 
@@ -2152,7 +2147,7 @@ mod clash_tests {
     }
 
     #[test]
-    fn an_extension_cannot_take_a_built_in_name() {
+    fn a_package_cannot_take_a_built_in_name() {
         let plugins = Plugins::new(vec![&MAP, &PIRATE]);
         assert_eq!(plugins.all()[0].info().id, "pirate", "it put itself first");
         let mut s = Settings::default();
@@ -2172,7 +2167,7 @@ mod clash_tests {
         assert!(holders(&i).is_empty());
         clashes(&i, "map", "pirate");
 
-        // A clash goes with the extension's switch.
+        // A clash goes with the package's switch.
         s.set(&PIRATE.info(), false);
         assert!(plugins.installed(&s, None).clashes.is_empty());
     }
@@ -2186,7 +2181,7 @@ mod clash_tests {
         static OTHER: Named = Named {
             id: "other",
             name: "maps",
-            extension: true,
+            package: true,
             order: Order::ANY,
         };
         let i = Plugins::new(vec![&PIRATE, &OTHER]).installed(&Settings::default(), None);

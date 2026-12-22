@@ -1,7 +1,7 @@
 //! Plugins as packages: Lorewright's own, found beside the program, and the ones the user installed.
 //!
-//! An installed one is kept for everyone on this computer, beside the extensions:
-//! `<data folder>/Lorewright/extensions/packages/<id>/`, with its `plugin.toml` and `plugin.wasm`.
+//! An installed one is kept for everyone on this computer, in
+//! `<data folder>/Lorewright/plugins/<id>/`, with its `plugin.toml` and `plugin.wasm`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -96,13 +96,12 @@ pub fn missing() -> Vec<&'static str> {
     ids
 }
 
-/// Built-in plugins with no package that aren't Lorewright's own work either: the panels of the old
-/// extensions, which go when those do, and the gallery for people drawing panels.
-const NOT_PACKED: [&str; 2] = ["ext-panels", "widget-gallery"];
+/// The built-in plugin with no package: the gallery for people drawing panels.
+const NOT_PACKED: [&str; 1] = ["widget-gallery"];
 
 /// Where the packages the user installs are kept.
 pub fn installed_dir() -> PathBuf {
-    catalogue::extensions_dir().join("packages")
+    catalogue::plugins_dir()
 }
 
 /// An installed package, and when its files were written, to tell whether it has changed.
@@ -156,15 +155,15 @@ pub fn reload() {
     *held = Some(look(&installed_dir(), before));
 }
 
-/// Whether a folder holds a package, or the crate of one.
-pub fn is_package(dir: &Path) -> bool {
-    !dir.join("extension.toml").is_file()
-        && (dir.join("plugin.wasm").is_file() || dir.join("Cargo.toml").is_file())
-}
-
 /// Install the package in `dir`, building it first if it is a crate. It is asked what it is, so one
 /// that this Lorewright can't run is refused here and not at its first use. [`reload`] follows.
 pub fn install(dir: &Path) -> Result<Manifest, String> {
+    if dir.join("extension.toml").is_file() {
+        return Err(format!(
+            "{} was made for the plugin interface before 2.0: docs/Packages.md says how to make one now",
+            dir.display()
+        ));
+    }
     put(|made| {
         if dir.join("plugin.wasm").is_file() {
             return pack::copy(dir, made);
@@ -189,12 +188,6 @@ fn put(make: impl FnOnce(&Path) -> Result<Manifest, String>) -> Result<Manifest,
     let m = make(made.path())?;
     if crate::bundled().iter().any(|p| p.info().id == m.id) {
         return Err(format!("'{}' is the name of a plugin of Lorewright's own", m.id));
-    }
-    if lorewright_extension_host::all()
-        .iter()
-        .any(|e| e.info().id == m.id)
-    {
-        return Err(format!("an extension named '{}' is installed already", m.id));
     }
     let (from, to) = (made.path().join(&m.id), to.join(&m.id));
     if to.exists() {

@@ -33,7 +33,7 @@ checker rules, linked both ways and checked by the same checker it describes.
 | [[Story tools]] | Claims and secrets, family trees, titles, generators, handouts |
 | [[Sharing and publishing]] | Git sync, the website, exports for game engines and Foundry VTT |
 | [[The command line]] | `lorewright`, for scripts and AI agents |
-| [[Plugins and extensions]] | Every built-in plugin, and writing your own |
+| [[Writing and using plugins]] | Every built-in plugin, and writing your own |
 | [[The app]] | Panels, workspaces, keys, settings and updates |
 | [[Working on Lorewright]] | Building from source, tests, speed and releases |
 

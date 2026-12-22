@@ -65,4 +65,4 @@ This manual's own traits, in `manual/.types/`:
 | `plugin` | a built-in plugin | lists its panels, commands, rules, files |
 | `file` | a file in a vault | `plugin` ↔ `plugin.files` |
 | `rule` | a checker rule | `plugin` ↔ `plugin.rules` |
-| `extension` | an example extension | `area` ↔ `area.pages` |
+| `example` | an example plugin | `area` ↔ `area.pages` |

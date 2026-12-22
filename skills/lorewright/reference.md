@@ -14,7 +14,7 @@ Written by `lorewright agents` from the CLI itself. `lorewright commands --json`
 
 ### commands
 
-Every command this vault has (built-in, plugins', extensions'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes
+Every command this vault has (built-in and plugins'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes
 
 ```
 lorewright commands [<name>...]
@@ -45,7 +45,7 @@ Prints the SKILL.md; --write puts the files into the vault: .claude/skills/lorew
 - `--write`: Write the files into the vault (see --for)
 - `--for <claude,codex,gemini>`: Which agents to write for: claude, codex, gemini (default: all three) (repeatable)
 - `--out <path>`: Instead, write SKILL.md and reference.md into this folder
-- `--generic`: Leave out what this vault's plugins and extensions add: only the built-in commands and the plugins switched on by default (for a skill that ships with Lorewright)
+- `--generic`: Leave out what this vault's plugins add: only the built-in commands and the plugins switched on by default (for a skill that ships with Lorewright)
 
 ```
 lorewright agents
@@ -852,111 +852,6 @@ Install every update the catalogue has for the packages installed here
 ```
 lorewright package update
 ```
-
-Changes: what is installed on this computer. From: built-in.
-
-## Extensions
-
-### extension list
-
-The extensions installed on this computer, and where from
-
-```
-lorewright extension list
-```
-
-Changes: nothing (read only). From: built-in.
-
-### extension build
-
-Build an extension folder's Rust code for wasm32-wasip2 into its extension.wasm
-
-```
-lorewright extension build <dir>
-```
-
-- `<dir>`: The extension's folder (holds extension.toml)
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension install-dev
-
-Build an extension folder and load it from there from now on, while you write it
-
-```
-lorewright extension install-dev <dir>
-```
-
-- `<dir>`: The extension's folder
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension install
-
-Install a built extension folder (extension.toml, extension.wasm, types/) for this user
-
-```
-lorewright extension install <dir>
-```
-
-- `<dir>`: The built extension's folder
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension uninstall
-
-Remove an extension by id (a dev extension is only forgotten, never deleted)
-
-```
-lorewright extension uninstall <id>
-```
-
-- `<id>`: The extension's id
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension catalogue
-
-The catalogue's extensions, and which are installed or have an update
-
-```
-lorewright extension catalogue
-```
-
-Changes: nothing (read only). From: built-in.
-
-### extension get
-
-Install (or update) an extension from the catalogue by id
-
-```
-lorewright extension get <id>
-```
-
-- `<id>`: The extension's id in the catalogue
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension update
-
-Install every catalogue update for the extensions installed here
-
-```
-lorewright extension update
-```
-
-Changes: what is installed on this computer. From: built-in.
-
-### extension pack
-
-Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs)
-
-```
-lorewright extension pack <dir> --out <path>
-```
-
-- `<dir>`: The built extension's folder
-- `--out <path>`: The catalogue folder
 
 Changes: what is installed on this computer. From: built-in.
 

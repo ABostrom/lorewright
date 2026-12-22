@@ -57,7 +57,7 @@ Settings live in the app's own folder (`%APPDATA%\Lorewright`); `.obsidian` is n
 - Plugins (`crates/plugins/*`, switched per vault in `.lorewright/plugins.toml`): Graph, Timeline,
   Lineage (family trees), Knowledge (claims, lies, beliefs), Generate, Publish and Sync (git),
   Handouts, Export (JSON, Foundry VTT) and lore rules. See [docs/Plugins.md](docs/Plugins.md).
-  Other people can add their own as sandboxed WebAssembly extensions: [docs/Extensions.md](docs/Extensions.md).
+  Anyone can write their own, in Rust, and share it: [docs/Packages.md](docs/Packages.md).
 - Speed: a full check of 10,000 notes takes about 30 ms; see [docs/Performance.md](docs/Performance.md).
 
 ## Develop
@@ -76,7 +76,7 @@ Rust 2024 edition, latest stable Rust (1.100+; GPUI needs it). On Linux the app 
 ## Contributing
 
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To add a feature
-without changing Lorewright itself, write an extension ([docs/Extensions.md](docs/Extensions.md)).
+without changing Lorewright itself, write a plugin ([docs/Packages.md](docs/Packages.md)).
 Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## Licence

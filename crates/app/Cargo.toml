@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 lorewright-core = { path = "../core" }
+lorewright-plugin-host = { path = "../plugin-host" }
 lorewright-plugin-ui = { path = "../plugin-ui" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-panel = { path = "../panel" }
@@ -18,7 +19,6 @@ lorewright-panel-view = { path = "../panel-view" }
 lorewright-sync = { path = "../sync" }
 lorewright-sync-api = { path = "../sync/api" }
 lorewright-registry = { path = "../registry", features = ["ui"] }
-lorewright-extension-host = { path = "../extension-host" }
 gpui-kit = { version = "1", features = ["tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-yaml"] }
 anyhow = "1"
 log = "0.4"

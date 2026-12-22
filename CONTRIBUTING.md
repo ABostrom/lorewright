@@ -8,8 +8,8 @@ Obsidian-style Markdown vaults, written in Rust.
 - For a bug, open an issue with what you did, what you expected and what happened. A small vault
   that shows it (a few notes and the `.types/` files) makes it much quicker to fix.
 - For a bigger change, open an issue first so we can agree on the shape before you write it.
-- Features that only some vaults need often fit better as an extension: see
-  [docs/Extensions.md](docs/Extensions.md) and [docs/Plugins.md](docs/Plugins.md).
+- Features that only some vaults need often fit better as a plugin of your own: see
+  [docs/Packages.md](docs/Packages.md) and [docs/Plugins.md](docs/Plugins.md).
 
 ## Building and testing
 

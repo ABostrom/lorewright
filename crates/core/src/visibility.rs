@@ -1,6 +1,6 @@
 //! What each reader may read of a note, by how far they are trusted. Plugins say which lines of a
 //! body are hidden from whom, as data; the core cuts them. The site, handouts and exports all ask
-//! here, so a secret is kept the same way everywhere, and a plugin (or an extension) can add a kind
+//! here, so a secret is kept the same way everywhere, and a plugin can add a kind
 //! of secret without any of them knowing its markup.
 //!
 //! [`blocks`] finds a body's callouts and sections the way Obsidian reads them (inside quotes, not
@@ -24,16 +24,6 @@ pub enum Trust {
     Shared,
     /// Its keeper: everything.
     Full,
-}
-
-/// The levels' old name, with the game table's words for two of them, for the plugin host and the
-/// extension API 0.1. The 2.0 plugin API drops these.
-pub type Audience = Trust;
-
-#[allow(non_upper_case_globals)]
-impl Trust {
-    pub const Players: Trust = Trust::Shared;
-    pub const Gm: Trust = Trust::Full;
 }
 
 /// Lines of a body (0-based, `split('\n')`, end excluded) readers at a level of trust, and every

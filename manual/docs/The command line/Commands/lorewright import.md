@@ -9,7 +9,7 @@ writes: "yes"
 ---
 # lorewright import
 
-Bring notes in from a folder or file (markdown, json, or an importer an extension adds).
+Bring notes in from a folder or file (markdown, json, or an importer another plugin adds).
 
 ## Usage
 
