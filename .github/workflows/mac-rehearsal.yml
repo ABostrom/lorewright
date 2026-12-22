@@ -1,0 +1,52 @@
+# Temporary: the packaging steps on a stand-in app, to learn in minutes what the real build says after 90.
+name: mac-rehearsal
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  pack:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: A stand-in app
+        run: |
+          app=dist/mac/Lorewright.app; mkdir -p $app/Contents/MacOS $app/Contents/Resources
+          cat > app.c <<'C'
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <sys/stat.h>
+          #include <unistd.h>
+          int main(void) {
+            char p[1024], d[1024];
+            snprintf(d, sizeof d, "%s/Library/Application Support/Lorewright", getenv("HOME"));
+            mkdir(d, 0755);
+            snprintf(p, sizeof p, "%s/lorewright.log", d);
+            FILE *f = fopen(p, "w"); if (!f) return 1;
+            fputs("first drawn after 0 ms (stand-in)\n", f); fclose(f);
+            sleep(60); return 0;
+          }
+          C
+          echo 'int main(void){return 0;}' > cli.c
+          clang -arch arm64 -arch x86_64 -o $app/Contents/MacOS/Lorewright app.c
+          clang -arch arm64 -arch x86_64 -o $app/Contents/MacOS/lorewright-cli cli.c
+          cp assets/lorewright.icns README.md LICENSE $app/Contents/Resources/
+      - name: The rest of package-mac.sh
+        run: |
+          { echo 'set -euo pipefail; version=0.0.1-try.1 installer=1 app=dist/mac/Lorewright.app'
+            sed -n '/^# CFBundleShortVersionString/,$p' scripts/package-mac.sh; } > rest.sh
+          bash rest.sh
+      - name: Install and open it, as mac.yml does
+        run: |
+          sudo installer -pkg dist/releases-mac/Lorewright-osx-Setup.pkg -target /
+          sleep 5; pkill -x Lorewright || true
+          scripts/try-mac-app.sh /Applications/Lorewright.app manual screen.png
+          codesign -d --entitlements - /Applications/Lorewright.app
+          ls -la screen.png
