@@ -31,6 +31,8 @@ const LEFT: f32 = 150.;
 const BAND_H: f32 = 30.;
 const SCALE_H: f32 = 22.;
 const HEAD_H: f32 = BAND_H + SCALE_H;
+/// Height of the words on it.
+const TEXT: f32 = 11.;
 /// Farther than any window reaches, in pixels.
 const FAR: f32 = 10_000.;
 /// The scale is drawn this many pixels either side of the middle, and again once the middle is
@@ -691,7 +693,8 @@ impl TimelinePanel {
 
     /// Each lane's name, which folds it, and the arrows that move it.
     fn lane_names(&self) -> Vec<Shape> {
-        let mut out = Vec::new();
+        // Their column is closed above and below them too, so the strip never shows through it.
+        let mut out = vec![rect(at(0., -FAR), at(LEFT, FAR)).size(0.).fill("background")];
         for l in &self.lanes {
             let key = format!("lane:{}", l.name);
             let bottom = l.top + l.height;
@@ -711,6 +714,7 @@ impl TimelinePanel {
             out.push(
                 label(at(8., y), format!("{mark} {}  {}", l.name, l.count))
                     .key(&key)
+                    .size(TEXT)
                     .prop("anchor", "left")
                     .prop("strong", true)
                     .prop("width", LEFT - 48.)
@@ -769,6 +773,7 @@ impl TimelinePanel {
         };
         let name = |at: Point| {
             let mut name = label(at, &s.name)
+                .size(TEXT)
                 .prop("anchor", "left")
                 .prop("opacity", if open { 1. } else { 0.85 });
             if m.kind == Kind::Life {
@@ -883,7 +888,7 @@ impl TimelinePanel {
         for (k, a) in tl.ages.iter().enumerate() {
             let band = rect(spot(a.u0, 0.), spot(a.u1, BAND_H - 2.));
             let band = band.size(0.).fill(AGES[k % AGES.len()]);
-            let mut name = label(spot(a.u0, BAND_H / 2. - 1.), age_name(tl, k)).size(14.);
+            let mut name = label(spot(a.u0, BAND_H / 2. - 1.), age_name(tl, k)).size(13.);
             name.points.push(spot(a.u1, BAND_H / 2. - 1.));
             let name = name
                 .prop("anchor", "left")
@@ -920,6 +925,7 @@ impl TimelinePanel {
             if !taken(u, &date) {
                 out.push(
                     label(spot(u, middle), date)
+                        .size(TEXT)
                         .colour("muted")
                         .prop("anchor", "left")
                         .prop("dx", 4),
@@ -930,6 +936,7 @@ impl TimelinePanel {
             out.push(line([spot(u, BAND_H), spot(u, HEAD_H)], 2.).colour("accent"));
             out.push(
                 label(spot(u, middle), words)
+                    .size(TEXT)
                     .colour("accent")
                     .prop("anchor", "left")
                     .prop("dx", 4),
@@ -958,7 +965,7 @@ fn corner() -> Vec<Shape> {
             .size(0.)
             .fill("background"),
         label(at(6., 14.), "Wheel zooms, drag pans")
-            .size(11.)
+            .size(TEXT)
             .colour("muted")
             .prop("anchor", "left"),
         line([at(0., HEAD_H), at(LEFT, HEAD_H)], 1.).colour("border"),
