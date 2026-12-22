@@ -3,6 +3,7 @@
 //! A panel sends shapes as names and values. Looking props up by name for 30,000 shapes in every
 //! frame would cost more than drawing them, so [`Item`] holds them worked out.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashMap;
 
@@ -114,13 +115,25 @@ pub struct Item {
     pub tip: SharedString,
     pub drag: Option<Axis>,
     pub with: Vec<String>,
-    /// The keys of the shapes that stay as they are while this one is pointed at.
+    /// The keys of the shapes that are lit while this one is pointed at, and light it.
     pub near: Vec<String>,
+    /// Drawn only while lit.
+    pub only_near: bool,
+    /// How it looks while lit, where that is different.
+    pub glow: Option<Glow>,
     pub accept: Vec<String>,
     pub zooms: Zooms,
     pub scales: bool,
     pub opacity: f32,
     pub cursor: Option<CursorStyle>,
+}
+
+/// What changes about a shape while it is lit.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Glow {
+    colour: Option<Ink>,
+    fill: Option<Ink>,
+    size: Option<f32>,
 }
 
 /// The colours a layer's shapes use, each held once.
@@ -154,6 +167,8 @@ pub struct Layer {
     pub hidden: bool,
     pub items: Vec<Item>,
     pub inks: Vec<SharedString>,
+    /// Some of it looks different while lit.
+    pub glows: bool,
     /// The box round everything in it, in its own units.
     pub bounds: Rect,
 }
@@ -169,6 +184,7 @@ impl Layer {
             hidden: false,
             items: Vec::new(),
             inks: Vec::new(),
+            glows: false,
             bounds: Rect::EMPTY,
         }
     }
@@ -187,6 +203,10 @@ impl Layer {
             .filter_map(|s| Item::read(s, &mut inks))
             .collect();
         self.inks = inks.names;
+        self.glows = self.items.iter().any(|i| {
+            // A label left out for want of room is one of those.
+            i.only_near || i.glow.is_some() || matches!(&i.kind, Kind::Label(l) if l.cull)
+        });
         self.bounds = self.items.iter().fold(Rect::EMPTY, |all, i| all.join(&i.bounds));
         over
     }
@@ -327,6 +347,16 @@ impl Item {
             }),
             with: p.texts("with").to_vec(),
             near: p.texts("near").to_vec(),
+            only_near: p.flag("only-near"),
+            glow: Some(Glow {
+                colour: p.text("hover-colour").and_then(|c| inks.of(c)),
+                fill: p.text("hover-fill").and_then(|c| inks.of(c)),
+                size: p
+                    .number("hover-size")
+                    .filter(|s| s.is_finite())
+                    .map(|s| s.max(0.) as f32),
+            })
+            .filter(|g| *g != Glow::default()),
             accept: p.texts("accept").to_vec(),
             zooms: Zooms::of(p),
             scales: p.flag("scales"),
@@ -335,6 +365,18 @@ impl Item {
             key: s.key.into(),
             text: s.text.into(),
         })
+    }
+
+    /// It as it looks while lit.
+    pub fn glowing(&self) -> Cow<'_, Item> {
+        let Some(glow) = self.glow else {
+            return Cow::Borrowed(self);
+        };
+        let mut lit = self.clone();
+        lit.colour = glow.colour.or(self.colour);
+        lit.fill = glow.fill.or(self.fill);
+        lit.size = glow.size.unwrap_or(self.size);
+        Cow::Owned(lit)
     }
 
     /// Whether the pointer has any business with it.

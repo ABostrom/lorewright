@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::prelude::v1::test;
 
 use lorewright_panel as panel;
-use lorewright_panel::{at, canvas, circle, layer, pin, text};
+use lorewright_panel::{at, canvas, circle, label, layer, pin, text};
 
 use super::*;
 
@@ -415,4 +415,39 @@ fn tab_reaches_the_shapes_in_an_app_window(cx: &mut TestAppContext) {
         b.canvas.read_with(b.cx, |c, _| c.focused().map(str::to_string)),
         Some("b".into())
     );
+}
+
+#[gpui_kit::test]
+fn a_label_with_no_room_shows_while_it_is_lit(cx: &mut TestAppContext) {
+    let mut b = bench(board(vec![layer("names", 1)]), cx);
+    let name = |x: f32, text: &str, of: &str| {
+        label(at(x, 100.), text)
+            .prop("cull", true)
+            .prop("near", vec![of.to_string()])
+    };
+    let shapes = vec![
+        circle(at(20., 20.), 8.).key("a"),
+        circle(at(300., 20.), 8.).key("b"),
+        name(100., "Edda Vey", "a"),
+        name(104., "Orm Stonehand", "b"),
+    ];
+    b.canvas
+        .update(b.cx, |c, cx| c.set_layer("names", Some("1".into()), shapes, cx));
+    b.cx.run_until_parked();
+    let drawn = |b: &mut Bench| {
+        let mut on: Vec<_> = b
+            .canvas
+            .read_with(b.cx, |c, _| c.board.labels.keys().map(|(_, i)| *i).collect());
+        on.sort();
+        on
+    };
+    assert_eq!(drawn(&mut b), [2]);
+    let dot = b.at(300., 20.);
+    b.cx.simulate_mouse_move(dot, None, Modifiers::default());
+    b.cx.run_until_parked();
+    assert_eq!(drawn(&mut b), [2, 3], "and the other keeps its place");
+    let away = b.at(200., 180.);
+    b.cx.simulate_mouse_move(away, None, Modifiers::default());
+    b.cx.run_until_parked();
+    assert_eq!(drawn(&mut b), [2]);
 }
