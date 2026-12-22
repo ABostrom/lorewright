@@ -29,9 +29,10 @@ pub struct Details {
     backlinks: Option<(usize, Vec<usize>)>,
     /// Notes that name the current one in plain text, worked out once per note.
     mentions: Option<(usize, Vec<Mention>)>,
-    /// The form's text boxes, by field (`+add:<field>` adds to a list), for note `boxes_for`.
-    boxes: HashMap<String, Entity<InputState>>,
-    boxes_for: Option<usize>,
+    /// The form's text boxes, by field (`+add:<field>` adds to a list), for the note `boxes_for`, each
+    /// with what the note said when it was last filled in.
+    boxes: HashMap<String, (Entity<InputState>, String)>,
+    boxes_for: Option<String>,
     box_subs: Vec<Subscription>,
     /// What the last edit did, or why it was refused.
     status: Option<(bool, String)>,
@@ -135,6 +136,9 @@ impl Details {
                     if matches!(ev, HostEvent::NoteOpened | HostEvent::VaultOpened) {
                         this.status = None;
                     }
+                    if matches!(ev, HostEvent::NoteOpened) {
+                        this.leave_boxes(cx);
+                    }
                     cx.notify();
                 });
             }),
@@ -210,12 +214,11 @@ impl Details {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
-        if let Some(b) = self.boxes.get(key) {
-            // Show what is saved, unless it is being typed in.
-            if !b.read(cx).focus_handle(cx).is_focused(window)
-                && !key.starts_with("+add:")
-                && b.read(cx).value() != initial
-            {
+        if let Some((b, said)) = self.boxes.get_mut(key) {
+            // Show what is saved, when that is new, unless the box is being typed in. Not whenever
+            // the two differ: a box just left is drawn once before it hears so and saves its text.
+            if said != initial && !b.read(cx).focus_handle(cx).is_focused(window) {
+                *said = initial.to_string();
                 let v = initial.to_string();
                 b.update(cx, |s, cx| s.set_value(v, window, cx));
             }
@@ -235,7 +238,8 @@ impl Details {
                 }
             },
         ));
-        self.boxes.insert(key.to_string(), b.clone());
+        self.boxes
+            .insert(key.to_string(), (b.clone(), initial.to_string()));
         b
     }
 
@@ -257,13 +261,36 @@ impl Details {
             }
             return;
         }
+        if let Some(rel) = self.boxes_for.clone() {
+            self.save_box(&rel, key, text, cx);
+        }
+    }
+
+    /// Another note was opened, perhaps with text still in a box: save it to the note it was typed
+    /// for, once the opening is done.
+    fn leave_boxes(&mut self, cx: &mut Context<Self>) {
+        let Some(rel) = self.boxes_for.clone() else { return };
+        let typed: Vec<(String, String)> = (self.boxes.iter())
+            .filter(|(key, (b, said))| !key.starts_with("+add:") && b.read(cx).value() != said.as_str())
+            .map(|(key, (b, _))| (key.clone(), b.read(cx).value().trim().to_string()))
+            .collect();
+        if typed.is_empty() {
+            return;
+        }
+        let me = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = me.update(cx, |this, cx| {
+                for (key, text) in typed {
+                    this.save_box(&rel, &key, text, cx);
+                }
+            });
+        });
+    }
+
+    /// Save a box's text to the note it belongs to, if it changed and fits.
+    fn save_box(&mut self, rel: &str, key: &str, text: String, cx: &mut Context<Self>) {
         let (raw, control) = {
-            let Some(note) = self
-                .host
-                .current(cx)
-                .zip(self.host.vault(cx))
-                .and_then(|(i, v)| v.notes.get(i))
-            else {
+            let Some(note) = (self.host.vault(cx)).and_then(|v| v.notes.iter().find(|n| n.rel == rel)) else {
                 return;
             };
             let raw = note.field(key).map(str::to_string);
@@ -277,20 +304,30 @@ impl Details {
         if text == now {
             return;
         }
-        match control {
+        let result = match control {
             Control::Number if !text.is_empty() && text.parse::<f64>().is_err() => {
-                self.status = Some((false, format!("{key} is a number")));
-                cx.notify();
+                Err(format!("{key} is a number"))
             }
             Control::Date if !text.is_empty() && !is_date(&text) => {
-                self.status = Some((false, format!("{key} is a date: YYYY-MM-DD")));
-                cx.notify();
+                Err(format!("{key} is a date: YYYY-MM-DD"))
             }
             _ => {
                 let values = if text.is_empty() { vec![] } else { vec![text] };
-                self.set_field(key, values, cx);
+                self.host.run(
+                    &format!("set {key}"),
+                    Box::new(|ops| ops.set(rel, key, &values)),
+                    cx,
+                )
             }
-        }
+        };
+        let elsewhere = self.current_rel(cx).is_none_or(|now| now != rel);
+        self.status = Some(match result {
+            Ok(msg) => (true, msg),
+            // Another note is open by now, so say whose text it was.
+            Err(e) if elsewhere => (false, format!("{rel}: {e}")),
+            Err(e) => (false, e),
+        });
+        cx.notify();
     }
 
     /// Pick a note for a link field: replaces a single link, adds to a list of links.
@@ -716,10 +753,10 @@ impl Render for Details {
         }
 
         // Fields: a form. What the note has, in its order; then its traits' fields still empty.
-        if self.boxes_for != Some(i) {
+        if self.boxes_for.as_deref() != Some(note.rel.as_str()) {
             self.boxes.clear();
             self.box_subs.clear();
-            self.boxes_for = Some(i);
+            self.boxes_for = Some(note.rel.clone());
         }
         let comps = note.components.clone();
         let meta = note.meta.clone();
