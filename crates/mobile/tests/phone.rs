@@ -77,7 +77,10 @@ fn world() -> Shared {
             "docs/People/Edda Vane.md",
             "---\ncomponents: [character]\n---\nShe holds the Lion's Seat.\n",
         ),
-        ("docs/Loose.md", "Nothing much.\n"),
+        (
+            "docs/Loose.md",
+            "Nothing much.\n```dataview\nLIST ruler\nWHERE ruler\n```\n",
+        ),
         ("images/vale map.png", "pixels"),
         ("README.md", "Not a note of the vault."),
         ("docs/.hidden/Secret.md", "Hidden."),
@@ -121,6 +124,14 @@ fn download_read_and_search() {
         "names before text"
     );
     assert_eq!(names(&find("lions seat")), ["Edda Vane"]);
+    let loose = phone
+        .call("note", &json!({ "name": "Loose" }))
+        .unwrap()
+        .to_string();
+    assert!(
+        loose.contains("Greyvale</a>: "),
+        "a Dataview query is answered: {loose}"
+    );
     assert_eq!(find("the vale")[0]["line"], "Also called The Vale");
     assert_eq!(find("ruler")[0]["line"], "Ruler: Edda", "a field reads as words");
     assert_eq!(find("  "), json!([]));

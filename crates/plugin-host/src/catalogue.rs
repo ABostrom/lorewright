@@ -1,6 +1,6 @@
 //! The catalogue: plugins other people publish, to browse and install.
 //!
-//! As in Zed, the catalogue is a git repository of plugins (`lorewright-plugins`) whose CI packs
+//! The catalogue is the `plugins` folder of Lorewright's own repository, whose release build packs
 //! each one and publishes the archives and one `index.json` as release assets. There is no server:
 //! Lorewright reads `index.json`, and installing downloads one archive and checks its SHA-256.
 //!
@@ -25,8 +25,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 /// Where the published catalogue's index lives.
-pub const DEFAULT_INDEX: &str =
-    "https://github.com/ABostrom/lorewright-plugins/releases/latest/download/index.json";
+pub const DEFAULT_INDEX: &str = "https://github.com/ABostrom/lorewright/releases/download/latest/index.json";
 
 /// The index format this host reads.
 pub const INDEX_SCHEMA: u32 = 1;

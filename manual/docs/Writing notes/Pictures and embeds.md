@@ -15,7 +15,7 @@ so `images/` is a convention, not a rule.
 
 ## Adding one
 
-- **Paste** (**Ctrl V**) in Markdown or Split: a screenshot, a picture copied from a browser, or
+- **Paste** (**Ctrl V**) in Live, Markdown or Split: a screenshot, a picture copied from a browser, or
   picture files copied in the file manager go in where the cursor is.
 - **Drop** picture files on the note: they go below the line you drop them on. On the preview they
   go at the end of the note.
@@ -33,7 +33,7 @@ Undoing the paste takes the link out of the note; the file stays in the folder.
 - PNG, JPEG, WebP, GIF, SVG and BMP files are kept as they are. TIFF and icon files, and the bitmaps
   Windows puts on the clipboard, become PNG.
 - When the clipboard holds text and a picture of it, as from a spreadsheet, the text is pasted.
-- Pictures are shown in Preview and Split modes, in [[Hover previews]], on the website and in
+- Pictures are shown in Preview, Live and Split modes, in [[Hover previews]], on the website and in
   handouts. The [[Content Browser]]'s tile view shows each note's first picture (else its place map).
 - A picture that can't be found is reported by the checker as a broken link.
 - The map's crops at the top of placed notes (`images/maps/places/`) are written by

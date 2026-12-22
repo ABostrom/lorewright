@@ -47,8 +47,9 @@ open the [`manual/`](manual/) folder in the app, or build it as a website with
 ## Finding your way around
 
 - **Left, Outliner:** the folders. Type in the filter box to find a note by name.
-- **Centre, the note:** Preview, Split or Markdown (Ctrl E cycles). Edits save themselves a moment
-  after you stop typing; Ctrl S saves at once. Wikilinks in the preview are clickable.
+- **Centre, the note:** Preview, Live (the preview, but you can type in it), Split or Markdown
+  (Ctrl E cycles). Edits save themselves a moment after you stop typing; Ctrl S saves at
+  once. Wikilinks in the preview are clickable.
 - **Right, Details:** the note's traits, fields (links clickable), checker problems and what links to it.
 - **Bottom, Content Browser:** click traits to narrow the list (they combine), search by name.
 - **Ctrl K** (or Ctrl P): jump to any note by name or alias. `settlement: rest` filters by trait.

@@ -185,3 +185,32 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           for i in 1 2 3 4 5; do gh release upload latest -R "$PUBLISH_REPO" dist/lorewright-linux-x64.tar.gz --clobber && break; sleep 20; done
+
+  # Apart, so that a plugin that can't be built never holds back Lorewright itself.
+  extras:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lorewright-linux
+          path: dist
+      - name: The optional extras (plugins/), packed for the Browse tab
+        run: |
+          mkdir dist/cli && tar -xzf dist/lorewright-linux-x64.tar.gz -C dist/cli
+          for plugin in plugins/*/; do
+            if [ -f "$plugin/fetch.py" ]; then python3 "$plugin/fetch.py"; fi
+            dist/cli/lorewright package pack "$plugin" --out dist/extras
+          done
+      - name: Add them to the "latest" pre-release, the index after what it names
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload latest -R "$PUBLISH_REPO" dist/extras/*.tar.gz --clobber
+          gh release upload latest -R "$PUBLISH_REPO" dist/extras/index.json --clobber

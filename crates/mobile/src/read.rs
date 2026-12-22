@@ -243,9 +243,10 @@ impl Open {
             .map(|j| &self.vault.notes[j])
             .collect();
         from.sort_by_cached_key(|n| plain(&n.stem));
+        let body = render::without_title(&n.body, &n.stem);
+        let body = lorewright_dataview::draw(&body, &self.vault, Some(i));
         // Pictures are fetched through the engine, so the page must not go looking for them itself.
-        let html = to_html(&render::without_title(&n.body, &n.stem), &Links(self))
-            .replace("<img src=\"picture:", "<img data-picture=\"");
+        let html = to_html(&body, &Links(self)).replace("<img src=\"picture:", "<img data-picture=\"");
         Ok(json!({
             "name": n.stem,
             "kinds": n.traits,
