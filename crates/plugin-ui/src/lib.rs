@@ -1,14 +1,13 @@
-//! How a plugin adds a panel (a view) to the desktop app.
+//! What stands between the app and the panels it shows.
 //!
-//! A view never sees the app's own state. It gets a [`Host`]: the open vault, the current note, a
-//! way to open a note, and a feed of what changed. The app implements the host; a plugin's view
-//! is an ordinary gpui panel that only talks to it. So a view can move between crates, or be
-//! switched off, without the app knowing anything about it beyond its [`ViewSpec`].
+//! A panel never sees the app's own state. Whatever draws it (`lorewright-panel-view`) gets a
+//! [`Host`]: the open vault, the current note, a way to open a note, and a feed of what changed. The
+//! app implements the host. Here too are the places a panel can take in the dock and the workspaces.
+//! Plugins don't use this crate: a plugin's panel is plain data (`lorewright-panel`).
 
 pub mod dialog;
 pub mod tasks;
 
-use std::any::{Any, TypeId};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -96,17 +95,11 @@ pub trait Host: 'static {
     /// Hand something to another view, and bring that view forward. It picks it up with
     /// [`Host::take`] when it hears [`HostEvent::QueryHandedOver`].
     fn hand(&self, to: ViewId, what: Handoff, cx: &mut App);
-    /// The views that can be handed a query now ([`ViewSpec::takes`]), in button order. Leave
+    /// The views that can be handed a query now ([`Takes`]), in button order. Leave
     /// yourself out when offering them.
     fn takers(&self, cx: &App) -> Vec<Taker>;
     /// What another view handed to `me`, if anything is waiting.
     fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff>;
-    /// A value one view shares with the others, by its type (see [`share`] and [`shared`]):
-    /// the map's last clicked point is a `lorewright_map_data::MapPoint`. The type is agreed
-    /// between the plugins, so the host knows nothing of maps or points.
-    fn shared_value(&self, ty: TypeId, cx: &App) -> Option<Rc<dyn Any>>;
-    /// Set or clear (None) the shared value of type `ty`. Views that read it are redrawn.
-    fn set_shared_value(&self, ty: TypeId, value: Option<Rc<dyn Any>>, cx: &mut App);
     /// Open note `i` in a new note tab, beside the note panel in use (Ctrl click).
     fn open_in_tab(&self, i: usize, cx: &mut App) {
         self.open_note(i, cx);
@@ -233,28 +226,6 @@ impl MadeView {
     }
 }
 
-/// One view a plugin adds.
-#[derive(Clone, Copy)]
-pub struct ViewSpec {
-    /// The gpui panel name. Saved layouts remember panels by it, so never change it once shipped.
-    pub panel: &'static str,
-    /// Its name in the title bar and the Window menu.
-    pub label: &'static str,
-    pub tooltip: &'static str,
-    /// Where it goes when it's opened and has no place yet.
-    pub home: DockPlacement,
-    /// Where it sits in the built-in workspaces, for each it belongs in. In the others it stays
-    /// out until it's opened.
-    pub slots: &'static [Slot],
-    /// Set when the view takes a query another view hands it: it is then offered wherever notes
-    /// are picked ("Show on timeline"), while its plugin is on.
-    pub takes: Option<Takes>,
-    /// Makes the panel: when the plugin is switched on, or a vault that has it on opens. The panel
-    /// is dropped when the plugin is switched off, so it must start from what the [`Host`] has
-    /// open, and hold the host's subscription and its own tasks itself.
-    pub make: fn(HostRef, &mut Window, &mut App) -> MadeView,
-}
-
 /// A view's place in a built-in workspace. Each dock is one or more stacks of tabs, top to bottom.
 #[derive(Clone, Copy, Debug)]
 pub struct Slot {
@@ -296,12 +267,12 @@ impl Slot {
     }
 }
 
-/// A view's identity when views hand things to each other: its gpui panel name
-/// ([`ViewSpec::panel`]). A sender gets it from [`Host::takers`], never by knowing the plugin.
+/// A view's identity when views hand things to each other: its name in the dock.
+/// A sender gets it from [`Host::takers`], never by knowing the plugin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ViewId(pub &'static str);
 
-/// How a view that takes queries is offered to the user ([`ViewSpec::takes`]).
+/// How a view that takes queries is offered to the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Takes {
     /// What follows "Show": `on timeline`, `in graph`.
@@ -329,39 +300,12 @@ impl Taker {
     }
 }
 
-/// The views among `plugins` that take queries, in button order, for the plugins `on` says run.
-pub fn takers(plugins: &[&dyn UiPlugin], on: impl Fn(&str) -> bool) -> Vec<Taker> {
-    plugins
-        .iter()
-        .filter(|p| on(p.info().id))
-        .flat_map(|p| p.views())
-        .filter_map(|v| {
-            Some(Taker {
-                view: ViewId(v.panel),
-                takes: v.takes?,
-            })
-        })
-        .collect()
-}
-
 /// What one view hands another.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Handoff {
     /// Show the notes this query finds.
     Query(String),
-}
-
-/// Share `value` with the other views (None clears it). The type is the key.
-pub fn share<T: Any>(host: &dyn Host, value: Option<T>, cx: &mut App) {
-    host.set_shared_value(TypeId::of::<T>(), value.map(|v| Rc::new(v) as Rc<dyn Any>), cx);
-}
-
-/// The value of type `T` another view shared, if any.
-pub fn shared<T: Any + Clone>(host: &dyn Host, cx: &App) -> Option<T> {
-    host.shared_value(TypeId::of::<T>(), cx)?
-        .downcast_ref::<T>()
-        .cloned()
 }
 
 /// The names of the app's own workspaces.
@@ -388,9 +332,4 @@ pub struct WorkspaceSpec {
     pub open: [bool; 3],
     /// The left and right docks' width and the bottom one's height, in pixels.
     pub sizes: [f32; 3],
-}
-
-/// A plugin with views. Plugins without views only implement [`Plugin`].
-pub trait UiPlugin: Plugin {
-    fn views(&self) -> Vec<ViewSpec>;
 }

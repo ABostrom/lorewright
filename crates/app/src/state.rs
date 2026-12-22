@@ -104,9 +104,6 @@ pub struct Lore {
     /// What each file this app wrote says since then (None: deleted), by path from the vault's
     /// root, so the watcher's news of our own writes doesn't count as an outside change.
     ours: std::collections::BTreeMap<String, Option<u64>>,
-    /// Values views share with each other, by type ([`lorewright_plugin_ui::share`]): the map's
-    /// last clicked point, for Generate to make a place there.
-    pub shared: std::collections::HashMap<std::any::TypeId, std::rc::Rc<dyn std::any::Any>>,
     /// The note panel in use (the last one clicked or typed in), when there are several; `None`
     /// means the main one. Opening a note shows it there.
     pub active_editor: Option<gpui_kit::WeakEntity<crate::editor::NoteEditor>>,
@@ -142,7 +139,6 @@ impl Lore {
             handoff: None,
             watcher: None,
             ours: Default::default(),
-            shared: Default::default(),
             active_editor: None,
         }
     }

@@ -21,7 +21,7 @@ use lorewright_plugin_host::catalogue::{self, Entry, Index, Status};
 use lorewright_plugin_ui::{Plugins, Settings, tasks};
 use lorewright_registry::packages;
 
-use crate::new_panels::Choice;
+use crate::panels::Choice;
 use crate::state::{Lore, LoreEvent};
 
 mod list;
@@ -322,7 +322,7 @@ impl PluginsPage {
 
     /// Run what is installed now.
     fn installed_changed(&self, cx: &mut Context<Self>) {
-        crate::new_panels::packages_changed();
+        crate::panels::packages_changed();
         self.lore.update(cx, |l, cx| l.plugins_changed(cx));
     }
 

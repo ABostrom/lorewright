@@ -194,7 +194,7 @@ fn specs(places: &[(&str, Vec<Slot>)]) -> Vec<WorkspaceSpec> {
 
 /// The built-in workspaces on offer.
 pub fn built_in(p: &Panels) -> Vec<WorkspaceSpec> {
-    let mut places = crate::new_panels::places(crate::new_panels::on());
+    let mut places = crate::panels::places();
     places.retain(|(panel, _)| p.plugin(panel).is_some());
     specs(&places)
 }
@@ -241,7 +241,7 @@ pub fn apply_built_in(
     let Some(spec) = built_in(p).into_iter().find(|w| w.name == name) else {
         return false;
     };
-    let views: Vec<(Slot, &PanelSlot)> = crate::new_panels::places(crate::new_panels::on())
+    let views: Vec<(Slot, &PanelSlot)> = crate::panels::places()
         .into_iter()
         .filter_map(|(panel, slots)| Some((slot_in(&slots, name)?, p.plugin(panel)?)))
         .collect();
@@ -313,7 +313,7 @@ fn fresh_name_among(taken: impl Fn(&str) -> bool) -> String {
 pub fn clean_name(typed: &str) -> Option<String> {
     let n = typed.trim();
     // A plugin's workspace keeps its name while the plugin is off, so it can come back.
-    let taken = specs(&crate::new_panels::places(false));
+    let taken = specs(&crate::panels::places());
     if n.is_empty() || taken.iter().any(|w| w.name.eq_ignore_ascii_case(n)) {
         return None;
     }
@@ -327,24 +327,20 @@ mod tests {
 
     /// The panels in one dock of a workspace, with every plugin on: `Note` and panel names.
     fn dock(name: &str, dock: DockPlacement) -> Vec<(Vec<&'static str>, Option<f32>)> {
-        let spec = specs(&crate::new_panels::places(false))
+        let spec = specs(&crate::panels::places())
             .into_iter()
             .find(|w| w.name == name)
             .unwrap();
-        let views = crate::plugins::with_views()
+        let views = crate::panels::places()
             .into_iter()
-            .flat_map(|u| u.views())
-            .filter_map(|v| Some((slot_in(v.slots, name)?, v.panel)))
+            .filter_map(|(panel, slots)| Some((slot_in(&slots, name)?, panel)))
             .collect();
         stacks(dock, (spec.note == dock).then_some("Note"), views)
     }
 
     #[test]
     fn workspaces_hold_what_the_plugins_say() {
-        let names: Vec<_> = specs(&crate::new_panels::places(false))
-            .iter()
-            .map(|w| w.name)
-            .collect();
+        let names: Vec<_> = specs(&crate::panels::places()).iter().map(|w| w.name).collect();
         assert_eq!(names, ["Writing", "Everything", "Map", "Focus"]);
         for name in ["Writing", "Focus"] {
             assert_eq!(dock(name, Center), [(vec!["Note"], None)]);
@@ -376,7 +372,7 @@ mod tests {
 
     #[test]
     fn a_workspace_without_a_plugin_goes_with_it() {
-        let mut without_map = crate::new_panels::places(false);
+        let mut without_map = crate::panels::places();
         without_map.retain(|(panel, _)| *panel != "MapView");
         let names: Vec<_> = specs(&without_map).iter().map(|w| w.name).collect();
         assert_eq!(names, ["Writing", "Everything", "Focus"]);

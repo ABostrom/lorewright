@@ -1,4 +1,4 @@
-//! Every 2.0 panel, built in and from its package, side by side: opened on a vault, taken from note to
+//! Every panel, built in and from its package, side by side: opened on a vault, taken from note to
 //! note, clicked, with rows of their lists chosen, and looked at more closely where they have a canvas,
 //! they must show the same. The jobs that only read are run, each way; the vault is left as it is.
 //!

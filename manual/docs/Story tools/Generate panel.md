@@ -32,5 +32,5 @@ in the lore**.
 4. **Lock it in** writes every note as one change, and places on the map what belongs there;
    **Discard** drops the draft.
 
-In the 2.0 panel a draft is kept while the panel is shut, and is made again when the vault changes, so
+A draft is kept while the panel is shut, and is made again when the vault changes, so
 that what you see is what would be written.

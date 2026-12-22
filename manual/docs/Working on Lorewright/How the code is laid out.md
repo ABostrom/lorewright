@@ -24,8 +24,9 @@ A small core, a plugin host, plugins, and three front ends (desktop, CLI, websit
 | `crates/plugin` | `Plugin`, `Info`, `Kind`, the registry and a vault's plugin switches (no UI) |
 | `crates/registry` (`lorewright-registry`) | the one list of built-in plugins the CLI and the app both use, plus installed packages |
 | `crates/calendar-model` (`lorewright-calendar-model`) | the calendar file, dates, day maths and the timeline's layout: a model the Timeline and Calendar plugins, the website and its browser app share |
-| `crates/plugin-ui` | how a plugin adds a panel: `Host`, `ViewSpec`, background tasks |
-| `crates/plugins/*` | one crate per built-in plugin; panels behind a `ui` feature. `vault-rules` holds the structural checker rules |
+| `crates/plugin-ui` | between the app and the panels it shows: `Host`, workspaces, background tasks |
+| `crates/panel-view` | draws panels in the app |
+| `crates/plugins/*` | one crate per built-in plugin; panels included. `vault-rules` holds the structural checker rules |
 | `crates/plugins/*/api`, `ties/graph`, `map/data` | what a plugin offers others: its contracts (contract crates) and models. No crate but the registry links a plugin itself |
 | `crates/pictures` | small copies of pictures for the website and the map panel |
 | `crates/gen` (`lorewright-gen`) | the generator engine: pickers, pipelines, names, validators, fixers |

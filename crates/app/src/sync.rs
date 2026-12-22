@@ -1,4 +1,4 @@
-//! Keeps the open vault in step with git while a 2.0 panel shows it.
+//! Keeps the open vault in step with git while a panel shows it.
 //!
 //! The engine (`lorewright-sync`) does the work and this says when: as the vault opens, after a save,
 //! and now and then. How things stand goes to the panels as a shared value ([`STATE`]), so none of
@@ -19,7 +19,7 @@ use lorewright_sync::live::{self, News};
 use lorewright_sync_api::{Round, STATE, State};
 
 use crate::state::{Lore, LoreEvent};
-use crate::{background, new_panels};
+use crate::{background, panels};
 
 /// How often the engine is given the chance to do something.
 const TICK: Duration = Duration::from_secs(60);
@@ -74,10 +74,10 @@ impl Keeper {
         self.keeping.as_ref().map(|(root, _)| root.as_path())
     }
 
-    /// Start or stop, as the plugins and the setting for 2.0 panels now say.
+    /// Start or stop, as the plugins now say.
     fn follow(&mut self, cx: &mut Context<Self>) {
-        let shown = |o: &new_panels::Offer| o.spec.role == "sync" && is_running(o.plugin);
-        let wanted = new_panels::on() && new_panels::all().iter().any(shown);
+        let shown = |o: &panels::Offer| o.spec.role == "sync" && is_running(o.plugin);
+        let wanted = panels::all().iter().any(shown);
         let root = self.lore.read(cx).root().filter(|_| wanted);
         if self.root() != root.as_deref() {
             self.keeping = None;
@@ -275,7 +275,7 @@ mod tests {
             l
         });
         let keeper = cx.new(|cx| Keeper::new(lore.clone(), cx));
-        cx.update(|cx| assert_eq!(told(&root, cx), State::default(), "2.0 panels are off"));
+        cx.update(|cx| assert_eq!(told(&root, cx), State::default(), "nothing is kept yet"));
         keeper.update(cx, |k, cx| k.start(root.clone(), cx));
         until(cx, "it looks", |cx| told(&root, cx).status.is_some()).await;
 

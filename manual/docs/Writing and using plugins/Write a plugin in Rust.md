@@ -17,15 +17,15 @@ share without a new Lorewright release, write a package instead ([[Write a packa
 
 ## Steps
 
-1. **Make the crate**: `crates/plugins/<name>`, with a `ui` feature for its panel (copy
-   `crates/plugins/graph/Cargo.toml`).
-2. **Logic without UI** in `lib.rs`: it takes a `&Vault` and returns data, so the CLI and the web
-   build can use it.
+1. **Make the crate**: `crates/plugins/<name>` (copy `crates/plugins/graph/Cargo.toml`).
+2. **Logic first**, in `lib.rs`: it takes a `&Vault` and returns data, so the CLI and the web build can
+   use it.
 3. **Implement `Plugin`** (`crates/plugin`): `info()` (id, name, about, kind, on by default) and any
    of:
 
    | Hook | Brings |
    |---|---|
+   | `panels()` | panels, each a `PanelSpec` |
    | `commands()` | `lorewright <name>` commands: name, about, `run(vault, words)` |
    | `check_rules()` | checker rules (`lorewright_core::check::Rule`); a vault can set their levels |
    | `types()` | traits, as `.types` file text (`include_str!`) |
@@ -38,15 +38,10 @@ share without a new Lorewright release, write a package instead ([[Write a packa
    | `jobs()` | long work its panels start, with progress and a stop button |
    | `needs()` | folders of the vault it uses besides the notes |
 
-4. **A panel**: under `ui`, `UiPlugin::views()` returns a `ViewSpec` per panel. The panel name in
-   it is how saved layouts find it: never rename it. Its `slots` place it in the built-in
-   workspaces, and `UiPlugin::workspaces()` brings workspaces of your own. The panel talks only to the `Host`: `vault`,
-   `root`, `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe`, `trait_colour`,
-   `hand`/`take` (pass a query to another view), `share`/`shared` (values views share by type,
-   like the map's last clicked point), and `run` (one checked, undoable change). Long jobs report to the bottom bar with
-   `lorewright_plugin_ui::tasks`.
-5. **Register it** in the workspace and in `crates/registry`: its dependency (and its `ui` feature
-   in the registry's `ui` list) and one line in `list()`: `Panels(&X)` if it has panels, `Plain(&X)`
-   if not. The CLI and the app both take their plugins from there.
+4. **A panel** is plain data: it is handed events and answers with what to show, and Lorewright draws it.
+   `docs/Panels.md` in the repository has the widgets, the canvas and the test driver. Its `role` is how
+   saved layouts find it: never rename it. Its `slots` place it in the built-in workspaces.
+5. **Register it** in the workspace and in `crates/registry` (its dependency and one line in `list()`), and
+   add a crate for it in `packages/`. The CLI and the app both take their plugins from there.
 6. **Document it** here: a plugin note in [[Writing and using plugins]], and its panels, commands and
    rules as notes of their own, linked to it.

@@ -20,11 +20,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-/// The point last clicked on the world map, as fractions of the image. The map view shares it
-/// with the other views (`lorewright_plugin_ui::share`), and Generate can make a place there.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MapPoint(pub [f64; 2]);
-
 /// The map part of `.lorewright/build.toml` (its `[[step]]`s are the build's own).
 #[derive(Deserialize, Default)]
 pub struct Config {

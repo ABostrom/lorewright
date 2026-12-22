@@ -97,8 +97,8 @@ A release has them in a `packages` folder beside its programs, each with `plugin
 for that system, `plugin.cwasm`, so that nothing is compiled when it first starts. (`pack` makes that with
 `--compile <target>`. Without it, or if it can't be used, the code is compiled at its first use and kept.)
 
-The CLI runs every package it finds there. The app does while **2.0 panels** is on in Settings, and
-otherwise runs the built-in copies; the Plugins page says which it is for each plugin. Set
+The app and the CLI run every package they find there, and the built-in copy of a plugin that has none; the
+Plugins page says which it is for each. Set
 `LOREWRIGHT_PACKAGES` to another folder to use that one, or to nothing for the built-in copies.
 
 `lorewright plugins --check` starts every package and fails if one doesn't, or if a built-in plugin has none.

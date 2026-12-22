@@ -10,9 +10,6 @@ use lorewright_plugin::{Info, Kind, Plugin};
 mod notes;
 mod panel;
 
-#[cfg(feature = "ui")]
-pub mod view;
-
 pub struct Browser;
 
 pub static BROWSER: Browser = Browser;
@@ -40,30 +37,5 @@ impl Plugin for Browser {
                 .keys(panel::KEYS)
                 .was(&["ContentBrowser"]),
         ]
-    }
-}
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for Browser {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            // Saved layouts find the panel by this name: never change it.
-            panel: view::PANEL,
-            label: "Content Browser",
-            tooltip: "Notes by trait, filter and query",
-            home: lorewright_plugin_ui::DockPlacement::Bottom,
-            slots: const {
-                &[lorewright_plugin_ui::Slot::new(
-                    lorewright_plugin_ui::workspace::ANY,
-                    lorewright_plugin_ui::DockPlacement::Bottom,
-                )]
-            },
-            takes: Some(lorewright_plugin_ui::Takes {
-                place: "in browser",
-                about: "List these notes in the content browser",
-                picked: false,
-            }),
-            make: view::make,
-        }]
     }
 }

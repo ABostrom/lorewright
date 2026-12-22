@@ -1,4 +1,4 @@
-//! What the browser reads off a note, for the panel and the gpui view alike.
+//! What the browser reads off a note.
 
 use std::path::Path;
 use std::sync::LazyLock;
