@@ -7,7 +7,7 @@
 //! switching the plugin back on puts a new panel exactly there.
 //!
 //! A panel can come in two makes, an old view and a 2.0 panel ([`crate::new_panels`]), which share
-//! one place. The setting for 2.0 panels says which is made.
+//! one place, and so do several plugins' panels in one role. [`Seating::pick`] says which is made.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,12 +15,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::component::dock::{
-    BasePanel, BasePanelView, DockArea, InsertTarget, NodeId, PaneRef, PaneTree, Panel, PanelEvent, PanelId,
+    BasePanel, BasePanelView, DockArea, DockAreaState, DockPlacement, InsertTarget, NodeId, PaneRef,
+    PaneTree, Panel, PanelEvent, PanelId, PanelInfo, PanelState,
 };
 use gpui_kit::*;
 use lorewright_plugin_ui::{Status, StatusButton, Unsaved, ViewSpec};
 
-use crate::new_panels::{self, Offer};
+use crate::new_panels::{self, Offer, Seating};
 use crate::plugins::LoreHost;
 use crate::workspaces::{self, PanelSlot, Panels};
 
@@ -55,21 +56,20 @@ impl Render for Vacant {
 /// A panel that has been made.
 struct Live {
     slot: PanelSlot,
-    /// It is the 2.0 one.
-    new: bool,
+    /// Which 2.0 panel it is; `None` for the old view.
+    new: Option<&'static Offer>,
     /// Gives its status button, while it has one (then it has no plain button).
     status: Option<Status>,
     unsaved: Option<Unsaved>,
     _redraw: Option<Subscription>,
 }
 
-/// One panel a plugin offers, made or not.
+/// A place for a panel, made or not.
 struct Seat {
-    plugin: &'static str,
     /// Its name in the dock.
     panel: &'static str,
+    /// The old view that sits here.
     old: Option<ViewSpec>,
-    new: Option<&'static Offer>,
     vacant: PanelSlot,
     live: Option<Live>,
     on: bool,
@@ -89,71 +89,99 @@ pub struct PluginPanels {
 impl PluginPanels {
     /// Every panel the plugins offer, none of them made yet, known to the dock by name.
     pub fn new(host: Rc<LoreHost>, redraw: Rc<dyn Fn(&mut App)>, cx: &mut App) -> Self {
-        let in_dock = InDock::default();
-        let mut offered = Vec::new();
+        let mut me = PluginPanels {
+            host,
+            seats: Vec::new(),
+            in_dock: InDock::default(),
+            redraw,
+        };
         for p in crate::plugins::with_views() {
             for old in p.views() {
-                let new = new_panels::all().iter().find(|o| o.panel == old.panel);
-                offered.push((p.info().id, old.panel, old.label, old.home, Some(old), new));
+                me.seat(old.panel, old.label, old.home, Some(old), cx);
             }
         }
+        me.seat_offers(cx);
+        me
+    }
+
+    /// A place for each 2.0 panel that hasn't one yet. A place stays when its panel's package is
+    /// removed, empty, as a switched-off plugin's does.
+    fn seat_offers(&mut self, cx: &mut App) {
         for o in new_panels::all() {
-            if offered.iter().all(|(_, panel, ..)| *panel != o.panel) {
-                offered.push((o.plugin, o.panel, o.spec.title, o.home, None, Some(o)));
+            if self.seats.iter().all(|s| s.panel != o.panel) {
+                self.seat(o.panel, o.spec.title, o.home, None, cx);
             }
         }
-        let seat = |(plugin, panel, label, home, old, new)| {
-            let vacant = cx.new(|cx| Vacant {
-                panel,
-                focus_handle: cx.focus_handle(),
-            });
-            let vacant = PanelSlot::new(vacant, label, home);
-            in_dock.borrow_mut().insert(panel, vacant.view.clone());
-            let views = in_dock.clone();
-            gpui_kit::component::dock::register_panel(cx, panel, move |_, _, _| {
-                views.borrow()[panel].clone()
-            });
-            Seat {
-                plugin,
-                panel,
-                old,
-                new,
-                vacant,
-                live: None,
-                on: false,
+    }
+
+    fn seat(
+        &mut self,
+        panel: &'static str,
+        label: &'static str,
+        home: DockPlacement,
+        old: Option<ViewSpec>,
+        cx: &mut App,
+    ) {
+        let vacant = cx.new(|cx| Vacant {
+            panel,
+            focus_handle: cx.focus_handle(),
+        });
+        let vacant = PanelSlot::new(vacant, label, home);
+        self.in_dock.borrow_mut().insert(panel, vacant.view.clone());
+        let views = self.in_dock.clone();
+        gpui_kit::component::dock::register_panel(cx, panel, move |_, _, _| views.borrow()[panel].clone());
+        self.seats.push(Seat {
+            panel,
+            old,
+            vacant,
+            live: None,
+            on: false,
+        });
+    }
+
+    /// Before `layout` is loaded: a place for each panel in it that no plugin has now, such as a
+    /// removed package's, so its tab isn't an error and is there if the package comes back.
+    pub fn keep_places(&mut self, layout: &DockAreaState, cx: &mut App) {
+        const APPS_OWN: [&str; 4] = [
+            "NoteEditor",
+            "SettingsView",
+            "PluginsPage",
+            crate::editor::TAB_PANEL,
+        ];
+        let docks = [&layout.left_dock, &layout.right_dock, &layout.bottom_dock];
+        let mut look: Vec<&PanelState> = vec![&layout.center];
+        look.extend(docks.into_iter().flatten().map(|d| d.panel()));
+        while let Some(p) = look.pop() {
+            look.extend(&p.children);
+            let name = p.panel_name.as_str();
+            let known = APPS_OWN.contains(&name) || self.seats.iter().any(|s| s.panel == name);
+            if matches!(p.info, PanelInfo::Panel(_)) && !known {
+                let name: &'static str = Box::leak(p.panel_name.clone().into());
+                self.seat(name, name, DockPlacement::Right, None, cx);
             }
-        };
-        let seats = offered.into_iter().map(seat).collect();
-        PluginPanels {
-            host,
-            seats,
-            in_dock,
-            redraw,
         }
     }
 
     /// Make the panels of the plugins that are on and drop the others, each keeping its place in
-    /// the dock. `new` shows the 2.0 panels where there are any. `opened` says a vault was just
-    /// opened, which new panels are then told.
+    /// the dock. `opened` says a vault was just opened, which new panels are then told.
     pub fn follow(
         &mut self,
-        on: impl Fn(&str) -> bool,
-        new: bool,
+        seating: &Seating,
         opened: bool,
         area: &Entity<DockArea>,
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.seat_offers(cx);
         for seat in &mut self.seats {
-            let make = match (seat.new.filter(|_| new), &seat.old) {
-                (Some(new), _) => Some(Make::New(new)),
-                (None, Some(old)) => Some(Make::Old(old)),
-                (None, None) => None,
-            };
-            seat.on = make.is_some() && on(seat.plugin);
-            if let Some(make) = make.filter(|_| seat.on) {
-                // The other make goes, unless it holds work that isn't saved.
-                let other = |l: &mut Live| l.new != make.is_new() && (opened || !l.holds_work(cx));
+            let make = seating.pick(seat.panel).and_then(|(_, new)| match new {
+                Some(o) => Some(Make::New(o)),
+                None => seat.old.as_ref().map(Make::Old),
+            });
+            seat.on = make.is_some();
+            if let Some(make) = make {
+                // Another panel there goes, unless it holds work that isn't saved.
+                let other = |l: &mut Live| !make.made(l) && (opened || !l.holds_work(cx));
                 let before = match seat.live.take_if(other) {
                     Some(live) => live.slot,
                     None => seat.vacant.clone(),
@@ -180,6 +208,8 @@ impl PluginPanels {
                 }
             }
         }
+        let on = self.seats.iter().filter(|s| s.on);
+        new_panels::now_shown(on.filter_map(|s| s.live.as_ref()?.new).collect());
     }
 
     /// The panels of the plugins that are on, by panel name, in button order.
@@ -216,7 +246,7 @@ impl PluginPanels {
             let live = s.live.as_ref()?;
             let button = live.status.as_ref()?(cx);
             // A 2.0 panel may give one or not. It keeps its plain button for as long as it doesn't.
-            (!live.new || button.is_some()).then_some((s.panel, button))
+            (live.new.is_none() || button.is_some()).then_some((s.panel, button))
         })
         .collect()
     }
@@ -235,8 +265,13 @@ enum Make<'a> {
 }
 
 impl Make<'_> {
-    fn is_new(&self) -> bool {
-        matches!(self, Make::New(_))
+    /// Whether `live` is what this would make.
+    fn made(&self, live: &Live) -> bool {
+        match (self, live.new) {
+            (Make::Old(_), None) => true,
+            (Make::New(o), Some(live)) => o.is_same(live),
+            _ => false,
+        }
     }
 
     fn live(
@@ -262,7 +297,10 @@ impl Make<'_> {
         });
         Live {
             slot: PanelSlot::from_view(made, label, home),
-            new: self.is_new(),
+            new: match self {
+                Make::Old(_) => None,
+                Make::New(o) => Some(o),
+            },
             status,
             unsaved,
             _redraw,
@@ -341,6 +379,14 @@ mod tests {
         out
     }
 
+    fn seating(on: impl Fn(&str) -> bool + 'static, new: bool) -> Seating {
+        Seating {
+            on: Box::new(on),
+            named: Default::default(),
+            new,
+        }
+    }
+
     fn slot(p: &PluginPanels, panel: &str) -> PanelSlot {
         let on = p.on();
         on.iter().find(|(n, _)| *n == panel).unwrap().1.clone()
@@ -355,7 +401,7 @@ mod tests {
             let (area, _skin) = DockSkin::dock_area("test", Some(1), window, cx);
             let host = Rc::new(LoreHost::new(lore));
             let mut p = PluginPanels::new(host, Rc::new(|_| {}), cx);
-            p.follow(|_| true, false, false, &area, window, cx);
+            p.follow(&seating(|_| true, false), false, &area, window, cx);
 
             // Two groups in the middle: Family is the second group's middle tab, on show.
             let layout = |names: &[&str], active, cx: &App| {
@@ -375,14 +421,14 @@ mod tests {
             let family = slot(&p, "FamilyTree").view.view().downgrade();
 
             // Off: the place is kept, the panel isn't.
-            p.follow(|id| id != "lineage", false, false, &area, window, cx);
+            p.follow(&seating(|id| id != "lineage", false), false, &area, window, cx);
             assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
             assert!(p.on().iter().all(|(n, _)| *n != "FamilyTree"));
             let saved = area.read(cx).dump(cx);
 
             // On again, after the layout was saved and loaded: a new panel in the same tab.
             area.update(cx, |area, cx| area.load(saved, window, cx)).unwrap();
-            p.follow(|_| true, false, false, &area, window, cx);
+            p.follow(&seating(|_| true, false), false, &area, window, cx);
             assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
             let again = slot(&p, "FamilyTree");
             assert!(again.is_shown(area.read(cx), cx));
@@ -399,7 +445,7 @@ mod tests {
             let lore = cx.new(|_| Lore::new());
             let (area, _skin) = DockSkin::dock_area("test", Some(1), window, cx);
             let mut p = PluginPanels::new(Rc::new(LoreHost::new(lore)), Rc::new(|_| {}), cx);
-            p.follow(|_| true, false, false, &area, window, cx);
+            p.follow(&seating(|_| true, false), false, &area, window, cx);
             let layout = ["GraphView", "FamilyTree", "ClaimsView"]
                 .iter()
                 .fold(DockLayout::tabs(), |t, n| t.panel_view(slot(&p, n).view, cx))
@@ -408,21 +454,44 @@ mod tests {
             let before = tabs(area.read(cx), DockPlacement::Center, cx);
             let is_new = |p: &PluginPanels, name: &str| {
                 let seat = p.seats.iter().find(|s| s.panel == name).unwrap();
-                seat.live.as_ref().map(|l| l.new)
+                seat.live.as_ref().map(|l| l.new.is_some())
             };
             assert_eq!(is_new(&p, "FamilyTree"), Some(false));
             assert_eq!(is_new(&p, "widget-gallery.all"), None);
 
-            p.follow(|_| true, true, false, &area, window, cx);
+            p.follow(&seating(|_| true, true), false, &area, window, cx);
             assert_eq!(is_new(&p, "FamilyTree"), Some(true));
             assert_eq!(is_new(&p, "MapView"), Some(false), "it has no 2.0 panel");
             assert!(p.on().iter().any(|(n, _)| *n == "widget-gallery.all"));
             assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
 
-            p.follow(|_| true, false, false, &area, window, cx);
+            p.follow(&seating(|_| true, false), false, &area, window, cx);
             assert_eq!(is_new(&p, "FamilyTree"), Some(false));
             assert!(p.on().iter().all(|(n, _)| *n != "widget-gallery.all"));
             assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
+        });
+    }
+
+    /// A layout from when a package was installed: its tab waits, unseen, for the package.
+    #[gpui_kit::test]
+    fn a_removed_packages_tab_keeps_its_place(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::component::init);
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let lore = cx.new(|_| Lore::new());
+            let (area, _skin) = DockSkin::dock_area("test", Some(1), window, cx);
+            let mut p = PluginPanels::new(Rc::new(LoreHost::new(lore)), Rc::new(|_| {}), cx);
+            p.follow(&seating(|_| true, false), false, &area, window, cx);
+            let layout = DockLayout::tabs().panel_view(slot(&p, "GraphView").view, cx);
+            area.update(cx, |area, cx| area.set_center(layout, window, cx));
+            let saved = serde_json::to_string(&area.read(cx).dump(cx)).unwrap();
+            let gone = saved.replace("GraphView", "gone.panel");
+            let gone: DockAreaState = serde_json::from_str(&gone).unwrap();
+            p.keep_places(&gone, cx);
+            area.update(cx, |area, cx| area.load(gone, window, cx)).unwrap();
+            let now = tabs(area.read(cx), DockPlacement::Center, cx);
+            assert_eq!(now, [(vec!["gone.panel"], 0)]);
+            assert!(p.on().iter().all(|(n, _)| *n != "gone.panel"));
         });
     }
 
@@ -441,7 +510,7 @@ mod tests {
             let lore = cx.new(|_| Lore::new());
             let (area, _skin) = DockSkin::dock_area("test", Some(1), window, cx);
             let mut p = PluginPanels::new(Rc::new(LoreHost::new(lore)), Rc::new(|_| {}), cx);
-            p.follow(|_| true, new, false, &area, window, cx);
+            p.follow(&seating(|_| true, new), false, &area, window, cx);
             let made = p.on();
             let all = p.seats.iter().filter(|s| new || s.old.is_some());
             assert_eq!(made.len(), all.count());
@@ -450,7 +519,7 @@ mod tests {
                 .map(|(n, s)| (*n, s.view.view().downgrade()))
                 .collect();
             drop(made);
-            p.follow(|_| false, new, false, &area, window, cx);
+            p.follow(&seating(|_| false, new), false, &area, window, cx);
             (p, area, views)
         });
         window.run_until_parked();

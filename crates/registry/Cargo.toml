@@ -57,6 +57,7 @@ lorewright-site-plugin = { path = "../plugins/site" }
 lorewright-handout = { path = "../plugins/handout" }
 lorewright-calendar = { path = "../plugins/calendar" }
 lorewright-rpg-pack = { path = "../plugins/rpg-pack" }
+tempfile = "3"
 
 [dev-dependencies]
 toml.workspace = true

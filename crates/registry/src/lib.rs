@@ -2,11 +2,10 @@
 //! from here, so a plugin added to [`list`] is a command, a check, a build step and (with the
 //! `ui` feature) a panel everywhere at once.
 
+pub mod packages;
+
 /// What packaged plugins have printed since this was last asked, for whoever is writing one.
 pub use lorewright_plugin_host::take_log;
-
-use std::collections::BTreeMap;
-use std::sync::OnceLock;
 
 use lorewright_plugin::{Plugin, Plugins, Settings};
 
@@ -76,63 +75,40 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         .collect()
 }
 
-/// Where Lorewright's own plugins are as packages: `$LOREWRIGHT_PACKAGES`, or `packages` beside the
-/// program.
-fn packages_dir() -> Option<std::path::PathBuf> {
-    if let Some(dir) = std::env::var_os("LOREWRIGHT_PACKAGES") {
-        return (!dir.is_empty()).then(|| dir.into());
-    }
-    let dir = std::env::current_exe().ok()?.with_file_name("packages");
-    dir.is_dir().then_some(dir)
-}
-
-/// Lorewright's own plugins that are packages, by id; the same ones for as long as it runs.
-fn packages() -> &'static BTreeMap<&'static str, &'static dyn Plugin> {
-    static ALL: OnceLock<BTreeMap<&'static str, &'static dyn Plugin>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let mut out = BTreeMap::new();
-        for e in packages_dir()
-            .and_then(|d| std::fs::read_dir(d).ok())
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            if !e.path().join("plugin.toml").is_file() {
-                continue;
-            }
-            match lorewright_plugin_host::Package::load(&e.path(), true) {
-                Ok(p) => {
-                    out.insert(p.info().id, p as &'static dyn Plugin);
-                }
-                Err(why) => eprintln!("package not loaded: {why}"),
-            }
-        }
-        out
-    })
-}
-
-/// Lorewright's own plugins as they run: the package of each that has one, or else the one built in.
+/// The plugins that came with Lorewright, as they run: the package of each built-in one that has one,
+/// or else the one built in, then the packages of plugins that aren't built in.
 pub fn bundled() -> Vec<&'static dyn Plugin> {
-    let packages = packages();
-    built_in()
+    let mut packages = packages::bundled().clone();
+    let mut all: Vec<_> = built_in()
         .into_iter()
-        .map(|p| packages.get(p.info().id).copied().unwrap_or(p))
-        .collect()
+        .map(|p| packages.remove(p.info().id).unwrap_or(p))
+        .collect();
+    all.extend(packages.into_values());
+    all
 }
 
-/// Every plugin: Lorewright's own, then each extension installed on this computer.
-pub fn all() -> Plugins {
+/// Every plugin, in the list's order: those that came with Lorewright, then each package and
+/// extension installed on this computer.
+pub fn every() -> Vec<&'static dyn Plugin> {
     let mut list = bundled();
-    for e in lorewright_extension_host::all() {
-        let id = e.info().id;
-        // A built-in plugin's id is taken: such an extension is left out, never run in its name.
+    let packages = packages::installed().into_iter().map(|p| p as _);
+    let extensions = lorewright_extension_host::all().into_iter().map(|e| e as _);
+    for p in packages.chain(extensions) {
+        let p: &'static dyn Plugin = p;
+        let id = p.info().id;
+        // A plugin is never run in another's name, least of all a built-in one's.
         if list.iter().any(|p| p.info().id == id) {
-            eprintln!("extension not loaded: '{id}' is a built-in plugin's name");
+            eprintln!("plugin not loaded: another one is named '{id}'");
             continue;
         }
-        list.push(e);
+        list.push(p);
     }
-    Plugins::new(list)
+    list
+}
+
+/// [`every`] plugin, ready to install.
+pub fn all() -> Plugins {
+    Plugins::new(every())
 }
 
 /// Install what the vault's switched-on plugins add ([`Plugins::install`]), and record the

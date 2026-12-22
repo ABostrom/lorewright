@@ -152,6 +152,10 @@ Pointing at things needs no answer from the panel. A shape's `hover-colour`, `ho
 `hover-size` are how it looks while the user points at it or at a shape it names in `near`; one with
 `only-near` is drawn only then; and with `focus-hover` on the canvas, everything else fades.
 
+Rulers are layers of their own: `space: x` follows the view sideways and stays put up and down, and
+`screen` stays put altogether. Say with `inset-top`, `inset-left` and so on how many pixels they cover,
+and the first view, `keep-inside` and the names of long bars keep clear of them.
+
 Split what changes often from what doesn't: a map's painted picture, its places and the editing
 handles are three layers, so moving a handle asks only for the last one again.
 

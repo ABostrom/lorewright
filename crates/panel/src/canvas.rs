@@ -62,10 +62,11 @@ pub const SHAPES: &[(&str, &[&str])] = &[
     // `anchor`: the part of the label that sits on its point, named as `at` is for a stack; `left`
     // runs on from the point, `center` (without one) lies over it. `dx` and `dy` move it by pixels.
     // `halo`: true for the panel's background behind the text, or a colour for that one. `cull`: left
-    // out where it would lie on a label before it. `width`: cut short with an ellipsis
-    // to fit it, or with `wrap` run onto more lines; measured as `size` is. With two points it
-    // lies along the part of that span on screen (a long bar's name), and `anchor` says where in it:
-    // `left` at its start, `center` in its middle, `right` at its end.
+    // out where it would lie on a label before it, or, with `dots`, on another shape's circle too (one
+    // with its own key is its own). `width`: cut short with an ellipsis to fit it, or with `wrap` run
+    // onto more lines; measured as `size` is. With two points it lies along the part of that
+    // span on screen (a long bar's name), `width` or not, and `anchor` says where in it: `left` at its
+    // start, `center` in its middle, `right` at its end.
     (
         "label",
         &[

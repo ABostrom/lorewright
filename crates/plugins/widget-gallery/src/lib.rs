@@ -272,6 +272,23 @@ impl Gallery {
                     .prop("search", true),
                 ),
                 named(
+                    "Small ones",
+                    row([
+                        select(
+                            "small-select",
+                            "pear",
+                            [option("apple", "Apple"), option("pear", "Pear")],
+                        )
+                        .small(),
+                        input("small-input", "").small(),
+                        button("muted", "+ add").style("ghost").small().muted(),
+                        pick_note("pick-muted", "+ note", "Choose a note")
+                            .style("ghost")
+                            .small()
+                            .muted(),
+                    ]),
+                ),
+                named(
                     "Slider",
                     Node::new("slider")
                         .key("slider")
@@ -459,7 +476,7 @@ impl Gallery {
     }
 
     fn canvas(&self) -> Node {
-        column([canvas(
+        let board = canvas(
             "board",
             at(0., 0.),
             at(100., 60.),
@@ -475,7 +492,24 @@ impl Gallery {
                 text("A pin holds widgets"),
                 button("pinned", "Press").small(),
             ])],
-        ))])
+        ));
+        // Rulers along its top and left, which the rest keeps clear of.
+        let strip = canvas(
+            "strip",
+            at(0., 0.),
+            at(400., 90.),
+            [
+                layer("bars", 1),
+                layer("names", 1).prop("space", "screen"),
+                layer("years", 1).prop("space", "x"),
+            ],
+        )
+        .prop("zoom", "x")
+        .prop("keep-inside", true)
+        .prop("inset-left", 80)
+        .prop("inset-top", 24)
+        .height(130.);
+        column([board, strip])
     }
 
     fn spot(&self, i: usize) -> Point {
@@ -562,6 +596,23 @@ impl Gallery {
         .pad(12.)
         .gap(12.)
     }
+}
+
+/// A bar of the strip, in the lane at `y`.
+fn bar(from: f64, to: f64, y: f64) -> Shape {
+    rect(at(from, y - 9.), at(to, y + 9.))
+        .colour("accent")
+        .prop("rounded", 3)
+}
+
+/// The name of one, at the start of what shows of it.
+fn along(from: f64, to: f64, y: f64, name: &str) -> Shape {
+    let mut l = label(at(from, y), name)
+        .colour("background")
+        .prop("anchor", "left")
+        .prop("dx", 6);
+    l.points.push(at(to, y));
+    l
 }
 
 impl Panel for Gallery {
@@ -658,6 +709,32 @@ impl Panel for Gallery {
                     .prop("dash", true)
                     .prop("curve", "smooth"),
             ],
+            "bars" => vec![
+                bar(20., 260., 12.).fill("accent"),
+                bar(180., 400., 42.).fill("muted").prop("hatch", true),
+                bar(300., 360., 72.).fill("accent"),
+                along(20., 260., 12., "A long reign, named along its bar"),
+                along(300., 360., 72., "A short one, cut to fit").prop("width", 400),
+            ],
+            // The rulers cover what slides under them.
+            "names" => {
+                let mut all = vec![rect(at(0., 0.), at(80., 1000.)).fill("background")];
+                let named = ["Reigns", "Unsure", "Wars"].iter().zip([12., 42., 72.]);
+                all.extend(named.map(|(n, y)| label(at(8., 24. + y), *n).prop("anchor", "left")));
+                all
+            }
+            "years" => {
+                let mut all = vec![rect(at(0., 0.), at(400., 24.)).fill("surface")];
+                all.extend((0..=4).map(|i| {
+                    let x = f64::from(i) * 100.;
+                    let name = format!("Year {x}");
+                    label(at(x, 12.), name)
+                        .colour("muted")
+                        .prop("anchor", "left")
+                        .prop("dx", 4)
+                }));
+                all
+            }
             _ => ["One", "Two", "Three"]
                 .iter()
                 .enumerate()
