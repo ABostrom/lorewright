@@ -1,0 +1,416 @@
+//! Panels in a window: what the mouse and the keyboard do to them, and what they hear of it.
+
+use std::path::PathBuf;
+use std::prelude::v1::test;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use gpui_kit::component::{Root, ThemeMode};
+use gpui_kit::*;
+use lorewright_core::check::{self, Finding, Rule};
+use lorewright_core::snapshot::{self, Snapshot};
+use lorewright_panel::{Cx, Event, Node, Panel, PanelSpec, button, column, input, list, text};
+use lorewright_panel_view::PanelView;
+
+mod desk;
+
+struct Bench<'a> {
+    view: Entity<PanelView>,
+    desk: Rc<desk::Desk>,
+    cx: &'a mut VisualTestContext,
+}
+
+fn open(spec: PanelSpec, cx: &mut TestAppContext) -> Bench<'_> {
+    open_keeping(spec, None, cx)
+}
+
+fn open_keeping(spec: PanelSpec, keeps: Option<PathBuf>, cx: &mut TestAppContext) -> Bench<'_> {
+    // Panels answer from threads of their own.
+    cx.executor().allow_parking();
+    cx.update(|cx| desk::init(ThemeMode::Dark, cx));
+    let desk = desk::Desk::new();
+    let mut view = None;
+    let shown = desk.clone();
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let (bare, v) = desk::panel(spec, shown, keeps, window, cx);
+        view = Some(v);
+        Root::new(bare, window, cx)
+    });
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    let mut b = Bench {
+        view: view.unwrap(),
+        desk,
+        cx,
+    };
+    b.settle();
+    b
+}
+
+fn gallery<'a>(tab: &str, cx: &'a mut TestAppContext) -> Bench<'a> {
+    let mut b = open(lorewright_widget_gallery::spec(), cx);
+    let event = Event::Changed {
+        key: "tabs".into(),
+        value: tab.into(),
+        done: true,
+    };
+    let view = b.view.clone();
+    b.cx.update(|_, cx| view.update(cx, |v, cx| v.send(event, cx)));
+    b.settle();
+    b
+}
+
+impl Bench<'_> {
+    /// Let the panel answer and the window catch up.
+    fn settle(&mut self) {
+        let start = Instant::now();
+        let mut quiet = 0;
+        while quiet < 3 {
+            assert!(start.elapsed() < Duration::from_secs(10), "it never settled");
+            self.cx.run_until_parked();
+            let busy = |v: &PanelView, _: &App| !v.idle() && v.failed().is_none();
+            match self.view.read_with(self.cx, busy) {
+                true => quiet = 0,
+                false => quiet += 1,
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn at(&mut self, key: &str) -> Point<Pixels> {
+        let found = self.cx.debug_bounds(key.to_string().leak());
+        found
+            .unwrap_or_else(|| panic!("'{key}' isn't on screen"))
+            .center()
+    }
+
+    fn click(&mut self, key: &str) {
+        self.click_with(key, Modifiers::default());
+    }
+
+    fn click_with(&mut self, key: &str, mods: Modifiers) {
+        let at = self.at(key);
+        self.cx.simulate_click(at, mods);
+        self.settle();
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    fn shows(&mut self, words: &str) -> bool {
+        self.view.read_with(self.cx, |v, _| {
+            let has = |n: &Node| n.props.text("text").is_some_and(|t| t.contains(words));
+            v.tree().walk().any(has)
+        })
+    }
+
+    /// The gallery says at its foot what it heard last.
+    fn heard(&mut self, words: &str) {
+        let foot = self.view.read_with(self.cx, |v, _| {
+            let last = v.tree().walk().last().unwrap();
+            last.props.text("text").unwrap_or_default().to_string()
+        });
+        assert_eq!(foot, words);
+    }
+}
+
+#[gpui_kit::test]
+fn typing(cx: &mut TestAppContext) {
+    let mut b = gallery("controls", cx);
+    b.click("live");
+    // Faster than the panel answers: nothing typed is lost to an older tree.
+    b.cx.simulate_input("abcdef");
+    b.keys("backspace");
+    assert!(b.shows("5 letters"));
+    b.heard("live is 'abcde' so far");
+
+    // A panel's letter keys are letters while the user types, and its other keys still work.
+    b.click("live");
+    b.keys("n");
+    assert!(b.shows("6 letters"));
+    b.keys("ctrl-g");
+    assert!(b.shows("A tree"), "on the next tab");
+    // Leaving the box sent what was in it, though it has gone.
+    b.heard("live is 'abcden'");
+}
+
+#[gpui_kit::test]
+fn enter_adds_and_empties_the_box(cx: &mut TestAppContext) {
+    let mut b = gallery("controls", cx);
+    b.click("add");
+    b.cx.simulate_input("bone");
+    b.keys("enter");
+    assert!(b.shows("bone"));
+    b.cx.simulate_input("brass");
+    b.keys("enter");
+    assert!(b.shows("brass") && !b.shows("bonebrass"));
+    // The button beside it is pressed too.
+    b.heard("Clicked add-it");
+}
+
+#[gpui_kit::test]
+fn suggestions(cx: &mut TestAppContext) {
+    let mut b = gallery("controls", cx);
+    b.click("suggest");
+    b.cx.simulate_input("b");
+    b.settle();
+    // Amber, bone, brass: the second one down is the last.
+    b.keys("down down enter");
+    b.heard("suggest is 'brass'");
+}
+
+#[gpui_kit::test]
+fn choosing_rows(cx: &mut TestAppContext) {
+    let mut b = gallery("lists", cx);
+    b.click("row-3");
+    b.heard("Selected row-3 in rows");
+    b.click_with("row-5", Modifiers::shift());
+    b.heard("Selected row-3, row-4, row-5 in rows");
+    let ctrl = b.cx.update(|_, cx| Modifiers::secondary_key(cx));
+    b.click_with("row-4", ctrl);
+    b.heard("Selected row-3, row-5 in rows");
+    b.click("row-3");
+    b.keys("down");
+    b.heard("Selected row-4 in rows");
+    b.keys("enter");
+    b.heard("Opened row-4");
+    // Rows that were never drawn are chosen too, and brought into sight.
+    b.keys("shift-end");
+    b.heard("Selected 9996 in rows");
+    b.at("row-9999");
+    b.keys("ctrl-a");
+    b.heard("Selected 10000 in rows");
+}
+
+#[gpui_kit::test]
+fn folding_with_the_keyboard(cx: &mut TestAppContext) {
+    let mut b = gallery("lists", cx);
+    b.click("tree-Dwarves");
+    b.keys("left");
+    b.heard("Folded tree-Dwarves");
+    assert!(b.cx.debug_bounds("tree-Edda Vey").is_none());
+    b.keys("right");
+    b.heard("Unfolded tree-Dwarves");
+    b.at("tree-Edda Vey");
+}
+
+#[gpui_kit::test]
+fn dragging_rows(cx: &mut TestAppContext) {
+    let mut b = gallery("lists", cx);
+    b.click("row-1");
+    b.click_with("row-2", Modifiers::shift());
+    let (from, to) = (b.at("row-2"), b.at("drop"));
+    let none = Modifiers::default();
+    b.cx.simulate_mouse_down(from, MouseButton::Left, none);
+    b.cx.simulate_mouse_move(from + point(px(8.), px(8.)), MouseButton::Left, none);
+    b.cx.simulate_mouse_move(to, MouseButton::Left, none);
+    b.cx.simulate_mouse_up(to, MouseButton::Left, none);
+    b.settle();
+    b.heard("Dropped row:1, row:2 on drop");
+}
+
+#[gpui_kit::test]
+fn a_dialog(cx: &mut TestAppContext) {
+    let mut b = gallery("over", cx);
+    b.click("open-dialog");
+    // The keyboard is in its box, and Enter presses its button.
+    b.keys("end");
+    b.cx.simulate_input("!");
+    b.keys("enter");
+    b.heard("Clicked dialog-ok");
+    b.click("open-dialog");
+    b.keys("escape");
+    b.heard("Dismissed dialog");
+    assert!(!b.shows("Enter presses the button"));
+}
+
+#[gpui_kit::test]
+fn a_menu_opens_on_a_right_click(cx: &mut TestAppContext) {
+    let mut b = gallery("over", cx);
+    let at = b.at("right");
+    b.cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    b.cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+    b.settle();
+    b.keys("down enter");
+    b.heard("right-menu is 'a'");
+}
+
+#[gpui_kit::test]
+fn a_crash_stops_only_the_panel(cx: &mut TestAppContext) {
+    let mut b = gallery("trouble", cx);
+    b.click("crash");
+    let why = b.view.read_with(b.cx, |v, _| v.failed().map(str::to_string));
+    assert_eq!(why.as_deref(), Some("It crashed: someone pressed Crash"));
+    b.click("restart");
+    assert!(b.view.read_with(b.cx, |v, _| v.failed().is_none()));
+    assert!(b.shows("Nothing heard yet"));
+}
+
+#[gpui_kit::test]
+fn a_tab_stays_until_the_next_is_filled(cx: &mut TestAppContext) {
+    let mut b = gallery("trouble", cx);
+    let (slow, over) = (b.at("slow"), b.at("tabs:over"));
+    b.cx.simulate_click(slow, Modifiers::default());
+    // While the panel is still busy.
+    b.cx.simulate_click(over, Modifiers::default());
+    b.cx.run_until_parked();
+    b.at("slow");
+    b.settle();
+    b.at("open-dialog");
+}
+
+#[gpui_kit::test]
+fn quitting_keeps_how_a_panel_was_left(cx: &mut TestAppContext) {
+    let folder = std::env::temp_dir().join(format!("lorewright-quit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut b = open_keeping(lorewright_widget_gallery::spec(), Some(folder.clone()), cx);
+    // Quit at once, with no quiet moment to save in.
+    b.click("tabs:lists");
+    // The gallery's vault has no folder, whose name is always this one.
+    let file = folder.join("cbf29ce484222325/widget-gallery-all.json");
+    let kept = || std::fs::read_to_string(&file).is_ok_and(|t| t.contains("lists"));
+    assert!(!kept());
+    (**b.cx).update(|cx| cx.shutdown());
+    assert!(kept());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Asks for a change the checker objects to, and has a list with gaps.
+struct Spoiler {
+    said: String,
+}
+
+const SPOILER: PanelSpec = PanelSpec {
+    role: "spoiler",
+    title: "Spoiler",
+    tip: "",
+    icon: "bomb",
+    home: lorewright_panel::Dock::Centre,
+    slots: Vec::new(),
+    takes: None,
+    keys: &[],
+    was: &[],
+    make: &|_, _| Box::new(Spoiler { said: "ready".into() }),
+};
+
+impl Panel for Spoiler {
+    fn view(&mut self, _: &Cx) -> Node {
+        column([
+            button("spoil", "Spoil it"),
+            text(self.said.clone()),
+            list("rows", 10, 20.).prop("rev", 1),
+        ])
+    }
+
+    fn rows(&mut self, _: &str, range: std::ops::Range<usize>, _: &Cx) -> Vec<Node> {
+        // Only the first is ready.
+        range
+            .take(1)
+            .map(|i| lorewright_panel::item(format!("r{i}"), [text("row")]))
+            .collect()
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx) {
+        match event {
+            Event::Clicked(_) => {
+                let spoil = |ops: &mut lorewright_core::ops::Ops| {
+                    ops.tx_mut().write("Edda Vey.md", "bad");
+                    Ok(())
+                };
+                cx.change("spoil", "spoil Edda", spoil).unwrap();
+            }
+            Event::Done { result, .. } => {
+                self.said = match result {
+                    Ok(a) => format!("did {}", a.line),
+                    Err(e) => format!("no: {e}"),
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+struct Bad;
+
+impl Rule for Bad {
+    fn kind(&self) -> &'static str {
+        "bad"
+    }
+    fn check(&self, cx: &check::Cx, out: &mut Vec<Finding>) {
+        let bad = cx.vault.notes.iter().filter(|n| n.body.contains("bad"));
+        out.extend(bad.map(|n| Finding::new(&n.rel, "it is bad".into())));
+    }
+}
+
+#[gpui_kit::test]
+fn a_change_that_adds_problems_waits_for_the_user(cx: &mut TestAppContext) {
+    let _rules = snapshot::pin(
+        Snapshot {
+            rules: vec![&Bad],
+            ..Default::default()
+        }
+        .into(),
+    );
+    let mut b = open(SPOILER, cx);
+    b.at("r0");
+    b.click("spoil");
+    assert!(b.shows("ready"));
+    b.keys("escape");
+    assert!(b.shows("no: Nothing was changed"));
+    assert!(b.desk.made.borrow().is_empty());
+
+    b.click("spoil");
+    b.click("anyway");
+    assert!(b.shows("did spoil Edda"));
+    assert_eq!(*b.desk.made.borrow(), ["spoil Edda"]);
+}
+
+/// Made for a later Lorewright, with a widget this one has never heard of.
+struct Later {
+    heard: String,
+}
+
+const LATER: PanelSpec = PanelSpec {
+    role: "later",
+    title: "Later",
+    tip: "",
+    icon: "sparkles",
+    home: lorewright_panel::Dock::Centre,
+    slots: Vec::new(),
+    takes: None,
+    keys: &[],
+    was: &[],
+    make: &|_, _| {
+        Box::new(Later {
+            heard: "ready".into(),
+        })
+    },
+};
+
+impl Panel for Later {
+    fn view(&mut self, _: &Cx) -> Node {
+        let mut fancy = column([input("box", ""), button("go", "Go")]);
+        fancy.kind = "hologram".into();
+        column([fancy, text(self.heard.clone())])
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        match event {
+            Event::Clicked(c) => self.heard = format!("pressed {}", c.key),
+            Event::Changed { value, .. } => self.heard = format!("typed {value:?}"),
+            _ => {}
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_widget_from_a_later_version_shows_what_is_in_it(cx: &mut TestAppContext) {
+    let mut b = open(LATER, cx);
+    b.click("box");
+    b.cx.simulate_input("hello");
+    b.keys("enter");
+    assert!(b.shows("hello"));
+    b.click("go");
+    assert!(b.shows("pressed go"));
+}

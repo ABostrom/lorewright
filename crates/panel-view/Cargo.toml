@@ -8,6 +8,16 @@ license.workspace = true
 [dependencies]
 lorewright-panel = { path = "../panel" }
 gpui-kit = "1"
+async-channel = "2"
+log = "0.4"
+lorewright-core = { path = "../core" }
+lorewright-plugin = { path = "../plugin" }
+lorewright-plugin-ui = { path = "../plugin-ui" }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+regex.workspace = true
+serde = { workspace = true }
+serde_json.workspace = true
 
 [dev-dependencies]
+lorewright-widget-gallery = { path = "../plugins/widget-gallery" }
 gpui-kit = { version = "1", features = ["test-support"] }

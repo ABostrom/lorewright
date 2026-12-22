@@ -12,6 +12,7 @@ mod highlight;
 mod hover;
 mod look;
 mod new_note;
+mod new_panels;
 mod note_actions;
 mod plugin_panels;
 mod plugins;
@@ -26,9 +27,9 @@ mod tasks_bar;
 mod typing_tests;
 mod update;
 mod watch;
-mod wikilinks;
 mod workspaces;
 
+use lorewright_panel_view::wikilinks;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -152,7 +153,7 @@ impl Workspace {
         // The panels of the plugins on in the vault about to open; with none, the defaults.
         let root = start.or_else(config::last_vault);
         let on = plugins::running(root.as_deref());
-        plugin_panels.follow(on, false, &dock_area, window, cx);
+        plugin_panels.follow(on, new_panels::on(), false, &dock_area, window, cx);
         let panels = workspaces::Panels {
             editor: PanelSlot::new(editor.clone(), "Note", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
@@ -553,7 +554,8 @@ impl Workspace {
         let on = plugins::running(self.lore.read(cx).root().as_deref());
         // Let go of the panels listed now, so a dropped one is really gone.
         self.panels.plugins.clear();
-        self.plugin_panels.follow(on, opened, &self.dock_area, window, cx);
+        self.plugin_panels
+            .follow(on, new_panels::on(), opened, &self.dock_area, window, cx);
         self.panels.plugins = self.plugin_panels.on();
         cx.notify();
     }
@@ -804,6 +806,7 @@ impl Workspace {
     /// button where each used to have its own.
     fn views_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity().downgrade();
+        let statuses = self.plugin_panels.statuses(cx);
         let views: Vec<(&'static str, &'static str)> = self
             .panels
             .plugins
@@ -811,8 +814,7 @@ impl Workspace {
             .filter(|(panel, _)| {
                 // The core panels are in the Panels list instead, and views with a status button
                 // (Publish) open from the bottom bar.
-                !workspaces::CORE_PANELS.contains(panel)
-                    && !self.plugin_panels.statuses().any(|(p, _)| p == *panel)
+                !workspaces::CORE_PANELS.contains(panel) && !statuses.iter().any(|(p, _)| p == panel)
             })
             .map(|(panel, slot)| (*panel, slot.title))
             .collect();
@@ -1141,8 +1143,9 @@ impl Render for Workspace {
         // Plugin views' status buttons (Publish (3) · 1 to pull), for plugins that are on.
         let plugin_status: Vec<_> = self
             .plugin_panels
-            .statuses()
-            .filter_map(|(panel, status)| Some((panel, status(cx)?)))
+            .statuses(cx)
+            .into_iter()
+            .filter_map(|(panel, button)| Some((panel, button?)))
             .map(|(panel, b)| {
                 Button::new(SharedString::from(format!("status-{panel}")))
                     .xsmall()
@@ -1322,7 +1325,8 @@ fn main() {
     crashlog::init();
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        // All of them, since a plugin's panel names its icons in words.
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             look::init(cx);

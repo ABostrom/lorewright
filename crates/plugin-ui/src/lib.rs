@@ -13,9 +13,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use gpui_kit::component::IconName;
 pub use gpui_kit::component::dock::DockPlacement;
 use gpui_kit::component::dock::{BasePanelView, DockArea, Panel, panel_handle};
+pub use gpui_kit::component::{Icon, IconName};
 use gpui_kit::{App, Context, Entity, Hsla, SharedString, Subscription, Window, actions};
 
 // The app's own actions that a view may also answer, so a key press reaches whichever has focus.
@@ -41,6 +41,8 @@ pub enum HostEvent {
     QueryHandedOver,
     /// The saved views changed (see [`Host::saved_views`]).
     ViewsChanged,
+    /// The checker went over the vault: [`Host::findings`] may be different.
+    Checked,
     /// Saved view `k` was chosen to be shown (the Outliner's list): the content browser loads it.
     ViewChosen(usize),
     /// Something a view is unlikely to care about (saved queries and the like).
@@ -172,8 +174,8 @@ pub type Observer = Rc<dyn Fn(&mut App, Box<dyn Fn(&mut App)>) -> Subscription>;
 #[derive(Clone)]
 pub struct StatusButton {
     pub label: SharedString,
-    pub icon: Option<IconName>,
-    pub tooltip: &'static str,
+    pub icon: Option<Icon>,
+    pub tooltip: SharedString,
     /// Draw it outlined, to ask for attention.
     pub loud: bool,
 }

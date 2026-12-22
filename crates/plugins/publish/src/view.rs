@@ -35,8 +35,8 @@ pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
         }
         Some(StatusButton {
             label: label.into(),
-            icon: Some(IconName::Github),
-            tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
+            icon: Some(IconName::Github.into()),
+            tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere".into(),
             loud: behind > 0,
         })
     })
