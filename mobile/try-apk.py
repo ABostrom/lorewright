@@ -87,6 +87,7 @@ def search_and_read(tag):
 
 adb("wait-for-device")
 adb("install", "-r", sys.argv[1])
+adb("shell", "cmd", "uimode", "night", "no")  # the phone in light mode; the app stays dark
 start = ("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 adb(*start)
 tap(wait("the first screen", field, 120))
