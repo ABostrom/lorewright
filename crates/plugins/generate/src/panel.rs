@@ -355,7 +355,8 @@ impl Panel for GeneratePanel {
         // Made at a map point, nothing starts from a note, so every one fits.
         page.extend(self.offers(cx.note.filter(|_| !self.at_point || point.is_none())));
         page.extend(self.drafted());
-        scroll("generate", page).gap(12.).pad(16.)
+        // The room round the page scrolls with it, so nothing is cut off short of the panel's edge.
+        scroll("generate", [column(page).gap(10.5).pad(14.)])
     }
 }
 
@@ -368,7 +369,7 @@ impl GeneratePanel {
         let rows = |all: &[&Entry], ok| all.iter().map(|e| self.offer(e, ok)).collect::<Vec<_>>();
         let mut out = Vec::new();
         if !fit.is_empty() {
-            out.push(column(rows(&fit, true)).gap(4.));
+            out.push(column(rows(&fit, true)).gap(3.5));
         } else if !self.catalog.is_empty() {
             out.push(small(
                 "Nothing here starts from this note: open the kind of note a generator below starts from.",
@@ -377,7 +378,7 @@ impl GeneratePanel {
         if !rest.is_empty() {
             let mut list = vec![small("Need another note open")];
             list.extend(rows(&rest, false));
-            out.push(column(list).gap(4.));
+            out.push(column(list).gap(3.5));
         }
         out
     }
@@ -470,7 +471,7 @@ impl GeneratePanel {
             };
             all.push(button(format!("stage:{stage}"), label).style(style).small());
         }
-        (all.len() > 1).then(|| row(all).prop("wrap", true).gap(4.))
+        (all.len() > 1).then(|| row(all).prop("wrap", true).gap(3.5))
     }
 
     fn conflicts(&self, out: &Outcome) -> Option<Node> {
@@ -490,7 +491,7 @@ impl GeneratePanel {
             );
             list.push(text(line).colour("danger"));
         }
-        Some(column(list).gap(4.))
+        Some(column(list).gap(3.5))
     }
 
     /// One note it would make.
@@ -529,8 +530,8 @@ impl GeneratePanel {
             all.push(small(format!("Left for you: {}", d.ask.join(", "))));
         }
         card(all)
-            .gap(4.)
-            .pad(8.)
+            .gap(3.5)
+            .pad(7.)
             .prop("border", if picked { "accent" } else { "border" })
     }
 }
@@ -540,7 +541,7 @@ fn gaps(out: &Outcome) -> Option<Node> {
     let gaps: std::collections::BTreeSet<&String> = out.drafts.iter().flat_map(|m| &m.draft.gaps).collect();
     (!gaps.is_empty()).then(|| {
         let lines = gaps.into_iter().map(|g| small(g.as_str()));
-        column(std::iter::once(strong("Gaps in the lore")).chain(lines)).gap(4.)
+        column(std::iter::once(strong("Gaps in the lore")).chain(lines)).gap(3.5)
     })
 }
 
