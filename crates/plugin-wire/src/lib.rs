@@ -359,7 +359,18 @@ macro_rules! conversions {
                     at: to_point(at),
                     more: Vec::new(),
                 }),
-                E::Camera { canvas, camera } => W::Camera((canvas, to_camera(camera))),
+                E::Camera {
+                    canvas,
+                    camera,
+                    width,
+                    height,
+                } => W::Camera(wp::Sight {
+                    canvas,
+                    camera: to_camera(camera),
+                    width,
+                    height,
+                    more: Vec::new(),
+                }),
                 E::Dismissed { key } => W::Dismissed(key),
                 E::Command { name, key, shape } => W::Command(wp::Pressed {
                     name,
@@ -430,9 +441,11 @@ macro_rules! conversions {
                     shape: h.shape,
                     at: from_point(h.at),
                 },
-                W::Camera((canvas, camera)) => E::Camera {
-                    canvas,
-                    camera: from_camera(camera),
+                W::Camera(s) => E::Camera {
+                    canvas: s.canvas,
+                    camera: from_camera(s.camera),
+                    width: s.width,
+                    height: s.height,
                 },
                 W::Dismissed(key) => E::Dismissed { key },
                 W::Command(c) => E::Command {

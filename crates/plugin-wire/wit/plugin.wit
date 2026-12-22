@@ -360,6 +360,8 @@ interface panels {
     }
     record drop { items: list<string>, key: string, shape: string, at: point, more: list<prop> }
     record change-of { key: string, value: value, done: bool, more: list<prop> }
+    /// A canvas's camera, and how many pixels the canvas is.
+    record sight { canvas: string, camera: camera, width: f32, height: f32, more: list<prop> }
     record hover { canvas: string, shape: string, at: point, more: list<prop> }
     record pressed { name: string, key: string, shape: string, more: list<prop> }
     record answer { line: string, json: option<string>, more: list<prop> }
@@ -374,7 +376,7 @@ interface panels {
         dragged(drag),
         dropped(drop),
         hovered(hover),
-        camera(tuple<string, camera>),
+        camera(sight),
         dismissed(string),
         command(pressed),
         tick(string),

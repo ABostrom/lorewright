@@ -214,7 +214,7 @@ pub fn handle(at: Point) -> Shape {
 /// `focus-hover`: while the user points at a shape, those not lit fade ([`SHAPE_COMMON`]).
 /// `hover`: send [`crate::Event::Hovered`], for `shapes` as the pointer comes to one, or for `points`
 /// as it moves at all (tracing a line to the pointer). `watch-camera`: send [`crate::Event::Camera`] when it
-/// comes to rest.
+/// comes to rest and when the canvas has another size.
 pub fn canvas(key: &str, from: Point, to: Point, layers: impl IntoIterator<Item = Node>) -> Node {
     Node::new("canvas")
         .key(key)
