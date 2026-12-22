@@ -377,7 +377,7 @@ impl HistoryPanel {
                 .colour(colour)
         };
         let fields = c.fields.iter().map(|f| {
-            let name = text(format!("{}:", f.field)).style("strong");
+            let name = text(format!("{}:", f.field)).style("small");
             let (was, is) = (value(&f.before, "danger"), value(&f.after, "success"));
             row([name, was, text("->").style("small"), is]).prop("wrap", true)
         });
@@ -388,15 +388,20 @@ impl HistoryPanel {
             Some(b'@') => text("…").muted(),
             _ => text(l),
         });
-        let lines = column(lines.map(|l| l.style("mono"))).gap(0.);
+        // Notes are prose, which a fixed width only makes longer.
+        let lines = column(lines.map(|l| l.style("small"))).gap(2.);
         let back = button("restore", format!("Put back version {}", p.version.n))
             .small()
             .disabled(self.putting.is_some())
             .tip("Make the note as it was then. Undo takes it back; nothing is committed.");
         let head = small(&format!("VERSION {} -> NOW", p.version.n));
-        column([head].into_iter().chain(fields).chain([lines, row([back])]))
+        let all = column([head].into_iter().chain(fields).chain([lines, row([back])]));
+        // A line down the side ties it to its version.
+        let side = Node::new("divider").prop("axis", "y");
+        row([side, all.gap(4.).grow()])
+            .prop("align", "stretch")
             .pad(8.)
-            .gap(2.)
+            .gap(8.)
     }
 
     fn deleted_tab(&self) -> Node {
@@ -446,8 +451,11 @@ fn shown<T>(read: &Read<Vec<T>>) -> Result<&[T], Node> {
 
 impl Panel for HistoryPanel {
     fn view(&mut self, _: &Cx) -> Node {
+        // How the last restore went, under the tabs.
+        let said = || text(&self.said).style("small").muted().pad(8.);
+        let said = || (!self.said.is_empty()).then(said);
         let on = |id: &str, body: &dyn Fn() -> Node| match self.left.tab == id {
-            true => vec![body()],
+            true => said().into_iter().chain([body()]).collect(),
             false => Vec::new(),
         };
         let all = tabs(
@@ -459,9 +467,7 @@ impl Panel for HistoryPanel {
                 tab("since", "Since", on("since", &|| self.since_tab())),
             ],
         );
-        let said = text(&self.said).style("small").muted().prop("pad-x", 8);
-        let said = (!self.said.is_empty()).then_some(said);
-        column(said.into_iter().chain([all.grow()])).grow()
+        column([all.grow()]).grow()
     }
 
     fn rows(&mut self, list: &str, range: std::ops::Range<usize>, cx: &Cx) -> Vec<Node> {
