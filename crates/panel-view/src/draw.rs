@@ -571,11 +571,17 @@ impl PanelView {
                 let Some(s) = self.controls.selects.get(&node.key) else {
                     return Drawn::of(Empty);
                 };
-                let select = Select::new(&s.state)
-                    .small()
+                let select = Select::new(&s.state);
+                let small = p.flag("small");
+                let select = if small { select.xsmall() } else { select.small() }
                     .placeholder(text("placeholder"))
                     .disabled(p.flag("disabled"));
-                Drawn::Around(self.field(node, at).child(select))
+                // In a row it is as wide as its words, up to the width of a box.
+                let d = match at.across && !says_width(node) {
+                    true => div().min_w(px(40.)).max_w(px(FIELD)),
+                    false => self.field(node, at),
+                };
+                Drawn::Around(d.child(select))
             }
             "input" => self.draw_input(node, at, window, cx),
             "slider" => {
@@ -825,7 +831,9 @@ impl PanelView {
         } else if let Some(tip) = p.text("tip") {
             b = b.accessibility_label(tip.to_string());
         }
-        b.selected(p.flag("selected"))
+        let hue = p.text("colour").and_then(|c| colour(c, &self.env.host, cx));
+        b.when_some(hue, |b, c| b.text_color(c))
+            .selected(p.flag("selected"))
             .disabled(p.flag("disabled"))
             .when(wide, |b| b.w_full())
     }
@@ -926,11 +934,8 @@ impl PanelView {
     /// The room a box or drop-down takes when it doesn't say: a row's share, or a column's width.
     fn field(&self, node: &Node, at: Place) -> Div {
         let d = div().flex().flex_col().justify_center().min_w(px(40.));
-        let says = ["width", "grow", "max-width"]
-            .iter()
-            .any(|p| node.props.get(p).is_some());
-        match at.across && !says {
-            true => d.w(px(180.)).flex_shrink(1.),
+        match at.across && !says_width(node) {
+            true => d.w(px(FIELD)).flex_shrink(1.),
             false => d,
         }
     }
@@ -993,6 +998,14 @@ impl PanelView {
         }
         Drawn::Around(d)
     }
+}
+
+/// How wide a box in a row is when it doesn't say.
+const FIELD: f32 = 180.;
+
+fn says_width(node: &Node) -> bool {
+    let props = ["width", "grow", "max-width"];
+    props.iter().any(|p| node.props.get(p).is_some())
 }
 
 /// A widget as an element: either a box of its own, which takes the widget's size and colours, or

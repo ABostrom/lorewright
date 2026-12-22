@@ -272,6 +272,23 @@ impl Gallery {
                     .prop("search", true),
                 ),
                 named(
+                    "Small ones",
+                    row([
+                        select(
+                            "small-select",
+                            "pear",
+                            [option("apple", "Apple"), option("pear", "Pear")],
+                        )
+                        .small(),
+                        input("small-input", "").small(),
+                        button("muted", "+ add").style("ghost").small().muted(),
+                        pick_note("pick-muted", "+ note", "Choose a note")
+                            .style("ghost")
+                            .small()
+                            .muted(),
+                    ]),
+                ),
+                named(
                     "Slider",
                     Node::new("slider")
                         .key("slider")
