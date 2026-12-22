@@ -34,7 +34,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            build-essential ca-certificates curl dotnet-sdk-8.0 file git jq pkg-config unzip \
+            build-essential ca-certificates curl dotnet-sdk-8.0 file git jq patchelf pkg-config unzip \
             libfontconfig-dev libfreetype-dev libvulkan-dev libwayland-dev libx11-xcb-dev \
             libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
       - uses: actions/checkout@v4

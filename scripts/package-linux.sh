@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Linux app as an AppImage that updates itself, and the command line tool. Run it on Linux
-# with Rust, .NET 8 and the two web targets, after scripts/build-web.sh (see .github/workflows/linux.yml):
+# with Rust, .NET 8, patchelf and the two web targets, after scripts/build-web.sh (see .github/workflows/linux.yml):
 #
 #   scripts/package-linux.sh <version>
 #
@@ -28,6 +28,14 @@ cargo run --release -p lorewright-plugin-host --example pack -- \
 cp -r "$cli/packages" "$app/"
 "$cli/lorewright" plugins --check
 strip "$app/Lorewright" "$cli/lorewright"
+# Two of the window's libraries that not every desktop has. Found by a path in the program, not by
+# LD_LIBRARY_PATH, which git and the browser would get from it too.
+mkdir "$app/lib"
+for lib in libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
+  cp -L "$(ldconfig -p | awk -v l="$lib" '$1 == l && /x86-64/ {print $NF; exit}')" "$app/lib/"
+done
+patchelf --set-rpath '$ORIGIN/lib' "$app/Lorewright"
+patchelf --set-rpath '$ORIGIN' "$app/lib/"*
 
 tar -czf dist/lorewright-linux-x64.tar.gz -C "$cli" lorewright packages
 command -v vpk >/dev/null || dotnet tool install -g vpk ${VPK_VERSION:+--version "$VPK_VERSION"}

@@ -109,7 +109,7 @@ LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
 A release has them in a `packages` folder beside its programs, each with its `plugin.toml`. Their code, as
 `plugin.wasm` and, compiled ahead for that system, `plugin.cwasm`, is together in one file there,
 `code-<hash>.tar.zst`: the plugins have much of it in common, so it takes about a quarter of the room. The
-first start unpacks it into `lorewright/shipped` in the user's cache folder, and nothing is compiled then.
+first start unpacks it into `lorewright/plugins/shipped` in the user's cache folder, and nothing is compiled then.
 (`pack` makes that with `--compile <target>`. Without it a package has its `plugin.wasm` beside its
 `plugin.toml`, and as with one whose compiled code can't be used, it is compiled at its first use and kept.)
 
