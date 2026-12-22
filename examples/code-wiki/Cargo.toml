@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # In a repository of your own, both are:
-# { git = "https://github.com/ABostrom/lorewright", branch = "v2" }
+# { git = "https://github.com/ABostrom/lorewright", branch = "main" }
 lorewright-plugin-kit = { path = "../../crates/plugin-kit" }
 lorewright-sync-api = { path = "../../crates/sync/api" }
 serde = { version = "1", features = ["derive"] }

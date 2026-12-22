@@ -17,7 +17,7 @@
 #
 # What it publishes, the same as release.yml did on main:
 #   - a Velopack release v<version> (Setup.exe, Portable.zip, the update package) that installed
-#     copies update to; pre-releases are v<a>.<b>.<c+1>-pre.<n>, just above the newest v* tag
+#     copies update to; pre-releases are v<a>.<b>.<c+1>-pre.<n>, just above the newest v* tag (2.0.0-pre.<n> until v2.0.0)
 #   - Lorewright-windows-x64.zip and lorewright-linux-x64.tar.gz on the "latest" pre-release
 #
 # Where: $RELEASES_REPO (default ABostrom/lorewright, where the app looks for updates).
@@ -136,7 +136,10 @@ else
          gh api "repos/$OLD_REPO/releases?per_page=100" --jq '.[].tag_name' 2>/dev/null || true; } \
     | sed -n 's/.*-pre\.\([0-9]*\)$/\1/p' | sort -n | tail -1)
   n=$(( ${n:-0} + 1 ))
-  if [ -z "$last" ]; then
+  coming=2.0.0 # as COMING in release.yml: until it is tagged, builds are its pre-releases
+  if [ -z "$(git tag -l "v$coming")" ]; then
+    v="$coming-pre.$n"
+  elif [ -z "$last" ]; then
     v="0.1.$n"
   else
     IFS=. read -r a b c <<< "${last#v}"; c="${c%%-*}"
