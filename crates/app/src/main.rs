@@ -1370,6 +1370,8 @@ fn main() {
 
             let bounds = Bounds::centered(None, size(px(1500.), px(950.)), cx);
             let options = WindowOptions {
+                // How a Linux desktop ties the window to its menu entry and icon.
+                app_id: Some("Lorewright".into()),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(800.), px(500.))),
                 inactive_frame_interval: Some(background::INACTIVE_FRAME),

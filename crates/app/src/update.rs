@@ -1,5 +1,5 @@
 //! Updates from GitHub releases (Velopack). Only an installed copy updates itself; a copy run from
-//! an unzipped folder just runs. Checks at start and every few hours after (or when asked), downloads
+//! an unzipped folder just runs. On Linux an AppImage is an installed copy, and replaces its own file. Checks at start and every few hours after (or when asked), downloads
 //! in the background, and the top bar offers "Restart to update" when one is ready. Each check shows
 //! in the bottom bar's tasks, with how it went.
 //!
@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI16, Ordering};
 
-use velopack::sources::GithubSource;
+use velopack::sources::{GithubSource, HttpSource};
 use velopack::{Error, UpdateCheck, UpdateInfo, UpdateManager};
 
 /// Where releases are published: the code repo itself, which is public. Copies from before the
@@ -19,8 +19,16 @@ const REPO: &str = "https://github.com/ABostrom/lorewright";
 const OLD_RELEASES: &str = "https://github.com/ABostrom/lorewright-releases";
 
 fn manager_for(url: &str) -> Result<UpdateManager, Error> {
-    let prerelease = crate::config::channel() == crate::config::Channel::Latest;
-    UpdateManager::new(GithubSource::new(url, None, prerelease), None, None)
+    match crate::config::channel() {
+        crate::config::Channel::Latest => UpdateManager::new(GithubSource::new(url, None, true), None, None),
+        // GithubSource only looks among the ten newest releases, which are soon all pre-releases.
+        // GitHub keeps this address on the newest tagged one.
+        crate::config::Channel::Stable => UpdateManager::new(
+            HttpSource::new(format!("{url}/releases/latest/download")),
+            None,
+            None,
+        ),
+    }
 }
 
 fn manager() -> Option<UpdateManager> {

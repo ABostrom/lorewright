@@ -26,6 +26,17 @@ for you alone (no administrator prompt), adds a Start menu entry and keeps itsel
 **Windows, portable.** Download `Lorewright-windows-x64.zip`, unzip it anywhere and run
 `Lorewright.exe`. A portable copy never updates itself; download a new zip when you want one.
 
+**Linux.** Download `Lorewright.AppImage`, allow it to run and open it:
+
+```
+chmod +x Lorewright.AppImage
+./Lorewright.AppImage
+```
+
+It is the whole app in one file, for 64-bit PCs with Ubuntu 22.04, Debian 12, Fedora 36 or anything newer, and it
+keeps itself up to date where it is. If it says it needs FUSE, install your system's `fuse3` package, or run it with
+`--appimage-extract-and-run`. It needs a graphics driver with Vulkan or OpenGL, which desktop systems come with.
+
 **The command line.** The Windows app ships the tool beside it as `lorewright-cli.exe`
 (`%LOCALAPPDATA%\Lorewright\current\lorewright-cli.exe` for an installed copy). On Linux, download
 `lorewright-linux-x64.tar.gz`, unpack it and put `lorewright` on your `PATH` (a link to it will do), leaving the `packages` folder

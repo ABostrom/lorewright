@@ -17,6 +17,10 @@ Normally nothing needs doing: the release workflow builds and publishes a pre-re
 [ABostrom/lorewright](https://github.com/ABostrom/lorewright/releases). To cut a stable release, bump `version` in `Cargo.toml`
 and push a tag such as `v1.1.0`. The script below is the fallback for when Actions can't run.
 
+The Linux app and command line tool are built by `scripts/package-linux.sh` on Ubuntu 22.04
+(`.github/workflows/linux.yml`), opened once with `scripts/try-linux-app.sh`, and added to the release
+after the Windows app. The script below doesn't make the Linux app.
+
 ## Steps
 
 1. `scripts/release-local.sh --setup` once: MinGW, Wine, .NET and vpk, wasm-bindgen.

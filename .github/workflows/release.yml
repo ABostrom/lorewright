@@ -1,5 +1,5 @@
-# Builds the Windows app (and the Linux CLI, for building websites in a vault's CI) on GitHub's
-# runners and publishes it to this repo's releases, where installed copies look for updates.
+# Builds the Windows and Linux apps (and the Linux CLI, for building websites in a vault's CI) on
+# GitHub's runners and publishes them to this repo's releases, where installed copies look for updates.
 # Every push to main makes a pre-release (the "latest" channel); a v* tag makes a proper release
 # (the "stable" channel). scripts/release-local.sh builds the same files on Linux when needed.
 name: release
@@ -23,7 +23,7 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  # Worked out once, so the Windows app and the Linux CLI of one build carry the same version.
+  # Worked out once, so everything one build publishes carries the same version.
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -155,43 +155,33 @@ jobs:
           gh release view latest -R "$PUBLISH_REPO" >/dev/null 2>&1 || gh release create latest -R "$PUBLISH_REPO" --prerelease --title "Latest build" --notes "Built from the newest commit on main. Download the zip, unzip it anywhere and run Lorewright.exe."
           gh release upload latest -R "$PUBLISH_REPO" dist/Lorewright-windows-x64.zip --clobber
 
-  # The CLI for Linux, so a vault's CI can build its website: `lorewright site --public`.
-  linux-cli:
+  # The app for Linux, and the CLI, which a vault's CI builds its website with: `lorewright site --public`.
+  linux:
     needs: version
+    uses: ./.github/workflows/linux.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  # Added to the release the windows job made, so a Linux build that fails holds no Windows one up.
+  linux-release:
+    needs: [version, windows, linux]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     env:
+      GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: The core as WebAssembly (for `lorewright site`)
-        uses: taiki-e/install-action@v2
+      - uses: actions/download-artifact@v4
         with:
-          tool: wasm-bindgen@0.2.130
-      - run: rustup target add wasm32-unknown-unknown wasm32-wasip2 && sh scripts/build-web.sh
-        shell: bash
-      - name: Stamp the version into the build
-        shell: bash
+          name: Lorewright-linux
+          path: dist
+      - name: Publish the Linux app (installed copies pick it up)
         run: |
-          sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" Cargo.toml
-          grep -m1 '^version' Cargo.toml
-      - run: cargo build --release -p lorewright
-      - name: Package, with Lorewright's own plugins beside the program
-        run: |
-          mkdir -p dist && cp target/release/lorewright dist/
-          cargo run --release -p lorewright-plugin-host --example pack -- packages dist/packages --compile x86_64-unknown-linux-gnu
-          dist/lorewright plugins --check
-          tar -czf lorewright-linux-x64.tar.gz -C dist lorewright packages
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lorewright-linux-x64
-          path: lorewright-linux-x64.tar.gz
-      - name: Add it to the "latest" pre-release
+          # releases.linux.json last: it is what installed copies look for.
+          cd dist/releases-linux
+          gh release upload "v$VERSION" -R "$PUBLISH_REPO" ./*.AppImage ./*.nupkg ../lorewright-linux-x64.tar.gz --clobber
+          gh release upload "v$VERSION" -R "$PUBLISH_REPO" releases.linux.json --clobber
+      - name: Add the CLI to the "latest" pre-release
         if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          # Whichever job gets here first makes the release; the other just adds to it.
-          gh release view latest -R "$PUBLISH_REPO" >/dev/null 2>&1 || gh release create latest -R "$PUBLISH_REPO" --prerelease --title "Latest build" --notes "Built from the newest commit on main. Download the zip, unzip it anywhere and run Lorewright.exe." || true
-          for i in 1 2 3 4 5; do gh release upload latest -R "$PUBLISH_REPO" lorewright-linux-x64.tar.gz --clobber && break; sleep 20; done
+          for i in 1 2 3 4 5; do gh release upload latest -R "$PUBLISH_REPO" dist/lorewright-linux-x64.tar.gz --clobber && break; sleep 20; done
