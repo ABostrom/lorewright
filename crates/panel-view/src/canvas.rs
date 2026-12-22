@@ -73,7 +73,7 @@ pub struct Canvas {
     focus: FocusHandle,
     watched: bool,
     /// The camera the panel last heard of.
-    told: Option<Camera>,
+    told: Option<(Camera, geom::P)>,
     rest: Option<Task<()>>,
     /// The shape whose tip is due or showing, and whether it shows yet.
     tip: Option<(Spot, bool)>,
@@ -244,9 +244,9 @@ impl Canvas {
             });
         }
 
-        let camera = self.board.view.camera();
-        if self.watched && self.board.view.ready() && self.told != Some(camera) {
-            self.told = Some(camera);
+        let sight = (self.board.view.camera(), self.board.view.size);
+        if self.watched && self.board.view.ready() && self.told != Some(sight) {
+            self.told = Some(sight);
             // Replacing the task stops the one before, so only the last move is told.
             self.rest = Some(cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(REST_AFTER).await;
@@ -256,6 +256,8 @@ impl Canvas {
                         Event::Camera {
                             canvas: c.board.key.clone(),
                             camera: c.board.view.camera(),
+                            width: c.board.view.size[0] as f32,
+                            height: c.board.view.size[1] as f32,
                         },
                     )
                 });

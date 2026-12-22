@@ -247,7 +247,11 @@ impl Work {
         };
         let world = self.world.clone();
         let mut panel = self.timed(|_| make(&world.cx(), saved));
+        let (requests, _) = self.event(&mut *panel, Event::Started);
         self.draw(&mut *panel, 0);
+        if !requests.is_empty() {
+            self.say(Said::Asked(requests));
+        }
         self.waiting.fetch_sub(1, Ordering::Relaxed);
         while let Ok(first) = asked.recv() {
             let mut batch = vec![first];
@@ -271,6 +275,16 @@ impl Work {
         let r = f(self);
         set(&self.busy, None);
         r
+    }
+
+    /// Tell the panel something: what it asks for, and whether to draw it again.
+    fn event(&mut self, panel: &mut dyn Panel, event: Event) -> (Vec<Request>, bool) {
+        let world = self.world.clone();
+        self.timed(|_| {
+            let mut cx = world.cx();
+            panel.event(event, &mut cx);
+            cx.finish()
+        })
     }
 
     fn say(&self, said: Said) {
@@ -298,12 +312,7 @@ impl Work {
             if let Some(event) = event {
                 // Counts from before the change could reach past the end of what is there now.
                 let must = matches!(event, Event::VaultChanged);
-                let world = self.world.clone();
-                let (asked, redraw) = self.timed(|_| {
-                    let mut cx = world.cx();
-                    panel.event(event, &mut cx);
-                    cx.finish()
-                });
+                let (asked, redraw) = self.event(panel, event);
                 requests.extend(asked);
                 *draw |= redraw || must;
             } else {

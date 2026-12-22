@@ -138,7 +138,7 @@ checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 
 [[package]]
 name = "calendar"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-calendar",
  "lorewright-plugin-kit",
@@ -162,7 +162,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "claim-tools"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-knowledge",
  "lorewright-plugin-kit",
@@ -258,7 +258,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "export"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-export",
  "lorewright-plugin-kit",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "generate"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-generate",
  "lorewright-plugin-kit",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "gm-notes"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-gm-notes",
  "lorewright-plugin-kit",
@@ -351,7 +351,7 @@ dependencies = [
 
 [[package]]
 name = "graph"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-graph",
  "lorewright-plugin-kit",
@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "handout"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-handout",
  "lorewright-plugin-kit",
@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "import"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-import",
  "lorewright-plugin-kit",
@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "knowledge"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-knowledge",
  "lorewright-plugin-kit",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "lineage"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-lineage",
  "lorewright-plugin-kit",
@@ -532,7 +532,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lore-rules"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-lore-rules",
  "lorewright-plugin-kit",
@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "map"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-map",
  "lorewright-plugin-kit",
@@ -1278,7 +1278,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "roles"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-roles",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "rpg"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-rpg-pack",
@@ -1407,7 +1407,7 @@ checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
 name = "site"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-site-plugin",
@@ -1421,7 +1421,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "stamp"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-stamp",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "ties"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-ties",
@@ -1485,7 +1485,7 @@ dependencies = [
 
 [[package]]
 name = "timeline"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-timeline",
@@ -1562,7 +1562,7 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
 name = "vault-rules"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-vault-rules",
@@ -1812,7 +1812,7 @@ dependencies = [
 
 [[package]]
 name = "writing-aids"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-writing-aids",

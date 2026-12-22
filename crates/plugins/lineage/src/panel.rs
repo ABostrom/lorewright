@@ -20,12 +20,12 @@ use crate::tree::{
 };
 
 // The tree is laid out in pixels, and shrunk whole when it doesn't fit.
-const CARD_W: f32 = 132.;
-const CARD_H: f32 = 44.;
-const COL_GAP: f32 = 16.;
-const ROW_GAP: f32 = 46.;
+const CARD_W: f64 = 132.;
+const CARD_H: f64 = 44.;
+const COL_GAP: f64 = 16.;
+const ROW_GAP: f64 = 46.;
 /// Bare room kept round the tree.
-const MARGIN: f32 = 12.;
+const MARGIN: f64 = 12.;
 
 pub fn spec() -> PanelSpec {
     PanelSpec {
@@ -559,9 +559,9 @@ impl Places {
     /// The corners of the whole tree, with some room round it.
     fn bounds(&self) -> (Point, Point) {
         let all = || self.0.values();
-        let x = all().map(|p| p.x.abs()).fold(0., f32::max) + CARD_W / 2. + MARGIN;
-        let top = all().map(|p| p.y).fold(0., f32::min) - MARGIN;
-        let bottom = all().map(|p| p.y).fold(0., f32::max) + CARD_H + MARGIN;
+        let x = all().map(|p| p.x.abs()).fold(0., f64::max) + CARD_W / 2. + MARGIN;
+        let top = all().map(|p| p.y).fold(0., f64::min) - MARGIN;
+        let bottom = all().map(|p| p.y).fold(0., f64::max) + CARD_H + MARGIN;
         (at(-x, top), at(x, bottom))
     }
 }
@@ -571,10 +571,10 @@ impl FamilyPanel {
     fn places(&self, v: &Vault, c: usize) -> Places {
         let mut out = BTreeMap::new();
         for (g, row) in lay_out(&self.family, v, c, self.up, self.down).rows {
-            let first = -(row.len() as f32 - 1.) / 2.;
+            let first = -(row.len() as f64 - 1.) / 2.;
             for (k, i) in row.into_iter().enumerate() {
-                let x = (first + k as f32) * (CARD_W + COL_GAP);
-                out.insert(i, at(x, g as f32 * (CARD_H + ROW_GAP)));
+                let x = (first + k as f64) * (CARD_W + COL_GAP);
+                out.insert(i, at(x, g as f64 * (CARD_H + ROW_GAP)));
             }
         }
         Places(out)
@@ -688,7 +688,7 @@ impl FamilyPanel {
                 .prop("rounded", 2)
                 .prop("opacity", faded),
         );
-        let mut write = |t: String, y: f32, size: f32, colour: &str, strong: bool| {
+        let mut write = |t: String, y: f64, size: f32, colour: &str, strong: bool| {
             let s = part(label(at(left + 12., top + y), t))
                 .size(size)
                 .colour(colour)
