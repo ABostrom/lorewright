@@ -26,14 +26,15 @@ together.
 | `retype` | `note` or `where`, `add`, `drop` |
 | `write` | `note`, `section` (or `whole`), `text`, `append` |
 
+`in` is the folder a new note goes in; without it, the note lands at the top of the vault.
 `lorewright apply --help` lists every op and its keys.
 
 ## Examples
 
 ```json
-{"op":"new","traits":["settlement"],"name":"Ashwick","in":"Places","set":{"continent":"Pyrosia"}}
+{"op":"new","traits":["settlement"],"name":"Ashwick","in":"Places","set":{"province":"Greyfen"}}
 {"op":"set","note":"Ashwick","field":"size","values":["village"]}
-{"op":"add","where":"house == [[House Orien]]","field":"tags","items":["orien"]}
+{"op":"add","where":"affiliation contains [[Tidewardens]]","field":"tags","items":["warden"]}
 {"op":"rename","note":"Ashwick","to":"Ashwick Ford","alias":true}
 {"op":"write","note":"Ashwick Ford","section":"History","text":"Built where the old ford was."}
 ```

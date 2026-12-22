@@ -44,9 +44,9 @@ want. Notes you leave out stay as they are, and the checker doesn't count them a
   ([[Undo and the journal]]).
 - **Renames are safe**: every link (wikilinks and Markdown's `[text](note.md)`), anchor and map pin
   follows ([[Rename and move notes]]).
-- **Built in, not plugins:** maps, timeline, calendar, family trees, generators, handouts, git
+- **It comes with** maps, timeline, calendar, family trees, generators, handouts, git
   sync and a website.
-- **Settings are the app's**, kept in `%APPDATA%\Lorewright`, not in the vault.
+- **Settings are the app's**, kept in the [[App settings folder]], not in the vault.
 
 **Obsidian things it doesn't do (yet)**: community plugins (Lorewright has its own
 [[Packages|plugins]]), DataviewJS (other [[Dataview queries]] work), and Canvas.

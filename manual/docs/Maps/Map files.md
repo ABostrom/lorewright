@@ -8,8 +8,8 @@ format: json
 plugin: "[[Map plugin]]"
 written_by: both
 covers:
-  - crates/build/src/map.rs
-  - crates/build/src/atlas.rs
+  - crates/plugins/map/data/src/map.rs
+  - crates/plugins/map/data/src/atlas.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Map files
@@ -28,8 +28,8 @@ plugin is on; [[Stale map pin]] finds the ones left behind).
 
 ```json
 {
-  "of": "Lion's Rest",
-  "image": "../images/maps/Lion's Rest.jpg",
+  "of": Harrowmouth,
+  "image": "../images/maps/Harrowmouth.jpg",
   "features": {
     "Old Gate":   { "kind": "point", "at": [0.41, 0.63] },
     "Silver Run": { "kind": "line",  "parts": [[[0.10, 0.20], [0.15, 0.25]]] },

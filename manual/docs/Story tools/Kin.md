@@ -30,7 +30,7 @@ cousins "once removed", in-laws and step-kin, in words ("husband's nephew").
 ## Examples
 
 ```
-lorewright kin "Kheros Medani" --up 2 --down 1
-lorewright relation "Kheros Medani" "Trelib Medani"
-lorewright family "House Medani" --steps 3     # a mermaid chart to paste into a note
+lorewright kin "Isolde Marrin" --up 2 --down 1
+lorewright relation "Edda Marrin" "Wren Marrin"
+lorewright family "Wren Marrin" --steps 3     # a mermaid chart to paste into a note
 ```

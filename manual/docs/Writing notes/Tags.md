@@ -20,12 +20,12 @@ A note's tags are its `tags:` field plus every `#tag` word in its body, without 
 
 - The [[Content Browser]] has a TAGS section: click a tag to narrow the list.
 - Queries test them as the `tags` pseudo-field: `tags contains reviewed`.
-- A tag can't hold a space: in `tags: [House Medani]` the list item is one tag, but `#House Medani`
-  in the text is the tag `House` followed by the word Medani. Use `house-medani`.
+- A tag can't hold a space: in `tags: [House Vey]` the list item is one tag, but `#House Vey`
+  in the text is the tag `House` followed by the word Vey. Use `house-vey`.
 
 ## Examples
 
 ```
 lorewright query 'tags contains reviewed' --select name
-lorewright add tags reviewed --where 'waterway && continent == [[Pyrosia]]'
+lorewright add tags reviewed --where 'waterway && kind == river'
 ```

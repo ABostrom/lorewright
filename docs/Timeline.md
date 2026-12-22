@@ -29,7 +29,7 @@ Which fields count is set in the calendar file's `[fields]` table; the defaults 
 |---|---|
 | `11500` | that year on the one absolute count |
 | `2A 450`, `450 2A` | year 450 of the age tagged `2A` (needs the calendar file) |
-| `2A 450 Emberfall 14` | a day, once the calendar has months |
+| `2A 450 Harvest 14` | a day, once the calendar has months |
 | `2A late`, `2A early`, `2A mid` | the last, first or middle third of the age: a soft bar |
 | `2A 400s`, `11500s` | a century or decade: a soft bar |
 | `c. 450`, `around 450` | roughly: a soft bar a little either side |
@@ -74,12 +74,12 @@ note = "The Third Age"
 vague = true               # order only, never years
 
 [[month]]
-name = "Emberfall"
+name = "Harvest"
 days = 30
 
 [[festival]]
 name = "Night of Ash"
-month = "Emberfall"
+month = "Harvest"
 day = 14
 
 [fields]                   # which fields hold what (these are the defaults)

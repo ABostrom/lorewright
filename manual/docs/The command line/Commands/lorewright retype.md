@@ -33,7 +33,7 @@ Add or drop traits.
 ## Examples
 
 ```
-lorewright retype Ashwick --add landmark
+lorewright retype Ashwick --add region
 lorewright retype --where 'feature && kind contains forest' --add region
 ```
 

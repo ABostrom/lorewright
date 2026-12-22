@@ -30,7 +30,7 @@ Every stance on the claim, then who holds it through their groups.
 ## Examples
 
 ```
-lorewright who-knows "Kas#^kas-chose"
+lorewright who-knows "The Drowning#^gate-rotten"
 ```
 
 ## Notes

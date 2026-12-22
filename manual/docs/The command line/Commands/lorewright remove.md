@@ -32,7 +32,7 @@ Like `add`
 ## Examples
 
 ```
-lorewright remove "House Orien" members "Ammon Vey"
+lorewright remove "Salt Company" leadership "Linnet Quill"
 lorewright remove tags draft --where 'status == canon'
 ```
 

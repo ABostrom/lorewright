@@ -88,10 +88,10 @@ Put a note on a place's map as a point: at "x,y" (map fractions), or on a free s
 
 ```
 lorewright maps list
-lorewright maps new "Lion's Rest" plan.jpg
-lorewright maps place "Lion's Rest" "Old Gate" --at 0.41,0.63
+lorewright maps new Harrowmouth plan.jpg
+lorewright maps place Harrowmouth "Old Gate" --at 0.41,0.63
 lorewright maps find "Old Gate"
-lorewright maps fill 0.19,0.69 --save Vasir
+lorewright maps fill 0.19,0.69 --save Greyfen
 ```
 
 ## Notes

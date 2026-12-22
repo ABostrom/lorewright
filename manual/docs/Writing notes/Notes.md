@@ -36,12 +36,12 @@ in one go, and journalled so it can be undone ([[Undo and the journal]]).
 ```markdown
 ---
 components: [settlement]
-province: "[[Vasir]]"
+province: "[[Greyfen]]"
 size: town
 aliases:
   - Old Ashwick
 ---
 # Ashwick
 
-A ford town on the [[Saffron River]].
+A ford town on the [[River Carrow]].
 ```

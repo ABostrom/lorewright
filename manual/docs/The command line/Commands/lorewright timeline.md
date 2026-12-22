@@ -32,7 +32,7 @@ Dated notes in order (ages, events, lives), in the world's own dates.
 
 ```
 lorewright timeline
-lorewright timeline --where event --from "2A 1" --to "2A 999"
+lorewright timeline --where event --from 100 --to 215
 ```
 
 ## Notes

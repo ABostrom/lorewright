@@ -19,8 +19,8 @@ mention into a link.
 **From the command line**:
 
 ```
-lorewright mentions "Saffron River"           # list them
-lorewright mentions "Saffron River" --link    # link every one, as one change
+lorewright mentions "River Carrow"           # list them
+lorewright mentions "River Carrow" --link    # link every one, as one change
 ```
 
 Whole words only, one mention a line, and never inside an existing link.

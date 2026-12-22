@@ -28,14 +28,15 @@ Pictures and other files may sit anywhere in the folder (usually `images/` besid
 | `maps/` | the world map and maps of places ([[Map files]]) |
 | `exports/` | handouts and exports Lorewright writes on request (ignored by git) |
 
-Never read: `.obsidian`, `.smart-connections`, `.trash`, and any hidden folder, `node_modules` or
-`__pycache__` when looking for pictures.
+Hidden folders (any whose name starts with a dot, `.obsidian` included) never hold notes. Nor are
+`AGENTS.md`, `CLAUDE.md` and `GEMINI.md` notes when they sit at the top of a vault without a `docs/`
+folder: they are there for AI agents ([[Use Lorewright from scripts and agents]]).
 
 A vault is usually a git repository too. Lorewright doesn't need one, but [[Publish and Pull]]
 and [[Sync]] do.
 
 The app's own settings (theme, keys, window layout, the last vault) are kept outside the vault, in
-`%APPDATA%\Lorewright` on Windows, so a vault never carries one person's preferences.
+the [[App settings folder]], so a vault never carries one person's preferences.
 
 ## Examples
 

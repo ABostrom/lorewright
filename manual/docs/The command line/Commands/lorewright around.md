@@ -37,8 +37,8 @@ Notes tied by frontmatter fields all the way come first; those reached through s
 ## Examples
 
 ```
-lorewright around Vasir --depth 2
-lorewright around Vasir --fields province,inside --no-text
+lorewright around Greyfen --depth 2
+lorewright around Greyfen --fields province,inside --no-text
 ```
 
 ## Notes

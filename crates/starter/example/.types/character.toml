@@ -6,6 +6,8 @@ colour = { dark = "#7FB2E5", light = "#2160A0" }
 [fields]
 affiliation = { type = "list<link>", to = ["faction"] }
 location = { type = "link", to = ["region", "settlement"], place = true }
+born = { type = "text", note = "in the world's own dating" }
+died = { type = "text" }
 living_status = { type = "enum", values = ["living", "deceased", "unknown"] }
 spouse = { type = "link", to = ["character"] }
 parents = { type = "list<link>", to = ["character"] }

@@ -21,11 +21,11 @@ same shape: it changes only the fields you changed and leaves every other key wh
 
 Conventions Lorewright follows when it writes, and that the checker and other tools expect:
 
-- Links are quoted: `province: "[[Vasir]]"`.
+- Links are quoted: `province: "[[Greyfen]]"`.
 - Lists go one item per line:
   ```yaml
   leadership:
-    - "[[Kheros Medani]]"
+    - "[[Isolde Marrin]]"
   ```
 - An empty value is `''`; an empty list is `[]`.
 - `components:` can be a list on one line, `[settlement, landmark]`, or one per line.
@@ -40,11 +40,11 @@ searchable and queryable; `lorewright set` refuses to *add* a field no trait has
 ```yaml
 ---
 components: [character]
-house: "[[House Orien]]"
 affiliation:
-  - "[[The Ember Court]]"
-role: steward
-born: 2A 412
+  - "[[Tidewardens]]"
+location: "[[Harrowmouth]]"
+born: 171
+living_status: living
 status: draft
 ---
 ```
