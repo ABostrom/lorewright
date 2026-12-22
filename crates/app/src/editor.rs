@@ -23,6 +23,7 @@ use crate::state::{Lore, LoreEvent, find_again, name_of};
 use crate::wikilinks;
 use lorewright_panel_view::callouts::{self, Folds};
 
+mod embeds;
 mod live;
 
 actions!(note_editor, [GoToHeading, NoteFromSelection]);
@@ -100,6 +101,7 @@ pub struct NoteEditor {
     awaiting_check: bool,
     /// The callouts of this note folded or opened by hand in the preview.
     folds: Folds,
+    embeds: embeds::Embeds,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -112,6 +114,13 @@ struct Drawn {
     /// The vault its Dataview queries were answered from, by its stamp; 0 when it has none.
     vault: u64,
     text: String,
+}
+
+/// The Markdown with its queries answered. The blocks that have panels stay as written, for
+/// [`NoteEditor::live_in`].
+fn as_answered(md: &str, vault: &lorewright_core::Vault, note: Option<usize>) -> String {
+    let reader = lorewright_dataview::Reader::new(vault, lorewright_core::visibility::Trust::Full);
+    reader.leaves_live().draw(md, note)
 }
 
 /// How long a draw of the preview waits for the plugins before it goes ahead with what it has.
@@ -289,6 +298,7 @@ impl NoteEditor {
             drawing: None,
             awaiting_check: false,
             folds: Folds::default(),
+            embeds: Default::default(),
             _autosave: None,
             _subs: subs,
         };
@@ -1283,7 +1293,7 @@ impl NoteEditor {
             let (tx, rx) = std::sync::mpsc::channel();
             let job = cx.background_spawn(async move {
                 let asked = match &vault {
-                    Some(v) => lorewright_dataview::draw(&source, v, note),
+                    Some(v) => as_answered(&source, v, note),
                     None => source.clone(),
                 };
                 let text = snapshot::with(plugins.clone(), || render::prepare(&asked));
@@ -1410,16 +1420,18 @@ impl NoteEditor {
         .detach();
     }
 
-    fn preview(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text(cx);
         let body = self.drawn_body(lorewright_core::note::split_frontmatter(&text).1, cx);
         let shown = self.shown(&body, cx);
+        self.begin_embeds();
+        let live = self.live_in(&shown.text, window, cx);
         let text: SharedString = shown.text.into();
         let view =
             TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), text.clone()).selectable(true);
         let scroll = self.preview_scroll.clone();
         let view = self
-            .dress(view, &shown.callouts, text, cx)
+            .dress(view, &shown.callouts, live, text, cx)
             // A footnote's number, or its way back, was clicked: bring its line into the upper part.
             .on_reveal(move |line, window, _| {
                 let seen = scroll.bounds();
@@ -1427,12 +1439,14 @@ impl NoteEditor {
                 scroll.set_offset(point(px(0.), to.clamp(-scroll.max_offset().y, px(0.))));
                 window.refresh();
             });
+        let views = self.type_views(window, cx);
+        self.end_embeds();
         div()
             .id("preview-scroll")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.preview_scroll)
-            .child(div().px_6().py_4().max_w(px(860.)).child(view))
+            .child(div().px_6().py_4().max_w(px(860.)).child(view).children(views))
     }
 
     /// Markdown as notes are written, made into Markdown a `TextView` can draw: links to notes,
@@ -1481,6 +1495,7 @@ impl NoteEditor {
         &self,
         view: TextView,
         callouts: &[callouts::Callout],
+        live: Vec<callouts::Live>,
         whole: SharedString,
         cx: &mut Context<Self>,
     ) -> TextView {
@@ -1567,6 +1582,7 @@ impl NoteEditor {
             title: Arc::new(links.clone()),
             turn: Arc::new(turn),
             other: crate::look::colour("callout"),
+            live: live.into(),
         };
         callouts::dress(links(view), callouts, how)
     }
@@ -1739,14 +1755,17 @@ impl Render for NoteEditor {
             );
 
         let content = match mode {
-            Mode::Preview => div().size_full().child(self.preview(cx)).into_any_element(),
+            Mode::Preview => div()
+                .size_full()
+                .child(self.preview(window, cx))
+                .into_any_element(),
             Mode::Live => self.live_view(window, cx),
             Mode::Markdown => self.source(cx).into_any_element(),
             Mode::Split => h_flex()
                 .size_full()
                 .child(div().flex_1().h_full().min_w_0().child(self.source(cx)))
                 .child(div().w(px(1.)).h_full().bg(cx.theme().border))
-                .child(div().flex_1().h_full().min_w_0().child(self.preview(cx)))
+                .child(div().flex_1().h_full().min_w_0().child(self.preview(window, cx)))
                 .into_any_element(),
         };
 

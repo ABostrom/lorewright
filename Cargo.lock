@@ -4714,6 +4714,7 @@ name = "lorewright-details"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-fields",
  "lorewright-panel",
  "lorewright-plugin",
 ]
@@ -4745,6 +4746,14 @@ dependencies = [
  "lorewright-site",
  "regex",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-fields"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
 ]
 
 [[package]]
@@ -4977,6 +4986,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-note-block"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+]
+
+[[package]]
 name = "lorewright-outliner"
 version = "0.1.0"
 dependencies = [
@@ -5158,6 +5174,7 @@ dependencies = [
  "lorewright-stamp",
  "lorewright-sync-api",
  "lorewright-sync-plugin",
+ "lorewright-tables",
  "lorewright-ties",
  "lorewright-timeline",
  "lorewright-vault-rules",
@@ -5287,6 +5304,19 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "lorewright-tables"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-fields",
+ "lorewright-note-block",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

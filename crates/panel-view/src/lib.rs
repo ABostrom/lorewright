@@ -4,6 +4,7 @@
 mod ask;
 pub mod callouts;
 pub mod canvas;
+mod cells;
 mod control;
 mod draw;
 mod env;
@@ -19,7 +20,7 @@ mod view;
 pub mod wikilinks;
 mod write;
 
-pub use env::{Env, Seats, Topics};
+pub use env::{Env, Inline, Seats, Topics};
 pub use view::{PanelView, made};
 
 use gpui_kit::component::ActiveTheme as _;

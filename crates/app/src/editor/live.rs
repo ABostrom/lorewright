@@ -237,6 +237,7 @@ impl NoteEditor {
             .then(|| typing_lines(&text, &self.live.blocks, self.editor.read(cx).selected_range()));
 
         let mut column = v_flex().w_full().px_6().py_4().max_w(px(860.));
+        self.begin_embeds();
         let mut drawing = Drawing::default();
         let mut before: Option<Block> = None;
         let mut placed = typing.is_none();
@@ -252,7 +253,7 @@ impl NoteEditor {
                     // A picture or an embedded note stays in sight under its Markdown.
                     if block.lines == *lines
                         && self.live.source(i).trim_start().starts_with("![")
-                        && let Some((_, _, inside)) = self.drawn_view(i, &mut drawing, cx)
+                        && let Some((_, _, inside)) = self.drawn_view(i, &mut drawing, window, cx)
                     {
                         let kinds = (block.kind, block.kind);
                         column = column.child(self.piece(Piece::Beside, kinds, None, inside, cx));
@@ -261,7 +262,7 @@ impl NoteEditor {
                     continue;
                 }
             }
-            let (view, inside) = match self.drawn_view(i, &mut drawing, cx) {
+            let (view, inside) = match self.drawn_view(i, &mut drawing, window, cx) {
                 Some((md, state, inside)) => (Some((md, state)), inside),
                 None => (None, self.quiet(i, cx)),
             };
@@ -278,6 +279,8 @@ impl NoteEditor {
                     .child("Click here to write."),
             );
         }
+        column = column.children(self.type_views(window, cx));
+        self.end_embeds();
         self.live.views = drawing.views;
         self.ask_plugins(drawing.missing, cx);
 
@@ -305,6 +308,7 @@ impl NoteEditor {
         &mut self,
         i: usize,
         to: &mut Drawing,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(String, Entity<TextViewState>, AnyElement)> {
         if matches!(self.live.blocks[i].kind, Kind::Fields | Kind::Comment) {
@@ -328,9 +332,11 @@ impl NoteEditor {
             .remove(&key)
             .unwrap_or_else(|| cx.new(|cx| TextViewState::markdown(&md, cx).hit_testable(true)));
         to.views.insert(key, state.clone());
+        let live = self.live_in(&md, window, cx);
         let view = self.dress(
             TextView::new(&state),
             &shown.callouts,
+            live,
             self.live.words.clone(),
             cx,
         );
@@ -514,9 +520,7 @@ impl NoteEditor {
                     .into_iter()
                     .map(|(from, b)| {
                         let drawn = match (from, &vault) {
-                            (Some((_, note)), Some(v)) => {
-                                render::prepare(&lorewright_dataview::draw(&b, v, note))
-                            }
+                            (Some((_, note)), Some(v)) => render::prepare(&super::as_answered(&b, v, note)),
                             _ => render::prepare(&b),
                         };
                         (b, (from, drawn))

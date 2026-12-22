@@ -210,6 +210,8 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
     // A Dataview query on a public page finds only what the public may read.
     let reader = if opts.public { Trust::Public } else { Trust::Full };
     let queries = lorewright_dataview::Reader::new(vault, reader);
+    // What a kind of note shows under its text: a house its members.
+    let schema = lorewright_core::Schema::load(&vault.root.join(".types")).ok();
 
     let mut notes = Vec::with_capacity(shown_list.len());
     for &i in &shown_list {
@@ -220,7 +222,8 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
             n.body.clone()
         };
         let asked = queries.draw(&render::without_title(&body, &n.stem), Some(i));
-        let h = to_html(&asked, &links);
+        let below = schema.as_ref().map(|s| queries.views(s, i)).unwrap_or_default();
+        let h = to_html(&(asked + &below), &links);
         let mut targets = lorewright_core::note::links(&body);
         for (_, v) in &n.meta {
             targets.extend(lorewright_core::note::links(v));

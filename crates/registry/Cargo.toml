@@ -22,6 +22,7 @@ lorewright-code-wiki = { path = "../plugins/code-wiki" }
 lorewright-stamp = { path = "../plugins/stamp" }
 lorewright-widget-gallery = { path = "../plugins/widget-gallery" }
 lorewright-writing-aids = { path = "../plugins/writing-aids" }
+lorewright-tables = { path = "../plugins/tables" }
 lorewright-sync-plugin = { path = "../plugins/sync" }
 lorewright-publish = { path = "../plugins/publish" }
 lorewright-lineage = { path = "../plugins/lineage" }

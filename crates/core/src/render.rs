@@ -13,6 +13,11 @@
 //! that shows notes can draw it. A block whose renderer fails is left as it was, and the trouble
 //! is reported under `lorewright hooks`.
 
+use std::sync::Arc;
+
+use crate::Vault;
+use crate::visibility::Trust;
+
 /// One code-block language a plugin draws.
 #[derive(Clone, Copy)]
 #[non_exhaustive]
@@ -33,6 +38,33 @@ impl Renderer {
     ) -> Renderer {
         Renderer { lang, about, run }
     }
+}
+
+/// A code-block language that is a view of the vault: a table of notes, a board. The app shows the
+/// plugin's own panel in its place, which can be edited; everything else that shows notes has it
+/// drawn once, as Markdown.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct LiveBlock {
+    /// The word after the opening fence: `table`.
+    pub lang: &'static str,
+    pub draw: DrawLive,
+}
+
+/// The vault as the reader may see it, who they are, the note the block is in and the block's text,
+/// to Markdown. Nothing at all when there is nothing to show.
+pub type DrawLive = Arc<dyn Fn(&Vault, Trust, Option<usize>, &str) -> Result<String, String> + Send + Sync>;
+
+impl LiveBlock {
+    pub fn new(lang: &'static str, draw: DrawLive) -> LiveBlock {
+        LiveBlock { lang, draw }
+    }
+}
+
+/// The languages that are views of the vault now, as the plugins that are on have them.
+pub fn live_blocks() -> Vec<LiveBlock> {
+    let now = crate::snapshot::current();
+    now.live_blocks.iter().map(|(_, b)| b.clone()).collect()
 }
 
 /// Whether any plugin may change what [`prepare`] is given (so it isn't just a copy).
