@@ -11,6 +11,23 @@ pub fn checked(vault: &Vault, needs: &Needs, change: Change) -> Result<Change, S
     for e in &change.edits {
         allowed(vault, needs, &e.rel).map_err(|why| format!("it may not write {}: {why}", e.rel))?;
     }
+    // The history of names is kept from these, so they must say what the edits do.
+    let edit = |rel: &str| change.edits.iter().find(|e| e.rel == rel);
+    for (from, to) in &change.moved {
+        // One note may move twice in a change: only where it began and ended has an edit.
+        let left =
+            edit(from).is_some_and(|e| e.before.is_some()) || change.moved.iter().any(|(_, t)| t == from);
+        let came = edit(to).is_some_and(|e| e.after.is_some()) || change.moved.iter().any(|(f, _)| f == to);
+        if !left || !came {
+            return Err(format!("it says {from} moved to {to}, and its edits don't"));
+        }
+    }
+    for (name, rel) in &change.created {
+        let moved_on = change.moved.iter().any(|(from, _)| from == rel);
+        if !moved_on && !edit(rel).is_some_and(|e| e.after.is_some()) {
+            return Err(format!("it says it made {name} at {rel}, and its edits don't"));
+        }
+    }
     Ok(change)
 }
 
@@ -40,11 +57,13 @@ fn allowed(vault: &Vault, needs: &Needs, rel: &str) -> Result<(), String> {
         _ if note => vault.docs.clone(),
         _ => return Err("it is neither a note nor in a folder the plugin says it writes".into()),
     };
-    // A link on the way could still lead out. The part of the path that is there already mustn't.
+    // A link on the way, or the file itself, could still lead out. What is there already mustn't.
     let file = vault.path_of(rel);
-    let there = file.ancestors().skip(1).find(|p| p.exists());
+    let there = file.ancestors().find(|p| p.symlink_metadata().is_ok());
     let inside = match (there.map(Path::canonicalize), base.canonicalize()) {
         (Some(Ok(at)), Ok(base)) => at.starts_with(&base) || base.starts_with(&at),
+        // A link to nothing.
+        (Some(Err(_)), _) => false,
         // Nothing on disk: a vault held in memory, or a folder still to be made.
         _ => true,
     };
@@ -102,6 +121,10 @@ mod tests {
         {
             std::os::unix::fs::symlink(root.join(".git"), root.join("maps/link")).unwrap();
             assert!(!ok("../maps/link/hooks/pre-commit"));
+            for (to, name) in [(".git/config", "config.json"), ("gone", "gone.json")] {
+                std::os::unix::fs::symlink(root.join(to), root.join("maps").join(name)).unwrap();
+                assert!(!ok(&format!("../maps/{name}")), "{name}");
+            }
         }
     }
 }

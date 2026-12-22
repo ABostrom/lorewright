@@ -89,15 +89,19 @@ macro_rules! conversions {
         fn to_value(v: p::Value) -> wt::Value {
             match v {
                 p::Value::Flag(b) => wt::Value::Flag(b),
+                p::Value::Int(n) => wt::Value::Int(n),
                 p::Value::Number(n) => wt::Value::Number(n),
                 p::Value::Text(t) => wt::Value::Text(t),
                 p::Value::Texts(t) => wt::Value::Texts(t),
+                // `Value` may grow, but this crate is built with the one it converts.
+                other => wt::Value::Text(format!("{other:?}")),
             }
         }
 
         fn from_value(v: wt::Value) -> p::Value {
             match v {
                 wt::Value::Flag(b) => p::Value::Flag(b),
+                wt::Value::Int(n) => p::Value::Int(n),
                 wt::Value::Number(n) => p::Value::Number(n),
                 wt::Value::Text(t) => p::Value::Text(t),
                 wt::Value::Texts(t) => p::Value::Texts(t),

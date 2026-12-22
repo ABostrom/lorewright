@@ -12,7 +12,8 @@ package lorewright:plugin@2.0.0-alpha.1;
 
 /// Shapes shared by the rest.
 interface types {
-    variant value { flag(bool), number(f64), text(string), texts(list<string>) }
+    /// `int` is exact; read a number from either.
+    variant value { flag(bool), int(s64), number(f64), text(string), texts(list<string>) }
     record prop { name: string, value: value }
 
     /// How far a reader is trusted, least first. What is hidden from one level is hidden from those
@@ -28,7 +29,7 @@ interface types {
     record change {
         label: string,
         edits: list<edit>,
-        /// Notes renamed or moved, from and to, for the history of names.
+        /// Notes renamed or moved, from and to, for the history of names. The edits must do the same.
         moved: list<tuple<string, string>>,
         /// Notes made: name and path.
         created: list<tuple<string, string>>,

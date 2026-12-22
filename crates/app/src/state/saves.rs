@@ -287,7 +287,6 @@ impl Lore {
     /// Bring the rest in line with a note just written.
     fn saved(&mut self, rel: &str, files: &[String], cx: &mut Context<Self>) {
         self.note_written(files);
-        self.last_write = Instant::now();
         let read = self.vault.as_mut().is_some_and(|v| {
             v.index_of(rel)
                 .is_some_and(|i| Arc::make_mut(v).reload(i).is_ok())
@@ -465,7 +464,6 @@ impl Lore {
         match change.write(self.journal.as_ref()) {
             Ok(done) => {
                 self.note_written(&done.files);
-                self.last_write = Instant::now();
                 self.reload_here(cx);
             }
             Err(e) => hook::follow_up_failed(&e),

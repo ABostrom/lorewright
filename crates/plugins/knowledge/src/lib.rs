@@ -198,7 +198,7 @@ impl Plugin for KnowledgePlugin {
                 label: "Claim",
                 about: "Something said about the world, with its truth and who tells or believes it",
                 colour: "#C98A1B",
-                icon: "message-circle-question",
+                icon: "message-circle-question-mark",
             },
             Callout {
                 name: "account",

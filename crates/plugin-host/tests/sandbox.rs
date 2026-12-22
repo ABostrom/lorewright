@@ -70,6 +70,17 @@ fn vault() -> (tempfile::TempDir, Vault) {
         std::fs::write(p, text).unwrap();
     };
     write("docs/Edda.md", "Open.\nSECRET she is the heir.");
+    write(
+        "docs/Hid.md",
+        "---\npublish: false\n---\nUnpublished ![[plan.png]].",
+    );
+    write(
+        "docs/Map.md",
+        "---\nimage: images/port.png\n---\nOf ![[World.jpg]].",
+    );
+    for f in ["images/World.jpg", "images/plan.png", "images/port.png"] {
+        write(f, "");
+    }
     write("maps/world.json", "{}");
     write(".git/config", "password");
     write("private/diary.txt", "mine");
@@ -157,6 +168,30 @@ fn its_changes_stay_where_it_may_write() {
 }
 
 #[test]
+fn a_dry_run_leaves_its_folders_alone_too() {
+    let p = package!();
+    let (dir, v) = vault();
+    let cx = CommandCx {
+        dry_run: true,
+        ..CommandCx::new(&v.root, &v, None, "misbehave")
+    };
+    let words = ["save", "/vault/maps/world.json"].map(String::from);
+    assert!(p.commands()[0].call(&cx, &words).is_err());
+    let world = dir.path().join("maps/world.json");
+    assert_eq!(std::fs::read_to_string(world).unwrap(), "{}");
+}
+
+#[test]
+fn it_cannot_invent_history() {
+    let p = package!();
+    let (_dir, v) = vault();
+    for (from, to) in [("Edda.md", "../../../etc/x.md"), ("Nobody.md", "Moved.md")] {
+        let why = run(p, &v, &["move", from, to]).unwrap_err();
+        assert!(why.contains("its edits don't"), "{why}");
+    }
+}
+
+#[test]
 fn contracts_go_in_out_and_never_round() {
     let p = package!();
     let (_dir, v) = vault();
@@ -178,7 +213,17 @@ fn contracts_go_in_out_and_never_round() {
         );
         // Less trusted readers' vault is cut before it goes in, and there are no files beside it.
         assert!(say(Trust::Full, "notes").unwrap().contains("heir"));
-        assert_eq!(say(Trust::Public, "notes").unwrap().trim(), "Open.");
+        assert!(say(Trust::Full, "notes").unwrap().contains("Unpublished"));
+        assert!(say(Trust::Full, "files").unwrap().contains("private/diary.txt"));
+        for reader in [Trust::Shared, Trust::Public] {
+            let notes = say(reader, "notes").unwrap();
+            assert!(notes.contains("Open.") && notes.contains("World"), "{notes}");
+            assert!(
+                !notes.contains("heir") && !notes.contains("Unpublished"),
+                "{notes}"
+            );
+            assert_eq!(say(reader, "files").unwrap(), "images/World.jpg images/port.png");
+        }
         assert!(say(Trust::Full, "disk").unwrap().starts_with("Ok"));
         assert!(say(Trust::Public, "disk").unwrap().starts_with("Err"));
         assert_eq!(visibility::cut("a\nSECRET b", Trust::Full), "a\nSECRET b");
