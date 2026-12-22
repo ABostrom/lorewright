@@ -471,6 +471,63 @@ fn keys_are_about_the_shape_last_clicked_while_it_is_there() {
 }
 
 #[test]
+fn pointing_at_a_shape_changes_how_it_and_those_near_it_look() {
+    let of = |keys: &[&str]| keys.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+    let shapes = vec![
+        circle(at(10., 10.), 3.)
+            .key("a")
+            .fill("muted")
+            .prop("hover-fill", "accent"),
+        line([at(10., 10.), at(90., 10.)], 1.)
+            .prop("near", of(&["a", "b"]))
+            .prop("hover-size", 2),
+        label(at(50., 20.), "kin")
+            .prop("near", of(&["a"]))
+            .prop("only-near", true),
+        circle(at(10., 10.), 9.)
+            .key("ring")
+            .prop("near", of(&["a"]))
+            .prop("only-near", true),
+        circle(at(90., 10.), 3.).key("b").prop("hover-colour", "text"),
+    ];
+    let mut b = board(|n| n, shapes);
+    let looks = |b: &Board| -> Vec<_> {
+        let l = &b.layers[0];
+        let name = |i: Option<shape::Ink>| i.map(|i| l.inks[i as usize].to_string()).unwrap_or_default();
+        l.items
+            .iter()
+            .filter(|i| b.draws(i))
+            .map(|i| b.look(i))
+            .map(|i| (i.size, name(i.colour), name(i.fill)))
+            .collect()
+    };
+    let (none, muted, accent) = (String::new, || "muted".to_string(), || "accent".to_string());
+    let plain = [(3., none(), muted()), (1., none(), none()), (3., none(), none())];
+    assert_eq!(looks(&b), plain);
+    // What isn't drawn can't be pointed at either.
+    b.moved([10., 18.], false, NONE);
+    assert_eq!(looks(&b), plain);
+
+    b.moved([10., 10.], false, NONE);
+    let lit = [
+        (3., none(), accent()),
+        (2., none(), none()),
+        (12., none(), none()),
+        (9., none(), none()),
+        (3., none(), none()),
+    ];
+    assert_eq!(looks(&b), lit);
+    assert!(b.layers[0].items.iter().all(|i| !b.faded(i)));
+    b.moved([90., 10.], false, NONE);
+    assert_eq!(
+        looks(&b)[1..],
+        [(2., none(), none()), (3., "text".into(), none())]
+    );
+    b.moved([50., 60.], false, NONE);
+    assert_eq!(looks(&b), plain);
+}
+
+#[test]
 fn pointing_at_a_shape_fades_those_not_near_it() {
     let near = |s: Shape, keys: &[&str]| {
         let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
