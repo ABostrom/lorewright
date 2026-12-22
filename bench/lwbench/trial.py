@@ -80,13 +80,6 @@ class Command:
         return mark(q, ans, tokens=got.get("tokens"), warned=ans is None, secs=time.perf_counter() - t), None
 
 
-def builtin(name, vault, exe):
-    return {"grep": lambda: arms.Grep(vault), "naive-grep": lambda: arms.Naive(vault),
-            "one-off": lambda: arms.OneOff(vault), "saved-script": lambda: arms.SavedScript(vault),
-            "lorewright": lambda: arms.Lorewright(vault, exe),
-            "lorewright-text": lambda: arms.LorewrightText(vault, exe)}[name]()
-
-
 def run(dirs, out: Path, names=(), cmd=None, name="mytool", jobs=4, log=print):
     exe = arms.lorewright_exe()
     out.mkdir(parents=True, exist_ok=True)
@@ -96,7 +89,7 @@ def run(dirs, out: Path, names=(), cmd=None, name="mytool", jobs=4, log=print):
         rows, texts = [], []
         vault = (d / "vault").resolve()
         for m in names:
-            arm = builtin(m, vault, exe)
+            arm = arms.make(m, vault, exe)
             for q in questions(d):
                 r = arm.run(Task(q["family"], "", q["args"], truth(q)))
                 rows.append(mark(q, r.answer, method=m, dataset=d.name, calls=len(r.calls),

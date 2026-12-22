@@ -198,12 +198,12 @@ def build_hotpot(cache: Path, out: Path) -> dict:
     write_vault(out, notes)
     rng.shuffle(chosen)
     chosen = chosen[:RESAMPLES * PER]
-    linked = sum(1 for _, _, g in chosen
-                 if f"[[{names[g[1]]}" in notes[names[g[0]]] or f"[[{names[g[0]]}" in notes[names[g[1]]])
-    qs = [{"dataset": "HotpotQA", "resample": i // PER, "id": qid, "question": q,
+    linked = [qid for qid, _, g in chosen
+              if f"[[{names[g[1]]}" in notes[names[g[0]]] or f"[[{names[g[0]]}" in notes[names[g[1]]]]
+    qs = [{"dataset": "HotpotQA", "resample": i // PER, "id": qid, "question": q, "pair_linked": qid in linked,
            "relevant": {names[g]: 1 for g in gold}} for i, (qid, q, gold) in enumerate(chosen)]
     return {"dataset": "HotpotQA", "notes": len(notes), "links": links,
-            "pairs_linked": linked, "questions": qs}
+            "pairs_linked": len(linked), "linked_ids": linked, "questions": qs}
 
 
 def build(cache: Path, out: Path):
@@ -594,6 +594,19 @@ def report(out: Path):
                          f"{stats.mean([r['hit1'] for r in xs]):.3f} | {stats.mean([r['calls'] for r in xs]):.1f} | "
                          f"{stats.median([r['tokens'] for r in xs]):.0f} | {stats.median([r['secs'] for r in xs]):.2f} |")
         L.append("")
+        ids = next((set(d.get("linked_ids", [])) for d in meta["datasets"] if d["dataset"] == "HotpotQA"), set())
+        if ids:
+            yes, no = [r for r in hp if r["id"] in ids], [r for r in hp if r["id"] not in ids]
+            n = lambda rs: len({r["id"] for r in rs})
+            L += ["## HotpotQA: pairs with a link between them, and pairs without", "",
+                  "HotpotQA's questions were made from pairs of pages joined by a hyperlink, so most pairs are linked here "
+                  "too. Following links can only help where the pair is linked.", "",
+                  f"| Both in the first ten | linked pairs ({n(yes)}) | unlinked pairs ({n(no)}) |", "|---|---|---|"]
+            for m in methods:
+                a, b = ([r["both10"] for r in rs if r["method"] == m] for rs in (yes, no))
+                if a and b:
+                    L.append(f"| {LABELS[m]} | {stats.mean(a):.3f} | {stats.mean(b):.3f} |")
+            L.append("")
     L += ["## Cost per question", "", "| Method | calls | tokens (median) | seconds (median) | set-up seconds (total) |",
           "|---|---|---|---|---|"]
     for m in methods:

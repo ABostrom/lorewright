@@ -12,7 +12,7 @@ try:
     from lwbench import reference
 except ImportError:
     reference = None
-from lwbench import arms, hard, score, tasks, worldgen
+from lwbench import archive, arms, hard, score, tasks, trial, worldgen
 from lwbench.profiles import PROFILES
 
 EXE = arms.lorewright_exe()
@@ -26,6 +26,21 @@ class HardSet(unittest.TestCase):
                 d = Path(tmp) / prof
                 hard.write(prof, 11, 300, d, prof)
                 self.assertEqual(reference.check(d), [])
+
+    def test_the_written_cases_give_their_answers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive.build_cases(Path(tmp), log=lambda *_: None)
+            for d in trial.folders(Path(tmp)):
+                self.assertEqual(reference.check(d), [])
+
+    def test_your_own_tool_can_be_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive.build_cases(Path(tmp), log=lambda *_: None)
+            d = Path(tmp) / "Cases" / "harbour-bell"
+            q = trial.questions(d)[0]
+            right, _ = trial.Command("cat > /dev/null; echo '" + json.dumps({"answer": q["answer"]}) + "'")(d / "vault", q)
+            wrong, _ = trial.Command("echo nonsense")(d / "vault", q)
+            self.assertEqual((right["f1"], right["warned"], wrong["f1"], wrong["warned"]), (1.0, False, 0.0, True))
 
     def test_same_seed_same_files(self):
         with tempfile.TemporaryDirectory() as tmp:

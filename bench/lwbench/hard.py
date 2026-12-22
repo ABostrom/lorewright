@@ -675,6 +675,8 @@ class Hard:
         def link(k, style=style):
             t = self.notes[k]
             r = rng.random()
+            if k in self.busy and style is None:
+                r = 1  # a trap is about this note: no second trap in how a field links it
             if style == "shown words" or (style is None and r < 0.08):
                 return f"[[{t.name}|{self.shown()}]]"
             if style == "folder" or (style is None and r < 0.14):

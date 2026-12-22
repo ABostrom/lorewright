@@ -83,6 +83,11 @@ def stem(path: str) -> str:
     return Path(path.strip()).stem
 
 
+def name_in(m: re.Match) -> str:
+    """The note a link names. A reader of [[Folder/Name]] knows that the note is called Name."""
+    return m.group(1).rsplit("/", 1)[-1]
+
+
 def frontmatter(text: str) -> dict[str, list[str]]:
     """Field -> link targets, read from a note's text as an agent would."""
     out: dict[str, list[str]] = {}
@@ -95,15 +100,20 @@ def frontmatter(text: str) -> dict[str, list[str]]:
             break
         if not line.startswith((" ", "-")) and ":" in line:
             key, val = line.split(":", 1)
-            out[key] = [m.group(1) for m in LINK.finditer(val)]
+            out[key] = [name_in(m) for m in LINK.finditer(val)]
         elif key:
-            out[key] += [m.group(1) for m in LINK.finditer(line)]
+            out[key] += [name_in(m) for m in LINK.finditer(line)]
     return out
+
+
+def others(names, note) -> frozenset:
+    """The question asks for other notes, so a walk that comes back to its start leaves it out."""
+    return frozenset(n for n in (x.rsplit("/", 1)[-1] for x in names) if n.lower() != note.lower())
 
 
 def body_links(text: str) -> list[str]:
     parts = text.split("\n---\n", 1)
-    return [m.group(1) for m in LINK.finditer(parts[1] if len(parts) > 1 else text)]
+    return [name_in(m) for m in LINK.finditer(parts[1] if len(parts) > 1 else text)]
 
 
 # --- grep ------------------------------------------------------------------------------------
@@ -239,7 +249,7 @@ class Grep:
                 nxt += [v for v in vals if v not in up]
                 up |= set(vals)
             frontier = nxt
-        return frozenset(up)
+        return others(up, note)
 
     def missing(self, sh):
         # Link targets and file names, both lower-cased: links resolve in any case.
@@ -398,7 +408,7 @@ E"""
     def ancestors(self, sh, note, field, depth):
         up = f"f(){{ find docs -iname \"$1.md\" -exec awk '/^[^ ]/{{p=0}} /^{field}:/{{p=1}} p' {{}} + | grep -oP '\\[\\[\\K[^]|]+'; }}\n"
         step = " | tee /dev/stderr | while read -r n; do f \"$n\"; done"
-        return self.lines(sh(up + f"f {q(note)}" + step * (depth - 1)))
+        return others(self.lines(sh(up + f"f {q(note)}" + step * (depth - 1))), note)
 
     def missing(self, sh):
         low = "tr A-Z a-z | sort -u"
@@ -407,9 +417,9 @@ E"""
 
     def unlinked(self, sh, note):
         # Links are skipped whole, and so is every longer name that holds this one.
-        n = rx(note)
-        out = sh(f"L=$(find docs -name {q('*' + note + '*.md')} ! -name {q(note + '.md')} -printf '%f|' | sed 's/\\.md|/|/g')\n"
-                 f"grep -rlP \"(\\[\\[.*?\\]\\]|$L\\n)(*SKIP)(*F)|(?<!\\w){n}(?!\\w)\" docs")
+        longer = f"find docs -name {q('*' + note + '*.md')} ! -name {q(note + '.md')} -printf '\\\\Q%f|' | sed 's/\\.md|/\\\\E|/g'"
+        word = r"(?<!\w)" + rx(note) + r"(?!\w)"
+        out = sh(f"L=$({longer})\ngrep -rlP '(\\[\\[.*?\\]\\]|'\"$L\"'\\n)(*SKIP)(*F)|'{q(word)} docs")
         return self.stems(out) - {note}
 
     def phrase(self, sh, phrase):
@@ -452,7 +462,7 @@ class SavedScript(Grep):
         return self.ask(sh, "query", kind, f"{f1}={x}", f"{f2}={y}")
 
     def ancestors(self, sh, note, field, depth):
-        return self.ask(sh, "up", note, field, depth)
+        return others(self.ask(sh, "up", note, field, depth), note)
 
     def missing(self, sh):
         return self.ask(sh, "missing")
@@ -515,8 +525,7 @@ class Lorewright:
 
     @staticmethod
     def names(vals):
-        return [m.group(1) for v in vals for m in LINK.finditer(v)] if isinstance(vals, list) else \
-            [m.group(1) for m in LINK.finditer(vals or "")]
+        return [name_in(m) for v in (vals if isinstance(vals, list) else [vals or ""]) for m in LINK.finditer(v)]
 
     def lookup(self, note, field):
         return frozenset(self.names(self.lw("get", note, "--fields", field)["fields"].get(field) or []))
@@ -537,16 +546,22 @@ class Lorewright:
         rows = self.lw("query", f"{kind} && {f1} == [[{x}]] && {f2} contains [[{y}]]", "--limit", "1000000")
         return frozenset(r["name"] for r in rows)
 
+    def field_of(self, note, field):
+        try:
+            return self.names(self.lw("get", note, "--fields", field)["fields"].get(field) or [])
+        except NoSuchNote:
+            return []
+
     def ancestors(self, note, field, depth):
         up, frontier = set(), [note]
         for _ in range(depth):
             nxt = []
             for x in frontier:
-                vals = self.names(self.lw("get", x, "--fields", field)["fields"].get(field) or [])
+                vals = self.field_of(x, field)
                 nxt += [v for v in vals if v not in up]
                 up |= set(vals)
             frontier = nxt
-        return frozenset(up)
+        return others(up, note)
 
     def missing(self):
         return frozenset(m["name"] for m in self.lw("missing", "--limit", "1000000")["missing"])
@@ -560,7 +575,7 @@ class Lorewright:
     def chain(self, note, fields):
         now = {note}
         for f in fields:
-            now = {v for x in sorted(now) for v in self.names(self.lw("get", x, "--fields", f)["fields"].get(f) or [])}
+            now = {v for x in sorted(now) for v in self.field_of(x, f)}
         return frozenset(now)
 
     def found(self, expr):
@@ -590,7 +605,7 @@ class LorewrightText(Lorewright):
         self.sh(" ".join([q(self.exe)] + [q(a) for a in args]))
         p = subprocess.run([self.exe, *args, "--json"], cwd=self.root, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
-        return self.read(p.stdout)
+        return self.read(p.stdout + p.stderr)
 
 
 def lorewright_exe() -> str | None:
@@ -716,7 +731,7 @@ class Talon:
                 nxt += [v for v in vals if v not in up]
                 up |= set(vals)
             frontier = nxt
-        return frozenset(up)
+        return others(up, note)
 
     def missing(self):
         broken = self.t("inspect", "-n", "65535")["checks"].get("brokenLinks", [])
@@ -741,3 +756,16 @@ def talon_exe() -> str | None:
         return env
     from shutil import which
     return which("talon")
+
+
+METHODS = ["naive-grep", "grep", "one-off", "saved-script", "lorewright", "lorewright-text"]
+
+
+def make(name: str, root: Path, exe: str | None):
+    """The method of that name, on the vault at `root`. talon, which has to be installed, is by request."""
+    if name.startswith("lorewright") and not exe:
+        raise SystemExit("no lorewright CLI: build it (cargo build --release -p lorewright) or set $LOREWRIGHT")
+    if name == "talon":
+        return Talon(root, talon_exe())
+    return {"naive-grep": Naive, "grep": Grep, "one-off": OneOff, "saved-script": SavedScript}[name](root) \
+        if not name.startswith("lorewright") else (LorewrightText if name.endswith("text") else Lorewright)(root, exe)

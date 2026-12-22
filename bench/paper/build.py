@@ -2,7 +2,7 @@
 
     python3 paper/build.py results/<date> [--author "Name"]
 
-Reads results.jsonl, perf.jsonl, budget.jsonl and meta.json from the results folder, fills every
+Reads results.jsonl, hard.jsonl, perf.jsonl and meta.json from the results folder, fills every
 {{key}} and {{table:name}} in paper/paper.md, and writes paper/site/index.md (with the figures
 copied beside it) for GitHub Pages. Everything quoted in the paper comes from here, so a re-run
 of the benchmark re-writes the paper's numbers with it.
@@ -19,13 +19,32 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from lwbench import ranks, stats  # noqa: E402
+from lwbench import arms, hard, ranks, score, stats, svg  # noqa: E402
 from lwbench.archive import dataset_name  # noqa: E402
 from lwbench.profiles import PROFILES  # noqa: E402
-from lwbench.report import LABELS, LEVELS, fmt_p, load, paired, ratio_summary  # noqa: E402
+from lwbench.report import ARMS, LABELS, LEVELS, RIVALS, fmt_p, load, paired, ratio_summary  # noqa: E402
 from lwbench.tasks import FAMILIES, LEVEL  # noqa: E402
 
-LW, ARMS = "lorewright-text", ["lorewright-text", "lorewright", "grep", "naive-grep", "talon"]
+LW = "lorewright-text"
+KEYS = {"saved-script": "saved", "one-off": "one", "grep": "grep", "naive-grep": "naive", "talon": "talon", "lorewright": "json"}
+# How the hard set's traps are grouped in the paper: (group, the traps in it).
+NONE = ["nothing to find", "no such note", "no match", "no route", "phrase: the words, apart", "field: empty"]
+GROUPS = [
+    ("ways to write a link", lambda t: t.startswith("link: ")),
+    ("things that only look like a link", lambda t: t.startswith("not a link: ") or t == "links to itself"),
+    ("names that collide or hold odd marks", lambda t: t in ("two notes, one name", "near-identical names", "awkward name")),
+    ("ways to write a field", lambda t: t.startswith("field: ") or t == "empty in many ways"),
+    ("loops, long routes and several steps", lambda t: t in (
+        "loop", "route of mixed links", "shorter through the text", "far apart", "many steps", "three fields in turn",
+        "both of two", "nothing links here", "unwritten notes")),
+    ("names said without a link", lambda t: t.startswith("mention: ")),
+    ("phrases", lambda t: t.startswith("phrase: ")),
+    ("tags", lambda t: t.startswith("tag: ")),
+]
+
+
+def group(trap):
+    return "the answer is none" if trap in NONE else next(g for g, has in GROUPS if has(trap))
 QUESTION = {
     "lookup": "the notes one field of one note links to",
     "refs": "every note that links to a note",
@@ -67,7 +86,6 @@ def build(res: Path, author: str):
     rows = [x for x in every if not ranks.unsupported(x)]
     cover = {a: sum(1 for x in rows if x["arm"] == a) / max(1, sum(1 for x in every if x["arm"] == a)) for a in ARMS}
     perf = load(res / "perf.jsonl")
-    budget = load(res / "budget.jsonl")
     meta = json.loads((res / "meta.json").read_text())
     arm = lambda a, w=lambda r_: True: [x for x in rows if x["arm"] == a and w(x)]
     v, t = {}, {}
@@ -77,23 +95,34 @@ def build(res: Path, author: str):
     v["n_datasets"] = str(len(profiles) * len(sizes))
     v["n_vaults"] = str(len({(x["profile"], x["size"], x["seed"]) for x in rows}))
     v["n_questions"] = num(len(arm(LW)))
-    v["f1_talon"] = r(stats.mean([x["f1"] for x in arm("talon")]), 3)
     v["talon_cover"] = f"{cover['talon']:.0%}"
-    st = ratio_summary(paired(rows, LW, "talon"))
-    v["ratio_talon"], v["ratio_talon_ci"] = ratio(st["median"]), ci(st)
-    v["tok_talon"] = num(sum(x["tokens"] for x in arm("talon")))
-    v["talon_unsupported"] = ", ".join(f"`{f}`" for f in sorted({x["family"] for x in every
-                                                                 if x["arm"] == "talon" and ranks.unsupported(x)}))
+    tl = sum(x["tokens"] for x in arm(LW))
+    v["tok_lw"], v["calls_lw"] = num(tl), num(sum(x["calls"] for x in arm(LW)))
+    body = []
+    for a, k in KEYS.items():
+        rs = arm(a)
+        v[f"f1_{k}"] = r(stats.mean([x["f1"] for x in rs]), 3)
+        v[f"tok_{k}"], v[f"calls_{k}"] = num(sum(x["tokens"] for x in rs)), num(sum(x["calls"] for x in rs))
+        s = ratio_summary(paired(rows, LW, a))
+        both = {(x["profile"], x["size"], x["seed"], x["task"]) for x in rs}
+        same = sum(x["tokens"] for x in arm(LW) if (x["profile"], x["size"], x["seed"], x["task"]) in both)
+        v[f"ratio_{k}"], v[f"ci_{k}"], v[f"total_{k}"] = ratio(s["median"]), ci(s), ratio(sum(x["tokens"] for x in rs) / same)
+        fam = [f for f in FAMILIES if arm(a, lambda x, f=f: x["family"] == f)]
+        mid = lambda b, f: stats.median([x["tokens"] for x in arm(b, lambda x: x["family"] == f)])
+        v[f"fam_{k}"], v[f"fams_{k}"] = str(sum(mid(LW, f) < mid(a, f) for f in fam)), str(len(fam))
+        v[f"saves_{k}"] = num(stats.median([b_ - a_ for a_, b_ in paired(rows, LW, a)]))
+        v[f"mean_saves_{k}"] = num(stats.mean([b_ - a_ for a_, b_ in paired(rows, LW, a)]))
+        if a != "lorewright":
+            body.append([LABELS[a], f"{ratio(s['median'])} ({ratio(s['lo'])} to {ratio(s['hi'])})", v[f"total_{k}"],
+                         f"{v[f'fam_{k}']} of {v[f'fams_{k}']}", v[f"saves_{k}"], fmt_p(s["p"])])
+    t["ratios"] = table(["method", "median ratio (95% CI)", "ratio of totals", "families where Lorewright's median is lower",
+                         "median tokens Lorewright saves per question", "Wilcoxon p"], body)
+    tok = score.Tokens()
+    skill = Path(__file__).resolve().parents[2] / "skills" / "lorewright" / "SKILL.md"
+    v["tok_helper"], v["tok_skill"] = map(num, tok.count([arms.SavedScript.setup_text(), skill.read_text(encoding="utf-8")]))
+    v["helper_lines"] = str(len(arms.SavedScript.setup_text().splitlines()))
     v["machine"] = meta.get("machine", "")
     v["lw_version"] = meta.get("lorewright", "").replace("lorewright ", "")
-    for a, k in [("grep", "f1_grep"), ("naive-grep", "f1_naive")]:
-        v[k] = r(stats.mean([x["f1"] for x in arm(a)]), 3)
-    s = ratio_summary(paired(rows, LW, "grep"))
-    v["ratio_med"], v["ratio_ci"], v["ratio_geo"], v["ratio_p"] = ratio(s["median"]), ci(s), ratio(s["geo"]), fmt_p(s["p"])
-    tl, tg = sum(x["tokens"] for x in arm(LW)), sum(x["tokens"] for x in arm("grep"))
-    v["tok_lw"], v["tok_grep"], v["ratio_total"] = num(tl), num(tg), ratio(tg / tl)
-    v["calls_lw"], v["calls_grep"] = num(sum(x["calls"] for x in arm(LW))), num(sum(x["calls"] for x in arm("grep")))
-    v["grep_multihop_calls"] = num(stats.median([x["calls"] for x in arm("grep", lambda x: x["level"] == "multi-hop")]))
 
     # Problems, ranks, win/draw/loss.
     acc = ranks.problems(every, ARMS, "f1")
@@ -105,11 +134,11 @@ def build(res: Path, author: str):
         avg, chi2, ff, cd, n = ranks.friedman(list(tab.values()), ARMS, hb)
         body.append([name] + [r(avg[a]) for a in ARMS] + [r(chi2, 1), r(ff, 1), r(cd, 3)])
     t["ranks"] = table(["measure"] + [LABELS[a] for a in ARMS] + ["Friedman chi2", "F(F)", "CD"], body)
-    for other, pre in [("grep", "wdl"), ("talon", "wdlt")]:
+    for other, k in KEYS.items():
         for name, metric, hb in [("acc", "f1", True), ("cost", "tokens", False)]:
             tab = ranks.problems(every, [LW, other], metric)
             w, d, l_ = ranks.win_draw_loss(list(tab.values()), LW, other, hb)
-            v[f"{pre}_{name}_w"], v[f"{pre}_{name}_d"], v[f"{pre}_{name}_l"] = str(w), str(d), str(l_)
+            v[f"{name}_{k}_w"], v[f"{name}_{k}_d"], v[f"{name}_{k}_l"] = str(w), str(d), str(l_)
 
     # Headline.
     body = []
@@ -154,63 +183,82 @@ def build(res: Path, author: str):
                           [[LEVEL[f], f"`{f}`", QUESTION[f], "a number" if f == "path" else "a set of names"]
                            for lv in LEVELS for f in FAMILIES if LEVEL[f] == lv])
 
-    # Levels and families.
-    body = []
-    for lv in LEVELS:
-        w = lambda x, lv=lv: x["level"] == lv
-        s = ratio_summary(paired(rows, LW, "grep", w))
-        body.append([lv] + [num(stats.median([x["tokens"] for x in arm(a, w)])) for a in ARMS] +
-                    [r(stats.mean([x["f1"] for x in arm(a, w)]), 3) for a in ARMS] +
-                    [f"{ratio(s['median'])} ({ratio(s['lo'])} to {ratio(s['hi'])})"])
-    t["levels"] = table(["level"] + [f"tokens, {LABELS[a]}" for a in ARMS] + [f"F1, {LABELS[a]}" for a in ARMS] +
-                        ["ratio, link-aware grep / Lorewright (text) (95% CI)"], body)
+    # Families.
     body = []
     for f in FAMILIES:
         w = lambda x, f=f: x["family"] == f
-        s = ratio_summary(paired(rows, LW, "grep", w))
-        body.append([f"`{f}`"] + [num(stats.median([x["tokens"] for x in arm(a, w)])) if arm(a, w) else "n/a"
-                                  for a in ARMS] +
-                    [f"{ratio(s['median'])} ({ratio(s['lo'])} to {ratio(s['hi'])})", fmt_p(s["p"])])
-    t["family"] = table(["family"] + [LABELS[a] for a in ARMS] + ["ratio (95% CI)", "Wilcoxon p"], body)
-
-    # Size.
+        cells = []
+        for a in ARMS:
+            xs = arm(a, w)
+            f1 = stats.mean([x["f1"] for x in xs]) if xs else 0
+            cells.append((num(stats.median([x["tokens"] for x in xs])) + ("" if f1 == 1 else f" ({f1:.3f})")) if xs else "n/a")
+        body.append([f"`{f}`"] + cells)
+    t["family"] = table(["family"] + [LABELS[a] for a in ARMS], body)
     body = []
     for sz in sizes:
-        cells = [num(sz)]
-        for lv in LEVELS:
-            s = ratio_summary(paired(rows, LW, "grep", lambda x, sz=sz, lv=lv: x["size"] == sz and x["level"] == lv))
-            cells.append(ratio(s["median"]))
-        cells += [r(stats.mean([x["f1"] for x in arm(a, lambda x, sz=sz: x["size"] == sz)]), 3) for a in ARMS]
-        body.append(cells)
-    t["size"] = table(["notes"] + [f"ratio, {lv}" for lv in LEVELS] + [f"F1, {LABELS[a]}" for a in ARMS], body)
-    path = lambda sz: arm("grep", lambda x: x["family"] == "path" and x["size"] == sz)
-    meds = [stats.median([x["tokens"] for x in path(sz)]) for sz in sizes]
-    v["path_200"], v["path_5000"] = num(meds[0]), num(meds[-1])
-    v["path_slope"] = r(stats.slope(sizes, meds))
+        w = lambda x, sz=sz: x["size"] == sz
+        body.append([num(sz)] + [r(stats.mean([x["f1"] for x in arm(a, w)]), 3) for a in ARMS] +
+                    [ratio(ratio_summary(paired(rows, LW, a, w))["median"]) for a in RIVALS])
+    t["size"] = table(["notes"] + [f"F1, {LABELS[a]}" for a in ARMS] + [f"ratio, {LABELS[a]}" for a in RIVALS], body)
+    path = lambda a, sz: arm(a, lambda x: x["family"] == "path" and x["size"] == sz)
     for sz in sizes:
-        v[f"path_f1_{sz}"] = r(stats.mean([x["f1"] for x in path(sz)]))
+        v[f"path_f1_{sz}"] = r(stats.mean([x["f1"] for x in path("grep", sz)]))
+        v[f"path_{sz}"] = num(stats.median([x["tokens"] for x in path("grep", sz)]))
 
-    # Profile.
+    # The hard set.
+    hrows = load(res / "hard.jsonl")
+    harms = [a for a in ARMS if a != "lorewright" and any(x["method"] == a for x in hrows)]
+    share = lambda xs: sum(x["f1"] == 1 for x in xs) / len(xs)
+    of = lambda a, w=lambda x: True: [x for x in hrows if x["method"] == a and w(x)]
+    v["n_hard"], v["n_hard_vaults"] = num(len(of(LW))), str(len({x["dataset"] for x in hrows}))
+    v["n_traps"] = str(len({x["trap"] for x in hrows}))
+    names = [g for g, _ in GROUPS] + ["the answer is none"]
+    vals, body = {}, []
+    for g in names:
+        cells = []
+        for a in harms:
+            xs = of(a, lambda x: group(x["trap"]) == g)
+            by = defaultdict(list)
+            for x in xs:
+                by[x["dataset"]].append(x)
+            lo, hi = stats.bootstrap([share(q) for q in by.values()], stat=stats.mean)
+            vals[(g, LABELS[a])] = (100 * share(xs), 100 * lo, 100 * hi)
+            cells.append(f"{share(xs):.0%}")
+        body.append([g, num(len(of(LW, lambda x: group(x["trap"]) == g)))] + cells)
+    body.append(["**all**", v["n_hard"]] + [f"**{share(of(a)):.0%}**" for a in harms])
+    t["hard"] = table(["the trap is in", "questions"] + [LABELS[a] for a in harms], body)
+    (res / "hard-by-group.svg").write_text(svg.dots(
+        "Questions answered exactly right on the hard set, by kind of trap",
+        f"{v['n_hard']} questions a method over {v['n_hard_vaults']} vaults; whiskers are 95% bootstrap intervals over vaults.",
+        names, [LABELS[a] for a in harms], vals, "per cent exactly right", log=False, lo=0, hi=100, width=900))
+    traps = [x for x in hard.RULES if any(q["trap"] == x for q in hrows)]
+    body, passes = [], defaultdict(lambda: [0, 0, 0])
+    for trap in sorted(traps, key=lambda x: names.index(group(x))):
+        cells = []
+        for a in harms:
+            z = share(of(a, lambda x: x["trap"] == trap))
+            passes[a][0 if z == 1 else 2 if z == 0 else 1] += 1
+            cells.append(f"{z:.0%}")
+        body.append([trap, str(len(of(LW, lambda x: x["trap"] == trap)))] + cells)
+    t["traps"] = table(["trap", "questions"] + [LABELS[a] for a in harms], body)
     body = []
-    for p in profiles:
-        w = lambda x, p=p: x["profile"] == p
-        s = ratio_summary(paired(rows, LW, "grep", w))
-        body.append([f"`{p}`"] + [r(stats.mean([x["f1"] for x in arm(a, w)]), 3) for a in ARMS] +
-                    [f"{ratio(s['median'])} ({ratio(s['lo'])} to {ratio(s['hi'])})"])
-    t["profile"] = table(["profile"] + [f"F1, {LABELS[a]}" for a in ARMS] + ["ratio (95% CI)"], body)
+    for a in harms:
+        k = "lw" if a == LW else KEYS[a]
+        bad = [x for x in of(a) if x["f1"] < 1]
+        quiet = [x for x in bad if not x["warned"]]
+        v[f"hard_{k}"], v[f"hard_f1_{k}"] = f"{share(of(a)):.0%}", r(stats.mean([x["f1"] for x in of(a)]), 3)
+        v[f"always_{k}"], v[f"some_{k}"], v[f"never_{k}"] = map(str, passes[a])
+        v[f"wrong_{k}"], v[f"quiet_{k}"], v[f"quiet_share_{k}"] = num(len(bad)), num(len(quiet)), f"{len(quiet) / len(bad):.0%}"
+        body.append([LABELS[a], v[f"hard_{k}"], v[f"hard_f1_{k}"], *map(str, passes[a]), num(len(bad)), num(len(quiet)),
+                     num(stats.median([x["tokens"] for x in of(a)]))])
+    t["hardsum"] = table(["method", "exactly right", "mean F1", "traps never failed", "traps failed sometimes", "traps always failed",
+                          "wrong answers", "of them, with no sign of trouble", "median tokens"], body)
 
-    # Budget.
-    g = defaultdict(list)
-    for x in budget:
-        g[(x["size"], x["budget"])].append(x)
-    body = []
-    for (sz, b), xs in sorted(g.items()):
-        body.append([num(sz), num(b), r(stats.mean([x["f1"] for x in xs])), f"{sum(x['f1'] == 1 for x in xs)} of {len(xs)}",
-                     num(stats.median([x["calls"] for x in xs])), num(stats.median([x["chars"] for x in xs]) / 4)])
-        if sz == max(s_ for s_, _ in g) and b == max(b_ for _, b_ in g):
-            v["budget_5000_1600"] = f"{sum(x['f1'] == 1 for x in xs)} of {len(xs)}"
-        v["budget_n"] = str(len(xs))
-    t["budget"] = table(["notes", "budget", "mean F1", "exactly right", "median commands", "median tokens"], body)
+    # Search, then links (from the search-by-meaning results).
+    md = (res.parent / "2026-12-22-meaning" / "MEANING.md").read_text(encoding="utf-8")
+    block = md.split("## HotpotQA: pairs with a link", 1)[1].split("\n## ", 1)[0]
+    keep = ("| Both", "|---", "| Search by meaning", "| Ranked find", "| Meaning + links", "| Find + links", "| grep", "| bge")
+    t["split"] = "\n".join(x for x in block.splitlines() if x.startswith(keep))
 
     # Perf.
     by = defaultdict(list)
@@ -232,7 +280,7 @@ def build(res: Path, author: str):
 
     # Errors.
     body = []
-    for a in ["grep", "naive-grep", "talon"]:
+    for a in ["saved-script", "one-off", "grep", "naive-grep", "talon"]:
         for f in FAMILIES:
             bad = [x for x in arm(a, lambda x, f=f: x["family"] == f) if x["f1"] < 1]
             if bad:
@@ -267,8 +315,10 @@ def main():
     body = "\n".join(text.splitlines()[1:])
     (site / "index.md").write_text(f"---\nlayout: default\ntitle: \"{title}\"\n---\n\n# {title}\n{body}")
     shutil.copy(here / "_config.yml", site / "_config.yml")
-    for svg in list(res.glob("*.svg")) + list(res.parent.glob(f"{res.name}-meaning/*.svg")):
-        shutil.copy(svg, site / svg.name)
+    for old in site.glob("*.svg"):
+        old.unlink()
+    for name in re.findall(r"\]\(([\w-]+\.svg)\)", text):
+        shutil.copy(res / name, site / name)
     print(site / "index.md")
 
 
