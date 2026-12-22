@@ -155,6 +155,23 @@ await test("edits a note and saves it to disk (Ctrl S)", async () => {
   assert(readFileSync(file, "utf8").includes("Its bridge is new."), "the edit never reached the file");
 });
 
+await test("types into the formatted note in Live mode", async () => {
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  await clickText("Live", { right: 340, before: 1180 });
+  const at = await waitFor("market town", 15000, { right: 340 });
+  click(at.x, at.y);
+  await sleep(400);
+  key("End");
+  type(" Its walls are old.");
+  key("ctrl+s");
+  const end = Date.now() + 5000;
+  while (Date.now() < end && !readFileSync(file, "utf8").includes("Its walls are old.")) await sleep(200);
+  grab("desktop-live");
+  assert(readFileSync(file, "utf8").includes("bridge is new. Its walls are old."), readFileSync(file, "utf8"));
+  // Leaving Live is remembered too, so the notes opened after this one start in the preview.
+  await clickText("Markdown", { right: 340 });
+});
+
 await test("checks in the background when files change outside the app", async () => {
   const file = join(vault, "docs", "Geography", "Greyvale.md");
   const text = readFileSync(file, "utf8");

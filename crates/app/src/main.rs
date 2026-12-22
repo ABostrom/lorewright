@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod background;
+mod blocks;
 mod commands;
 mod complete;
 mod config;

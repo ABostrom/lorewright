@@ -44,7 +44,7 @@ pub const COMMANDS: &[Cmd] = &[
     cmd!("note.save", "Save", ["secondary-s"], Save),
     cmd!(
         "note.mode",
-        "Preview, Split or Markdown",
+        "Preview, Live, Split or Markdown",
         ["secondary-e"],
         CycleMode
     ),
