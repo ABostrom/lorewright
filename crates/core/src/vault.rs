@@ -145,7 +145,10 @@ impl Vault {
             root.to_path_buf()
         };
         let mut notes = Vec::new();
-        let walker = WalkDir::new(&docs).into_iter().filter_entry(|e| {
+        // By name, as Windows lists them: other disks give files in any order, and lists of notes
+        // that say nothing of their own order would change with it.
+        let walker = WalkDir::new(&docs).sort_by_file_name();
+        let walker = walker.into_iter().filter_entry(|e| {
             !(e.file_type().is_dir() && e.depth() > 0 && is_skipped(&e.file_name().to_string_lossy()))
         });
         for entry in walker.filter_map(Result::ok) {
@@ -161,7 +164,8 @@ impl Vault {
         // Attachments resolve anywhere in the repo (images/ sits beside docs/).
         let mut files = BTreeSet::new();
         let mut attachments = HashMap::new();
-        let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
+        let walker = WalkDir::new(root).sort_by_file_name();
+        let walker = walker.into_iter().filter_entry(|e| {
             if !e.file_type().is_dir() || e.depth() == 0 {
                 return true;
             }
