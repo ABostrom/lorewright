@@ -3,7 +3,7 @@ components: [panel]
 status: done
 summary: The open note's traits and fields as a form, its problems, and what links to it
 area: "[[Writing notes]]"
-opens_with: on the right by default; the bottom bar's right toggle
+opens_with: on the right by default; the button at the right end of its tab bar hides and shows that side
 dock: right
 on_web: read-only
 commands:

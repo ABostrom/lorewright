@@ -20,7 +20,7 @@ pages:
 
 The desktop app is one window of panels round the note: the [[Outliner]] on the left, [[Details]]
 on the right, the [[Content Browser]] below, and plugin panels (Map, Timeline, Graph, Family...)
-wherever you drag them. The top bar holds the ☰ menu; the bottom bar holds panel toggles, counts,
+wherever you drag them. The top bar holds the ☰ menu; the bottom bar holds counts,
 Publish and background tasks.
 
 ## Start here

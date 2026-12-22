@@ -3,7 +3,7 @@ components: [panel]
 status: done
 summary: The vault's folders and notes, on the left
 area: "[[Writing notes]]"
-opens_with: on the left by default; the bottom bar's left toggle
+opens_with: on the left by default; the button at the left end of its tab bar hides and shows that side
 dock: left
 on_web: no
 commands:
