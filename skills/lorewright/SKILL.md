@@ -29,7 +29,8 @@ one go and records it so `lorewright undo` takes it back.
    `new`, `rename`, `move`, `retype`, `write`. Hand edits skip the paired links, the checker and
    undo. Body prose may be edited by hand, but `write --section` is safer.
 2. **Read narrow.** `context` or `outline` first, then `get --fields a,b` or `get --section
-   <heading>`, and `query ... --select a,b`. Whole notes only when you need the prose.
+   <heading>`, and `query ... --select a,b`. `outline` gives each section's size: read a
+   long one with `--brief`, or in parts with `--limit 20000` and the `--from` it ends with.
 3. **Use `--json`** whenever you will parse the answer. A change prints
    `{"status": "written"|"dry-run"|"unchanged"|"refused", "files": [...], "did": [...],
    "errors_before": n, "errors_after": n}`, with `"why"` naming the new errors if it adds any.
@@ -95,7 +96,8 @@ With the Graph plugin on:
 lorewright refs "One note" --json            # who links to it, and the sentence for each mention
 lorewright around "One note" --depth 2           # everything within two links of it
 lorewright chains "One note" "Another"       # how two notes are connected
-lorewright find "two words"                  # every line with these words, and its heading
+lorewright find "two words"                  # every line with these words, best notes first
+lorewright find who betrayed the reeve       # no such line? the notes that come nearest
 ```
 
 ## Queries
@@ -125,8 +127,8 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Read and find
 
-- `lorewright get <note> [--fields <a,b>] [--section <heading>] [--body]`: Read a note: its fields, or just some of them, or one section of its body
-- `lorewright outline <note>`: A note's headings with line counts: a map of a long note before reading part of it
+- `lorewright get <note> [--fields <a,b>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]`: Read a note: its fields, or just some of them, or one section of its body
+- `lorewright outline <note>`: A note's headings with the size of each section: a map of a long note before reading part of it
 - `lorewright context <note>`: Everything around a note in one go: fields, outline, links out, links in
 - `lorewright query [<expr>] [--view <name>] [--select <a,b>] [--count] [--limit <n>]`: Find notes
 - `lorewright missing [--limit <n>]`: Link targets with no note yet, most-linked first: the to-do list
@@ -197,7 +199,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]`: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
 - `lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]`: every note within n steps, by distance and trait
 - `lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]`: the ways a and b are linked, shortest first, quoting text links
-- `lorewright find <words> [--where q | --view v] [--limit n] [--body]`: every line holding all the words, with its note and heading; "two words" in quotes must appear together
+- `lorewright find <words> [--where q | --view v] [--limit n] [--body]`: every line holding all the words, best notes first, with its heading; if no line has them all, the notes that come nearest
 
 ### Ties (plugin)
 

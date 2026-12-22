@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "A note's headings with line counts: a map of a long note before reading part of it"
+summary: "A note's headings with the size of each section: a map of a long note before reading part of it"
 area: "[[The command line]]"
 usage: "lorewright outline <note>"
 group: read

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use lorewright_code_wiki_api as api;
 use lorewright_core::{Vault, glob, note::scalar};
 use lorewright_plugin::contract::{Problem, Seat};
-use lorewright_sync_api::{All, CHANGED, COMMIT, Differs, FILES, Named, REPOSITORY, Repository, Under};
+use lorewright_sync_api::{All, CHANGED, COMMITS, Differs, FILES, Names, REPOSITORY, Repository, Under};
 use serde::{Deserialize, Serialize};
 
 /// Files that count as code.
@@ -111,7 +111,7 @@ fn why(problem: Problem) -> String {
 pub struct Known(Mutex<BTreeMap<String, bool>>);
 
 /// The code repository. Each question starts git, so it is asked few: once for every file the pages
-/// could cover, and once for each commit they were checked at.
+/// could cover, once for which commits there are, and once for each of those.
 pub struct Code<'a> {
     seat: Seat<'a>,
     pub repository: Repository,
@@ -136,18 +136,24 @@ impl<'a> Code<'a> {
         Code { commits, ..self }
     }
 
-    pub fn has(&self, commit: &str) -> Result<bool, String> {
+    /// Which of the pages' `verified_at` are commits there are.
+    pub fn commits(&self, pages: &[Page]) -> Result<BTreeSet<String>, String> {
         // Held while git answers, so that rules side by side don't both ask.
-        let mut commits = self.commits.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(known) = commits.get(commit) {
-            return Ok(*known);
+        let mut known = self.commits.0.lock().unwrap_or_else(|e| e.into_inner());
+        let named = pages.iter().map(|p| &p.verified_at);
+        let new: BTreeSet<&String> = named
+            .filter(|c| !c.is_empty() && !known.contains_key(*c))
+            .collect();
+        if !new.is_empty() {
+            let commits: Vec<String> = new.into_iter().cloned().collect();
+            let ask = Names {
+                commits: commits.clone(),
+            };
+            let shas = COMMITS.ask(&self.seat, &ask).map_err(why)?.shas;
+            known.extend(commits.into_iter().zip(shas.iter().map(Option::is_some)));
         }
-        let ask = Named {
-            commit: commit.into(),
-        };
-        let has = COMMIT.ask(&self.seat, &ask).map_err(why)?.sha.is_some();
-        commits.insert(commit.into(), has);
-        Ok(has)
+        let there = known.iter().filter(|(_, there)| **there);
+        Ok(there.map(|(c, _)| c.clone()).collect())
     }
 
     fn files(&self, folders: Vec<String>) -> Result<Vec<String>, String> {
@@ -188,10 +194,11 @@ impl<'a> Code<'a> {
         for page in pages.iter().filter(|p| !p.verified_at.is_empty()) {
             by_commit.entry(&page.verified_at).or_default().push(page);
         }
+        let there = self.commits(pages)?;
         let mut out = Vec::new();
         for (commit, pages) in by_commit {
             let folders = folders_of(pages.iter().copied());
-            if folders.is_empty() || !self.has(commit)? {
+            if folders.is_empty() || !there.contains(commit) {
                 continue;
             }
             let ask = Differs {

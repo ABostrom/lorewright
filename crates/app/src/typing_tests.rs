@@ -5,6 +5,7 @@
 use core::prelude::v1::test;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::Root;
@@ -432,8 +433,18 @@ fn a_hooks_rewrite_shows_unless_more_was_typed(cx: &mut TestAppContext) {
     assert!(d.root.join("journal/unsaved.json").exists());
 }
 
+/// Saves of `A.md` that [`index`] has answered or is about to, and whether it may answer the second.
+static SAVES: AtomicUsize = AtomicUsize::new(0);
+static ANSWER: AtomicBool = AtomicBool::new(false);
+
 fn index(cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
     if cx.files.iter().any(|f| f == "A.md") {
+        // Held back by the test, not by time: on a busy computer any time is too short.
+        let start = Instant::now();
+        let first = SAVES.fetch_add(1, Ordering::SeqCst) == 0;
+        while !first && !ANSWER.load(Ordering::SeqCst) && start.elapsed() < STALL {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         std::thread::sleep(Duration::from_millis(200));
         ops.tx_mut().write("B.md", "A was saved\n");
     }
@@ -458,6 +469,7 @@ fn an_answer_to_a_save_arrives_later(cx: &mut TestAppContext) {
     // Closing waits for it.
     d.open("A.md");
     std::fs::write(d.root.join("docs/B.md"), "two\n").unwrap();
+    ANSWER.store(true, Ordering::SeqCst);
     d.lore.update(d.cx, |l, cx| l.close(cx));
     assert_eq!(d.disk("A.md").as_deref(), Some("abone\n"));
     assert_eq!(d.disk("B.md").as_deref(), Some("A was saved\n"));

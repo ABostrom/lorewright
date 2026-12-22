@@ -1,5 +1,5 @@
 //! Updates from GitHub releases (Velopack). Only an installed copy updates itself; a copy run from
-//! an unzipped folder just runs. Checks at start and every few hours after (or when asked), downloads
+//! an unzipped folder just runs. On Linux an AppImage is an installed copy, and replaces its own file. Checks at start and every few hours after (or when asked), downloads
 //! in the background, and the top bar offers "Restart to update" when one is ready. Each check shows
 //! in the bottom bar's tasks, with how it went.
 //!
@@ -11,7 +11,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI16, Ordering};
 
-use velopack::sources::GithubSource;
+use velopack::locator::VelopackLocatorConfig;
+use velopack::sources::{GithubSource, HttpSource};
 use velopack::{Error, UpdateCheck, UpdateInfo, UpdateManager};
 
 /// Where releases are published: the code repo itself, which is public. Copies from before the
@@ -20,9 +21,53 @@ use velopack::{Error, UpdateCheck, UpdateInfo, UpdateManager};
 const REPO: &str = "https://github.com/ABostrom/lorewright";
 const OLD_RELEASES: &str = "https://github.com/ABostrom/lorewright-releases";
 
+/// Where this copy keeps its updates, if not where Velopack does by itself.
+///
+/// On Linux that is a folder in `/var/tmp`, which anyone with an account on the computer can make
+/// first and put an "update" in, so it is one in the user's own cache instead.
+#[cfg(target_os = "linux")]
+fn place() -> Option<VelopackLocatorConfig> {
+    use velopack::locator::{LocationContext, auto_locate_app_manifest};
+    let at = auto_locate_app_manifest(LocationContext::FromCurrentExe).ok()?;
+    let bin = at.get_current_bin_dir();
+    Some(VelopackLocatorConfig {
+        RootAppDir: at.get_appimage_path(),
+        UpdateExePath: at.get_update_path(),
+        PackagesDir: dirs::cache_dir()?.join("lorewright").join("updates"),
+        ManifestPath: bin.join("sq.version"),
+        CurrentBinaryDir: bin,
+        IsPortable: true,
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn place() -> Option<VelopackLocatorConfig> {
+    None
+}
+
+/// Must run before anything else: Velopack's install and update hooks call the program and expect it
+/// to exit quickly, and an update already downloaded is applied.
+pub fn start() {
+    let mut app = velopack::VelopackApp::build();
+    if let Some(at) = place() {
+        app = app.set_locator(at);
+    }
+    app.run();
+}
+
 fn manager_for(url: &str) -> Result<UpdateManager, Error> {
-    let prerelease = crate::config::channel() == crate::config::Channel::Latest;
-    UpdateManager::new(GithubSource::new(url, None, prerelease), None, None)
+    match crate::config::channel() {
+        crate::config::Channel::Latest => {
+            UpdateManager::new(GithubSource::new(url, None, true), None, place())
+        }
+        // GithubSource only looks among the ten newest releases, which are soon all pre-releases.
+        // GitHub keeps this address on the newest tagged one.
+        crate::config::Channel::Stable => UpdateManager::new(
+            HttpSource::new(format!("{url}/releases/latest/download")),
+            None,
+            place(),
+        ),
+    }
 }
 
 fn manager() -> Option<UpdateManager> {

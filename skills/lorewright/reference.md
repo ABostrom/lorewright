@@ -84,25 +84,30 @@ Changes: files outside the notes, only with --write; otherwise nothing. From: bu
 Read a note: its fields, or just some of them, or one section of its body
 
 ```
-lorewright get <note> [--fields <a,b>] [--section <heading>] [--body]
+lorewright get <note> [--fields <a,b>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]
 ```
 
 - `<note>`: The note's name (or an alias). Case and apostrophes are forgiven
 - `--fields <a,b>`: Comma-separated fields to show (default: all) (repeatable)
 - `--section <heading>`: Show only this section of the body (heading text)
 - `--body`: Include the whole body
+- `--brief`: Only the opening of the section (or of the body), and the headings below it with their sizes
+- `--limit <characters>`: Stop at the last line end within this many characters, and say how to go on
+- `--from <line>`: Go on from this line, as the last answer or `outline --json` counts them
 
 ```
 lorewright get Millford --json
 lorewright get Millford --fields province,size
 lorewright get Millford --section History
+lorewright get Millford --section History --brief
+lorewright get Millford --section History --limit 20000 --from 212
 ```
 
 Changes: nothing (read only). From: built-in.
 
 ### outline
 
-A note's headings with line counts: a map of a long note before reading part of it
+A note's headings with the size of each section: a map of a long note before reading part of it
 
 ```
 lorewright outline <note>
@@ -1084,7 +1089,7 @@ Changes: nothing (read only). From: plugin graph.
 
 ### find
 
-every line holding all the words, with its note and heading; "two words" in quotes must appear together
+every line holding all the words, best notes first, with its heading; if no line has them all, the notes that come nearest
 
 ```
 lorewright find <words> [--where q | --view v] [--limit n] [--body]
@@ -1098,15 +1103,19 @@ Options:
   --view v      the same, with a saved view
   --body        only the text, not frontmatter fields
   --limit n     at most n lines (default 60)
-Lines come grouped by note, each under the heading it sits beneath; a frontmatter hit
-shows as its field. Apostrophes don't matter: lions finds Lion's. Use it for exact words
-and prose nothing links to; `refs` and `chains` for how notes are tied.
+Lines come grouped by note, the best match first, each under the heading it sits beneath; a
+frontmatter hit shows as its field. Apostrophes don't matter: lions finds Lion's. When no
+line has all the words, up to ten notes that come nearest follow instead (`close` in the
+JSON, never in `hits`): there word endings don't matter and small typos are forgiven, so a
+half-remembered description will do. Use it for prose nothing links to; `refs` and `chains`
+for how notes are tied.
 ```
 
 ```
 lorewright find "salt road"
 lorewright find toll bridge --where settlement
 lorewright find ferry --body --json
+lorewright find who betrayed the reeve
 ```
 
 Changes: nothing (read only). From: plugin graph.
