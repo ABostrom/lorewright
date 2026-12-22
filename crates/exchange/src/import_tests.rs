@@ -120,7 +120,10 @@ fn stage_creates_skips_and_updates() {
 
 #[test]
 fn dry_run_writes_nothing() {
-    lorewright_plugin::Plugins::new(vec![&lorewright_import::IMPORT]).install(&Default::default(), None);
+    // On this thread only: other tests have plugins of their own.
+    let formats = lorewright_plugin::Plugins::new(vec![&lorewright_import::IMPORT]);
+    let on = formats.installed(&Default::default(), None).into_snapshot();
+    let _on = lorewright_core::snapshot::pin(on.settled());
     let src = folder(
         "dry",
         &[("Hollow.md", "---\ncomponents: [settlement]\n---\nA hollow.\n")],
