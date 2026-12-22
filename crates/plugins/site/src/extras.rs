@@ -11,7 +11,6 @@ use std::path::Path;
 
 use lorewright_core::Vault;
 use lorewright_knowledge_api::{CLAIMS, Claim, Of};
-use lorewright_plugin::Trust;
 use lorewright_plugin::contract::{Problem, Seat};
 use serde_json::{Value, json};
 
@@ -24,11 +23,7 @@ pub fn extras(vault: &Vault, out: &Path, public: bool) -> Result<lorewright_site
     let gm = !public;
     let mut claims: BTreeMap<String, Vec<Claim>> = BTreeMap::new();
     if gm {
-        let seat = Seat {
-            vault,
-            schema: None,
-            reader: Trust::Full,
-        };
+        let seat = Seat::new(vault, None);
         match CLAIMS.ask(&seat, &Of::default()) {
             Ok(all) => {
                 for c in all {

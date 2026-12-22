@@ -7,7 +7,6 @@ use std::collections::BTreeSet;
 use lorewright_core::vault::Vault;
 use lorewright_knowledge_api::{Fields, SECRET_LINKS};
 use lorewright_lineage_api::{Families, FamilyService, Kin};
-use lorewright_plugin::Trust;
 use lorewright_plugin::contract::{Problem, Seat};
 use lorewright_ties_graph::graph::{CHILDREN, PARENTS, PARTNERS};
 pub use lorewright_ties_graph::kin::{Family, Step};
@@ -20,11 +19,7 @@ pub fn family(v: &Vault) -> Family {
     let ask = Fields {
         fields: fields.map(|f| f.to_string()).collect(),
     };
-    let seat = Seat {
-        vault: v,
-        schema: None,
-        reader: Trust::Full,
-    };
+    let seat = Seat::new(v, None);
     let links = SECRET_LINKS.ask(&seat, &ask).unwrap_or_else(|e| {
         if let Problem::Failed(why) = e {
             lorewright_core::hook::note_trouble("lorewright.claims", "lineage", why);

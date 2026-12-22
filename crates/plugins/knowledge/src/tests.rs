@@ -234,11 +234,7 @@ fn the_contract_tells_only_who_may_know() {
         ),
         ("Town.md", Some("> [!claim] It never rains\n> truth:: open\n")),
     ]);
-    let seat = |reader| Seat {
-        vault: &v,
-        schema: None,
-        reader,
-    };
+    let seat = |reader| Seat::new(&v, None).reader(reader);
     let kin = Fields {
         fields: vec!["parents".into()],
     };
