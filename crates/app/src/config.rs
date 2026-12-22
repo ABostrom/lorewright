@@ -20,6 +20,9 @@ struct Config {
     /// The top bar hidden (its menu then sits in the bottom bar).
     #[serde(default)]
     hide_top_bar: bool,
+    /// Vaults of plain notes to stop offering traits for.
+    #[serde(default)]
+    left_plain: std::collections::BTreeSet<String>,
 }
 
 fn config_file() -> Option<PathBuf> {
@@ -58,6 +61,17 @@ pub fn remember_note(root: &Path, rel: &str) {
         c.last_notes.insert(key, rel.to_string());
         store(&c);
     }
+}
+
+/// Whether the user said to leave this vault's notes plain.
+pub fn left_plain(root: &Path) -> bool {
+    load().left_plain.contains(root.to_string_lossy().as_ref())
+}
+
+pub fn leave_plain(root: &Path) {
+    let mut c = load();
+    c.left_plain.insert(root.to_string_lossy().into_owned());
+    store(&c);
 }
 
 /// Which updates this copy takes: every build from main, or tagged releases only.

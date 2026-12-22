@@ -29,11 +29,13 @@ pub struct Switcher {
 pub type OnPick = std::rc::Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
 /// What to offer to make from the query: `settlement: Ashford` makes a settlement; a bare name is
-/// offered as the vault's three most used kinds. Nothing when the name is taken or no kind fits.
+/// offered as the vault's three most used kinds (its first few when none is used yet), and as a
+/// plain note where the vault has those. Nothing when the name is taken or no kind fits.
 pub fn create_options(lore: &Lore, query: &str) -> Vec<(Vec<String>, String)> {
-    let (Some(vault), Some(schema)) = (lore.vault.as_ref(), lore.schema.as_ref()) else {
+    let Some(vault) = lore.vault.as_ref() else {
         return Vec::new();
     };
+    let kinds: Vec<&String> = lore.schema.iter().flat_map(|s| s.traits.keys()).collect();
     let mut asked = Vec::new();
     let mut words = Vec::new();
     for tok in query.split_whitespace() {
@@ -52,12 +54,12 @@ pub fn create_options(lore: &Lore, query: &str) -> Vec<(Vec<String>, String)> {
     if !asked.is_empty() {
         let mut traits = Vec::new();
         for a in &asked {
-            let hit = if schema.traits.contains_key(a) {
+            let hit = if kinds.contains(&a) {
                 Some(a.clone())
             } else {
-                let mut starts = schema.traits.keys().filter(|k| k.starts_with(a.as_str()));
+                let mut starts = kinds.iter().filter(|k| k.starts_with(a.as_str()));
                 match (starts.next(), starts.next()) {
-                    (Some(k), None) => Some(k.clone()),
+                    (Some(k), None) => Some(k.to_string()),
                     _ => None,
                 }
             };
@@ -71,18 +73,22 @@ pub fn create_options(lore: &Lore, query: &str) -> Vec<(Vec<String>, String)> {
     let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
     for n in &vault.notes {
         if let Some(c) = n.traits.first()
-            && schema.traits.contains_key(c)
+            && kinds.contains(&c)
         {
             *counts.entry(c.as_str()).or_default() += 1;
         }
     }
-    let mut kinds: Vec<(&str, usize)> = counts.into_iter().collect();
-    kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    kinds
-        .into_iter()
-        .take(3)
-        .map(|(k, _)| (vec![k.to_string()], name.to_string()))
-        .collect()
+    let mut used: Vec<(&str, usize)> = counts.into_iter().collect();
+    used.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let mut out: Vec<Vec<String>> = if used.is_empty() {
+        kinds.iter().take(5).map(|k| vec![k.to_string()]).collect()
+    } else {
+        used.iter().take(3).map(|(k, _)| vec![k.to_string()]).collect()
+    };
+    if kinds.is_empty() || vault.notes.iter().any(|n| n.traits.is_empty()) {
+        out.push(Vec::new());
+    }
+    out.into_iter().map(|t| (t, name.to_string())).collect()
 }
 
 /// Lower is better; None means no match.

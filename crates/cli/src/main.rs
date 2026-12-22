@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod agents;
-mod init;
 mod package;
 mod words;
 
@@ -2525,24 +2524,33 @@ fn cmd_commands(cli: &Cli, name: &[String]) -> Res<ExitCode> {
 }
 
 fn cmd_init(cli: &Cli, preset: &str, type_: Option<&str>) -> Res<ExitCode> {
-    let traits = init::traits(preset);
+    let traits = lorewright_starter::traits(preset);
     if let Some(t) = type_.filter(|t| !traits.is_empty() && !traits.contains(t)) {
         return Err(format!(
             "the {preset} preset has no trait '{t}': {}",
             traits.join(", ")
         ));
     }
-    let files = init::write(&cli.root, preset, cli.dry_run)?;
     let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
     let bare: Vec<String> = (vault.notes.iter())
         .filter(|n| n.traits.is_empty())
         .map(|n| n.rel.clone())
         .collect();
+    let plain = !bare.is_empty() && type_.is_none();
+    let files = lorewright_starter::write(&cli.root, preset, plain, cli.dry_run)?;
+    let found = if plain {
+        lorewright_starter::suggest(&vault, preset)
+    } else {
+        Vec::new()
+    };
     if cli.json {
+        let suggested: Vec<Json> = (found.iter())
+            .map(|s| json!({"folder": s.folder, "trait": s.trait_, "sure": s.sure, "notes": s.notes.len()}))
+            .collect();
         println!(
             "{}",
             json!({"status": if cli.dry_run { "dry-run" } else { "written" }, "files": files, "traits": traits,
-                   "notes": vault.notes.len(), "without_traits": bare.len()})
+                   "notes": vault.notes.len(), "without_traits": bare.len(), "suggested": suggested})
         );
     } else {
         for f in &files {
@@ -2554,10 +2562,11 @@ fn cmd_init(cli: &Cli, preset: &str, type_: Option<&str>) -> Res<ExitCode> {
         _ if bare.is_empty() => {}
         Some(t) if cli.dry_run => eprintln!("{n} note{s} without a trait would become `{t}`"),
         Some(t) => {
+            // Opened again, so the change is planned on the vault as it is now.
             let cx = Ctx {
                 root: cli.root.clone(),
                 schema: Some(Schema::load(&cli.root.join(".types"))?),
-                vault,
+                vault: Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?,
                 json: cli.json,
                 dry_run: false,
                 force: cli.force,
@@ -2570,10 +2579,28 @@ fn cmd_init(cli: &Cli, preset: &str, type_: Option<&str>) -> Res<ExitCode> {
                 Ok(())
             });
         }
-        None => eprintln!(
-            "{n} note{s} without a trait, which `lorewright check` reports. To give them all one:\n  lorewright retype --add {} --where \"traits == ''\"",
-            traits.last().unwrap_or(&"page")
-        ),
+        None => {
+            eprintln!(
+                "{n} note{s} without a trait. That's fine: `lorewright check` leaves them be (.lorewright/rules.toml)."
+            );
+            if found.is_empty() {
+                eprintln!(
+                    "To give one a trait: lorewright retype <note> --add {}",
+                    traits[0]
+                );
+            } else {
+                eprintln!("Going by their folders, these could have one:");
+            }
+            for s in &found {
+                eprintln!(
+                    "  lorewright retype --add {} --where 'path contains \"{}/\"'   # {}{}",
+                    s.trait_,
+                    s.folder,
+                    s.notes.len(),
+                    if s.sure { "" } else { ", a guess" }
+                );
+            }
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

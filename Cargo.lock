@@ -4542,6 +4542,7 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-registry",
+ "lorewright-starter",
  "serde",
  "serde_json",
  "tempfile",
@@ -4565,6 +4566,7 @@ dependencies = [
  "lorewright-plugin-host",
  "lorewright-plugin-ui",
  "lorewright-registry",
+ "lorewright-starter",
  "lorewright-sync",
  "lorewright-sync-api",
  "lsp-types",
@@ -5130,6 +5132,16 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-starter"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-registry",
  "tempfile",
 ]
 
