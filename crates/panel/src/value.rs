@@ -1,10 +1,14 @@
 //! Named values: what widgets, shapes, events and requests carry besides their fixed parts.
 
-/// A plain value. The kinds never change; what a value means is up to its name.
+/// A plain value; what it means is up to its name. Read one with [`Props::number`] and the like:
+/// they take a whole number for a number.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum Value {
     Flag(bool),
+    /// A whole number, exact however large.
+    Int(i64),
     Number(f64),
     Text(String),
     Texts(Vec<String>),
@@ -25,19 +29,24 @@ impl From<f32> for Value {
         Value::Number(v.into())
     }
 }
+impl From<i64> for Value {
+    fn from(v: i64) -> Self {
+        Value::Int(v)
+    }
+}
 impl From<i32> for Value {
     fn from(v: i32) -> Self {
-        Value::Number(v.into())
+        Value::Int(v.into())
     }
 }
 impl From<u32> for Value {
     fn from(v: u32) -> Self {
-        Value::Number(v.into())
+        Value::Int(v.into())
     }
 }
 impl From<usize> for Value {
     fn from(v: usize) -> Self {
-        Value::Number(v as f64)
+        Value::Int(v as i64)
     }
 }
 impl From<&str> for Value {
@@ -94,6 +103,16 @@ impl Props {
     pub fn number(&self, name: &str) -> Option<f64> {
         match self.get(name)? {
             Value::Number(n) => Some(*n),
+            Value::Int(n) => Some(*n as f64),
+            _ => None,
+        }
+    }
+
+    /// The whole number called `name`; None for one with a fraction too.
+    pub fn int(&self, name: &str) -> Option<i64> {
+        match self.get(name)? {
+            Value::Int(n) => Some(*n),
+            Value::Number(n) if n.fract() == 0. && n.abs() < 9e15 => Some(*n as i64),
             _ => None,
         }
     }

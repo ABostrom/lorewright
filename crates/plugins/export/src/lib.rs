@@ -197,7 +197,7 @@ impl<'a> Selection<'a> {
 
 fn visible(v: &Vault, audience: Trust, i: usize) -> bool {
     let n = &v.notes[i];
-    audience == Trust::Full || render::is_public(&n.rel, n.field("publish"))
+    audience == Trust::Full || lorewright_site::is_public(&n.rel, n.field("publish"))
 }
 
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());

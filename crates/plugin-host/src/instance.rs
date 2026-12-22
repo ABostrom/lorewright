@@ -74,14 +74,17 @@ impl From<String> for Broken {
     }
 }
 
-/// Where an instance looks: the vault's folder, and whether it sees files there at all. One that has
-/// answered for a trusted reader never answers for another.
+/// Where an instance looks, and for whom. One that has answered for one level of trust never answers
+/// for another: it could remember.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Place {
     pub root: PathBuf,
     /// The notes' folder, which is the root itself in a vault with no `docs`.
     pub docs: PathBuf,
-    pub files: bool,
+    /// Only one that answers for a reader who may see everything sees files at all.
+    pub reader: Trust,
+    /// A dry run: it may write nowhere.
+    pub dry_run: bool,
     /// Folders outside the vault for one call: where each is, where the plugin sees it, and whether
     /// it may write there.
     pub lent: Vec<(PathBuf, String, bool)>,
@@ -92,7 +95,8 @@ impl Place {
         Place {
             root: call.vault.root.clone(),
             docs: call.vault.docs.clone(),
-            files: call.reader == Trust::Full,
+            reader: call.reader,
+            dry_run: call.writer.is_some_and(|(_, t)| t.dry_run),
             lent: Vec::new(),
         }
     }
@@ -110,14 +114,14 @@ impl Place {
     fn folders(&self, needs: &Needs) -> Vec<(PathBuf, String, FsPerms)> {
         let mut out = Vec::new();
         for (real, inside, write) in &self.lent {
-            let perms = if *write {
+            let perms = if *write && !self.dry_run {
                 FsPerms::ReadWrite
             } else {
                 FsPerms::ReadOnly
             };
             out.push((real.clone(), inside.clone(), perms));
         }
-        if !self.files || self.root.as_os_str().is_empty() {
+        if self.reader != Trust::Full || self.root.as_os_str().is_empty() {
             return out;
         }
         let mut names: Vec<String> = [".types", ".lorewright"].map(String::from).to_vec();
@@ -138,7 +142,12 @@ impl Place {
         names.retain(|n| !needs.write.contains(&n.as_str()));
         names.sort();
         names.dedup();
-        let write = needs.write.iter().map(|f| (f.to_string(), FsPerms::ReadWrite));
+        let may = if self.dry_run {
+            FsPerms::ReadOnly
+        } else {
+            FsPerms::ReadWrite
+        };
+        let write = needs.write.iter().map(|f| (f.to_string(), may));
         for (name, perms) in names.into_iter().map(|n| (n, FsPerms::ReadOnly)).chain(write) {
             let real = if name == "docs" {
                 self.docs.clone()

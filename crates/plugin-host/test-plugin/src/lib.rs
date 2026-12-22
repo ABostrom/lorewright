@@ -66,8 +66,9 @@ impl Plugin for Test {
                     // Straight back out, to whoever provides `native.far`.
                     "far" => FAR.ask(seat, &"far".into()).map_err(|e| e.to_string())?,
                     "unsaid" => UNSAID.ask(seat, &what).map_err(|e| e.to_string())?,
-                "loop" => ECHO.ask(seat, &what).map_err(|e| e.to_string())?,
+                    "loop" => ECHO.ask(seat, &what).map_err(|e| e.to_string())?,
                     "notes" => seat.vault.notes.iter().map(|n| n.body.as_str()).collect(),
+                    "files" => seat.vault.files().join(" "),
                     "disk" => format!(
                         "{:?}",
                         std::fs::read_dir("/vault/docs")
@@ -81,7 +82,10 @@ impl Plugin for Test {
     }
 
     fn uses(&self) -> Vec<Use> {
-        vec![FAR.used("Says things further off"), ECHO.used("Asks itself, for a loop")]
+        vec![
+            FAR.used("Says things further off"),
+            ECHO.used("Asks itself, for a loop"),
+        ]
     }
 
     fn hides(&self) -> Option<Hides> {
@@ -154,12 +158,21 @@ fn misbehave(cx: &CommandCx, words: &[String]) -> Result<String, String> {
         ["save", path] => std::fs::write(path, "x")
             .map(|_| "saved".into())
             .map_err(|e| e.to_string()),
+        ["move", from, to] => {
+            let mut c = change("Moved.md", "x");
+            c.moved = vec![(from.into(), to.into())];
+            let done = cx.writer.apply(cx.vault, cx.schema, c, Terms::default())?;
+            Ok(done.outcome.word().into())
+        }
         ["connect"] => std::net::TcpStream::connect("127.0.0.1:80")
             .map(|_| "connected".into())
             .map_err(|e| format!("{:?}", e.kind())),
         ["list", dir] => Ok(std::fs::read_dir(dir)
             .map_err(|e| e.to_string())?
-            .map(|e| e.map(|e| format!("{:?} {:?}", e.path(), e.file_type())).map_err(|e| e.to_string()))
+            .map(|e| {
+                e.map(|e| format!("{:?} {:?}", e.path(), e.file_type()))
+                    .map_err(|e| e.to_string())
+            })
             .collect::<Result<Vec<_>, _>>()?
             .join("\n")),
         ["env"] => Ok(std::env::vars().map(|(k, _)| k).collect::<Vec<_>>().join(" ")),
@@ -182,8 +195,7 @@ fn misbehave(cx: &CommandCx, words: &[String]) -> Result<String, String> {
         }
         ["ops"] => {
             let mut ops = Ops::new(cx.vault, cx.schema, "greet");
-            let name = cx.vault.notes[0].stem.clone();
-            ops.set_body(&name, "Hello.")?;
+            ops.set_body("Edda", "Hello.")?;
             Ok(cx.apply(ops)?.outcome.word().into())
         }
         _ => Err("how?".into()),

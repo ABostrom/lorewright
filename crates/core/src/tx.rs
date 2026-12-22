@@ -235,18 +235,31 @@ fn plain_path(rel: &str) -> bool {
         })
 }
 
-/// Write `text` to `path` so a crash never leaves half a file.
+/// Write `text` to `path` so a crash never leaves half a file, and so that a link never leads the
+/// text elsewhere: the file beside it is always a new one, and the rename replaces a link at `path`.
 fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::hash::BuildHasher;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("md.lorewright-tmp");
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
+    let mut tries = 0;
+    let (tmp, mut f) = loop {
+        // A new random number each time: nobody can put something in its place beforehand.
+        let n = std::hash::RandomState::new().hash_one(tries);
+        let tmp = path.with_extension(format!("{n:016x}.lorewright-tmp"));
+        match std::fs::File::create_new(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
+            Err(e) => return Err(e),
+        }
+    };
+    let done = (f.write_all(text.as_bytes()))
+        .and_then(|()| f.sync_all())
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    std::fs::rename(&tmp, path)
+    done
 }
 
 impl Plan {
@@ -767,6 +780,25 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn writing_a_file_never_goes_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, secret) = (dir.path().join("a.md"), dir.path().join("secret"));
+        std::fs::write(&secret, "mine").unwrap();
+        std::os::unix::fs::symlink(&secret, &file).unwrap();
+        std::os::unix::fs::symlink(&secret, dir.path().join("a.md.lorewright-tmp")).unwrap();
+        write_atomic(&file, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&secret).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert!(!file.is_symlink());
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            3,
+            "nothing is left over"
+        );
+    }
 
     fn temp_vault(name: &str) -> (PathBuf, Vault) {
         let root = std::env::temp_dir().join(format!("lw-tx-{name}-{}", std::process::id()));

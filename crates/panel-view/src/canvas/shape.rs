@@ -316,8 +316,7 @@ impl Item {
             fill: p.text("fill").and_then(|c| inks.of(c)),
             dash: match p.get("dash") {
                 Some(Value::Flag(true)) => Some(DASH),
-                Some(Value::Number(n)) if *n > 0. => Some(*n),
-                _ => None,
+                _ => p.number("dash").filter(|n| *n > 0.),
             },
             tip: p.text("tip").unwrap_or_default().to_string().into(),
             drag: p.get("drag").and_then(|d| match d {

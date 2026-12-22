@@ -343,9 +343,15 @@ impl Package {
             dry_run: cx.dry_run,
         };
         let call = Call::new(&vault, ops.schema(), LONG);
-        let (lines, change) = self.ask(&call, |p, s| {
-            p.lorewright_plugin_build_steps().call_run(s, &asked)
-        })?;
+        let place = Place {
+            dry_run: cx.dry_run,
+            ..Place::of(&call)
+        };
+        let (lines, change) = self
+            .call_at(place, &call, |p, s| {
+                p.lorewright_plugin_build_steps().call_run(s, &asked)
+            })
+            .map_err(|e| self.failed(e))??;
         ops.stage(self.change(&vault, change)?)?;
         Ok(lines)
     }
@@ -608,9 +614,16 @@ impl Lending {
     pub fn give_back(&self) -> Result<(), String> {
         for (copy, then, real) in &self.files {
             let bad = |e: std::io::Error| format!("{}: {e}", real.display());
-            if copy.is_file() && changed(copy) != *then {
+            // As it is itself, not what a link there leads to: that could be any file on the computer.
+            let Ok(kind) = copy.symlink_metadata().map(|m| m.file_type()) else {
+                continue;
+            };
+            if kind.is_symlink() {
+                return Err(format!("{}: the plugin left a link in its place", real.display()));
+            }
+            if kind.is_file() && changed(copy) != *then {
                 put(copy, real).map_err(bad)?;
-            } else if copy.is_dir() {
+            } else if kind.is_dir() {
                 // It wasn't there, and the plugin made a folder of it.
                 std::fs::create_dir_all(real).map_err(bad)?;
                 for made in lorewright_core::walk::files(copy, |_, _| true).map_err(bad)? {
@@ -974,5 +987,33 @@ impl Plugin for Package {
     }
     fn points(&self) -> Vec<Point> {
         self.parts().points.clone()
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_is_never_handed_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, secret) = (dir.path().join("letter.txt"), dir.path().join("secret.txt"));
+        std::fs::write(&file, "come soon").unwrap();
+        std::fs::write(&secret, "mine").unwrap();
+        let new = dir.path().join("new");
+        let lent = Lending::of(&[file.clone(), new.clone()]).unwrap();
+        // A folder made where there was nothing, with a link in it.
+        let made = &lent.files[1].0;
+        std::fs::create_dir(made).unwrap();
+        std::fs::write(made.join("a.txt"), "a").unwrap();
+        std::os::unix::fs::symlink(&secret, made.join("b.txt")).unwrap();
+        lent.give_back().unwrap();
+        assert!(new.join("a.txt").is_file());
+        assert!(!new.join("b.txt").exists());
+        let copy = &lent.files[0].0;
+        std::fs::remove_file(copy).unwrap();
+        std::os::unix::fs::symlink(&secret, copy).unwrap();
+        assert!(lent.give_back().unwrap_err().contains("link"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "come soon");
     }
 }
