@@ -111,6 +111,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
+name = "browser"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "lorewright-browser",
+ "lorewright-plugin-kit",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -539,6 +547,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-browser"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-calendar"
 version = "0.1.0"
 dependencies = [
@@ -749,6 +769,16 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "lorewright-outliner"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "serde_json",
 ]
 
 [[package]]
@@ -1069,6 +1099,14 @@ name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+[[package]]
+name = "outliner"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "lorewright-outliner",
+ "lorewright-plugin-kit",
+]
 
 [[package]]
 name = "owned_ttf_parser"
