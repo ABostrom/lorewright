@@ -226,13 +226,15 @@ fn a_page_dropped_on_a_card_is_what_the_task_is_about() {
     let w = World::new();
     w.on(|| {
         let mut d = w.board();
-        d.drop(&["note:Old/Tide engine.md"], &card("Draw the pier"));
-        w.make(&mut d);
-        // Two pages have that name, so it is linked by its path.
-        assert_eq!(
-            text(&d, "Draw the pier", "about").trim_start_matches("- "),
-            "\"[[Old/Tide engine]]\""
-        );
+        // Two pages have that name, so each is linked by its path, whichever the disk lists first.
+        for (page, onto) in [
+            ("Old/Tide engine", "Draw the pier"),
+            ("Systems/Tide engine", "Paint the pier"),
+        ] {
+            d.drop(&[&format!("note:{page}.md")], &card(onto));
+            w.make(&mut d);
+            assert!(text(&d, onto, "about").contains(&format!("\"[[{page}]]\"")));
+        }
         d.drop(&["note:Old/Tide engine.md"], "column:0");
         assert!(matches!(&d.asked()[..], [Request::Say { error: true, .. }]));
     });

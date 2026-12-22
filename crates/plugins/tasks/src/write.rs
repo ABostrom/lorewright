@@ -2,7 +2,6 @@
 //! checked, written and undone as one.
 
 use lorewright_core::ops::{Ops, today};
-use lorewright_core::vault::Target;
 use lorewright_core::{Vault, note};
 use lorewright_plugin::config;
 
@@ -40,15 +39,13 @@ pub fn tidy(title: &str) -> String {
     words.join(" ").trim_matches(['.', ' ']).to_string()
 }
 
-/// A link to a note, by its name where that is enough to find it.
+/// A link to a note: by its name, or by its path when another note has that name too. Which of the two
+/// a bare name finds depends on the order the disk lists them in.
 fn link(vault: &Vault, path: &str) -> String {
-    let path_only = path.trim_end_matches(".md");
-    let name = path_only.rsplit('/').next().unwrap_or(path_only);
-    let found = |n: &str| match vault.resolve(n) {
-        Some(Target::Note(i)) => vault.notes[i].rel == path,
-        _ => false,
-    };
-    let by = if found(name) { name } else { path_only };
+    let path = path.trim_end_matches(".md");
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let same = vault.notes.iter().filter(|n| n.stem.eq_ignore_ascii_case(name));
+    let by = if same.count() > 1 { path } else { name };
     format!("[[{by}]]")
 }
 
