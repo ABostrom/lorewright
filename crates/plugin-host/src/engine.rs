@@ -8,6 +8,8 @@ use std::time::Duration;
 use wasmtime::component::Component;
 use wasmtime::{Config, Engine};
 
+use crate::together::Together;
+
 /// How often the clock behind the time limits ticks.
 pub const TICK: Duration = Duration::from_millis(10);
 
@@ -38,7 +40,7 @@ pub fn engine() -> &'static Engine {
 }
 
 /// Where compiled packages are kept, so that the next run needn't compile them again.
-fn cache() -> Option<PathBuf> {
+pub(crate) fn cache() -> Option<PathBuf> {
     Some(dirs::cache_dir()?.join("lorewright").join("plugins"))
 }
 
@@ -53,23 +55,44 @@ pub fn compile_for(wasm: &Path, target: &str) -> Result<Vec<u8>, String> {
     engine.precompile_component(&bytes).map_err(why)
 }
 
-/// A release's own packages come compiled, beside their `plugin.wasm`, so that nothing is compiled on
-/// the first start. What this Lorewright can't use is compiled here as any other.
+/// A release's own packages come compiled, so that nothing is compiled on the first start: this beside
+/// each `plugin.wasm`, or both of them [together](crate::together) in one file. What this Lorewright
+/// can't use is compiled here as any other.
 pub const COMPILED: &str = "plugin.cwasm";
 
 /// The code of a package that came with Lorewright: as it was compiled for the release, if it was.
 pub fn shipped(dir: &Path) -> Result<Component, String> {
-    match ready(dir) {
-        Some(Ok(c)) => Ok(c),
-        _ => compiled(&dir.join("plugin.wasm")),
+    if let Some(Ok(c)) = ready(dir) {
+        return Ok(c);
+    }
+    let wasm = dir.join("plugin.wasm");
+    match Together::of(dir).filter(|_| !wasm.is_file()) {
+        Some(t) => compiled_bytes(&t.read(dir, "plugin.wasm")?, &wasm),
+        None => compiled(&wasm),
     }
 }
 
 fn ready(dir: &Path) -> Option<wasmtime::Result<Component>> {
-    let file = dir.join(COMPILED);
+    let file = |f: &Path| {
+        // SAFETY: it came with the program, in the program's own folder, or was unpacked from there
+        // into the user's own app data, which is trusted as in `compiled_bytes`.
+        f.is_file()
+            .then(|| unsafe { Component::deserialize_file(engine(), f) })
+    };
+    if let Some(c) = file(&dir.join(COMPILED)) {
+        return Some(c);
+    }
+    let t = Together::of(dir)?;
+    let kept = t
+        .unpacked()
+        .and_then(|to| file(&to.join(dir.file_name()?).join(COMPILED)));
+    if let Some(c) = kept {
+        return Some(c);
+    }
+    // Nowhere to unpack it to, or someone has since tidied it away.
+    let bytes = t.read(dir, COMPILED).ok()?;
     // SAFETY: it came with the program, in the program's own folder.
-    file.is_file()
-        .then(|| unsafe { Component::deserialize_file(engine(), &file) })
+    Some(unsafe { Component::deserialize(engine(), bytes) })
 }
 
 /// An error if the compiled code in `dir` can't be used here, which [`shipped`] makes up for without
@@ -77,6 +100,7 @@ fn ready(dir: &Path) -> Option<wasmtime::Result<Component>> {
 pub fn check_shipped(dir: &Path) -> Result<(), String> {
     match ready(dir) {
         Some(Err(e)) => Err(format!("can't use {}: {e:#}", dir.join(COMPILED).display())),
+        None if !dir.join("plugin.wasm").is_file() => Err(format!("no compiled code for {}", dir.display())),
         _ => Ok(()),
     }
 }
@@ -84,15 +108,20 @@ pub fn check_shipped(dir: &Path) -> Result<(), String> {
 /// A package's code, compiled. Compiling is the slow part of starting a plugin (up to seconds for a
 /// big one), so each is compiled once and kept, by the hash of its bytes and this build's engine.
 pub fn compiled(wasm: &Path) -> Result<Component, String> {
+    let bytes = std::fs::read(wasm).map_err(|e| format!("can't read {}: {e}", wasm.display()))?;
+    compiled_bytes(&bytes, wasm)
+}
+
+/// [`compiled`], of the `bytes` that `wasm` has.
+fn compiled_bytes(bytes: &[u8], wasm: &Path) -> Result<Component, String> {
     use sha2::{Digest, Sha256};
     use std::hash::{Hash, Hasher};
     type Slot = Arc<Mutex<Option<Component>>>;
     static KNOWN: OnceLock<Mutex<HashMap<String, Slot>>> = OnceLock::new();
     let engine = engine();
-    let bytes = std::fs::read(wasm).map_err(|e| format!("can't read {}: {e}", wasm.display()))?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     engine.precompile_compatibility_hash().hash(&mut h);
-    let key = format!("{:x}-{:016x}", Sha256::digest(&bytes), h.finish());
+    let key = format!("{:x}-{:016x}", Sha256::digest(bytes), h.finish());
     let slot = KNOWN
         .get_or_init(Default::default)
         .lock()
@@ -115,7 +144,7 @@ pub fn compiled(wasm: &Path) -> Result<Component, String> {
     let component = match kept {
         Some(c) => c,
         None => {
-            let c = Component::from_binary(engine, &bytes)
+            let c = Component::from_binary(engine, bytes)
                 .map_err(|e| format!("{} isn't a Lorewright plugin: {e:#}", wasm.display()))?;
             if let Some(f) = file {
                 keep(&c, &f);

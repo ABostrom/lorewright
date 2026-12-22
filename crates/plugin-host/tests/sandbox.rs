@@ -466,6 +466,22 @@ fn a_release_comes_compiled_and_says_when_that_code_is_no_use() {
     let (_dir, v) = vault();
     run(p, &v, &["print"]).unwrap();
 
+    // A release's code all in one file, unpacked at the first call.
+    compile(here);
+    let apart = to.path().parent().unwrap();
+    let release = tempfile::tempdir_in(apart).unwrap();
+    let one = release.path().join("one");
+    std::fs::create_dir(&one).unwrap();
+    for f in ["plugin.toml", "plugin.wasm", "plugin.cwasm"] {
+        std::fs::copy(to.path().join(f), one.join(f)).unwrap();
+    }
+    let all = lorewright_plugin_host::put_together(release.path()).unwrap();
+    assert!(all.is_file() && !one.join("plugin.wasm").exists() && !one.join("plugin.cwasm").exists());
+    let p = Package::load(&one, true).unwrap();
+    p.try_out().unwrap();
+    run(p, &v, &["print"]).unwrap();
+    assert!(Package::load(&one, false).is_err(), "only a release has it so");
+
     // A plugin.toml that isn't its own.
     std::fs::remove_file(to.path().join("plugin.cwasm")).unwrap();
     let toml = std::fs::read_to_string(to.path().join("plugin.toml")).unwrap();

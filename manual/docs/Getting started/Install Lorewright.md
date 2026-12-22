@@ -41,6 +41,17 @@ GitHub's build machines, so please
 
 On an Intel Mac the first start takes longer, while the plugins are made ready for it.
 
+**Linux.** Download `Lorewright.AppImage`, allow it to run and open it:
+
+```
+chmod +x Lorewright.AppImage
+./Lorewright.AppImage
+```
+
+It is the whole app in one file, for 64-bit PCs with Ubuntu 22.04, Debian 12, Fedora 36 or anything newer, and it
+keeps itself up to date where it is. If it says it needs FUSE, install your system's `fuse3` package, or run it with
+`--appimage-extract-and-run`. It needs a graphics driver with Vulkan or OpenGL, which desktop systems come with.
+
 **The command line.** The Windows app ships the tool beside it as `lorewright-cli.exe`
 (`%LOCALAPPDATA%\Lorewright\current\lorewright-cli.exe` for an installed copy). The Mac app has it inside; link to it with
 `sudo ln -s /Applications/Lorewright.app/Contents/MacOS/lorewright-cli /usr/local/bin/lorewright`. On Linux, download

@@ -56,6 +56,7 @@ home folder, presses keys with xdotool and finds buttons by reading the screen (
 tests don't hard-code where anything is:
 
 - the vault opens, and Go to note opens a note;
+- search inside notes finds a note from a misspelt description;
 - an edit typed in Markdown view reaches the file on Ctrl S;
 - a broken link written by another program shows in the problem count, and goes when it is mended;
 - the timeline and the map show;

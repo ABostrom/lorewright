@@ -20,6 +20,14 @@ function Sdk([string] $tool) {
   if ($LASTEXITCODE) { throw "$tool failed ($LASTEXITCODE)" }
 }
 
+# A PC may not have Microsoft's C++ runtime, so neither program may ask for it (.cargo/config.toml).
+foreach ($exe in "Lorewright.exe", "lorewright-cli.exe") {
+  $bytes = [IO.File]::ReadAllBytes((Resolve-Path (Join-Path $App $exe)))
+  if ([Text.Encoding]::ASCII.GetString($bytes) -match "(?i)VCRUNTIME140\.dll") {
+    throw "$exe needs VCRUNTIME140.dll, which Windows doesn't come with"
+  }
+}
+
 # The Store wants a.b.c.0: a pre-release's suffix has no place in it.
 $v = ($Version -replace '^v', '' -replace '-.*$', '') + ".0"
 

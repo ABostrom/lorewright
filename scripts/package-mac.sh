@@ -21,7 +21,10 @@ installer=1; [ "${2:-}" = "--no-installer" ] && installer=0
 # The oldest macOS that the window toolkit's shaders are made for.
 export MACOSX_DEPLOYMENT_TARGET=12.0
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin -p lorewright-app -p lorewright
+# Two runs, not one: built together, the tool takes on the app's features and drags the windows in.
+for p in lorewright-app lorewright; do
+  cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin -p "$p"
+done
 
 app=dist/mac/Lorewright.app
 rm -rf dist/mac dist/releases-mac

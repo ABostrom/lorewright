@@ -86,6 +86,7 @@ pub struct Shown {
 /// `[[Target|Shown]]` becomes a link the preview hands back to us; `![[image.png]]` an image when
 /// `find` knows where the file is, and `![[Note]]` a quote of the note's opening, by the name and
 /// body `note` gives for it. `==Words==` are highlighted, `^[a footnote]` joins the numbered ones,
+/// `$maths$` is set aside for [`crate::maths`],
 /// and `%% comments %%` and block ids vanish. `folds` are the callouts folded or opened by hand.
 pub fn shown(
     body: &str,
@@ -94,13 +95,15 @@ pub fn shown(
     note: &dyn Fn(&str) -> Option<(String, String)>,
     exists: &dyn Fn(&str) -> bool,
 ) -> Shown {
-    let s = COMMENT.replace_all(body, "");
+    // Set aside first: a formula's `_`, `[[` and `%` are its own.
+    let s = lorewright_maths::mark(body);
+    let s = COMMENT.replace_all(&s, "");
     let s = note::map_outside_code(&s, |p| BLOCK_ID.replace_all(p, "").into_owned(), str::to_string);
     let (s, mut callouts) = callouts::split(&footnotes::gather(&s), folds);
     // Links and embeds inside code are examples: they stay as written.
     let words = |s: &str| {
         let s = note::map_outside_code(s, |prose| links_in(prose, find, note, exists), str::to_string);
-        highlighted(&s)
+        lorewright_maths::plain_dollars(&highlighted(&s))
     };
     let mut text = words(&s);
     for c in &mut callouts {
@@ -116,6 +119,11 @@ pub fn shown(
 /// Markdown with its `==highlights==` marked.
 pub fn highlighted(md: &str) -> String {
     note::highlights(md, MARK, MARK_END)
+}
+
+/// A few words of a note on their own, with their highlights and maths.
+pub fn words(md: &str) -> String {
+    lorewright_maths::plain_dollars(&highlighted(&lorewright_maths::mark(md)))
 }
 
 /// The callout a fold arrow's link turns, if it is one.
@@ -150,7 +158,7 @@ fn links_in(
         if let Some((title, text)) = note(name) {
             let quote = excerpt(&text, heading);
             // Its footnotes are the other note's, and stay there.
-            let quote = footnotes::without(&quote);
+            let quote = lorewright_maths::mark(&footnotes::without(&quote));
             let inner = links_in(&quote, &|_| None, &|_| None, &|_| true);
             let shown = match heading {
                 Some(h) => format!("{title} › {}", h.trim()),
@@ -231,6 +239,15 @@ mod tests {
         assert_eq!(to_markdown("a[^1]\n\n[^1]: b"), "a[^1]\n\n[^1]: b\n\n---\n");
         // One that is never referred to isn't drawn, so there is nothing to set off.
         assert_eq!(to_markdown("a\n\n[^1]: b"), "a\n\n[^1]: b");
+    }
+
+    #[test]
+    fn maths_is_left_alone_and_prices_are_words() {
+        let md = to_markdown("$a==b_{[[x]]}==c$ costs $5 or $10");
+        let (code, words) = md.split_once("` ").unwrap();
+        let formula = lorewright_maths::Formula::of_code(&code[1..]).unwrap();
+        assert_eq!(formula.tex, "a==b_{[[x]]}==c");
+        assert_eq!(words, r"costs \$5 or \$10");
     }
 
     #[test]

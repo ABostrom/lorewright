@@ -5,11 +5,12 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use gpui_kit::component::input::{HoverProvider, Rope};
-use gpui_kit::component::text::TextView;
+use gpui_kit::component::text::{MarkdownExtensions, TextView};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::vault::Target;
+use lorewright_panel_view::maths::with_maths;
 
 use crate::state::Lore;
 
@@ -50,7 +51,7 @@ impl Peek {
                 // Its footnotes are further down the note, so their numbers would lead nowhere.
                 let opening = crate::wikilinks::excerpt(&n.body, heading);
                 let opening = lorewright_core::footnotes::without(&opening);
-                let mut excerpt = crate::wikilinks::highlighted(&plain_links(&opening));
+                let mut excerpt = crate::wikilinks::words(&plain_links(&opening));
                 if excerpt.trim().is_empty() {
                     excerpt = "*Nothing written yet.*".into();
                 }
@@ -157,10 +158,10 @@ impl PeekCard {
             })
             .when(!self.peek.excerpt.is_empty(), |d| {
                 d.child(
-                    div()
-                        .pt_1()
-                        .text_sm()
-                        .child(TextView::markdown("peek", self.peek.excerpt.clone())),
+                    div().pt_1().text_sm().child(
+                        TextView::markdown("peek", self.peek.excerpt.clone())
+                            .markdown_extensions(with_maths(MarkdownExtensions::default())),
+                    ),
                 )
             })
     }
