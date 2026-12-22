@@ -14,7 +14,7 @@ LW = "lorewright-text"  # the Lorewright arm the ratios are taken against (set i
 LEVELS = ["simple", "multi-hop", "vault-wide"]
 ARMS = ["lorewright-text", "lorewright", "grep", "naive-grep", "talon"]
 LABELS = {"lorewright-text": "Lorewright (text)", "lorewright": "Lorewright (JSON)",
-          "grep": "careful grep", "naive-grep": "hurried grep", "talon": "talon"}
+          "grep": "link-aware grep", "naive-grep": "literal grep", "talon": "talon"}
 
 
 def label(a):
@@ -104,13 +104,13 @@ def headline(rows, arms, every=None):
                  "commands", "seconds"], body) + [""]
     s = ratio_summary(paired(rows, LW, "grep"))
     if s:
-        md += [f"Per task, careful grep read a median **{x(s['median'])}** the tokens Lorewright did "
+        md += [f"Per task, link-aware grep read a median **{x(s['median'])}** the tokens Lorewright did "
                f"(95% CI {x(s['lo'])} to {x(s['hi'])}; geometric mean {x(s['geo'])}; Wilcoxon signed-rank p {fmt_p(s['p'])}, "
                f"n = {s['n']}), reading Lorewright's text output. Lorewright read less on {s['a_wins']} tasks, grep on {s['b_wins']}.", ""]
     tl = sum(r["tokens"] for r in rows if r["arm"] == LW)
     tg = sum(r["tokens"] for r in rows if r["arm"] == "grep")
     if tl:
-        md += [f"In total over every task, careful grep read **{x(tg / tl)}** the tokens and ran "
+        md += [f"In total over every task, link-aware grep read **{x(tg / tl)}** the tokens and ran "
                f"{x(sum(r['calls'] for r in rows if r['arm'] == 'grep') / max(1, sum(r['calls'] for r in rows if r['arm'] == LW)))} "
                f"the commands. The total is driven by the multi-hop questions, where grep has to walk links one note at a time; "
                f"the per-task median is the typical single question.", ""]
@@ -169,9 +169,9 @@ def over_problems(rows, arms, out):
         for k, v in cost.items():
             pts[lv[k[3]]].append((v["grep"], v[LW]))
         (out / "pairwise-cost.svg").write_text(svg.scatter(
-            f"Median tokens read per problem, {label(LW)} against careful grep",
+            f"Median tokens read per problem, {label(LW)} against link-aware grep",
             "Below the diagonal: Lorewright read fewer tokens. Log scales.",
-            [x_ for x_ in LEVELS if pts[x_]], pts, "careful grep, median tokens read",
+            [x_ for x_ in LEVELS if pts[x_]], pts, "link-aware grep, median tokens read",
             f"{label(LW)}, median tokens read", log=True))
         md += ["![Pairwise cost](pairwise-cost.svg)", ""]
     return md
@@ -242,7 +242,7 @@ def by_size(rows, arms, out):
     md += table(["notes"] + [f"grep / Lorewright tokens, {lv}" for lv in LEVELS] + [f"F1, {a}" for a in arms], body) + [""]
     if len(sizes) > 1:
         (out / "ratio-by-size.svg").write_text(svg.lines(
-            "Token ratio, careful grep / Lorewright (text), by vault size", "Median of the per-task ratio for each level of task. Log scales.",
+            "Token ratio, link-aware grep / Lorewright (text), by vault size", "Median of the per-task ratio for each level of task. Log scales.",
             [lv for lv in LEVELS if pts[lv]], pts, "notes in the vault", "grep tokens / Lorewright tokens"))
     return md
 
@@ -311,9 +311,9 @@ def method():
             "- **Real-vault traps are planted:** links in another case, links with display text and aliases, names inside other "
             "names, names said in prose without a link (sometimes on a line that also links them), links to unwritten notes, hubs.",
             "- **Arms answer from tool output alone, with perfect reasoning.** This measures what each tool lets an agent find and "
-            "what it costs to read, not how well a model reasons. `grep` is the careful baseline (find, grep and cat used well: "
+            "what it costs to read, not how well a model reasons. `grep` is link-aware grep (find, grep and cat, allowing for how links are written: "
             "case-insensitive where links are, `-l` where only names are needed, cutting links out before looking for plain "
-            "mentions). `naive-grep` is the same with a hurried first try's shortcuts. `lorewright` reads the CLI's `--json` "
+            "mentions). `naive-grep` is literal grep, the same without those allowances. `lorewright` reads the CLI's `--json` "
             "output, which is wordier than its text output, so its cost is if anything overstated.",
             "- **Cost** is every command and everything it printed, in tokens. **Accuracy** is precision, recall and F1 of the "
             "answer set against the truth (a path length scores 1 when equal). Pairs are the same task on the same vault; "
