@@ -36,8 +36,26 @@ cargo run --release -p lorewright-plugin-host --example pack -- packages/ties ta
 LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
 ```
 
-`packages/` holds one such crate for each bundled plugin. A package there with a built-in plugin's id
-runs instead of it.
+`packages/` holds one such crate for each bundled plugin. A package in `LOREWRIGHT_PACKAGES` with a
+built-in plugin's id runs instead of it; any other joins the list.
+
+## Installing one
+
+On the Plugins page, **Install from folder** takes the folder of a package, or of its crate, which is
+built first. It is asked what it is there and then, so one made for another version of the interface is
+refused at once. It is kept in `extensions/packages/<id>` in Lorewright's data folder, for every vault on
+this computer, and each vault switches it like any plugin. Its panels open without a restart. Install it
+again to update it; **Remove** takes it away, and its tab's place is kept in case it comes back.
+
+Panels in the same [role](Panels.md) share one place. Of the plugins that are on, the one the vault names
+in `.lorewright/plugins.toml` has it, and otherwise the first:
+
+```toml
+[panels]
+map = "map-ink"
+```
+
+The Plugins page has a button for each where there is a choice.
 
 ## What it sees
 
@@ -74,10 +92,11 @@ files at all. So the plain way, going through `cx.vault.notes`, is the safe one.
 ## When it goes wrong
 
 A crash, or a call that takes too long, is an error naming the plugin and why, and ends only that call;
-the next one starts it afresh. A save waits a second for it at most, a menu or a panel five, a check
-thirty, a command two minutes and a job an hour. It gets 1 GB of memory. There is a limit too on what
-one answer may hold: a panel's widgets, a list's rows, a layer's shapes, a picture's size (`MOST_*` in
-`crates/panel`).
+the next one starts it afresh. A panel that fails says why over what it last showed, with a Restart
+button, and the rest of the window carries on. A save waits a second for it at most, a menu or a panel
+five, a check thirty, a command two minutes and a job an hour. It gets 1 GB of memory. There is a limit
+too on what one answer may hold: a panel's widgets, a list's rows, a layer's shapes, a picture's size
+(`MOST_*` in `crates/panel`).
 
 While a plugin that hides secrets (`hides()`) is off, missing or failing, Lorewright refuses to write
 anything for readers who shouldn't see them. The vault remembers which plugins those are.

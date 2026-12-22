@@ -1,7 +1,8 @@
 //! The Plugins page: every plugin this vault can use, switched on or off, and extensions to
-//! browse, install, update and remove, as in Zed's Extensions page.
+//! browse, install, update and remove, as in Zed's Extensions page. A folder can hold an extension
+//! or a 2.0 plugin's package ([`packages`]).
 //!
-//! Switches are the vault's (`.lorewright/plugins.toml`). Extensions are this computer's: they
+//! Switches are the vault's (`.lorewright/plugins.toml`). Extensions and packages are this computer's: they
 //! are installed once per user and each vault switches them like a built-in plugin. Installing
 //! or removing one takes effect at once, without a restart.
 
@@ -14,8 +15,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_extension_host::catalogue::{self, Entry, Index, Status};
 use lorewright_extension_host::{Source, store};
-use lorewright_plugin_ui::{Info, tasks};
+use lorewright_plugin_ui::{Info, Plugins, Settings, tasks};
+use lorewright_registry::packages;
 
+use crate::new_panels::Choice;
 use crate::state::{Lore, LoreEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -165,6 +168,17 @@ impl PluginsPage {
     }
 
     fn remove(&mut self, id: String, cx: &mut Context<Self>) {
+        if packages::installed().iter().any(|p| p.manifest.id == id) {
+            let gone = packages::uninstall(&id).map(|_| format!("{id} is removed"));
+            self.note = Some(match gone {
+                Ok(t) => (t, false),
+                Err(e) => (e, true),
+            });
+            crate::new_panels::packages_changed();
+            self.lore.update(cx, |l, cx| l.extensions_changed(cx));
+            cx.notify();
+            return;
+        }
         self.note = Some(match store::uninstall(&id) {
             Ok(Source::Dev) => (
                 format!("{id} is no longer loaded from its folder (the folder is kept)"),
@@ -177,14 +191,15 @@ impl PluginsPage {
         cx.notify();
     }
 
-    /// Pick an extension folder: a built one is copied in; one with Rust code is built and then
-    /// loaded from that folder (a dev extension, as in Zed).
+    /// Pick an extension's folder or a package's. A built one is copied in, and a package's code is
+    /// built first. An extension with Rust code is built and then loaded from that folder (a dev
+    /// extension, as in Zed).
     fn install_folder(&mut self, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Install extension from folder".into()),
+            prompt: Some("Install plugin from folder".into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
@@ -196,10 +211,12 @@ impl PluginsPage {
                 p.note = None;
                 cx.notify();
             });
-            let task = cx.update(|cx| tasks::start("Installing an extension", dir.display().to_string(), cx));
+            let task = cx.update(|cx| tasks::start("Installing a plugin", dir.display().to_string(), cx));
             let r = cx
                 .background_spawn(async move {
-                    if dir.join("Cargo.toml").is_file() {
+                    if packages::is_package(&dir) {
+                        packages::install(&dir).map(|m| format!("{} {} is installed", m.name, m.version))
+                    } else if dir.join("Cargo.toml").is_file() {
                         store::dev_install(&dir)
                             .map(|m| format!("{} {} is loaded from {}", m.name, m.version, dir.display()))
                     } else {
@@ -210,6 +227,7 @@ impl PluginsPage {
             let _ = this.update(cx, |p: &mut Self, cx| {
                 p.busy = None;
                 if r.is_ok() {
+                    crate::new_panels::packages_changed();
                     p.lore.update(cx, |l, cx| l.extensions_changed(cx));
                 }
                 p.note = Some(match &r {
@@ -226,6 +244,26 @@ impl PluginsPage {
     fn set_switch(&mut self, id: &'static str, on: bool, cx: &mut Context<Self>) {
         if let Err(e) = self.lore.update(cx, |l, cx| l.set_plugin(id, on, cx)) {
             self.note = Some((e, true));
+        }
+        cx.notify();
+    }
+
+    /// Show this plugin's panel for the role, in this vault.
+    fn pick(&mut self, choice: &Choice, plugin: &str, cx: &mut Context<Self>) {
+        let Some(root) = self.lore.read(cx).root() else {
+            return;
+        };
+        let saved = Settings::load(&root).and_then(|mut s| {
+            if choice.plugins.first() == Some(&plugin) {
+                s.panels.remove(choice.role);
+            } else {
+                s.panels.insert(choice.role.into(), plugin.into());
+            }
+            s.save(&root)
+        });
+        match saved {
+            Ok(()) => self.lore.update(cx, |_, cx| cx.emit(LoreEvent::PluginsChanged)),
+            Err(e) => self.note = Some((e, true)),
         }
         cx.notify();
     }
@@ -322,6 +360,7 @@ impl PluginsPage {
         let ext = lorewright_extension_host::all()
             .into_iter()
             .find(|e| e.ext.manifest.id == id);
+        let package = packages::installed().into_iter().find(|p| p.manifest.id == id);
         let mut text = v_flex()
             .flex_1()
             .gap_0p5()
@@ -334,6 +373,9 @@ impl PluginsPage {
                     .when_some(ext, |d, e| {
                         d.child(small(format!("v{}", e.ext.manifest.version), cx))
                             .when(e.ext.source == Source::Dev, |d| d.child(small("dev folder", cx)))
+                    })
+                    .when_some(package, |d, p| {
+                        d.child(small(format!("v{}", p.manifest.version), cx))
                     }),
             )
             .child(small(info.about, cx))
@@ -345,6 +387,13 @@ impl PluginsPage {
                     .map(|(_, line)| small(line.clone(), cx).text_color(cx.theme().warning)),
             );
         let mut buttons = h_flex().gap_2();
+        if let Some(p) = package {
+            let writes = &p.manifest.needs.write;
+            if !writes.is_empty() {
+                text = text.child(small(format!("Also: writes files in {}", writes.join(", ")), cx));
+            }
+            buttons = buttons.child(self.remove_button(id, "Remove", cx));
+        }
         if let Some(e) = ext {
             let m = &e.ext.manifest;
             let provides = catalogue::provides(m, &e.ext.dir);
@@ -377,19 +426,11 @@ impl PluginsPage {
                         .on_click(cx.listener(move |this, _, _, cx| this.install(entry.clone(), cx))),
                 );
             }
-            let rid = id.to_string();
-            buttons = buttons.child(
-                Button::new(SharedString::from(format!("remove-{id}")))
-                    .small()
-                    .outline()
-                    .label(if e.ext.source == Source::Dev {
-                        "Unload"
-                    } else {
-                        "Remove"
-                    })
-                    .disabled(self.busy.is_some())
-                    .on_click(cx.listener(move |this, _, _, cx| this.remove(rid.clone(), cx))),
-            );
+            let label = match e.ext.source {
+                Source::Dev => "Unload",
+                Source::Installed => "Remove",
+            };
+            buttons = buttons.child(self.remove_button(id, label, cx));
         }
         card(cx)
             .child(
@@ -402,6 +443,46 @@ impl PluginsPage {
             .child(buttons)
     }
 
+    /// The panels more than one plugin could show, each with a button for each plugin.
+    fn choices(&self, all: &Plugins, cx: &mut Context<Self>) -> Option<Div> {
+        let root = self.lore.read(cx).root()?;
+        let choices = crate::plugins::seating(Some(&root)).choices();
+        if choices.is_empty() {
+            return None;
+        }
+        let rows = choices.into_iter().map(|c| {
+            let c = std::rc::Rc::new(c);
+            let buttons = c.plugins.iter().map(|&id| {
+                let choice = c.clone();
+                Button::new(SharedString::from(format!("pick-{}-{id}", c.role)))
+                    .small()
+                    .map(|b| if id == c.now { b.primary() } else { b.outline() })
+                    .label(all.get(id).map_or(id, |p| p.info().name))
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick(&choice, id, cx)))
+            });
+            h_flex()
+                .gap_2()
+                .child(div().w(px(140.)).text_sm().child(c.title))
+                .children(buttons.collect::<Vec<_>>())
+        });
+        let rows: Vec<_> = rows.collect();
+        Some(
+            v_flex()
+                .gap_2()
+                .child(heading("Panels more than one plugin has", cx))
+                .children(rows),
+        )
+    }
+
+    fn remove_button(&self, id: &'static str, label: &'static str, cx: &mut Context<Self>) -> Button {
+        Button::new(SharedString::from(format!("remove-{id}")))
+            .small()
+            .outline()
+            .label(label)
+            .disabled(self.busy.is_some())
+            .on_click(cx.listener(move |this, _, _, cx| this.remove(id.into(), cx)))
+    }
+
     fn installed_tab(&self, cx: &mut Context<Self>) -> Div {
         let root = self.lore.read(cx).root();
         let settings = root.as_deref().map(crate::plugins::settings).unwrap_or_default();
@@ -409,6 +490,7 @@ impl PluginsPage {
         let ext_ids: Vec<String> = lorewright_extension_host::all()
             .into_iter()
             .map(|e| e.ext.manifest.id.clone())
+            .chain(packages::installed().iter().map(|p| p.manifest.id.clone()))
             .collect();
         let (mut builtin, mut exts) = (v_flex().gap_2(), v_flex().gap_2());
         let mut n_ext = 0;
@@ -456,7 +538,8 @@ impl PluginsPage {
                         ),
                 )
             })
-            .child(heading("Extensions", cx))
+            .children(self.choices(&all, cx))
+            .child(heading("Installed by you", cx))
             .child(if n_ext == 0 {
                 v_flex().child(small(
                     "None installed yet. Browse the catalogue, or install one from a folder.",

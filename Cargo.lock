@@ -4887,11 +4887,13 @@ dependencies = [
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
+ "lorewright-plugin-host",
  "lorewright-plugin-ui",
  "lorewright-widget-gallery",
  "regex",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -5011,6 +5013,7 @@ dependencies = [
  "lorewright-vault-rules",
  "lorewright-widget-gallery",
  "lorewright-writing-aids",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
