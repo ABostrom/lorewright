@@ -7,7 +7,9 @@ crate: crates/plugins/tasks
 kind: view
 default: "off"
 panels: []
-commands: []
+commands:
+  - "[[lorewright task]]"
+  - "[[lorewright tasks]]"
 rules: []
 files: []
 build_steps: []
@@ -45,8 +47,8 @@ waits is faded, and says for what.
 - The **Page tasks** panel shows the tasks about the open page, and adds one.
 - Two [[Actions]]: make a task from the selected text, and finish the open task.
 
-Commands: `tasks` (the open ones; `--ready`, `--about <note>`), `task next` (the first that is ready, with its
-text), `task add`, `task start`, `task done` and `task move`. An agent can work through a board with
+Commands: [[lorewright tasks]] (the open ones; `--ready`, `--about <note>`), and [[lorewright task]] with `next` (the first that
+is ready, with its text), `add`, `start`, `done` and `move`. An agent can work through a board with
 `task next --start` and `task done`.
 
 The columns are a setting, on the [[Plugins page]]: change them and `status` follows. New tasks are kept off
@@ -60,7 +62,7 @@ It is off until a vault asks for it:
 
 ```
 lorewright plugins --on tasks
-lorewright task add "Draw the pier" --about "Old Harbour"
+lorewright task add "Draw the old pier" --about Greyfen
 lorewright tasks
 ```
 
