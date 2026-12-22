@@ -63,6 +63,8 @@ impl Handout {
             Some((t, rest)) => (t, rest, true),
             None => (drop_title(&body), String::new(), false),
         };
+        // Its Dataview queries find what the players may read.
+        let text = lorewright_dataview::Reader::new(vault, Trust::Shared).draw(&text, Some(i));
         let prop = if from_callout {
             drop_title(&rest).trim().to_string()
         } else {

@@ -10,6 +10,7 @@ use std::path::Path;
 
 use lorewright_core::note::Note;
 use lorewright_core::vault::{Target, Vault};
+use lorewright_core::visibility::Trust;
 use serde::Serialize;
 
 pub use lorewright_core::visibility::is_published as is_public;
@@ -206,6 +207,10 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         files: Default::default(),
     };
 
+    // A Dataview query on a public page finds only what the public may read.
+    let reader = if opts.public { Trust::Public } else { Trust::Full };
+    let queries = lorewright_dataview::Reader::new(vault, reader);
+
     let mut notes = Vec::with_capacity(shown_list.len());
     for &i in &shown_list {
         let n = &vault.notes[i];
@@ -214,7 +219,8 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         } else {
             n.body.clone()
         };
-        let h = to_html(&render::without_title(&body, &n.stem), &links);
+        let asked = queries.draw(&render::without_title(&body, &n.stem), Some(i));
+        let h = to_html(&asked, &links);
         let mut targets = lorewright_core::note::links(&body);
         for (_, v) in &n.meta {
             targets.extend(lorewright_core::note::links(v));

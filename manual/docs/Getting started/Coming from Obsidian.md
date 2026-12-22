@@ -49,7 +49,7 @@ want. Notes you leave out stay as they are, and the checker doesn't count them a
 - **Settings are the app's**, kept in `%APPDATA%\Lorewright`, not in the vault.
 
 **Obsidian things it doesn't do (yet)**: community plugins (Lorewright has its own
-[[Packages|plugins]]), Dataview queries in notes (use [[Saved views]]), and Canvas.
+[[Packages|plugins]]), DataviewJS (other [[Dataview queries]] work), and Canvas.
 
 ## What next
 
