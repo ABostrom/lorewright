@@ -609,7 +609,7 @@ impl Panel for Browser {
             Mode::Table => "table",
         };
         Saved {
-            shared: Props::new().with("query", self.query.clone()).with("mode", mode),
+            shared: Props::new().with("mode", mode).with("query", self.query.clone()),
             own: serde_json::to_string(&kept).unwrap_or_default(),
         }
     }
