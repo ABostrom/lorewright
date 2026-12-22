@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use lorewright_core::visibility;
 use lorewright_map_api::places::{All, MAPS};
 use lorewright_plugin::contract::{Problem, Seat, Use};
-use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin, Trust};
+use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 use serde_json::json;
 
 pub struct SitePlugin;
