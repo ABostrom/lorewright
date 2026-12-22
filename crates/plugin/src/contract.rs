@@ -5,7 +5,6 @@
 //!
 //! ```
 //! # use lorewright_plugin::contract::{Contract, Function, Problem, Seat};
-//! # use lorewright_plugin::Trust;
 //! #[derive(serde::Serialize, serde::Deserialize)]
 //! pub struct Greeting { pub note: String }
 //!
@@ -17,7 +16,7 @@
 //!
 //! // Another asks, and carries on without when nobody does:
 //! let vault = lorewright_core::Vault::empty();
-//! let seat = Seat { vault: &vault, schema: None, reader: Trust::Full };
+//! let seat = Seat::new(&vault, None);
 //! let ask = Greeting { note: "Edda".into() };
 //! assert_eq!(GREET.ask(&seat, &ask), Err(Problem::Unavailable));
 //! # assert_eq!(mine.name, "greeter.hello");
@@ -43,11 +42,35 @@ use serde::de::DeserializeOwned;
 
 /// What an answer is worked out from.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Seat<'a> {
     pub vault: &'a Vault,
     pub schema: Option<&'a Schema>,
     /// Who will read the result.
     pub reader: Trust,
+    /// The user asked to see what would happen: a provider that writes, sends or publishes says what
+    /// it would do, or refuses.
+    pub dry_run: bool,
+}
+
+impl<'a> Seat<'a> {
+    /// For a reader who may see everything.
+    pub fn new(vault: &'a Vault, schema: Option<&'a Schema>) -> Self {
+        Seat {
+            vault,
+            schema,
+            reader: Trust::Full,
+            dry_run: false,
+        }
+    }
+
+    pub fn reader(self, reader: Trust) -> Self {
+        Seat { reader, ..self }
+    }
+
+    pub fn dry_run(self, dry_run: bool) -> Self {
+        Seat { dry_run, ..self }
+    }
 }
 
 /// Why there is no answer.
@@ -380,11 +403,7 @@ mod tests {
     #[test]
     fn the_first_provider_that_is_on_answers() {
         let vault = Vault::empty();
-        let seat = Seat {
-            vault: &vault,
-            schema: None,
-            reader: Trust::Full,
-        };
+        let seat = Seat::new(&vault, None);
         let plugins = Plugins::new(vec![&ONE, &TWO]);
         let ask = |s: &Settings, note: &str| plugins.installed(s, None).with(|| KIN.ask(&seat, &of(note)));
         let mut s = Settings::default();
@@ -426,11 +445,7 @@ mod tests {
     #[test]
     fn the_vault_chooses_its_provider() {
         let vault = Vault::empty();
-        let seat = Seat {
-            vault: &vault,
-            schema: None,
-            reader: Trust::Full,
-        };
+        let seat = Seat::new(&vault, None);
         let mut s = Settings::default();
         s.contracts.insert("test.kin".into(), "two".into());
         let ask = |s: &Settings| {
@@ -446,11 +461,7 @@ mod tests {
     #[test]
     fn a_loop_or_a_crash_is_only_a_failed_answer() {
         let vault = Vault::empty();
-        let seat = Seat {
-            vault: &vault,
-            schema: None,
-            reader: Trust::Full,
-        };
+        let seat = Seat::new(&vault, None);
         Plugins::new(vec![&ONE])
             .installed(&Settings::default(), None)
             .with(|| {

@@ -4,7 +4,11 @@ A package is a plugin built as a WebAssembly component, `plugin.wasm`, beside th
 it. Lorewright's own plugins become packages like anyone else's, so any of them can be replaced.
 
 It is an alpha. Until 2.0.0 is frozen, a package runs only on the exact version of the interface it was
-built for. After that, Lorewright 2.x runs any package built for 2.0 up to its own version.
+built for.
+
+**The promise after that:** all of 2.x only ever adds to the interface. Nothing in it is removed, renamed
+or given another meaning, so a package built for 2.0.0 runs on every later 2.x. A change that would break
+one waits for 3.0, on the list in [Wanted-for-3.0.md](Wanted-for-3.0.md).
 
 ## What the sandbox is for
 
@@ -24,7 +28,7 @@ turns it into a package:
 crate-type = ["cdylib"]
 
 [dependencies]
-lorewright-plugin-kit = "2.0.0-alpha.1"
+lorewright-plugin-kit = "2.0.0-alpha.2"
 ```
 ```rust
 lorewright_plugin_kit::export!(my_plugin::MINE);
@@ -63,14 +67,16 @@ The Plugins page has a button for each where there is a choice.
 |---|---|
 | The notes, types and settings | in memory, as `cx.vault` and `cx.schema`, kept in step: after the first time, only what changed is sent |
 | `docs`, `.types`, `.lorewright` | as files under `/vault`, to read |
-| Folders in `needs().read` and `.write` | the same; `read: &["*"]` is every folder but the hidden ones |
+| Folders in `needs().read` and `.write` | the same; `read: &["*"]` is every folder but the hidden ones. A folder to write that isn't there is made for a command that writes, a job or a build step |
 | A file or folder the user names or picks | lent for that call: a job's `cx.picked`, or a command's argument whose type is `PathBuf` |
 | Anything else on the computer, the network, other programs, environment variables | nothing |
 
 A plugin working for readers who may not see everything (a public site, an export for players) gets the
 vault with what they may not see already cut out of it: no hidden lines, no note marked
 `publish: false` or under `Story/`, and only the names of files the notes left mention. It gets no
-files at all. So the plain way, going through `cx.vault.notes`, is the safe one.
+files at all. So the plain way, going through `cx.vault.notes`, is the safe one. One that cuts a text for
+readers itself, with `visibility::cut`, cuts what every other plugin hides too, and `unkept` names those
+that are off.
 
 `std::fs` works on those folders. Two traps: a path that climbs out of one folder into another
 (`maps/../images/a.png`) is refused, so build it with `lorewright_core::walk::beside`; and the
@@ -86,6 +92,8 @@ files at all. So the plain way, going through `cx.vault.notes`, is the safe one.
   for that call.
 - **Ask other plugins** for the [contracts](Plugins.md#contracts-the-same-as-plain-data-20) in `uses()`.
 - **Open** notes, web and mail links, and documents and pictures of the vault, but not programs.
+- **Say where a file is**: `/vault/exports/a.pdf` in what a command, a job or their errors say becomes the
+  real path.
 - **Print**: what it writes to standard output or error goes to a log. Run a command with
   `LOREWRIGHT_LOG=1` set to see it.
 
@@ -133,12 +141,23 @@ clicks things, and compares everything on show.
 ## How the interface can grow
 
 `crates/plugin-wire/wit/plugin.wit` is what crosses the boundary. In WIT, adding a field to a record
-stops every older plugin from loading, so after the freeze:
+stops every older plugin from loading, so 2.x grows by these alone:
 
-- what Lorewright tells a panel, or a panel asks, grows in the `more` props and the `other` cases;
-- what it tells any other call grows in the call's `props`, or in a new function to ask;
-- a new kind of plugin work is a new interface, which older plugins simply don't have;
-- a plugin that wants to know what it is running on reads the `lorewright` prop: the interface's version.
+| To add | It goes in |
+|---|---|
+| something new to ask Lorewright for | a new function in `context`, `vault`, `desk` or `contracts`, or a new interface |
+| a new kind of plugin work | a new interface, which older plugins simply don't have; never a new function in one that plugins already provide |
+| detail in a call to a plugin | the `props` of `context.call` |
+| detail in an answer, a change, an event or a request | its `more` props |
+| a new event, request or hook answer | the `other` case |
+| a widget, a shape, or a prop of one | its name, in `crates/panel`: older code passes it through |
+| a function or field of a contract | the contract's next minor version, the new field with `#[serde(default)]` |
 
+A plugin that wants to know what it is running on reads the `lorewright` prop: the interface's version.
 A panel that uses a widget an older Lorewright doesn't know still opens: the widget's children are
 drawn in its place.
+
+Tests hold us to it. Each release's `plugin.wit` is kept in `crates/plugin-wire/tests/kept`, and
+`additions.rs` fails when anything in one has changed. Each release's test plugin is kept, built, in
+`crates/plugin-host/tests/kept`, and `sandbox.rs` runs it. Once the version has no `-alpha` in it, both
+tests fail until that release's copies are there.

@@ -63,16 +63,19 @@ pub struct Drop {
 /// unit takes along each axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Camera {
-    pub x: f32,
-    pub y: f32,
-    pub zoom_x: f32,
-    pub zoom_y: f32,
+    pub x: f64,
+    pub y: f64,
+    pub zoom_x: f64,
+    pub zoom_y: f64,
 }
 
 /// More kinds may come, so a `match` needs a last arm that ignores the rest.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Event {
+    /// The panel has just been made: once, before its first `view` and any other event. The place to
+    /// start a job that reads what it shows.
+    Started,
     /// Buttons, menu options, `clicks` widgets, shapes, table headings.
     /// A menu option comes as `Changed` on the menu, with the option's value.
     Clicked(Click),
@@ -186,8 +189,13 @@ pub struct Answer {
 #[non_exhaustive]
 pub enum Request {
     /// Check a change and write it, as one step the user can undo. `Done` with `key` says how it
-    /// went. If the checker would find new errors, Lorewright asks the user first.
-    Change { key: String, change: Change },
+    /// went. If the checker would find new errors, Lorewright asks the user first, unless the panel has
+    /// `warned` them in a dialog of its own ("Delete Edda? 2 notes link to it").
+    Change {
+        key: String,
+        change: Change,
+        warned: bool,
+    },
     /// Take back the last change.
     Undo { key: String },
     /// Make a note the open one. `tab`: in a new tab; `front`: bring the note panel forward.
@@ -208,12 +216,14 @@ pub enum Request {
     /// Share a value with the other panels, or clear it. The topic is the plugin's own name for it.
     Share { topic: String, json: Option<String> },
     /// Start one of the plugin's jobs in the background; `Progress` and `Done` come with `key`.
-    /// `picked`: files from [`Request::Pick`] or a drop that it may use.
+    /// `picked`: files from [`Request::Pick`] or a drop that it may use. `quiet`: not shown among the
+    /// window's background tasks.
     Start {
         key: String,
         job: String,
         json: String,
         picked: Vec<String>,
+        quiet: bool,
     },
     /// Send [`Event::Tick`] once, after this many milliseconds.
     After { key: String, ms: u64 },
@@ -258,11 +268,11 @@ pub fn may_visit(url: &str) -> bool {
 }
 
 /// Whether a panel may have a file of the vault opened in its own program: a plain path inside it,
-/// to a kind of file that is only read, never run.
+/// to a kind of file that is only read. A page of HTML is one: it opens in the browser.
 pub fn may_open(path: &str) -> bool {
     const KINDS: &[&str] = &[
         "md", "txt", "csv", "json", "toml", "yaml", "yml", "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp",
-        "mp3", "ogg", "wav", "mp4", "webm",
+        "html", "htm", "mp3", "ogg", "wav", "mp4", "webm",
     ];
     let inside = !path.contains(['\\', ':'])
         && path

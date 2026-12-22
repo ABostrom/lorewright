@@ -39,6 +39,11 @@ pub(crate) fn write(
     ask(host.clone(), from, change, worse, then, window, cx);
 }
 
+/// Write a change the user has already agreed to, new errors and all.
+pub(crate) fn write_warned(host: &HostRef, change: &Change, cx: &mut App) -> Result<String, String> {
+    host.run_warned(&change.label, stage(change), cx)
+}
+
 fn stage(change: &Change) -> ui::Change<'static> {
     let change = change.clone();
     Box::new(move |ops| ops.stage(change))
@@ -87,7 +92,7 @@ fn ask(
             // Taken first: closing the dialog says no for whoever is still waiting.
             let Some(then) = then.take() else { return };
             window.close_dialog(cx);
-            let result = host.run_warned(&change.label, stage(&change), cx);
+            let result = write_warned(&host, &change, cx);
             then(result, window, cx);
         })
     };

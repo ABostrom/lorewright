@@ -4962,6 +4962,7 @@ dependencies = [
  "lorewright-panel",
  "lorewright-plugin",
  "serde_json",
+ "wit-parser",
 ]
 
 [[package]]

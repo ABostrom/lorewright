@@ -2,21 +2,21 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
-use lorewright_core::ops;
-use lorewright_core::{Schema, Vault};
+use lorewright_core::{Schema, Vault, ops, snapshot, visibility};
 use lorewright_panel::Around;
 use lorewright_plugin::contract::{self, Problem, Seat};
 use lorewright_plugin::{Needs, Outcome, Terms, Trust, Writer};
-use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::component::{Component, HasSelf, InstancePre, Linker, ResourceTable};
+use wasmtime::{Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::engine::{TICK, engine};
 use crate::news::Told;
 use crate::wire::{from_change, to_problem, to_trust};
 use crate::wit::Everything;
+use crate::wit::exports::lorewright::plugin as out;
 use crate::wit::lorewright::plugin as wit;
 
 /// The most memory one instance may hold.
@@ -35,12 +35,16 @@ pub struct Call<'a> {
     /// The open note's path.
     pub note: Option<&'a str>,
     pub reader: Trust,
+    /// The user asked to see what would happen, and nothing is to be written.
+    pub dry_run: bool,
     /// How changes are written, and how the user asked for them to be, for the calls that may.
     pub writer: Option<(&'a dyn Writer, Terms)>,
     /// What the rest of the window has, for a panel.
     pub around: Option<&'a Around>,
     /// Hears how far a job has got, and says whether to go on.
     pub tell: Option<&'a Tell<'a>>,
+    /// It may write in the folders it names, so one that isn't there yet is made for it.
+    pub makes: bool,
     /// It is stopped after this long.
     pub limit: Duration,
 }
@@ -52,9 +56,11 @@ impl<'a> Call<'a> {
             schema,
             note: None,
             reader: Trust::Full,
+            dry_run: false,
             writer: None,
             around: None,
             tell: None,
+            makes: false,
             limit,
         }
     }
@@ -85,6 +91,9 @@ pub struct Place {
     pub reader: Trust,
     /// A dry run: it may write nowhere.
     pub dry_run: bool,
+    /// The folders it may write that are there, and since when. An instance started before one was
+    /// wouldn't see it.
+    pub made: Vec<(&'static str, Option<SystemTime>)>,
     /// Folders outside the vault for one call: where each is, where the plugin sees it, and whether
     /// it may write there.
     pub lent: Vec<(PathBuf, String, bool)>,
@@ -96,9 +105,35 @@ impl Place {
             root: call.vault.root.clone(),
             docs: call.vault.docs.clone(),
             reader: call.reader,
-            dry_run: call.writer.is_some_and(|(_, t)| t.dry_run),
+            dry_run: call.dry_run,
+            made: Vec::new(),
             lent: Vec::new(),
         }
+    }
+
+    /// See to the folders it may write, making them if it is about to.
+    pub fn make(&mut self, needs: &Needs, make: bool) -> Result<(), String> {
+        if self.reader != Trust::Full || self.root.as_os_str().is_empty() {
+            return Ok(());
+        }
+        for f in needs.write {
+            let real = self.root.join(f);
+            if make && !self.dry_run {
+                std::fs::create_dir_all(&real).map_err(|e| format!("{}: {e}", real.display()))?;
+            }
+            if let Ok(m) = real.metadata()
+                && m.is_dir()
+            {
+                self.made.push((f, m.created().ok()));
+            }
+        }
+        Ok(())
+    }
+
+    /// What the plugin says, with the vault where it really is. `json`: it is JSON, so what is put in
+    /// must be written as JSON has it.
+    pub fn outside(&self, text: &str, json: bool) -> String {
+        rename(text, "/vault", &self.root.display().to_string(), json)
     }
 
     /// Where the plugin finds the notes' folder.
@@ -171,6 +206,7 @@ struct Lent {
     around: Option<*const Around>,
     tell: Option<*const Tell<'static>>,
     reader: Trust,
+    dry_run: bool,
 }
 
 // SAFETY: a `Lent` is only in the store between the start and the end of one `Instance::run`, on the
@@ -182,6 +218,9 @@ pub struct State {
     table: ResourceTable,
     limits: StoreLimits,
     lent: Option<Lent>,
+    /// How long Lorewright and other plugins took over what this call asked them. It isn't the
+    /// plugin's time, so its deadline moves on by as much.
+    owed: Duration,
     about: wit::context::Call,
     told: Told,
     told_around: Option<Around>,
@@ -207,11 +246,15 @@ impl State {
         let l = self.lent.ok_or("no call is running")?;
         // SAFETY: see `Lent`.
         let (vault, schema) = unsafe { (&*l.vault, l.schema.map(|s| &*s)) };
-        Ok(Seat {
-            vault,
-            schema,
-            reader: l.reader,
-        })
+        Ok(Seat::new(vault, schema).reader(l.reader).dry_run(l.dry_run))
+    }
+
+    /// Do something the plugin asked for, on Lorewright's time.
+    fn hosting<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let start = Instant::now();
+        let out = f(self);
+        self.owed += start.elapsed();
+        out
     }
 }
 
@@ -256,6 +299,7 @@ impl wit::vault::Host for State {
                 files: None,
                 planned: None,
                 types: None,
+                more: Vec::new(),
             };
         };
         // SAFETY: see `Lent`.
@@ -297,8 +341,41 @@ impl wit::vault::Host for State {
             .collect())
     }
 
+    fn hides(&mut self, body: String, keeper_off: Option<String>) -> Vec<wit::types::Hidden> {
+        let found = self.hosting(|s| match keeper_off {
+            Some(id) => visibility::idle()
+                .iter()
+                .filter(|k| k.id == id)
+                .flat_map(|k| k.hider.hidden(&body))
+                .collect::<Vec<_>>(),
+            // Its own it knows, and asking it again from inside its own call would go round.
+            None => (snapshot::current().hiders.iter())
+                .filter(|h| h.plugin() != s.id)
+                .flat_map(|h| h.hidden(&body))
+                .collect(),
+        });
+        found
+            .into_iter()
+            .map(|h| wit::types::Hidden {
+                start: h.lines.start as u32,
+                end: h.lines.end as u32,
+                level: to_trust(h.from),
+            })
+            .collect()
+    }
+
     fn apply(
         &mut self,
+        change: wit::types::Change,
+        terms: wit::vault::Terms,
+    ) -> Result<wit::vault::Applied, String> {
+        self.hosting(|s| s.written(change, terms))
+    }
+}
+
+impl State {
+    fn written(
+        &self,
         change: wit::types::Change,
         terms: wit::vault::Terms,
     ) -> Result<wit::vault::Applied, String> {
@@ -325,6 +402,7 @@ impl wit::vault::Host for State {
             diff: a.diff,
             errors_before: a.errors_before as u32,
             errors_after: a.errors_after as u32,
+            more: Vec::new(),
         })
     }
 }
@@ -372,11 +450,13 @@ impl wit::contracts::Host for State {
         function: String,
         json: String,
     ) -> Result<String, wit::types::Problem> {
-        self.lent()
-            .map_err(Problem::Failed)
-            .and_then(|seat| self.may_ask(&contract).map(|()| seat))
-            .and_then(|seat| contract::ask(&seat, &contract, &version, &function, &json))
-            .map_err(to_problem)
+        self.hosting(|s| {
+            s.lent()
+                .map_err(Problem::Failed)
+                .and_then(|seat| s.may_ask(&contract).map(|()| seat))
+                .and_then(|seat| contract::ask(&seat, &contract, &version, &function, &json))
+                .map_err(to_problem)
+        })
     }
 
     fn ask_all(
@@ -386,10 +466,12 @@ impl wit::contracts::Host for State {
         function: String,
         json: String,
     ) -> Vec<(String, String)> {
-        self.lent()
-            .and_then(|seat| self.may_ask(&contract).map(|()| seat).map_err(|e| e.to_string()))
-            .map(|seat| contract::ask_all(&seat, &contract, &version, &function, &json))
-            .unwrap_or_default()
+        self.hosting(|s| {
+            s.lent()
+                .and_then(|seat| s.may_ask(&contract).map(|()| seat).map_err(|e| e.to_string()))
+                .map(|seat| contract::ask_all(&seat, &contract, &version, &function, &json))
+                .unwrap_or_default()
+        })
     }
 }
 
@@ -455,9 +537,48 @@ fn panic_words(printed: &str) -> Option<&str> {
     words.lines().next().filter(|l| !l.is_empty())
 }
 
+/// The interfaces a plugin has, each looked up by name. One built before an interface was added, or in
+/// another language with only those it needs, goes without the rest.
+macro_rules! exports {
+    ($($name:ident),*) => {
+        pub struct Exports { $($name: Result<out::$name::Guest, String>),* }
+
+        impl Exports {
+            fn of(pre: &InstancePre<State>, store: &mut Ctx, i: &wasmtime::component::Instance) -> wasmtime::Result<Self> {
+                Ok(Exports {
+                    $($name: match out::$name::GuestIndices::new(pre) {
+                        Ok(at) => Ok(at.load(&mut *store, i)?),
+                        Err(e) => Err(format!("{e:#}")),
+                    }),*
+                })
+            }
+
+            $(pub fn $name(&self) -> wasmtime::Result<&out::$name::Guest> {
+                self.$name.as_ref().map_err(|why| wasmtime::Error::msg(why.clone()))
+            })*
+        }
+    };
+}
+exports!(
+    plugin,
+    checks,
+    commands,
+    actions,
+    jobs,
+    build_steps,
+    hooks,
+    visibility,
+    renderers,
+    completions,
+    exporters,
+    importers,
+    provides,
+    panels
+);
+
 pub struct Instance {
     store: Store<State>,
-    plugin: Everything,
+    plugin: Exports,
     printed: Printed,
     broken: bool,
 }
@@ -488,11 +609,14 @@ impl Instance {
             table: ResourceTable::new(),
             limits: StoreLimitsBuilder::new().memory_size(MEMORY).build(),
             lent: None,
+            owed: Duration::ZERO,
             about: wit::context::Call {
                 note: None,
                 reader: wit::types::Trust::Public,
+                dry_run: false,
                 today: String::new(),
                 settings: Vec::new(),
+                keepers_off: Vec::new(),
                 props: Vec::new(),
             },
             told: Told::default(),
@@ -504,9 +628,19 @@ impl Instance {
         };
         let mut store = Store::new(engine, state);
         store.limiter(|s| &mut s.limits);
+        store.epoch_deadline_callback(|mut s| {
+            Ok(match std::mem::take(&mut s.data_mut().owed) {
+                Duration::ZERO => UpdateDeadline::Interrupt,
+                more => UpdateDeadline::Continue(ticks(more)),
+            })
+        });
         store.set_epoch_deadline(ticks(Duration::from_secs(10)));
-        let plugin = Everything::instantiate(&mut store, code, &linker)
-            .map_err(|e| format!("it can't start: {e:#}"))?;
+        let mut start = || {
+            let pre = linker.instantiate_pre(code)?;
+            let instance = pre.instantiate(&mut store)?;
+            Exports::of(&pre, &mut store, &instance)
+        };
+        let plugin = start().map_err(|e: wasmtime::Error| format!("it can't start: {e:#}"))?;
         Ok(Instance {
             store,
             plugin,
@@ -524,7 +658,7 @@ impl Instance {
     pub fn run<T>(
         &mut self,
         call: &Call,
-        f: impl FnOnce(&Everything, &mut Ctx) -> wasmtime::Result<T>,
+        f: impl FnOnce(&Exports, &mut Ctx) -> wasmtime::Result<T>,
     ) -> Result<T, Broken> {
         if self.broken {
             return Err(Broken::from("it has stopped".to_string()));
@@ -548,8 +682,14 @@ impl Instance {
         state.about = wit::context::Call {
             note: call.note.map(str::to_string),
             reader: to_trust(call.reader),
+            dry_run: call.dry_run,
             today: ops::today(),
             settings: settings(state.id),
+            keepers_off: visibility::idle()
+                .iter()
+                .filter(|k| k.id != state.id)
+                .map(|k| (k.id.to_string(), k.name.to_string()))
+                .collect(),
             props: vec![wit::types::Prop {
                 name: "lorewright".into(),
                 value: wit::types::Value::Text(lorewright_plugin::manifest::API.into()),
@@ -562,7 +702,9 @@ impl Instance {
             around: call.around.map(|a| a as *const Around),
             tell,
             reader: call.reader,
+            dry_run: call.dry_run,
         });
+        state.owed = Duration::ZERO;
         let limit = LIMIT.get().map_or(call.limit, |l| l.min(call.limit));
         self.store.set_epoch_deadline(ticks(limit));
         let out = {
@@ -627,4 +769,48 @@ fn settings(id: &str) -> Vec<(String, String)> {
 
 fn ticks(d: Duration) -> u64 {
     (d.as_millis() / TICK.as_millis()).max(1) as u64
+}
+
+/// `text` with the path `inside` as `real`, wherever it stands as a whole path or the start of one.
+pub fn rename(text: &str, inside: &str, real: &str, json: bool) -> String {
+    let real = if json {
+        let quoted = serde_json::Value::from(real).to_string();
+        quoted[1..quoted.len() - 1].to_string()
+    } else {
+        real.to_string()
+    };
+    let part_of_name = |c: char| c.is_alphanumeric() || "/_-.".contains(c);
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (at, _) in text.match_indices(inside) {
+        let end = at + inside.len();
+        let before = text[..at].chars().next_back();
+        let after = text[end..].chars().next();
+        if before.is_some_and(part_of_name) || after.is_some_and(|c| c.is_alphanumeric() || "_-".contains(c))
+        {
+            continue;
+        }
+        out.push_str(&text[done..at]);
+        out.push_str(&real);
+        done = end;
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rename;
+
+    #[test]
+    fn a_path_is_renamed_only_where_it_is_one() {
+        let to = |text, json| rename(text, "/vault", r"C:\Lore", json);
+        assert_eq!(
+            to("wrote /vault/a.txt and '/vault'", false),
+            r"wrote C:\Lore/a.txt and 'C:\Lore'"
+        );
+        assert_eq!(to(r#"{"out":"/vault/a"}"#, true), r#"{"out":"C:\\Lore/a"}"#);
+        let other = "/vaults https://x.org/vault/a /vault-2 my/vault";
+        assert_eq!(to(other, false), other);
+    }
 }

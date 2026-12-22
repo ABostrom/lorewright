@@ -223,7 +223,7 @@ fn many(n: usize) -> Scene {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
-        (seed >> 40) as f32 / (1u64 << 24) as f32
+        (seed >> 40) as f64 / (1u64 << 24) as f64
     };
     let dots: Vec<_> = (0..n / 3).map(|_| at(next() * 1600., next() * 1000.)).collect();
     let lines = dots

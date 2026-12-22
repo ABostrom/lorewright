@@ -140,7 +140,7 @@ impl Bench<'_> {
     }
 }
 
-fn near(a: f32, b: f32) -> bool {
+fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.01
 }
 

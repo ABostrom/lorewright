@@ -336,13 +336,18 @@ const SPOILER: PanelSpec = PanelSpec {
     takes: None,
     keys: &[],
     was: &[],
-    make: &|_, _| Box::new(Spoiler { said: "ready".into() }),
+    make: &|_, _| {
+        Box::new(Spoiler {
+            said: "not started".into(),
+        })
+    },
 };
 
 impl Panel for Spoiler {
     fn view(&mut self, _: &Cx) -> Node {
         column([
             button("spoil", "Spoil it"),
+            button("warned", "Spoil it, knowingly"),
             text(self.said.clone()),
             list("rows", 10, 20.).prop("rev", 1),
         ])
@@ -358,12 +363,17 @@ impl Panel for Spoiler {
 
     fn event(&mut self, event: Event, cx: &mut Cx) {
         match event {
-            Event::Clicked(_) => {
+            Event::Started => self.said = "ready".into(),
+            Event::Clicked(c) => {
                 let spoil = |ops: &mut lorewright_core::ops::Ops| {
                     ops.tx_mut().write("Edda Vey.md", "bad");
                     Ok(())
                 };
-                cx.change("spoil", "spoil Edda", spoil).unwrap();
+                if c.key == "warned" {
+                    cx.change_warned("spoil", "spoil Edda", spoil).unwrap();
+                } else {
+                    cx.change("spoil", "spoil Edda", spoil).unwrap();
+                }
             }
             Event::Done { result, .. } => {
                 self.said = match result {
@@ -409,6 +419,10 @@ fn a_change_that_adds_problems_waits_for_the_user(cx: &mut TestAppContext) {
     b.click("anyway");
     assert!(b.shows("did spoil Edda"));
     assert_eq!(*b.desk.made.borrow(), ["spoil Edda"]);
+
+    // The panel has asked already.
+    b.click("warned");
+    assert_eq!(b.desk.made.borrow().len(), 2);
 }
 
 /// Has room for less than one of its rows, and counts how often it is asked for them.
