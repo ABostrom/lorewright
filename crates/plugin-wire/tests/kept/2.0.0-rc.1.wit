@@ -1,0 +1,495 @@
+/// The interface between Lorewright 2.0 and a plugin in its sandbox. An alpha: it freezes once the
+/// Map and Publish plugins run on it. From 2.0.0 on, all of 2.x only ever adds to it, so a plugin
+/// built for 2.0.0 runs on every later 2.x. What can be added, and what can't:
+///
+/// - A type never changes, nor a function: another field, case or argument would stop plugins
+///   already built from loading. New detail goes in a `props` or `more` list, or as an `other` case.
+///   `more` is empty until a later version gives it something; ignore what you don't know in it.
+/// - What the host offers grows by new functions and new interfaces.
+/// - What a plugin offers grows by new interfaces only, never by a function in one that is here: the
+///   host looks an interface up when it first calls it, so an older plugin needn't have the new ones,
+///   nor one in another language those it doesn't declare. New detail for a call into a plugin goes
+///   in the `props` of `context.call`, or in `more` where it is about that kind of call.
+///
+/// `tests/additions.rs` compares this file with the ones kept from earlier versions.
+///
+/// Notes are named by their path under the notes folder (`People/Edda Vey.md`), which is unique.
+package lorewright:plugin@2.0.0-rc.1;
+
+/// Shapes shared by the rest.
+interface types {
+    /// `int` is exact; read a number from either. A date is `text`: a vault's calendar need not be ours.
+    variant value { flag(bool), int(s64), number(f64), text(string), texts(list<string>) }
+    record prop { name: string, value: value }
+
+    /// How far a reader is trusted, least first. What is hidden from one level is hidden from those
+    /// before it. Plugins give the levels their names.
+    enum trust { public, shared, full }
+
+    /// One file's text before and after: no `before` makes it, no `after` deletes it. Paths are
+    /// under the notes folder; `../maps/world.json` reaches the vault's other files.
+    record edit { path: string, before: option<string>, after: option<string> }
+
+    /// Changes to make as one step the user can undo. The host refuses it whole when a file no
+    /// longer reads as `before`, or when the checker would find more errors.
+    record change {
+        label: string,
+        edits: list<edit>,
+        /// Notes renamed or moved, from and to, for the history of names. The edits must do the same.
+        moved: list<tuple<string, string>>,
+        /// Notes made: name and path.
+        created: list<tuple<string, string>>,
+        /// One line per thing done.
+        log: list<string>,
+        more: list<prop>,
+    }
+
+    /// Something with a name, that a later version may add a kind of.
+    record named { name: string, props: list<prop> }
+
+    /// Lines of a body, the end left out, that `level` and those less trusted mustn't read.
+    record hidden { start: u32, end: u32, level: trust, more: list<prop> }
+
+    /// A file, by a `/`-separated path.
+    record file { path: string, contents: list<u8> }
+
+    /// Why a contract's caller has no answer.
+    variant problem {
+        /// No plugin that is on provides it. Carry on without.
+        unavailable,
+        failed(string),
+    }
+}
+
+// ---- What the host offers ----
+
+/// About the call being answered.
+interface context {
+    use types.{trust, prop};
+    record call {
+        /// The open note, for the calls that have one.
+        note: option<string>,
+        /// Who will read the answer. The vault is already cut to what they may see.
+        reader: trust,
+        /// The user asked only to see what would happen: write, send and publish nothing.
+        dry-run: bool,
+        /// The day, as `2026-12-21`, where the user is.
+        today: string,
+        /// The plugin's settings that aren't at their default.
+        settings: list<tuple<string, string>>,
+        /// Plugins that hide things and aren't on, so nothing cuts what they would: id and name. What
+        /// is written for readers who mustn't see everything is checked against `vault.hides` first.
+        keepers-off: list<tuple<string, string>>,
+        props: list<prop>,
+    }
+    current: func() -> call;
+    /// A line for Lorewright's log.
+    log: func(line: string);
+    /// How far a long call has got: a line, and 0 to 1 when it knows. False: the user cancelled it,
+    /// so stop and answer with an error.
+    progress: func(line: string, part: option<f32>) -> bool;
+}
+
+/// The vault. A plugin keeps its own copy and asks what changed at the start of each call.
+interface vault {
+    use types.{change, hidden, prop};
+
+    /// A note, taken apart. Its name is its file's, and its traits are the `components` field.
+    record note {
+        path: string,
+        frontmatter: bool,
+        /// Fields in the file's order, each with its value as written: `"[[Edda]]"`, `[a, b]`.
+        fields: list<tuple<string, string>>,
+        body: string,
+        /// The line of the file its body starts on.
+        body-line: u32,
+    }
+
+    /// What this instance's copy of the vault is missing.
+    record news {
+        /// Forget everything first.
+        fresh: bool,
+        /// The folder the notes are in, where the plugin sees it: `/vault/docs`.
+        docs: string,
+        /// Notes as they now read, in the vault's order when `fresh`.
+        notes: list<note>,
+        gone: list<string>,
+        /// The vault's other files, by path from its root: names only, sent when they change.
+        files: option<list<string>>,
+        /// Other files as a change being checked would leave them (none: deleted), by path under the
+        /// notes folder. Read these before the disk. Sent when they change.
+        planned: option<list<tuple<string, option<string>>>>,
+        /// The vault's types as JSON, sent when they change: `traits` by name, each with its
+        /// `fields` and `relations`, and the `common` fields. `null`: the notes aren't typed.
+        types: option<string>,
+        more: list<prop>,
+    }
+    catch-up: func() -> news;
+
+    /// Notes a query finds (empty: all), with some of their fields: for a plugin too small to keep
+    /// a copy.
+    record row { note: string, fields: list<list<string>>, more: list<prop> }
+    rows: func(query: string, fields: list<string>) -> result<list<row>, string>;
+
+    /// The text of a note's file, which isn't always to be found under `docs`: in a vault without a
+    /// folder of its own for the notes, those at the top aren't. Only at full trust.
+    text: func(path: string) -> option<string>;
+
+    /// What the other plugins hide in a body: those that are on, or else one of `keepers-off`.
+    hides: func(body: string, keeper-off: option<string>) -> list<hidden>;
+
+    record terms {
+        /// Show what would change and write nothing.
+        dry-run: bool,
+        /// Write even if the checker finds new errors.
+        force: bool,
+        more: list<prop>,
+    }
+    enum outcome { unchanged, shown, written, refused }
+    record applied {
+        outcome: outcome,
+        /// Why it was refused.
+        why: string,
+        files: list<string>,
+        /// The change as a unified diff, on a dry run.
+        diff: string,
+        errors-before: u32,
+        errors-after: u32,
+        more: list<prop>,
+    }
+    /// Make a change now. Only from a command or a job; everything else gives its change back in
+    /// its answer.
+    apply: func(change: change, terms: terms) -> result<applied, string>;
+}
+
+/// What a panel can know of the rest of the window.
+interface desk {
+    use types.{prop};
+    /// A panel that can be handed a query: "Show" and then `place`.
+    record taker { role: string, place: string, about: string, picked: bool, more: list<prop> }
+    /// What a rule, `kind`, found, as the user reads it. The rule itself answers with a
+    /// `checks.finding`, which also says how to mend it.
+    record found { kind: string, message: string, warning: bool, more: list<prop> }
+    record around {
+        takers: list<taker>,
+        /// Shared values as JSON, by `<plugin>/<topic>`.
+        shared: list<tuple<string, string>>,
+        /// What the checker finds in the open note.
+        findings: list<found>,
+        /// The vault's saved views as JSON: `list`, `loaded`, `deleted`.
+        views: string,
+        more: list<prop>,
+    }
+    /// None when nothing has changed since this instance last asked.
+    look: func() -> option<around>;
+}
+
+/// Asking other plugins, and Lorewright itself (`host.`...). The time they take isn't counted as the
+/// asker's.
+interface contracts {
+    use types.{problem};
+    /// Ask whoever provides `contract`, in JSON as the contract sets out. `version` is the one this
+    /// plugin was written for (`1.2`): a provider of another major, or an older minor, won't do.
+    ask: func(contract: string, version: string, function: string, json: string) -> result<string, problem>;
+    /// Ask everyone who provides it: each plugin's id and its answer. Ones that fail are left out,
+    /// and reported.
+    ask-all: func(contract: string, version: string, function: string, json: string) -> list<tuple<string, string>>;
+}
+
+// ---- What a plugin offers: any of these ----
+
+/// Every plugin has this one.
+interface plugin {
+    /// Everything it declares, as `plugin.toml` holds it. Asked for when the plugin is packed, never
+    /// at run time.
+    manifest: func() -> string;
+}
+
+interface checks {
+    use types.{prop};
+    /// One field edit: `op` is `add`, `set` or `remove`.
+    record fix { name: string, note: string, op: string, field: string, value: string }
+    record finding {
+        /// The note's path; empty for the vault as a whole.
+        note: string,
+        message: string,
+        /// Actions that mend it, by id.
+        actions: list<string>,
+        /// Field edits that mend it, for the user to pick from.
+        fixes: list<fix>,
+        /// The fixes are a guess, so they wait for someone to pick them.
+        guess: bool,
+        more: list<prop>,
+    }
+    /// Run some of the plugin's rules, by kind: what each finds. All in one call, so that they can
+    /// share what they work out.
+    run: func(rules: list<string>) -> list<tuple<string, result<list<finding>, string>>>;
+}
+
+interface commands {
+    use types.{prop};
+    record call {
+        name: string,
+        /// The words after the name.
+        words: list<string>,
+        json: bool,
+        dry-run: bool,
+        force: bool,
+        quiet: bool,
+        more: list<prop>,
+    }
+    record answer {
+        text: string,
+        /// Lines for the error output.
+        errors: list<string>,
+        exit: u8,
+        more: list<prop>,
+    }
+    run: func(call: call) -> result<answer, string>;
+}
+
+interface actions {
+    use types.{change, prop};
+    /// Where the user is: a note, and the text selected in its body, in bytes.
+    record place { note: option<string>, selection: option<tuple<u32, u32>>, more: list<prop> }
+    /// The ids of the plugin's actions that make sense here.
+    /// `finding`: the message of one it might mend.
+    offered: func(place: place, finding: option<string>) -> list<string>;
+    /// `finding`: the message of the one it should mend.
+    run: func(id: string, place: place, finding: option<string>) -> result<tuple<string, change>, string>;
+}
+
+/// Long work in an instance of its own.
+interface jobs {
+    use types.{prop};
+    record done { line: string, json: option<string>, more: list<prop> }
+    /// `picked`: where the files and folders the user picked for it are, for reading and writing
+    /// while it runs.
+    run: func(name: string, json: string, picked: list<string>) -> result<done, string>;
+}
+
+interface build-steps {
+    use types.{change, prop};
+    record build {
+        step: string,
+        /// Its parts to run (none: all of them), and the notes to run it for (none: every one).
+        steps: list<string>,
+        notes: list<string>,
+        dry-run: bool,
+        more: list<prop>,
+    }
+    run: func(build: build) -> result<tuple<list<string>, change>, string>;
+}
+
+/// Gates, pipelines and events at named points.
+interface hooks {
+    use types.{change, edit, named, prop};
+    record moment {
+        point: string,
+        files: list<string>,
+        /// What is about to be written, at a gate before a save.
+        edits: list<edit>,
+        /// The text, at a pipeline.
+        text: option<string>,
+        more: list<prop>,
+    }
+    variant answer { pass, refuse(string), text(string), change(change), other(named) }
+    run: func(moment: moment) -> result<answer, string>;
+}
+
+interface visibility {
+    use types.{hidden};
+    /// When it fails, the whole body is held back.
+    run: func(body: string) -> result<list<hidden>, string>;
+}
+
+interface renderers {
+    /// A fenced code block of the plugin's own language, as Markdown.
+    run: func(language: string, code: string) -> result<string, string>;
+}
+
+interface completions {
+    use types.{prop};
+    /// `replace`: how many bytes before the cursor it takes the place of.
+    record suggestion { label: string, insert: string, replace: u32, detail: string, more: list<prop> }
+    run: func(name: string, line: string, frontmatter: bool) -> list<suggestion>;
+}
+
+interface exporters {
+    use types.{file, prop};
+    record request {
+        name: string,
+        notes: list<string>,
+        /// The notes as JSON, hidden parts cut: see docs/Export.md.
+        bundle: string,
+        options: list<tuple<string, string>>,
+        more: list<prop>,
+    }
+    run: func(request: request) -> result<list<file>, string>;
+}
+
+interface importers {
+    use types.{prop};
+    record request {
+        name: string,
+        /// Where the user's file or folder is, for reading, while the call lasts.
+        source: string,
+        options: list<tuple<string, string>>,
+        more: list<prop>,
+    }
+    record note {
+        name: string,
+        traits: list<string>,
+        folder: string,
+        fields: list<tuple<string, list<string>>>,
+        body: string,
+        more: list<prop>,
+    }
+    run: func(request: request) -> result<list<note>, string>;
+}
+
+/// The plugin's side of the contracts it provides.
+interface provides {
+    use types.{problem};
+    answer: func(contract: string, function: string, json: string) -> result<string, problem>;
+}
+
+/// Panels: `lorewright-panel` says what each part means.
+interface panels {
+    use types.{prop, value, change, named};
+
+    /// A widget. A tree is a flat list, its root first; `children` are places in the list, always
+    /// after their parent's.
+    record node { kind: string, key: string, props: list<prop>, children: list<u32> }
+    record point { x: f64, y: f64 }
+    record shape {
+        kind: string, key: string, points: list<point>, size: f32, colour: string, text: string,
+        props: list<prop>,
+    }
+    record camera { x: f64, y: f64, zoom-x: f64, zoom-y: f64 }
+
+    flags mods { shift, ctrl, alt }
+    record click {
+        key: string, shape: string, at: point, count: u8, right: bool, middle: bool, mods: mods,
+        more: list<prop>,
+    }
+    record drag {
+        canvas: string, shape: string, start: point, now: point, ended: bool, mods: mods,
+        more: list<prop>,
+    }
+    record drop { items: list<string>, key: string, shape: string, at: point, more: list<prop> }
+    record change-of { key: string, value: value, done: bool, more: list<prop> }
+    /// A canvas's camera, and how many pixels the canvas is.
+    record sight { canvas: string, camera: camera, width: f32, height: f32, more: list<prop> }
+    record hover { canvas: string, shape: string, at: point, more: list<prop> }
+    record pressed { name: string, key: string, shape: string, more: list<prop> }
+    record answer { line: string, json: option<string>, more: list<prop> }
+
+    variant event {
+        started,
+        clicked(click),
+        changed(change-of),
+        selected(tuple<string, list<string>>),
+        opened(tuple<string, string>),
+        folded(tuple<string, string, bool>),
+        dragged(drag),
+        dropped(drop),
+        hovered(hover),
+        camera(sight),
+        dismissed(string),
+        command(pressed),
+        tick(string),
+        note-opened,
+        vault-changed,
+        checked,
+        views-changed,
+        settings-changed,
+        query(string),
+        view(tuple<string, string>),
+        shared(tuple<string, option<string>>),
+        done(tuple<string, result<answer, string>>),
+        progress(tuple<string, string, option<f32>>),
+        other(named),
+    }
+
+    record change-request {
+        key: string, change: change,
+        /// The user has seen what it breaks and said yes, in a dialog of the panel's own.
+        warned: bool,
+        more: list<prop>,
+    }
+    record open-request { note: string, tab: bool, front: bool, more: list<prop> }
+    record start-request {
+        key: string, job: string, json: string, picked: list<string>,
+        /// Not shown among the window's background tasks: reading something for the panel.
+        quiet: bool,
+        more: list<prop>,
+    }
+    record show-request { canvas: string, points: list<point>, camera: option<camera>, more: list<prop> }
+    record pick-request { key: string, save: bool, folder: bool, name: string, more: list<prop> }
+
+    variant request {
+        change(change-request),
+        undo(string),
+        open-note(open-request),
+        ask(named),
+        hand(tuple<string, string>),
+        hand-view(tuple<string, string, string>),
+        /// One change to the saved views, as JSON.
+        edit-views(string),
+        share(tuple<string, option<string>>),
+        start(start-request),
+        stop(string),
+        /// Send `tick` with this key in so many milliseconds.
+        after(tuple<string, u64>),
+        show(show-request),
+        focus(string),
+        reveal(tuple<string, u32>),
+        copy(string),
+        open-url(string),
+        open-file(string),
+        pick(pick-request),
+        say(tuple<string, bool>),
+        other(named),
+    }
+
+    record status { text: string, icon: string, tip: string, loud: bool, more: list<prop> }
+    record saved { shared: list<prop>, %own: string }
+    record shown { tree: list<node>, status: option<status>, unsaved: bool, more: list<prop> }
+
+    resource panel {
+        constructor(role: string, saved: saved);
+        view: func() -> shown;
+        layer: func(canvas: string, layer: string) -> list<shape>;
+        rows: func(key: string, start: u32, end: u32) -> list<list<node>>;
+        /// The keys of rows, on screen or not.
+        keys: func(key: string, start: u32, end: u32) -> list<string>;
+        blob: func(name: string) -> list<u8>;
+        /// What it asks for, and whether to ask for the view again.
+        event: func(event: event) -> tuple<list<request>, bool>;
+        save: func() -> saved;
+    }
+}
+
+/// Everything, for the Rust kit: it answers for what a plugin leaves out, and the manifest says
+/// which are real. A plugin in another language can have a world of its own with fewer exports.
+world everything {
+    import context;
+    import vault;
+    import desk;
+    import contracts;
+    export plugin;
+    export checks;
+    export commands;
+    export actions;
+    export jobs;
+    export build-steps;
+    export hooks;
+    export visibility;
+    export renderers;
+    export completions;
+    export exporters;
+    export importers;
+    export provides;
+    export panels;
+}
