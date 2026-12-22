@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use lorewright_core::vault::Vault;
 use lorewright_panel::{
     Click, Cx, Dock, Event, Node, Panel, PanelSpec, Point, Saved, Shape, Value, at, badge, button, canvas,
-    choice, column, divider, input, label, layer, line, note, nothing, option, rect, row, scroll, text,
+    choice, column, divider, input, label, layer, line, note, nothing, option, rect, row, scroll, space,
+    text,
 };
 
 use crate::kin::Family;
@@ -331,8 +332,9 @@ fn small(t: impl Into<String>) -> Node {
     text(t).style("small").muted()
 }
 
+/// A heading, nearer to what it is about than to what comes before.
 fn section(title: &str) -> Node {
-    small(title.to_uppercase()).prop("pad-y", 4)
+    column([space().height(6.), small(title.to_uppercase())]).gap(0.)
 }
 
 /// Things side by side, running on when the line is full.

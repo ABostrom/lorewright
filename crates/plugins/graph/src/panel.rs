@@ -498,10 +498,9 @@ impl GraphPanel {
             }
         }
         for (f, notes) in by_field {
-            let field = small(f).prop("italic", true).width(110.);
-            col.push(flow(
-                std::iter::once(field).chain(notes.into_iter().map(|i| chip(v, i))),
-            ));
+            let field = small(f).prop("italic", true).width(106.);
+            let line = flow(std::iter::once(field).chain(notes.into_iter().map(|i| chip(v, i))));
+            col.push(line.gap(8.));
         }
         // Text links: the sentence under each.
         let mut mentions = shown
@@ -665,8 +664,9 @@ impl GraphPanel {
     }
 }
 
+/// A heading, nearer to what it is about than to what comes before.
 fn section(title: impl Into<String>) -> Node {
-    text(title).style("strong").muted().prop("pad-y", 4)
+    column([space().height(6.), text(title).style("strong").muted()]).gap(0.)
 }
 
 /// A chip with its name in bold.
