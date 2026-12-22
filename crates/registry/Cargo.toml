@@ -55,6 +55,7 @@ lorewright-export = { path = "../plugins/export" }
 lorewright-import = { path = "../plugins/import" }
 lorewright-site-plugin = { path = "../plugins/site" }
 lorewright-handout = { path = "../plugins/handout" }
+lorewright-print = { path = "../plugins/print" }
 lorewright-calendar = { path = "../plugins/calendar" }
 lorewright-rpg-pack = { path = "../plugins/rpg-pack" }
 tempfile = "3"

@@ -1,10 +1,10 @@
 ---
 components: [command]
 status: done
-summary: "The vault's handout notes (or a campaign's, or the ones a session links to), and write them all"
+summary: "List the vault's handout notes, and with --export write each one"
 area: "[[The command line]]"
 plugin: "[[Handout plugin]]"
-usage: "lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]"
+usage: "lorewright handouts [--campaign <c>] [--from <note>] [--export <kind>]"
 group: share
 writes: "yes"
 in_app: "[[Handout panel]]"
@@ -18,13 +18,13 @@ The vault's handout notes (or a campaign's, or the ones a session links to), and
 ## Usage
 
 %% help: start %%
-`lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`
+`lorewright handouts [--campaign <c>] [--from <note>] [--export <kind>]`
 
 | Argument | What |
 |---|---|
-| `--campaign <C>` | only this campaign's handouts |
-| `--from <NOTE>` | only the handouts this note (a session) links to |
-| `--export <pdf\|png\|html>` | also write each one |
+| `--campaign <c>` | Only this campaign's handouts |
+| `--from <note>` | Only the handouts this note (a session) links to |
+| `--export <kind>` | Also write each one, to exports/handouts/ |
 
 *It writes files outside the notes.*
 %% help: end %%

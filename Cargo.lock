@@ -4742,11 +4742,15 @@ dependencies = [
  "lorewright-handout-api",
  "lorewright-knowledge",
  "lorewright-map-api",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "lorewright-print-api",
  "lorewright-site",
  "regex",
+ "serde",
  "serde_json",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -4976,6 +4980,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-print"
+version = "0.1.0"
+dependencies = [
+ "lorewright-plugin",
+ "lorewright-print-api",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-print-api"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "lorewright-plugin",
+ "serde",
+]
+
+[[package]]
 name = "lorewright-publish"
 version = "0.1.0"
 dependencies = [
@@ -5017,6 +5039,7 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-plugin-ui",
+ "lorewright-print",
  "lorewright-publish",
  "lorewright-roles",
  "lorewright-rpg-pack",

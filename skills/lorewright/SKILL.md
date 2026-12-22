@@ -237,8 +237,8 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Handouts (plugin)
 
-- `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]`: write a handout for the players *(writes files)*
-- `lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all *(changes with a flag)*
+- `lorewright handout <note> [--style <s>] [--paper <size>] [--title] [--no-title] [--out <file>] [--pdf] [--png] [--html] [--check] [--allow-unhidden]`: Write a handout for the players *(writes files)*
+- `lorewright handouts [--campaign <c>] [--from <note>] [--export <kind>]`: List the vault's handout notes, and with --export write each one *(changes with a flag)*
 
 ### Calendar (plugin)
 

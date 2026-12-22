@@ -675,9 +675,12 @@ dependencies = [
  "lorewright-core",
  "lorewright-handout-api",
  "lorewright-map-api",
+ "lorewright-panel",
  "lorewright-plugin",
+ "lorewright-print-api",
  "lorewright-site",
  "regex",
+ "serde",
  "serde_json",
  "toml",
 ]
@@ -843,6 +846,15 @@ dependencies = [
  "lorewright-panel",
  "lorewright-plugin",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-print-api"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]

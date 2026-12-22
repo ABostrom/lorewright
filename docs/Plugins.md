@@ -443,6 +443,9 @@ let kin = KIN.ask(&seat, &Of { note });
 | Contract | Crate | Gives | Asked by |
 |---|---|---|---|
 | `lorewright.places` | `lorewright-map-api` | every map with what is on it, and a clean picture of part of the world map | the website, Handouts |
+| `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | |
+| `lorewright.print` | `lorewright-print-api` | an HTML page as a PDF or a picture | Handouts |
+| `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
 
 **Names.** `lorewright.<thing>` is one of ours: its crate is in this repository, and any plugin may
 provide it. Any other contract is `<plugin id>.<thing>`. The manifest check refuses the rest.
@@ -458,11 +461,6 @@ works from what that reader may see. Give new fields `#[serde(default)]` and nev
 means, and plugins built before the change keep working. A provider that crashes, or ends up asking
 itself the same thing, is a failed answer and nothing worse. New work should use contracts; the
 services above move over as their plugins do.
-
-| Contract | Crate | Gives | Asked by |
-|---|---|---|---|
-| `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | |
-| `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
 
 Lorewright's git engine is one such provider. It runs `git`, which nothing in a sandbox can, so Publish
 and Note history are plugins that ask it ([`lorewright-sync-api`](../crates/sync/api/src/lib.rs)):
@@ -522,7 +520,8 @@ One at a time, each as its own change:
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | RPG template bundle | world | new, `crates/plugins/rpg-pack` (id `rpg`, off until a vault turns it on): 34 traits for a tabletop world, from Renascitur's with its names taken out. Turned on, it types a vault with no `.types` folder; a vault's own trait files still win |
 | Qualities, professions, class and ranks | world | the types hook is ready; these belong in a world's own pack (Renascitur's), not the engine |
-| Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
+| Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (HTML, and PDF or picture through Print), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
+| Print | tool | new, `crates/plugins/print`: answers `lorewright.print` with a headless Chrome or Edge. Built in and never a package, since a package can't run programs; packaged plugins ask it like any other contract |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
 | Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` has the panels and commands of Publish and Note history. The git and sync engine is Lorewright's own (`crates/sync`), offered to any plugin by `crates/plugins/sync` as the contracts `lorewright.sync` and `lorewright.history` |

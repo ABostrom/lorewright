@@ -48,6 +48,8 @@ fn list() -> Vec<Entry> {
         Panels(&lorewright_generate::GENERATE),
         Panels(&lorewright_timeline::TIMELINE),
         Panels(&lorewright_handout::HANDOUT),
+        // Always built in: it runs a browser, which no package may.
+        Plain(&lorewright_print::PRINT),
         Panels(&lorewright_calendar::CALENDAR),
         Plain(&lorewright_sync_plugin::SYNC),
         Panels(&lorewright_publish::PUBLISH),
