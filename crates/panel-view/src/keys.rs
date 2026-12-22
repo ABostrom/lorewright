@@ -41,8 +41,8 @@ pub(crate) fn bind(spec: &PanelSpec, cx: &mut App) {
     let context = context(spec.role);
     let mut bindings = Vec::new();
     for (keys, command) in spec.keys {
-        // A panel says Ctrl for the key that is Cmd on a Mac.
-        let keys = &keys.replace("ctrl-", "secondary-");
+        // A panel says Ctrl for the key that is Cmd on a Mac. Kept for good, once for each role.
+        let keys: &'static str = keys.replace("ctrl-", "secondary-").leak();
         let strokes: Result<Vec<Keystroke>, _> = keys.split_whitespace().map(Keystroke::parse).collect();
         let Ok(strokes) = strokes else {
             log::warn!("the panel '{}' has a key '{keys}' that isn't one", spec.role);
