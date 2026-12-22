@@ -430,8 +430,8 @@ fn run_list(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lorewright_plugin::contract::Seat;
     use lorewright_plugin::Plugins;
+    use lorewright_plugin::contract::Seat;
 
     #[test]
     fn every_handout_comes_as_a_page_without_the_gms_parts() {
