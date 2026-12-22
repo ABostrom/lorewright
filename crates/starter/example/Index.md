@@ -4,14 +4,15 @@ This is a small made-up world to try things on. It is a folder of ordinary Markd
 computer, so change what you like.
 
 The Saltreach is a drowned coast held back by sea walls. The [[Tidewardens]] mend the walls. The
-[[Salt Company]] sells what the sea leaves behind. Twenty years ago a gate failed, and each blames the other.
+[[Salt Company]] sells what the sea leaves behind. Twenty years
+ago a gate failed, and each blames the other. [[The Ebb]] would like a word with both.
 
 ## Things to try
 
 1. **Follow a link.** Open [[Isolde Marrin]]. Her family, her home and her order are on the right.
 2. **See it on the map.** Views, then Map. Click a pin to open its note.
-3. **See it in time.** Views, then Timeline.
-4. **See the family.** On [[Wren Marrin]], open Views, then Family.
+3. **See it in time.** Views, then Timeline. Calendar, beside it, knows the feast days and the moon.
+4. **See the family.** On [[Edda Marrin]], open Views, then Family.
 5. **Catch a lie.** On [[The Drowning]], open Views, then Claims, to see who is lying and who believes it.
 6. **Print a letter.** Open [[A Letter from Wren]], then Views, then Handout. The GM's part stays off the page.
 7. **Break something.** Change a link to a name that doesn't exist, and watch the count at the bottom left.

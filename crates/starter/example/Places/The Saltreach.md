@@ -4,6 +4,7 @@ status: canon
 parts:
   - "[[Greyfen]]"
   - "[[The High Downs]]"
+  - "[[The Stray]]"
 ---
 # The Saltreach
 
@@ -13,7 +14,7 @@ A long, low coast behind sea walls. Half of what the old maps show is under wate
 
 ## Geography
 
-The [[Greyfen]] lies in the south, below the level of the sea. The [[The High Downs|High Downs]] rise to the north, dry and thin-soiled.
+The [[Greyfen]] lies in the south, below the level of the sea. The [[The High Downs|High Downs]] rise to the north, dry and thin-soiled. East of both is [[The Takings]], which used to be fields.
 
 ## History
 

@@ -4,6 +4,7 @@ status: draft
 part_of: "[[The Saltreach]]"
 settlements:
   - "[[Carrow Top]]"
+  - "[[Whitepans]]"
 controlled_by: "[[Salt Company]]"
 ---
 # The High Downs

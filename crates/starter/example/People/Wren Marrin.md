@@ -9,6 +9,8 @@ living_status: living
 parents:
   - "[[Isolde Marrin]]"
   - "[[Corin Marrin]]"
+friends:
+  - "[[Linnet Quill]]"
 ---
 # Wren Marrin
 
