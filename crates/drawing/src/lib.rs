@@ -164,7 +164,7 @@ impl Drawing {
             return None;
         }
         let shapes = w.shapes.into_iter().map(|o| {
-            let mut s = Shape::new(&o.k, o.p.chunks_exact(2).map(|p| Point { x: p[0], y: p[1] }));
+            let mut s = Shape::new(&o.k, o.p.as_chunks().0.iter().map(|&[x, y]| Point { x, y }));
             (s.key, s.size, s.colour, s.text, s.props) = (o.key, o.s, o.c, o.t, o.props);
             s
         });

@@ -528,9 +528,9 @@ mod tests {
                 .collect();
             let mut most = shared(&p.groups[0], &p.groups[2]).max(shared(&p.groups[1], &p.groups[2]));
             for (n, r) in c.nodes.iter().zip(&boxes) {
-                for g in 0..3 {
+                for (g, whole) in p.groups.iter().enumerate() {
                     if !c.within(n.group, g) {
-                        most = most.max(shared(r, &p.groups[g]));
+                        most = most.max(shared(r, whole));
                     }
                 }
             }
