@@ -59,7 +59,7 @@ tests don't hard-code where anything is:
 - dragging a place on the map in Edit map, then Save, moves it in `maps/world.json`;
 - Generate, household, Lock it in writes two new people and leaves the vault with no problems;
 - shortcuts still work after a view covers the note being typed in;
-- switching Lineage off on the Plugins page takes the Family panel away, and switching it on puts it
+- finding Lineage on the Plugins page and turning it off takes the Family panel away, and switching it on puts it
   back in the same tab;
 - switching "2.0 panels (experimental)" on in Settings shows the widget gallery and the new Graph;
 - the app logs no errors.

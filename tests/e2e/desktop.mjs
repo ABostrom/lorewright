@@ -380,26 +380,16 @@ await test("a plugin's panel goes when it is switched off and comes back in its 
   click(outliner.left + 3, views.y);
   await sleep(500);
   await clickText("Plugins", { below: views.y + 10, before: 340 });
-  const top = await waitFor("Built in");
-  // Down the list to its row, wherever that is.
-  x("mousemove", String(top.x), String(top.y));
-  let last = null;
-  const name = await until("no Lineage row on the Plugins page", () => {
-    const at = find("Lineage", { right: 335, below: 90 });
-    if (!at) x("click", "--repeat", "2", "5");
-    // Seen twice in the same spot: the scrolling has stopped.
-    const still = at && last && at.y === last.y;
-    last = at;
-    return still && at;
-  }, 40000);
-  // The switch, by the list's left edge: the name's own can be off, as OCR may read the switch
-  // as a letter in front of it.
-  const flip = () => click(top.left + 29, name.y);
-  flip();
+  // Its card by name, then the button in the side that switches it.
+  await clickText("Search plugins", { below: views.y + 10 });
+  type("Lineage");
+  await waitFor("built in");
+  const flip = (to) => clickText(to, { below: views.y + 30, right: 340 });
+  await flip("Turn off");
   await until("the Family tab stayed after its plugin went off", () => !inTabs("Family") && inTabs("Plugins"));
   assert(/lineage = false/.test(readFileSync(join(vault, ".lorewright", "plugins.toml"), "utf8")), "the switch wasn't saved");
   grab("desktop-family-off");
-  flip();
+  await flip("Turn on");
   const after = await until("the Family tab never came back", () => inTabs("Family"));
   assert(Math.abs(after.x - before.x) <= 3, `the Family tab moved (${before.x} -> ${after.x})`);
   // It's a working panel, not just a tab.

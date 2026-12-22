@@ -1,5 +1,7 @@
 //! The Plugins page: every plugin this vault can use, switched on or off, and more of them to browse,
-//! install, update and remove.
+//! install, update and remove. Browse shows them all as cards, Installed the ones here with their
+//! switches, and Updates what is newer in the catalogue. The side says what the chosen one adds and
+//! what it asks to do, which is asked again before it is installed.
 //!
 //! Switches are the vault's (`.lorewright/plugins.toml`). The plugins somebody installs are this
 //! computer's ([`packages`]): once per user, and each vault switches them like a built-in one.
@@ -9,20 +11,36 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use lorewright_plugin::manifest::Manifest;
 use lorewright_plugin_host::catalogue::{self, Entry, Index, Status};
-use lorewright_plugin_ui::{Info, Plugins, Settings, tasks};
+use lorewright_plugin_ui::{Plugins, Settings, tasks};
 use lorewright_registry::packages;
 
 use crate::new_panels::Choice;
 use crate::state::{Lore, LoreEvent};
 
+mod list;
+
+use list::{Group, Item, Place};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
-    Installed,
     Browse,
+    Installed,
+    Updates,
+}
+
+/// Whether a plugin is on in this vault.
+struct Switched {
+    id: String,
+    on: bool,
+    /// What it needs, or waits for.
+    needs: Option<String>,
 }
 
 pub struct PluginsPage {
@@ -31,6 +49,16 @@ pub struct PluginsPage {
     tab: Tab,
     search: Entity<InputState>,
     query: String,
+    /// Show only this kind.
+    group: Option<Group>,
+    /// Every plugin here and in the catalogue, and which are on: made again when either changes,
+    /// not on every draw.
+    items: Vec<Item>,
+    switched: Vec<Switched>,
+    /// The plugin the side is about.
+    chosen: Option<String>,
+    /// How wide the page is, to fit the cards.
+    width: Pixels,
     /// The catalogue as last read (the cached copy until a fresh one arrives).
     index: Option<Index>,
     index_src: String,
@@ -51,7 +79,7 @@ pub struct PluginsPage {
 
 impl PluginsPage {
     pub fn new(lore: Entity<Lore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search the catalogue"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search plugins"));
         let subs = vec![
             cx.subscribe(&search, |this: &mut Self, s, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -62,17 +90,22 @@ impl PluginsPage {
             cx.subscribe(&lore, |this: &mut Self, lore, ev: &LoreEvent, cx| {
                 if matches!(ev, LoreEvent::VaultOpened | LoreEvent::PluginsChanged) {
                     this.clashes = clashes(lore.read(cx).root().as_deref());
-                    cx.notify();
+                    this.list_again(cx);
                 }
             }),
         ];
         let clashes = clashes(lore.read(cx).root().as_deref());
-        PluginsPage {
+        let mut page = PluginsPage {
             focus_handle: cx.focus_handle(),
             lore,
-            tab: Tab::Installed,
+            tab: Tab::Browse,
             search,
             query: String::new(),
+            group: None,
+            items: Vec::new(),
+            switched: Vec::new(),
+            chosen: None,
+            width: px(900.),
             index: catalogue::cached(),
             index_src: catalogue::index_source(),
             fetching: false,
@@ -83,7 +116,45 @@ impl PluginsPage {
             fetched_once: false,
             clashes,
             _subs: subs,
+        };
+        page.list_again(cx);
+        page
+    }
+
+    /// Make the list of plugins again, and look at the vault's switches.
+    fn list_again(&mut self, cx: &mut Context<Self>) {
+        let root = self.lore.read(cx).root();
+        let settings = root.as_deref().map(crate::plugins::settings).unwrap_or_default();
+        let all = crate::plugins::all();
+        let installed = packages::installed();
+        let (mut yours, mut own) = (Vec::new(), Vec::new());
+        self.switched.clear();
+        for p in all.all() {
+            let info = p.info();
+            let missing = all.needs_missing(&settings, info.id);
+            let on = settings.is_on(&info);
+            self.switched.push(Switched {
+                id: info.id.into(),
+                on,
+                needs: if on && !missing.is_empty() {
+                    Some(format!("Off until {} is on", missing.join(", ")))
+                } else if !p.requires().is_empty() {
+                    Some(format!("Needs {}", p.requires().join(", ")))
+                } else {
+                    None
+                },
+            });
+            if let Some(p) = installed.iter().find(|p| p.manifest.id == info.id) {
+                yours.push(Item::of(&p.manifest, Place::Installed));
+            } else if let Some(p) = packages::running(info.id) {
+                own.push(Item::of(&p.manifest, Place::Own));
+            } else {
+                own.push(Item::of(&Manifest::of(*p, ""), Place::Own));
+            }
         }
+        yours.append(&mut own);
+        self.items = list::with_catalogue(yours, self.index.as_ref());
+        cx.notify();
     }
 
     /// Read the catalogue's index again, in the background.
@@ -102,6 +173,7 @@ impl PluginsPage {
                     Ok(i) => {
                         p.index = Some(i);
                         p.fetch_error = None;
+                        p.list_again(cx);
                     }
                     Err(e) => p.fetch_error = Some(e),
                 }
@@ -109,6 +181,74 @@ impl PluginsPage {
             });
         })
         .detach();
+    }
+
+    /// Say what a plugin asks to do, and install it if the user agrees. An update that asks for
+    /// nothing new goes straight in.
+    fn ask(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
+        // It stays the one the side is about, wherever it is in the list once installed.
+        self.chosen = Some(entry.id.clone());
+        let update = matches!(packages::status(&entry), Status::UpdateAvailable { .. });
+        let (title, line, asks) = if update {
+            let more = self.asks_more(&entry);
+            if more.is_empty() {
+                return self.install(entry, cx);
+            }
+            (
+                format!("Update {}?", entry.name),
+                "The new version also asks to:",
+                more,
+            )
+        } else {
+            let item = self.items.iter().find(|i| i.id == entry.id);
+            let asks = item.map(|i| i.asks.clone()).unwrap_or_default();
+            (format!("Install {}?", entry.name), "This plugin asks to:", asks)
+        };
+        let page = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (asks, page, entry) = (asks.clone(), page.clone(), entry.clone());
+            dialog
+                .title(title.clone())
+                .w(px(460.))
+                .content(move |content, _, cx| {
+                    content
+                        .gap_3()
+                        .child(muted(line, cx))
+                        .child(ticked(&asks, cx))
+                        .child(muted(SANDBOX, cx))
+                })
+                .footer(
+                    h_flex()
+                        .gap_2()
+                        .justify_end()
+                        .child(
+                            Button::new("ask-cancel")
+                                .outline()
+                                .label("Cancel")
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        )
+                        .child(
+                            Button::new("ask-allow")
+                                .primary()
+                                .label(if update {
+                                    "Allow and update"
+                                } else {
+                                    "Allow and install"
+                                })
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    let entry = entry.clone();
+                                    let _ = page.update(cx, |p, cx| p.install(entry, cx));
+                                }),
+                        ),
+                )
+        });
+    }
+
+    /// What this version asks for that the one installed doesn't.
+    fn asks_more(&self, entry: &Entry) -> Vec<String> {
+        let now = packages::read(&entry.id).and_then(Result::ok);
+        list::asks_more(now.as_ref(), entry)
     }
 
     /// Install or update a plugin from the catalogue, in the background, shown in the
@@ -152,9 +292,16 @@ impl PluginsPage {
         .detach();
     }
 
-    /// Install every update, one after another.
-    fn update_all(&mut self, cx: &mut Context<Self>) {
+    /// The updates that ask for nothing new, which can go in together.
+    fn plain_updates(&self) -> Vec<Entry> {
         let mut all = self.updates();
+        all.retain(|e| self.asks_more(e).is_empty());
+        all
+    }
+
+    /// Install every update that asks for nothing new, one after another.
+    fn update_all(&mut self, cx: &mut Context<Self>) {
+        let mut all = self.plain_updates();
         if all.is_empty() || self.busy.is_some() {
             return;
         }
@@ -219,7 +366,7 @@ impl PluginsPage {
         .detach();
     }
 
-    fn set_switch(&mut self, id: &'static str, on: bool, cx: &mut Context<Self>) {
+    fn set_switch(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
         if let Err(e) = self.lore.update(cx, |l, cx| l.set_plugin(id, on, cx)) {
             self.note = Some((e, true));
         }
@@ -246,13 +393,6 @@ impl PluginsPage {
         cx.notify();
     }
 
-    /// Everything in the catalogue, by id.
-    fn offers(&self) -> Vec<Entry> {
-        let mut all = self.index.as_ref().map_or_else(Vec::new, |i| i.packages.clone());
-        all.sort_by(|a, b| a.id.cmp(&b.id));
-        all
-    }
-
     fn updates(&self) -> Vec<Entry> {
         let all = self.index.as_ref().map(packages::updates).unwrap_or_default();
         all.into_iter().cloned().collect()
@@ -270,7 +410,7 @@ impl PluginsPage {
                 .primary()
                 .label(format!("Update {installed} → {}", entry.version))
                 .disabled(self.busy.is_some())
-                .on_click(cx.listener(move |this, _, _, cx| this.install(entry.clone(), cx))),
+                .on_click(cx.listener(move |this, _, window, cx| this.ask(entry.clone(), window, cx))),
         )
     }
 }
@@ -318,83 +458,321 @@ fn small(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
-/// A rounded box round one plugin.
-fn card(cx: &App) -> Div {
-    let theme = cx.theme();
-    h_flex()
-        .gap_3()
-        .items_start()
-        .p_3()
+fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
+    small(text, cx).text_sm()
+}
+
+fn heading(text: &str, cx: &App) -> Div {
+    div()
+        .font_family(crate::look::heading_font(cx))
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.to_uppercase())
+}
+
+/// What a plugin asks to do, a line each.
+fn ticked(lines: &[String], cx: &App) -> Div {
+    v_flex().children(lines.iter().map(|line| {
+        h_flex()
+            .gap_2()
+            .items_start()
+            .py_1p5()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(
+                Icon::default()
+                    .path("icons/check.svg")
+                    .small()
+                    .flex_none()
+                    .mt_0p5()
+                    .text_color(cx.theme().primary),
+            )
+            .child(div().flex_1().min_w_0().text_sm().child(line.clone()))
+    }))
+}
+
+/// A kind's picture, on a square of its colour.
+fn picture(group: Group, cx: &App) -> Div {
+    let (dark, light) = group.colours();
+    let hex = if crate::look::is_light() { light } else { dark };
+    let colour = crate::look::parse_hex(hex).unwrap_or(cx.theme().foreground);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(40.))
+        .rounded(px(8.))
+        .bg(colour.opacity(0.15))
+        .text_color(colour)
+        .child(
+            Icon::default()
+                .path(format!("icons/{}.svg", group.icon()))
+                .size(px(22.)),
+        )
+}
+
+/// A small word in a box.
+fn badge(text: &'static str, colour: Hsla) -> Div {
+    div()
+        .flex_none()
+        .px_1p5()
+        .text_xs()
+        .rounded(px(4.))
         .border_1()
-        .border_color(theme.border)
-        .rounded(theme.radius)
+        .border_color(colour.opacity(0.4))
+        .text_color(colour)
+        .child(text)
 }
 
 /// What every plugin in the catalogue can and can't do, shown before installing.
-const SANDBOX: &str = "These run in a sandbox. They work on this vault's notes, and can't reach the network, other vaults or the rest of your computer; anything more is listed on each as \"Also\".";
+const SANDBOX: &str = "It runs in a sandbox and can do nothing more than this: no network, no other vaults, no other files. You can turn it off any time.";
 
-/// Which copy of one of Lorewright's own plugins runs.
-fn copy(id: &str) -> String {
-    match packages::running(id) {
-        Some(p) => format!("runs as a package, v{}", p.manifest.version),
-        None => "built in".into(),
-    }
-}
+/// The narrowest a card may be, the gap between cards, the space round them, and the side's width.
+const CARD: f32 = 230.;
+const GAP: f32 = 10.;
+const PAD: f32 = 16.;
+const SIDE: f32 = 320.;
 
 impl PluginsPage {
-    /// A plugin's row on the Installed tab: its switch for this vault, and for an installed one,
-    /// its version, an update if there is one, and Remove.
-    fn plugin_row(
-        &self,
-        info: &Info,
-        on: bool,
-        has_vault: bool,
-        needs: Option<String>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let id = info.id;
-        let package = packages::installed().into_iter().find(|p| p.manifest.id == id);
-        let mut text = v_flex()
-            .flex_1()
-            .gap_0p5()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(div().text_sm().child(info.name))
-                    .child(small(info.kind.name(), cx))
-                    .when(info.experimental, |d| d.child(small("experimental", cx)))
-                    .when_some(package, |d, p| {
-                        d.child(small(format!("v{}", p.manifest.version), cx))
-                    })
-                    .when(package.is_none(), |d| d.child(small(copy(id), cx))),
-            )
-            .child(small(info.about, cx))
-            .when_some(needs, |d, n| d.child(small(n, cx)))
-            .children(
-                self.clashes
-                    .iter()
-                    .filter(|(dropped, _)| *dropped == id)
-                    .map(|(_, line)| small(line.clone(), cx).text_color(cx.theme().warning)),
-            );
-        let mut buttons = h_flex().gap_2();
-        if let Some(p) = package {
-            let writes = &p.manifest.needs.write;
-            if !writes.is_empty() {
-                text = text.child(small(format!("Also: writes files in {}", writes.join(", ")), cx));
-            }
-            buttons = buttons
-                .children(self.update_button(id, cx))
-                .child(self.remove_button(id, cx));
+    fn switched(&self, id: &str) -> Option<&Switched> {
+        self.switched.iter().find(|s| s.id == id)
+    }
+
+    /// The plugins the search and the chosen kind leave.
+    fn found(&self) -> Vec<&Item> {
+        let mut items: Vec<_> = self
+            .items
+            .iter()
+            .filter(|i| i.matches(self.group, &self.query))
+            .collect();
+        // What could be installed comes first when browsing.
+        if self.tab == Tab::Browse {
+            items.sort_by_key(|i| i.place != Place::Catalogue);
+        } else {
+            items.retain(|i| i.place != Place::Catalogue);
         }
-        card(cx)
+        items
+    }
+
+    fn choose(&mut self, id: String, cx: &mut Context<Self>) {
+        self.chosen = Some(id);
+        cx.notify();
+    }
+
+    fn badges(&self, i: &Item, cx: &App) -> Div {
+        let off = self.switched(&i.id).is_some_and(|s| !s.on);
+        let theme = cx.theme();
+        h_flex()
+            .gap_1()
+            .flex_wrap()
+            .when(i.place != Place::Catalogue && !off, |d| {
+                d.child(badge("Installed", theme.success))
+            })
+            .when(off, |d| d.child(badge("Off", theme.muted_foreground)))
+            .when(i.experimental, |d| d.child(badge("Experimental", theme.warning)))
+    }
+
+    /// The search box and the kinds to pick from.
+    fn finder(&self, cx: &mut Context<Self>) -> Div {
+        let kinds = std::iter::once(None).chain(Group::ALL.map(Some));
+        let chips: Vec<_> = kinds
+            .map(|g| {
+                let on = self.group == g;
+                let theme = cx.theme();
+                let name = g.map_or("All", Group::name);
+                div()
+                    .id(SharedString::from(format!("kind-{name}")))
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if on { theme.primary } else { theme.border })
+                    .text_sm()
+                    .text_color(if on {
+                        theme.foreground
+                    } else {
+                        theme.muted_foreground
+                    })
+                    .cursor_pointer()
+                    .hover(|s| s.border_color(theme.primary))
+                    .child(name)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.group = g;
+                        cx.notify();
+                    }))
+            })
+            .collect();
+        v_flex()
+            .gap_2()
+            .child(Input::new(&self.search).cleanable(true))
+            .child(h_flex().gap_1p5().flex_wrap().children(chips))
+    }
+
+    fn card(&self, i: &Item, chosen: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = cx.theme();
+        let id = i.id.clone();
+        v_flex()
+            .id(SharedString::from(format!("card-{id}")))
+            .min_w_0()
+            .gap_2()
+            .p_3()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(if chosen { theme.primary } else { theme.border })
+            .bg(theme.secondary.opacity(0.4))
+            .cursor_pointer()
+            .when(!chosen, |d| d.hover(|s| s.border_color(theme.muted_foreground)))
+            .on_click(cx.listener(move |this, _, _, cx| this.choose(id.clone(), cx)))
             .child(
-                Switch::new(SharedString::from(format!("plugin-switch-{id}")))
+                h_flex().gap_3().child(picture(i.group, cx)).child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().font_semibold().truncate().child(i.name.clone()))
+                        .child(small(i.byline(), cx).truncate()),
+                ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_sm()
+                    .text_ellipsis()
+                    .line_clamp(3)
+                    .child(i.about.clone()),
+            )
+            .child(self.badges(i, cx))
+    }
+
+    fn browse_tab(&self, items: &[&Item], chosen: Option<&str>, main: f32, cx: &mut Context<Self>) -> Div {
+        let columns = ((main - 2. * PAD + GAP) / (CARD + GAP)).floor().max(1.) as u16;
+        let cards: Vec<_> = items
+            .iter()
+            .map(|i| self.card(i, chosen == Some(i.id.as_str()), cx))
+            .collect();
+        v_flex()
+            .gap_3()
+            .child(div().grid().grid_cols(columns).gap(px(GAP)).children(cards))
+            .child(self.catalogue_line(cx))
+    }
+
+    /// Where the catalogue is and how reading it went, with a button to read it again.
+    fn catalogue_line(&self, cx: &mut Context<Self>) -> Div {
+        // Until somebody shares a plugin there is no catalogue to read, and nothing is wrong.
+        let unpublished = |e: &String| self.index_src == catalogue::DEFAULT_INDEX && e.contains("404");
+        let line = match &self.fetch_error {
+            _ if self.fetching => small("Reading the catalogue of shared plugins…", cx),
+            Some(e) if unpublished(e) => small(
+                "The catalogue of shared plugins isn't open yet, so these are Lorewright's own.",
+                cx,
+            ),
+            Some(e) => small(format!("Couldn't read the catalogue: {e}"), cx).text_color(cx.theme().danger),
+            None => small(format!("Catalogue: {}", self.index_src), cx),
+        };
+        h_flex().gap_2().child(line.flex_1().min_w_0()).child(
+            Button::new("refresh-catalogue")
+                .small()
+                .outline()
+                .label("Refresh")
+                .disabled(self.fetching)
+                .on_click(cx.listener(|this, _, _, cx| this.fetch(cx))),
+        )
+    }
+
+    /// A plugin across the page: its picture, `line` under its name, and `end` at the right.
+    fn row(
+        &self,
+        i: &Item,
+        chosen: bool,
+        line: Div,
+        end: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = cx.theme();
+        let id = i.id.clone();
+        h_flex()
+            .id(SharedString::from(format!("row-{id}")))
+            .gap_3()
+            .p_3()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(if chosen { theme.primary } else { theme.border })
+            .bg(theme.secondary.opacity(0.4))
+            .cursor_pointer()
+            .when(!chosen, |d| d.hover(|s| s.border_color(theme.muted_foreground)))
+            .on_click(cx.listener(move |this, _, _, cx| this.choose(id.clone(), cx)))
+            .child(picture(i.group, cx))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(div().font_semibold().truncate().child(i.name.clone()))
+                            .when(i.experimental, |d| {
+                                d.child(badge("Experimental", cx.theme().warning))
+                            }),
+                    )
+                    .child(line),
+            )
+            .child(end)
+    }
+
+    /// The switch for this vault. Its clicks don't reach the row under it.
+    fn switch(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.switched(id).is_some_and(|s| s.on);
+        let has_vault = self.lore.read(cx).root().is_some();
+        let name = SharedString::from(format!("plugin-switch-{id}"));
+        let id = id.to_string();
+        div()
+            .id(SharedString::from(format!("{name}-box")))
+            .flex_none()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                Switch::new(name)
                     .checked(on)
                     .disabled(!has_vault)
-                    .on_click(cx.listener(move |this, on: &bool, _, cx| this.set_switch(id, *on, cx))),
+                    .on_click(cx.listener(move |this, on: &bool, _, cx| this.set_switch(&id, *on, cx))),
             )
-            .child(text)
-            .child(buttons)
+            .into_any_element()
+    }
+
+    fn installed_tab(&self, items: &[&Item], chosen: Option<&str>, cx: &mut Context<Self>) -> Div {
+        let has_vault = self.lore.read(cx).root().is_some();
+        let rows: Vec<_> = items
+            .iter()
+            .map(|i| {
+                let about = std::iter::once(i.byline()).chain(i.brings.iter().cloned());
+                let line = v_flex()
+                    .child(small(about.collect::<Vec<_>>().join(" · "), cx))
+                    .children(self.troubles(&i.id, cx));
+                let end = self.switch(&i.id, cx);
+                self.row(i, chosen == Some(i.id.as_str()), line, end, cx)
+            })
+            .collect();
+        v_flex()
+            .gap_4()
+            .when(!has_vault, |d| {
+                d.child(small("Open a vault to switch plugins on or off: each vault keeps its own switches.", cx))
+            })
+            .children(self.choices(&crate::plugins::all(), cx))
+            .child(v_flex().gap_2().children(rows))
+            .child(small(
+                "Switches are saved in this vault's .lorewright/plugins.toml; the CLI follows them. Plugins you install are there for everyone on this computer.",
+                cx,
+            ))
+    }
+
+    /// What a plugin waits for, and what it leaves out because another has the name.
+    fn troubles(&self, id: &str, cx: &App) -> Vec<Div> {
+        let needs = self.switched(id).and_then(|s| s.needs.clone());
+        let clashes = self.clashes.iter().filter(|(dropped, _)| *dropped == id);
+        needs
+            .map(|n| small(n, cx))
+            .into_iter()
+            .chain(clashes.map(|(_, line)| small(line.clone(), cx).text_color(cx.theme().warning)))
+            .collect()
     }
 
     /// The panels more than one plugin could show, each with a button for each plugin.
@@ -428,255 +806,164 @@ impl PluginsPage {
         )
     }
 
-    fn remove_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
-        Button::new(SharedString::from(format!("remove-{id}")))
-            .small()
-            .outline()
-            .label("Remove")
-            .disabled(self.busy.is_some())
-            .on_click(cx.listener(move |this, _, _, cx| this.remove(id.into(), cx)))
+    fn updates_tab(&self, updates: &[Entry], chosen: Option<&str>, cx: &mut Context<Self>) -> Div {
+        if updates.is_empty() {
+            return v_flex().child(muted(
+                "Everything you installed is up to date. Lorewright's own plugins are updated with it.",
+                cx,
+            ));
+        }
+        let rows: Vec<_> = updates
+            .iter()
+            .filter_map(|e| {
+                let i = self.items.iter().find(|i| i.id == e.id)?;
+                let more = self.asks_more(e);
+                let line = if more.is_empty() {
+                    small("Asks for nothing new.", cx)
+                } else {
+                    small(format!("Also asks to: {}", more.join("; ")), cx).text_color(cx.theme().warning)
+                };
+                let end = self.update_button(&e.id, cx)?.into_any_element();
+                Some(self.row(i, chosen == Some(e.id.as_str()), line, end, cx))
+            })
+            .collect();
+        v_flex()
+            .gap_3()
+            .when(self.plain_updates().len() > 1, |d| {
+                d.child(
+                    h_flex().child(
+                        Button::new("update-all")
+                            .small()
+                            .primary()
+                            .label("Update all")
+                            .disabled(self.busy.is_some())
+                            .on_click(cx.listener(|this, _, _, cx| this.update_all(cx))),
+                    ),
+                )
+            })
+            .child(v_flex().gap_2().children(rows))
     }
 
-    fn installed_tab(&self, cx: &mut Context<Self>) -> Div {
-        let root = self.lore.read(cx).root();
-        let settings = root.as_deref().map(crate::plugins::settings).unwrap_or_default();
-        let all = crate::plugins::all();
-        let yours = packages::installed();
-        let (mut builtin, mut exts) = (v_flex().gap_2(), v_flex().gap_2());
-        let mut n_ext = 0;
-        for p in all.all() {
-            let info = p.info();
-            let missing = all.needs_missing(&settings, info.id);
-            let needs = if settings.is_on(&info) && !missing.is_empty() {
-                Some(format!("Off until {} is on", missing.join(", ")))
-            } else if !p.requires().is_empty() {
-                Some(format!("Needs {}", p.requires().join(", ")))
-            } else {
-                None
-            };
-            let row = self.plugin_row(&info, settings.is_on(&info), root.is_some(), needs, cx);
-            if yours.iter().any(|p| p.manifest.id == info.id) {
-                exts = exts.child(row);
-                n_ext += 1;
-            } else {
-                builtin = builtin.child(row);
-            }
-        }
-        let updates = self.updates();
+    /// Everything about one plugin, and what can be done with it.
+    fn side(&self, i: &Item, cx: &mut Context<Self>) -> Div {
+        let part = |title: &'static str, cx: &App| small(title, cx).text_sm().mt_3();
         v_flex()
-            .gap_4()
-            .when(root.is_none(), |d| {
-                d.child(small("Open a vault to switch plugins on or off: each vault keeps its own switches.", cx))
+            .gap_2()
+            .p_4()
+            .child(picture(i.group, cx))
+            .child(div().text_xl().font_semibold().child(i.name.clone()))
+            .child(small(format!("{} · {}", i.byline(), i.group.name()), cx))
+            .child(self.badges(i, cx))
+            .child(div().text_sm().child(i.about.clone()))
+            .children(self.troubles(&i.id, cx))
+            .child(self.buttons(i, cx))
+            .when(!i.adds.is_empty(), |d| {
+                d.child(part("What it adds", cx)).child(
+                    v_flex()
+                        .gap_1()
+                        .children(i.adds.iter().map(|a| div().text_sm().child(a.clone()))),
+                )
             })
-            .when(!updates.is_empty(), |d| {
-                let busy = self.busy.is_some();
+            .child(part(
+                if i.place == Place::Own {
+                    "What it can do"
+                } else {
+                    "It asks to"
+                },
+                cx,
+            ))
+            .child(ticked(&i.asks, cx))
+            .when(i.place != Place::Own, |d| d.child(small(SANDBOX, cx)))
+    }
+
+    fn buttons(&self, i: &Item, cx: &mut Context<Self>) -> Div {
+        let id = i.id.clone();
+        let busy = self.busy.is_some();
+        let has_vault = self.lore.read(cx).root().is_some();
+        let on = self.switched(&id).is_some_and(|s| s.on);
+        let to_install = i.entry.clone().filter(|_| i.place == Place::Catalogue);
+        // Only a web page: the catalogue says where this is, and anybody can add to it.
+        let source = Some(i.repository.clone()).filter(|r| r.starts_with("https://"));
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .when_some(to_install, |d, entry| {
+                let here = entry.runs_here();
+                let label = match self.busy.as_deref() {
+                    _ if !here => "Needs a newer Lorewright",
+                    Some(b) if b == entry.id => "Installing…",
+                    _ => "Install",
+                };
                 d.child(
-                    h_flex()
-                        .gap_3()
-                        .child(div().text_sm().child(format!(
-                            "{} update{} ready",
-                            updates.len(),
-                            if updates.len() == 1 { "" } else { "s" }
-                        )))
-                        .child(
-                            Button::new("update-all")
-                                .small()
-                                .primary()
-                                .label("Update all")
-                                .disabled(busy)
-                                .on_click(cx.listener(|this, _, _, cx| this.update_all(cx))),
+                    Button::new("side-install")
+                        .primary()
+                        .label(label)
+                        .disabled(busy || !here)
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.ask(entry.clone(), window, cx)),
                         ),
                 )
             })
-            .children(self.choices(&all, cx))
-            .child(heading("Installed by you", cx))
-            .child(if n_ext == 0 {
-                v_flex().child(small(
-                    "None installed yet. Browse the catalogue, or install one from a folder.",
-                    cx,
-                ))
-            } else {
-                exts
+            .children(self.update_button(&id, cx))
+            .when(i.place != Place::Catalogue, |d| {
+                let id = id.clone();
+                d.child(
+                    Button::new("side-switch")
+                        .small()
+                        .outline()
+                        .label(if on { "Turn off" } else { "Turn on" })
+                        .disabled(!has_vault)
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_switch(&id, !on, cx))),
+                )
             })
-            .child(heading("Built in", cx))
-            .child(builtin)
-            .child(small(
-                "Switches are saved in this vault's .lorewright/plugins.toml; the CLI follows them. Plugins you install are there for everyone on this computer.",
-                cx,
-            ))
+            .when(i.place == Place::Installed, |d| {
+                d.child(
+                    Button::new("side-remove")
+                        .small()
+                        .outline()
+                        .label("Remove")
+                        .disabled(busy)
+                        .on_click(cx.listener(move |this, _, _, cx| this.remove(id.clone(), cx))),
+                )
+            })
+            .when_some(source, |d, url| {
+                d.child(
+                    Button::new("side-source")
+                        .small()
+                        .outline()
+                        .label("Source")
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                )
+            })
     }
 
-    fn browse_tab(&self, cx: &mut Context<Self>) -> Div {
-        let q = self.query.to_lowercase();
-        let mut list = v_flex().gap_2();
-        let mut shown = 0;
-        for e in self.offers() {
-            let hay = format!("{} {} {} {}", e.id, e.name, e.description, e.authors.join(" ")).to_lowercase();
-            if !q.is_empty() && !hay.contains(&q) {
-                continue;
-            }
-            shown += 1;
-            list = list.child(self.catalogue_row(&e, cx));
-        }
+    fn top(&self, updates: usize, cx: &mut Context<Self>) -> Div {
+        let here = self.items.iter().filter(|i| i.place != Place::Catalogue).count();
+        let tabs = [
+            (Tab::Browse, "Browse".to_string()),
+            (Tab::Installed, format!("Installed {here}")),
+            (Tab::Updates, format!("Updates {updates}")),
+        ];
+        let tabs = tabs.map(|(tab, label)| {
+            Button::new(SharedString::from(label.clone()))
+                .map(|b| if self.tab == tab { b.primary() } else { b.outline() })
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.tab = tab;
+                    cx.notify();
+                }))
+        });
         v_flex()
             .gap_3()
             .child(
                 h_flex()
-                    .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.search).small()))
-                    .child(
-                        Button::new("refresh-catalogue")
-                            .small()
-                            .outline()
-                            .label(if self.fetching { "Reading…" } else { "Refresh" })
-                            .disabled(self.fetching)
-                            .on_click(cx.listener(|this, _, _, cx| this.fetch(cx))),
-                    ),
-            )
-            .when_some(self.fetch_error.clone(), |d, e| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().danger)
-                        .child(format!("Couldn't read the catalogue: {e}")),
-                )
-            })
-            .child(if shown > 0 {
-                list
-            } else if self.index.is_none() && self.fetching {
-                v_flex().child(small("Reading the catalogue…", cx))
-            } else if self.index.is_none() {
-                v_flex().child(small("The catalogue hasn't been read yet.", cx))
-            } else if q.is_empty() {
-                v_flex().child(small("The catalogue has no plugins yet.", cx))
-            } else {
-                v_flex().child(small(
-                    format!("Nothing in the catalogue matches '{}'.", self.query),
-                    cx,
-                ))
-            })
-            .child(small(SANDBOX, cx))
-            .child(small(format!("Catalogue: {}", self.index_src), cx))
-    }
-
-    fn catalogue_row(&self, e: &Entry, cx: &mut Context<Self>) -> Div {
-        let status = packages::status(e);
-        let busy = self.busy.is_some();
-        let this_busy = self.busy.as_deref() == Some(e.id.as_str());
-        let id = SharedString::from(format!("get-{}", e.id));
-        let again = e.clone();
-        let button = match (&status, e.runs_here()) {
-            (_, false) => Button::new(id)
-                .small()
-                .outline()
-                .label("Needs a newer Lorewright")
-                .disabled(true),
-            (Status::NotInstalled, _) => Button::new(id)
-                .small()
-                .primary()
-                .label(if this_busy { "Installing…" } else { "Install" })
-                .disabled(busy)
-                .on_click(cx.listener(move |this, _, _, cx| this.install(again.clone(), cx))),
-            (Status::UpdateAvailable { installed }, _) => Button::new(id)
-                .small()
-                .primary()
-                .label(if this_busy {
-                    "Updating…".to_string()
-                } else {
-                    format!("Update {installed} → {}", e.version)
-                })
-                .disabled(busy)
-                .on_click(cx.listener(move |this, _, _, cx| this.install(again.clone(), cx))),
-            (Status::Installed, _) => Button::new(id)
-                .small()
-                .outline()
-                .label("Installed")
-                .disabled(true),
-        };
-        let mut bits = e.provides.clone();
-        if !e.authors.is_empty() {
-            bits.push(format!("by {}", e.authors.join(", ")));
-        }
-        card(cx)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .gap_0p5()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().text_sm().child(e.name.clone()))
-                            .child(small(format!("v{}", e.version), cx))
-                            .when_some(e.kind.clone(), |d, k| d.child(small(k, cx))),
-                    )
-                    .child(small(e.description.clone(), cx))
-                    .when(!bits.is_empty(), |d| d.child(small(bits.join(" · "), cx)))
-                    .children(e.capabilities.iter().map(|c| small(format!("Also: {c}"), cx)))
-                    .when(!e.repository.is_empty(), |d| {
-                        d.child(small(e.repository.clone(), cx))
-                    }),
-            )
-            .child(button)
-    }
-}
-
-fn heading(text: &str, cx: &App) -> Div {
-    div()
-        .font_family(crate::look::heading_font(cx))
-        .text_sm()
-        .text_color(cx.theme().muted_foreground)
-        .child(text.to_uppercase())
-}
-
-impl Render for PluginsPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Read the catalogue the first time the page is drawn, so updates show without asking.
-        if !self.fetched_once {
-            self.fetch(cx);
-        }
-        let n_updates = self.updates().len();
-        let tab_button = |t: Tab, label: String, cx: &mut Context<Self>| {
-            Button::new(SharedString::from(label.clone()))
-                .small()
-                .map(|b| if self.tab == t { b.primary() } else { b.ghost() })
-                .label("Remove")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.tab = t;
-                    cx.notify();
-                }))
-        };
-        let installed_label = if n_updates > 0 {
-            format!(
-                "Installed ({n_updates} update{})",
-                if n_updates == 1 { "" } else { "s" }
-            )
-        } else {
-            "Installed".to_string()
-        };
-        let body = match self.tab {
-            Tab::Installed => self.installed_tab(cx),
-            Tab::Browse => self.browse_tab(cx),
-        };
-        let theme = cx.theme();
-        v_flex()
-            .id("plugins-page")
-            .size_full()
-            .overflow_y_scroll()
-            .track_focus(&self.focus_handle)
-            .p_4()
-            .gap_4()
-            .child(
-                h_flex()
-                    .gap_4()
-                    .items_center()
+                    .justify_between()
                     .child(
                         div()
                             .font_family(crate::look::heading_font(cx))
                             .text_2xl()
-                            .text_color(theme.foreground)
                             .child("Plugins"),
                     )
-                    .child(div().flex_1())
                     .child(
                         Button::new("install-folder")
                             .small()
@@ -686,28 +973,101 @@ impl Render for PluginsPage {
                             .on_click(cx.listener(|this, _, _, cx| this.install_folder(cx))),
                     ),
             )
-            .child(small(
-                "Panels, checker rules, world packs, commands and export formats. The ones you install run in a sandbox.",
+            .child(muted(
+                "Add panels, rules, world packs and exporters to this vault. The ones you install run in a sandbox and say what they ask to do first.",
                 cx,
             ))
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(tab_button(Tab::Installed, installed_label, cx))
-                    .child(tab_button(Tab::Browse, "Browse".to_string(), cx)),
-            )
+            .child(h_flex().gap_1p5().flex_wrap().children(tabs))
             .when_some(self.note.clone(), |d, (text, bad)| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(if bad {
-                            cx.theme().danger
-                        } else {
-                            cx.theme().success
-                        })
-                        .child(text),
-                )
+                let theme = cx.theme();
+                let colour = if bad { theme.danger } else { theme.success };
+                d.child(div().text_sm().text_color(colour).child(text))
             })
-            .child(body)
+    }
+}
+
+impl Render for PluginsPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Read the catalogue the first time the page is drawn, so updates show without asking.
+        if !self.fetched_once {
+            self.fetch(cx);
+        }
+        let updates = self.updates();
+        let found = self.found();
+        // The side is about the one clicked, or the first in the list.
+        let listed = |id: &str| match self.tab {
+            Tab::Updates => updates.iter().any(|e| e.id == id),
+            _ => found.iter().any(|i| i.id == id),
+        };
+        let first = match self.tab {
+            Tab::Updates => updates.first().map(|e| e.id.clone()),
+            _ => found.first().map(|i| i.id.clone()),
+        };
+        let chosen = self.chosen.clone().filter(|id| listed(id)).or(first);
+        let item = self.items.iter().find(|i| Some(&i.id) == chosen.as_ref());
+
+        // The side goes under the list where there isn't room beside it.
+        let width = f32::from(self.width);
+        let beside = width >= SIDE + CARD + 2. * PAD;
+        let main = if beside && item.is_some() {
+            width - SIDE
+        } else {
+            width
+        };
+        let list = match self.tab {
+            Tab::Updates => self.updates_tab(&updates, chosen.as_deref(), cx),
+            _ => v_flex()
+                .gap_4()
+                .child(self.finder(cx))
+                .when(found.is_empty(), |d| d.child(muted("No plugins match.", cx)))
+                .child(match self.tab {
+                    Tab::Browse => self.browse_tab(&found, chosen.as_deref(), main, cx),
+                    _ => self.installed_tab(&found, chosen.as_deref(), cx),
+                }),
+        };
+        let side = item.map(|i| {
+            div()
+                .id("plugins-side")
+                .overflow_y_scroll()
+                .flex_none()
+                .border_color(cx.theme().border)
+                .map(|d| match beside {
+                    true => d.w(px(SIDE)).h_full().border_l_1(),
+                    false => d.w_full().h(relative(0.45)).border_t_1(),
+                })
+                .child(self.side(i, cx))
+        });
+        let page = cx.entity().downgrade();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                let _ = page.update(cx, |p, cx| {
+                    if p.width != bounds.size.width {
+                        p.width = bounds.size.width;
+                        cx.notify();
+                    }
+                });
+            },
+            |_, _, _, _| {},
+        );
+        div()
+            .relative()
+            .flex()
+            .when(!beside, |d| d.flex_col())
+            .size_full()
+            .track_focus(&self.focus_handle)
+            .child(measure.absolute().size_full())
+            .child(
+                v_flex()
+                    .id("plugins-page")
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p(px(PAD))
+                    .gap_4()
+                    .child(self.top(updates.len(), cx))
+                    .child(list),
+            )
+            .children(side)
     }
 }
