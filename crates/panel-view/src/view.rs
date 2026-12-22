@@ -2,6 +2,7 @@
 //! carries on when the panel is slow or has crashed.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,6 +73,9 @@ pub struct PanelView {
     pub(crate) canvases: HashMap<String, Entity<Canvas>>,
     /// The panel's own pictures; None while one is asked for.
     pub(crate) blobs: HashMap<String, Option<Arc<Image>>>,
+    /// The vault's pictures by file, and the file to draw for each; None while a smaller copy of one
+    /// too large for the screen is being made.
+    pub(crate) pictures: HashMap<PathBuf, Option<Arc<std::path::Path>>>,
     pub(crate) over: Over,
     pub(crate) jobs: crate::ask::Jobs,
     /// The waits it asked for, by key.
@@ -134,6 +138,7 @@ impl PanelView {
             lists: HashMap::new(),
             canvases: HashMap::new(),
             blobs: HashMap::new(),
+            pictures: HashMap::new(),
             over: Over::default(),
             jobs: Default::default(),
             waits: HashMap::new(),
@@ -209,6 +214,12 @@ impl PanelView {
                     *item = format!("file:{}", self.jobs.name_for(path.into()));
                 }
             }
+        }
+        // What it leads to should see what was typed: a click doesn't take the keyboard out of a box.
+        match &event {
+            Event::Clicked(c) => self.finish_all(Some(&c.key), cx),
+            Event::Selected { .. } | Event::Opened { .. } | Event::Dropped(_) => self.finish_all(None, cx),
+            _ => {}
         }
         self.ask(Ask::Event(event, None), cx)
     }
@@ -355,9 +366,7 @@ impl PanelView {
                     Some(i) => self.blobs.insert(name, Some(i)),
                     None => self.blobs.insert(name, None),
                 };
-                for c in self.canvases.values() {
-                    c.update(cx, |_, cx| cx.notify());
-                }
+                self.redraw_canvases(cx);
             }
             Said::Crashed(why) => {
                 log::error!("the panel '{}' crashed: {why}", self.spec.role);
@@ -390,6 +399,13 @@ impl PanelView {
         self.settle(window, cx);
         if tree.seq > 0 {
             self.save_soon(cx);
+        }
+    }
+
+    /// Canvases don't draw again with the rest; a picture of theirs may have come.
+    pub(crate) fn redraw_canvases(&self, cx: &mut Context<Self>) {
+        for c in self.canvases.values() {
+            c.update(cx, |_, cx| cx.notify());
         }
     }
 
