@@ -6,6 +6,7 @@ pub mod callouts;
 pub mod canvas;
 mod control;
 mod draw;
+pub mod drawings;
 mod env;
 mod keys;
 mod list;

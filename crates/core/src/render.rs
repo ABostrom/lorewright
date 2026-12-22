@@ -46,7 +46,19 @@ pub fn renderers() -> Vec<(&'static str, Renderer)> {
     crate::snapshot::current().renderers.clone()
 }
 
-/// The Markdown with every code block that has a renderer drawn by it.
+/// `line` with the quote marks of `depth` quotes, and up to `indent` spaces after them, taken off. None
+/// where it isn't so deeply quoted.
+fn within(line: &str, depth: usize, indent: usize) -> Option<&str> {
+    let mut rest = line;
+    for _ in 0..depth {
+        rest = rest.trim_start().strip_prefix('>')?;
+        rest = rest.strip_prefix(' ').unwrap_or(rest);
+    }
+    let blank = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+    Some(&rest[blank.min(indent)..])
+}
+
+/// The Markdown with every code block that has a renderer drawn by it, in a quote, a callout or a list too.
 pub fn expand(md: &str) -> String {
     let list = renderers();
     if list.is_empty() || !(md.contains("```") || md.contains("~~~")) {
@@ -57,7 +69,11 @@ pub fn expand(md: &str) -> String {
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        let trimmed = line.trim_start();
+        let (depth, inner) = crate::visibility::unquote(line);
+        let trimmed = inner.trim_start();
+        // What the block's every line starts with: the marks of the quotes it is in, and its indent.
+        let lead = &line[..line.len() - trimmed.len()];
+        let indent = inner.len() - trimmed.len();
         let fence: String = trimmed.chars().take_while(|c| *c == '`' || *c == '~').collect();
         let lang = trimmed[fence.len()..].split_whitespace().next().unwrap_or("");
         let found = (fence.len() >= 3
@@ -70,18 +86,28 @@ pub fn expand(md: &str) -> String {
             continue;
         };
         // Find the closing fence.
-        let Some(end) = (i + 1..lines.len()).find(|&j| {
-            let t = lines[j].trim();
+        let mut code = Vec::new();
+        let end = lines[i + 1..].iter().position(|l| {
+            let Some(l) = within(l, depth, indent) else {
+                return true;
+            };
+            code.push(l);
+            let t = l.trim();
             t.starts_with(&fence) && t.chars().all(|c| c == fence.chars().next().unwrap_or('`'))
-        }) else {
+        });
+        // One whose quote ends before it does is not closed.
+        let closed = end.filter(|&n| code.len() == n + 1);
+        let Some(end) = closed.map(|n| i + 1 + n) else {
             out.push(line.to_string());
             i += 1;
             continue;
         };
-        let code = lines[i + 1..end].join("\n");
+        code.pop();
+        let code = code.join("\n");
         let drawn = crate::crash::catch(|| (r.run)(lang, &code));
         match drawn {
-            Ok(Ok(text)) => out.push(text),
+            Ok(Ok(text)) if lead.is_empty() => out.push(text),
+            Ok(Ok(text)) => out.extend(text.split('\n').map(|l| format!("{lead}{l}"))),
             Ok(Err(e)) => {
                 crate::hook::note_trouble("render", plugin, format!("{lang} block: {e}"));
                 out.extend(lines[i..=end].iter().map(|l| l.to_string()));
@@ -143,5 +169,10 @@ mod tests {
             expand(md),
             "a\n**HI\nTHERE**\n```rust\nfn x\n```\n~~~shouttest\nbad\n~~~\n```shouttest\nopen"
         );
+        // Inside a callout or a list it stays there.
+        let md = "> [!note]\n> ```shouttest\n> hi\n> > you\n> ```\n- a\n  ```shouttest\n  b\n    c\n  ```";
+        assert_eq!(expand(md), "> [!note]\n> **HI\n> > YOU**\n- a\n  **B\n    C**");
+        let open = "> ```shouttest\n> hi\n\n```";
+        assert_eq!(expand(open), open);
     }
 }

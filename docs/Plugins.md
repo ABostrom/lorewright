@@ -321,6 +321,12 @@ fn completions(&self) -> Vec<Completer> {
 }
 ```
 
+A picture is Markdown too: `lorewright_drawing::Drawing` holds canvas shapes ([Panels](Panels.md)) and its
+`markdown()` is a code block that the app draws on a canvas and a page shows as SVG, both in the
+theme's colours. A shape's key makes it a link: `note:` and a note's name, or a web address. The crate's
+`layout` sets boxes, groups and lines out in ranks. `crates/plugins/diagrams` (Diagrams, experimental, off by
+default) draws ```` ```mermaid ```` flowcharts and sequence diagrams with both.
+
 `crates/plugins/writing-aids` (Writing aids, experimental, off by default) has both: ```` ```dice ````
 roll tables and callout types after `> [!`.
 
@@ -480,8 +486,8 @@ packaged plugin sees and may do.
 `Info::experimental` marks a plugin still being tried out: the Plugins page and `lorewright
 plugins` say so. Ship these off by default, for the user to switch on and test.
 
-Today: `stamp` (Updated dates), `writing-aids` (dice tables, callout completions), `history`
-(note history from git) and `claim-tools` (right-click claims).
+Today: `stamp` (Updated dates), `writing-aids` (dice tables, callout completions), `diagrams` (Mermaid
+flowcharts and sequence diagrams), `history` (note history from git) and `claim-tools` (right-click claims).
 
 ## Moving features out of the core
 
@@ -499,6 +505,7 @@ One at a time, each as its own change:
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |
 | Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
+| Diagrams | tool | new, `crates/plugins/diagrams` (experimental, off by default): Mermaid flowcharts and sequence diagrams read by its own reader, laid out by `dugong` (a Rust port of dagre, the layout Mermaid uses) and drawn as canvas shapes by `crates/drawing` |
 | Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage asks for the ties by the contract `lorewright.ties`, so another plugin can say who is whose kin; with Ties off it reads them itself |
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Old Ashstead"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |

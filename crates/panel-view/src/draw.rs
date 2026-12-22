@@ -770,9 +770,19 @@ impl PanelView {
         };
         let root = vault.root.clone();
         let fold = turn.clone();
+        let open: crate::callouts::Open = {
+            let me = me.clone();
+            Arc::new(move |url, tab, window, cx| match wikilinks::target_of(url) {
+                Some(target) => {
+                    let _ = me.update(cx, |v, cx| v.follow(&target, "", tab, window, cx));
+                }
+                None => crate::ask::open_url(url, window, cx),
+            })
+        };
+        let follow = open.clone();
         // The text's links and pictures, which a callout's title has too.
         let links = move |view: TextView| {
-            let (me, root, fold) = (me.clone(), root.clone(), fold.clone());
+            let (root, fold, follow) = (root.clone(), fold.clone(), follow.clone());
             view.image_source(move |uri| {
                 // Only the vault's own. A picture from the web would say who is reading.
                 let path = wikilinks::image_path(uri.as_ref());
@@ -784,13 +794,7 @@ impl PanelView {
                 if let Some(key) = wikilinks::fold_of(url) {
                     return fold(&key, window, cx);
                 }
-                match wikilinks::target_of(url) {
-                    Some(target) => {
-                        let tab = ev.modifiers().secondary(cx);
-                        let _ = me.update(cx, |v, cx| v.follow(&target, "", tab, window, cx));
-                    }
-                    None => crate::ask::open_url(url, window, cx),
-                }
+                follow(url, ev.modifiers().secondary(cx), window, cx);
             })
         };
         let text = crate::safe::no_html(&shown.text).into_owned();
@@ -802,6 +806,7 @@ impl PanelView {
         let how = crate::callouts::Dress {
             title: Arc::new(links),
             turn,
+            open,
             other: cx.theme().link,
         };
         let view = crate::callouts::dress(view, &callouts, how);
