@@ -36,6 +36,7 @@ A small core, a plugin host, plugins, and three front ends (desktop, CLI, websit
 | `crates/plugin-kit` | what a package's author depends on |
 | `crates/plugin-host` | runs packages in wasmtime; builds, packs and fetches them |
 | `packages/*`, `examples/*` | Lorewright's own plugins built as packages, and three written as somebody outside would |
+| `plugins/*` | optional extras: plugins that don't come with Lorewright, published in the [[Plugin catalogue]] |
 | `crates/cli` (`lorewright`) | the command line |
 | `crates/app` (`lorewright-app`) | the desktop app: window, editor, Outliner, Details, content browser, settings, updates |
 | `crates/site`, `crates/web` | `lorewright site` and the core as WebAssembly for the website |
