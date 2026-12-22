@@ -449,8 +449,6 @@ provide it. Any other contract is `<plugin id>.<thing>`. The manifest check refu
 same major version and at least that minor one is asked. Adding a function or a field raises the
 minor version; changing what one means takes a new major one, and a provider can offer both.
 
-Today: `lorewright.handouts` (`crates/plugins/handout/api`), every handout note as its page.
-
 `ask` goes to the vault's provider: the one named in `.lorewright/plugins.toml` under `[contracts]`
 (`"lorewright.kin" = "lineage"`), or the first that is on. `ask_all` goes to every one. The `Seat` holds the vault,
 the schema and who will read the answer (`Trust`), so there is no flag to forget: a provider
@@ -461,6 +459,7 @@ services above move over as their plugins do.
 
 | Contract | Crate | Gives | Asked by |
 |---|---|---|---|
+| `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | |
 | `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
 
 ## The manifest, jobs and folders (2.0)
