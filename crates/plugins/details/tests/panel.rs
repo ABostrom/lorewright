@@ -184,7 +184,14 @@ fn a_choice_is_chosen_or_emptied() {
     assert!(value(&d, &rank) == "major" && d.shows("set Edda.rank"));
     d.set(&rank, "");
     d.make_changes();
+    // Empty: it asks for one, and there is nothing to take back.
     assert_eq!(value(&d, &rank), "");
+    assert!(
+        d.node(&rank)
+            .children
+            .iter()
+            .all(|o| o.props.text("value") != Some(""))
+    );
 }
 
 #[test]

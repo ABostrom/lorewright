@@ -82,7 +82,7 @@ fn section(title: &str) -> Node {
 
 /// The small × beside something that can be taken off.
 fn cross(key: String, what: &str) -> Node {
-    icon_button(key, "x", format!("Remove {what}")).small()
+    icon_button(key, "x", format!("Remove {what}")).small().muted()
 }
 
 impl Details {
@@ -272,7 +272,10 @@ impl Details {
                     // Written by hand, or from before the trait's values changed.
                     options.push(option(&now, &now).disabled(true));
                 }
-                options.extend([divider(), option("", "None")]);
+                // Nothing to take back while it is empty: then the box says "Choose…".
+                if !now.is_empty() {
+                    options.extend([divider(), option("", "None")]);
+                }
                 // As wide as its words, not stretched across the column.
                 row([select(set, now, options).prop("placeholder", "Choose…")])
             }
@@ -304,6 +307,7 @@ impl Details {
                 let pick = pick_note(key(&["pick", rel, field]), label, form::pick_title(field, kinds))
                     .style("ghost")
                     .small()
+                    .muted()
                     .when(!kinds.is_empty(), |p| p.prop("traits", kinds.clone()));
                 column(links).child(row([pick])).gap(2.)
             }
@@ -376,6 +380,7 @@ impl Panel for Details {
             )
             .prop("placeholder", "+ trait")
             .prop("search", true)
+            .width(110.)
             .tip("Add a trait"),
         );
         body.push(row(traits).prop("wrap", true).gap(4.).align("center"));
