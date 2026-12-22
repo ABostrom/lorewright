@@ -71,6 +71,7 @@ The open note, in one of four modes (**Ctrl E** cycles them):
 - Footnotes show their numbers. Hover a number for its words, or click it to go to where they are
   written.
 - While you search in the note (**Ctrl F**, with the cursor in the text) all of it shows as Markdown.
+- Misspelled words are underlined in the piece you are typing in, not in the ones drawn round it.
 - Task checkboxes can't be ticked with a click here; type the `x`.
 - Live is remembered: once you pick it, notes open in it until you pick another mode.
 

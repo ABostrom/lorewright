@@ -186,6 +186,23 @@ fn live_mode_types_in_place(cx: &mut TestAppContext) {
     assert_eq!(d.disk("A.md"), Some(typed.replace("- iron", "- iron!")));
     d.cx.simulate_keystrokes("secondary-z");
     assert_eq!(d.shown(), typed);
+
+    // A picture let go over a drawn paragraph goes below it.
+    use gpui_kit::{ExternalPaths, FileDropEvent};
+    let from = d.root.with_extension("crest.png");
+    std::fs::write(&from, png(3)).unwrap();
+    let position = d.editor.read_with(d.cx, |e, _| e.live_spot_of("grim")).unwrap();
+    d.cx.simulate_event(FileDropEvent::Entered {
+        position,
+        paths: ExternalPaths(vec![from.clone()].into()),
+    });
+    d.cx.run_until_parked();
+    d.cx.simulate_event(FileDropEvent::Submit { position });
+    let name = from.file_name().unwrap().to_string_lossy().into_owned();
+    d.until("the dropped picture", |d| d.shown().contains(&name));
+    let with = format!("city. Old\n\n![[{name}]]\n");
+    assert_eq!(d.shown(), typed.replace("city. Old\n", &with));
+    let _ = std::fs::remove_file(&from);
 }
 
 #[gpui_kit::test]

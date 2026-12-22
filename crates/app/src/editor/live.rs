@@ -39,8 +39,8 @@ pub(super) struct Live {
     words: SharedString,
     /// The drawn blocks, by their Markdown, and by which of several alike.
     views: HashMap<(String, usize), Entity<TextViewState>>,
-    /// Blocks as the plugins draw them, for the plugins of `plugins`.
-    drawn: HashMap<String, String>,
+    /// Blocks as the plugins draw them, for the plugins of `plugins`, and what each was drawn from.
+    drawn: HashMap<String, (From, String)>,
     plugins: Option<Arc<lorewright_core::snapshot::Snapshot>>,
     drawing: Option<Task<()>>,
     pub(super) scroll: ScrollHandle,
@@ -69,6 +69,9 @@ enum Piece {
 
 /// Where each piece was last drawn, for finding the one under the pointer.
 type Places = Rc<RefCell<Vec<(Piece, Bounds<Pixels>)>>>;
+/// What besides its text a block was drawn from: for one with a Dataview query, the vault's stamp and
+/// the note it is in.
+type From = Option<(u64, Option<usize>)>;
 type View = (String, Entity<TextViewState>);
 
 /// What one draw of the column gathers.
@@ -308,7 +311,7 @@ impl NoteEditor {
             return None;
         }
         let source = blocks::dedent(self.live.source(i));
-        let drawn = self.drawn_block(&source, &mut to.missing);
+        let drawn = self.drawn_block(&source, &mut to.missing, cx);
         let shown = self.shown(&self.live.footnotes.raise(&drawn), cx);
         let md = shown.text;
         // The words of a footnote nothing refers to aren't drawn.
@@ -464,10 +467,18 @@ impl NoteEditor {
         }
     }
 
-    /// `source` as the plugins draw it, if they have; what they haven't goes in `missing`.
-    fn drawn_block(&self, source: &str, missing: &mut Vec<String>) -> String {
+    /// What `source` is drawn from now.
+    fn drawn_from(&self, source: &str, cx: &App) -> From {
+        let vault = lorewright_dataview::draws(source).then(|| self.lore.read(cx).vault.as_ref());
+        vault.flatten().map(|v| (v.stamp(), self.note))
+    }
+
+    /// `source` as Dataview and the plugins draw it, if they have; what they haven't goes in
+    /// `missing`.
+    fn drawn_block(&self, source: &str, missing: &mut Vec<String>, cx: &App) -> String {
         use lorewright_core::{render, snapshot};
-        if !render::draws(source) {
+        let from = self.drawn_from(source, cx);
+        if from.is_none() && !render::draws(source) {
             return source.to_string();
         }
         let current = self
@@ -476,27 +487,40 @@ impl NoteEditor {
             .as_ref()
             .is_some_and(|p| Arc::ptr_eq(p, &snapshot::current()));
         match self.live.drawn.get(source) {
-            Some(d) if current => d.clone(),
+            Some((f, d)) if current && *f == from => d.clone(),
             old => {
                 missing.push(source.to_string());
-                old.cloned().unwrap_or_else(|| source.to_string())
+                // The last answer stands in, unless it was another note's.
+                old.filter(|(f, _)| f.map(|f| f.1) == from.map(|f| f.1))
+                    .map_or_else(|| source.to_string(), |(_, d)| d.clone())
             }
         }
     }
 
-    /// Have the plugins draw these blocks in the background, as a package may be slow.
+    /// Have these blocks drawn in the background: a query may read the whole vault, and a package
+    /// may be slow.
     fn ask_plugins(&mut self, blocks: Vec<String>, cx: &mut Context<Self>) {
         use lorewright_core::{render, snapshot};
         if blocks.is_empty() || self.live.drawing.is_some() {
             return;
         }
+        let vault = self.lore.read(cx).vault.clone();
+        let blocks: Vec<_> = blocks.into_iter().map(|b| (self.drawn_from(&b, cx), b)).collect();
         let plugins = snapshot::current();
         let with = plugins.clone();
         let job = cx.background_spawn(async move {
             snapshot::with(with, || {
                 blocks
                     .into_iter()
-                    .map(|b| (b.clone(), render::prepare(&b)))
+                    .map(|(from, b)| {
+                        let drawn = match (from, &vault) {
+                            (Some((_, note)), Some(v)) => {
+                                render::prepare(&lorewright_dataview::draw(&b, v, note))
+                            }
+                            _ => render::prepare(&b),
+                        };
+                        (b, (from, drawn))
+                    })
                     .collect::<Vec<_>>()
             })
         });
