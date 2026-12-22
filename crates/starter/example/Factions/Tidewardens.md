@@ -12,7 +12,7 @@ rival_factions:
 
 ## Origins
 
-An order sworn to the walls. Anyone may join. Nobody may leave while the tide is in.
+An order sworn to the walls since [[The First Wall|the first of them]]. Anyone may join. Nobody may leave while the tide is in.
 
 ## Beliefs and Aims
 

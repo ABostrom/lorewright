@@ -1,7 +1,7 @@
 ---
 components: [event]
 status: canon
-date: 212
+date: 212 Stormgate 15
 location: "[[Harrowmouth]]"
 participants:
   - "[[Tidewardens]]"

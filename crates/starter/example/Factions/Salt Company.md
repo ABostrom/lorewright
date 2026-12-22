@@ -7,6 +7,7 @@ seats_of_power:
   - "[[Carrow Top]]"
 rival_factions:
   - "[[Tidewardens]]"
+  - "[[The Ebb]]"
 ---
 # Salt Company
 

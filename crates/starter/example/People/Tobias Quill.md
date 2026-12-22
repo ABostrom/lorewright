@@ -6,8 +6,11 @@ affiliation:
 location: "[[Carrow Top]]"
 born: 160
 living_status: living
+children:
+  - "[[Linnet Quill]]"
 rivals:
   - "[[Isolde Marrin]]"
+  - "[[Bryn Marrin]]"
 ---
 # Tobias Quill
 

@@ -1,0 +1,62 @@
+# The calendar of the Saltreach: one count of years, from the first wall.
+numbering = "absolute"
+present = "232 Haymaking 20"
+weekdays = ["Wallday", "Netday", "Saltday", "Marketday", "Ditchday", "Restday"]
+first_weekday = "Wallday"
+
+[[age]]
+note = "The Age of Walls"
+end = 232   # this year: the age isn't over yet
+
+[[month]]
+name = "Thaw"
+days = 30
+[[month]]
+name = "Lambing"
+days = 30
+[[month]]
+name = "Seedfall"
+days = 30
+[[month]]
+name = "Longlight"
+days = 30
+[[month]]
+name = "Highsun"
+days = 30
+[[month]]
+name = "Haymaking"
+days = 30
+[[month]]
+name = "Reaping"
+days = 30
+[[month]]
+name = "Gathering"
+days = 30
+[[month]]
+name = "Stormgate"
+days = 30
+[[month]]
+name = "Firstfrost"
+days = 30
+[[month]]
+name = "Deepdark"
+days = 30
+[[month]]
+name = "Candles"
+days = 30
+
+[[festival]]
+name = "Hanging Day"
+month = "Lambing"
+day = 1
+
+[[festival]]
+name = "Counting Night"
+month = "Stormgate"
+day = 15
+
+# The highest tides come when it is full.
+[[moon]]
+name = "The Lantern"
+cycle = 30
+full = "1 Thaw 15"

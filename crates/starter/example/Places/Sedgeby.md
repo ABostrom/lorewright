@@ -9,4 +9,4 @@ controlled_by: "[[Tidewardens]]"
 
 ## Overview
 
-Forty houses on stilts. There were two hundred before [[The Drowning]].
+Forty houses on stilts. There were two hundred before [[The Drowning]]. [[Edda Marrin]] can tell you who lived in each.
