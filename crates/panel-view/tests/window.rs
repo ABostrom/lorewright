@@ -9,7 +9,7 @@ use gpui_kit::component::{Root, ThemeMode};
 use gpui_kit::*;
 use lorewright_core::check::{self, Finding, Rule};
 use lorewright_core::snapshot::{self, Snapshot};
-use lorewright_panel::{Cx, Event, Node, Panel, PanelSpec, button, column, list, text};
+use lorewright_panel::{Cx, Event, Node, Panel, PanelSpec, button, column, input, list, text};
 use lorewright_panel_view::PanelView;
 
 mod desk;
@@ -364,4 +364,53 @@ fn a_change_that_adds_problems_waits_for_the_user(cx: &mut TestAppContext) {
     b.click("anyway");
     assert!(b.shows("did spoil Edda"));
     assert_eq!(*b.desk.made.borrow(), ["spoil Edda"]);
+}
+
+/// Made for a later Lorewright, with a widget this one has never heard of.
+struct Later {
+    heard: String,
+}
+
+const LATER: PanelSpec = PanelSpec {
+    role: "later",
+    title: "Later",
+    tip: "",
+    icon: "sparkles",
+    home: lorewright_panel::Dock::Centre,
+    slots: Vec::new(),
+    takes: None,
+    keys: &[],
+    was: &[],
+    make: &|_, _| {
+        Box::new(Later {
+            heard: "ready".into(),
+        })
+    },
+};
+
+impl Panel for Later {
+    fn view(&mut self, _: &Cx) -> Node {
+        let mut fancy = column([input("box", ""), button("go", "Go")]);
+        fancy.kind = "hologram".into();
+        column([fancy, text(self.heard.clone())])
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        match event {
+            Event::Clicked(c) => self.heard = format!("pressed {}", c.key),
+            Event::Changed { value, .. } => self.heard = format!("typed {value:?}"),
+            _ => {}
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_widget_from_a_later_version_shows_what_is_in_it(cx: &mut TestAppContext) {
+    let mut b = open(LATER, cx);
+    b.click("box");
+    b.cx.simulate_input("hello");
+    b.keys("enter");
+    assert!(b.shows("hello"));
+    b.click("go");
+    assert!(b.shows("pressed go"));
 }
