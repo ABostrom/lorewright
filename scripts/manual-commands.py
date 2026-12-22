@@ -33,7 +33,7 @@ PLUGIN_NOTE = {
     "graph": "Graph", "timeline": "Timeline plugin", "calendar": "Calendar plugin",
     "lineage": "Lineage", "ties": "Ties", "knowledge": "Knowledge", "roles": "Roles",
     "map": "Map plugin", "generate": "Generate plugin", "handout": "Handout plugin",
-    "export": "Export plugin", "publish": "Publish plugin", "lore-rules": "Lore rules",
+    "publish": "Publish plugin", "lore-rules": "Lore rules",
     "rpg": "RPG world pack", "vault-rules": "Vault rules", "gm-notes": "GM notes",
     "history": "History plugin",
 }

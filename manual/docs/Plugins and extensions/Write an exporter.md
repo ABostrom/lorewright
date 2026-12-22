@@ -13,7 +13,7 @@ uses:
 
 ## Before you start
 
-The export plugin does the shared part: picks the notes, cuts what the audience mustn't see, and
+Lorewright does the shared part: picks the notes, cuts what the audience mustn't see, and
 builds a **bundle**. An exporter only turns the bundle into files.
 
 ## Steps

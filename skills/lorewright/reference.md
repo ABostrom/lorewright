@@ -1653,58 +1653,47 @@ lorewright sync --refs
 
 Changes: the git repository (commits, pulls or pushes). From: plugin publish.
 
-## Export (plugin)
+## Export and import (plugin)
 
 ### export
 
-write the notes for another tool (json, foundry, or a format an extension adds)
+Write the notes for another tool
 
 ```
-lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]
+lorewright export [<format>] [--out <dir>] [--where <query>] [--view <name>] [--audience <public|gm>] [--allow-unhidden] [--opt <key=value>]
 ```
 
-```
-Arguments:
-  <format>            json, foundry, or one an extension adds (`lorewright plugins` lists them)
-Options:
-  --out <dir>         folder to write into (required)
-  --where <query>     only notes this query matches
-  --view <name>       only notes a saved view finds
-  --audience public|gm  public (default) keeps the wiki's hiding rules; gm exports everything
-  --allow-unhidden    export for the public even though a switched-off plugin's secrets would show
-  --opt key=value     a setting for the exporter (repeatable)
-Writes files outside docs/; nothing in the vault changes. Shapes: docs/Export.md.
-```
+Files go outside docs/ and nothing in the vault changes. The shapes are in docs/Export.md
+
+- `<format>`: json, foundry, or one a plugin adds. Leave it out to list them
+- `--out <dir>`: Folder to write into (required)
+- `--where <query>`: Only notes this query matches
+- `--view <name>`: Only notes a saved view finds
+- `--audience <public|gm>`: `public` keeps the wiki's hiding rules; `gm` exports everything (default public)
+- `--allow-unhidden`: Export for the public even though a switched-off plugin's secrets would show
+- `--opt <key=value>`: A setting for the exporter (repeatable) (repeatable)
 
 ```
 lorewright export json --out out/json
 lorewright export foundry --out out/foundry --audience gm --where "character"
 ```
 
-Changes: files outside the notes. From: plugin export.
-
-## Import (plugin)
+Changes: files outside the notes. From: plugin exchange.
 
 ### import
 
-bring notes in from a folder or file (markdown, json, or an importer an extension adds)
+Bring notes in from a folder or file
 
 ```
-lorewright import <importer> <source> [--opt key=value] [--update]
+lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]
 ```
 
-```
-Arguments:
-  <importer>          markdown, json, or one an extension adds (`lorewright plugins` lists them)
-  <source>            the file or folder to read from
-Options:
-  --opt key=value     a setting for the importer (repeatable)
-  --update            set the fields and replace the text of notes the vault already has (otherwise they are skipped)
-  --dry-run           show the change as a diff and write nothing
-  --force             write even if the import adds checker errors
-Settings: markdown takes trait=<trait> (the trait for notes with no components:) and flat=yes (put notes where their trait usually lives, not in the source's folders); json takes flat=yes.
-Everything goes in as one change: checked first, refused if it adds checker errors, and `lorewright undo` takes it back.
-```
+Everything goes in as one change: checked first, refused if it adds checker errors (unless --force), and `lorewright undo` takes it back
+
+- `<importer>`: markdown, json, or one a plugin adds. Leave it out to list them
+- `<source>`: The file or folder to read from
+- `--opt <key=value>`: A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's folders (repeatable)
+- `--update`: Set the fields and replace the text of notes the vault already has (otherwise they are skipped)
 
 ```
 lorewright import markdown ../old-notes --opt trait=character --dry-run
@@ -1712,7 +1701,7 @@ lorewright import json out/json/lore.json
 lorewright import json out/json --update
 ```
 
-Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin import.
+Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin exchange.
 
 ## Website (plugin)
 

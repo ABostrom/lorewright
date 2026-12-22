@@ -41,7 +41,7 @@ by default.
 | [[Map plugin]] | view | yes | Map panel; build step `maps` |
 | [[Generate plugin]] | tool | yes | Generate panel |
 | [[Handout plugin]] | view | yes | Handout panel; `handout`, `handouts` |
-| [[Export plugin]] | tool | yes | `export` (JSON, Foundry VTT) |
+| [[Export plugin]] | tool | yes | The `json` and `foundry` formats of `export` |
 | [[Publish plugin]] | tool | yes | Publish button and panel; `status`, `pull`, `publish`, `sync` |
 | [[Lore rules]] | rules | yes | `alias-clash`, `self-link` |
 | [[RPG world pack]] | world | no | 34 traits for a tabletop world |

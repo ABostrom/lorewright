@@ -311,7 +311,7 @@ what it names that `reveals:` leaves out. Styles, exports and what prints: [Hand
 `export <json|foundry> --out <dir> [--where <query>] [--view <name>] [--audience public|gm]` writes
 the chosen notes for another tool: `lore.json` for game engines and scripts, or Foundry VTT journal
 entries plus an `import.js` macro. `public` (the default) follows the wiki's hiding rules. See
-[Export.md](Export.md). From the export plugin.
+[Export.md](Export.md). Both formats come from the `export` plugin; others add theirs.
 
 ## Import
 
@@ -321,8 +321,8 @@ frontmatter and folder (`--opt trait=<trait>` for files with no `components:`, `
 file them where their trait usually lives); `json` reads the `lore.json` that `export json` writes.
 Everything goes in as one change, checked and journalled like `set`: `--dry-run` shows the diff,
 `--force` writes despite new checker errors, and `undo` takes it back. A note the vault already
-has is skipped and reported; `--update` sets its fields and replaces its text instead. From the
-import plugin; other plugins and extensions add importers (see [Plugins.md](Plugins.md#importers)).
+has is skipped and reported; `--update` sets its fields and replaces its text instead. Both
+importers come from the `import` plugin; other plugins and extensions add theirs (see [Plugins.md](Plugins.md#importers)).
 
 ## Checker fixes
 

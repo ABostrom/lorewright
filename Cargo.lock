@@ -4634,12 +4634,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-exchange"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-export",
+ "lorewright-gm-notes",
+ "lorewright-import",
+ "lorewright-knowledge",
+ "lorewright-plugin",
+ "lorewright-site",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-export"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
- "lorewright-gm-notes",
- "lorewright-knowledge",
  "lorewright-plugin",
  "lorewright-site",
  "regex",
@@ -4756,7 +4769,6 @@ name = "lorewright-import"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
- "lorewright-export",
  "lorewright-plugin",
  "serde_json",
 ]
@@ -4983,6 +4995,7 @@ dependencies = [
  "lorewright-calendar",
  "lorewright-core",
  "lorewright-details",
+ "lorewright-exchange",
  "lorewright-export",
  "lorewright-ext-panels",
  "lorewright-extension-host",
