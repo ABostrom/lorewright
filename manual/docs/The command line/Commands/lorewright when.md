@@ -28,7 +28,7 @@ When a note happened: its date in world form, the absolute year, and how sure it
 ## Examples
 
 ```
-lorewright when "The Sundering"
+lorewright when "The Drowning"
 ```
 
 ## Notes

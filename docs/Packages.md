@@ -3,10 +3,7 @@
 A package is a plugin built as a WebAssembly component, `plugin.wasm`, beside the `plugin.toml` read off
 it. Lorewright's own plugins become packages like anyone else's, so any of them can be replaced.
 
-It is an alpha. Until 2.0.0 is frozen, a package runs only on the exact version of the interface it was
-built for.
-
-**The promise after that:** all of 2.x only ever adds to the interface. Nothing in it is removed, renamed
+**The promise:** all of 2.x only ever adds to the interface. Nothing in it is removed, renamed
 or given another meaning, so a package built for 2.0.0 runs on every later 2.x. A change that would break
 one waits for 3.0, on the list in [Wanted-for-3.0.md](Wanted-for-3.0.md).
 
@@ -209,7 +206,7 @@ anything for readers who shouldn't see them. The vault remembers which plugins t
 
 ## What it costs
 
-Measured 21 December on 10,290 notes (Renascitur fifteen times over), on 4 cores:
+Measured 21 December on 10,290 notes (a real vault fifteen times over), on 4 cores:
 
 | | |
 |---|---|
@@ -218,7 +215,7 @@ Measured 21 December on 10,290 notes (Renascitur fifteen times over), on 4 cores
 | A check with nothing changed since | what the check itself takes |
 | Memory for one plugin at work | 3 to 70 MB |
 
-On Renascitur itself (686 notes) a command takes about 0.03 s instead of 0.02 s. Pictures are where a
+On that vault itself (686 notes) a command takes about 0.03 s instead of 0.02 s. Pictures are where a
 sandbox is slow: drawing all 121 place maps takes 16 s instead of 9 s.
 
 ```
@@ -228,8 +225,8 @@ cargo run --release -p lorewright-plugin-host --example measure -- /tmp/big targ
 ## Checking one against the plugin it replaces
 
 ```
-python scripts/compare-packages.py ../Renascitur --cli target/release/lorewright
-cargo run --release -p lorewright-registry --example compare-panels -- ../Renascitur target/packages
+python scripts/compare-packages.py ../my-vault --cli target/release/lorewright
+cargo run --release -p lorewright-registry --example compare-panels -- ../my-vault target/packages
 ```
 
 The first runs every command in `scripts/compare-packages.txt` both ways and compares what is printed,

@@ -42,7 +42,7 @@ undo it afterwards ([[Undo and the journal]]).
 ## Examples
 
 ```
-lorewright actions Kas
-lorewright act link-kin-both-ways --note "Kas" --dry-run
+lorewright actions "Wren Marrin"
+lorewright act link-kin-both-ways --note "Wren Marrin" --dry-run
 lorewright fix <id>=mark-draft
 ```

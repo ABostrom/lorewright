@@ -13,11 +13,11 @@ uses:
 
 ## Steps
 
-1. Choose what goes: a saved view such as "Player handbook", or a query.
+1. Choose what goes: a query, or a [[Saved views|saved view]] (`--view "<its name>"`).
 2. Export it:
 
    ```
-   lorewright export foundry --out ../foundry-pack --view "Player handbook"
+   lorewright export foundry --out ../foundry-pack --where 'region || settlement || faction'
    ```
 
    `--audience public` (the default) keeps secrets out; `--audience gm` keeps everything but

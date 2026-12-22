@@ -15,8 +15,10 @@ ago a gate failed, and each blames the other. [[The Ebb]] would like a word with
 4. **See the family.** On [[Edda Marrin]], open Views, then Family.
 5. **Catch a lie.** On [[The Drowning]], open Views, then Claims, to see who is lying and who believes it.
 6. **Print a letter.** Open [[A Letter from Wren]], then Views, then Handout. The GM's part stays off the page.
-7. **Break something.** Change a link to a name that doesn't exist, and watch the count at the bottom left.
-8. **Take it back.** Ctrl Alt Z undoes the last change, even after a restart.
+7. **Draft a village.** On [[Greyfen]], open Views, then Generate, and press Village. Nothing is written until you
+   lock it in.
+8. **Break something.** Change a link to a name that doesn't exist, and watch the count at the bottom left.
+9. **Take it back.** Ctrl Alt Z undoes the last change, even after a restart.
 
 One note is still to be written: [[The Lantern House]]. Click it to make it.
 

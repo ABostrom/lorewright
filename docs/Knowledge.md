@@ -17,14 +17,14 @@ Write a claim where it is about, as a callout with a block id, so other notes ca
 `[[Note#^id]]`:
 
 ```markdown
-> [!truth] The blade corrupted him ^kas-turned
-> Vecna reforged the blade; it turned him.
+> [!truth] The gate was opened from inside ^gate-opened
+> The Company paid for one night's delay in closing it, to cheapen the land.
 
-> [!claim] Kas chose betrayal freely ^kas-chose
+> [!claim] The gate was rotten ^gate-rotten
 > truth:: false
-> told_by:: [[War Council]] (lie), [[Court poets]]
-> believed_by:: [[Imperial scholars]]
-> The court histories say Kas sought the throne for himself.
+> told_by:: [[Tobias Quill]] (lie), [[Linnet Quill]]
+> believed_by:: [[Salt Company]]
+> The Company's report says the wardens let the oak rot, and the gate gave way.
 ```
 
 - `[!truth]` is a true claim, and a secret (GM-only) unless it has `secret:: false`.
@@ -42,18 +42,18 @@ An account is how someone tells the note differently. It lists who tells and bel
 that read differently, and the section it retells. It is false unless it gives a `truth::`.
 
 ```markdown
-> [!account] As the Imperial court tells it ^court
-> told_by:: [[Firebrand Empire]] (lie)
-> believed_by:: [[Imperials]]
+> [!account] As the Company tells it ^company
+> told_by:: [[Tobias Quill]] (lie)
+> believed_by:: [[Salt Company]]
 > living_status:: deceased
 > retells:: History
-> Kas fell in battle, loyal to the last.
+> The oak was rotten, and no warden had looked at it in years.
 ```
 
 The plugin brings `claim` and `account` traits (a vault's own `.types/claim.toml` or
 `account.toml` wins), so `lorewright new claim "The Ashen Omen"` makes one with its fields.
 
-A long account can be its own note instead: `components: [account]`, `about: "[[Kas]]"`, the same
+A long account can be its own note instead: `components: [account]`, `about: "[[The Drowning]]"`, the same
 fields in frontmatter, and the retold sections as ordinary headings. A big claim (a prophecy, a
 founding myth) can be its own note with `components: [claim]`.
 
@@ -63,9 +63,9 @@ When writing an NPC it is often easier to list what they hold on their own note:
 
 ```yaml
 tells:
-  - "[[Kas#^kas-chose]] (lie)"
+  - "[[The Drowning#^gate-rotten]] (lie)"
 believes:
-  - "[[Kas#^court]]"
+  - "[[The Drowning#^company]]"
 doubts: []
 knows_false: []
 ```
@@ -75,8 +75,8 @@ knows_false: []
 ## Common beliefs
 
 A character takes the stances of the groups in their `affiliation`, `race` and `culture` (and those
-groups' groups) on any claim they have no stance of their own on. So "what every Imperial is taught" is
-written once, on the Empire or the Imperial culture. A group telling a lie doesn't make each member a
+groups' groups) on any claim they have no stance of their own on. So "what everybody in the Company
+is taught" is written once, on the Company's note. A group telling a lie doesn't make each member a
 liar: members inherit the belief, not the telling.
 
 ## The cases
@@ -137,7 +137,7 @@ with its truth and how many hold it as a lie, a false belief or the truth.
 With the experimental **Claim tools** plugin switched on (Plugins page, or
 `lorewright plugins --on claim-tools`), select words in the editor and right-click to **make them a false claim, a secret truth or an open
 question**: they become a callout with its own id, ready for who tells it. The same actions run from
-the CLI (`lorewright act claim-false --note Zahirah --select "the words"`).
+the CLI (`lorewright act claim-false --note "The Drowning" --select "the words"`).
 
 Still to come: "See as" for the whole app (every note and view at once), marks in the editor, browser
 fields, and tracking what the players have learned.

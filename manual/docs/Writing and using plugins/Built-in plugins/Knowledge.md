@@ -39,9 +39,9 @@ and the `claim` and `account` traits. The editor draws its three callout types i
 
 ## Switching it off
 
-The panel, commands and rules go. The callouts stay in the notes as ordinary callouts, and **they
-are no longer hidden**: the website, handouts and exports print `[!truth]` secrets and stance lines
-like any other text, since it's this plugin that tells them what to hide
+The panel, commands and rules go. The callouts stay in the notes as ordinary callouts, and nothing
+knows to hide them. Public output is refused until the plugin is on again, unless you pass
+`--allow-unhidden`: that prints secrets and stance lines like any other text
 ([[Hiding from the public]]).
 
 ## Under the hood

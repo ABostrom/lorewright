@@ -27,10 +27,10 @@ builds a **bundle**. An exporter only turns the bundle into files.
      "notes": [
        {
          "name": "Greyvale", "path": "Places/Greyvale.md", "traits": ["settlement"],
-         "fields": {"province": "Vasir", "leadership": ["Reeve Ammon"]},
-         "links": {"leadership": ["Reeve Ammon"]},
-         "text": "A town under [[Reeve Ammon|the reeve]].",
-         "html": "<p>A town under <a class=\"wl\" href=\"#/n/Reeve%20Ammon\">the reeve</a>.</p>"
+         "fields": {"province": "Greyfen", "leadership": ["Reeve Aldric"]},
+         "links": {"leadership": ["Reeve Aldric"]},
+         "text": "A town under [[Reeve Aldric|the reeve]].",
+         "html": "<p>A town under <a class=\"wl\" href=\"#/n/Reeve%20Aldric\">the reeve</a>.</p>"
        }
      ]
    }

@@ -30,7 +30,7 @@ Run one with `act`
 
 ```
 lorewright actions
-lorewright actions Kas
+lorewright actions "Wren Marrin"
 ```
 
 ## Notes
