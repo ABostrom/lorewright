@@ -5,7 +5,6 @@ use std::path::Path;
 
 use lorewright_core::Vault;
 use lorewright_map_api::places::{Around, PICTURE};
-use lorewright_plugin::Trust;
 use lorewright_plugin::contract::{Problem, Seat};
 use lorewright_site::{Resolver, render::escape, to_html};
 
@@ -208,11 +207,7 @@ pub fn html(vault: &Vault, h: &Handout, style: &str, title: bool, paper: Paper) 
             ..Default::default()
         };
         // Drawn from the map files, which a lesser reader isn't lent; it shows only what is asked for.
-        let seat = Seat {
-            vault,
-            schema: None,
-            reader: Trust::Full,
-        };
+        let seat = Seat::new(vault, None);
         let pic = match PICTURE.ask(&seat, &ask) {
             Ok(p) => format!(
                 "<img class=\"excerpt\" src=\"{}\" alt=\"\">\n",

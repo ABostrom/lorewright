@@ -39,11 +39,7 @@ fn vault() -> tempfile::TempDir {
 
 fn with_map<R>(root: &Path, reader: Trust, f: impl FnOnce(&Seat) -> R) -> R {
     let vault = Vault::open(root).unwrap();
-    let seat = Seat {
-        vault: &vault,
-        schema: None,
-        reader,
-    };
+    let seat = Seat::new(&vault, None).reader(reader);
     Plugins::new(vec![&lorewright_map::MAP])
         .installed(&Settings::default(), None)
         .with(|| f(&seat))

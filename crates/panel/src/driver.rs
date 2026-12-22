@@ -102,11 +102,19 @@ impl Driver {
             rows: Vec::new(),
             requests: Vec::new(),
         };
+        d.tell(Event::Started);
         d.draw();
         d
     }
 
     pub fn send(&mut self, event: Event) {
+        if self.tell(event) {
+            self.draw();
+        }
+    }
+
+    /// Whether to draw it again. What it shares and changes of the views, it hears of at once.
+    fn tell(&mut self, event: Event) -> bool {
         let mut cx = Cx::new(
             &self.vault,
             self.schema.as_ref(),
@@ -116,11 +124,9 @@ impl Driver {
         self.panel.event(event, &mut cx);
         let (requests, redraw) = cx.finish();
         self.requests.extend(requests.iter().cloned());
-        if redraw {
-            self.draw();
-        }
         for r in requests {
             match r {
+                Request::Share { topic, json } if topic.contains('/') => self.share(&topic, json),
                 Request::Share { topic, json } => self.share(&format!("{}/{topic}", self.plugin), json),
                 Request::EditViews(edit) => {
                     self.around.views.edit(edit);
@@ -129,6 +135,7 @@ impl Driver {
                 _ => {}
             }
         }
+        redraw
     }
 
     /// The plugin the panel belongs to, which its shared topics go under; `plugin` until this says.
@@ -301,7 +308,7 @@ impl Driver {
         let l = self.list(list);
         assert!(l.chooses(), "the rows of '{list}' can't be chosen");
         assert!(l.many || rows.len() <= 1, "'{list}' takes one chosen row");
-        let all = self.row_keys(&l);
+        let all = self.keys_of(&l);
         for r in rows {
             assert!(all.iter().any(|k| k == r), "'{list}' has no row '{r}'");
         }
@@ -312,7 +319,7 @@ impl Driver {
     pub fn choose_all(&mut self, list: &str) {
         let l = self.list(list);
         assert!(l.many, "'{list}' takes one chosen row");
-        let mut all = self.row_keys(&l);
+        let mut all = self.keys_of(&l);
         // The row the keyboard is on stays it.
         if let Some(i) = l.selected.last().and_then(|s| all.iter().position(|k| k == s)) {
             let at = all.remove(i);
@@ -536,7 +543,13 @@ impl Driver {
         Some(self.list(key))
     }
 
-    fn row_keys(&mut self, list: &List) -> Vec<String> {
+    /// Every row's key, on screen or not.
+    pub fn row_keys(&mut self, list: &str) -> Vec<String> {
+        let list = self.list(list);
+        self.keys_of(&list)
+    }
+
+    fn keys_of(&mut self, list: &List) -> Vec<String> {
         let cx = Cx::new(
             &self.vault,
             self.schema.as_ref(),
@@ -554,7 +567,7 @@ impl Driver {
             Vec::new()
         };
         if list.many && mods.shift {
-            let all = self.row_keys(list);
+            let all = self.keys_of(list);
             let at = |k: &str| all.iter().position(|x| x == k);
             let to = at(row).expect("a row on show is in the list");
             let from = chosen.last().and_then(|k| at(k)).unwrap_or(to);

@@ -89,6 +89,7 @@ impl Told {
             files: None,
             planned: None,
             types: (self.types != Some(types_now)).then_some(types),
+            more: Vec::new(),
         };
         self.types = Some(types_now);
         if self.stamp == v.stamp() {

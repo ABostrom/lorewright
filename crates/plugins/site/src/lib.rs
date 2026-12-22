@@ -173,11 +173,7 @@ fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 /// Every map (`lorewright.places`), each picture shrunk into files/. None when no plugin that is on
 /// keeps maps. Asked for as the vault's owner: the export leaves out what readers may not see.
 fn maps(cx: &CommandCx, out: &Path) -> Result<Vec<lorewright_site::Map>, String> {
-    let seat = Seat {
-        vault: cx.vault,
-        schema: cx.schema,
-        reader: Trust::Full,
-    };
+    let seat = Seat::new(cx.vault, cx.schema);
     let all = match MAPS.ask(&seat, &All {}) {
         Ok(all) => all,
         Err(Problem::Unavailable) => return Ok(Vec::new()),

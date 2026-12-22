@@ -6,9 +6,9 @@
 //! ```
 //! # use lorewright_core::Vault;
 //! # use lorewright_map_api::places::{All, MAPS};
-//! # use lorewright_plugin::{Trust, contract::{Problem, Seat}};
+//! # use lorewright_plugin::contract::{Problem, Seat};
 //! # let vault = Vault::empty();
-//! let seat = Seat { vault: &vault, schema: None, reader: Trust::Full };
+//! let seat = Seat::new(&vault, None);
 //! match MAPS.ask(&seat, &All {}) {
 //!     Ok(maps) => println!("{} maps", maps.len()),
 //!     Err(Problem::Unavailable) => println!("no map plugin is on"),

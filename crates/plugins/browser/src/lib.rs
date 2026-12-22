@@ -4,7 +4,11 @@
 //! `.lorewright/plugins.toml`. The panel works only through the app's `Host`; what it shows is
 //! worked out in `lorewright-core` (`browse`, `views`).
 
+use lorewright_panel::{Dock, PanelSpec, Slot, Takes};
 use lorewright_plugin::{Info, Kind, Plugin};
+
+mod notes;
+mod panel;
 
 #[cfg(feature = "ui")]
 pub mod view;
@@ -23,6 +27,31 @@ impl Plugin for Browser {
             on_by_default: true,
             experimental: false,
         }
+    }
+
+    fn panels(&self) -> Vec<PanelSpec> {
+        vec![PanelSpec {
+            role: "content-browser",
+            title: "Content Browser",
+            tip: "Notes by trait, filter and query",
+            icon: "layout-grid",
+            home: Dock::Bottom,
+            slots: vec![Slot {
+                workspace: "*".into(),
+                dock: Dock::Bottom,
+                stack: 0,
+                order: 0,
+                height: None,
+            }],
+            takes: Some(Takes {
+                place: "in browser".into(),
+                about: "List these notes in the content browser".into(),
+                picked: false,
+            }),
+            keys: panel::KEYS,
+            was: &["ContentBrowser"],
+            make: &panel::make,
+        }]
     }
 }
 

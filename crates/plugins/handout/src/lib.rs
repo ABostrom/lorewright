@@ -434,8 +434,8 @@ fn run_list(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lorewright_plugin::Plugins;
     use lorewright_plugin::contract::Seat;
-    use lorewright_plugin::{Plugins, Trust};
 
     #[test]
     fn every_handout_comes_as_a_page_without_the_gms_parts() {
@@ -448,11 +448,7 @@ mod tests {
         ]);
         let on = Plugins::new(vec![&HANDOUT, &lorewright_gm_notes::GM_NOTES]);
         let pages = on.installed(&Default::default(), None).with(|| {
-            let seat = Seat {
-                vault: &vault,
-                schema: None,
-                reader: Trust::Full,
-            };
+            let seat = Seat::new(&vault, None);
             api::ALL_PAGES.ask(&seat, &api::Pages {}).unwrap()
         });
         assert_eq!(pages.len(), 1);
