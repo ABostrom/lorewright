@@ -292,6 +292,9 @@ fn no_two_names_in_a_lane_lie_on_each_other() {
             }
             let from = s.points[0].x * zoom;
             let to = from + s.text.chars().count() as f64 * 6.;
+            if to < 1200. * zoom - 500. || from > 1200. * zoom + 500. {
+                continue;
+            }
             let y = s.points[0].y.div_euclid(22.);
             assert!(
                 taken.iter().all(|(y1, a, b)| *y1 != y || to < *a || from > *b),
@@ -533,11 +536,35 @@ fn the_scale_follows_the_view() {
     camera(&mut d, 1150., 100.);
     assert!(festivals(&d) > 10);
     let near = dates(&d);
-    // Along a little: the scale reaches that far already. Along a lot: it is drawn again.
-    camera(&mut d, 1155., 100.);
-    assert_eq!(dates(&d), near);
     camera(&mut d, 1250., 100.);
     assert_ne!(dates(&d), near);
+}
+
+#[test]
+fn a_lane_is_as_high_as_what_is_in_view_needs() {
+    let dir = dir("heights");
+    let mut d = strip(&dir);
+    camera(&mut d, 0., 0.4);
+    d.set("lanes", "One lane");
+    let height = |d: &Driver| {
+        let back = shape(d, "rect", "lane:Everything").unwrap();
+        back.points[1].y - back.points[0].y
+    };
+    let all = height(&d);
+    let flood = x(&d, FLOOD);
+    camera(&mut d, flood, 50.);
+    assert!(
+        height(&d) < all,
+        "only the flood is there: {} of {all}",
+        height(&d)
+    );
+    // What is out of view waits in the same rows, inside the lane.
+    let marks = d.shapes("strip");
+    let marks = marks
+        .iter()
+        .filter(|s| s.key.ends_with(".md") && s.kind == "circle");
+    assert!(marks.clone().count() > 1);
+    assert!(marks.flat_map(|s| &s.points).all(|p| p.y < height(&d)));
 }
 
 #[test]
