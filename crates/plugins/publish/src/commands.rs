@@ -207,8 +207,8 @@ fn run_compare(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         match which {
             None => Ok((
                 "now".into(),
-                std::fs::read_to_string(cx.root.join(&path))
-                    .map_err(|e| e.to_string())?
+                (cx.vault.read_file(&cx.vault.notes[i].rel))
+                    .ok_or_else(|| format!("{path} can't be read"))?
                     .replace("\r\n", "\n"),
             )),
             Some(w) => {

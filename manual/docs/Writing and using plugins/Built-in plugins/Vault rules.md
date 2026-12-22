@@ -17,6 +17,7 @@ rules:
   - "[[One-way link]]"
   - "[[Broken link in a field]]"
   - "[[Broken link in the text]]"
+  - "[[Broken link to a heading]]"
 files: []
 build_steps: []
 traits: []
@@ -30,8 +31,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ## What it does
 
 The checker rules that keep a vault sound: [[File name]], [[No components]], [[Unknown component]],
-[[Duplicate name]], [[Wrong target]], [[One-way link]], [[Broken link in a field]] and
-[[Broken link in the text]], with their fixers. The core runs rules but has none of its own; this
+[[Duplicate name]], [[Wrong target]], [[One-way link]], [[Broken link in a field]],
+[[Broken link in the text]] and [[Broken link to a heading]], with their fixers. The core runs rules but has none of its own; this
 pack comes first, so its findings head every report.
 
 ## Switching it off

@@ -20,7 +20,7 @@ Bring notes in from a folder or file (markdown, json, or an importer another plu
 |---|---|
 | `<importer>` | markdown, json, or one a plugin adds. Leave it out to list them |
 | `<source>` | The file or folder to read from |
-| `--opt <key=value>` | A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's folders |
+| `--opt <key=value>` | A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note\|text]]` |
 | `--update` | Set the fields and replace the text of notes the vault already has (otherwise they are skipped) |
 
 Everything goes in as one change: checked first, refused if it adds checker errors (unless --force), and `lorewright undo` takes it back

@@ -572,9 +572,8 @@ fn run_find(cx: &CommandCx, args: &[String]) -> Res {
         if !keep(h.note) {
             continue;
         }
-        let text = texts.entry(h.note).or_insert_with(|| {
-            std::fs::read_to_string(v.docs.join(&v.notes[h.note].rel)).unwrap_or_default()
-        });
+        let text =
+            (texts.entry(h.note)).or_insert_with(|| v.read_file(&v.notes[h.note].rel).unwrap_or_default());
         let at = place(text, h.line);
         if body_only && matches!(at, Place::Field(_)) {
             continue;

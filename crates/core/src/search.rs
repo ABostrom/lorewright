@@ -45,7 +45,8 @@ pub fn search(vault: &Vault, query: &str, limit: usize) -> Vec<Hit> {
     }
     let mut hits = Vec::new();
     for (i, n) in vault.notes.iter().enumerate() {
-        let Ok(text) = std::fs::read_to_string(vault.docs.join(&n.rel)) else {
+        // Not `std::fs`: a packaged plugin can't open a note at the top of a vault with no `docs/`.
+        let Some(text) = vault.read_file(&n.rel) else {
             continue;
         };
         for (k, line) in text.lines().enumerate() {
@@ -375,6 +376,23 @@ pub fn link_in_line_except(line: &str, said: &str, target: &str, longer: &[Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A packaged plugin in a vault with no `docs/` has no file for a note at the top, only
+    /// Lorewright to ask.
+    #[test]
+    fn a_note_with_no_file_here_is_searched_too() {
+        let gone = std::env::temp_dir().join("lorewright-search-no-such-folder");
+        let note = |rel: &str| crate::note::Note::parse(rel.into(), "The opponent waits.\n");
+        let mut v = Vault::assemble(
+            gone.clone(),
+            gone,
+            vec![note("One.md"), note("sub/Two.md")],
+            vec![],
+        );
+        assert!(search(&v, "opponent", 10).is_empty());
+        v.or_read_from(|rel| Some(format!("{rel}: the opponent moves.")));
+        assert_eq!(search(&v, "opponent", 10).len(), 2);
+    }
 
     #[test]
     fn link_in_line_skips_links_and_escapes_tables() {
