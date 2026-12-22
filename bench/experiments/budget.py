@@ -1,6 +1,6 @@
-"""E5: how many commands careful grep needs to answer `path` questions.
+"""E5: how many commands link-aware grep needs to answer `path` questions.
 
-Runs the careful grep method on the `path` questions of one seed per profile at
+Runs the link-aware grep method on the `path` questions of one seed per profile at
 1,000 and 5,000 notes, with a command budget of 100, 400 and 1,600, and writes
 one JSON line per run. From bench/:
 

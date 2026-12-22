@@ -12,9 +12,9 @@ Lorewright `lorewright 0.1.0` (commit `98bed5b + PR #247 (dotted note names)`), 
 | naive-grep | 1833 of 1833 | 0.898 (0.885 to 0.910) | 84.9% | 9,765,371 | 358 | 64,914 | 540.8 |
 | talon | 1608 of 1833 | 0.846 (0.831 to 0.861) | 72.9% | 33,663,382 | 323 | 37,343 | 3586.4 |
 
-Per task, careful grep read a median **3.8x** the tokens Lorewright did (95% CI 3.6x to 4.0x; geometric mean 6.6x; Wilcoxon signed-rank p < 0.0001, n = 1833), reading Lorewright's text output. Lorewright read less on 1428 tasks, grep on 399.
+Per task, link-aware grep read a median **3.8x** the tokens Lorewright did (95% CI 3.6x to 4.0x; geometric mean 6.6x; Wilcoxon signed-rank p < 0.0001, n = 1833), reading Lorewright's text output. Lorewright read less on 1428 tasks, grep on 399.
 
-In total over every task, careful grep read **24.1x** the tokens and ran 30.1x the commands. The total is driven by the multi-hop questions, where grep has to walk links one note at a time; the per-task median is the typical single question.
+In total over every task, link-aware grep read **24.1x** the tokens and ran 30.1x the commands. The total is driven by the multi-hop questions, where grep has to walk links one note at a time; the per-task median is the typical single question.
 
 Counting Lorewright's wordier `--json` output instead: **2.7x** (95% CI 2.6x to 2.8x; geometric mean 3.8x; p < 0.0001).
 
@@ -24,7 +24,7 @@ A problem is one dataset (vault) and one task family. Each method's score on a p
 
 Coverage: talon has no command for unlinked. Problems of those families are left out of the ranks below, as a classifier that cannot take a dataset's kind of data is left off that dataset.
 
-| measure | problems | rank, Lorewright (text) | rank, Lorewright (JSON) | rank, careful grep | rank, hurried grep | rank, talon | Friedman chi2 | Iman-Davenport F | CD |
+| measure | problems | rank, Lorewright (text) | rank, Lorewright (JSON) | rank, link-aware grep | rank, literal grep | rank, talon | Friedman chi2 | Iman-Davenport F | CD |
 |---|---|---|---|---|---|---|---|---|---|
 | accuracy | 360 | 2.64 | 2.64 | 2.84 | 3.37 | 3.52 | 99.0 | 26.5 | 0.321 |
 | cost | 360 | 1.56 | 2.63 | 3.21 | 3.43 | 4.17 | 546.9 | 219.9 | 0.321 |
@@ -37,10 +37,10 @@ Pairwise, Lorewright (text) against each other method, per problem (wins are Lor
 
 | against | measure | wins | draws | losses |
 |---|---|---|---|---|
-| careful grep | accuracy | 32 | 373 | 0 |
-| careful grep | cost | 286 | 1 | 118 |
-| hurried grep | accuracy | 151 | 254 | 0 |
-| hurried grep | cost | 321 | 1 | 83 |
+| link-aware grep | accuracy | 32 | 373 | 0 |
+| link-aware grep | cost | 286 | 1 | 118 |
+| literal grep | accuracy | 151 | 254 | 0 |
+| literal grep | cost | 321 | 1 | 83 |
 | talon | accuracy | 123 | 237 | 0 |
 | talon | cost | 360 | 0 | 0 |
 
@@ -122,7 +122,7 @@ Median over the profiles at each size.
 
 - **Vaults are generated, not borrowed.** `lwbench.worldgen` builds a knowledge base as a graph from a seed, writes it as Markdown notes with typed frontmatter, and writes the true answers beside it. The truth comes from the graph, never from reading the vault back, so no tool marks its own homework. Three kinds of knowledge base: a game world, an engineering wiki (modules, services, APIs, decisions) and a team wiki (people, projects, meetings).
 - **Real-vault traps are planted:** links in another case, links with display text and aliases, names inside other names, names said in prose without a link (sometimes on a line that also links them), links to unwritten notes, hubs.
-- **Arms answer from tool output alone, with perfect reasoning.** This measures what each tool lets an agent find and what it costs to read, not how well a model reasons. `grep` is the careful baseline (find, grep and cat used well: case-insensitive where links are, `-l` where only names are needed, cutting links out before looking for plain mentions). `naive-grep` is the same with a hurried first try's shortcuts. `lorewright` reads the CLI's `--json` output, which is wordier than its text output, so its cost is if anything overstated.
+- **Arms answer from tool output alone, with perfect reasoning.** This measures what each tool lets an agent find and what it costs to read, not how well a model reasons. `grep` is link-aware grep (find, grep and cat, allowing for how links are written: case-insensitive where links are, `-l` where only names are needed, cutting links out before looking for plain mentions). `naive-grep` is literal grep, the same without those allowances. `lorewright` reads the CLI's `--json` output, which is wordier than its text output, so its cost is if anything overstated.
 - **Cost** is every command and everything it printed, in tokens. **Accuracy** is precision, recall and F1 of the answer set against the truth (a path length scores 1 when equal). Pairs are the same task on the same vault; ratios are per task, summarised by the median with a 95% percentile bootstrap CI (2,000 resamples), and tested with a two-sided Wilcoxon signed-rank test on log tokens.
 - **Limits:** no live model in the loop yet (the next layer); generated prose is plainer than real writing; one machine; times include process start. Re-run with `python3 -m lwbench all` (see bench/README.md).
 

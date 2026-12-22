@@ -48,17 +48,17 @@ Full report: [results/2026-12-22/REPORT.md](results/2026-12-22/REPORT.md); write
 [paper/paper.md](paper/paper.md). 15 datasets x 3 resamples = 45 vaults, 405 problems, 1,833
 questions per method, tokens counted with o200k_base.
 
-- **Accuracy.** Lorewright answered every question exactly. Careful grep: mean F1 0.953, all of
+- **Accuracy.** Lorewright answered every question exactly. Link-aware grep: mean F1 0.953, all of
   its misses but three from running out of its 400-command budget on `path` in bigger vaults.
-  Hurried grep: 0.898 (it also loses links written in another case, and mentions on a line that
+  Literal grep: 0.898 (it also loses links written in another case, and mentions on a line that
   links the note). Ranked
-  over problems, Lorewright and careful grep are not significantly different on accuracy; both
-  beat hurried grep (Friedman, Nemenyi, alpha 0.05).
+  over problems, Lorewright and link-aware grep are not significantly different on accuracy; both
+  beat literal grep (Friedman, Nemenyi, alpha 0.05).
 - **Cost.** Lorewright (text) ranks first, significantly cheaper than every other method. Per
-  question careful grep read a median 3.8x the tokens (95% CI 3.6x to 4.0x, Wilcoxon p < 0.0001),
+  question link-aware grep read a median 3.8x the tokens (95% CI 3.6x to 4.0x, Wilcoxon p < 0.0001),
   24x in total, with 30x the commands. Multi-hop questions about 20x, paths 178x, two-field
   filters 72x; grep is cheaper when only names are wanted (`refs`, `phrase`, `missing`, #192).
-- **Budget.** Given 1,600 commands careful grep finds every path at 1,000 notes but only 16 of 25
+- **Budget.** Given 1,600 commands link-aware grep finds every path at 1,000 notes but only 16 of 25
   at 5,000, after about 93k tokens; Lorewright answers each in one command of about 90 tokens.
 - **Speed.** Every command grows more slowly than the vault; all but `chains` (1.1 s) answer in
   under a second at 20,000 notes. Graph commands use about four times the memory (#193).
@@ -94,7 +94,7 @@ a process forked from Python counts Python's own memory as its high-water mark).
 | `lwbench/profiles.py` | the kinds of knowledge base: note kinds, link fields (with inverses), names and sentences |
 | `lwbench/worldgen.py` | builds a seeded vault as a graph, writes it as notes and `.types/`, and writes `truth.json` from the graph |
 | `lwbench/tasks.py` | nine task families in three levels, each instance carrying its true answer |
-| `lwbench/arms.py` | the ways of answering: `lorewright`, careful `grep`, hurried `naive-grep` |
+| `lwbench/arms.py` | the ways of answering: `lorewright`, link-aware `grep`, literal `naive-grep` |
 | `lwbench/score.py` | precision / recall / F1, and token counting |
 | `lwbench/stats.py` | medians, bootstrap CIs, Wilcoxon signed-rank, log-log slopes (no dependencies) |
 | `lwbench/run.py`, `perf.py`, `report.py`, `svg.py` | the runs, the report and its charts |
@@ -128,11 +128,11 @@ tool lets an agent find and what it costs to read, not how well a model reasons.
 every command and its full output; that transcript is what gets counted. `examples.md` in a
 results folder shows one transcript per family per arm.
 
-- `grep` (careful grep in the paper): find, grep and cat, allowing for the ways a link can be
+- `grep` (link-aware grep in the paper): find, grep and cat, allowing for the ways a link can be
   written: links in any case, link targets and file names compared in lower case, links cut out of
   a line before looking for plain mentions. At most 400 commands per task (an agent with no graph
   tool walks links one note at a time).
-- `naive-grep` (hurried grep): the same without those three allowances. It differs only on `refs`,
+- `naive-grep` (literal grep): the same without those three allowances. It differs only on `refs`,
   `missing` and `unlinked`; on the other six families it runs the same commands.
 - `lorewright`: the CLI with `--json` (wordier than its text output, so its cost is, if anything,
   overstated).
