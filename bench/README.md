@@ -16,7 +16,26 @@ It is not about any one kind of knowledge. Vaults are generated from profiles: a
 
 A second suite times Lorewright's commands and measures their peak memory as vaults grow.
 
-The latest full results: [results/2026-12-21/REPORT.md](results/2026-12-21/REPORT.md).
+## Latest results (21 Dec 2026)
+
+Full report with charts and tables: [results/2026-12-21/REPORT.md](results/2026-12-21/REPORT.md).
+27 generated vaults (3 kinds x 200, 1,000 and 5,000 notes x 3 seeds), 1,107 tasks per arm,
+tokens counted with o200k_base.
+
+- **Accuracy.** Lorewright answered all 1,107 tasks exactly. Careful grep: mean F1 0.953 (it
+  runs out of its 400-command budget finding how two notes connect on bigger vaults). Hurried
+  grep: 0.895 (link case, a link and a plain mention on one line, unwritten-note lists).
+- **Cost.** Per task, careful grep read a median 3.8x the tokens (95% CI 3.5x to 4.1x, Wilcoxon
+  p < 0.0001) and, in total, 21x the tokens and 30x the commands. Multi-hop questions: 16x per
+  task; two-field filters 71x; paths between two notes 241x. The gap holds from 200 to 5,000 notes
+  and across all three kinds of knowledge base (3.7x to 4.0x).
+- **Where grep is cheaper.** When only names are needed (`refs`, `find`, `missing`), `grep -l`
+  prints less than Lorewright, which shows the sentence, line or sources with each hit (#192).
+- **Speed.** Most commands answer in under 0.1 s at 5,000 notes and about 0.3 s at 20,000, each a
+  fresh process that reads the whole vault. The graph commands (`refs`, `around`, `chains`) take
+  about 2.5x as long and 3.7x the memory at 20,000 notes (#193).
+- **Bug found and fixed:** `mentions` counted a short name inside a longer note's name ("Vel" in
+  "Vel Harrow"); fixed in #191 before the final run.
 
 ## Running it
 
