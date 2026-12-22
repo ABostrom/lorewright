@@ -1330,9 +1330,11 @@ impl Render for Workspace {
 }
 
 fn main() {
+    let began = std::time::Instant::now();
     // Must run first: Velopack's install/update hooks call the exe and expect it to exit quickly.
     velopack::VelopackApp::build().run();
     crashlog::init();
+    new_panels::use_packages();
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
         // All of them, since a plugin's panel names its icons in words.
@@ -1362,6 +1364,12 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
+                // The second frame starts once the first is drawn.
+                window.on_next_frame(move |window, _| {
+                    window.on_next_frame(move |_, _| {
+                        log::info!("first drawn after {} ms", began.elapsed().as_millis());
+                    });
+                });
                 cx.new(|cx| Workspace::new(start, window, cx))
             })
             .detach_and_log_err(cx);

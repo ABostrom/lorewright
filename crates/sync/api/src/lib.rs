@@ -1,8 +1,10 @@
-//! What Lorewright's git and sync engine does for plugins, as two contracts:
+//! What Lorewright's git and sync engine does for plugins, as three contracts:
 //!
 //! - `lorewright.sync` ([`LOOK`] to [`REFS`]): what has changed in the vault, publish it, bring in
 //!   what changed elsewhere;
-//! - `lorewright.history` ([`VERSIONS`] to [`SINCE`]): every saved version of a note. It only reads.
+//! - `lorewright.history` ([`VERSIONS`] to [`SINCE`]): every saved version of a note. It only reads;
+//! - `lorewright.repo` ([`REPOSITORY`] to [`CHANGED`]): the code repository a vault documents. It only
+//!   reads, and only names: which files there are and which changed, never what is in one.
 //!
 //! The engine runs the user's own `git` with their sign-in, which nothing in a sandbox can. It alone
 //! decides what is safe: it never forces a push, never commits a file it wasn't given, leaves no
@@ -25,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 pub const SYNC: &str = "lorewright.sync";
 pub const HISTORY: &str = "lorewright.history";
+pub const REPO: &str = "lorewright.repo";
 
 /// The shared value (`Cx::shared`) that holds a [`State`]. Lorewright sets it whenever it changes.
 pub const STATE: &str = "lorewright.sync/state";
@@ -57,6 +60,17 @@ pub const TEXT: Function<At, Text> = Function::new(HISTORY, "1.0", "text");
 pub const DELETED: Function<All, Vec<Deleted>> = Function::new(HISTORY, "1.0", "deleted");
 /// Notes new, changed, moved or deleted since a day or a commit, unsaved edits included.
 pub const SINCE: Function<Since, Vec<Changed>> = Function::new(HISTORY, "1.0", "since");
+
+/// The repository a vault documents: the one that holds the vault, or the one that the vault's
+/// `.lorewright/repo.toml` names. Refused when there is none, or when it holds the home folder.
+pub const REPOSITORY: Function<All, Repository> = Function::new(REPO, "1.0", "repository");
+/// Whether a commit, tag or branch is in the repository, and which commit that is.
+pub const COMMIT: Function<Named, Commit> = Function::new(REPO, "1.0", "commit");
+/// The files under a folder of the repository: those git keeps, and new ones it doesn't ignore.
+pub const FILES: Function<Under, Files> = Function::new(REPO, "1.0", "files");
+/// The files that differ between a commit and the one checked out, whether changed, new or gone.
+/// Edits not committed yet don't count.
+pub const CHANGED: Function<Named, Files> = Function::new(REPO, "1.0", "changed");
 
 /// Nothing to say about what is asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -353,6 +367,46 @@ pub struct Changed {
     /// The old file, for a move.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+}
+
+/// The code repository a vault documents.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Repository {
+    /// Its folder on this computer, with `/` between names. For telling a path typed in full from one
+    /// inside the repository: nothing in a sandbox can read it.
+    pub root: String,
+    /// The commit checked out, in full.
+    pub commit: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Named {
+    /// A commit, tag or branch.
+    pub commit: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Commit {
+    /// Its full name; None when the repository has no such commit.
+    pub sha: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Under {
+    /// A folder or a file, from the repository's root (`src/ball`); empty for all of it. It names
+    /// just that: a `*` in it is a star.
+    pub folder: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Files {
+    /// By path from the repository's root, with `/` between names.
+    pub files: Vec<String>,
 }
 
 /// The notes' folder from the vault's root, ending in `/` (`docs/`), or empty when it is the root.

@@ -1,5 +1,5 @@
 # Lorewright's own plugins as packages: one small crate each, built for the sandbox. A workspace of its
-# own, because its target and profile are not the app's. `lorewright plugin build packages` builds it.
+# own, because its target and profile are not the app's. `lorewright package build packages` builds it.
 [workspace]
 resolver = "3"
 members = ["*"]
@@ -7,7 +7,7 @@ exclude = ["target"]
 
 [workspace.package]
 edition = "2024"
-version = "2.0.0-alpha.3"
+version = "2.0.0-rc.1"
 license = "MIT"
 publish = false
 

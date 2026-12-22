@@ -438,3 +438,38 @@ fn a_dry_run_is_one_for_whoever_it_asks_too() {
         assert_eq!(ECHO.ask(&seat, &"far".into()).unwrap(), "far away, if it did");
     });
 }
+
+#[test]
+fn a_release_comes_compiled_and_says_when_that_code_is_no_use() {
+    let p = package!();
+    let to = tempfile::tempdir().unwrap();
+    for f in ["plugin.toml", "plugin.wasm"] {
+        std::fs::copy(p.dir.join(f), to.path().join(f)).unwrap();
+    }
+    let load = || Package::load(to.path(), true).unwrap();
+    load().try_out().unwrap();
+
+    let arch = std::env::consts::ARCH;
+    let (here, elsewhere) = match std::env::consts::OS {
+        "windows" => ("pc-windows-msvc", "unknown-linux-gnu"),
+        "macos" => ("apple-darwin", "pc-windows-msvc"),
+        _ => ("unknown-linux-gnu", "pc-windows-msvc"),
+    };
+    let compile = |system| pack::compile([to.path().into()], &format!("{arch}-{system}")).unwrap();
+    compile(here);
+    load().try_out().unwrap();
+
+    // Another system's: it runs all the same, from its plugin.wasm.
+    compile(elsewhere);
+    let p = load();
+    assert!(p.try_out().unwrap_err().contains("plugin.cwasm"));
+    let (_dir, v) = vault();
+    run(p, &v, &["print"]).unwrap();
+
+    // A plugin.toml that isn't its own.
+    std::fs::remove_file(to.path().join("plugin.cwasm")).unwrap();
+    let toml = std::fs::read_to_string(to.path().join("plugin.toml")).unwrap();
+    let toml = toml.replacen("version = \"", "version = \"9", 1);
+    std::fs::write(to.path().join("plugin.toml"), toml).unwrap();
+    assert!(load().try_out().unwrap_err().contains("plugin.toml"));
+}

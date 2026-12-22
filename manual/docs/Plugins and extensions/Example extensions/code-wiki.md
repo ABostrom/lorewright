@@ -40,6 +40,10 @@ It reads the repository through the `repo` capability: file names and git histor
 contents. A wiki in its own repository inside the code names the code's root in
 `.lorewright/repo.toml` (`root = "../.."`).
 
+`examples/code-wiki` is the same as a 2.0 plugin, with a panel too: **Behind** has the pages whose code
+changed since they were checked, each with a button that stamps it with the commit checked out, and **Not
+covered** the source files no page covers. Which folders it looks in is a setting.
+
 This manual uses it on itself: plugin, panel and command pages cover their source files, so
 `lorewright stale` says which pages to re-read after a change to the code.
 

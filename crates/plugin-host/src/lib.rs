@@ -11,8 +11,10 @@
 //! starts another.
 
 mod adapter;
+pub mod catalogue;
 mod engine;
 mod instance;
+pub mod new;
 mod news;
 pub mod pack;
 mod panel;

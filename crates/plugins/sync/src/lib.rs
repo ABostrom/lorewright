@@ -1,16 +1,18 @@
 //! Lorewright's git and sync engine (`lorewright-sync`), offered to the other plugins as the contracts
-//! `lorewright.sync` and `lorewright.history`. It is always built in, never a package, because it runs
+//! `lorewright.sync`, `lorewright.history` and `lorewright.repo`. It is always built in, never a package, because it runs
 //! the user's git; Publish and Note history are ordinary plugins over it, and any other may take
 //! their place.
 //!
 //! The publish gates (`publish.before`, `publish.done`) are declared here too, beside the code that
 //! fires them, so they hold whichever panel does the publishing.
 
+use std::path::PathBuf;
+
 use lorewright_core::hook::Kind as HookKind;
 use lorewright_plugin::contract::{Contract, Seat};
 use lorewright_plugin::{Info, Kind, Plugin, Point, Trust};
-use lorewright_sync::{BEFORE, DONE, history, live, round, settings};
-use lorewright_sync_api::{self as api, All, Text, file_of};
+use lorewright_sync::{BEFORE, DONE, history, live, repo, round, settings};
+use lorewright_sync_api::{self as api, All, Commit, Files, Repository, Text, file_of};
 
 pub struct Sync;
 
@@ -23,6 +25,14 @@ fn read(seat: &Seat) -> Result<(), String> {
     } else {
         Err("The vault's history is only for someone who may see all of it.".into())
     }
+}
+
+/// The root of the repository the vault documents. Its files are no reader's business but the author's.
+fn code(seat: &Seat) -> Result<PathBuf, String> {
+    if seat.reader != Trust::Full {
+        return Err("The code repository is only for someone who may see all of the vault.".into());
+    }
+    repo::root(&seat.vault.root)
 }
 
 /// `what` changes something, so it isn't done on a dry run.
@@ -118,20 +128,44 @@ impl Plugin for Sync {
                 read(seat)?;
                 history::since(&seat.vault.root, seat.vault, &ask.when)
             });
-        vec![sync, past]
+        let code = Contract::new(
+            api::REPO,
+            "1.0",
+            "The code repository the vault documents: its files' names, and which changed",
+        )
+        .answer(&api::REPOSITORY, |seat, All {}| {
+            let root = code(seat)?;
+            Ok(Repository {
+                commit: repo::head(&root)?,
+                root: root.to_string_lossy().replace('\\', "/"),
+            })
+        })
+        .answer(&api::COMMIT, |seat, ask| {
+            let sha = repo::commit(&code(seat)?, &ask.commit);
+            Ok(Commit { sha })
+        })
+        .answer(&api::FILES, |seat, ask| {
+            repo::files(&code(seat)?, &ask.folder).map(|files| Files { files })
+        })
+        .answer(&api::CHANGED, |seat, ask| {
+            repo::changed_since(&code(seat)?, &ask.commit).map(|files| Files { files })
+        });
+        vec![sync, past, code]
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::Command;
     use std::sync::{Arc, Mutex};
 
     use lorewright_core::Vault;
     use lorewright_plugin::contract::Problem;
     use lorewright_plugin::{Plugins, Settings as Switches};
-    use lorewright_sync_api::{At, Configure, Look, Of, Publish, Round, Settings, Since, Which};
+    use lorewright_sync_api::{
+        At, Configure, Look, Named, Of, Publish, Round, Settings, Since, Under, Which,
+    };
 
     use super::*;
 
@@ -299,6 +333,88 @@ mod tests {
             assert_eq!(api::DELETED.ask(&seat, &All {}).unwrap(), []);
             let when = "1 week ago".into();
             assert_eq!(api::SINCE.ask(&seat, &Since { when }).unwrap().len(), 1);
+        });
+    }
+
+    #[test]
+    fn reads_the_code_a_vault_documents() {
+        let tmp = tempfile::tempdir().unwrap();
+        // The wiki is a repository of its own, inside the one it documents.
+        let game = tmp.path().join("game");
+        let wiki = game.join("wiki");
+        for (file, text) in [
+            ("src/ball/Ball.cpp", "a\n"),
+            ("src/ball/été.cpp", "a\n"),
+            ("src/Gone.cpp", "a\n"),
+            (".gitignore", "wiki/\nbuild/\n"),
+            ("build/out.o", "a\n"),
+            ("wiki/docs/Ball.md", "A ball.\n"),
+            ("wiki/.lorewright/repo.toml", "root = \"..\"\n"),
+        ] {
+            let at = game.join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text).unwrap();
+        }
+        git(&game, &["init", "-q", "-b", "main"]);
+        git(&game, &["add", "."]);
+        git(&game, &["commit", "-qm", "One"]);
+        git(&game, &["tag", "one"]);
+        let first = git(&game, &["rev-parse", "HEAD"]).trim().to_string();
+        std::fs::write(game.join("src/ball/été.cpp"), "b\n").unwrap();
+        std::fs::remove_file(game.join("src/Gone.cpp")).unwrap();
+        git(&game, &["commit", "-qam", "Two"]);
+        std::fs::write(game.join("src/New.cpp"), "new\n").unwrap();
+        git(&wiki, &["init", "-q", "-b", "main"]);
+
+        let vault = Vault::open(&wiki).unwrap();
+        // It only reads, so a dry run is answered too.
+        let seat = Seat::new(&vault, None).dry_run(true);
+        with_sync(|| {
+            let here = api::REPOSITORY.ask(&seat, &All {}).unwrap();
+            assert!(here.root.ends_with("/game"), "{}", here.root);
+            assert_eq!(here.commit, git(&game, &["rev-parse", "HEAD"]).trim());
+            let commit = |name: &str| Named { commit: name.into() };
+            for name in ["one", &first[..9], "HEAD~1"] {
+                let found = api::COMMIT.ask(&seat, &commit(name)).unwrap();
+                assert_eq!(found.sha.as_ref(), Some(&first), "{name}");
+            }
+            for name in ["deadbeef1", &"d".repeat(40), "", "--all", "main:src"] {
+                assert_eq!(api::COMMIT.ask(&seat, &commit(name)).unwrap().sha, None, "{name}");
+            }
+            let changed = api::CHANGED.ask(&seat, &commit("one")).unwrap().files;
+            assert_eq!(changed, ["src/Gone.cpp", "src/ball/été.cpp"]);
+            refused(
+                api::CHANGED.ask(&seat, &commit("--output=x")),
+                "isn't a commit name",
+            );
+            refused(api::CHANGED.ask(&seat, &commit("deadbeef1")), "no commit");
+            let files = |folder: &str| {
+                api::FILES.ask(
+                    &seat,
+                    &Under {
+                        folder: folder.into(),
+                    },
+                )
+            };
+            let mut all = files("").unwrap().files;
+            all.sort();
+            let there = [
+                ".gitignore",
+                "src/New.cpp",
+                "src/ball/Ball.cpp",
+                "src/ball/été.cpp",
+            ];
+            assert_eq!(all, there);
+            assert_eq!(files("src/ball/").unwrap().files.len(), 2);
+            assert_eq!(files("src/*").unwrap().files, [""; 0]);
+            for out in ["../x", "/etc", "src\\ball"] {
+                refused(files(out), "isn't a folder inside the repository");
+            }
+            for reader in [Trust::Shared, Trust::Public] {
+                let seat = Seat::new(&vault, None).reader(reader);
+                refused(api::REPOSITORY.ask(&seat, &All {}), "see all of the vault");
+                refused(api::FILES.ask(&seat, &Under::default()), "see all of the vault");
+            }
         });
     }
 

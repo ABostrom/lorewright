@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod agents;
+mod package;
 
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
@@ -387,6 +388,9 @@ enum Cmd {
         /// Switch these off.
         #[arg(long, value_delimiter = ',', value_name = "ids")]
         off: Vec<String>,
+        /// Start each one that runs from its package, to see that this Lorewright is whole.
+        #[arg(long, conflicts_with_all = ["on", "off"])]
+        check: bool,
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
     #[command(after_help = "Examples:\n  lorewright rules --json")]
@@ -422,6 +426,10 @@ enum Cmd {
     /// Extensions: plugins other people write, run sandboxed (docs/Extensions.md).
     #[command(subcommand)]
     Extension(ExtCmd),
+    /// Packages: plugins of the 2.0 interface, run in a sandbox. Start one, build it, share it and
+    /// install it (docs/Packages.md).
+    #[command(subcommand)]
+    Package(package::PackageCmd),
     /// A command a plugin adds (`lorewright plugins` lists them).
     #[command(external_subcommand)]
     Plugin(Vec<String>),
@@ -738,7 +746,7 @@ fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
             if json {
                 let o: Vec<Json> = rows
                     .iter()
-                    .map(|(e, s)| json!({"id": e.id, "name": e.name, "version": e.version, "description": e.description, "provides": e.provides, "status": word(s), "runs_here": e.runs_here()}))
+                    .map(|(e, s)| json!({"id": e.id, "name": e.name, "version": e.version, "description": e.description, "provides": e.provides, "status": word(s), "runs_here": catalogue::runs_here(e)}))
                     .collect();
                 println!("{}", json!({"extensions": o, "index": src}));
             } else if rows.is_empty() {
@@ -796,6 +804,9 @@ fn run(cli: Cli) -> Res<ExitCode> {
     if let Cmd::Extension(e) = &cli.cmd {
         return cmd_extension(e, cli.json);
     }
+    if let Cmd::Package(p) = &cli.cmd {
+        return package::run(p, cli.json);
+    }
     // These need no vault: they describe the CLI (and read plugin switches if there is one).
     match &cli.cmd {
         Cmd::Commands { name } => return cmd_commands(&cli, name),
@@ -805,6 +816,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             out,
             generic,
         } => return cmd_agents(&cli, *write, for_, out.as_deref(), *generic),
+        Cmd::Plugins { check: true, .. } => return check_packages(cli.json),
         Cmd::Plugin(words) if words.iter().skip(1).any(|a| a == "--help" || a == "-h") => {
             return cmd_commands(&cli, &words[..1]);
         }
@@ -1000,12 +1012,12 @@ fn run(cli: Cli) -> Res<ExitCode> {
             ..
         } => cmd_mentions(&cx, note.as_deref().unwrap_or_default(), link, first, limit),
         Cmd::Stats => cmd_stats(&cx),
-        Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
+        Cmd::Plugins { on, off, .. } => cmd_plugins(&cx, &on, &off),
         Cmd::Callouts { css } => cmd_callouts(&cx, css),
         Cmd::Hooks => cmd_hooks(&cx),
         Cmd::Settings { plugin, set, reset } => cmd_settings(&cx, plugin.as_deref(), &set, reset),
         Cmd::Rules => cmd_rules(&cx),
-        Cmd::Extension(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
+        Cmd::Extension(_) | Cmd::Package(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
             unreachable!("handled before the vault opens")
         }
         Cmd::Plugin(words) => {
@@ -2092,6 +2104,40 @@ fn cmd_callouts(cx: &Ctx, css: bool) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// `plugins --check`: start every package that came with Lorewright, and name the ones it lacks.
+fn check_packages(json: bool) -> Res<ExitCode> {
+    use lorewright_registry::packages;
+    let packages: Vec<_> = lorewright_registry::bundled()
+        .iter()
+        .filter_map(|p| packages::running(p.info().id))
+        .collect();
+    let missing = packages::missing();
+    let tried: Vec<_> = packages.iter().map(|p| (p, p.try_out())).collect();
+    let whole = missing.is_empty() && tried.iter().all(|(_, r)| r.is_ok());
+    if json {
+        let rows: Vec<Json> = tried
+            .iter()
+            .map(|(p, r)| json!({"id": p.manifest.id, "version": p.manifest.version, "error": r.as_ref().err()}))
+            .collect();
+        println!("{}", json!({"packages": rows, "missing": missing}));
+    } else {
+        for (p, r) in &tried {
+            let how = r.as_ref().err().map_or("starts", |why| why);
+            println!("{:<14} {:<14} {how}", p.manifest.id, p.manifest.version);
+        }
+        if !missing.is_empty() {
+            println!(
+                "No package here, so the built-in copy runs: {}",
+                missing.join(", ")
+            );
+        }
+    }
+    Ok(match whole {
+        true => ExitCode::SUCCESS,
+        false => ExitCode::FAILURE,
+    })
+}
+
 fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
     let all = plugins();
     let mut settings = lorewright_plugin::Settings::load(&cx.root)?;
@@ -2144,6 +2190,7 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         let o: Vec<Json> = rows
             .iter()
             .map(|(i, on)| json!({"id": i.id, "name": i.name, "kind": i.kind.name(), "on": on, "experimental": i.experimental,
+                "package": lorewright_registry::packages::running(i.id).map(|p| &p.manifest.version),
                 "requires": all.get(i.id).map(|p| p.requires().to_vec()).unwrap_or_default(),
                 "waiting_for": all.needs_missing(&settings, i.id), "about": i.about}))
             .collect();
@@ -2175,6 +2222,11 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         }
         for l in &said {
             println!("note: {l}");
+        }
+        let packed = |i: &&str| lorewright_registry::packages::running(i).is_some();
+        let packed = rows.iter().map(|(i, _)| i.id).filter(packed).count();
+        if packed > 0 {
+            println!("note: {packed} run as packages, not as built in (`--check` starts each)");
         }
         for l in all.order_problems() {
             println!("note: {l}");
@@ -2613,7 +2665,7 @@ fn cmd_commands(cli: &Cli, name: &[String]) -> Res<ExitCode> {
                     "write": "changes notes in the vault: checked first, refused (exit 1) if it adds checker errors, journalled so `lorewright undo` takes it back; --dry-run prints the diff instead",
                     "files": "writes files outside the notes (an export, a website, a handout)",
                     "git": "commits, pulls or pushes the vault's git repository",
-                    "computer": "installs or removes extensions on this computer",
+                    "computer": "makes, installs or removes plugins on this computer",
                 },
                 "exit_codes": {"0": "done", "1": "a change was refused, or check found errors", "2": "the command failed: the message is on stderr (as {\"error\": ...} with --json)"},
                 "commands": list.iter().map(agents::to_json).collect::<Vec<_>>(),

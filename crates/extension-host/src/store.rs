@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::manifest::Manifest;
 
+pub use lorewright_plugin_host::catalogue::extensions_dir;
+
 /// Where an extension was loaded from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -42,16 +44,6 @@ pub struct Installed {
     pub id: String,
     pub dir: PathBuf,
     pub source: Source,
-}
-
-pub fn extensions_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("LOREWRIGHT_EXTENSIONS_DIR") {
-        return PathBuf::from(d);
-    }
-    dirs::data_local_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Lorewright")
-        .join("extensions")
 }
 
 pub fn install_dir(id: &str) -> PathBuf {

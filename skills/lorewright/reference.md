@@ -575,13 +575,14 @@ Changes: nothing (read only). From: built-in.
 The plugins built into this CLI that the vault has on (.lorewright/plugins.toml)
 
 ```
-lorewright plugins [--on <ids>] [--off <ids>]
+lorewright plugins [--on <ids>] [--off <ids>] [--check]
 ```
 
 Views live in the app, so only plugins that work without it are listed
 
 - `--on <ids>`: Switch these on (plugin ids) (repeatable)
 - `--off <ids>`: Switch these off (repeatable)
+- `--check`: Start each one that runs from its package, to see that this Lorewright is whole
 
 ```
 lorewright plugins
@@ -715,6 +716,144 @@ lorewright build --steps scripts
 ```
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: built-in.
+
+## Packages
+
+### package new
+
+Start a plugin: a small Rust crate that builds, runs and has a test
+
+```
+lorewright package new <dir> [--lorewright <folder>]
+```
+
+The folder's name is the plugin's id
+
+- `<dir>`: The folder to make
+- `--lorewright <folder>`: Build it with the plugin kit of this checkout of Lorewright instead of the published one
+
+```
+lorewright package new word-count
+```
+
+Changes: files outside the notes. From: built-in.
+
+### package build
+
+Build a plugin's crate, or a workspace of them, into packages: a folder each, with plugin.toml and plugin.wasm
+
+```
+lorewright package build <dir> [--out <folder>]
+```
+
+- `<dir>`: The crate's folder
+- `--out <folder>`: Where the packages go, each in a folder named after its id (default: target/packages in the crate's folder)
+
+```
+lorewright package build word-count
+lorewright package build packages --out target/packages
+```
+
+Changes: files outside the notes. From: built-in.
+
+### package pack
+
+Pack a plugin as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs)
+
+```
+lorewright package pack <dir> --out <folder>
+```
+
+A crate is built first
+
+- `<dir>`: The crate's folder, or a built package's
+- `--out <folder>`: The catalogue folder
+
+```
+lorewright package pack word-count --out catalogue
+```
+
+Changes: files outside the notes. From: built-in.
+
+### package install
+
+Install a plugin from its folder, for every vault on this computer
+
+```
+lorewright package install <dir>
+```
+
+A crate is built first. Install it again to update it
+
+- `<dir>`: The crate's folder, or a built package's
+
+```
+lorewright package install word-count
+```
+
+Changes: what is installed on this computer. From: built-in.
+
+### package uninstall
+
+Remove an installed plugin
+
+```
+lorewright package uninstall <id>
+```
+
+- `<id>`: The plugin's id
+
+```
+lorewright package uninstall word-count
+```
+
+Changes: what is installed on this computer. From: built-in.
+
+### package list
+
+The packages installed on this computer, and any this Lorewright can't run
+
+```
+lorewright package list
+```
+
+Changes: nothing (read only). From: built-in.
+
+### package catalogue
+
+The packages in the catalogue, and which are installed or have an update
+
+```
+lorewright package catalogue
+```
+
+Changes: nothing (read only). From: built-in.
+
+### package get
+
+Install a package from the catalogue, or update it
+
+```
+lorewright package get <id>
+```
+
+- `<id>`: The package's id in the catalogue
+
+```
+lorewright package get csv-export
+```
+
+Changes: what is installed on this computer. From: built-in.
+
+### package update
+
+Install every update the catalogue has for the packages installed here
+
+```
+lorewright package update
+```
+
+Changes: what is installed on this computer. From: built-in.
 
 ## Extensions
 

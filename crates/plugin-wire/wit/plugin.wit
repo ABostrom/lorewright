@@ -14,11 +14,11 @@
 /// `tests/additions.rs` compares this file with the ones kept from earlier versions.
 ///
 /// Notes are named by their path under the notes folder (`People/Edda Vey.md`), which is unique.
-package lorewright:plugin@2.0.0-alpha.3;
+package lorewright:plugin@2.0.0-rc.1;
 
 /// Shapes shared by the rest.
 interface types {
-    /// `int` is exact; read a number from either.
+    /// `int` is exact; read a number from either. A date is `text`: a vault's calendar need not be ours.
     variant value { flag(bool), int(s64), number(f64), text(string), texts(list<string>) }
     record prop { name: string, value: value }
 
@@ -167,7 +167,8 @@ interface desk {
     use types.{prop};
     /// A panel that can be handed a query: "Show" and then `place`.
     record taker { role: string, place: string, about: string, picked: bool, more: list<prop> }
-    /// What a rule, `kind`, found.
+    /// What a rule, `kind`, found, as the user reads it. The rule itself answers with a
+    /// `checks.finding`, which also says how to mend it.
     record found { kind: string, message: string, warning: bool, more: list<prop> }
     record around {
         takers: list<taker>,

@@ -13,7 +13,7 @@ uses:
 ## Before you start
 
 Built-in plugins live in the Lorewright repository ([[Build from source]]). For anything you'd
-share without a new Lorewright release, write an extension instead ([[Write an extension]]).
+share without a new Lorewright release, write a package instead ([[Write a package]]).
 
 ## Steps
 

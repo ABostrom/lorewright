@@ -2,9 +2,11 @@
 
 Lorewright is a small core with features plugged into it. The core keeps notes, types,
 transactions, the editor and the plugin host. Views, rule packs, world packs and tools are
-plugins: Rust crates compiled and linked into Lorewright. Plugins other people write are
-extensions: WebAssembly components loaded at run time, sandboxed, and registered as plugins like
-these (see [Extensions](Extensions.md)).
+plugins: Rust crates compiled and linked into Lorewright. The same crate can also be built as a
+**package**, which runs in a sandbox and is installed at run time: that is how to write a plugin of
+your own. [Packages](Packages.md#making-one) has the first steps and [`examples/`](../examples) two whole
+ones to copy; what this page says of a `Plugin` holds for both. ([Extensions](Extensions.md) are the
+older way, which packages replace in 2.0.)
 
 ## The pieces
 
@@ -84,6 +86,10 @@ rules` lists them. Rule packs other than vault-rules start as warnings, so switc
 another note's alias (`alias-clash`), and a frontmatter field that links a note to itself
 (`self-link`).
 
+A rule goes through `cx.vault.notes` and adds a `Finding::new(&note.rel, message)` for each one it finds
+wrong. To offer a button that mends it, name one of the plugin's [actions](#actions) by id in
+`finding.actions`: the action gets that note as `cx.note`. `examples/status-checks` has both.
+
 ## CLI commands
 
 `Plugin::commands` adds `lorewright <name> ...` commands without touching the CLI's own code:
@@ -94,7 +100,7 @@ them. Its `effect` says what it changes (`Effect::Reads`, `Writes`, `Files`, `Gi
 listed under (empty: the plugin's own name); `lorewright commands` and the agent skill read both.
 
 A command with more than a word or two of arguments can declare them instead of reading its words
-itself: `args: Some(Args { clap: &WhenArgs::command, effects: &[] })`, where `WhenArgs` derives
+itself: `.args(Args::new(&WhenArgs::command))`, where `WhenArgs` derives
 `clap::Parser` (from `lorewright_plugin::clap`). The CLI then checks the words and writes `--help`
 as it does for a built-in command, and `run` reads them with `CommandCx::parse`. `effects` names the
 sub-commands that change something else than the command's own `effect` says. The Timeline plugin's
@@ -146,7 +152,7 @@ vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for fil
 
 ```rust
 fn importers(&self) -> Vec<Importer> {
-    vec![Importer { name: "csv", about: "one note per row", run: &csv }]
+    vec![Importer::new("csv", "one note per row", &csv)]
 }
 
 fn csv(cx: &ImportCx) -> Result<Vec<Imported>, String> {
@@ -304,7 +310,7 @@ renderer fails stays as it was and is reported under `lorewright hooks`.
 
 ```rust
 fn renderers(&self) -> Vec<Renderer> {
-    vec![Renderer { lang: "dice", about: "a roll table", run: &dice }]   // fn(lang, code) -> Result<Markdown, String>
+    vec![Renderer::new("dice", "a roll table", &dice)]   // fn(lang, code) -> Result<Markdown, String>
 }
 ```
 
@@ -314,7 +320,7 @@ its end:
 
 ```rust
 fn completions(&self) -> Vec<Completer> {
-    vec![Completer { name: "callout types", run: &callout_types }]   // fn(&CompleteCx) -> Vec<Completion>
+    vec![Completer::new("callout types", &callout_types)]   // fn(&CompleteCx) -> Vec<Completion>
 }
 ```
 
@@ -445,6 +451,12 @@ and Note history are plugins that ask it ([`lorewright-sync-api`](../crates/sync
 |---|---|
 | `lorewright.sync` | what has changed in the vault; publish it; bring in what changed elsewhere; how it syncs |
 | `lorewright.history` | every saved version of a note, deleted notes, what changed since a day. It only reads |
+| `lorewright.repo` | the code repository a vault documents: which files it has, and which changed since a commit. Names only, never what is in a file |
+
+`lorewright.repo` reads the repository that holds the vault, or the one that `root` in the vault's
+`.lorewright/repo.toml` names. A path can't leave it, and one holding the home folder is refused.
+[`examples/code-wiki`](../examples/code-wiki) is a plugin over it: pages say which code they cover, and
+the checker, three commands and a panel say when that code has moved on.
 
 They wait for git and the network, so a panel asks them from a job. How things stand it needn't ask:
 the app shares that as `lorewright.sync/state`, and syncs in the background while a panel in the role

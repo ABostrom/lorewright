@@ -27,6 +27,7 @@ rustc-ice-*.txt
 # Built extension components and their lock files
 extensions/*/extension.wasm
 extensions/*/Cargo.lock
+examples/*/Cargo.lock
 
 # What `lorewright export` and `site` write when tried out here
 /out/

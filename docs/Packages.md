@@ -20,36 +20,95 @@ deliberate attack would need doesn't belong in it.
 
 ## Making one
 
-Write the plugin as [Plugins.md](Plugins.md) says; nothing in it knows where it runs. Then a small crate
-turns it into a package:
-
-```toml
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-lorewright-plugin-kit = "2.0.0-alpha.3"
 ```
-```rust
-lorewright_plugin_kit::export!(my_plugin::MINE);
+rustup target add wasm32-wasip2                # once
+lorewright package new word-count              # a small crate that works
+lorewright package install word-count          # build it and install it; again after a change
+lorewright word-count "Edda Vey"
 ```
 
-```
-rustup target add wasm32-wasip2
-cargo run --release -p lorewright-plugin-host --example pack -- packages/ties target/packages
-LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
-```
+The crate's `src/lib.rs` is a plugin written as [Plugins.md](Plugins.md) says; nothing in it knows where
+it runs, so `cargo test` tests it like any crate. `lorewright_plugin_kit::export!(MINE)` is what makes it a
+package, with the version in its `Cargo.toml`. Until the kit is on crates.io, it comes from this
+repository: `cargo update` brings the newest, and `package new --lorewright <checkout>` uses one on your
+disk.
+
+| `lorewright package` | |
+|---|---|
+| `new <folder>` | start a plugin; the folder's name is its id |
+| `build <folder> [--out <folder>]` | `plugin.toml` and `plugin.wasm`, in `target/packages/<id>` |
+| `install <folder>`, `uninstall <id>` | put it in this computer's Lorewright, or take it out |
+| `list` | what is installed, and why one can't run |
+| `pack <folder> --out <catalogue>` | an archive and its entry in `index.json`, to share it |
+| `catalogue`, `get <id>`, `update` | see what is shared, install one, bring them up to date |
+
+The kit has all of Lorewright a plugin needs: `core` (notes, types, changes, the checker), `plugin` (what
+a plugin can bring) and `panel` ([Panels.md](Panels.md)). Nobody writes `plugin.toml`: Lorewright asks the
+plugin. For more to copy from, see [`examples/`](../examples), each written as somebody outside would:
+
+| | |
+|---|---|
+| `csv-export` | the smallest: one exporter |
+| `status-checks` | two checker rules, an action that mends a finding, a setting, a command and a panel |
+| `code-wiki` | a whole one: rules, commands, note types, a setting, a job and a panel, over the code repository's history (`lorewright.repo`) |
+
+### Reading notes
+
+| To get | Write |
+|---|---|
+| a note's name, path, traits and text | `note.stem`, `note.rel`, `note.traits`, `note.body` |
+| whether it has a trait | `note.is_a("character")` |
+| a field's one value, or its list | `note.value("status")`, `note.values("tags")`; `note.field` gives it as written, quotes and all |
+| the notes a field links to | `vault.linked(i, "province")`, as indices into `vault.notes` |
+| a note by its path | `vault.index_of("People/Edda Vey.md")` |
+
+In a finding, a change and a panel, a note is its path.
+
+### Testing it
+
+A plugin is ordinary Rust, so `cargo test` tries it with no sandbox and no window: call its exporter,
+rule or action with a context (`ExportCx::new`, `check::Cx::new`, `ActionCx::new`) and drive its panel
+with [`Driver`](Panels.md#testing). Two things to know:
+
+- A change reads the notes it edits from disk, so a test that makes one needs a `Vault::open` on a real
+  folder, not notes put in memory.
+- Settings are there only while the plugin is on. Put what reads them inside
+  `Plugins::new(vec![&MINE]).installed(&Settings::default(), None).with(|| ...)`.
+
+`tests/plugin.rs` of `status-checks` does all of this.
+
+### Lorewright's own
 
 `packages/` holds one such crate for each bundled plugin, but for the few that are
 `Native` in the registry's list and always built in: the website, the `export` and `import` commands,
 printing, and git and sync. A package in `LOREWRIGHT_PACKAGES` with a
 built-in plugin's id runs instead of it; any other joins the list.
 
+To run Lorewright's own plugins as packages:
+
+```
+lorewright package build packages --out target/packages
+LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
+```
+
+## The ones Lorewright comes with
+
+A release has them in a `packages` folder beside its programs, each with `plugin.wasm` and, compiled ahead
+for that system, `plugin.cwasm`, so that nothing is compiled when it first starts. (`pack` makes that with
+`--compile <target>`. Without it, or if it can't be used, the code is compiled at its first use and kept.)
+
+The CLI runs every package it finds there. The app does while **2.0 panels** is on in Settings, and
+otherwise runs the built-in copies; the Plugins page says which it is for each plugin. Set
+`LOREWRIGHT_PACKAGES` to another folder to use that one, or to nothing for the built-in copies.
+
+`lorewright plugins --check` starts every package and fails if one doesn't, or if a built-in plugin has none.
+Each release is checked with it as it is built. A new built-in plugin needs a crate in `packages/`.
+
 ## Installing one
 
-On the Plugins page, **Install from folder** takes the folder of a package, or of its crate, which is
-built first. It is asked what it is there and then, so one made for another version of the interface is
-refused at once. It is kept in `extensions/packages/<id>` in Lorewright's data folder, for every vault on
+On the Plugins page, **Install from folder** (`lorewright package install`) takes the folder of a
+package, or of its crate, which is built first. It is asked what it is there and then, so one made for
+another version of the interface is refused at once. It is kept in `extensions/packages/<id>` in Lorewright's data folder, for every vault on
 this computer, and each vault switches it like any plugin. Its panels open without a restart. Install it
 again to update it; **Remove** takes it away, and its tab's place is kept in case it comes back.
 
@@ -62,6 +121,23 @@ map = "map-ink"
 ```
 
 The Plugins page has a button for each where there is a choice.
+
+## The catalogue
+
+As in Zed, the catalogue is a git repository of plugins (`lorewright-extensions`), whose CI runs
+`lorewright package pack` on each one and publishes the archives and an `index.json` as release assets.
+There is no server. Lorewright reads
+`https://github.com/ABostrom/lorewright-extensions/releases/latest/download/index.json`, or the URL or
+file in `LOREWRIGHT_EXTENSIONS_INDEX`, to try a catalogue before publishing it. The Plugins page's Browse
+tab and `lorewright package catalogue` show what is in it.
+
+An entry says which version of the interface the plugin was built for, what it brings, which folders it
+writes in, and who made it (`authors` and `repository` in its `Cargo.toml`). `README.md` and `LICENSE` go
+along in the archive. The same files always pack to the same bytes. Installing checks the archive's
+SHA-256 against the index, that the plugin runs on this Lorewright, and that it is the one the index named.
+
+A package is under `packages` in the index. `extensions` are those of the [old interface](Extensions.md),
+which is all a Lorewright older than 2.0 looks at, so a plugin can be in both while people move over.
 
 ## What it sees
 
@@ -174,5 +250,6 @@ drawn in its place.
 
 Tests hold us to it. Each release's `plugin.wit` is kept in `crates/plugin-wire/tests/kept`, and
 `additions.rs` fails when anything in one has changed. Each release's test plugin is kept, built, in
-`crates/plugin-host/tests/kept`, and `sandbox.rs` runs it. Once the version has no `-alpha` in it, both
-tests fail until that release's copies are there.
+`crates/plugin-host/tests/kept`, and `sandbox.rs` runs it. Once the version has no `-` in it, both
+tests fail until that release's copies are there. `2.0.0-rc.1` is kept already, so the promise holds from
+there on; its copies make way for those of 2.0.0 when that is released.

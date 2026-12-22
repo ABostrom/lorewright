@@ -1,0 +1,52 @@
+//! {name}: a Lorewright plugin.
+//!
+//! What it can bring (panels, checks, actions, exporters and the rest) is in Lorewright's
+//! docs/Plugins.md and docs/Panels.md.
+
+use lorewright_plugin_kit::plugin::{Command, CommandCx, Info, Kind, Plugin};
+
+struct Mine;
+
+static MINE: Mine = Mine;
+
+lorewright_plugin_kit::export!(MINE);
+
+impl Plugin for Mine {
+    fn info(&self) -> Info {
+        Info::new("{id}", "{name}", "Counts the words in a note", Kind::Tool)
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        vec![
+            Command::new("{id}", "[<note>]: the words in a note, or in the whole vault", &count)
+                .help("Example:\n  lorewright {id} \"Edda Vey\""),
+        ]
+    }
+}
+
+fn count(cx: &CommandCx, args: &[String]) -> Result<String, String> {
+    let (what, n) = match args {
+        [] => ("the vault", cx.vault.notes.iter().map(|n| words(&n.body)).sum()),
+        [name] => {
+            let note = &cx.vault.notes[cx.find(name)?];
+            (note.stem.as_str(), words(&note.body))
+        }
+        _ => return Err("give one note, in quotes if its name has spaces".into()),
+    };
+    Ok(format!("{what}: {n} words"))
+}
+
+fn words(text: &str) -> usize {
+    text.split_whitespace().count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_words() {
+        assert_eq!(words("Two  words\n"), 2);
+        assert_eq!(words(""), 0);
+    }
+}

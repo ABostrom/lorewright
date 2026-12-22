@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "test-plugin"
-version = "2.0.0-alpha.3"
+version = "2.0.0-rc.1"
 dependencies = [
  "lorewright-plugin-kit",
 ]

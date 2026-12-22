@@ -59,7 +59,7 @@ members = [
     "crates/sync/api",
     "crates/web",
 ]
-exclude = ["extensions", "packages"]
+exclude = ["examples", "extensions", "packages"]
 
 [workspace.package]
 edition = "2024"

@@ -1,4 +1,5 @@
-//! The `repo` capability: the code repository a vault documents, read through git, read-only.
+//! The code repository a vault documents, read through git: the contract `lorewright.repo`, and what
+//! extensions have as the `repo` capability. It never reads what is in a file.
 //!
 //! The repository is the git repository holding the vault, unless the vault's
 //! `.lorewright/repo.toml` names another folder (`root = "../.."`, relative to the vault): for a
@@ -14,9 +15,11 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     cmd.arg("-C")
         .arg(root)
         .args(["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"])
+        // Names with accents as they are, not in octal.
+        .args(["-c", "core.quotePath=false"])
         .args(args);
     cmd.env("GIT_CONFIG_NOSYSTEM", "1");
-    // Paths are paths: no `*` or `:(magic)` from an extension's argument.
+    // Paths are paths: no `*` or `:(magic)` from a plugin's argument.
     cmd.env("GIT_LITERAL_PATHSPECS", "1");
     #[cfg(windows)]
     {
@@ -61,7 +64,7 @@ pub fn root(vault: &Path) -> Result<PathBuf, String> {
     let top = git(&start, &["rev-parse", "--show-toplevel"])
         .map_err(|_| format!("{} isn't in a git repository", start.display()))?;
     let top = PathBuf::from(top.trim());
-    // A repository at the home folder or above it would let an extension read far more than a
+    // A repository at the home folder or above it would let a plugin read far more than a
     // project: refuse it.
     if let Some(home) = dirs::home_dir()
         && home.starts_with(&top)
@@ -74,7 +77,7 @@ pub fn root(vault: &Path) -> Result<PathBuf, String> {
     Ok(top)
 }
 
-/// A revision an extension passed: a hash, branch or tag, never an option.
+/// A revision a plugin passed: a hash, branch or tag, never an option.
 fn safe_rev(rev: &str) -> Result<&str, String> {
     let ok = !rev.is_empty()
         && !rev.starts_with('-')
@@ -92,8 +95,15 @@ pub fn head(root: &Path) -> Result<String, String> {
     Ok(git(root, &["rev-parse", "HEAD"])?.trim().to_string())
 }
 
+/// The commit a revision names, in full.
+pub fn commit(root: &Path, rev: &str) -> Option<String> {
+    let commit = format!("{}^{{commit}}", safe_rev(rev).ok()?);
+    let sha = git(root, &["rev-parse", "--verify", "--quiet", &commit]).ok()?;
+    Some(sha.trim().to_string())
+}
+
 pub fn has_commit(root: &Path, rev: &str) -> bool {
-    safe_rev(rev).is_ok_and(|r| git(root, &["cat-file", "-e", &format!("{r}^{{commit}}")]).is_ok())
+    commit(root, rev).is_some()
 }
 
 /// Files under a folder of the repository: tracked, plus new ones not ignored.

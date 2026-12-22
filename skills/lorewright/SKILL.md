@@ -156,7 +156,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 ### Check and mend
 
 - `lorewright check [--summary] [--only <path>] [--profile]`: Check notes against the trait schemas
-- `lorewright plugins [--on <ids>] [--off <ids>]`: The plugins built into this CLI that the vault has on (.lorewright/plugins.toml) *(changes with a flag)*
+- `lorewright plugins [--on <ids>] [--off <ids>] [--check]`: The plugins built into this CLI that the vault has on (.lorewright/plugins.toml) *(changes with a flag)*
 - `lorewright rules`: Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml)
 - `lorewright callouts [--css]`: The callout types the switched-on plugins give meaning to (`[!truth]`...)
 - `lorewright settings [<plugin>] [--set <set>] [--reset]`: Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset *(changes with a flag)*
@@ -167,6 +167,18 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 ### Build
 
 - `lorewright build [--steps <a,b>] [--note <notes>]`: Bring generated parts up to date: runs each switched-on plugin's build steps (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one checked change *(changes notes)*
+
+### Packages
+
+- `lorewright package new <dir> [--lorewright <folder>]`: Start a plugin: a small Rust crate that builds, runs and has a test *(writes files)*
+- `lorewright package build <dir> [--out <folder>]`: Build a plugin's crate, or a workspace of them, into packages: a folder each, with plugin.toml and plugin.wasm *(writes files)*
+- `lorewright package pack <dir> --out <folder>`: Pack a plugin as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs) *(writes files)*
+- `lorewright package install <dir>`: Install a plugin from its folder, for every vault on this computer *(installs)*
+- `lorewright package uninstall <id>`: Remove an installed plugin *(installs)*
+- `lorewright package list`: The packages installed on this computer, and any this Lorewright can't run
+- `lorewright package catalogue`: The packages in the catalogue, and which are installed or have an update
+- `lorewright package get <id>`: Install a package from the catalogue, or update it *(installs)*
+- `lorewright package update`: Install every update the catalogue has for the packages installed here *(installs)*
 
 ### Extensions
 

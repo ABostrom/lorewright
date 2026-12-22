@@ -1,0 +1,26 @@
+# A plugin as somebody outside Lorewright writes one: a crate of its own, not part of any workspace.
+[package]
+name = "code-wiki"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# In a repository of your own, both are:
+# { git = "https://github.com/ABostrom/lorewright", branch = "v2" }
+lorewright-plugin-kit = { path = "../../crates/plugin-kit" }
+lorewright-sync-api = { path = "../../crates/sync/api" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+
+[workspace]

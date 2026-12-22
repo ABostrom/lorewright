@@ -11,13 +11,17 @@ use wasmtime::{Config, Engine};
 /// How often the clock behind the time limits ticks.
 pub const TICK: Duration = Duration::from_millis(10);
 
+fn config() -> Config {
+    let mut c = Config::new();
+    c.wasm_component_model(true);
+    c.epoch_interruption(true);
+    c
+}
+
 pub fn engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let mut c = Config::new();
-        c.wasm_component_model(true);
-        c.epoch_interruption(true);
-        let engine = Engine::new(&c).expect("wasmtime engine");
+        let engine = Engine::new(&config()).expect("wasmtime engine");
         let weak = engine.weak();
         std::thread::Builder::new()
             .name("plugin-clock".into())
@@ -36,6 +40,45 @@ pub fn engine() -> &'static Engine {
 /// Where compiled packages are kept, so that the next run needn't compile them again.
 fn cache() -> Option<PathBuf> {
     Some(dirs::cache_dir()?.join("lorewright").join("plugins"))
+}
+
+/// Compile a package's code for the computers of `target` (`x86_64-pc-windows-msvc`), whichever this
+/// one is, using only what every one of them has. See [`COMPILED`].
+pub fn compile_for(wasm: &Path, target: &str) -> Result<Vec<u8>, String> {
+    let why = |e: wasmtime::Error| format!("can't compile {} for {target}: {e:#}", wasm.display());
+    let mut c = config();
+    c.target(target).map_err(why)?;
+    let bytes = std::fs::read(wasm).map_err(|e| format!("can't read {}: {e}", wasm.display()))?;
+    let engine = Engine::new(&c).map_err(why)?;
+    engine.precompile_component(&bytes).map_err(why)
+}
+
+/// A release's own packages come compiled, beside their `plugin.wasm`, so that nothing is compiled on
+/// the first start. What this Lorewright can't use is compiled here as any other.
+pub const COMPILED: &str = "plugin.cwasm";
+
+/// The code of a package that came with Lorewright: as it was compiled for the release, if it was.
+pub fn shipped(dir: &Path) -> Result<Component, String> {
+    match ready(dir) {
+        Some(Ok(c)) => Ok(c),
+        _ => compiled(&dir.join("plugin.wasm")),
+    }
+}
+
+fn ready(dir: &Path) -> Option<wasmtime::Result<Component>> {
+    let file = dir.join(COMPILED);
+    // SAFETY: it came with the program, in the program's own folder.
+    file.is_file()
+        .then(|| unsafe { Component::deserialize_file(engine(), &file) })
+}
+
+/// An error if the compiled code in `dir` can't be used here, which [`shipped`] makes up for without
+/// a word.
+pub fn check_shipped(dir: &Path) -> Result<(), String> {
+    match ready(dir) {
+        Some(Err(e)) => Err(format!("can't use {}: {e:#}", dir.join(COMPILED).display())),
+        _ => Ok(()),
+    }
 }
 
 /// A package's code, compiled. Compiling is the slow part of starting a plugin (up to seconds for a
