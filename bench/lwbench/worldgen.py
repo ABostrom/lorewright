@@ -87,6 +87,15 @@ class Names:
             "project": lambda: "Project " + w(2),
             "meeting": lambda: f"2026-{r.randrange(1, 13):02d}-{r.randrange(1, 29):02d} " + w(1) + " sync",
             "document": lambda: w(2) + r.choice([" Plan", " Guide", " Notes", " Review"]),
+            "lab": lambda: w(2) + " Lab",
+            "venue": lambda: w(1).upper()[:5] + r.choice([" Conference", " Workshop", " Journal"]),
+            "paper": lambda: w(2) + r.choice([" Revisited", " Networks", " Bounds", " at Scale", " Sampling"]),
+            "concept": lambda: w(1).lower() + r.choice([" learning", " search", " embedding", " pruning"]),
+            "dataset": lambda: w(1) + r.choice(["Bench", "Corpus", "-10", " Set"]),
+            "feature": lambda: w(1) + r.choice([" Export", " Sync", " Search", " Login", " Billing"]),
+            "release": lambda: f"v{r.randrange(1, 9)}.{r.randrange(0, 30)}.{r.randrange(0, 10)}",
+            "issue": lambda: f"BUG-{r.randrange(1, 9999):04d} " + w(1) + r.choice([" timeout", " crash", " mismatch", " lost"]),
+            "customer": lambda: w(2) + r.choice([" Ltd", " Inc", " GmbH", " Co"]),
         }[style])
 
     def family(self):

@@ -12,11 +12,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lwbench import arms, score, tasks, worldgen  # noqa: E402
+from lwbench.profiles import PROFILES  # noqa: E402
 
 out_path = Path(sys.argv[1] if len(sys.argv) > 1 else "budget.jsonl")
 work = Path(sys.argv[2] if len(sys.argv) > 2 else "/tmp/lwbench-budget")
 with open(out_path, "w") as out:
-    for prof in ["fantasy-wiki", "code-docs", "team-wiki"]:
+    for prof in list(PROFILES):
         for size in [1000, 5000]:
             v = work / f"{prof}-{size}"
             truth = worldgen.write(worldgen.build(prof, 1, size), v)
