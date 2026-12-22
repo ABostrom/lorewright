@@ -199,7 +199,8 @@ pub struct Dress {
     pub other: Hsla,
 }
 
-/// `view`, which shows a [`Shown`](crate::wikilinks::Shown)'s text, with the boxes of its callouts.
+/// `view`, which shows a [`Shown`](crate::wikilinks::Shown)'s text, with the boxes of its callouts and
+/// its maths.
 pub fn dress(view: TextView, callouts: &[Callout], how: Dress) -> TextView {
     let mut boxes = MarkdownExtensions::default()
         .block_parser(|node, cx| {
@@ -211,13 +212,14 @@ pub fn dress(view: TextView, callouts: &[Callout], how: Dress) -> TextView {
         let (c, how) = (c.clone(), how.clone());
         boxes = boxes.block_surface(name(i), move |_, cx| draw(i, &c, &how, cx));
     }
-    view.markdown_extensions(boxes)
+    view.markdown_extensions(crate::maths::with_maths(boxes))
 }
 
 /// A callout's box and title; the text view puts the rest of it below.
 fn draw(i: usize, c: &Callout, how: &Dress, cx: &App) -> Div {
     let look = look(&c.kind, how.other, cx);
-    let title = TextView::markdown(("callout-title", i), c.title.clone());
+    let title = TextView::markdown(("callout-title", i), c.title.clone())
+        .markdown_extensions(crate::maths::with_maths(MarkdownExtensions::default()));
     let head = h_flex()
         .id(("callout", i))
         .items_start()
