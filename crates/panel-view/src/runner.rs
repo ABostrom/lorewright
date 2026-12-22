@@ -85,7 +85,7 @@ pub struct Tree {
     /// The last event it answers.
     pub seq: u64,
     pub node: Arc<Node>,
-    /// The rows on screen of the lists whose rows changed.
+    /// The rows on screen of the lists whose rows changed, and the first ones of new lists.
     pub rows: Vec<Rows>,
     pub status: Option<Status>,
     pub unsaved: bool,
@@ -120,6 +120,10 @@ pub enum Said {
 
 /// How long one call may take before the panel is given up on.
 pub const LIMIT: Duration = Duration::from_secs(15);
+
+/// How many rows of a list that is new come with its tree, unasked, so that it isn't first drawn empty.
+/// More than fit on most screens.
+const FIRST: usize = 60;
 
 /// A running panel. Dropping it lets the panel finish what it was asked, keep how it is, and go.
 pub struct Runner {
@@ -349,6 +353,10 @@ impl Work {
             log::warn!("a panel's tree: {p}");
         }
         let mut rows = Vec::new();
+        let new: Vec<(String, Option<String>)> = (self.tree.walk())
+            .filter(|n| is_list(n) && !self.lists.contains_key(&n.key))
+            .map(|n| (n.key.clone(), rev_of(n)))
+            .collect();
         for (list, (rev, range)) in std::mem::take(&mut self.lists) {
             let Some(node) = self.tree.find(&list).filter(|n| is_list(n)) else {
                 continue;
@@ -359,6 +367,10 @@ impl Work {
             if changed {
                 rows.push(self.rows(panel, list, range, true));
             }
+        }
+        for (list, rev) in new {
+            self.lists.insert(list.clone(), (rev, 0..FIRST));
+            rows.push(self.rows(panel, list, 0..FIRST, true));
         }
         self.say(Said::Tree(Tree {
             seq,
@@ -623,7 +635,14 @@ mod tests {
     #[test]
     fn rows_come_with_the_tree_that_changed_them_and_never_past_the_end() {
         let (mut r, said) = start(Arc::new(|_| {}));
-        assert!(matches!(said.recv_blocking(), Ok(Said::Tree(t)) if t.rows.is_empty()));
+        // A new list's first ones come unasked.
+        let Ok(Said::Tree(t)) = said.recv_blocking() else {
+            panic!()
+        };
+        assert_eq!(
+            (t.rows.len(), t.rows[0].start, t.rows[0].rows.len()),
+            (1, 0, FIRST)
+        );
         r.ask(Ask::Rows {
             list: "rows".into(),
             range: 90..120,

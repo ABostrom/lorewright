@@ -134,8 +134,30 @@ impl Package {
 
     /// Start an instance looking at `place`.
     pub(crate) fn start(&self, place: &Place) -> Result<Instance, String> {
-        let code = crate::engine::compiled(&self.dir.join("plugin.wasm"))?;
+        let code = match self.bundled {
+            true => crate::engine::shipped(&self.dir)?,
+            false => crate::engine::compiled(&self.dir.join("plugin.wasm"))?,
+        };
         Instance::start(self.id, &code, place, self.needs(), self.parts().uses)
+    }
+
+    /// Start it and ask what it is, to know that it runs here and is the plugin its `plugin.toml`
+    /// says. A release's package must also have the compiled code it came with in use.
+    pub fn try_out(&self) -> Result<(), String> {
+        if self.bundled {
+            crate::engine::check_shipped(&self.dir)?;
+        }
+        let call = Call::new(&NO_VAULT, None, LONG);
+        let said = self
+            .call(&call, |p, s| p.plugin()?.call_manifest(s))
+            .map_err(|e| self.failed(e))?;
+        match Manifest::read(&said)? == self.manifest {
+            true => Ok(()),
+            false => Err(format!(
+                "{}: plugin.toml isn't what the plugin says of itself",
+                self.id
+            )),
+        }
     }
 
     /// Stop its instances and free their memory. The next call starts another.

@@ -91,6 +91,19 @@ lorewright package build packages --out target/packages
 LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
 ```
 
+## The ones Lorewright comes with
+
+A release has them in a `packages` folder beside its programs, each with `plugin.wasm` and, compiled ahead
+for that system, `plugin.cwasm`, so that nothing is compiled when it first starts. (`pack` makes that with
+`--compile <target>`. Without it, or if it can't be used, the code is compiled at its first use and kept.)
+
+The CLI runs every package it finds there. The app does while **2.0 panels** is on in Settings, and
+otherwise runs the built-in copies; the Plugins page says which it is for each plugin. Set
+`LOREWRIGHT_PACKAGES` to another folder to use that one, or to nothing for the built-in copies.
+
+`lorewright plugins --check` starts every package and fails if one doesn't, or if a built-in plugin has none.
+Each release is checked with it as it is built. A new built-in plugin needs a crate in `packages/`.
+
 ## Installing one
 
 On the Plugins page, **Install from folder** (`lorewright package install`) takes the folder of a

@@ -148,6 +148,10 @@ impl ListState {
                 .collect();
             self.carries = kept;
         }
+        if self.asked.is_empty() {
+            // They came with the list, unasked.
+            self.asked = new.start..new.start + new.rows.len();
+        }
         for (i, row) in new.rows.into_iter().enumerate() {
             if let Some(what) = row.props.get("drag") {
                 self.carries.insert(row.key.clone(), words(Some(what)));

@@ -83,8 +83,9 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
     list().iter().map(Entry::plugin).collect()
 }
 
-/// The plugins that came with Lorewright, as they run: the package of each built-in one that has one,
-/// or else the one built in, then the packages of plugins that aren't built in.
+/// The plugins that came with Lorewright, as they run: the package of each built-in one that has one
+/// (unless [`packages::run_instead`] is off), or else the one built in, then the packages of plugins
+/// that aren't built in.
 pub fn bundled() -> Vec<&'static dyn Plugin> {
     let mut packages = packages::bundled().clone();
     let mut all: Vec<_> = list()
@@ -92,12 +93,13 @@ pub fn bundled() -> Vec<&'static dyn Plugin> {
         .map(|e| {
             let p = e.plugin();
             match (e, packages.remove(p.info().id)) {
-                (Entry::Native(_), _) | (_, None) => p,
-                (_, Some(package)) => package,
+                (Entry::Native(_), _) => p,
+                (_, Some(package)) if packages::instead() => package,
+                _ => p,
             }
         })
         .collect();
-    all.extend(packages.into_values());
+    all.extend(packages.into_values().map(|p| p as &dyn Plugin));
     all
 }
 

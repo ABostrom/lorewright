@@ -31,4 +31,28 @@ fn packages_join_the_built_in_plugins() {
         "the package, not the one built in"
     );
     assert!(packages::installed().is_empty());
+
+    let version = |id| packages::running(id).map(|p| p.manifest.version.as_str());
+    assert_eq!(version("ties"), Some("9.9.9"));
+    assert_eq!(version("graph"), None, "it has no package here");
+    let missing = packages::missing();
+    assert!(missing.contains(&"graph") && !missing.contains(&"ties") && !missing.contains(&"sync"));
+
+    // With the built-in ones preferred, only a plugin that isn't built in runs as a package.
+    packages::run_instead(false);
+    let runs = every().into_iter().find(|p| p.info().id == "ties").unwrap();
+    assert!(std::ptr::addr_eq(runs, ties));
+    assert_eq!(version("ties"), None);
+    assert_eq!(version("ties-of-my-own"), Some("1.0.0"));
+    assert!(every().iter().any(|p| p.info().id == "ties-of-my-own"));
+    packages::run_instead(true);
+}
+
+/// Each built-in plugin that a release has as a package has a crate for it.
+#[test]
+fn every_packed_plugin_has_its_crate() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages");
+    for id in packages::packed() {
+        assert!(dir.join(id).join("Cargo.toml").is_file(), "packages/{id}");
+    }
 }

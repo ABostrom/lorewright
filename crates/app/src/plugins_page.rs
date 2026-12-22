@@ -408,6 +408,14 @@ fn card(cx: &App) -> Div {
 /// What every plugin in the catalogue can and can't do, shown before installing.
 const SANDBOX: &str = "These run in a sandbox. They work on this vault's notes, and can't reach the network, other vaults or the rest of your computer; anything more is listed on each as \"Also\".";
 
+/// Which copy of one of Lorewright's own plugins runs.
+fn copy(id: &str) -> String {
+    match packages::running(id) {
+        Some(p) => format!("runs as a package, v{}", p.manifest.version),
+        None => "built in".into(),
+    }
+}
+
 impl PluginsPage {
     /// A plugin's row on the Installed tab: its switch for this vault, and for an extension, its
     /// version, where it came from, an update if there is one, and Remove.
@@ -439,6 +447,9 @@ impl PluginsPage {
                     })
                     .when_some(package, |d, p| {
                         d.child(small(format!("v{}", p.manifest.version), cx))
+                    })
+                    .when(ext.is_none() && package.is_none(), |d| {
+                        d.child(small(copy(id), cx))
                     }),
             )
             .child(small(info.about, cx))

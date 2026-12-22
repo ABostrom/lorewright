@@ -43,9 +43,19 @@ pub fn on() -> bool {
     ON.load(Ordering::Relaxed)
 }
 
+/// The built-in plugins run as their packages while it is on, so everything a vault uses is put in
+/// again after this ([`crate::state::Lore::extensions_changed`]).
 pub fn switch(on: bool) {
     ON.store(on, Ordering::Relaxed);
     crate::config::set_new_panels(on);
+    use_packages();
+    ALL.set(None);
+}
+
+/// Have the plugins run as their packages, or as they are built in, by the setting. Call before the
+/// first of them is asked for.
+pub fn use_packages() {
+    lorewright_registry::packages::run_instead(on());
 }
 
 thread_local! {

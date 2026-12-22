@@ -169,6 +169,16 @@ fn no_cargo(e: std::io::Error) -> String {
     format!("can't run cargo (is Rust installed?): {e}")
 }
 
+/// Compile the code of the packages in `dirs` for the computers of `target`, beside it.
+pub fn compile(dirs: impl IntoIterator<Item = PathBuf>, target: &str) -> Result<(), String> {
+    for dir in dirs {
+        let code = crate::engine::compile_for(&dir.join("plugin.wasm"), target)?;
+        let to = dir.join(crate::engine::COMPILED);
+        std::fs::write(&to, code).map_err(|e| format!("{}: {e}", to.display()))?;
+    }
+    Ok(())
+}
+
 /// Make the package of a built plugin in `to/<id>`, asking it for its manifest.
 pub fn package(wasm: &Path, to: &Path) -> Result<Manifest, String> {
     let text = manifest_of(wasm)?;
@@ -178,7 +188,11 @@ pub fn package(wasm: &Path, to: &Path) -> Result<Manifest, String> {
     // Into place by renaming, so that anything loading it meanwhile sees the old or the new.
     let put = |name: &str, bytes: &[u8]| {
         let to = dir.join(name);
-        tempfile::NamedTempFile::new_in(&dir)
+        let mut new = tempfile::Builder::new();
+        // Otherwise only whoever made it could read it, on a computer several people use.
+        #[cfg(unix)]
+        new.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644));
+        new.tempfile_in(&dir)
             .and_then(|mut f| {
                 std::io::Write::write_all(&mut f, bytes)?;
                 f.persist(&to).map_err(|e| e.error)
@@ -187,6 +201,8 @@ pub fn package(wasm: &Path, to: &Path) -> Result<Manifest, String> {
             .map_err(|e| format!("{}: {e}", to.display()))
     };
     let code = std::fs::read(wasm).map_err(|e| format!("{}: {e}", wasm.display()))?;
+    // Compiled from the code that was there before.
+    let _ = std::fs::remove_file(dir.join(crate::engine::COMPILED));
     put("plugin.wasm", &code)?;
     put("plugin.toml", text.as_bytes())?;
     Ok(m)
