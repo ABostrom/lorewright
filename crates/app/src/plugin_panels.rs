@@ -411,17 +411,17 @@ mod tests {
                 seat.live.as_ref().map(|l| l.new)
             };
             assert_eq!(is_new(&p, "FamilyTree"), Some(false));
-            assert_eq!(is_new(&p, "widget-gallery"), None);
+            assert_eq!(is_new(&p, "widget-gallery.all"), None);
 
             p.follow(|_| true, true, false, &area, window, cx);
             assert_eq!(is_new(&p, "FamilyTree"), Some(true));
             assert_eq!(is_new(&p, "MapView"), Some(false), "it has no 2.0 panel");
-            assert!(p.on().iter().any(|(n, _)| *n == "widget-gallery"));
+            assert!(p.on().iter().any(|(n, _)| *n == "widget-gallery.all"));
             assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
 
             p.follow(|_| true, false, false, &area, window, cx);
             assert_eq!(is_new(&p, "FamilyTree"), Some(false));
-            assert!(p.on().iter().all(|(n, _)| *n != "widget-gallery"));
+            assert!(p.on().iter().all(|(n, _)| *n != "widget-gallery.all"));
             assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
         });
     }

@@ -40,7 +40,7 @@ impl Plugin for WidgetGallery {
 
 pub fn spec() -> PanelSpec {
     PanelSpec {
-        role: "widget-gallery",
+        role: "widget-gallery.all",
         title: "Widget gallery",
         tip: "Every widget a panel can use",
         icon: "shapes",

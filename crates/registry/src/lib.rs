@@ -397,7 +397,11 @@ mod tests {
     fn panels_keep_what_their_role_promises() {
         use lorewright_panel::{Driver, Props, Saved, roles};
         for spec in built_in().into_iter().flat_map(|p| p.panels()) {
-            let role = roles::known(spec.role).unwrap();
+            // A role of a plugin's own (`plugin.name`) promises nothing to others.
+            let Some(role) = roles::known(spec.role) else {
+                assert!(spec.role.contains('.'), "{}", spec.role);
+                continue;
+            };
             for mode in role.modes {
                 let shared = Props::new().with("mode", *mode);
                 let shared = if role.query {

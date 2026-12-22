@@ -268,7 +268,7 @@ fn quitting_keeps_how_a_panel_was_left(cx: &mut TestAppContext) {
     // Quit at once, with no quiet moment to save in.
     b.click("tabs:lists");
     // The gallery's vault has no folder, whose name is always this one.
-    let file = folder.join("cbf29ce484222325/widget-gallery.json");
+    let file = folder.join("cbf29ce484222325/widget-gallery-all.json");
     let kept = || std::fs::read_to_string(&file).is_ok_and(|t| t.contains("lists"));
     assert!(!kept());
     (**b.cx).update(|cx| cx.shutdown());

@@ -184,9 +184,9 @@ mod tests {
         assert_eq!(InDock.seat("MapView"), Some(ViewId("MapView")));
 
         let names = |new| -> Vec<&str> { places(new).iter().map(|(n, _)| *n).collect() };
-        assert!(!names(false).contains(&"widget-gallery"));
+        assert!(!names(false).contains(&"widget-gallery.all"));
         let mut new = names(true);
-        assert!(new.contains(&"widget-gallery"));
+        assert!(new.contains(&"widget-gallery.all"));
         let n = new.len();
         new.sort();
         new.dedup();
