@@ -142,7 +142,11 @@ fn typing(cx: &mut TestAppContext) {
     b.click("live");
     b.keys("n");
     assert!(b.shows("6 letters"));
-    b.keys("ctrl-g");
+    b.keys(if cfg!(target_os = "macos") {
+        "cmd-g"
+    } else {
+        "ctrl-g"
+    });
     assert!(b.shows("A tree"), "on the next tab");
     // What was in the box came first.
     b.heard("Command next-tab");
@@ -283,7 +287,7 @@ fn choosing_rows(cx: &mut TestAppContext) {
     b.keys("shift-end");
     b.heard("Selected 9996 in rows");
     b.at("row-9999");
-    b.keys("ctrl-a");
+    b.keys(if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" });
     b.heard("Selected 10000 in rows");
 }
 

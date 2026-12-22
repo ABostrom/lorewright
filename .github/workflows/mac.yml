@@ -24,7 +24,8 @@ concurrency:
 jobs:
   test:
     if: github.event_name == 'pull_request'
-    runs-on: macos-latest
+    # Intel, so that both kinds of Mac are tried: the app below is opened on one with Apple's chip.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
