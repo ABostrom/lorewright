@@ -141,11 +141,13 @@ fn camera(d: &mut Driver, x: f64, zoom: f64) {
     d.send(Event::Camera {
         canvas: "strip".into(),
         camera: Camera {
-            x: x as _,
+            x,
             y: 100.,
-            zoom_x: zoom as _,
+            zoom_x: zoom,
             zoom_y: 1.,
         },
+        width: 1150.,
+        height: 600.,
     });
 }
 
@@ -153,7 +155,7 @@ fn click(shape: &str, x: f64, y: f64, count: u8) -> Event {
     Event::Clicked(Click {
         key: "strip".into(),
         shape: shape.into(),
-        at: at(x as _, y as _),
+        at: at(x, y),
         count,
         ..Default::default()
     })
@@ -162,12 +164,12 @@ fn click(shape: &str, x: f64, y: f64, count: u8) -> Event {
 /// The middle of a lane, down the strip.
 fn lane_y(d: &Driver, lane: &str) -> f64 {
     let back = shape(d, "rect", &format!("lane:{lane}")).unwrap();
-    f64::from(back.points[0].y + back.points[1].y) / 2.
+    (back.points[0].y + back.points[1].y) / 2.
 }
 
 /// Where on the strip a mark starts.
 fn x(d: &Driver, note: &str) -> f64 {
-    d.shape("strip", note).points[0].x.into()
+    d.shape("strip", note).points[0].x
 }
 
 /// The one change asked for, as the note's new text.
@@ -294,9 +296,9 @@ fn no_two_names_in_a_lane_lie_on_each_other() {
             if s.kind != "label" || !s.key.ends_with(".md") || s.key.starts_with("age:") {
                 continue;
             }
-            let from = f64::from(s.points[0].x) * zoom;
+            let from = s.points[0].x * zoom;
             let to = from + s.text.chars().count() as f64 * 6.;
-            let y = f64::from(s.points[0].y).div_euclid(22.);
+            let y = s.points[0].y.div_euclid(22.);
             assert!(
                 taken.iter().all(|(y1, a, b)| *y1 != y || to < *a || from > *b),
                 "{} at {zoom}",
@@ -381,7 +383,7 @@ fn dragging_a_mark_changes_its_date() {
     let mut d = strip(&dir);
     camera(&mut d, 300., 1.);
     let from = x(&d, FLOOD);
-    d.drag_shape("strip", FLOOD, at((from + 103.) as _, 0.));
+    d.drag_shape("strip", FLOOD, at(from + 103., 0.));
     // To the ten years this zoom can show, in the words of the age.
     let (note, text) = changed(&mut d);
     assert_eq!(note, FLOOD);
@@ -390,7 +392,7 @@ fn dragging_a_mark_changes_its_date() {
     // And its end alone.
     let end = format!("end:{WAR}");
     let from = x(&d, &end);
-    d.drag_shape("strip", &end, at((from + 50.) as _, 0.));
+    d.drag_shape("strip", &end, at(from + 50., 0.));
     let (_, text) = changed(&mut d);
     assert!(
         text.contains("date: 2A 100\n") && text.contains("end: 2A 250\n"),
@@ -401,12 +403,12 @@ fn dragging_a_mark_changes_its_date() {
     assert!(d.shape("strip", "Lost/The Quiet.md").props.get("drag").is_none());
     // An age that keeps no years takes no date.
     let vague = x(&d, "Lost/The Quiet.md");
-    d.drag_shape("strip", FLOOD, at(vague as _, 0.));
+    d.drag_shape("strip", FLOOD, at(vague, 0.));
     assert!(d.asked().is_empty());
     assert!(d.shows("The Third Age keeps no years: set this one by its age or order instead."));
     // Let go where it was, as Escape does: nothing to change.
     let from = x(&d, FLOOD);
-    d.drag_shape("strip", FLOOD, at(from as _, 0.));
+    d.drag_shape("strip", FLOOD, at(from, 0.));
     assert!(d.asked().is_empty());
 }
 
@@ -416,7 +418,7 @@ fn a_change_is_reported_and_taken_back() {
     let mut d = strip(&dir);
     camera(&mut d, 300., 1.);
     let from = x(&d, FLOOD);
-    d.drag_shape("strip", FLOOD, at((from + 100.) as _, 0.));
+    d.drag_shape("strip", FLOOD, at(from + 100., 0.));
     d.make_changes();
     assert!(
         d.shows("The Flood: now 1A 400 (Ctrl Z takes it back)"),
@@ -437,7 +439,7 @@ fn a_change_is_reported_and_taken_back() {
     d.done("undo", Err("nothing to undo"));
     assert!(d.shows("Nothing undone: nothing to undo"));
     // One that is refused says why.
-    d.drag_shape("strip", FLOOD, at((from + 50.) as _, 0.));
+    d.drag_shape("strip", FLOOD, at(from + 50., 0.));
     d.asked();
     d.done("date", Err("it is locked"));
     assert!(d.shows("it is locked"));
@@ -461,7 +463,7 @@ fn an_undated_event_is_dropped_on_the_strip() {
         items: vec![carried],
         key: "strip".into(),
         shape: String::new(),
-        at: at(year_500 as _, 10.),
+        at: at(year_500, 10.),
     }));
     d.make_changes();
     assert!(d.shows("The Omen: now 1A 500"), "{:?}", d.words());
@@ -486,7 +488,7 @@ fn a_double_click_starts_an_event() {
     assert!(d.shows("Give the new event a name."));
     d.enter("new-name", "The Truce");
     let asked = d.asked();
-    let Some(Request::Change { change, key }) = asked.last() else {
+    let Some(Request::Change { change, key, .. }) = asked.last() else {
         panic!("{:?}", d.words())
     };
     // Dated, in its lane, and filed beside the event nearest in time.
@@ -607,7 +609,7 @@ fn fit_shows_it_all_again() {
         panic!("{asked:?}")
     };
     let first = |p: &str| d.node("strip").props.number(p).unwrap();
-    let corner = |i: usize| (f64::from(points[i].x), f64::from(points[i].y));
+    let corner = |i: usize| (points[i].x, points[i].y);
     assert_eq!(corner(0), (first("x0"), first("y0")));
     assert_eq!(corner(1), (first("x1"), first("y1")));
 }

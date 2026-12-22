@@ -44,11 +44,7 @@ impl Remote {
             let mut instance = of.start(&Place::of(&call))?;
             let kept = to_saved(saved.clone());
             let panel = instance
-                .run(&call, |p, s| {
-                    p.lorewright_plugin_panels()
-                        .panel()
-                        .call_constructor(s, role, &kept)
-                })
+                .run(&call, |p, s| p.panels()?.panel().call_constructor(s, role, &kept))
                 .map_err(|e| of.failed(e))?;
             Ok((instance, panel))
         };
@@ -69,17 +65,19 @@ impl Remote {
         call: &Call,
         f: impl FnOnce(&GuestPanel<'_>, &mut Ctx, ResourceAny) -> wasmtime::Result<T>,
     ) -> T {
-        let out = self.instance.borrow_mut().run(call, |p, s| {
-            f(&p.lorewright_plugin_panels().panel(), s, self.panel)
-        });
+        let out = self
+            .instance
+            .borrow_mut()
+            .run(call, |p, s| f(&p.panels()?.panel(), s, self.panel));
         out.unwrap_or_else(|e| panic!("{}", self.of.failed(e)))
     }
 
     /// A request, if a plugin in a sandbox may make it.
     fn vet(&self, r: Request, cx: &Cx) -> Result<Request, String> {
         match r {
-            Request::Change { key, change } => Ok(Request::Change {
+            Request::Change { key, change, warned } => Ok(Request::Change {
                 key,
+                warned,
                 change: self.of.vetted(cx.vault, change)?,
             }),
             Request::OpenUrl(url) if !may_visit(&url) => Err(format!("{url} isn't a web address")),

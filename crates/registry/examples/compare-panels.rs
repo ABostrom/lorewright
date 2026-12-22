@@ -70,7 +70,6 @@ fn seen(d: &mut Driver) -> String {
 /// Zoom each canvas to its middle, as the user would, and closer every time.
 fn look_closer(d: &mut Driver, zoom: f64) {
     for (canvas, x, y) in canvases(d) {
-        let (x, y, zoom) = (x as _, y as _, zoom as _);
         d.send(Event::Camera {
             canvas,
             camera: Camera {
@@ -79,6 +78,8 @@ fn look_closer(d: &mut Driver, zoom: f64) {
                 zoom_x: zoom,
                 zoom_y: zoom,
             },
+            width: 1000.,
+            height: 600.,
         });
     }
 }

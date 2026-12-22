@@ -102,11 +102,19 @@ impl Driver {
             rows: Vec::new(),
             requests: Vec::new(),
         };
+        d.tell(Event::Started);
         d.draw();
         d
     }
 
     pub fn send(&mut self, event: Event) {
+        if self.tell(event) {
+            self.draw();
+        }
+    }
+
+    /// Whether to draw it again. What it shares and changes of the views, it hears of at once.
+    fn tell(&mut self, event: Event) -> bool {
         let mut cx = Cx::new(
             &self.vault,
             self.schema.as_ref(),
@@ -116,11 +124,9 @@ impl Driver {
         self.panel.event(event, &mut cx);
         let (requests, redraw) = cx.finish();
         self.requests.extend(requests.iter().cloned());
-        if redraw {
-            self.draw();
-        }
         for r in requests {
             match r {
+                Request::Share { topic, json } if topic.contains('/') => self.share(&topic, json),
                 Request::Share { topic, json } => self.share(&format!("{}/{topic}", self.plugin), json),
                 Request::EditViews(edit) => {
                     self.around.views.edit(edit);
@@ -129,6 +135,7 @@ impl Driver {
                 _ => {}
             }
         }
+        redraw
     }
 
     /// The plugin the panel belongs to, which its shared topics go under; `plugin` until this says.

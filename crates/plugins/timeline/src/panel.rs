@@ -104,6 +104,8 @@ struct TimelinePanel {
     lanes: Vec<Lane>,
     /// Pixels to a unit of the axis, which the lanes are laid out for.
     scale: f64,
+    /// How wide the strip is beside the lane names, in pixels.
+    wide: f64,
     /// The middle of the stretch the scale is drawn for.
     middle: f64,
     /// Goes up with every new picture; the two are the layers' own, so that moving along the strip
@@ -136,6 +138,7 @@ impl TimelinePanel {
             shown: 0,
             lanes: Vec::new(),
             scale: 1.,
+            wide: GUESS_W,
             middle: 0.,
             rev: 0,
             marks_rev: 0,
@@ -227,8 +230,11 @@ impl TimelinePanel {
     }
 
     /// The view came to rest somewhere. True when that calls for something new to be drawn.
-    fn moved(&mut self, camera: Camera, cx: &Cx) -> bool {
-        let (scale, middle) = (f64::from(camera.zoom_x), f64::from(camera.x));
+    fn moved(&mut self, camera: Camera, width: f32, cx: &Cx) -> bool {
+        let wide = f64::from(width - LEFT).max(1.);
+        let resized = wide != self.wide;
+        self.wide = wide;
+        let (scale, middle) = (camera.zoom_x, camera.x);
         if (scale / self.scale - 1.).abs() > 1e-4 {
             self.scale = scale;
             self.middle = middle;
@@ -241,7 +247,7 @@ impl TimelinePanel {
             self.rev += 1;
             self.scale_rev = self.rev;
         }
-        gone
+        gone || resized
     }
 
     fn set_query(&mut self, query: String, cx: &Cx) {
@@ -305,12 +311,12 @@ impl TimelinePanel {
             return false;
         }
         if click.shape.is_empty() {
-            let y = click.at.y;
+            let y = click.at.y as f32;
             let lane = self.lanes.iter().find(|l| y >= l.top && y < l.top + l.height);
             let Some(lane) = lane.filter(|_| click.count == 2) else {
                 return false;
             };
-            self.new_at = Some((f64::from(click.at.x), lane.name.clone()));
+            self.new_at = Some((click.at.x, lane.name.clone()));
             self.new_name.clear();
             cx.focus("new-name");
             return true;
@@ -384,7 +390,7 @@ impl TimelinePanel {
             Some(note) => (true, note),
             None => (false, d.shape.as_str()),
         };
-        let by = f64::from(d.to.x) - f64::from(d.from.x);
+        let by = d.to.x - d.from.x;
         let mark = (cx.vault.index_of(note)).and_then(|i| self.world.tl.mark_of(i));
         if let Some(m) = mark.filter(|_| by != 0.) {
             let (i, u) = (m.note, strip::held_at(m, end) + by);
@@ -401,7 +407,7 @@ impl TimelinePanel {
         let Some(i) = note.and_then(|n| cx.vault.index_of(n)) else {
             return false;
         };
-        self.set_date(i, false, f64::from(drop.at.x), cx);
+        self.set_date(i, false, drop.at.x, cx);
         true
     }
 
@@ -455,7 +461,7 @@ impl Panel for TimelinePanel {
 
     fn event(&mut self, event: Event, cx: &mut Cx) {
         let new = match event {
-            Event::Camera { camera, .. } => self.moved(camera, cx),
+            Event::Camera { camera, width, .. } => self.moved(camera, width, cx),
             Event::Clicked(click) => self.clicked(&click, cx),
             Event::Changed { key, value, .. } => self.changed(&key, value, cx),
             Event::Dragged(d) => self.dragged(&d, cx),
@@ -521,7 +527,7 @@ fn small(t: impl Into<String>) -> Node {
 
 /// A point of a canvas: a place on the axis, and pixels down.
 fn spot(u: f64, y: f32) -> Point {
-    at(u as f32, y)
+    at(u, y)
 }
 
 // The controls round the strip.
@@ -621,7 +627,7 @@ impl TimelinePanel {
         let [from, to] = self.corners();
         let (marks, scale) = (self.marks_rev, self.scale_rev);
         // Never closer than a day can be told from the next.
-        let first = GUESS_W / f64::from(to.x - from.x);
+        let first = self.wide / (to.x - from.x);
         canvas(
             STRIP,
             from,
