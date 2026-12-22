@@ -44,7 +44,10 @@ def shot(name):
 def wait(what, match, seconds=60):
     end = time.time() + seconds
     while time.time() < end:
-        for item in screen():
+        now = screen()
+        if clear_away(now):
+            continue
+        for item in now:
             if match(item):
                 print("ok:", what, flush=True)
                 return item
@@ -53,6 +56,23 @@ def wait(what, match, seconds=60):
     print("on screen:", [w for w, *_ in screen() if w])
     print(adb("logcat", "-d", "-t", "200").decode(errors="replace"))
     sys.exit(f"FAILED: never saw {what}")
+
+
+def clear_away(now):
+    """A slow emulator's own apps sometimes stop responding, and Android's box about it covers ours:
+    tap Wait. When it is Lorewright that isn't responding, that is a failure."""
+    stuck = [w for w, *_ in now if "isn't responding" in w.replace("\u2019", "'")]
+    if not stuck:
+        return False
+    if any("Lorewright" in w for w in stuck):
+        shot("failed")
+        sys.exit(f"FAILED: {stuck[0]}")
+    print("past:", stuck[0], flush=True)
+    for item in now:
+        if item[0].strip() == "Wait":
+            tap(item)
+    time.sleep(1)
+    return True
 
 
 def words(text):
@@ -87,6 +107,7 @@ def search_and_read(tag):
 
 adb("wait-for-device")
 adb("install", "-r", sys.argv[1])
+adb("shell", "cmd", "uimode", "night", "no")  # the phone in light mode; the app stays dark
 start = ("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 adb(*start)
 tap(wait("the first screen", field, 120))
