@@ -16,7 +16,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 As in Zed: a git repository of plugins (`lorewright-plugins`, one folder or submodule each, added by
 pull request) whose CI packs each one and publishes the archives and an `index.json` as release assets.
-There is no server. The app reads
+There is no server. The catalogue isn't open yet: until it is, the app and
+`lorewright package catalogue` say so, and plugins install from a folder. The app reads
 `https://github.com/ABostrom/lorewright-plugins/releases/latest/download/index.json`.
 
 ## Details

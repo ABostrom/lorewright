@@ -1,15 +1,23 @@
 //! Centre panel: the note itself. Preview, Live, Split or Markdown, saving as you type.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
-use gpui_kit::component::input::{Editor, EditorState, InputEvent};
+use gpui_kit::component::input::{
+    CorrectSpelling, Editor, EditorState, InputEvent, LearnSpelling, SpellChecker,
+};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 
+use crate::pictures::{self, Picture};
+use crate::spelling::Spelling;
 use crate::state::drafts::{self, Clash};
 use crate::state::{Lore, LoreEvent, find_again, name_of};
 use crate::wikilinks;
@@ -57,11 +65,15 @@ pub struct NoteEditor {
     headings: crate::complete::Headings,
     fields: crate::complete::Fields,
     /// Lower-case note name (and alias) -> its traits, for colouring and checking links.
-    targets: std::collections::HashMap<String, Vec<String>>,
+    targets: HashMap<String, Vec<String>>,
     decorations: Option<gpui_kit::component::input::TextDecorationCollection>,
     /// Bold, italic and the rest shown as such where they're typed, in Live mode.
     emphasis: Option<gpui_kit::component::input::TextDecorationCollection>,
     live: live::Live,
+    /// The misspelled words of the text, those of them underlined, and their underlines.
+    misspelled: Vec<Range<usize>>,
+    underlined: Vec<Range<usize>>,
+    underlines: Option<gpui_kit::component::input::TextDecorationCollection>,
     /// A heading to show once the next note loads (from a `[[Note#Heading]]` link).
     jump: Option<String>,
     preview_scroll: ScrollHandle,
@@ -77,6 +89,9 @@ pub struct NoteEditor {
     /// A note was opened here while the panel was behind another tab (a click on the map, say):
     /// its tab is marked until it's looked at, so the click visibly went somewhere.
     unseen: bool,
+    /// The file the preview shows for each picture: a smaller copy of one too large for the
+    /// graphics card, which is None until it is made.
+    screen: HashMap<PathBuf, Option<PathBuf>>,
     /// The preview's Markdown as the plugins last drew it.
     drawn: Option<Drawn>,
     /// The plugins drawing newer text in the background; until they end the preview shows `drawn`.
@@ -184,6 +199,8 @@ impl NoteEditor {
                         }
                     }
                     LoreEvent::Reloaded => {
+                        // A picture may be another one now.
+                        this.screen.clear();
                         this.refresh_names(cx);
                         this.reload(window, cx)
                     }
@@ -231,6 +248,12 @@ impl NoteEditor {
                     cx.notify();
                 }
             }),
+            // The cursor moved away from a word: it isn't being typed any more.
+            cx.observe(&editor, |this: &mut Self, _, cx| {
+                if this.text_len(cx) == this.agreed.len() {
+                    this.underline(false, cx)
+                }
+            }),
         ];
         let mut this = NoteEditor {
             focus_handle: cx.focus_handle(),
@@ -248,6 +271,9 @@ impl NoteEditor {
             decorations: None,
             emphasis: None,
             live: Default::default(),
+            misspelled: Vec::new(),
+            underlined: Vec::new(),
+            underlines: None,
             jump: None,
             preview_scroll: ScrollHandle::new(),
             tab,
@@ -256,6 +282,7 @@ impl NoteEditor {
             shown: false,
             unseen: false,
             status: "".into(),
+            screen: HashMap::new(),
             drawn: None,
             drawing: None,
             awaiting_check: false,
@@ -263,6 +290,11 @@ impl NoteEditor {
             _autosave: None,
             _subs: subs,
         };
+        if cx.has_global::<Spelling>() {
+            this.follow_spelling(cx);
+            this._subs
+                .push(cx.observe_global::<Spelling>(|this, cx| this.follow_spelling(cx)));
+        }
         this.refresh_names(cx);
         // Tests must not depend on how the app was left on this machine.
         if !cfg!(test) && crate::config::live() {
@@ -283,6 +315,62 @@ impl NoteEditor {
                 this.follow(window, cx);
             }));
         this
+    }
+
+    /// Check the text with the app's dictionary, whichever it is now.
+    fn follow_spelling(&mut self, cx: &mut Context<Self>) {
+        let words = cx.global::<Spelling>().words.clone();
+        self.editor.update(cx, |e, cx| {
+            e.set_spell_checker(words.map(|w| w as std::rc::Rc<dyn SpellChecker>), cx)
+        });
+        self.check_spelling(cx);
+    }
+
+    /// Find the misspelled words. The right-click menu asks the editor's own checker; underlining
+    /// them is up to us, as an editor with Markdown colouring doesn't.
+    fn check_spelling(&mut self, cx: &mut Context<Self>) {
+        let words = cx.try_global::<Spelling>().and_then(|s| s.words.clone());
+        let text = self.text(cx);
+        self.misspelled = words.map_or_else(Vec::new, |w| w.misspelled_words(&text, cx));
+        // The old underlines moved with the text, so these are drawn anew even if they look alike.
+        self.underline(true, cx);
+    }
+
+    /// Underline the misspelled words, but not the one being typed: the cursor is at its end.
+    fn underline(&mut self, anew: bool, cx: &mut Context<Self>) {
+        use gpui_kit::component::input::TextDecoration;
+        let at = self.editor.read(cx).selected_range();
+        let show: Vec<Range<usize>> = self
+            .misspelled
+            .iter()
+            .filter(|w| !(at.is_empty() && at.end == w.end))
+            .cloned()
+            .collect();
+        if !anew && show == self.underlined {
+            return;
+        }
+        let style = HighlightStyle {
+            underline: Some(UnderlineStyle {
+                thickness: px(1.),
+                color: Some(crate::look::colour("problem")),
+                wavy: true,
+            }),
+            ..Default::default()
+        };
+        let marks = show
+            .iter()
+            .map(|w| TextDecoration::new(w.clone(), style))
+            .collect();
+        self.underlined = show;
+        match &self.underlines {
+            Some(d) => d.set(marks, cx),
+            None => {
+                self.underlines = Some(
+                    self.editor
+                        .update(cx, |e, cx| e.create_decorations_collection(marks, cx)),
+                )
+            }
+        }
     }
 
     /// Arriving from the keyboard (F6): straight into the text, when there is text to type in.
@@ -383,7 +471,7 @@ impl NoteEditor {
                     .collect()
             })
             .unwrap_or_default();
-        let heads: std::collections::HashMap<String, Vec<String>> = lore
+        let heads: HashMap<String, Vec<String>> = lore
             .vault
             .as_ref()
             .map(|v| {
@@ -537,6 +625,7 @@ impl NoteEditor {
                 self.decorations = Some(d);
             }
         }
+        self.check_spelling(cx);
     }
 
     /// Ctrl+Shift+O: pick one of the note's headings and put the cursor on it.
@@ -589,6 +678,148 @@ impl NoteEditor {
             });
         });
         crate::switcher::open_for_selection(self.lore.clone(), &name, body, on_pick, window, cx);
+    }
+
+    /// Bring pictures into the vault and put them in the note: where the cursor is, or at its end
+    /// when there is no cursor to go by (in the preview, or among the note's fields). `apart` puts
+    /// them below the cursor's line rather than in it: a mouse is no way to aim between two words.
+    fn add_pictures(
+        &mut self,
+        pictures: Vec<Picture>,
+        apart: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(rel), Some(vault)) = (self.rel.clone(), self.lore.read(cx).vault.clone()) else {
+            return;
+        };
+        self.set_status("Adding the picture…", cx);
+        // Where they go, in the text as it is now: typing may go on meanwhile.
+        let text = self.text(cx);
+        let body = text.len() - lorewright_core::note::split_frontmatter(&text).1.len();
+        let cursor = self.editor.read(cx).selected_range();
+        let place = (self.mode != Mode::Preview && cursor.start >= body).then(|| {
+            let (spot, round) = match apart {
+                true => below_line(&text, cursor.start),
+                false => (cursor, ("", "")),
+            };
+            (text, spot, round)
+        });
+        let note = name_of(&rel).to_string();
+        let job = cx.background_spawn(async move {
+            let mut vault = vault;
+            let mut done = Vec::new();
+            for p in &pictures {
+                let kept = pictures::keep(&vault, &note, p);
+                if let Ok(k) = &kept {
+                    // So the next one can't take the same name.
+                    Arc::make_mut(&mut vault).add_file(&k.path);
+                }
+                done.push(kept);
+            }
+            done
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let done = job.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.pictures_added(&rel, place, done, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn pictures_added(
+        &mut self,
+        rel: &str,
+        place: Option<Place>,
+        done: Vec<Result<pictures::Kept, String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::component::WindowExt as _;
+        let mut embeds = Vec::new();
+        for kept in done {
+            match kept {
+                Ok(k) => {
+                    if k.new {
+                        self.lore.update(cx, |l, _| l.file_added(&k.path));
+                    }
+                    embeds.push(k.embed());
+                }
+                Err(e) => window.push_notification(format!("Couldn't add a picture: {e}"), cx),
+            }
+        }
+        if embeds.is_empty() {
+            return self.set_status("", cx);
+        }
+        if self.rel.as_deref() != Some(rel) {
+            // Another note was opened meanwhile: it isn't the one the picture was meant for.
+            let what = format!("To show it in {}, add {}", name_of(rel), embeds.join(" "));
+            return window.push_notification(format!("The picture is in the vault. {what}"), cx);
+        }
+        let text = self.text(cx);
+        let mut new = embeds.join("\n");
+        let at_end = place.is_none();
+        let spot = match place {
+            Some((was, spot, (before, after))) => {
+                new = format!("{before}{new}{after}");
+                let (cut, with) = drafts::difference(&was, &text);
+                let now = |at| drafts::moved(at, &cut, with.len());
+                now(spot.start)..now(spot.end)
+            }
+            None => {
+                let body = lorewright_core::note::split_frontmatter(&text).1;
+                let gap = match body {
+                    b if b.trim().is_empty() && text.ends_with('\n') => "",
+                    b if b.ends_with("\n\n") => "",
+                    b if b.ends_with('\n') => "\n",
+                    _ => "\n\n",
+                };
+                new = format!("{gap}{new}\n");
+                text.len()..text.len()
+            }
+        };
+        self.editor.update(cx, |e, cx| {
+            let cursor = e.selected_range();
+            let after = spot.start + new.len();
+            e.set_selected_range(spot.clone(), cx);
+            e.replace(new.clone(), window, cx);
+            // On from the picture, or where the typing has got to since.
+            let on = if cursor.end > spot.end {
+                drafts::moved(cursor.end, &spot, new.len())
+            } else {
+                after
+            };
+            e.set_selected_range(on..on, cx);
+        });
+        if at_end {
+            window.push_notification("Added at the end of the note.", cx);
+        }
+    }
+
+    /// Files let go over the note. In Live mode and the Markdown they go where they were dropped.
+    fn drop_files(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::WindowExt as _;
+        let (found, others) = pictures::among(paths);
+        if others > 0 {
+            window.push_notification("Only pictures can be dropped into a note.", cx);
+        }
+        if found.is_empty() {
+            return;
+        }
+        if self.mode != Mode::Preview {
+            let mouse = window.mouse_position();
+            // In Live mode most of the note is drawn over the text field.
+            let drawn = (self.mode == Mode::Live)
+                .then(|| self.live_place(mouse, cx))
+                .flatten();
+            self.editor.update(cx, |e, cx| {
+                let at = drawn.unwrap_or_else(|| e.index_for_mouse_position(mouse).0);
+                e.set_selected_range(at..at, cx);
+                e.focus(window, cx);
+            });
+        }
+        self.add_pictures(found, true, window, cx);
     }
 
     /// The plugins' actions offered on the current selection, and the selection.
@@ -791,6 +1022,10 @@ impl NoteEditor {
     #[cfg(test)]
     pub fn shown_text(&self, cx: &App) -> String {
         self.text(cx)
+    }
+
+    fn text_len(&self, cx: &App) -> usize {
+        self.editor.read(cx).text().len()
     }
 
     /// Whether the note has typing that isn't in its file yet.
@@ -1087,38 +1322,83 @@ impl NoteEditor {
     /// The text field the note is typed in, in every mode that has one.
     fn markdown_editor(&self, cx: &mut Context<Self>) -> Editor {
         let me = cx.entity().downgrade();
-        // The plugins' actions offered on the selection first (make it a claim...), then the
-        // usual Cut, Copy, Paste.
-        Editor::new(&self.editor).context_menu(move |mut menu, _window, cx| {
-            let (offered, range) = me
-                .upgrade()
-                .map(|e| e.read(cx).selection_actions(cx))
-                .unwrap_or_default();
-            let selected = !range.is_empty();
-            for a in &offered {
-                menu = menu.menu(
-                    a.label.clone(),
-                    Box::new(RunOnSelection {
-                        id: a.id.to_string(),
-                        start: range.start,
-                        end: range.end,
-                    }),
-                );
-            }
-            if !offered.is_empty() {
-                menu = menu.separator();
-            }
-            gpui_kit::component::input::default_context_menu(
-                menu,
-                gpui_kit::base::input::InputContextMenuCapabilities::new().selection(selected),
-            )
+        let paste_me = me.clone();
+        Editor::new(&self.editor)
+            .on_paste(move |item, window, cx| {
+                let found = pictures::pasted(item);
+                let any = !found.is_empty();
+                if any {
+                    let _ = paste_me.update(cx, |this, cx| this.add_pictures(found, false, window, cx));
+                }
+                any
+            })
+            .context_menu({
+                // What a marked word may be meant to be, the plugins' actions offered on the
+                // selection (make it a claim...), then the usual Cut, Copy, Paste.
+                let me = me.clone();
+                move |mut menu, _window, cx| {
+                    let (offered, range) = me
+                        .upgrade()
+                        .map(|e| e.read(cx).selection_actions(cx))
+                        .unwrap_or_default();
+                    let selected = !range.is_empty();
+                    let marked = me
+                        .upgrade()
+                        .and_then(|e| e.read(cx).editor.read(cx).context_menu_misspelling(cx));
+                    if let Some(marked) = marked {
+                        for guess in marked.guesses {
+                            let fix = CorrectSpelling {
+                                replacement: guess.clone(),
+                            };
+                            menu = menu.menu(guess, Box::new(fix));
+                        }
+                        menu = menu
+                            .separator()
+                            .menu("Add to this vault's words", Box::new(LearnSpelling))
+                            .separator();
+                    }
+                    for a in &offered {
+                        menu = menu.menu(
+                            a.label.clone(),
+                            Box::new(RunOnSelection {
+                                id: a.id.to_string(),
+                                start: range.start,
+                                end: range.end,
+                            }),
+                        );
+                    }
+                    if !offered.is_empty() {
+                        menu = menu.separator();
+                    }
+                    gpui_kit::component::input::default_context_menu(
+                        menu,
+                        gpui_kit::base::input::InputContextMenuCapabilities::new().selection(selected),
+                    )
+                }
+            })
+    }
+
+    /// Make the smaller copy of a picture for the preview, away from the window.
+    fn shrink(&mut self, picture: PathBuf, cx: &mut Context<Self>) {
+        let from = picture.clone();
+        let copy = cx.background_spawn(async move { lorewright_pictures::for_screen(&from) });
+        cx.spawn(async move |this, cx| {
+            let shown = copy.await.map(|(copy, _)| copy).unwrap_or_else(|why| {
+                log::warn!("no smaller copy of a picture: {why}");
+                picture.clone()
+            });
+            let _ = this.update(cx, |this, cx| {
+                this.screen.insert(picture, Some(shown));
+                cx.notify();
+            });
         })
+        .detach();
     }
 
     fn preview(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text(cx);
         let body = self.drawn_body(lorewright_core::note::split_frontmatter(&text).1, cx);
-        let shown = self.to_shown(&body, cx);
+        let shown = self.shown(&body, cx);
         let text: SharedString = shown.text.into();
         let view =
             TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), text.clone()).selectable(true);
@@ -1142,17 +1422,25 @@ impl NoteEditor {
 
     /// Markdown as notes are written, made into Markdown a `TextView` can draw: links to notes,
     /// embeds, callouts.
-    fn to_shown(&self, body: &str, cx: &App) -> wikilinks::Shown {
+    fn shown(&mut self, body: &str, cx: &mut Context<Self>) -> wikilinks::Shown {
+        let screen = RefCell::new(std::mem::take(&mut self.screen));
+        let large = RefCell::new(Vec::new());
         let lore_r = self.lore.read(cx);
-        wikilinks::shown(
+        let shown = wikilinks::shown(
             body,
             &self.folds,
             &|t| {
-                lore_r
-                    .vault
-                    .as_ref()?
-                    .attachment(t)
-                    .map(|p| p.to_string_lossy().into_owned())
+                lore_r.vault.as_ref()?.attachment(t).and_then(|p| {
+                    let mut screen = screen.borrow_mut();
+                    let shown = screen.entry(p.to_path_buf()).or_insert_with(|| {
+                        let fits = !lorewright_pictures::too_large(p);
+                        if !fits {
+                            large.borrow_mut().push(p.to_path_buf());
+                        }
+                        fits.then(|| p.to_path_buf())
+                    });
+                    Some(shown.as_ref()?.to_string_lossy().into_owned())
+                })
             },
             &|t| {
                 let v = lore_r.vault.as_ref()?;
@@ -1164,7 +1452,12 @@ impl NoteEditor {
                 }
             },
             &|t| lore_r.vault.as_ref().is_none_or(|v| v.resolve(t).is_some()),
-        )
+        );
+        self.screen = screen.into_inner();
+        for picture in large.into_inner() {
+            self.shrink(picture, cx);
+        }
+        shown
     }
 
     /// Pictures from the vault, links that open notes and show what they reach, and the boxes of
@@ -1454,8 +1747,56 @@ impl Render for NoteEditor {
             }))
             .child(toolbar)
             .children(clash_bar)
-            .child(div().flex_1().min_h_0().child(content))
+            .child({
+                let over = cx.theme().drop_target;
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    // After typing, nothing counts as under the mouse until it moves, and a drag from
+                    // another program isn't a move: without this the drop would be ignored.
+                    .on_drag_move(|e: &DragMoveEvent<ExternalPaths>, window, cx| {
+                        if window.last_input_was_keyboard() {
+                            let moved = e.event.clone();
+                            window.defer(cx, |window, cx| {
+                                window.dispatch_event(PlatformInput::MouseMove(moved), cx);
+                            });
+                        }
+                    })
+                    .relative()
+                    .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                        this.drop_files(paths.paths(), window, cx)
+                    }))
+                    .child(content)
+                    // Over the text and the preview alike, which paint their own background.
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(over)),
+                    )
+            })
     }
+}
+
+/// Where a picture goes: the note's text then, the place in it, and what goes before and after.
+type Place = (String, Range<usize>, (&'static str, &'static str));
+
+/// Below the line that `at` is in, as a paragraph of its own; in the line itself when it's empty.
+fn below_line(text: &str, at: usize) -> (Range<usize>, (&'static str, &'static str)) {
+    let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+    let blank = |l: Option<&str>| l.is_none_or(|l| l.trim().is_empty());
+    let before = if blank(Some(&text[start..end])) {
+        ""
+    } else {
+        "\n\n"
+    };
+    let after = if blank(text[end..].split('\n').nth(1)) {
+        ""
+    } else {
+        "\n"
+    };
+    (end..end, (before, after))
 }
 
 /// The text of the note at `rel` as it is on disk, with `\n` line ends; None if it can't be read.
@@ -1569,6 +1910,18 @@ fn clean_name(t: &str) -> String {
 mod selection_tests {
     // Not `super::*`: that brings gpui's own `test` attribute.
     use super::selection_plan;
+
+    #[test]
+    fn a_dropped_picture_is_a_paragraph_of_its_own() {
+        let drop = |text: &str, at| {
+            let (spot, (before, after)) = super::below_line(text, at);
+            format!("{}{before}P{after}{}", &text[..spot.start], &text[spot.end..])
+        };
+        assert_eq!(drop("one two\nthree\n", 3), "one two\n\nP\n\nthree\n");
+        assert_eq!(drop("one\n\ntwo", 4), "one\nP\n\ntwo");
+        assert_eq!(drop("one", 1), "one\n\nP");
+        assert_eq!(drop("", 0), "P");
+    }
 
     #[test]
     fn short_selection_names_the_note() {

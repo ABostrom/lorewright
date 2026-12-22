@@ -51,4 +51,11 @@ mod tests {
         let cut = lorewright_core::visibility::cut_with(md, Trust::Public, &h);
         assert_eq!(cut, "Open.\n\n## After\nShown.");
     }
+
+    #[test]
+    fn a_comment_in_code_does_not_end_the_section() {
+        let md = "Open.\n## Behind the screen\n```\n# roll\n```\nSecret.\n## After\nShown.";
+        let cut = lorewright_core::visibility::cut_with(md, Trust::Public, &hidden(md));
+        assert_eq!(cut, "Open.\n## After\nShown.");
+    }
 }

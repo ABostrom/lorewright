@@ -20,6 +20,10 @@ open on one vault if you like. Lorewright notices changes made outside it and re
 
 ## Steps
 
+**First**, open the vault with **Open vault…** and click **Set up…** in the bar at the top. It offers a
+trait for each folder whose name says what is in it, such as `People` or `Cities`. Tick the ones you
+want. Notes you leave out stay as they are, and the checker doesn't count them as problems.
+
 **What carries over as it is**
 
 - Notes, folders, YAML frontmatter, `[[wikilinks]]` with `|display text` and `#heading` or `#^block`
@@ -38,14 +42,14 @@ open on one vault if you like. Lorewright notices changes made outside it and re
   ([[The checker]]).
 - **Every change is undoable**, even renames across a hundred notes, even after a restart
   ([[Undo and the journal]]).
-- **Renames are safe**: every link, display text, anchor and map pin follows ([[Rename and move notes]]).
+- **Renames are safe**: every link (wikilinks and Markdown's `[text](note.md)`), anchor and map pin
+  follows ([[Rename and move notes]]).
 - **Built in, not plugins:** maps, timeline, calendar, family trees, generators, handouts, git
   sync and a website.
 - **Settings are the app's**, kept in `%APPDATA%\Lorewright`, not in the vault.
 
 **Obsidian things it doesn't do (yet)**: community plugins (Lorewright has its own
-[[Packages|plugins]]), Dataview queries in notes (use [[Saved views]]), Canvas, and Markdown-style
-`[text](note.md)` links are not rewritten on rename.
+[[Packages|plugins]]), Dataview queries in notes (use [[Saved views]]), and Canvas.
 
 ## What next
 

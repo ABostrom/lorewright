@@ -74,7 +74,15 @@ pub enum PackageCmd {
 /// The catalogue, and where it was read from.
 fn index() -> Result<(Index, String), String> {
     let src = catalogue::index_source();
-    Ok((catalogue::fetch(&src)?, src))
+    match catalogue::fetch(&src) {
+        Ok(index) => Ok((index, src)),
+        Err(e) if catalogue::unpublished(&src, &e) => Err(
+            "the catalogue of shared plugins isn't open yet. `lorewright package install <folder>` \
+             installs one you have"
+                .into(),
+        ),
+        Err(e) => Err(e),
+    }
 }
 
 fn word(s: &Status) -> String {

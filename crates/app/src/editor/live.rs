@@ -309,7 +309,7 @@ impl NoteEditor {
         }
         let source = blocks::dedent(self.live.source(i));
         let drawn = self.drawn_block(&source, &mut to.missing);
-        let shown = self.to_shown(&self.live.footnotes.raise(&drawn), cx);
+        let shown = self.shown(&self.live.footnotes.raise(&drawn), cx);
         let md = shown.text;
         // The words of a footnote nothing refers to aren't drawn.
         if md.trim().is_empty() || footnotes::is_written(&md) {
@@ -641,6 +641,11 @@ impl NoteEditor {
         self.editor.update(cx, |e, cx| {
             e.set_selected_range_with_direction(from.min(at)..from.max(at), at < from, cx)
         });
+    }
+
+    /// The place in the note's text that is drawn at a point. None where the text field is.
+    pub(super) fn live_place(&self, at: Point<Pixels>, cx: &App) -> Option<usize> {
+        self.spot(at, cx).map(|s| s.at)
     }
 
     /// What of the note is at a point of the column. None in the gap.

@@ -9,7 +9,7 @@ use lorewright_core::{Vault, visibility};
 use lorewright_panel::{Driver, Request};
 use lorewright_plugin::contract::{Contract, Function, Problem, Seat};
 use lorewright_plugin::{
-    CommandCx, Disk, Hidden, Hides, Info, JobCx, Kind, Plugin, Plugins, Settings, Trust,
+    CommandCx, Disk, Hidden, Hides, ImportCx, Info, JobCx, Kind, Picture, Plugin, Plugins, Settings, Trust,
 };
 use lorewright_plugin_host::{Package, pack};
 
@@ -472,4 +472,22 @@ fn a_release_comes_compiled_and_says_when_that_code_is_no_use() {
     let toml = toml.replacen("version = \"", "version = \"9", 1);
     std::fs::write(to.path().join("plugin.toml"), toml).unwrap();
     assert!(load().try_out().unwrap_err().contains("plugin.toml"));
+}
+
+#[test]
+fn an_imported_note_brings_its_pictures_names() {
+    let p = package!();
+    let (dir, v) = vault();
+    let source = dir.path().join("export.txt");
+    std::fs::write(&source, "A door.").unwrap();
+    let importers = p.importers();
+    let options = Default::default();
+    let cx = ImportCx::new(&v, None, &source, &options, "one-note");
+    let notes = importers[0].call(&cx).unwrap();
+    assert_eq!(notes[0].body, "A door.");
+    let want = [
+        Picture::new("a/1.png", "Edda.png"),
+        Picture::new("b.png", "Door.png"),
+    ];
+    assert_eq!(notes[0].pictures, want);
 }

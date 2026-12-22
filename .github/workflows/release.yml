@@ -23,23 +23,19 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  windows:
-    runs-on: windows-latest
+  # Worked out once, so the Windows app and the Linux CLI of one build carry the same version.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: The core as WebAssembly (for `lorewright site`)
-        uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen@0.2.130
-      - run: rustup target add wasm32-unknown-unknown wasm32-wasip2 && sh scripts/build-web.sh
-        shell: bash
       # Tagged builds are the "stable" channel; builds from main are "latest" pre-releases and
       # sort just above the newest tag (v1.0.0 -> 1.0.1-pre.<run>), so both channels move forward.
       # Until the release named in COMING is tagged, they are its pre-releases (2.0.0-pre.<run>),
       # below it, so that a copy on "latest" goes on to it.
       - name: Version (the tag's version on v* tags, else just above the newest tag)
+        id: version
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -66,9 +62,28 @@ jobs:
               v="$a.$b.$((c + 1))-pre.$n"
             fi
           fi
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-          # Stamp it into the build, so the app's log and file details match the installer.
-          sed -i "0,/^version = \".*\"/s//version = \"$v\"/" Cargo.toml
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: The core as WebAssembly (for `lorewright site`)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip2 && sh scripts/build-web.sh
+        shell: bash
+      # So the app's log, `lorewright-cli --version` and the file details match the installer.
+      - name: Stamp the version into the build
+        shell: bash
+        run: |
+          sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" Cargo.toml
           grep -m1 '^version' Cargo.toml
       - name: Build
         run: cargo build --release -p lorewright-app -p lorewright
@@ -79,6 +94,8 @@ jobs:
           Copy-Item target/release/lorewright-app.exe dist/Lorewright/Lorewright.exe
           Copy-Item target/release/lorewright.exe dist/Lorewright/lorewright-cli.exe
           Copy-Item README.md, LICENSE dist/Lorewright/
+          # The spelling dictionaries ask for their notice to come with them.
+          Copy-Item assets/dictionaries/LICENSE dist/Lorewright/LICENSE-dictionaries.txt
           # Lorewright's own plugins as packages, which the app and the CLI find beside themselves.
           cargo run --release -p lorewright-plugin-host --example pack -- packages dist/Lorewright/packages --compile x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -140,7 +157,10 @@ jobs:
 
   # The CLI for Linux, so a vault's CI can build its website: `lorewright site --public`.
   linux-cli:
+    needs: version
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -151,6 +171,11 @@ jobs:
           tool: wasm-bindgen@0.2.130
       - run: rustup target add wasm32-unknown-unknown wasm32-wasip2 && sh scripts/build-web.sh
         shell: bash
+      - name: Stamp the version into the build
+        shell: bash
+        run: |
+          sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" Cargo.toml
+          grep -m1 '^version' Cargo.toml
       - run: cargo build --release -p lorewright
       - name: Package, with Lorewright's own plugins beside the program
         run: |

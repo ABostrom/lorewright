@@ -43,6 +43,9 @@ The open note, in one of four modes (**Ctrl E** cycles them):
 - **Right-click** on selected text lists what the switched-on plugins offer for it first (the
   experimental Claim tools plugin's "Make it a false claim", "Make it a secret truth", "Make it an open
   question"), then Cut, Copy and Paste. Each runs as one undoable change.
+- **Pictures**: paste one, or drop picture files on the note ([[Pictures and embeds]]).
+- **Spelling**: misspelled words are underlined in Markdown and Split; right-click one to correct it
+  ([[Spelling]]).
 - **Edits from elsewhere**: when the file changes on disk (Obsidian, git, the command line), the
   editor shows the new text and your cursor keeps its place.
 - **Edits from elsewhere while you type**: your typing stays, and a bar over the note asks which text
