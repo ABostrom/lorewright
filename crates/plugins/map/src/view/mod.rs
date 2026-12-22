@@ -30,7 +30,8 @@ mod edit;
 mod nav;
 mod panels;
 
-use edit::round;
+use crate::edit::{Shape, round};
+use crate::kinds::KINDS;
 
 /// The card by a clicked place: its width, and about its tallest.
 const PEEK_W: f32 = 280.;
@@ -119,32 +120,6 @@ pub struct MapView {
     _subs: Vec<Subscription>,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Shape {
-    Point,
-    Line,
-    Area,
-}
-
-impl Shape {
-    /// What a note of these traits is usually drawn as.
-    fn for_traits(traits: &[String]) -> Shape {
-        match traits.first().map(String::as_str) {
-            Some("waterway" | "range") => Shape::Line,
-            Some("region" | "continent" | "feature" | "realm") => Shape::Area,
-            _ => Shape::Point,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Shape::Point => "a point",
-            Shape::Line => "a line",
-            Shape::Area => "an area",
-        }
-    }
-}
-
 struct Grab {
     place: usize,
     /// (part, corner), or None to move the whole place.
@@ -172,29 +147,12 @@ struct Drawing {
     stops: Vec<usize>,
 }
 
-/// The legend's kinds, in order: (trait, label). Places whose note has none of these are "other";
-/// places with no note yet are "unwritten".
-const KINDS: &[(&str, &str)] = &[
-    ("settlement", "Settlements"),
-    ("landmark", "Landmarks"),
-    ("region", "Regions"),
-    ("continent", "Continents"),
-    ("feature", "Forests, deserts…"),
-    ("range", "Mountains"),
-    ("waterway", "Rivers and seas"),
-    ("other", "Other"),
-    ("unwritten", "No note yet"),
-];
-
 /// Which legend kind a place belongs to.
 fn kind_of(p: &Place) -> &'static str {
     if p.note.is_none() {
         return "unwritten";
     }
-    p.traits
-        .iter()
-        .find_map(|t| KINDS.iter().find(|(k, _)| k == t).map(|(k, _)| *k))
-        .unwrap_or("other")
+    crate::kinds::of(&p.traits)
 }
 
 /// Makes the panel for the app.

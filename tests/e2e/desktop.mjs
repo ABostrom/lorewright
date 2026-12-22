@@ -179,7 +179,8 @@ await test("shows the map", async () => {
   shot(grab("desktop-map"), "desktop-map");
 });
 
-await test("moves a place on the map and saves it", async () => {
+/// Drag Millford down and right on the map that is showing, and save.
+async function moveMillford(picture) {
   const data = join(vault, "maps", "world.json");
   const before = JSON.parse(readFileSync(data, "utf8")).features.Millford.at;
   await clickText("Fit");
@@ -197,7 +198,7 @@ await test("moves a place on the map and saves it", async () => {
   for (let i = 1; i <= 8; i++) { x("mousemove", String(px + i * 8), String(py + i * 4)); await sleep(30); }
   x("mouseup", "1");
   await sleep(600);
-  grab("desktop-map-moved");
+  grab(picture);
   await clickText("Save");
   const end = Date.now() + 6000;
   let after = before;
@@ -208,7 +209,9 @@ await test("moves a place on the map and saves it", async () => {
   }
   assert(after[0] > before[0] && after[1] > before[1], `Millford did not move right and down (${before} -> ${after})`);
   await clickText("Editing");
-});
+}
+
+await test("moves a place on the map and saves it", () => moveMillford("desktop-map-moved"));
 
 await test("generates two villagers and locks them in", async () => {
   const before = readdirSync(join(vault, "docs", "Societies")).length;
@@ -431,6 +434,14 @@ await test("2.0 panels take the old ones' places when they are switched on", asy
   await waitFor("mentioned in the text", 15000, { right: 340 });
   await waitFor("Two steps out", 15000, { right: 340 });
   grab("desktop-new-graph");
+});
+
+await test("the 2.0 map moves a place and saves it, like the old one", async () => {
+  // With another note open, so that the tools don't say Millford too.
+  await clickText("Greyvale", { before: 330 });
+  await openView("Map");
+  await sleep(1500);
+  await moveMillford("desktop-new-map");
 });
 
 await test("the 2.0 History and Publish panels read git through the app", async () => {
