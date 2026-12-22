@@ -415,13 +415,23 @@ fn run_status(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     Ok(out)
 }
 
+/// What reaches the repository or the remote can't be shown first, so a dry run refuses it.
+fn not_dry(cx: &CommandCx, what: &str) -> Result<(), String> {
+    if cx.dry_run {
+        return Err(format!("This is a dry run, so nothing was {what}."));
+    }
+    Ok(())
+}
+
 fn run_pull(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     words(args, &[])?;
+    not_dry(cx, "brought in")?;
     git::pull(cx.root)
 }
 
 fn run_publish(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let w = words(args, &[])?;
+    not_dry(cx, "published")?;
     let message = w.message.unwrap_or_else(|| "Edits in Lorewright".into());
     git::publish(cx.root, &w.files, &message)
 }
@@ -441,6 +451,7 @@ fn run_sync(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             .map(|(name, sha, subject)| format!("{name}  {sha}  {subject}\n"))
             .collect());
     }
+    not_dry(cx, "synced")?;
     let round = sync::Round {
         commit: w.files,
         message: w.message.unwrap_or_default(),
@@ -463,6 +474,24 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn a_dry_run_leaves_git_alone() {
+        let vault = lorewright_core::Vault::empty();
+        let cx = CommandCx {
+            dry_run: true,
+            ..CommandCx::new(std::path::Path::new("/nowhere"), &vault, None, "publish")
+        };
+        let runs: [(&dyn Fn(&CommandCx, &[String]) -> _, &str); 3] = [
+            (&run_pull, "brought in"),
+            (&run_publish, "published"),
+            (&run_sync, "synced"),
+        ];
+        for (run, what) in runs {
+            let said: Result<String, String> = run(&cx, &[]);
+            assert_eq!(said, Err(format!("This is a dry run, so nothing was {what}.")));
+        }
     }
 
     #[test]
