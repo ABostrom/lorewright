@@ -465,8 +465,14 @@ fn places_are_dragged_only_while_editing_and_saved_as_one_change() {
     d.click("into-map:1");
     assert_eq!(canvas(&d), "map:World");
     assert!(d.shows("Save (or undo) your edits"));
-    // A place added to the file meanwhile stays in it.
+    // What else changes in the file meanwhile stays as it is there.
     let mut meanwhile = on_disk(dir.path());
+    assert!(meanwhile.contains_key("River"));
+    let moved = Feature::Line {
+        parts: vec![vec![[0.8, 0.1], [0.9, 0.2]]],
+        label: None,
+    };
+    meanwhile.insert("River".into(), moved.clone());
     meanwhile.insert("Inn".into(), Feature::Point { at: [0.3, 0.3] });
     map::save(&dir.path().join("maps/world.json"), &meanwhile).unwrap();
     d.asked();
@@ -477,6 +483,7 @@ fn places_are_dragged_only_while_editing_and_saved_as_one_change() {
     assert!(d.shows("Saved 1 place(s); 2 note(s) redrawn"), "{:?}", d.words());
     let now = on_disk(dir.path());
     assert_eq!(now["Town"], Feature::Point { at: [0.25, 0.6] });
+    assert_eq!(now["River"], moved);
     assert!(now.contains_key("Inn") && names(&d).contains(&"Inn".to_string()));
     assert!(dir.path().join("images/maps/places/Town map.jpg").is_file());
     let note = std::fs::read_to_string(dir.path().join("docs/Town.md")).unwrap();

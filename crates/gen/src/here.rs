@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 
+use lorewright_map_api::places::{Map, Place};
 use lorewright_map_data::map::{Feature, Pt};
 
 use crate::World;
@@ -35,6 +36,22 @@ impl Here {
     pub fn get(&self, key: &str) -> Vec<String> {
         self.facts.get(key).cloned().unwrap_or_default()
     }
+}
+
+/// The places of a map, as shapes that can be measured.
+pub fn features(map: &Map) -> BTreeMap<String, Feature> {
+    let shape = |p: &Place| {
+        let (parts, label) = (p.parts.clone(), p.label);
+        match p.kind.as_str() {
+            "point" => p.at.map(|at| Feature::Point { at }),
+            "line" => Some(Feature::Line { parts, label }),
+            "area" => Some(Feature::Area { parts, label }),
+            _ => None,
+        }
+    };
+    (map.places.iter())
+        .filter_map(|(name, p)| Some((name.clone(), shape(p)?)))
+        .collect()
 }
 
 fn dist_seg(p: Pt, a: Pt, b: Pt) -> f64 {

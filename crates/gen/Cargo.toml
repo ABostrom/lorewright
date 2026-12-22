@@ -7,7 +7,9 @@ license.workspace = true
 
 [dependencies]
 lorewright-core = { path = "../core" }
+lorewright-map-api = { path = "../plugins/map/api" }
 lorewright-map-data = { path = "../plugins/map/data" }
+lorewright-plugin = { path = "../plugin" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 regex.workspace = true
 serde.workspace = true

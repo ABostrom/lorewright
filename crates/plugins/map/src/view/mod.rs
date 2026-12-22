@@ -55,9 +55,6 @@ struct Loaded {
     image: PathBuf,
     size: (f32, f32),
     places: Vec<Place>,
-    /// The names in the file when it was read: a name in the file now that isn't here was added
-    /// since (by a generator, the CLI), and saving keeps it.
-    known: BTreeSet<String>,
 }
 
 pub struct MapView {
@@ -278,7 +275,6 @@ impl MapView {
             })
             .collect();
         self.status = format!("{} places", places.len());
-        let known: BTreeSet<String> = places.iter().map(|p| p.name.clone()).collect();
         let image = files.image.clone();
         let full = files.image.clone();
         let data = files.data.clone();
@@ -293,7 +289,6 @@ impl MapView {
                             image: full,
                             size,
                             places,
-                            known,
                         });
                         if v.zoom == 0. {
                             v.zoom = 0.25;

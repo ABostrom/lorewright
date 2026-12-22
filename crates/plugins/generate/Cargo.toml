@@ -22,4 +22,6 @@ serde_json.workspace = true
 gpui-kit = { version = "1", optional = true }
 
 [dev-dependencies]
+lorewright-map = { path = "../map" }
+lorewright-map-ink = { path = "../map-ink" }
 tempfile = "3"
