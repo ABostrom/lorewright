@@ -18,7 +18,7 @@ use crate::{Args, Callout, Command, Effect, Handler, Kind, Needs, Plugin, Settin
 /// The version of the plugin interface this build speaks. It runs plugins built for the same major
 /// version and a minor one no newer than its own; while there is a `-` in it, the interface is still
 /// changing and only the very same one will do.
-pub const API: &str = "2.0.0-rc.1";
+pub const API: &str = "2.0.0";
 
 fn yes() -> bool {
     true
