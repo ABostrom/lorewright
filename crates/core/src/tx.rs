@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::check::check;
+use crate::check::check_errors;
 use crate::hook::{self, HookCx};
 use crate::note::Note;
 use crate::types::Schema;
@@ -199,7 +199,7 @@ impl<'a> Tx<'a> {
                 let mut next = self.vault.clone();
                 next.put_many(edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
                 next.plan_files(edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
-                let (was, now) = (check(self.vault, schema), check(&next, schema));
+                let (was, now) = (check_errors(self.vault, schema), check_errors(&next, schema));
                 added = crate::check::new_errors(&was, &now);
                 crate::check::error_counts(&was, &now)
             }
