@@ -803,7 +803,8 @@ one go and records it so `lorewright undo` takes it back.
    `new`, `rename`, `move`, `retype`, `write`. Hand edits skip the paired links, the checker and
    undo. Body prose may be edited by hand, but `write --section` is safer.
 2. **Read narrow.** `context` or `outline` first, then `get --fields a,b` or `get --section
-   <heading>`, and `query ... --select a,b`. Whole notes only when you need the prose.
+   <heading>`, and `query ... --select a,b`. `outline` gives each section's size: read a
+   long one with `--brief`, or in parts with `--limit 20000` and the `--from` it ends with.
 3. **Use `--json`** whenever you will parse the answer. A change prints
    `{"status": "written"|"dry-run"|"unchanged"|"refused", "files": [...], "did": [...],
    "errors_before": n, "errors_after": n}`, with `"why"` naming the new errors if it adds any.

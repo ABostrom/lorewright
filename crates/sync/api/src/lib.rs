@@ -66,6 +66,8 @@ pub const SINCE: Function<Since, Vec<Changed>> = Function::new(HISTORY, "1.0", "
 pub const REPOSITORY: Function<All, Repository> = Function::new(REPO, "1.0", "repository");
 /// Whether a commit, tag or branch is in the repository, and which commit that is.
 pub const COMMIT: Function<Named, Commit> = Function::new(REPO, "1.0", "commit");
+/// The same for many names in one go, which costs no more than one. Since 1.2.
+pub const COMMITS: Function<Names, Commits> = Function::new(REPO, "1.2", "commits");
 /// The files under a folder of the repository: those git keeps, and new ones it doesn't ignore.
 /// Since 1.1 it can be asked for several folders at once.
 pub const FILES: Function<Under, Files> = Function::new(REPO, "1.1", "files");
@@ -394,6 +396,20 @@ pub struct Named {
 pub struct Commit {
     /// Its full name; None when the repository has no such commit.
     pub sha: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Names {
+    /// Commits, tags or branches.
+    pub commits: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Commits {
+    /// The full name of each asked for, in the same order; None when the repository has no such commit.
+    pub shas: Vec<Option<String>>,
 }
 
 /// End one written out with `..Default::default()`: it may gain fields.

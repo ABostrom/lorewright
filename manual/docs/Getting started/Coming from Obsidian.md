@@ -27,7 +27,7 @@ want. Notes you leave out stay as they are, and the checker doesn't count them a
 **What carries over as it is**
 
 - Notes, folders, YAML frontmatter, `[[wikilinks]]` with `|display text` and `#heading` or `#^block`
-  anchors, `![[embeds]]`, `aliases:`, `tags:` and `#tags`, callouts (`> [!note]`, folding with `-` and `+`), `==highlights==`, footnotes and
+  anchors, `![[embeds]]`, `aliases:`, `tags:` and `#tags`, callouts (`> [!note]`, folding with `-` and `+`), `==highlights==`, footnotes, maths (`$x^2$`) and
   `%% comments %%`. See [[Wikilinks]] and [[Callouts and comments]].
 - Templates: a trait can name the Obsidian template it came from ([[Templates]]).
 - The Timelines plugin's `aat-event-start-date` keys are read as dates ([[Dates]]).

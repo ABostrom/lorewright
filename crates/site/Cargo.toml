@@ -5,9 +5,15 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
+[features]
+default = ["maths"]
+# Maths as pictures; without it, as the TeX that was written.
+maths = ["lorewright-maths/draw"]
+
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-dataview = { path = "../dataview" }
+lorewright-maths = { path = "../maths", default-features = false }
 lorewright-calendar-model = { path = "../calendar-model" }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 regex.workspace = true

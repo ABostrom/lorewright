@@ -69,7 +69,7 @@ pub fn search(vault: &Vault, query: &str, limit: usize) -> Vec<Hit> {
 
 /// `s` lowercased without apostrophes, so "doesnt" finds "doesn't" and "lions" finds "Lion's";
 /// with, for each byte of the result, the byte in `s` it came from.
-fn fold(s: &str) -> (String, Vec<usize>) {
+pub(crate) fn fold(s: &str) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(s.len());
     let mut from = Vec::with_capacity(s.len());
     for (b, c) in s.char_indices() {
@@ -86,7 +86,7 @@ fn fold(s: &str) -> (String, Vec<usize>) {
 }
 
 /// `line` trimmed and cut to about WIDTH characters, keeping byte offset `at` in view.
-fn snippet(line: &str, at: usize) -> String {
+pub(crate) fn snippet(line: &str, at: usize) -> String {
     let chars: Vec<(usize, char)> = line.char_indices().collect();
     let pos = chars.iter().position(|(b, _)| *b >= at).unwrap_or(0);
     if chars.len() <= WIDTH {
@@ -187,7 +187,7 @@ pub struct Mention {
 }
 
 /// The note's name and aliases, longest first, skipping any too short to mean anything alone.
-fn names_of(vault: &Vault, i: usize) -> Vec<String> {
+pub(crate) fn names_of(vault: &Vault, i: usize) -> Vec<String> {
     let n = &vault.notes[i];
     let mut names = vec![n.stem.clone()];
     if let Some(a) = n.field("aliases") {

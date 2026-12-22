@@ -6,11 +6,17 @@
 //! wiki kept as its own repository inside the code it describes.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    git_told(root, args, String::new())
+}
+
+/// [`git`], with something to read on its standard input.
+fn git_told(root: &Path, args: &[&str], told: String) -> Result<String, String> {
     let mut cmd = Command::new("git");
     // The repository's own config can run programs (fsmonitor, hooks, filters): switch off what
     // a read-only query could set off, and skip the system-wide config.
@@ -28,9 +34,23 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("can't run git (is it installed?): {e}"))?;
+    let run = |mut cmd: Command| {
+        if told.is_empty() {
+            return cmd.output();
+        }
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn()?;
+        // Written on the side: git answers as it reads, and would wait for us to take the answers.
+        let mut to = child.stdin.take().expect("it was piped");
+        let writer = std::thread::spawn(move || to.write_all(told.as_bytes()));
+        let out = child.wait_with_output();
+        // One that stopped reading early says why itself.
+        let _ = writer.join();
+        out
+    };
+    let out = run(cmd).map_err(|e| format!("can't run git (is it installed?): {e}"))?;
     if !out.status.success() {
         return Err(format!(
             "git {}: {}",
@@ -121,6 +141,24 @@ pub fn commit(root: &Path, rev: &str) -> Option<String> {
     let commit = format!("{}^{{commit}}", safe_rev(rev).ok()?);
     let sha = git(root, &["rev-parse", "--verify", "--quiet", &commit]).ok()?;
     Some(sha.trim().to_string())
+}
+
+/// [`commit`] for many revisions, starting git once.
+pub fn commits(root: &Path, revs: &[String]) -> Result<Vec<Option<String>>, String> {
+    let asked: Vec<&str> = revs.iter().filter_map(|r| safe_rev(r).ok()).collect();
+    if asked.is_empty() {
+        return Ok(vec![None; revs.len()]);
+    }
+    let told = asked.iter().map(|r| format!("{r}^{{commit}}\n")).collect();
+    let said = git_told(root, &["cat-file", "--batch-check"], told)?;
+    // A line for each: `<sha> commit <size>`, or `<name> missing` (or `ambiguous`).
+    let sha = |line: &str| match line.split(' ').collect::<Vec<_>>()[..] {
+        [sha, "commit", _] => Some(sha.to_string()),
+        _ => None,
+    };
+    let mut lines = said.lines();
+    let mut answer = |r: &String| safe_rev(r).ok().and_then(|_| lines.next()).and_then(sha);
+    Ok(revs.iter().map(&mut answer).collect())
 }
 
 pub fn has_commit(root: &Path, rev: &str) -> bool {
@@ -238,6 +276,40 @@ mod tests {
         for bad in ["../x", "/etc", "a\\b"] {
             assert!(Within::of(&[bad.to_string()]).is_err());
         }
+    }
+
+    #[test]
+    fn many_names_are_told_apart_in_one_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        git(root, &["init", "-q"]).unwrap();
+        let me = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        let first = ["commit", "-q", "--allow-empty", "-m", "One"];
+        git(root, &[&me[..], &first[..]].concat()).unwrap();
+        git(root, &[&me[..], &["tag", "-a", "v1", "-m", "v1"][..]].concat()).unwrap();
+        let sha = head(root).unwrap();
+        let names = [
+            "deadbeef1",
+            &sha[..9],
+            "--all",
+            "v1",
+            "no such",
+            "HEAD",
+            "HEAD^{tree}",
+        ];
+        let one = Some(sha.clone());
+        let want = [None, one.clone(), None, one.clone(), None, one, None];
+        assert_eq!(commits(root, &names.map(String::from)).unwrap(), want);
+        assert_eq!(names.map(|n| commit(root, n)), want);
+        assert_eq!(commits(root, &[]).unwrap(), []);
+        // More than a pipe holds, both ways.
+        let many = vec![sha.clone(); 5000];
+        assert!(
+            commits(root, &many)
+                .unwrap()
+                .iter()
+                .all(|s| s.as_ref() == Some(&sha))
+        );
     }
 
     #[test]

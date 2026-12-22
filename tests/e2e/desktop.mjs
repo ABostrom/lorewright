@@ -130,6 +130,16 @@ await test("opens the vault", async () => {
   shot(grab("desktop-open"), "desktop-open");
 });
 
+await test("search inside notes opens one from a misspelt description (Ctrl Shift F)", async () => {
+  key("ctrl+shift+f");
+  await sleep(400);
+  type("three mils on a frod");
+  await sleep(1500);
+  shot(grab("desktop-search"), "desktop-search");
+  key("Return");
+  await waitFor("downriver of Greyvale");
+});
+
 await test("opens a note with Go to note (Ctrl K)", async () => {
   key("ctrl+k");
   await sleep(400);

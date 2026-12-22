@@ -23,7 +23,7 @@ verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 
 The open note, in one of four modes (**Ctrl E** cycles them):
 
-- **Preview**: the note as it reads, links clickable, pictures in place, `==highlights==` marked, footnotes (`[^1]` and `^[inline]`) numbered and listed at the end, callouts drawn and folding (a callout type a plugin gives meaning to, like `[!truth]`, in that plugin's colour).
+- **Preview**: the note as it reads, links clickable, pictures in place, `==highlights==` marked, footnotes (`[^1]` and `^[inline]`) numbered and listed at the end, maths (`$x^2$`, or `$$...$$` on its own) drawn, callouts drawn and folding (a callout type a plugin gives meaning to, like `[!truth]`, in that plugin's colour).
 - **Live**: the preview, but you can type in it. The paragraph, heading, list item or table your
   cursor is in shows its Markdown; everything else shows as it reads.
 - **Split**: Markdown on the left, preview on the right.

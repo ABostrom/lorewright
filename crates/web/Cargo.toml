@@ -12,6 +12,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-calendar-model = { path = "../calendar-model" }
-lorewright-site = { path = "../site" }
+lorewright-site = { path = "../site", default-features = false }
 wasm-bindgen = "=0.2.130"
 serde_json.workspace = true

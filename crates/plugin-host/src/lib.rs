@@ -19,10 +19,12 @@ mod news;
 pub mod pack;
 mod panel;
 mod scope;
+mod together;
 
 pub use adapter::Package;
 pub use instance::with_limit;
 pub use lorewright_plugin::manifest::Manifest;
+pub use together::put_together;
 
 /// The functions `plugin.wit` describes, from the host's side.
 mod wit {

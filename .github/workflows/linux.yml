@@ -1,0 +1,92 @@
+# Builds the Linux app (an AppImage that updates itself) and the command line tool, and opens the app
+# to see that it works. release.yml calls this and publishes what it makes; a pull request that
+# changes how it is packaged tries it first.
+name: linux
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/linux.yml
+      - scripts/*linux*
+      - crates/app/src/update.rs
+      - crates/plugin-host/src/engine.rs
+      - crates/plugin-host/src/pack.rs
+      - crates/plugin-host/src/together.rs
+permissions:
+  contents: read
+# Only for a pull request: called from release.yml, that one says what waits for what.
+concurrency:
+  group: linux-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # An old system, because what is built here runs on ones as old as it or newer (its glibc is 2.35).
+    container: ubuntu:22.04
+    env:
+      VERSION: ${{ inputs.version || format('0.0.1-try.{0}', github.run_number) }}
+    steps:
+      - name: Tools, and the libraries the app is built with
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            build-essential ca-certificates curl dotnet-sdk-8.0 file git jq patchelf pkg-config squashfs-tools unzip \
+            libfontconfig-dev libfreetype-dev libvulkan-dev libwayland-dev libx11-xcb-dev \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: The core as WebAssembly (for `lorewright site`)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - run: sh scripts/build-web.sh
+      - name: Stamp the version into the build
+        run: |
+          sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" Cargo.toml
+          grep -m1 '^version' Cargo.toml
+      - run: scripts/package-linux.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lorewright-linux
+          path: |
+            dist/releases-linux
+            dist/lorewright-linux-x64.tar.gz
+
+  # On a newer system than it was built on, without the libraries it was built with.
+  try:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lorewright-linux
+          path: dist
+      - name: A display and a software graphics card
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            xvfb imagemagick mesa-vulkan-drivers libxkbcommon0
+      - name: Open the app
+        timeout-minutes: 5
+        run: scripts/try-linux-app.sh dist/releases-linux/Lorewright.AppImage manual screen.png
+      - name: The command line tool
+        run: |
+          mkdir tool && tar -xzf dist/lorewright-linux-x64.tar.gz -C tool
+          tool/lorewright --version
+          tool/lorewright plugins --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lorewright-linux-screen
+          path: screen.png
