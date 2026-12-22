@@ -1,0 +1,6 @@
+# How to do one thing, step by step.
+name = "guide"
+body = ["Before you start", "Steps"]
+
+[fields]
+uses = { type = "list<link>", to = ["page"], note = "the pages to read for more" }

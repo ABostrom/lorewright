@@ -4613,6 +4613,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-code-wiki"
+version = "0.1.0"
+dependencies = [
+ "lorewright-code-wiki-api",
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-sync-api",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-code-wiki-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-plugin",
+ "serde",
+]
+
+[[package]]
 name = "lorewright-core"
 version = "0.1.0"
 dependencies = [
@@ -5012,6 +5034,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-browser",
  "lorewright-calendar",
+ "lorewright-code-wiki",
  "lorewright-core",
  "lorewright-details",
  "lorewright-exchange",
@@ -5118,6 +5141,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-sync-api",
  "serde",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -5140,6 +5164,7 @@ dependencies = [
  "lorewright-plugin-host",
  "lorewright-sync",
  "lorewright-sync-api",
+ "serde",
  "serde_json",
  "tempfile",
 ]

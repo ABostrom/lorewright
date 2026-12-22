@@ -40,4 +40,4 @@ TOML files and folders of them, each described on its own page.
 ## Example
 
 This manual has `queries.toml` (saved views such as "Commands that write" and "Pages still
-drafts") and `repo.toml` (so [[code-wiki]] can tell when a page's code changed).
+drafts") and `repo.toml` (so [[Code wiki]] can tell when a page's code changed).

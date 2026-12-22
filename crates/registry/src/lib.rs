@@ -54,6 +54,7 @@ fn list() -> Vec<Entry> {
         Native(&lorewright_print::PRINT),
         Plain(&lorewright_calendar::CALENDAR),
         Native(&lorewright_sync_plugin::SYNC),
+        Native(&lorewright_sync_plugin::REPO),
         Plain(&lorewright_publish::PUBLISH),
         Plain(&lorewright_publish::HISTORY),
         Native(&lorewright_exchange::EXCHANGE),
@@ -61,6 +62,7 @@ fn list() -> Vec<Entry> {
         Plain(&lorewright_import::IMPORT),
         Native(&lorewright_site_plugin::SITE),
         Plain(&lorewright_rpg_pack::RPG_PACK),
+        Plain(&lorewright_code_wiki::CODE_WIKI),
         // Experimental, off by default.
         Plain(&lorewright_stamp::STAMP),
         Plain(&lorewright_writing_aids::WRITING_AIDS),
@@ -370,7 +372,6 @@ mod tests {
             "crates/plugin-host/test-plugin",
             "examples/status-checks",
             "examples/csv-export",
-            "examples/code-wiki",
         ] {
             match pack::build(&root.join(krate), &to) {
                 Ok(made) => out.push(Package::load(&to.join(&made[0].id), true).unwrap()),

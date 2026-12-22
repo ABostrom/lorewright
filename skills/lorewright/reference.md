@@ -4,7 +4,7 @@ Written by `lorewright agents` from the CLI itself. `lorewright commands --json`
 
 ## Options every command takes
 
-- `--root <path>`: The vault's repo root (holds docs/ and .types/) (default .)
+- `--root <path>`: The vault's folder: it holds .types/, and the notes in docs/ or, without one, anywhere in it (default .)
 - `--json`: Machine-readable output
 - `--dry-run`: Show what a change would do (a diff) and write nothing
 - `--force`: Write even if the checker would report more errors afterwards
@@ -31,6 +31,27 @@ lorewright commands get --json
 ```
 
 Changes: nothing (read only). From: built-in.
+
+### init
+
+Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off
+
+```
+lorewright init [--preset <lore|wiki>] [--type <trait>]
+```
+
+The folder may hold notes already, in docs/ or at its top level; they stay where they are
+
+- `--preset <lore|wiki>`: What the vault is for: lore or wiki (default lore)
+- `--type <trait>`: Give this trait to every note that has none (`lorewright undo` takes it back)
+
+```
+lorewright init
+lorewright init --preset wiki --type page
+lorewright --root ../handbook init --preset wiki --dry-run
+```
+
+Changes: files outside the notes. From: built-in.
 
 ### agents
 

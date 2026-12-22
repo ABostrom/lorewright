@@ -7,7 +7,7 @@ description: Read, search, link and edit a Lorewright vault (an Obsidian-style w
 
 A Lorewright vault is a folder of Markdown notes under `docs/`. Each note's frontmatter lists its
 traits (`components: [settlement]`), and each trait's schema in `.types/` says which fields it has
-and what each link field must point at. Notes are linked by name (`[[Millford]]`), and many links
+and what each link field must point at. Notes are linked by name (`[[Name]]`), and many links
 come in pairs (a settlement's `province` and its region's `settlements`).
 
 The `lorewright` CLI reads and changes the vault through the same core as the Lorewright app. It
@@ -63,8 +63,8 @@ lorewright get Millford --section History
 Make and change notes:
 ```
 lorewright new settlement Ashford --set province=Greyvale size=village --dry-run
-lorewright new character "Mira Vey" --from "House Vey"        # house, affiliation, folder from context
-lorewright write Ashford --section Description "A ford town under the grey hills."
+lorewright new character "Mira Vey" --from "House Vey"        # links and folder from context
+lorewright write Ashford --section History "What to say there."
 lorewright set Ashford province Greyvale                      # the region's settlements list follows
 lorewright add Ashford tags river market
 lorewright set status draft --where 'settlement && status == stub' --dry-run
@@ -76,9 +76,10 @@ lorewright undo                                               # take the last ch
 Many changes as one (`lorewright apply --help` lists every op):
 ```
 lorewright apply - <<'EOF'
-{"op":"new","traits":["settlement"],"name":"Ashwick","set":{"province":"Greyvale"}}
-{"op":"write","note":"Ashwick","section":"History","text":"Built where the old ford was."}
-{"op":"add","where":"house == [[House Vey]]","field":"tags","items":["vey"]}
+{"op":"new","traits":["settlement"],"name":"Ashwick"}
+{"op":"set","note":"Ashwick","field":"province","values":["Greyvale"]}
+{"op":"write","note":"Ashwick","text":"What there is to say."}
+{"op":"add","where":"settlement && status == stub","field":"tags","items":["new"]}
 EOF
 ```
 
@@ -91,16 +92,16 @@ lorewright fix <id> --dry-run                # or fix <id>=<fixer>, or fix --all
 
 With the Graph plugin on:
 ```
-lorewright refs "Greyvale" --json            # who links to it, and the sentence for each mention
-lorewright around "Greyvale" --depth 2 --where character
-lorewright chains "Aldric Vey" "Millford"    # how two notes are connected
-lorewright find "salt road"                  # every line with these words, and its heading
+lorewright refs "One note" --json            # who links to it, and the sentence for each mention
+lorewright around "One note" --depth 2           # everything within two links of it
+lorewright chains "One note" "Another"       # how two notes are connected
+lorewright find "two words"                  # every line with these words, and its heading
 ```
 
 ## Queries
 
 `settlement && province == [[Greyvale]] && population > 500`. A bare word is a trait test
-(`character`) or a filled field (`province`); `Trait.field` tests both. Operators: `== != < <= > >=`,
+(`character`) or a filled field (`status`); `Trait.field` tests both. Operators: `== != < <= > >=`,
 `contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers,
 enums in their schema's order (`size >= town`). `field == ''` finds notes with no value.
 Pseudo-fields: `name`, `path`, `traits`, `body`, `links`, `tags`. Saved views (`lorewright views
@@ -119,6 +120,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 ### Start here
 
 - `lorewright commands [<name>...]`: Every command this vault has (built-in and plugins'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes
+- `lorewright init [--preset <lore|wiki>] [--type <trait>]`: Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off *(writes files)*
 - `lorewright agents [--write] [--for <claude,codex,gemini>] [--out <path>] [--generic]`: The agent skill for this vault: a SKILL.md (the Agent Skills format Claude Code, Codex, Gemini CLI, Cursor and others read) and a reference.md listing every command in full *(changes with a flag)*
 
 ### Read and find

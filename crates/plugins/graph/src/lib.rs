@@ -35,10 +35,10 @@ impl Plugin for Graph {
     }
 
     fn recipes(&self) -> &'static str {
-        r#"lorewright refs "Greyvale" --json            # who links to it, and the sentence for each mention
-lorewright around "Greyvale" --depth 2 --where character
-lorewright chains "Aldric Vey" "Millford"    # how two notes are connected
-lorewright find "salt road"                  # every line with these words, and its heading"#
+        r#"lorewright refs "One note" --json            # who links to it, and the sentence for each mention
+lorewright around "One note" --depth 2           # everything within two links of it
+lorewright chains "One note" "Another"       # how two notes are connected
+lorewright find "two words"                  # every line with these words, and its heading"#
     }
 }
 

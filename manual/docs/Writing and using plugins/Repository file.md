@@ -7,16 +7,17 @@ path: .lorewright/repo.toml
 format: toml
 written_by: you
 see_also:
-  - "[[code-wiki]]"
+  - "[[Code wiki]]"
 covers:
   - crates/sync/src/repo.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
+plugin: "[[Code repository]]"
 ---
 # Repository file
 
 ## What it holds
 
-The code repository that [[code-wiki]] and plugins like it read, through [[Git and sync]]. Without it, that is the git
+The code repository that [[Code wiki]] and plugins like it read, through [[Code repository]]. Without it, that is the git
 repository holding the vault.
 
 ## Format

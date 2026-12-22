@@ -1,11 +1,11 @@
 //! The Code wiki panel: pages whose code has changed since they were checked, and source files no page
 //! covers. Reading the repository is a job, begun when the panel opens and when notes change.
 
-use lorewright_plugin_kit::panel::{
+use lorewright_panel::{
     Answer, Cx, Dock, Event, Node, Panel, PanelSpec, Saved, Value, button, card, column, icon_button, item,
     list, note, nothing, row, scroll, space, tab, tabs, text,
 };
-use lorewright_plugin_kit::plugin::{Job, JobCx};
+use lorewright_plugin::{Job, JobCx};
 use serde::{Deserialize, Serialize};
 
 use crate::wiki::{self, Behind, Code};
@@ -45,15 +45,9 @@ struct Standing {
 fn look(cx: &JobCx, _: &str) -> Result<Answer, String> {
     let code = Code::of(cx.seat())?;
     let pages = wiki::pages(cx.vault);
-    let mut uncovered = Vec::new();
-    for folder in folders() {
-        uncovered.extend(code.uncovered(&pages, &folder)?);
-    }
-    uncovered.sort();
-    uncovered.dedup();
     let standing = Standing {
         behind: code.behind(&pages)?,
-        uncovered,
+        uncovered: code.uncovered(&pages, folders())?,
         commit: code.repository.commit,
     };
     let json = serde_json::to_string(&standing).map_err(|e| e.to_string())?;

@@ -1,0 +1,10 @@
+# People with a common cause: a nation, an order, a guild.
+name = "faction"
+body = ["Origins", "Beliefs and Aims", "Notable Figures", "History"]
+colour = { dark = "#C495E0", light = "#8635B6" }
+
+[fields]
+leadership = { type = "list<link>", to = ["character"] }
+seats_of_power = { type = "list<link>", to = ["settlement"] }
+allied_factions = { type = "list<link>", to = ["faction"] }
+rival_factions = { type = "list<link>", to = ["faction"] }

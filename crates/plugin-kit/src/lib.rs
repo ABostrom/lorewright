@@ -17,6 +17,7 @@
 //! vault it is shown has been cut for some readers, the files aren't there at all.
 
 pub use lorewright_core as core;
+pub use lorewright_core::glob;
 pub use lorewright_panel as panel;
 pub use lorewright_plugin as plugin;
 pub use lorewright_plugin::Plugin;
@@ -33,5 +34,8 @@ macro_rules! export {
         extern "Rust" fn __lorewright_plugin() -> (&'static dyn $crate::Plugin, &'static str) {
             (&$plugin, env!("CARGO_PKG_VERSION"))
         }
+        // So that a test build, which has no use for the plugin, doesn't call it dead code.
+        #[cfg(not(target_arch = "wasm32"))]
+        const _: fn() -> &'static dyn $crate::Plugin = || &$plugin;
     };
 }
