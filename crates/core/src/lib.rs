@@ -12,6 +12,7 @@ pub mod mdlink;
 pub mod note;
 pub mod ops;
 pub mod query;
+pub mod rank;
 pub mod render;
 pub mod search;
 pub mod snapshot;

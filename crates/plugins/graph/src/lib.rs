@@ -38,7 +38,8 @@ impl Plugin for Graph {
         r#"lorewright refs "One note" --json            # who links to it, and the sentence for each mention
 lorewright around "One note" --depth 2           # everything within two links of it
 lorewright chains "One note" "Another"       # how two notes are connected
-lorewright find "two words"                  # every line with these words, and its heading"#
+lorewright find "two words"                  # every line with these words, best notes first
+lorewright find who betrayed the reeve       # no such line? the notes that come nearest"#
     }
 }
 

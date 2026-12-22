@@ -141,6 +141,16 @@ await test("opens a note with Go to note (Ctrl K)", async () => {
   shot(grab("desktop-note"), "desktop-note");
 });
 
+await test("search inside notes finds one from a description, slips and all (Ctrl Shift F)", async () => {
+  key("ctrl+shift+f");
+  await sleep(400);
+  type("three mils on a frod");
+  const near = await waitFor("near match");
+  assert(find("Millford", { below: near.y - 12 }), "Millford isn't the first match");
+  key("Escape");
+  await sleep(300);
+});
+
 await test("edits a note and saves it to disk (Ctrl S)", async () => {
   const file = join(vault, "docs", "Geography", "Greyvale.md");
   // Markdown view, so typing goes into the text.
