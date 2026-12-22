@@ -642,25 +642,23 @@ fn spot(cx: &ActionCx, now: impl Fn(&str) -> String) -> out::actions::Place {
 }
 
 fn finding(f: out::checks::Finding) -> Finding {
-    {
-        let mut finding = Finding::new(&f.note, f.message);
-        finding.fixes = f
-            .fixes
-            .into_iter()
-            .filter_map(|x| {
-                Some(Fix::new(
-                    leak(&x.name),
-                    x.note,
-                    ["add", "set", "remove"].into_iter().find(|o| *o == x.op)?,
-                    x.field,
-                    x.value,
-                ))
-            })
-            .collect();
-        finding.actions = f.actions.iter().map(|a| leak(a)).collect();
-        finding.guess = f.guess;
-        finding
-    }
+    let mut finding = Finding::new(&f.note, f.message);
+    finding.fixes = f
+        .fixes
+        .into_iter()
+        .filter_map(|x| {
+            Some(Fix::new(
+                leak(&x.name),
+                x.note,
+                ["add", "set", "remove"].into_iter().find(|o| *o == x.op)?,
+                x.field,
+                x.value,
+            ))
+        })
+        .collect();
+    finding.actions = f.actions.iter().map(|a| leak(a)).collect();
+    finding.guess = f.guess;
+    finding
 }
 
 /// One of a package's rules.

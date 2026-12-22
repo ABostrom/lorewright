@@ -259,10 +259,10 @@ The trait's list methods (`check_rules`, `callouts`, `actions`, `build_steps`...
 
 ```rust
 fn hooks(&self) -> Vec<Hook> {
-    vec![Hook { point: hook::NOTE_SAVING, run: Handler::Pipeline(&stamp) }]
+    vec![Hook::new(hook::NOTE_SAVING, Handler::Pipeline(&stamp))]
 }
 fn order(&self) -> Order {
-    Order { after: &["vault-rules"], before: &[] }   // ids not installed are ignored
+    Order::ANY.after(&["vault-rules"])   // ids not installed are ignored
 }
 ```
 
@@ -331,13 +331,11 @@ same from the CLI.
 
 ```rust
 fn settings(&self) -> Vec<Setting> {
-    vec![Setting {
-        key: "field",
-        label: "Date field",
-        help: "the frontmatter field to keep current",
-        kind: SettingKind::Text,        // Flag, Number { min, max }, Text, Choice(&[..]), Note, Colour
-        default: "updated",
-    }]
+    // Flag, Number { min, max }, Text, Choice(&[..]), Note, Colour
+    vec![
+        Setting::new("field", "Date field", SettingKind::Text, "updated")
+            .help("the frontmatter field to keep current"),
+    ]
 }
 // anywhere in the plugin, for the open vault, through its own id:
 let field = lorewright_plugin::config::of("stamp").text("field");   // flag(), number(), get::<T>()

@@ -93,12 +93,10 @@ impl Plugin for Test {
 }
 
 fn change(path: &str, after: &str) -> Change {
-    {
-        let mut new_change = Change::default();
-        new_change.label = "misbehave".into();
-        new_change.edits = vec![Edit::new(path, None, Some(after.into()))];
-        new_change
-    }
+    let mut change = Change::default();
+    change.label = "misbehave".into();
+    change.edits = vec![Edit::new(path, None, Some(after.into()))];
+    change
 }
 
 fn misbehave(cx: &CommandCx, words: &[String]) -> Result<String, String> {

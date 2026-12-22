@@ -330,11 +330,11 @@ mod tests {
             let own = lorewright_registry::built_in();
             let graph = own.iter().find(|p| p.info().id == "graph").unwrap();
             vec![{
-                let mut new_panelspec = graph.panels().remove(0);
-                new_panelspec.role = "map";
-                new_panelspec.title = "Map";
-                new_panelspec.was = &["MapView"];
-                new_panelspec
+                let mut spec = graph.panels().remove(0);
+                spec.role = "map";
+                spec.title = "Map";
+                spec.was = &["MapView"];
+                spec
             }]
         }
     }

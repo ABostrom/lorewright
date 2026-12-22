@@ -432,12 +432,9 @@ impl Panel for Low {
 
 #[gpui_kit::test]
 fn a_list_lower_than_a_row_shows_the_first(cx: &mut TestAppContext) {
-    let spec = {
-        let mut new_panelspec = SPOILER;
-        new_panelspec.role = "low";
-        new_panelspec.make = &|_, _| Box::new(Low);
-        new_panelspec
-    };
+    let mut spec = SPOILER;
+    spec.role = "low";
+    spec.make = &|_, _| Box::new(Low);
     let mut b = open(spec, cx);
     let at = b.at("r0");
     assert_eq!(LOW_ASKED.load(Ordering::Relaxed), 1);
@@ -474,12 +471,9 @@ impl Panel for Tipped {
 
 #[gpui_kit::test]
 fn a_tip_says_what_the_panel_says_now(cx: &mut TestAppContext) {
-    let spec = {
-        let mut new_panelspec = SPOILER;
-        new_panelspec.role = "tipped";
-        new_panelspec.make = &|_, _| Box::new(Tipped(0));
-        new_panelspec
-    };
+    let mut spec = SPOILER;
+    spec.role = "tipped";
+    spec.make = &|_, _| Box::new(Tipped(0));
     let mut b = open(spec, cx);
     let at = b.at("go");
     let none = Modifiers::default();

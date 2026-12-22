@@ -158,6 +158,13 @@ there is nothing to say yet: `()` is sent as `null`, which can't gain a field. W
 takes only the fields to change, or an asker built for an older version would reset the ones it doesn't
 know.
 
+That keeps a built package running. For the source of one to go on compiling with a newer kit, the
+types it writes with are `#[non_exhaustive]`: make them with `new` (or `Click::on`, `Saved::own`,
+`Order::ANY`) and the setters, as in `Command::new("near", "<note>", &near).effect(Effect::Writes)`, or
+start from `Default` and set fields. A pattern on an event or a request ends with `..`, and a `match`
+has a last arm for kinds that come later. A new type here gets the same, and a new method of `Plugin` or
+`Panel` a body that does nothing.
+
 A plugin that wants to know what it is running on reads the `lorewright` prop: the interface's version.
 A panel that uses a widget an older Lorewright doesn't know still opens: the widget's children are
 drawn in its place.

@@ -725,11 +725,8 @@ fn an_extension_answers_at_hook_points() {
 
     // A gate.
     let secret = ["Secret plans.md".to_string()];
-    let cx = {
-        let mut cx = HookCx::new(PUBLISH_BEFORE);
-        cx.files = &secret;
-        cx
-    };
+    let mut cx = HookCx::new(PUBLISH_BEFORE);
+    cx.files = &secret;
     let refused = hook::gate(&cx).unwrap_err();
     assert_eq!(refused.reason, "Secret notes stay home");
     assert!(hook::gate(&HookCx::new(PUBLISH_BEFORE)).is_ok());
@@ -741,11 +738,8 @@ fn an_extension_answers_at_hook_points() {
         ("Forever.md", "too "),
     ] {
         let files = [file.to_string()];
-        let cx = {
-            let mut cx = HookCx::new(PUBLISH_BEFORE);
-            cx.files = &files;
-            cx
-        };
+        let mut cx = HookCx::new(PUBLISH_BEFORE);
+        cx.files = &files;
         let r = hook::gate(&cx).unwrap_err();
         assert!(r.reason.contains(why), "{file}: {r}");
     }
@@ -802,11 +796,8 @@ fn p_text(plugins: &lorewright_plugin::Plugins, cx: &lorewright_core::hook::Hook
         panic!("not a pipeline")
     };
     let mut t = text.to_string();
-    let cx = {
-        let mut cx = *cx;
-        cx.plugin = "test-extension";
-        cx
-    };
+    let mut cx = *cx;
+    cx.plugin = "test-extension";
     run(&cx, &mut t).unwrap();
     t
 }
@@ -826,13 +817,10 @@ fn an_extension_draws_blocks_and_completes() {
     let c = p.completions();
     assert_eq!(c.len(), 1);
     let (_d, v) = vault();
-    let cx = {
-        let mut cx = CompleteCx::new("Met @Ka");
-        cx.plugin = "test-extension";
-        cx.vault = Some(&v);
-        cx.frontmatter = false;
-        cx
-    };
+    let mut cx = CompleteCx::new("Met @Ka");
+    cx.plugin = "test-extension";
+    cx.vault = Some(&v);
+    cx.frontmatter = false;
     let got = (c[0].run)(&cx);
     assert_eq!(got.len(), 1);
     assert_eq!((got[0].insert.as_str(), got[0].replace), ("[[Kas]]", 3));

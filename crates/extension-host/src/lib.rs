@@ -381,22 +381,19 @@ impl ExtensionPlugin {
         let ext: &'static Extension = Box::leak(Box::new(ext));
         MADE.write().unwrap_or_else(|e| e.into_inner()).push(ext);
         let m = &ext.manifest;
-        let info = {
-            let mut info = Info::new(
-                leak(&m.id),
-                leak(&m.name),
-                leak(&m.description),
-                match m.kind.as_deref() {
-                    Some("view") => Kind::View,
-                    Some("world") => Kind::World,
-                    Some("tool" | "exporter") => Kind::Tool,
-                    _ => Kind::Rules,
-                },
-            );
-            info.on_by_default = true;
-            info.experimental = m.experimental;
-            info
-        };
+        let mut info = Info::new(
+            leak(&m.id),
+            leak(&m.name),
+            leak(&m.description),
+            match m.kind.as_deref() {
+                Some("view") => Kind::View,
+                Some("world") => Kind::World,
+                Some("tool" | "exporter") => Kind::Tool,
+                _ => Kind::Rules,
+            },
+        );
+        info.on_by_default = true;
+        info.experimental = m.experimental;
         let types = m.types(&ext.dir).into_iter().map(|t| leak(&t)).collect();
         let action_ids: &'static [&'static str] = Box::leak(
             m.actions

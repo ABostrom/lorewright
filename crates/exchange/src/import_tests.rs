@@ -40,16 +40,14 @@ fn typed_vault(files: &[(&str, &str)]) -> (PathBuf, Vault, Schema) {
 }
 
 fn item(name: &str, traits: &[&str], fields: &[(&str, &[&str])], body: &str) -> Imported {
-    {
-        let mut note = Imported::new(name);
-        note.traits = traits.iter().map(|t| t.to_string()).collect();
-        note.fields = fields
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.iter().map(|x| x.to_string()).collect()))
-            .collect();
-        note.body = body.into();
-        note
-    }
+    let mut note = Imported::new(name);
+    note.traits = traits.iter().map(|t| t.to_string()).collect();
+    note.fields = fields
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.iter().map(|x| x.to_string()).collect()))
+        .collect();
+    note.body = body.into();
+    note
 }
 
 #[test]
