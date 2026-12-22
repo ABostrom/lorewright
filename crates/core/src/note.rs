@@ -507,6 +507,100 @@ pub fn map_outside_code(
     out
 }
 
+/// The text with every byte of code a space (line ends stay), so that what is looked for in it is
+/// never found in code, and is at the same place in `text`.
+pub fn blank_code(text: &str) -> String {
+    map_outside_code(text, str::to_string, |code| {
+        let blank = |b| if b == b'\n' { '\n' } else { ' ' };
+        code.bytes().map(blank).collect()
+    })
+}
+
+/// The text with every Obsidian `==highlight==` between `open` and `close` instead. Code, links,
+/// tags and addresses are left alone, and a highlight never runs on into another block or cell.
+pub fn highlights(text: &str, open: &str, close: &str) -> String {
+    if !text.contains("==") {
+        return text.to_string();
+    }
+    let seen = blank_code(text);
+    // Code counts as words here, so this looks at the text itself.
+    let b = text.as_bytes();
+    // A `==` opens before a word and closes after one.
+    let opens = |at: usize| b.get(at + 2).is_some_and(|c| !c.is_ascii_whitespace());
+    let closes = |at: usize| at > 0 && !b[at - 1].is_ascii_whitespace();
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut done = 0;
+    let mut from = None;
+    for at in highlight_marks(&seen) {
+        match from {
+            Some(start) if closes(at) && in_one_block(&seen, start, at) => {
+                out.push_str(&text[done..start]);
+                out.push_str(open);
+                out.push_str(&text[start + 2..at]);
+                out.push_str(close);
+                done = at + 2;
+                from = None;
+            }
+            _ => from = opens(at).then_some(at),
+        }
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+/// Where each `==` that could open or close a highlight is, in text with its code blanked.
+fn highlight_marks(text: &str) -> Vec<usize> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let rest = &b[i..];
+        // To just past `end`, if it comes on this line.
+        let past = |end: &str| {
+            let line = text[i..].split('\n').next().unwrap_or("");
+            line.find(end).map(|at| at + end.len())
+        };
+        let step = match b[i] {
+            b'\\' => Some(2),
+            b'[' if rest.starts_with(b"[[") => past("]]"),
+            b']' if rest.starts_with(b"](") => past(")"),
+            b'<' if rest.get(1).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'/') => past(">"),
+            b'h' if rest.starts_with(b"http://") || rest.starts_with(b"https://") => {
+                let word = text[i..].split_whitespace().next().unwrap_or("");
+                Some(word.strip_suffix("==").unwrap_or(word).len())
+            }
+            b'=' => {
+                let run = rest.iter().take_while(|c| **c == b'=').count();
+                if run == 2 {
+                    out.push(i);
+                }
+                Some(run)
+            }
+            _ => None,
+        };
+        i += step.unwrap_or(1);
+    }
+    out
+}
+
+/// Whether the text between two marks is words of one paragraph, list item, heading or table cell.
+fn in_one_block(text: &str, start: usize, end: usize) -> bool {
+    let inside = &text[start + 2..end];
+    let line = text[..start].rfind('\n').map_or(0, |n| n + 1);
+    let cell = text[line..].trim_start().starts_with('|');
+    if inside.is_empty() || cell && inside.replace("\\|", "").contains('|') {
+        return false;
+    }
+    inside.split('\n').skip(1).all(|l| {
+        let l = l.trim_start();
+        let item = l.starts_with(['-', '*', '+']) && l[1..].starts_with(' ');
+        !(l.is_empty()
+            || item
+            || l.starts_with(['#', '>', '|'])
+            || l.starts_with(|c: char| c.is_ascii_digit()))
+    })
+}
+
 fn scan_links(text: &str) -> Vec<String> {
     let b = text.as_bytes();
     let mut out = Vec::new();
@@ -529,6 +623,36 @@ fn scan_links(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn highlights_are_marked_outside_code_and_links() {
+        for (from, to) in [
+            ("a ==b c== d", "a {b c} d"),
+            ("==**bold** and `x == y`== end", "{**bold** and `x == y`} end"),
+            ("==one== ==two==", "{one} {two}"),
+            ("==[[Ash|the ash]]==", "{[[Ash|the ash]]}"),
+            ("over ==two\nlines==", "over {two\nlines}"),
+            ("==é==", "{é}"),
+            ("==https://a.b/?c==", "{https://a.b/?c}"),
+        ] {
+            assert_eq!(highlights(from, "{", "}"), to);
+        }
+        for same in [
+            "a == b == c",
+            "`==code==`",
+            "```\n==code==\n```",
+            "==not\n\nhere==",
+            "==not\n- here==",
+            "| ==a | b== |",
+            "Title\n=====\n",
+            r"\==no\==",
+            "[a](x?b==) and [c](y==)",
+            "https://a.b/?c==d and https://a.b/?c==d",
+            "====",
+        ] {
+            assert_eq!(highlights(same, "{", "}"), same);
+        }
+    }
 
     #[test]
     fn prose_lines_know_their_heading_and_leave_code_out() {
