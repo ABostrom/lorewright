@@ -50,7 +50,9 @@ plugin. For more to copy from, see [`examples/`](../examples), each written as s
 |---|---|
 | `csv-export` | the smallest: one exporter |
 | `status-checks` | two checker rules, an action that mends a finding, a setting, a command and a panel |
-| `code-wiki` | a whole one: rules, commands, note types, a setting, a job and a panel, over the code repository's history (`lorewright.repo`) |
+
+For a whole one, with rules, commands, note types, a setting, a job, a panel and a contract, read
+[`crates/plugins/code-wiki`](../crates/plugins/code-wiki), which comes with Lorewright.
 
 ### Reading notes
 
@@ -61,8 +63,19 @@ plugin. For more to copy from, see [`examples/`](../examples), each written as s
 | a field's one value, or its list | `note.value("status")`, `note.values("tags")`; `note.field` gives it as written, quotes and all |
 | the notes a field links to | `vault.linked(i, "province")`, as indices into `vault.notes` |
 | a note by its path | `vault.index_of("People/Edda Vey.md")` |
+| its lines, each with the heading it is under, without fenced code | `core::note::prose_lines(&note.body)` |
+| its headings, with where each section starts and ends | `core::ops::headings(&note.body)` |
+| whether a path fits a glob such as `src/net/**` | `glob::matches(glob, path)` |
 
 In a finding, a change and a panel, a note is its path.
+
+### Looking up a name
+
+`cargo doc` writes the reference for exactly the version your plugin uses, and opens it:
+
+```
+cargo doc --open -p lorewright-plugin-kit -p lorewright-plugin -p lorewright-core -p lorewright-panel
+```
 
 ### Testing it
 

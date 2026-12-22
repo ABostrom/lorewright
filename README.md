@@ -16,8 +16,8 @@ build it as a website with `lorewright --root manual site --out manual-site`. St
 Install it with `Lorewright-win-Setup.exe` from the newest
 [release](https://github.com/ABostrom/lorewright/releases) (it keeps itself up to date), or download
 `Lorewright-windows-x64.zip` from the **Latest build** release, unzip it anywhere and run
-`Lorewright.exe`. The Linux command line tool is `lorewright-linux-x64.tar.gz` on the same release. Click **Open vault…** and pick the repo folder (the one holding `docs/` and
-`.types/`). It remembers the vault next time.
+`Lorewright.exe`. The Linux command line tool is `lorewright-linux-x64.tar.gz` on the same release. Click **Open vault…** and pick the folder with your notes (the one holding
+`.types/`, if it has one). It remembers the vault next time. `lorewright init` starts a new vault from a command line.
 
 - **Left, Outliner:** the folders. Type in the filter box to find a note by name.
 - **Centre, the note:** Preview, Split or Markdown (Ctrl E cycles). Edits save themselves a moment

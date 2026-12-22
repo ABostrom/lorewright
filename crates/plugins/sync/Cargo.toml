@@ -15,4 +15,5 @@ lorewright-sync-api = { path = "../../sync/api" }
 tempfile = "3"
 lorewright-panel = { path = "../../panel" }
 lorewright-plugin-host = { path = "../../plugin-host" }
+serde.workspace = true
 serde_json.workspace = true

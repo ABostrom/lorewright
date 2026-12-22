@@ -1,4 +1,5 @@
 //! Path globs, as `.gitignore` has them: `*` within a folder, `**` across folders, `?` one character.
+//! For plugins whose notes name files, as a code wiki's `covers:` does.
 
 /// Whether `path` matches `pattern`.
 pub fn matches(pattern: &str, path: &str) -> bool {

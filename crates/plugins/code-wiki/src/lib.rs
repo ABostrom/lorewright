@@ -5,16 +5,16 @@
 //! [`wiki`] works it out; what is here and in [`panel`] only shows it. Lorewright reads the repository
 //! and answers by contract (`lorewright.repo`): names of files and commits, never what is in a file.
 
-mod glob;
 mod panel;
 mod wiki;
 
-use lorewright_plugin_kit::core::check::{Cx, Finding, Level, Rule};
-use lorewright_plugin_kit::panel::PanelSpec;
-use lorewright_plugin_kit::plugin::config::{self, Setting, SettingKind};
-use lorewright_plugin_kit::plugin::contract::{Seat, Use};
-use lorewright_plugin_kit::plugin::{CheckRule, Command, CommandCx, Info, Job, Kind, Plugin};
-use lorewright_sync_api::REPOSITORY;
+use lorewright_code_wiki_api::{self as api, PAGES};
+use lorewright_core::check::{Cx, Finding, Level, Rule};
+use lorewright_panel::PanelSpec;
+use lorewright_plugin::config::{self, Setting, SettingKind};
+use lorewright_plugin::contract::{Contract, Seat, Use};
+use lorewright_plugin::{CheckRule, Command, CommandCx, Info, Job, Kind, Plugin};
+use lorewright_sync_api::CHANGED;
 use serde_json::json;
 
 use wiki::{Behind, Code, Page};
@@ -22,8 +22,6 @@ use wiki::{Behind, Code, Page};
 pub struct CodeWiki;
 
 pub static CODE_WIKI: CodeWiki = CodeWiki;
-
-lorewright_plugin_kit::export!(CODE_WIKI);
 
 const ID: &str = "code-wiki";
 
@@ -35,6 +33,7 @@ impl Plugin for CodeWiki {
             "For a wiki that documents a codebase: pages say which code they cover, and the checker says when that code has moved on",
             Kind::World,
         )
+        .off()
     }
 
     fn types(&self) -> Vec<&'static str> {
@@ -45,7 +44,16 @@ impl Plugin for CodeWiki {
     }
 
     fn uses(&self) -> Vec<Use> {
-        vec![REPOSITORY.used("see which files the code has, and which changed since a page was checked")]
+        vec![CHANGED.used("see which files the code has, and which changed since a page was checked")]
+    }
+
+    fn contracts(&self) -> Vec<Contract> {
+        let about = "Which pages of the wiki describe a file of the code";
+        vec![
+            Contract::new(api::CODE_WIKI, "1.0", about).answer(&PAGES, |seat, ask| {
+                Ok(wiki::describing(&wiki::pages(seat.vault), &ask.file))
+            }),
+        ]
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
@@ -138,19 +146,18 @@ fn list(files: &[String]) -> String {
     }
 }
 
-fn dead_covers(code: &Code, pages: &[Page]) -> Vec<Finding> {
+fn dead_covers(code: &Code, pages: &[Page]) -> Result<Vec<Finding>, String> {
+    code.list(pages)?;
     let mut found = Vec::new();
     for page in pages {
         for c in &page.covers {
-            // A folder outside the repository has no files either.
-            let files = code.files(glob::base(c)).unwrap_or_default();
-            if !files.iter().any(|f| glob::matches(c, f)) {
+            if !code.has_file(c) {
                 let why = format!("covers `{c}`, which matches no file");
                 found.push(Finding::new(&page.note, why));
             }
         }
     }
-    found
+    Ok(found)
 }
 
 fn stale_pages(code: &Code, pages: &[Page]) -> Result<Vec<Finding>, String> {
@@ -194,7 +201,7 @@ impl Found {
             return Ok(Found::default());
         };
         Ok(Found {
-            dead: dead_covers(&code, &pages),
+            dead: dead_covers(&code, &pages)?,
             stale: stale_pages(&code, &pages)?,
             unknown: unknown_commits(&code, &pages)?,
         })
@@ -257,10 +264,7 @@ fn uncovered(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         return Err("usage: uncovered <folder>... (from the repository's root)".into());
     }
     let pages = wiki::pages(cx.vault);
-    let mut files = Vec::new();
-    for folder in args {
-        files.extend(code.uncovered(&pages, folder.trim_end_matches('/'))?);
-    }
+    let files = code.uncovered(&pages, args.to_vec())?;
     Ok(match files.len() {
         _ if cx.json => json!({ "uncovered": files }).to_string(),
         0 => "Every source file there is covered by a page.".into(),
@@ -289,4 +293,64 @@ fn stale(cx: &CommandCx, _: &[String]) -> Result<String, String> {
         )
     }));
     Ok(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use lorewright_code_wiki_api::Covering;
+    use lorewright_core::{Schema, Vault};
+    use lorewright_plugin::{Plugins, Settings};
+
+    use super::*;
+
+    fn installed<T>(f: impl FnOnce() -> T) -> T {
+        let plugins = Plugins::new(vec![&CODE_WIKI]);
+        let mut on = Settings::default();
+        on.set(&CODE_WIKI.info(), true);
+        plugins.installed(&on, None).with(f)
+    }
+
+    #[test]
+    fn tells_other_plugins_which_pages_cover_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let write = |f: &str, text: &str| std::fs::write(tmp.path().join(f), text).unwrap();
+        write("Ball.md", "---\ncovers:\n  - src/Gone/*\n  - src/ball/**\n---\n");
+        write("Turn.md", "---\ncovers: src/turn/*.cpp\n---\n");
+        let vault = Vault::open(tmp.path()).unwrap();
+        installed(|| {
+            let pages = |file: &str| {
+                let file = file.into();
+                PAGES
+                    .ask(&Seat::new(&vault, None), &Covering { file })
+                    .unwrap()
+                    .pages
+            };
+            let ball = api::Page {
+                note: "Ball.md".into(),
+                name: "Ball".into(),
+                glob: "src/ball/**".into(),
+            };
+            assert_eq!(pages("src/ball/deep/Ball.h"), [ball]);
+            assert_eq!(pages("src/turn/deep/Turn.cpp"), []);
+        });
+    }
+
+    #[test]
+    fn a_vault_with_a_page_type_of_its_own_keeps_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let types = tmp.path().join(".types");
+        // With no types of its own, it has the plugin's.
+        let schema = installed(|| Schema::load(&types)).unwrap();
+        assert!(schema.traits["page"].fields.contains_key("covers"));
+        std::fs::create_dir(&types).unwrap();
+        std::fs::write(
+            types.join("page.toml"),
+            "name = \"page\"\nbody = [\"Ours\"]\n[fields]\nteam = { type = \"text\" }\n",
+        )
+        .unwrap();
+        let schema = installed(|| Schema::load(&types)).unwrap();
+        let page = &schema.traits["page"];
+        assert_eq!(page.body, ["Ours"]);
+        assert_eq!(page.fields.keys().collect::<Vec<_>>(), ["team"]);
+    }
 }

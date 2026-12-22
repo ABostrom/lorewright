@@ -2,7 +2,12 @@
 
 The same core as the app. Every change is planned in memory, checked, then written in one go or not
 at all, and lands in the journal (`lorewright undo` takes it back; so does Ctrl Alt Z in the app).
-Run it from the vault's repo root, or pass `--root <path>`.
+Run it from the vault's folder, or pass `--root <path>`. Notes live in the folder's `docs/` when it has
+one, else anywhere in it: both layouts work for every command.
+
+`init [--preset lore|wiki] [--type <trait>]` starts a vault in a folder, with notes in it or not: a few
+traits in `.types/` to change as you like and, for a wiki, the worldbuilding plugins switched off.
+`--type page` gives that trait to every note that has none.
 
 Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write nothing),
 `--force` (write even if the checker would report more errors), `-q` (essentials only).
@@ -14,7 +19,7 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `commands` | every command this vault has (built-in and plugins'), one line each, grouped |
 | `commands --json` | each command's usage, summary, details, arguments and options (kind, default, repeatable), examples, what it changes (`effect`: read, write, files, git, computer; `effect_with` when only a flag makes it change anything), and the plugin it comes from; plus the global options and exit codes |
 | `commands <name> [--json]`, `<command> --help` | one command in full, with examples; a plugin's `--help` works outside a vault too |
-| `agents` | prints the agent skill (`SKILL.md`, the Agent Skills format Claude Code, Codex, Gemini CLI, Cursor and others read) |
+| `agents` | prints the agent skill (`SKILL.md`, the Agent Skills format Claude Code, Codex, Gemini CLI, Cursor and others read), with examples in the vault's own traits and notes unless it is a world with settlements and characters |
 | `agents --write [--for claude,codex,gemini]` | writes it into the vault: `.claude/skills/lorewright/` (Claude), `.agents/skills/lorewright/` (Codex, Gemini and others), each with `SKILL.md` and a full `reference.md`, and a marked pointer block in `AGENTS.md` and `GEMINI.md` (a rerun replaces only that block). `--dry-run` lists the files |
 | `agents --out <dir>` | the same two files into any folder |
 | `agents --generic` | only the built-in commands and default plugins: the copy shipped in this repository's [skills/lorewright/](../skills/lorewright/SKILL.md) |

@@ -84,6 +84,10 @@ pages:
   - "[[lorewright hooks]]"
   - "[[lorewright settings]]"
   - "[[lorewright package]]"
+  - "[[lorewright init]]"
+  - "[[lorewright pages]]"
+  - "[[lorewright stale]]"
+  - "[[lorewright uncovered]]"
 ---
 # The command line
 

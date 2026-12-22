@@ -370,6 +370,49 @@ fn without_code(text: &str) -> String {
     )
 }
 
+/// A line of a note's body, with the heading it is under. See [`prose_lines`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ProseLine<'a> {
+    /// Counted from 1, in the text given.
+    pub number: usize,
+    pub text: &'a str,
+    /// The nearest heading above, without its `#`s; a heading is its own.
+    pub heading: Option<&'a str>,
+}
+
+/// A body's lines outside fenced code, each with its heading. What a plugin that looks for something in
+/// a note's prose goes through: `for l in prose_lines(&note.body)`.
+pub fn prose_lines(body: &str) -> impl Iterator<Item = ProseLine<'_>> {
+    let (mut fence, mut heading) = (None, None);
+    body.lines().enumerate().filter_map(move |(i, text)| {
+        let t = text.trim_start();
+        match fence {
+            Some(f) => {
+                if t.starts_with(f) {
+                    fence = None;
+                }
+                return None;
+            }
+            None if t.starts_with("```") || t.starts_with("~~~") => {
+                fence = Some(&t[..3]);
+                return None;
+            }
+            None => {}
+        }
+        let after = text.trim_start_matches('#');
+        if (1..=6).contains(&(text.len() - after.len())) && after.starts_with(' ') {
+            heading = Some(after.trim());
+        }
+        let number = i + 1;
+        Some(ProseLine {
+            number,
+            text,
+            heading,
+        })
+    })
+}
+
 /// The text cut into pieces that alternate between prose and code, in order: `(piece, is_code)`.
 /// Code is a fenced block (```` ``` ```` or `~~~`, fence lines included) or an inline span (a run
 /// of n backticks up to the next run of exactly n on the same line). Joined, the pieces are the
@@ -486,6 +529,23 @@ fn scan_links(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prose_lines_know_their_heading_and_leave_code_out() {
+        let body = "Top\n## Traps\nMind it\n~~~\n# not a heading\n```\n~~~\n#tag\n### Deeper\nlast";
+        let got: Vec<_> = (prose_lines(body))
+            .map(|l| (l.number, l.text, l.heading.unwrap_or("-")))
+            .collect();
+        let want = [
+            (1, "Top", "-"),
+            (2, "## Traps", "Traps"),
+            (3, "Mind it", "Traps"),
+            (8, "#tag", "Traps"),
+            (9, "### Deeper", "Deeper"),
+            (10, "last", "Deeper"),
+        ];
+        assert_eq!(got, want);
+    }
 
     #[test]
     fn frontmatter_with_windows_line_ends() {

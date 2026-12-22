@@ -1,0 +1,14 @@
+# A page about one thing: a system, a tool, an idea.
+name = "page"
+body = ["In short", "How it works", "Traps"]
+
+[fields]
+part_of = { type = "link", to = ["page"], note = "the page this one goes into more detail about" }
+parts = { type = "list<link>", to = ["page"] }
+decisions = { type = "list<link>", to = ["decision"] }
+covers = { type = "list<text>", note = "path globs of the code it describes, from the repository's root: src/net/** (the Code wiki plugin reads them)" }
+verified_at = { type = "text", note = "the commit it was last checked against" }
+
+# A page names the one it is part of here; that page's list is kept in step.
+[relations]
+part_of = { inverse = "page.parts" }

@@ -433,12 +433,17 @@ and Note history are plugins that ask it ([`lorewright-sync-api`](../crates/sync
 |---|---|
 | `lorewright.sync` | what has changed in the vault; publish it; bring in what changed elsewhere; how it syncs |
 | `lorewright.history` | every saved version of a note, deleted notes, what changed since a day. It only reads |
-| `lorewright.repo` | the code repository a vault documents: which files it has, and which changed since a commit. Names only, never what is in a file |
+| `lorewright.repo` | the code repository a vault documents: which files it has, and which changed since a commit, in some folders or all. Names only, never what is in a file |
 
 `lorewright.repo` reads the repository that holds the vault, or the one that `root` in the vault's
 `.lorewright/repo.toml` names. A path can't leave it, and one holding the home folder is refused.
-[`examples/code-wiki`](../examples/code-wiki) is a plugin over it: pages say which code they cover, and
-the checker, three commands and a panel say when that code has moved on.
+It is a plugin of its own ("Code repository"), so that it works where Git and sync is off.
+[`crates/plugins/code-wiki`](../crates/plugins/code-wiki) is over it: pages say which code they cover, and
+the checker, three commands and a panel say when that code has moved on. It answers one itself,
+`lorewright.code-wiki`: which pages cover a file. Path globs are in the kit (`lorewright_plugin_kit::glob`).
+
+The structs a contract takes and gives may gain fields: end one you write out with
+`..Default::default()`, and yours still builds.
 
 They wait for git and the network, so a panel asks them from a job. How things stand it needn't ask:
 the app shares that as `lorewright.sync/state`, and syncs in the background while a panel in the role

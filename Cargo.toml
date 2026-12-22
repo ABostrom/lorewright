@@ -41,6 +41,8 @@ members = [
     "crates/plugins/roles",
     "crates/plugins/rpg-pack",
     "crates/plugins/site",
+    "crates/plugins/code-wiki",
+    "crates/plugins/code-wiki/api",
     "crates/plugins/stamp",
     "crates/plugins/sync",
     "crates/plugins/ties",
