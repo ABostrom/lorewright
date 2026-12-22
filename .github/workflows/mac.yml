@@ -1,0 +1,88 @@
+# The Mac app, for Apple and Intel Macs, added to each release after release.yml has published it.
+# Apart from it, so that a Mac machine that is slow to come, or fails, holds no release up.
+#
+# It is a beta: it is only tried on GitHub's Macs, which run the tests, install the app and open it on
+# the manual. It is signed "ad hoc" until there is an Apple Developer ID: scripts/package-mac.sh says
+# what that means and what to set.
+name: mac
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  # A change to what is only for Macs is tried before it goes in.
+  pull_request:
+    paths:
+      - .github/workflows/mac.yml
+      - crates/app/src/mac.rs
+      - scripts/*mac*
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: mac-${{ github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --no-fail-fast
+
+  app:
+    # Only after a release that went out: a push to main or a v* tag.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Version (the release's)
+        run: |
+          v="0.0.1-try.$GITHUB_RUN_NUMBER"
+          if [ -n "$RELEASE_RUN" ]; then
+            gh run download "$RELEASE_RUN" -R "$GITHUB_REPOSITORY" -n version
+            v=$(cat version.txt)
+          fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          # Stamp it into the build, so the app's log matches the installer.
+          perl -pi -e 's/^version = ".*"/version = "'"$v"'"/ and $done = 1 unless $done' Cargo.toml
+          grep -m1 '^version' Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: The core as WebAssembly (for `lorewright site`)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip2 && sh scripts/build-web.sh
+      - run: scripts/package-mac.sh "$VERSION"
+      - name: Install it and open it on the manual
+        run: |
+          sudo installer -pkg dist/releases-mac/Lorewright-osx-Setup.pkg -target /
+          sleep 5; pkill -x Lorewright || true
+          scripts/try-mac-app.sh /Applications/Lorewright.app manual screen.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lorewright-mac
+          path: |
+            dist/releases-mac/*.pkg
+            screen.png
+      - name: Add it to the release (installed copies pick it up)
+        if: github.event_name == 'workflow_run'
+        run: |
+          # releases.osx.json last: it is what installed copies look for.
+          cd dist/releases-mac
+          gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" *.pkg *.zip *.nupkg --clobber
+          gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" releases.osx.json --clobber
