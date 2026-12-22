@@ -831,6 +831,46 @@ impl Render for SettingsView {
                 }))
         };
 
+        // For this computer, like the shortcuts; the words added are the vault's.
+        let spelling = {
+            let now = crate::spelling::choice();
+            let trouble = cx.global::<crate::spelling::Spelling>().trouble.clone();
+            let words = self.lore.read(cx).root().map(|r| crate::spelling::file(&r));
+            v_flex()
+                .gap_2()
+                .child(
+                    h_flex().gap_2().flex_wrap().children(
+                        crate::spelling::choices()
+                            .into_iter()
+                            .enumerate()
+                            .map(|(k, (id, label))| {
+                                Button::new(("spelling", k))
+                                    .small()
+                                    .map(|b| if id == now { b.primary() } else { b.outline() })
+                                    .label(label)
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        crate::spelling::choose(&id, cx);
+                                        cx.notify();
+                                    }))
+                            }),
+                    ),
+                )
+                .when_some(trouble, |d, e| {
+                    d.child(div().text_xs().text_color(theme.danger).child(e))
+                })
+                .when_some(words.filter(|p| p.is_file()), |d, path| {
+                    d.child(
+                        h_flex().child(
+                            Button::new("spelling-words")
+                                .small()
+                                .outline()
+                                .label("Edit the words you added")
+                                .on_click(move |_, _, cx| cx.open_with_system(&path)),
+                        ),
+                    )
+                })
+        };
+
         // The switches, the catalogue and installing live on the Plugins page.
         let plugin_rows = h_flex().gap_3().items_center().child(
             Button::new("open-plugins")
@@ -917,6 +957,11 @@ impl Render for SettingsView {
                     .text_color(theme.muted_foreground)
                     .child("Saved in this vault's .lorewright/look.toml, so the website looks the same."),
             )
+            .child(section("Spelling", heading.clone(), cx).child(spelling).child(
+                div().text_xs().text_color(theme.muted_foreground).child(
+                    "Marks misspelled words in Markdown and Split, but never your notes' names. Right-click one to correct it, or to add it to this vault's words. The dictionary is chosen for this computer.",
+                ),
+            ))
             .child(section("Plugins", heading.clone(), cx).child(plugin_rows).child(
                 div().text_xs().text_color(theme.muted_foreground).child(
                     "Switch plugins on or off for this vault, and browse, install and update more.",

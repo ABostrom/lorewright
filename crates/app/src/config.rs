@@ -20,10 +20,21 @@ struct Config {
     /// The top bar hidden (its menu then sits in the bottom bar).
     #[serde(default)]
     hide_top_bar: bool,
+    /// Vaults of plain notes to stop offering traits for.
+    #[serde(default)]
+    left_plain: std::collections::BTreeSet<String>,
+    /// The dictionary spelling is checked with (see [`crate::spelling`]), or "off".
+    #[serde(default)]
+    spelling: Option<String>,
+}
+
+/// The app's own folder, outside any vault.
+pub fn folder() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join("Lorewright"))
 }
 
 fn config_file() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("Lorewright").join("config.toml"))
+    Some(folder()?.join("config.toml"))
 }
 
 fn load() -> Config {
@@ -58,6 +69,17 @@ pub fn remember_note(root: &Path, rel: &str) {
         c.last_notes.insert(key, rel.to_string());
         store(&c);
     }
+}
+
+/// Whether the user said to leave this vault's notes plain.
+pub fn left_plain(root: &Path) -> bool {
+    load().left_plain.contains(root.to_string_lossy().as_ref())
+}
+
+pub fn leave_plain(root: &Path) {
+    let mut c = load();
+    c.left_plain.insert(root.to_string_lossy().into_owned());
+    store(&c);
 }
 
 /// Which updates this copy takes: every build from main, or tagged releases only.
@@ -130,6 +152,17 @@ pub fn save_layout(state: &gpui_kit::component::dock::DockAreaState) {
         let _ = std::fs::create_dir_all(path.parent().unwrap());
         let _ = std::fs::write(path, text);
     }
+}
+
+/// The dictionary the user chose, if they have.
+pub fn spelling() -> Option<String> {
+    load().spelling
+}
+
+pub fn set_spelling(id: &str) {
+    let mut c = load();
+    c.spelling = Some(id.to_string());
+    store(&c);
 }
 
 /// The user's own keyboard shortcuts, by command id.

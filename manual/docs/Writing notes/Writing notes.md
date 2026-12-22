@@ -18,6 +18,7 @@ pages:
   - "[[Pictures and embeds]]"
   - "[[Rename and move notes]]"
   - "[[Sections]]"
+  - "[[Spelling]]"
   - "[[Tags]]"
   - "[[Turn selected text into a note]]"
   - "[[Undo and the journal]]"
@@ -38,6 +39,7 @@ its fields as a form in [[Details]], and keeps every change in one undoable jour
 
 - Ideas: [[Vaults]], [[Notes]], [[Frontmatter]], [[Wikilinks]], [[Sections]],
   [[Pictures and embeds]], [[Tags]], [[Callouts and comments]], [[Note names]],
+  [[Spelling]],
   [[Undo and the journal]].
 - Panels: [[Note editor]], [[Details]], [[Outliner]], [[New note dialog]], [[Note tabs]],
   [[Hover previews]].

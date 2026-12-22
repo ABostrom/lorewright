@@ -8,6 +8,7 @@ members = [
     "crates/dataview",
     "crates/exchange",
     "crates/gen",
+    "crates/mobile",
     "crates/panel",
     "crates/panel-view",
     "crates/pictures",
@@ -55,11 +56,13 @@ members = [
     "crates/plugins/writing-aids",
     "crates/registry",
     "crates/site",
+    "crates/source",
+    "crates/starter",
     "crates/sync",
     "crates/sync/api",
     "crates/web",
 ]
-exclude = ["examples", "packages"]
+exclude = ["examples", "packages", "mobile"]
 
 [workspace.package]
 edition = "2024"

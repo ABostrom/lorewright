@@ -29,11 +29,13 @@ pub struct Switcher {
 pub type OnPick = std::rc::Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
 /// What to offer to make from the query: `settlement: Ashford` makes a settlement; a bare name is
-/// offered as the vault's three most used kinds. Nothing when the name is taken or no kind fits.
+/// offered as the vault's three most used kinds (its first few when none is used yet), and as a
+/// plain note where the vault has those. Nothing when the name is taken or no kind fits.
 pub fn create_options(lore: &Lore, query: &str) -> Vec<(Vec<String>, String)> {
-    let (Some(vault), Some(schema)) = (lore.vault.as_ref(), lore.schema.as_ref()) else {
+    let Some(vault) = lore.vault.as_ref() else {
         return Vec::new();
     };
+    let kinds: Vec<&String> = lore.schema.iter().flat_map(|s| s.traits.keys()).collect();
     let mut asked = Vec::new();
     let mut words = Vec::new();
     for tok in query.split_whitespace() {
@@ -52,12 +54,12 @@ pub fn create_options(lore: &Lore, query: &str) -> Vec<(Vec<String>, String)> {
     if !asked.is_empty() {
         let mut traits = Vec::new();
         for a in &asked {
-            let hit = if schema.traits.contains_key(a) {
+            let hit = if kinds.contains(&a) {
                 Some(a.clone())
             } else {
-                let mut starts = schema.traits.keys().filter(|k| k.starts_with(a.as_str()));
+                let mut starts = kinds.iter().filter(|k| k.starts_with(a.as_str()));
                 match (starts.next(), starts.next()) {
-                    (Some(k), None) => Some(k.clone()),
+                    (Some(k), None) => Some(k.to_string()),
                     _ => None,
                 }
             };
@@ -71,18 +73,24 @@ pub fn create_options(lore: &Lore, query: &str) -> Vec<(Vec<String>, String)> {
     let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
     for n in &vault.notes {
         if let Some(c) = n.traits.first()
-            && schema.traits.contains_key(c)
+            && kinds.contains(&c)
         {
             *counts.entry(c.as_str()).or_default() += 1;
         }
     }
-    let mut kinds: Vec<(&str, usize)> = counts.into_iter().collect();
-    kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    kinds
-        .into_iter()
-        .take(3)
-        .map(|(k, _)| (vec![k.to_string()], name.to_string()))
-        .collect()
+    let mut used: Vec<(&str, usize)> = counts.into_iter().collect();
+    used.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let mut out: Vec<Vec<String>> = if used.is_empty() {
+        let mut first = kinds.clone();
+        first.sort_by_cached_key(|k| !crate::new_note::is_own(lore, k));
+        first.iter().take(5).map(|k| vec![k.to_string()]).collect()
+    } else {
+        used.iter().take(3).map(|(k, _)| vec![k.to_string()]).collect()
+    };
+    if kinds.is_empty() || vault.notes.iter().any(|n| n.traits.is_empty()) {
+        out.push(Vec::new());
+    }
+    out.into_iter().map(|t| (t, name.to_string())).collect()
 }
 
 /// Lower is better; None means no match.
@@ -517,4 +525,46 @@ fn open_full(
         }
         s.focus(window, cx);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use lorewright_core::ops::Ops;
+    use lorewright_core::{Schema, Vault};
+
+    use super::create_options;
+    use crate::state::Lore;
+
+    /// In a folder with no traits a plain note is offered, and can be made. Once it has traits, its
+    /// own come before a plugin's.
+    #[test]
+    fn a_first_note_can_always_be_made() {
+        let root = std::env::temp_dir().join(format!("lw-first-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut l = Lore::new();
+        l.vault = Some(Arc::new(Vault::open(&root).unwrap()));
+        assert_eq!(
+            create_options(&l, "Mira Vane"),
+            [(vec![], "Mira Vane".to_string())]
+        );
+        let vault = l.vault.clone().unwrap();
+        let mut ops = Ops::new(&vault, None, "new note");
+        ops.create_from(&[], "Mira Vane", "", vec![], None).unwrap();
+
+        std::fs::create_dir(root.join(".types")).unwrap();
+        std::fs::write(root.join(".types/town.toml"), "name = \"town\"\n").unwrap();
+        // What a plugin brings isn't in the folder any more than this is.
+        std::fs::write(root.join(".types/claim.toml"), "name = \"claim\"\n").unwrap();
+        let schema = Schema::load(&root.join(".types")).unwrap();
+        std::fs::remove_file(root.join(".types/claim.toml")).unwrap();
+        l.schema = Some(Arc::new(schema));
+        let kinds: Vec<_> = (create_options(&l, "Mira Vane").into_iter())
+            .map(|(t, _)| t)
+            .collect();
+        assert_eq!(kinds, [["town"], ["claim"]]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

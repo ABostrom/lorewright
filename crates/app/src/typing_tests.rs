@@ -463,3 +463,61 @@ fn a_change_right_after_a_save_is_noticed(cx: &mut TestAppContext) {
         d.shown() == "abone\n"
     });
 }
+
+fn png(shade: u8) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    let img = image::RgbImage::from_pixel(4, 4, image::Rgb([shade; 3]));
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// A pasted picture goes where the cursor is, into the vault, and to sync; one dropped on the
+/// preview goes at the end of the note.
+#[gpui_kit::test]
+fn a_pasted_picture_is_kept_and_shown(cx: &mut TestAppContext) {
+    use gpui_kit::{ClipboardItem, ExternalPaths, FileDropEvent, Image, ImageFormat, point, px};
+    let mut d = desk("paste", &[], cx);
+    d.type_("ab ");
+    d.cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
+        ImageFormat::Png,
+        png(1),
+    )));
+    d.cx.dispatch_action(gpui_kit::component::input::Paste);
+    // Typed before it is in: it still goes where it was pasted.
+    d.type_("c");
+    d.until("the picture", |d| d.shown().contains("![["));
+    assert_eq!(d.shown(), "ab ![[A picture.png]]cone\n");
+    d.pause();
+    assert_eq!(d.disk("A.md").as_deref(), Some("ab ![[A picture.png]]cone\n"));
+    assert_eq!(
+        std::fs::read(d.root.join("images/A picture.png")).unwrap(),
+        png(1)
+    );
+    let (found, written) = d.lore.update(d.cx, |l, _| {
+        let found = l.vault.as_ref().unwrap().attachment("A picture.png").is_some();
+        (found, l.take_written())
+    });
+    assert!(found);
+    assert_eq!(written, ["docs/A.md", "images/A picture.png"]);
+    // Text is pasted as ever.
+    d.cx.write_to_clipboard(ClipboardItem::new_string("d".into()));
+    d.cx.dispatch_action(gpui_kit::component::input::Paste);
+    assert_eq!(d.shown(), "ab ![[A picture.png]]cdone\n");
+
+    let from = d.root.with_extension("seal.png");
+    std::fs::write(&from, png(2)).unwrap();
+    let editor = d.editor.clone();
+    d.cx.update(|window, cx| editor.update(cx, |e, cx| e.set_mode(Mode::Preview, window, cx)));
+    d.cx.run_until_parked();
+    let position = point(px(200.), px(200.));
+    d.cx.simulate_event(FileDropEvent::Entered {
+        position,
+        paths: ExternalPaths(vec![from.clone()].into()),
+    });
+    d.cx.run_until_parked();
+    d.cx.simulate_event(FileDropEvent::Submit { position });
+    let name = from.file_name().unwrap().to_string_lossy().into_owned();
+    d.until("the dropped one", |d| d.shown().contains(&name));
+    assert_eq!(d.shown(), format!("ab ![[A picture.png]]cdone\n\n![[{name}]]\n"));
+    let _ = std::fs::remove_file(&from);
+}

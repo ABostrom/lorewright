@@ -8,6 +8,10 @@
 #[doc(hidden)]
 pub use {lorewright_core, lorewright_panel, lorewright_plugin, serde_json};
 
+/// The `more` props an imported note's pictures cross in: the files in the source, and beside them the
+/// names to keep them under.
+pub const PICTURES: [&str; 2] = ["pictures-from", "pictures-name"];
+
 /// Makes `to_*` and `from_*` functions between Lorewright's types and the generated ones, given
 /// the paths of the generated `types` and `panels` interfaces.
 #[macro_export]

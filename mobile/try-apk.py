@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Use the app as a person would, on a connected phone or emulator: open a vault, search, read a
+note, go back, then do it again with no connection. Screenshots go in shots/.
+
+    python3 try-apk.py lorewright.apk
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+APP = "io.github.abostrom.lorewright"
+# A public vault, and a search in it: what to type, the note to tap, words on that note's page.
+VAULT, QUERY, NOTE, SAYS = "ABostrom/Renascitur", "lions rest", "Lion's Rest", "Description"
+
+
+def adb(*args, check=True):
+    return subprocess.run(["adb", *args], check=check, capture_output=True, timeout=120).stdout
+
+
+def screen():
+    """Everything on screen: (words, kind of control, middle x, middle y)."""
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+    try:
+        root = ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml", check=False))
+    except ET.ParseError:
+        return []
+    out = []
+    for n in root.iter("node"):
+        a, b, c, d = map(int, re.findall(r"-?\d+", n.get("bounds")))
+        words = " ".join(filter(None, (n.get("text"), n.get("content-desc"), n.get("hint"))))
+        out.append((words, n.get("class"), (a + c) // 2, (b + d) // 2))
+    return out
+
+
+def shot(name):
+    os.makedirs("shots", exist_ok=True)
+    with open(f"shots/{name}.png", "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p"))
+
+
+def wait(what, match, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        for item in screen():
+            if match(item):
+                print("ok:", what, flush=True)
+                return item
+        time.sleep(1)
+    shot("failed")
+    print("on screen:", [w for w, *_ in screen() if w])
+    print(adb("logcat", "-d", "-t", "200").decode(errors="replace"))
+    sys.exit(f"FAILED: never saw {what}")
+
+
+def words(text):
+    return lambda item: item[0].strip() == text
+
+
+def field(item):
+    return item[1].endswith("EditText")
+
+
+def tap(item):
+    adb("shell", "input", "tap", str(item[2]), str(item[3]))
+
+
+def type_in(text):
+    adb("shell", "input", "text", text.replace(" ", "%s"))
+
+
+def search_and_read(tag):
+    tap(wait("the search box", field))
+    time.sleep(1)
+    type_in(QUERY)
+    found = wait(f"{NOTE} in the results", lambda i: i[0].startswith(NOTE) and not field(i))
+    shot(f"{tag}-search")
+    adb("shell", "input", "keyevent", "KEYCODE_ENTER")  # puts the keyboard away
+    time.sleep(1)
+    tap(found)
+    wait("the note's text", words(SAYS))
+    time.sleep(3)  # its picture
+    shot(f"{tag}-note")
+
+
+adb("wait-for-device")
+adb("install", "-r", sys.argv[1])
+start = ("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+adb(*start)
+tap(wait("the first screen", field, 120))
+time.sleep(1)
+type_in(VAULT)
+shot("1-first-screen")
+adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+wait("the vault open", words("Everything"), 180)
+shot("2-home")
+search_and_read("3")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+wait("Back returning to the search", lambda i: field(i) and QUERY in i[0])
+
+adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+adb("shell", "am", "force-stop", APP)
+adb(*start)
+wait("the vault open with no connection", words("Everything"))
+search_and_read("4-offline")
+print("All of it worked.")

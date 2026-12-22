@@ -7,6 +7,7 @@ use anyhow::Result;
 use gpui_kit::component::input::{HoverProvider, Rope};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::vault::Target;
 
@@ -46,7 +47,10 @@ impl Peek {
                     Some(h) => format!("{} › {h}", n.stem),
                     None => n.stem.clone(),
                 };
-                let mut excerpt = plain_links(&crate::wikilinks::excerpt(&n.body, heading));
+                // Its footnotes are further down the note, so their numbers would lead nowhere.
+                let opening = crate::wikilinks::excerpt(&n.body, heading);
+                let opening = lorewright_core::footnotes::without(&opening);
+                let mut excerpt = crate::wikilinks::highlighted(&plain_links(&opening));
                 if excerpt.trim().is_empty() {
                     excerpt = "*Nothing written yet.*".into();
                 }
@@ -63,6 +67,25 @@ impl Peek {
                 excerpt: "*Click the link to make it.*".into(),
             }),
         }
+    }
+
+    /// The card for a link that stays in the note shown as `text`: a footnote's words, the way back
+    /// from one, or the arrow that folds a callout.
+    pub fn in_note(text: &str, url: &str) -> Option<Peek> {
+        let card = |title: String, excerpt: &str| Peek {
+            title,
+            about: String::new(),
+            excerpt: excerpt.to_string(),
+        };
+        if crate::wikilinks::fold_of(url).is_some() {
+            return Some(card("Fold or open".into(), ""));
+        }
+        if url.starts_with("#fnref-") {
+            return Some(card("Back to the text".into(), ""));
+        }
+        let notes = lorewright_core::footnotes::Footnotes::of(text);
+        let (n, words) = notes.of_link(url)?;
+        Some(card(format!("Footnote {n}"), words))
     }
 
     /// The card as Markdown, for the editor's hover popover.
@@ -124,18 +147,22 @@ impl PeekCard {
             .rounded(theme.radius)
             .shadow_lg()
             .child(div().font_semibold().child(self.peek.title.clone()))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(self.peek.about.clone()),
-            )
-            .child(
-                div()
-                    .pt_1()
-                    .text_sm()
-                    .child(TextView::markdown("peek", self.peek.excerpt.clone())),
-            )
+            .when(!self.peek.about.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(self.peek.about.clone()),
+                )
+            })
+            .when(!self.peek.excerpt.is_empty(), |d| {
+                d.child(
+                    div()
+                        .pt_1()
+                        .text_sm()
+                        .child(TextView::markdown("peek", self.peek.excerpt.clone())),
+                )
+            })
     }
 }
 
