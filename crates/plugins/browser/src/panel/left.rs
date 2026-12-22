@@ -16,7 +16,7 @@ fn way(key: String, label: String, count: Option<usize>, on: bool) -> Node {
         .prop("pad-y", 2)
         .gap(4.)
         .align("center")
-        .prop("rounded", true)
+        .prop("rounded", 4)
         .when(on, |r| r.background("hover"))
 }
 
