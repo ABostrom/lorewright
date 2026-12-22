@@ -7,6 +7,10 @@ pub mod packages;
 /// What packaged plugins have printed since this was last asked, for whoever is writing one.
 pub use lorewright_plugin_host::take_log;
 
+/// Bringing notes in, for the app's Import window: Lorewright's own work (`Native` below), which
+/// everything but this crate reaches from here rather than by linking its crate.
+pub use lorewright_exchange::import;
+
 use lorewright_plugin::{Plugin, Plugins, Settings};
 
 /// One line of the list.

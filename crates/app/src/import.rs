@@ -20,9 +20,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::ops::Ops;
 use lorewright_core::{Gate, Schema, Vault};
-use lorewright_exchange::import::{ALREADY_HERE, Ask, Incoming, trait_of};
 use lorewright_plugin::{Importer, importers};
 use lorewright_plugin_ui::tasks;
+use lorewright_registry::import::{ALREADY_HERE, Ask, Incoming, trait_of};
 
 use crate::background::away;
 use crate::state::{Change, Lore};

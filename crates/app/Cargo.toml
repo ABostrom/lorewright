@@ -12,7 +12,6 @@ path = "src/main.rs"
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-dataview = { path = "../dataview" }
-lorewright-exchange = { path = "../exchange" }
 lorewright-plugin-host = { path = "../plugin-host" }
 lorewright-plugin-ui = { path = "../plugin-ui" }
 lorewright-plugin = { path = "../plugin" }

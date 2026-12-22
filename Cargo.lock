@@ -4580,7 +4580,6 @@ dependencies = [
  "log",
  "lorewright-core",
  "lorewright-dataview",
- "lorewright-exchange",
  "lorewright-import",
  "lorewright-panel",
  "lorewright-panel-view",
