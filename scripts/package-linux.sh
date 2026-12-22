@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Linux app as an AppImage that updates itself, and the command line tool. Run it on Linux
-# with Rust, .NET 8, patchelf and the two web targets, after scripts/build-web.sh (see .github/workflows/linux.yml):
+# with Rust, .NET 8, patchelf, squashfs-tools and the two web targets, after scripts/build-web.sh (see .github/workflows/linux.yml):
 #
 #   scripts/package-linux.sh <version>
 #
@@ -11,6 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version="${1:?give a version}"
 export PATH="$PATH:$HOME/.dotnet/tools"
+for t in cargo dotnet patchelf mksquashfs strip; do
+  command -v "$t" >/dev/null || { echo "$t is missing" >&2; exit 1; }
+done
 
 # Two runs, not one: built together, the tool takes on the app's features and drags the windows in.
 cargo build --release -p lorewright-app

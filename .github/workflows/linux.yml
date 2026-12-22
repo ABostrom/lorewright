@@ -34,7 +34,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            build-essential ca-certificates curl dotnet-sdk-8.0 file git jq patchelf pkg-config unzip \
+            build-essential ca-certificates curl dotnet-sdk-8.0 file git jq patchelf pkg-config squashfs-tools unzip \
             libfontconfig-dev libfreetype-dev libvulkan-dev libwayland-dev libx11-xcb-dev \
             libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
       - uses: actions/checkout@v4
@@ -42,6 +42,8 @@ jobs:
         with:
           targets: wasm32-unknown-unknown, wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: The core as WebAssembly (for `lorewright site`)
         uses: taiki-e/install-action@v2
         with:
