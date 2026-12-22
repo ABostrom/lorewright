@@ -130,6 +130,16 @@ await test("opens the vault", async () => {
   shot(grab("desktop-open"), "desktop-open");
 });
 
+await test("search inside notes opens one from a misspelt description (Ctrl Shift F)", async () => {
+  key("ctrl+shift+f");
+  await sleep(400);
+  type("three mils on a frod");
+  await sleep(1500);
+  shot(grab("desktop-search"), "desktop-search");
+  key("Return");
+  await waitFor("downriver of Greyvale");
+});
+
 await test("opens a note with Go to note (Ctrl K)", async () => {
   key("ctrl+k");
   await sleep(400);
@@ -139,16 +149,6 @@ await test("opens a note with Go to note (Ctrl K)", async () => {
   await waitFor("market town");
   await sleep(500);
   shot(grab("desktop-note"), "desktop-note");
-});
-
-await test("search inside notes finds one from a description, slips and all (Ctrl Shift F)", async () => {
-  key("ctrl+shift+f");
-  await sleep(400);
-  type("three mils on a frod");
-  const near = await waitFor("near match");
-  assert(find("Millford", { below: near.y - 12 }), "Millford isn't the first match");
-  key("Escape");
-  await sleep(300);
 });
 
 await test("edits a note and saves it to disk (Ctrl S)", async () => {

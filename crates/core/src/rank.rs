@@ -204,7 +204,7 @@ impl Index {
             return (Vec::new(), 0.0);
         }
         let begins: Vec<usize> = (self.vocabulary.iter())
-            .filter(|(w, _)| w.starts_with(word))
+            .filter(|(w, _)| w.starts_with(word) && !COMMON.contains(&w.as_str()))
             .map(|(_, id)| *id)
             .collect();
         if !begins.is_empty() {
@@ -217,7 +217,9 @@ impl Index {
         };
         let mut near = Vec::new();
         for (w, id) in &self.vocabulary {
-            if let Some(d) = slips(&letters, w, allowed) {
+            if let Some(d) = slips(&letters, w, allowed)
+                && !COMMON.contains(&w.as_str())
+            {
                 if d < allowed {
                     near.clear();
                     allowed = d;
@@ -472,6 +474,8 @@ mod tests {
         assert_eq!(names(&v, "lightouse").1, ["Inn"]);
         assert_eq!(names(&v, "lighth").1, ["Inn"]);
         assert!(names(&v, "zeppelin").1.is_empty());
+        // Not a slip for "the", which says nothing.
+        assert!(names(&v, "thew").1.is_empty());
         assert!(names(&v, "").1.is_empty());
         // Nothing but common words is still a question.
         assert_eq!(names(&v, "by the").1, ["Inn"]);
