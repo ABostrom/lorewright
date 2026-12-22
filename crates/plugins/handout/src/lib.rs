@@ -27,14 +27,12 @@ pub static HANDOUT: HandoutPlugin = HandoutPlugin;
 
 impl Plugin for HandoutPlugin {
     fn info(&self) -> Info {
-        Info {
-            id: "handout",
-            name: "Handouts",
-            about: "Handout notes as pages for the players: printed, as a PDF or as a picture, with the GM's parts kept off",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "handout",
+            "Handouts",
+            "Handout notes as pages for the players: printed, as a PDF or as a picture, with the GM's parts kept off",
+            Kind::View,
+        )
     }
 
     fn services(&self) -> Vec<lorewright_plugin::Service> {
@@ -56,11 +54,10 @@ impl Plugin for HandoutPlugin {
     }
 
     fn needs(&self) -> Needs {
-        Needs {
+        Needs::NONE
             // A handout's pictures can be anywhere in the vault.
-            read: &["*"],
-            write: &[export::FOLDER],
-        }
+            .read(&["*"])
+            .write(&[export::FOLDER])
     }
 
     fn commands(&self) -> Vec<Command> {

@@ -11,30 +11,8 @@ use crate::{Handout, export_one, is_handout, linked_handouts, page, refusal, som
 
 pub fn commands() -> Vec<Command> {
     vec![
-        Command {
-            name: "handout",
-            about: "<note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]: write a handout for the players",
-            help: "",
-            effect: Effect::Files,
-            group: "",
-            args: Some(Args {
-                clap: &HandoutArgs::command,
-                effects: &[],
-            }),
-            run: &run_handout,
-        },
-        Command {
-            name: "handouts",
-            about: "[--campaign C] [--from NOTE] [--export pdf|png|html]: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all",
-            help: "",
-            effect: Effect::FilesWith("--export"),
-            group: "",
-            args: Some(Args {
-                clap: &HandoutsArgs::command,
-                effects: &[],
-            }),
-            run: &run_handouts,
-        },
+        Command::new("handout", "<note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]: write a handout for the players", &run_handout).effect(Effect::Files).args(Args::new(&HandoutArgs::command)),
+        Command::new("handouts", "[--campaign C] [--from NOTE] [--export pdf|png|html]: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all", &run_handouts).effect(Effect::FilesWith("--export")).args(Args::new(&HandoutsArgs::command)),
     ]
 }
 

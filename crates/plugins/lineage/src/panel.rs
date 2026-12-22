@@ -32,18 +32,12 @@ const ROW_GAP: f64 = 46.;
 const MARGIN: f64 = 12.;
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "family",
-        title: "Family",
-        tip: "The current character's family tree",
-        icon: "users",
-        home: Dock::Centre,
-        slots: Vec::new(),
-        takes: None,
-        keys: &[],
-        was: &["FamilyTree"],
-        make: &|_, saved| Box::new(FamilyPanel::new(saved)),
-    }
+    PanelSpec::new("family", "Family", Dock::Centre, &|_, saved| {
+        Box::new(FamilyPanel::new(saved))
+    })
+    .tip("The current character's family tree")
+    .icon("users")
+    .was(&["FamilyTree"])
 }
 
 /// What the panel shows.
@@ -298,7 +292,7 @@ impl Panel for FamilyPanel {
                 }
                 new
             }
-            Event::Done { key, result } if key == "kin-added" => {
+            Event::Done { key, result, .. } if key == "kin-added" => {
                 self.added = match result {
                     Ok(_) => format!(
                         "{} (Undo takes it back).",
@@ -318,10 +312,7 @@ impl Panel for FamilyPanel {
     }
 
     fn save(&self) -> Saved {
-        let mut saved = Saved {
-            own: serde_json::json!({ "up": self.up, "down": self.down }).to_string(),
-            ..Saved::default()
-        };
+        let mut saved = Saved::own(serde_json::json!({ "up": self.up, "down": self.down }).to_string());
         saved.shared.set("mode", Tab::ALL[self.tab as usize].1);
         saved
     }

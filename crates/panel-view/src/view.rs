@@ -228,11 +228,7 @@ impl PanelView {
 
     /// A control has a new value, shown at once and taken back if the panel doesn't agree.
     pub(crate) fn changed(&mut self, key: &str, value: Value, done: bool, cx: &mut Context<Self>) -> u64 {
-        let event = Event::Changed {
-            key: key.into(),
-            value: value.clone(),
-            done,
-        };
+        let event = Event::changed(key, value.clone(), done);
         let seq = self.send(event, cx);
         self.controls.pending.insert(key.into(), (value, seq));
         cx.notify();
@@ -280,7 +276,7 @@ impl PanelView {
                 let chosen = self.env.host.saved_views(cx).and_then(|v| v.list.get(k));
                 if let Some(v) = chosen.filter(|_| self.env.shows_views) {
                     let (name, query) = (v.name.clone(), v.query.clone());
-                    self.tell(Event::View { name, query }, cx);
+                    self.tell(Event::view(name, query), cx);
                 }
             }
             HostEvent::Checked | HostEvent::Other => self.look(cx),
@@ -305,7 +301,7 @@ impl PanelView {
         let Some(world) = self.env.world(cx) else { return };
         let json = world.around.shared.get(topic).cloned();
         let topic = topic.to_string();
-        self.tell(Event::Shared { topic, json }, cx);
+        self.tell(Event::shared(topic, json), cx);
     }
 
     fn hear(&mut self, said: Said, window: &mut Window, cx: &mut Context<Self>) {
@@ -661,13 +657,10 @@ impl PanelView {
 
 /// What a click says to the panel.
 pub(crate) fn click(key: &str, ev: &ClickEvent, cx: &App) -> Click {
-    Click {
-        key: key.into(),
-        count: ev.click_count().min(2) as u8,
-        middle: ev.is_middle_click(),
-        mods: mods(ev.modifiers(), cx),
-        ..Default::default()
-    }
+    let mut click = Click::on(key).count(ev.click_count().min(2) as u8);
+    click.middle = ev.is_middle_click();
+    click.mods = mods(ev.modifiers(), cx);
+    click
 }
 
 pub(crate) fn mods(m: Modifiers, cx: &App) -> Mods {

@@ -13,34 +13,15 @@ use lorewright_panel::*;
 use crate::form::{self, Control, Row};
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "details",
-        title: "Details",
-        tip: "The current note's traits, fields and links",
-        icon: "list",
-        home: Dock::Right,
+    PanelSpec::new("details", "Details", Dock::Right, &make)
+        .tip("The current note's traits, fields and links")
+        .icon("list")
         // Under the note in the Map workspace; at the side everywhere else.
-        slots: vec![
-            Slot {
-                workspace: "*".into(),
-                dock: Dock::Right,
-                stack: 0,
-                order: 0,
-                height: None,
-            },
-            Slot {
-                workspace: "Map".into(),
-                dock: Dock::Right,
-                stack: 1,
-                order: 0,
-                height: Some(280.),
-            },
-        ],
-        takes: None,
-        keys: &[],
-        was: &["Details"],
-        make: &make,
-    }
+        .slots(vec![
+            Slot::new("*", Dock::Right),
+            Slot::new("Map", Dock::Right).stack(1).height(280.),
+        ])
+        .was(&["Details"])
 }
 
 pub fn make(cx: &Cx, _: Saved) -> Box<dyn Panel> {
@@ -436,13 +417,14 @@ impl Panel for Details {
                 key,
                 value,
                 done: true,
+                ..
             } => match value {
                 Value::Text(text) => self.changed(&key, &text, cx),
                 Value::Number(n) => self.changed(&key, &n.to_string(), cx),
                 Value::Int(n) => self.changed(&key, &n.to_string(), cx),
                 _ => cx.same(),
             },
-            Event::Done { key, result } => {
+            Event::Done { key, result, .. } => {
                 match &result {
                     Ok(_) => {
                         self.typed.remove(&key);

@@ -59,11 +59,7 @@ macro_rules! conversions {
         }
 
         pub fn from_edit(e: wt::Edit) -> $crate::lorewright_core::tx::Edit {
-            $crate::lorewright_core::tx::Edit {
-                rel: e.path,
-                before: e.before,
-                after: e.after,
-            }
+            $crate::lorewright_core::tx::Edit::new(e.path, e.before, e.after)
         }
 
         pub fn to_change(c: Change) -> wt::Change {
@@ -78,13 +74,13 @@ macro_rules! conversions {
         }
 
         pub fn from_change(c: wt::Change) -> Change {
-            Change {
-                label: c.label,
-                edits: c.edits.into_iter().map(from_edit).collect(),
-                moved: c.moved,
-                created: c.created,
-                log: c.log,
-            }
+            let mut change = Change::default();
+            change.label = c.label;
+            change.edits = c.edits.into_iter().map(from_edit).collect();
+            change.moved = c.moved;
+            change.created = c.created;
+            change.log = c.log;
+            change
         }
 
         fn to_value(v: p::Value) -> wt::Value {
@@ -276,10 +272,9 @@ macro_rules! conversions {
         }
 
         pub fn from_answer(a: wp::Answer) -> p::Answer {
-            p::Answer {
-                line: a.line,
-                json: a.json,
-            }
+            let mut answer = p::Answer::new(a.line);
+            answer.json = a.json;
+            answer
         }
 
         pub fn to_saved(s: p::Saved) -> wp::Saved {
@@ -290,10 +285,7 @@ macro_rules! conversions {
         }
 
         pub fn from_saved(s: wp::Saved) -> p::Saved {
-            p::Saved {
-                shared: from_props(s.shared),
-                own: s.own,
-            }
+            p::Saved::own(s.own).with(from_props(s.shared))
         }
 
         pub fn to_status(s: p::Status) -> wp::Status {
@@ -306,12 +298,7 @@ macro_rules! conversions {
         }
 
         pub fn from_status(s: wp::Status) -> p::Status {
-            p::Status {
-                text: s.text,
-                icon: s.icon,
-                tip: s.tip,
-                loud: s.loud,
-            }
+            p::Status::new(s.text).icon(s.icon).tip(s.tip).loud(s.loud)
         }
 
         pub fn to_event(e: p::Event) -> wp::Event {
@@ -328,15 +315,17 @@ macro_rules! conversions {
                     mods: to_mods(c.mods),
                     more: Vec::new(),
                 }),
-                E::Changed { key, value, done } => W::Changed(wp::ChangeOf {
+                E::Changed {
+                    key, value, done, ..
+                } => W::Changed(wp::ChangeOf {
                     key,
                     value: to_value(value),
                     done,
                     more: Vec::new(),
                 }),
-                E::Selected { key, keys } => W::Selected((key, keys)),
-                E::Opened { key, row } => W::Opened((key, row)),
-                E::Folded { key, row, open } => W::Folded((key, row, open)),
+                E::Selected { key, keys, .. } => W::Selected((key, keys)),
+                E::Opened { key, row, .. } => W::Opened((key, row)),
+                E::Folded { key, row, open, .. } => W::Folded((key, row, open)),
                 E::Dragged(d) => W::Dragged(wp::Drag {
                     canvas: d.canvas,
                     shape: d.shape,
@@ -353,7 +342,9 @@ macro_rules! conversions {
                     at: to_point(d.at),
                     more: Vec::new(),
                 }),
-                E::Hovered { canvas, shape, at } => W::Hovered(wp::Hover {
+                E::Hovered {
+                    canvas, shape, at, ..
+                } => W::Hovered(wp::Hover {
                     canvas,
                     shape,
                     at: to_point(at),
@@ -364,6 +355,7 @@ macro_rules! conversions {
                     camera,
                     width,
                     height,
+                    ..
                 } => W::Camera(wp::Sight {
                     canvas,
                     camera: to_camera(camera),
@@ -371,25 +363,29 @@ macro_rules! conversions {
                     height,
                     more: Vec::new(),
                 }),
-                E::Dismissed { key } => W::Dismissed(key),
-                E::Command { name, key, shape } => W::Command(wp::Pressed {
+                E::Dismissed { key, .. } => W::Dismissed(key),
+                E::Command {
+                    name, key, shape, ..
+                } => W::Command(wp::Pressed {
                     name,
                     key,
                     shape,
                     more: Vec::new(),
                 }),
-                E::Tick { key } => W::Tick(key),
+                E::Tick { key, .. } => W::Tick(key),
                 E::Started => W::Started,
                 E::NoteOpened => W::NoteOpened,
                 E::VaultChanged => W::VaultChanged,
                 E::Checked => W::Checked,
                 E::ViewsChanged => W::ViewsChanged,
                 E::Query(q) => W::Query(q),
-                E::View { name, query } => W::View((name, query)),
-                E::Shared { topic, json } => W::Shared((topic, json)),
-                E::Done { key, result } => W::Done((key, result.map(to_answer))),
-                E::Progress { key, line, part } => W::Progress((key, line, part)),
-                E::Other { name, props } => W::Other(wp::Named {
+                E::View { name, query, .. } => W::View((name, query)),
+                E::Shared { topic, json, .. } => W::Shared((topic, json)),
+                E::Done { key, result, .. } => W::Done((key, result.map(to_answer))),
+                E::Progress {
+                    key, line, part, ..
+                } => W::Progress((key, line, part)),
+                E::Other { name, props, .. } => W::Other(wp::Named {
                     name,
                     props: to_props(props),
                 }),
@@ -405,72 +401,48 @@ macro_rules! conversions {
             use p::Event as E;
             use wp::Event as W;
             match e {
-                W::Clicked(c) => E::Clicked(p::Click {
-                    key: c.key,
-                    shape: c.shape,
-                    at: from_point(c.at),
-                    count: c.count,
-                    right: c.right,
-                    middle: c.middle,
-                    mods: from_mods(c.mods),
+                W::Clicked(c) => E::Clicked({
+                    let mut click = p::Click::on(c.key);
+                    click.shape = c.shape;
+                    click.at = from_point(c.at);
+                    click.count = c.count;
+                    click.right = c.right;
+                    click.middle = c.middle;
+                    click.mods = from_mods(c.mods);
+                    click
                 }),
-                W::Changed(c) => E::Changed {
-                    key: c.key,
-                    value: from_value(c.value),
-                    done: c.done,
-                },
-                W::Selected((key, keys)) => E::Selected { key, keys },
-                W::Opened((key, row)) => E::Opened { key, row },
-                W::Folded((key, row, open)) => E::Folded { key, row, open },
-                W::Dragged(d) => E::Dragged(p::Drag {
-                    canvas: d.canvas,
-                    shape: d.shape,
-                    from: from_point(d.start),
-                    to: from_point(d.now),
-                    ended: d.ended,
-                    mods: from_mods(d.mods),
+                W::Changed(c) => E::changed(c.key, from_value(c.value), c.done),
+                W::Selected((key, keys)) => E::selected(key, keys),
+                W::Opened((key, row)) => E::opened(key, row),
+                W::Folded((key, row, open)) => E::folded(key, row, open),
+                W::Dragged(d) => E::Dragged({
+                    let mut drag = p::Drag::new(d.canvas, d.shape, from_point(d.start), from_point(d.now));
+                    drag.ended = d.ended;
+                    drag.mods = from_mods(d.mods);
+                    drag
                 }),
-                W::Dropped(d) => E::Dropped(p::Drop {
-                    items: d.items,
-                    key: d.key,
-                    shape: d.shape,
-                    at: from_point(d.at),
+                W::Dropped(d) => E::Dropped({
+                    let mut drop = p::Drop::on(d.key, d.items);
+                    drop.shape = d.shape;
+                    drop.at = from_point(d.at);
+                    drop
                 }),
-                W::Hovered(h) => E::Hovered {
-                    canvas: h.canvas,
-                    shape: h.shape,
-                    at: from_point(h.at),
-                },
-                W::Camera(s) => E::Camera {
-                    canvas: s.canvas,
-                    camera: from_camera(s.camera),
-                    width: s.width,
-                    height: s.height,
-                },
-                W::Dismissed(key) => E::Dismissed { key },
-                W::Command(c) => E::Command {
-                    name: c.name,
-                    key: c.key,
-                    shape: c.shape,
-                },
-                W::Tick(key) => E::Tick { key },
+                W::Hovered(h) => E::hovered(h.canvas, h.shape, from_point(h.at)),
+                W::Camera(s) => E::camera(s.canvas, from_camera(s.camera), s.width, s.height),
+                W::Dismissed(key) => E::dismissed(key),
+                W::Command(c) => E::command(c.name, c.key, c.shape),
+                W::Tick(key) => E::tick(key),
                 W::Started => E::Started,
                 W::NoteOpened => E::NoteOpened,
                 W::VaultChanged => E::VaultChanged,
                 W::Checked => E::Checked,
                 W::ViewsChanged => E::ViewsChanged,
                 W::Query(q) => E::Query(q),
-                W::View((name, query)) => E::View { name, query },
-                W::Shared((topic, json)) => E::Shared { topic, json },
-                W::Done((key, result)) => E::Done {
-                    key,
-                    result: result.map(from_answer),
-                },
-                W::Progress((key, line, part)) => E::Progress { key, line, part },
-                W::Other(o) => E::Other {
-                    name: o.name,
-                    props: from_props(o.props),
-                },
+                W::View((name, query)) => E::view(name, query),
+                W::Shared((topic, json)) => E::shared(topic, json),
+                W::Done((key, result)) => E::done(key, result.map(from_answer)),
+                W::Progress((key, line, part)) => E::progress(key, line, part),
+                W::Other(o) => E::other(o.name, from_props(o.props)),
             }
         }
 

@@ -1474,11 +1474,7 @@ mod preview_tests {
     #[gpui_kit::test]
     fn renderers_are_asked_once_per_change(cx: &mut TestAppContext) {
         cx.update(gpui_kit::component::init);
-        let renderer = Renderer {
-            lang: "previewtest",
-            about: "",
-            run: &shout,
-        };
+        let renderer = Renderer::new("previewtest", "", &shout);
         let installed = Snapshot {
             renderers: vec![("t", renderer)],
             ..Default::default()

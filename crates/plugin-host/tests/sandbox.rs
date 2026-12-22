@@ -49,24 +49,13 @@ const ECHO: Function<String, String> = Function::new("test-plugin.echo", "1.0", 
 struct Native;
 impl Plugin for Native {
     fn info(&self) -> Info {
-        Info {
-            id: "native",
-            name: "Native",
-            about: "",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new("native", "Native", "", Kind::Tool)
     }
     fn hides(&self) -> Option<Hides> {
         Some(&|body| {
             let lines = body.split('\n').enumerate();
             let mine = lines.filter(|(_, l)| l.starts_with("GM"));
-            mine.map(|(i, _)| Hidden {
-                lines: i..i + 1,
-                from: Trust::Shared,
-            })
-            .collect()
+            mine.map(|(i, _)| Hidden::new(i..i + 1, Trust::Shared)).collect()
         })
     }
     fn contracts(&self) -> Vec<Contract> {
@@ -112,10 +101,7 @@ fn vault() -> (tempfile::TempDir, Vault) {
 
 fn run_with(p: &Package, v: &Vault, force: bool, words: &[&str]) -> Result<String, String> {
     let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
-    let cx = CommandCx {
-        force,
-        ..CommandCx::new(&v.root, v, None, "misbehave")
-    };
+    let cx = CommandCx::new(&v.root, v, None, "misbehave").force(force);
     p.commands()[0].call(&cx, &words)
 }
 
@@ -159,14 +145,8 @@ fn works(p: &'static Package) {
         assert_eq!(p.hides().unwrap()("open\nSECRET").len(), 1);
         let file = dir.path().join("letter.txt");
         std::fs::write(&file, "come soon").unwrap();
-        let cx = JobCx {
-            vault: &v,
-            schema: None,
-            job: "shout",
-            writer: &Disk,
-            picked: std::slice::from_ref(&file),
-            tell: &|_, _| true,
-        };
+        let picked = std::slice::from_ref(&file);
+        let cx = JobCx::new(&v, None, "shout", &Disk, picked, &|_, _| true);
         p.jobs()[0].call(&cx, "{}").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "COME SOON");
         let mut d = Driver::open(p.panels()[0].make, v.clone(), None);
@@ -248,10 +228,7 @@ fn its_changes_stay_where_it_may_write() {
 fn a_dry_run_leaves_its_folders_alone_too() {
     let p = package!();
     let (dir, v) = vault();
-    let cx = CommandCx {
-        dry_run: true,
-        ..CommandCx::new(&v.root, &v, None, "misbehave")
-    };
+    let cx = CommandCx::new(&v.root, &v, None, "misbehave").dry_run(true);
     let words = ["save", "/vault/maps/world.json"].map(String::from);
     assert!(p.commands()[0].call(&cx, &words).is_err());
     let world = dir.path().join("maps/world.json");
@@ -315,17 +292,12 @@ fn a_job_gets_the_files_picked_for_it() {
     std::fs::write(outside.path().join("beside.txt"), "not yours").unwrap();
     let heard = std::cell::Cell::new(0);
     let go = |on: bool| {
-        let cx = JobCx {
-            vault: &v,
-            schema: None,
-            job: "shout",
-            writer: &Disk,
-            picked: &[PathBuf::from(&file)],
-            tell: &|_, _| {
-                heard.set(heard.get() + 1);
-                on
-            },
+        let picked = [PathBuf::from(&file)];
+        let tell = |_: &str, _| {
+            heard.set(heard.get() + 1);
+            on
         };
+        let cx = JobCx::new(&v, None, "shout", &Disk, &picked, &tell);
         p.jobs()[0].call(&cx, "{}")
     };
     let done = go(true).unwrap();
@@ -429,10 +401,7 @@ fn a_folder_it_writes_is_made_and_named_as_it_is() {
     run(p, &v, &["print"]).unwrap();
     std::fs::remove_dir(&made).unwrap();
     let words = ["export".to_string()];
-    let cx = CommandCx {
-        dry_run: true,
-        ..CommandCx::new(&v.root, &v, None, "misbehave")
-    };
+    let cx = CommandCx::new(&v.root, &v, None, "misbehave").dry_run(true);
     assert!(p.commands()[0].call(&cx, &words).is_err());
     assert!(!made.exists());
     let said = run(p, &v, &["export"]).unwrap();
@@ -447,10 +416,7 @@ fn a_dry_run_is_one_for_whoever_it_asks_too() {
     let all = Plugins::new(vec![p, &NATIVE]);
     all.installed(&Settings::default(), None).with(|| {
         let words = ["ask".to_string(), "far".into()];
-        let cx = CommandCx {
-            dry_run: true,
-            ..CommandCx::new(&v.root, &v, None, "misbehave")
-        };
+        let cx = CommandCx::new(&v.root, &v, None, "misbehave").dry_run(true);
         assert_eq!(p.commands()[0].call(&cx, &words).unwrap(), "far away, if it did");
         // And for a package that is asked.
         let seat = Seat::new(&v, None).dry_run(true);

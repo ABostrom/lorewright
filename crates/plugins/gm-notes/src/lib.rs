@@ -19,14 +19,12 @@ pub fn is_gm_title(t: &str) -> bool {
 
 impl Plugin for GmNotes {
     fn info(&self) -> Info {
-        Info {
-            id: "gm-notes",
-            name: "GM notes",
-            about: "\"Behind the screen\" sections and callouts stay off the site, handouts and player exports",
-            kind: Kind::Rules,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "gm-notes",
+            "GM notes",
+            "\"Behind the screen\" sections and callouts stay off the site, handouts and player exports",
+            Kind::Rules,
+        )
     }
 
     fn hides(&self) -> Option<lorewright_plugin::Hides> {
@@ -38,10 +36,7 @@ fn hidden(body: &str) -> Vec<Hidden> {
     blocks(body)
         .into_iter()
         .filter(|b| is_gm_title(b.title()))
-        .map(|b| Hidden {
-            lines: b.lines,
-            from: Trust::Shared,
-        })
+        .map(|b| Hidden::new(b.lines, Trust::Shared))
         .collect()
 }
 

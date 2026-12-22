@@ -31,6 +31,7 @@ pub enum Level {
 }
 
 /// What a rule gets to look at.
+#[non_exhaustive]
 pub struct Cx<'a> {
     pub vault: &'a Vault,
     pub schema: &'a Schema,
@@ -104,6 +105,7 @@ pub fn slug(kind: &str) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
 pub struct Finding {
     pub rel: String,
     pub message: String,
@@ -125,6 +127,7 @@ pub struct Finding {
 
 /// One way to mend a finding: a single field edit on one note.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
 pub struct Fix {
     /// What the user picks: `list-it`, `link-back`, `unlist`.
     pub name: &'static str,
@@ -134,6 +137,24 @@ pub struct Fix {
     pub op: &'static str,
     pub field: String,
     pub value: String,
+}
+
+impl Fix {
+    pub fn new(
+        name: &'static str,
+        rel: impl Into<String>,
+        op: &'static str,
+        field: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Fix {
+        Fix {
+            name,
+            rel: rel.into(),
+            op,
+            field: field.into(),
+            value: value.into(),
+        }
+    }
 }
 
 impl Finding {

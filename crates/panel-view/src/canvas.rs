@@ -253,12 +253,12 @@ impl Canvas {
                 let sent = this.update(cx, |c, _| {
                     (
                         c.host.clone(),
-                        Event::Camera {
-                            canvas: c.board.key.clone(),
-                            camera: c.board.view.camera(),
-                            width: c.board.view.size[0] as f32,
-                            height: c.board.view.size[1] as f32,
-                        },
+                        Event::camera(
+                            c.board.key.clone(),
+                            c.board.view.camera(),
+                            c.board.view.size[0] as f32,
+                            c.board.view.size[1] as f32,
+                        ),
                     )
                 });
                 if let Ok((host, event)) = sent {

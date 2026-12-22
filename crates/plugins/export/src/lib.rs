@@ -15,28 +15,26 @@ pub static EXPORT: Export = Export;
 
 impl Plugin for Export {
     fn info(&self) -> Info {
-        Info {
-            id: "export",
-            name: "Export formats",
-            about: "Formats for `lorewright export`: JSON for game engines and scripts, and Foundry VTT journals",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "export",
+            "Export formats",
+            "Formats for `lorewright export`: JSON for game engines and scripts, and Foundry VTT journals",
+            Kind::Tool,
+        )
     }
 
     fn exporters(&self) -> Vec<Exporter> {
         vec![
-            Exporter {
-                name: "json",
-                about: "lore.json: every note with its fields, links and text, for game engines and scripts",
-                run: &export_json,
-            },
-            Exporter {
-                name: "foundry",
-                about: "Foundry VTT journal entries, one per note, and an import.js macro",
-                run: &export_foundry,
-            },
+            Exporter::new(
+                "json",
+                "lore.json: every note with its fields, links and text, for game engines and scripts",
+                &export_json,
+            ),
+            Exporter::new(
+                "foundry",
+                "Foundry VTT journal entries, one per note, and an import.js macro",
+                &export_foundry,
+            ),
         ]
     }
 }
@@ -50,10 +48,7 @@ fn export_json(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
         }
     }
     let text = serde_json::to_string_pretty(&lore).map_err(|e| e.to_string())?;
-    Ok(vec![OutFile {
-        path: "lore.json".into(),
-        contents: (text + "\n").into_bytes(),
-    }])
+    Ok(vec![OutFile::new("lore.json", (text + "\n").into_bytes())])
 }
 
 fn bundle(cx: &ExportCx) -> Result<Value, String> {
@@ -68,22 +63,16 @@ fn export_foundry(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
         let doc = journal_entry(cx, note);
         let f = format!("{}.json", file_name(note["name"].as_str().unwrap_or_default()));
         let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
-        files.push(OutFile {
-            path: format!("foundry/{f}"),
-            contents: text.into_bytes(),
-        });
+        files.push(OutFile::new(format!("foundry/{f}"), text.into_bytes()));
         index.push(f);
     }
-    files.push(OutFile {
-        path: "foundry/index.json".into(),
-        contents: serde_json::to_string_pretty(&index)
+    files.push(OutFile::new(
+        "foundry/index.json",
+        serde_json::to_string_pretty(&index)
             .map_err(|e| e.to_string())?
             .into_bytes(),
-    });
-    files.push(OutFile {
-        path: "import.js".into(),
-        contents: FOUNDRY_IMPORT.as_bytes().to_vec(),
-    });
+    ));
+    files.push(OutFile::new("import.js", FOUNDRY_IMPORT.as_bytes().to_vec()));
     Ok(files)
 }
 

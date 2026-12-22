@@ -23,7 +23,7 @@ use std::sync::Mutex;
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::{Schema, Vault};
 use lorewright_plugin::{
-    Action, ActionCx, Audience, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, Effect, ExportCx,
+    Action, ActionCx, Audience, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, ExportCx,
     Exporter, Handler, Hidden, Hides, Hook, HookCx, ImportCx, Imported, Importer, Info, Kind, Order, OutFile,
     Plugin, Setting, SettingKind,
 };
@@ -338,29 +338,25 @@ fn hidden_by(ext: &Extension, body: &str) -> Vec<Hidden> {
                     .as_deref()
                     .is_some_and(|t| b.title().trim().eq_ignore_ascii_case(t.trim()));
                 if by_type || by_title {
-                    out.push(Hidden {
-                        lines: b.lines.clone(),
-                        from: audience(&h.from),
-                    });
+                    out.push(Hidden::new(b.lines.clone(), audience(&h.from)));
                 }
             }
         }
     }
     if m.visibility.code {
         match ext.run_visibility(body) {
-            Ok(list) => out.extend(list.into_iter().map(|h| Hidden {
-                lines: h.start as usize..h.end as usize,
-                from: match h.from {
-                    host::lorewright::extension::types::Audience::Public => Audience::Public,
-                    host::lorewright::extension::types::Audience::Players => Audience::Players,
-                    host::lorewright::extension::types::Audience::Gm => Audience::Gm,
-                },
+            Ok(list) => out.extend(list.into_iter().map(|h| {
+                Hidden::new(
+                    h.start as usize..h.end as usize,
+                    match h.from {
+                        host::lorewright::extension::types::Audience::Public => Audience::Public,
+                        host::lorewright::extension::types::Audience::Players => Audience::Players,
+                        host::lorewright::extension::types::Audience::Gm => Audience::Gm,
+                    },
+                )
             })),
             // A secret-keeper that fails keeps the whole body from the table.
-            Err(_) => out.push(Hidden {
-                lines: 0..body.split('\n').count(),
-                from: Audience::Players,
-            }),
+            Err(_) => out.push(Hidden::new(0..body.split('\n').count(), Audience::Players)),
         }
     }
     out
@@ -385,19 +381,21 @@ impl ExtensionPlugin {
         let ext: &'static Extension = Box::leak(Box::new(ext));
         MADE.write().unwrap_or_else(|e| e.into_inner()).push(ext);
         let m = &ext.manifest;
-        let info = Info {
-            id: leak(&m.id),
-            name: leak(&m.name),
-            about: leak(&m.description),
-            kind: match m.kind.as_deref() {
-                Some("view") => Kind::View,
-                Some("world") => Kind::World,
-                Some("tool" | "exporter") => Kind::Tool,
-                _ => Kind::Rules,
-            },
-            // Installing an extension is the user's choice to use it.
-            on_by_default: true,
-            experimental: m.experimental,
+        let info = {
+            let mut info = Info::new(
+                leak(&m.id),
+                leak(&m.name),
+                leak(&m.description),
+                match m.kind.as_deref() {
+                    Some("view") => Kind::View,
+                    Some("world") => Kind::World,
+                    Some("tool" | "exporter") => Kind::Tool,
+                    _ => Kind::Rules,
+                },
+            );
+            info.on_by_default = true;
+            info.experimental = m.experimental;
+            info
         };
         let types = m.types(&ext.dir).into_iter().map(|t| leak(&t)).collect();
         let action_ids: &'static [&'static str] = Box::leak(
@@ -411,10 +409,7 @@ impl ExtensionPlugin {
             Box::leak(v.iter().map(|s| leak(s)).collect::<Vec<_>>().into_boxed_slice())
         };
         let requires = names(&m.requires);
-        let order = Order {
-            after: names(&m.after),
-            before: names(&m.before),
-        };
+        let order = Order::ANY.after(names(&m.after)).before(names(&m.before));
         let stamp = Stamp::of(&ext.dir);
         let rules = m
             .checks
@@ -433,111 +428,87 @@ impl ExtensionPlugin {
         let callouts = m
             .callouts
             .iter()
-            .map(|(name, c)| Callout {
-                name: leak(name),
-                label: leak(&c.label),
-                about: leak(&c.about),
-                colour: leak(&c.colour),
-                icon: leak(&c.icon),
+            .map(|(name, c)| {
+                Callout::new(leak(name), leak(&c.label), leak(&c.about))
+                    .colour(leak(&c.colour))
+                    .icon(leak(&c.icon))
             })
             .collect();
         let exporters = m
             .exporters
             .iter()
-            .map(|(name, e)| Exporter {
-                name: leak(name),
-                about: leak(&e.about),
-                run: &run_extension_export,
-            })
+            .map(|(name, e)| Exporter::new(leak(name), leak(&e.about), &run_extension_export))
             .collect();
         let importers = m
             .importers
             .iter()
-            .map(|(name, d)| Importer {
-                name: leak(name),
-                about: leak(&d.about),
-                run: &run_extension_import,
-            })
+            .map(|(name, d)| Importer::new(leak(name), leak(&d.about), &run_extension_import))
             .collect();
         let renderers = m
             .renderers
             .iter()
-            .map(|(lang, d)| lorewright_core::render::Renderer {
-                lang: leak(lang),
-                about: leak(&d.about),
-                run: &run_extension_render,
+            .map(|(lang, d)| {
+                lorewright_core::render::Renderer::new(leak(lang), leak(&d.about), &run_extension_render)
             })
             .collect();
         let build_steps = m
             .build_steps
             .iter()
-            .map(|(name, d)| BuildStep {
-                name: leak(name),
-                parts: &[],
-                about: leak(&d.about),
-                run: &run_extension_build_step,
-            })
+            .map(|(name, d)| BuildStep::new(leak(name), leak(&d.about), &run_extension_build_step))
             .collect();
         let settings = m
             .settings
             .iter()
-            .map(|(key, d)| Setting {
-                key: leak(key),
-                label: leak(if d.label.is_empty() { key } else { &d.label }),
-                help: leak(&d.help),
-                kind: match d.kind.as_str() {
-                    "flag" => SettingKind::Flag,
-                    "number" => SettingKind::Number {
-                        min: d.min,
-                        max: d.max,
+            .map(|(key, d)| {
+                Setting::new(
+                    leak(key),
+                    leak(if d.label.is_empty() { key } else { &d.label }),
+                    match d.kind.as_str() {
+                        "flag" => SettingKind::Flag,
+                        "number" => SettingKind::Number {
+                            min: d.min,
+                            max: d.max,
+                        },
+                        "choice" => SettingKind::Choice(Box::leak(
+                            d.choices
+                                .iter()
+                                .map(|c| leak(c))
+                                .collect::<Vec<_>>()
+                                .into_boxed_slice(),
+                        )),
+                        "note" => SettingKind::Note,
+                        "colour" => SettingKind::Colour,
+                        _ => SettingKind::Text,
                     },
-                    "choice" => SettingKind::Choice(Box::leak(
-                        d.choices
-                            .iter()
-                            .map(|c| leak(c))
-                            .collect::<Vec<_>>()
-                            .into_boxed_slice(),
-                    )),
-                    "note" => SettingKind::Note,
-                    "colour" => SettingKind::Colour,
-                    _ => SettingKind::Text,
-                },
-                default: leak(&d.default_text()),
+                    leak(&d.default_text()),
+                )
+                .help(leak(&d.help))
             })
             .collect();
         let commands = m
             .commands
             .iter()
-            .map(|(name, c)| Command {
-                name: leak(name),
-                about: leak(&c.about),
-                help: leak(&c.help),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &run_extension_command,
+            .map(|(name, c)| {
+                Command::new(leak(name), leak(&c.about), &run_extension_command).help(leak(&c.help))
             })
             .collect();
         let actions = action_ids
             .iter()
             .filter_map(|id| {
                 let d = m.actions.get(*id)?;
-                Some(Action {
-                    id,
-                    label: d.label.clone(),
-                    about: leak(&d.about),
-                    when: &extension_action_offered,
-                    run: &run_extension_action,
-                })
+                Some(
+                    Action::new(id, d.label.clone(), leak(&d.about), &run_extension_action)
+                        .when(&extension_action_offered),
+                )
             })
             .collect();
         let hides = (!m.hide.is_empty() || m.visibility.code)
             .then(|| -> Hides { Box::leak(Box::new(move |body: &str| hidden_by(ext, body))) });
         let completers = if m.completions {
-            vec![lorewright_core::complete::Completer {
-                name: info.id,
-                run: &run_extension_complete,
-            }]
+            vec![lorewright_core::complete::Completer::new(
+                info.id,
+                &run_extension_complete,
+            )]
         } else {
             Vec::new()
         };
@@ -636,7 +607,7 @@ impl Plugin for ExtensionPlugin {
                     // is still handed over: installing drops it and says why.
                     Some((HookKind::Event | HookKind::Collect, _)) | None => Handler::Event(&extension_event),
                 };
-                Hook { point: name, run }
+                Hook::new(name, run)
             })
             .collect()
     }
@@ -675,12 +646,13 @@ fn run_extension_import(cx: &ImportCx) -> Result<Vec<Imported>, String> {
     let notes = ext.run_import(cx.importer, &files, &options, cx.vault, cx.schema)?;
     Ok(notes
         .into_iter()
-        .map(|n| Imported {
-            name: n.name,
-            traits: n.traits,
-            folder: n.folder,
-            fields: n.fields,
-            body: n.body,
+        .map(|n| {
+            let mut note = Imported::new(n.name);
+            note.traits = n.traits;
+            note.folder = n.folder;
+            note.fields = n.fields;
+            note.body = n.body;
+            note
         })
         .collect())
 }
@@ -758,7 +730,7 @@ fn run_extension_export(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
     let files = ext.run_export(cx.exporter, cx.bundle, &options, cx.vault, cx.schema)?;
     Ok(files
         .into_iter()
-        .map(|(path, contents)| OutFile { path, contents })
+        .map(|(path, contents)| OutFile::new(path, contents))
         .collect())
 }
 
@@ -907,11 +879,9 @@ fn run_extension_complete(
     match ext.run_complete(cx.note, cx.line, cx.frontmatter, vault, cx.schema) {
         Ok(list) => list
             .into_iter()
-            .map(|c| lorewright_core::complete::Completion {
-                label: c.label,
-                insert: c.insert,
-                replace: c.replace as usize,
-                detail: c.detail,
+            .map(|c| {
+                lorewright_core::complete::Completion::new(c.label, c.insert, c.replace as usize)
+                    .detail(c.detail)
             })
             .collect(),
         Err(e) => {

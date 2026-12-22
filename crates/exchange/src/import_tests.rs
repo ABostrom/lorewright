@@ -40,15 +40,15 @@ fn typed_vault(files: &[(&str, &str)]) -> (PathBuf, Vault, Schema) {
 }
 
 fn item(name: &str, traits: &[&str], fields: &[(&str, &[&str])], body: &str) -> Imported {
-    Imported {
-        name: name.into(),
-        traits: traits.iter().map(|t| t.to_string()).collect(),
-        folder: String::new(),
-        fields: fields
+    {
+        let mut note = Imported::new(name);
+        note.traits = traits.iter().map(|t| t.to_string()).collect();
+        note.fields = fields
             .iter()
             .map(|(k, v)| (k.to_string(), v.iter().map(|x| x.to_string()).collect()))
-            .collect(),
-        body: body.into(),
+            .collect();
+        note.body = body.into();
+        note
     }
 }
 
@@ -129,10 +129,7 @@ fn dry_run_writes_nothing() {
         &[("Hollow.md", "---\ncomponents: [settlement]\n---\nA hollow.\n")],
     );
     let (root, v, s) = typed_vault(&[]);
-    let cx = CommandCx {
-        dry_run: true,
-        ..CommandCx::new(&root, &v, Some(&s), "import")
-    };
+    let cx = CommandCx::new(&root, &v, Some(&s), "import").dry_run(true);
     let args = vec!["markdown".to_string(), src.display().to_string()];
     let out = run_import(&cx, &args).unwrap();
     assert!(out.contains("+A hollow."), "{out}");

@@ -550,13 +550,11 @@ struct Ctx {
 impl Ctx {
     /// The same, as a plugin's command `name` gets it.
     fn plugin<'a>(&'a self, name: &'a str) -> lorewright_plugin::CommandCx<'a> {
-        lorewright_plugin::CommandCx {
-            json: self.json,
-            dry_run: self.dry_run,
-            force: self.force,
-            quiet: self.quiet,
-            ..lorewright_plugin::CommandCx::new(&self.root, &self.vault, self.schema.as_ref(), name)
-        }
+        lorewright_plugin::CommandCx::new(&self.root, &self.vault, self.schema.as_ref(), name)
+            .json(self.json)
+            .dry_run(self.dry_run)
+            .force(self.force)
+            .quiet(self.quiet)
     }
 }
 
@@ -1886,12 +1884,7 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "build");
     // Every step is a plugin's (the map plugin draws the maps), in one transaction. One that fails
     // is left out, and said at the end.
-    let bcx = lorewright_plugin::BuildCx {
-        step: "",
-        steps: &want,
-        notes,
-        dry_run: cx.dry_run,
-    };
+    let bcx = lorewright_plugin::BuildCx::new("", &want, notes, cx.dry_run);
     let steps = lorewright_plugin::build_steps();
     let (lines, failed) = lorewright_plugin::run_build_steps(&steps, &bcx, &mut ops);
     for l in lines {

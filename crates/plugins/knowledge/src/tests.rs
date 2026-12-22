@@ -60,10 +60,7 @@ fn world(tag: &str) -> (Vault, PathBuf) {
 }
 
 fn cx<'a>(v: &'a Vault, root: &'a std::path::Path, json: bool) -> CommandCx<'a> {
-    CommandCx {
-        json,
-        ..CommandCx::new(root, v, None, "")
-    }
+    CommandCx::new(root, v, None, "").json(json)
 }
 
 fn h(v: &Vault, name: &str) -> Holder {

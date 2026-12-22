@@ -17,24 +17,18 @@ use serde::{Deserialize, Serialize};
 use crate::jobs::{CHECK, Found};
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "generate",
-        title: "Generate",
-        tip: "Generate villages, people and buildings from the open note or a map point",
-        icon: "dices",
-        home: Dock::Centre,
-        slots: vec![Slot {
-            workspace: "Everything".into(),
-            dock: Dock::Right,
-            stack: 1,
-            order: 1,
-            height: Some(300.),
-        }],
-        takes: None,
-        keys: &[],
-        was: &["GenView"],
-        make: &|cx, saved| Box::new(GeneratePanel::new(cx, saved)),
-    }
+    PanelSpec::new("generate", "Generate", Dock::Centre, &|cx, saved| {
+        Box::new(GeneratePanel::new(cx, saved))
+    })
+    .tip("Generate villages, people and buildings from the open note or a map point")
+    .icon("dices")
+    .slots(vec![
+        Slot::new("Everything", Dock::Right)
+            .stack(1)
+            .order(1)
+            .height(300.),
+    ])
+    .was(&["GenView"])
 }
 
 const LOCK: &str = "lock";
@@ -291,8 +285,8 @@ impl Panel for GeneratePanel {
                     self.note = note;
                 }
             }
-            Event::Done { key, result } if key == LOCK => self.locked(result),
-            Event::Done { key, result } => match key.strip_prefix(CHECKED) {
+            Event::Done { key, result, .. } if key == LOCK => self.locked(result),
+            Event::Done { key, result, .. } => match key.strip_prefix(CHECKED) {
                 Some(run) if run == self.run.to_string() => match result.map(|a| a.json) {
                     Ok(Some(json)) => {
                         let found: Found = serde_json::from_str(&json).unwrap_or_default();
@@ -316,10 +310,7 @@ impl Panel for GeneratePanel {
             at_point: self.at_point,
             draft: self.req.clone(),
         };
-        Saved {
-            own: serde_json::to_string(&kept).unwrap_or_default(),
-            ..Default::default()
-        }
+        Saved::own(serde_json::to_string(&kept).unwrap_or_default())
     }
 
     fn view(&mut self, cx: &Cx) -> Node {

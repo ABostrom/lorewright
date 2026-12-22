@@ -51,11 +51,7 @@ fn open_keeping(spec: PanelSpec, keeps: Option<PathBuf>, cx: &mut TestAppContext
 
 fn gallery<'a>(tab: &str, cx: &'a mut TestAppContext) -> Bench<'a> {
     let mut b = open(lorewright_widget_gallery::spec(), cx);
-    let event = Event::Changed {
-        key: "tabs".into(),
-        value: tab.into(),
-        done: true,
-    };
+    let event = Event::changed("tabs", tab.into(), true);
     let view = b.view.clone();
     b.cx.update(|_, cx| view.update(cx, |v, cx| v.send(event, cx)));
     b.settle();
@@ -326,22 +322,12 @@ struct Spoiler {
     said: String,
 }
 
-const SPOILER: PanelSpec = PanelSpec {
-    role: "spoiler",
-    title: "Spoiler",
-    tip: "",
-    icon: "bomb",
-    home: lorewright_panel::Dock::Centre,
-    slots: Vec::new(),
-    takes: None,
-    keys: &[],
-    was: &[],
-    make: &|_, _| {
-        Box::new(Spoiler {
-            said: "not started".into(),
-        })
-    },
-};
+const SPOILER: PanelSpec = PanelSpec::new("spoiler", "Spoiler", lorewright_panel::Dock::Centre, &|_, _| {
+    Box::new(Spoiler {
+        said: "not started".into(),
+    })
+})
+.icon("bomb");
 
 impl Panel for Spoiler {
     fn view(&mut self, _: &Cx) -> Node {
@@ -446,10 +432,11 @@ impl Panel for Low {
 
 #[gpui_kit::test]
 fn a_list_lower_than_a_row_shows_the_first(cx: &mut TestAppContext) {
-    let spec = PanelSpec {
-        role: "low",
-        make: &|_, _| Box::new(Low),
-        ..SPOILER
+    let spec = {
+        let mut new_panelspec = SPOILER;
+        new_panelspec.role = "low";
+        new_panelspec.make = &|_, _| Box::new(Low);
+        new_panelspec
     };
     let mut b = open(spec, cx);
     let at = b.at("r0");
@@ -487,10 +474,11 @@ impl Panel for Tipped {
 
 #[gpui_kit::test]
 fn a_tip_says_what_the_panel_says_now(cx: &mut TestAppContext) {
-    let spec = PanelSpec {
-        role: "tipped",
-        make: &|_, _| Box::new(Tipped(0)),
-        ..SPOILER
+    let spec = {
+        let mut new_panelspec = SPOILER;
+        new_panelspec.role = "tipped";
+        new_panelspec.make = &|_, _| Box::new(Tipped(0));
+        new_panelspec
     };
     let mut b = open(spec, cx);
     let at = b.at("go");
@@ -509,22 +497,12 @@ struct Later {
     heard: String,
 }
 
-const LATER: PanelSpec = PanelSpec {
-    role: "later",
-    title: "Later",
-    tip: "",
-    icon: "sparkles",
-    home: lorewright_panel::Dock::Centre,
-    slots: Vec::new(),
-    takes: None,
-    keys: &[],
-    was: &[],
-    make: &|_, _| {
-        Box::new(Later {
-            heard: "ready".into(),
-        })
-    },
-};
+const LATER: PanelSpec = PanelSpec::new("later", "Later", lorewright_panel::Dock::Centre, &|_, _| {
+    Box::new(Later {
+        heard: "ready".into(),
+    })
+})
+.icon("sparkles");
 
 impl Panel for Later {
     fn view(&mut self, _: &Cx) -> Node {

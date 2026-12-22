@@ -490,15 +490,13 @@ impl Board {
     }
 
     fn click(&self, at: P, shape: String, count: u8, right: bool, mods: Mods) -> Event {
-        Event::Clicked(Click {
-            key: self.key.clone(),
-            shape,
-            at: self.units(at),
-            count,
-            right,
-            middle: false,
-            mods,
-        })
+        let mut click = Click::on(self.key.clone())
+            .shape(shape)
+            .at(self.units(at))
+            .count(count);
+        click.right = right;
+        click.mods = mods;
+        Event::Clicked(click)
     }
 
     pub fn down(&mut self, p: P, button: Button, count: usize, mods: Mods) -> Vec<Event> {
@@ -634,14 +632,16 @@ impl Board {
         }
         c.dropped = ended;
         self.dirty = true;
-        Some(Event::Dragged(Drag {
-            canvas: self.key.clone(),
-            shape: d.shape.clone(),
-            from: point(d.home),
-            to: point([d.home[0] + c.by[0], d.home[1] + c.by[1]]),
-            ended,
-            mods: d.mods,
-        }))
+        Some(Event::Dragged(
+            Drag::new(
+                self.key.clone(),
+                d.shape.clone(),
+                point(d.home),
+                point([d.home[0] + c.by[0], d.home[1] + c.by[1]]),
+            )
+            .ended(ended)
+            .mods(d.mods),
+        ))
     }
 
     fn drawing(&self, ended: bool) -> Option<Event> {
@@ -651,14 +651,11 @@ impl Board {
                 from,
                 to,
                 mods,
-            } => Some(Event::Dragged(Drag {
-                canvas: self.key.clone(),
-                shape: String::new(),
-                from: point(*from),
-                to: point(*to),
-                ended,
-                mods: *mods,
-            })),
+            } => Some(Event::Dragged(
+                Drag::new(self.key.clone(), String::new(), point(*from), point(*to))
+                    .ended(ended)
+                    .mods(*mods),
+            )),
             _ => None,
         }
     }
@@ -686,10 +683,10 @@ impl Board {
                 from,
                 to,
                 ..
-            } => out.push(Event::Selected {
-                key: self.key.clone(),
-                keys: self.within(Rect::around([from, to])),
-            }),
+            } => out.push(Event::selected(
+                self.key.clone(),
+                self.within(Rect::around([from, to])),
+            )),
             _ => {}
         }
         self.dirty = true;
@@ -798,11 +795,7 @@ impl Board {
             return Vec::new();
         }
         self.told = key;
-        vec![Event::Hovered {
-            canvas: self.key.clone(),
-            shape: self.told.clone(),
-            at: self.units(p),
-        }]
+        vec![Event::hovered(self.key.clone(), self.told.clone(), self.units(p))]
     }
 
     fn under_has_tip(&self) -> bool {
@@ -821,11 +814,7 @@ impl Board {
         if std::mem::take(&mut self.told).is_empty() {
             return Vec::new();
         }
-        vec![Event::Hovered {
-            canvas: self.key.clone(),
-            shape: String::new(),
-            at: self.units(p),
-        }]
+        vec![Event::hovered(self.key.clone(), String::new(), self.units(p))]
     }
 
     /// The view moved under a pointer that is still doing something.
@@ -938,15 +927,15 @@ impl Board {
         self.target = None;
         self.dirty = true;
         let (spot, items) = self.accepts(p, items)?;
-        Some(Event::Dropped(Drop {
-            items,
-            key: self.key.clone(),
-            shape: spot
-                .and_then(|s| self.item(s))
-                .map(|i| i.key.to_string())
-                .unwrap_or_default(),
-            at: self.units(p),
-        }))
+        Some(Event::Dropped(
+            Drop::on(self.key.clone(), items)
+                .shape(
+                    spot.and_then(|s| self.item(s))
+                        .map(|i| i.key.to_string())
+                        .unwrap_or_default(),
+                )
+                .at(self.units(p)),
+        ))
     }
 
     /// The pointer's look, from what it is doing or what is under it.

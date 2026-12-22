@@ -71,7 +71,7 @@ impl PanelView {
         }
         let (key, shape) = self.keyboard_at(window, cx);
         let name = a.command.to_string();
-        self.send(Event::Command { name, key, shape }, cx);
+        self.send(Event::command(name, key, shape), cx);
     }
 
     /// The widget that has the keyboard, and on a canvas the shape.

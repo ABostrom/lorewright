@@ -1,6 +1,6 @@
 //! The plugin glue: the `calendar` command and the app's panel entry.
 
-use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
 
 use lorewright_calendar_model::{Calendar, Day, Days, Unit, World, world};
 
@@ -11,14 +11,12 @@ pub static CALENDAR: CalendarPlugin = CalendarPlugin;
 
 impl Plugin for CalendarPlugin {
     fn info(&self) -> Info {
-        Info {
-            id: "calendar",
-            name: "Calendar",
-            about: "The world's own calendar: weekdays, festivals and moons on any day, date maths, and a month view",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "calendar",
+            "Calendar",
+            "The world's own calendar: weekdays, festivals and moons on any day, date maths, and a month view",
+            Kind::View,
+        )
     }
 
     fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
@@ -26,10 +24,7 @@ impl Plugin for CalendarPlugin {
     }
 
     fn commands(&self) -> Vec<Command> {
-        vec![Command {
-            name: "calendar",
-            about: "[day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]: the world's calendar and date maths",
-            help: concat!(
+        vec![Command::new("calendar", "[day <date> | month <year> <month> | year <year> | add <date> <n> days|weeks|months|years | between <date> and <date>]: the world's calendar and date maths", &run).help(concat!(
                 "With no arguments: the calendar's months, weeks, festivals and moons.\n",
                 "Subcommands:\n",
                 "  day <date>                  weekday, festivals, moon phases and events on a day\n",
@@ -42,12 +37,7 @@ impl Plugin for CalendarPlugin {
                 "  lorewright calendar\n",
                 "  lorewright calendar day \"<date>\" --json\n",
                 "  lorewright calendar add \"<date>\" 40 days"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run,
-        }]
+            ))]
     }
 }
 

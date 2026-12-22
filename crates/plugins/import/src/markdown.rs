@@ -72,14 +72,12 @@ pub fn import_markdown(cx: &ImportCx) -> Result<Vec<Imported>, String> {
             .filter(|(k, _)| k != "components")
             .map(|(k, raw)| (k.clone(), values(raw)))
             .collect();
-        out.push(Imported {
-            name: note.stem,
-            traits,
-            folder,
-            fields,
-            // What follows the frontmatter's closing line.
-            body: note.body.strip_prefix('\n').unwrap_or(&note.body).to_string(),
-        });
+        let mut note = Imported::new(note.stem);
+        note.traits = traits;
+        note.folder = folder;
+        note.fields = fields;
+        note.body = note.body.strip_prefix('\n').unwrap_or(&note.body).to_string();
+        out.push(note);
     }
     Ok(out)
 }

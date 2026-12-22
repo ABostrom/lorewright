@@ -20,35 +20,22 @@ pub static OUTLINER: Outliner = Outliner;
 
 impl Plugin for Outliner {
     fn info(&self) -> Info {
-        Info {
-            id: "outliner",
-            name: "Outliner",
-            about: "The vault's folders and notes as a tree, with a filter box and the saved views",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "outliner",
+            "Outliner",
+            "The vault's folders and notes as a tree, with a filter box and the saved views",
+            Kind::View,
+        )
     }
 
     fn panels(&self) -> Vec<PanelSpec> {
-        vec![PanelSpec {
-            role: "outliner",
-            title: "Outliner",
-            tip: "The vault's folders and notes",
-            icon: "folder-tree",
-            home: Dock::Left,
-            slots: vec![Slot {
-                workspace: "*".into(),
-                dock: Dock::Left,
-                stack: 0,
-                order: 0,
-                height: None,
-            }],
-            takes: None,
-            keys: &[],
-            was: &["Outliner"],
-            make: &panel::make,
-        }]
+        vec![
+            PanelSpec::new("outliner", "Outliner", Dock::Left, &panel::make)
+                .tip("The vault's folders and notes")
+                .icon("folder-tree")
+                .slots(vec![Slot::new("*", Dock::Left)])
+                .was(&["Outliner"]),
+        ]
     }
 }
 

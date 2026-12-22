@@ -7,6 +7,7 @@ use crate::vault::Vault;
 
 /// Where the cursor is.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct CompleteCx<'a> {
     /// The plugin whose completer is asked (filled in by [`complete`]), so one `run` can serve
     /// several, as an extension's does.
@@ -21,8 +22,23 @@ pub struct CompleteCx<'a> {
     pub frontmatter: bool,
 }
 
+impl<'a> CompleteCx<'a> {
+    /// At the end of `line`, with no vault or note; set what is known.
+    pub fn new(line: &'a str) -> Self {
+        CompleteCx {
+            plugin: "",
+            vault: None,
+            schema: None,
+            note: None,
+            line,
+            frontmatter: false,
+        }
+    }
+}
+
 /// One suggestion.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Completion {
     /// What the list shows.
     pub label: String,
@@ -34,11 +50,39 @@ pub struct Completion {
     pub detail: String,
 }
 
+impl Completion {
+    /// `replace`: how many bytes before the cursor it takes the place of.
+    pub fn new(label: impl Into<String>, insert: impl Into<String>, replace: usize) -> Completion {
+        Completion {
+            label: label.into(),
+            insert: insert.into(),
+            replace,
+            detail: String::new(),
+        }
+    }
+
+    /// A short word beside it.
+    pub fn detail(mut self, word: impl Into<String>) -> Completion {
+        self.detail = word.into();
+        self
+    }
+}
+
 /// A plugin's completer.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Completer {
     pub name: &'static str,
     pub run: &'static (dyn Fn(&CompleteCx) -> Vec<Completion> + Sync),
+}
+
+impl Completer {
+    pub const fn new(
+        name: &'static str,
+        run: &'static (dyn Fn(&CompleteCx) -> Vec<Completion> + Sync),
+    ) -> Completer {
+        Completer { name, run }
+    }
 }
 
 /// Whether any plugin offers completions.

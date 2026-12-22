@@ -20,22 +20,16 @@ use crate::history::{self, Comparison};
 use crate::{answer, given};
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "history",
-        title: "History",
-        tip: "Every saved version of the open note, deleted notes, and what changed lately",
-        icon: "rotate-ccw-clock",
-        home: Dock::Right,
-        slots: Vec::new(),
-        takes: None,
-        keys: &[],
-        was: &["HistoryView"],
-        make: &|cx, saved| Box::new(HistoryPanel::new(cx, saved)),
-    }
+    PanelSpec::new("history", "History", Dock::Right, &|cx, saved| {
+        Box::new(HistoryPanel::new(cx, saved))
+    })
+    .tip("Every saved version of the open note, deleted notes, and what changed lately")
+    .icon("rotate-ccw-clock")
+    .was(&["HistoryView"])
 }
 
 pub fn jobs() -> Vec<Job> {
-    let job = |name, about, run| Job { name, about, run };
+    let job = |name, about, run| Job::new(name, about, run);
     vec![
         job("versions", "Reading the history", &|cx, json| {
             answer(api::VERSIONS.ask(&cx.seat(), &given(json)?))
@@ -84,10 +78,7 @@ fn put_back(cx: &JobCx, json: &str) -> Result<Answer, String> {
     })?;
     match done.outcome {
         Outcome::Refused => Err(done.why),
-        _ => Ok(Answer {
-            line: ask.what,
-            json: None,
-        }),
+        _ => Ok(Answer::new(ask.what)),
     }
 }
 
@@ -533,16 +524,13 @@ impl Panel for HistoryPanel {
                 }
                 self.read_tab(cx);
             }
-            Event::Done { key, result } => self.done(&key, result, cx),
+            Event::Done { key, result, .. } => self.done(&key, result, cx),
             _ => cx.same(),
         }
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            own: serde_json::to_string(&self.left).unwrap_or_default(),
-            ..Saved::default()
-        }
+        Saved::own(serde_json::to_string(&self.left).unwrap_or_default())
     }
 }
 
@@ -576,8 +564,8 @@ mod tests {
     }
 
     fn give(d: &mut Driver, key: &str, value: &impl Serialize) {
-        let (key, result) = (key.into(), answer(Ok(value)));
-        d.send(Event::Done { key, result });
+        let result = answer(Ok(value));
+        d.send(Event::done(key, result));
     }
 
     fn started(d: &mut Driver) -> Vec<(String, String)> {
@@ -698,10 +686,7 @@ mod tests {
     #[test]
     fn lists_what_changed_lately() {
         let (_dir, v) = vault("");
-        let saved = Saved {
-            own: r#"{"tab":"since","since":"midnight"}"#.into(),
-            ..Saved::default()
-        };
+        let saved = Saved::own(r#"{"tab":"since","since":"midnight"}"#);
         let mut d = Driver::reopen(spec().make, saved, v, None);
         assert_eq!(keys(&mut d), ["since:midnight"]);
         d.set("when", "1 week ago");

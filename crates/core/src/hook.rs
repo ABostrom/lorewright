@@ -54,6 +54,7 @@ impl Kind {
 /// points of the runs it owns (`Plugin::points`: Publish has `publish.before` and
 /// `publish.done`), and other plugins hook into them the same way.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Point {
     pub name: &'static str,
     pub kind: Kind,
@@ -252,6 +253,7 @@ pub fn on_failure(point: &str) -> OnFailure {
 
 /// What a handler is given.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct HookCx<'a> {
     /// The point firing.
     pub point: &'a str,
@@ -333,9 +335,16 @@ impl Handler {
 
 /// One handler at one point.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Hook {
     pub point: &'static str,
     pub run: Handler,
+}
+
+impl Hook {
+    pub const fn new(point: &'static str, run: Handler) -> Hook {
+        Hook { point, run }
+    }
 }
 
 /// A hook as installed: whose it is.
@@ -773,7 +782,7 @@ mod tests {
         let v = Vault::open(d.path()).unwrap();
         let mk = |plugin, point, run| Installed {
             plugin,
-            hook: Hook { point, run },
+            hook: Hook::new(point, run),
         };
         // A plugin's own point, as Publish brings `publish.before`; one that takes a core
         // point's name is refused.
@@ -921,10 +930,7 @@ mod tests {
         declared: OnFailure,
     ) -> bool {
         let p = Point::new(point, Kind::Gate, "");
-        let hook = Hook {
-            point,
-            run: Handler::Gate(run, declared),
-        };
+        let hook = Hook::new(point, Handler::Gate(run, declared));
         let installed = Snapshot {
             points: vec![("owner", if point == STRICT { p.refusing() } else { p })],
             hooks: vec![Installed { plugin: "p", hook }],
@@ -973,10 +979,7 @@ mod tests {
         std::fs::write(&file, "old").unwrap();
         let v = Vault::open(d.path()).unwrap();
         let journal = crate::tx::Journal::open(d.path().join("journal")).unwrap();
-        let hook = Hook {
-            point: NOTE_SAVING,
-            run: Handler::Pipeline(&stall),
-        };
+        let hook = Hook::new(NOTE_SAVING, Handler::Pipeline(&stall));
         let installed = Snapshot {
             hooks: vec![Installed { plugin: "slow", hook }],
             ..Default::default()

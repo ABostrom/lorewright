@@ -53,6 +53,7 @@ impl Kind {
 
 /// How a plugin describes itself.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Info {
     /// Short and stable: the key in `plugins.toml`. Lowercase, no spaces.
     pub id: &'static str,
@@ -67,13 +68,60 @@ pub struct Info {
     pub experimental: bool,
 }
 
+impl Info {
+    /// A plugin that is on unless the vault says otherwise.
+    pub const fn new(id: &'static str, name: &'static str, about: &'static str, kind: Kind) -> Info {
+        Info {
+            id,
+            name,
+            about,
+            kind,
+            on_by_default: true,
+            experimental: false,
+        }
+    }
+
+    /// Off until the user switches it on.
+    pub const fn off(mut self) -> Info {
+        self.on_by_default = false;
+        self
+    }
+
+    /// Still being tried out, so off until the user switches it on.
+    pub const fn experimental(mut self) -> Info {
+        self.experimental = true;
+        self.off()
+    }
+}
+
 /// Where a plugin runs among the others, at every hook point (and for its build steps, rules
 /// and the rest): after the plugins in `after`, before those in `before`. Ids not installed are
 /// ignored. Otherwise the registry's order stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Order {
     pub after: &'static [&'static str],
     pub before: &'static [&'static str],
+}
+
+impl Order {
+    /// Wherever the registry has it.
+    pub const ANY: Order = Order {
+        after: &[],
+        before: &[],
+    };
+
+    /// Run after these plugins.
+    pub const fn after(mut self, ids: &'static [&'static str]) -> Self {
+        self.after = ids;
+        self
+    }
+
+    /// Run before these plugins.
+    pub const fn before(mut self, ids: &'static [&'static str]) -> Self {
+        self.before = ids;
+        self
+    }
 }
 
 /// A feature outside the core. Every hook has a default, so a plugin only writes the ones it uses.
@@ -183,12 +231,12 @@ pub trait Plugin: Sync {
 
     /// Folders of the vault it reads or writes besides the notes. See [`Needs`].
     fn needs(&self) -> Needs {
-        Needs::default()
+        Needs::NONE
     }
 
     /// Where it runs among the other plugins. See [`Order`].
     fn order(&self) -> Order {
-        Order::default()
+        Order::ANY
     }
 
     /// Plugins it can't work without, by id. It runs after them, and is off while any is off
@@ -249,12 +297,34 @@ pub mod write;
 /// by the plugin: they go through `Ops`. `read: &["*"]` is every folder of the vault but the hidden
 /// ones, for a plugin that shows pictures, which can be anywhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Needs {
     pub read: &'static [&'static str],
     pub write: &'static [&'static str],
 }
 
+impl Needs {
+    /// Nothing but the notes.
+    pub const NONE: Needs = Needs {
+        read: &[],
+        write: &[],
+    };
+
+    /// Folders it reads.
+    pub const fn read(mut self, folders: &'static [&'static str]) -> Self {
+        self.read = folders;
+        self
+    }
+
+    /// Folders it may write files in, and read.
+    pub const fn write(mut self, folders: &'static [&'static str]) -> Self {
+        self.write = folders;
+        self
+    }
+}
+
 /// What a job is handed.
+#[non_exhaustive]
 pub struct JobCx<'a> {
     pub vault: &'a lorewright_core::Vault,
     pub schema: Option<&'a lorewright_core::Schema>,
@@ -266,6 +336,26 @@ pub struct JobCx<'a> {
     pub picked: &'a [PathBuf],
     /// Says how far it has got; false once the user has cancelled. See [`JobCx::progress`].
     pub tell: &'a dyn Fn(&str, Option<f32>) -> bool,
+}
+
+impl<'a> JobCx<'a> {
+    pub fn new(
+        vault: &'a lorewright_core::Vault,
+        schema: Option<&'a lorewright_core::Schema>,
+        job: &'a str,
+        writer: &'a dyn Writer,
+        picked: &'a [PathBuf],
+        tell: &'a dyn Fn(&str, Option<f32>) -> bool,
+    ) -> Self {
+        JobCx {
+            vault,
+            schema,
+            job,
+            writer,
+            picked,
+            tell,
+        }
+    }
 }
 
 impl JobCx<'_> {
@@ -300,10 +390,17 @@ impl JobCx<'_> {
 /// Long work a panel starts (`Cx::start`), such as drawing every map: it runs apart from the panel,
 /// says how far it has got, and can be stopped. It gets the panel's JSON and gives JSON back.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Job {
     pub name: &'static str,
     pub about: &'static str,
     pub run: JobRun,
+}
+
+impl Job {
+    pub const fn new(name: &'static str, about: &'static str, run: JobRun) -> Job {
+        Job { name, about, run }
+    }
 }
 
 pub type JobRun = &'static (dyn Fn(&JobCx, &str) -> Result<lorewright_panel::Answer, String> + Sync);
@@ -449,6 +546,7 @@ pub use lorewright_core::visibility::{Audience, Hidden, Trust};
 
 /// A callout type a plugin brings: `> [!name] Title`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Callout {
     /// The word between `[!` and `]`, lower case.
     pub name: &'static str,
@@ -460,6 +558,31 @@ pub struct Callout {
     pub colour: &'static str,
     /// A Lucide icon name, as Obsidian takes it (`eye-off`).
     pub icon: &'static str,
+}
+
+impl Callout {
+    /// Grey, with a pencil, until it has a colour and an icon of its own.
+    pub const fn new(name: &'static str, label: &'static str, about: &'static str) -> Callout {
+        Callout {
+            name,
+            label,
+            about,
+            colour: "#888888",
+            icon: "pencil",
+        }
+    }
+
+    /// `#RRGGBB`.
+    pub const fn colour(mut self, rgb: &'static str) -> Self {
+        self.colour = rgb;
+        self
+    }
+
+    /// A Lucide icon name.
+    pub const fn icon(mut self, name: &'static str) -> Self {
+        self.icon = name;
+        self
+    }
 }
 
 /// The switched-on plugins' callout types, as [`Plugins::install`] last set them.
@@ -514,15 +637,13 @@ impl lorewright_core::visibility::Hider for PluginHider {
                 format!("crashed ({why}); the whole note is hidden"),
             );
             // A secret-keeper that crashes keeps the whole body from the table.
-            vec![Hidden {
-                lines: 0..body.split('\n').count(),
-                from: Trust::Shared,
-            }]
+            vec![Hidden::new(0..body.split('\n').count(), Trust::Shared)]
         })
     }
 }
 
 /// What an exporter is handed: the notes picked for one audience, already cleaned.
+#[non_exhaustive]
 pub struct ExportCx<'a> {
     pub vault: &'a lorewright_core::Vault,
     pub schema: Option<&'a lorewright_core::Schema>,
@@ -539,21 +660,63 @@ pub struct ExportCx<'a> {
     pub options: &'a std::collections::BTreeMap<String, String>,
 }
 
+impl<'a> ExportCx<'a> {
+    pub fn new(
+        vault: &'a lorewright_core::Vault,
+        schema: Option<&'a lorewright_core::Schema>,
+        notes: &'a [usize],
+        reader: Trust,
+        bundle: &'a str,
+        exporter: &'a str,
+        options: &'a BTreeMap<String, String>,
+    ) -> Self {
+        ExportCx {
+            vault,
+            schema,
+            notes,
+            reader,
+            bundle,
+            exporter,
+            options,
+        }
+    }
+}
+
 /// One file an exporter writes, at a path inside the export folder (`/` separated).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OutFile {
     pub path: String,
     pub contents: Vec<u8>,
 }
 
+impl OutFile {
+    pub fn new(path: impl Into<String>, contents: Vec<u8>) -> OutFile {
+        OutFile {
+            path: path.into(),
+            contents,
+        }
+    }
+}
+
+/// What an exporter does: the files it answers with are written into the export folder.
+pub type ExportRun = &'static (dyn Fn(&ExportCx) -> Result<Vec<OutFile>, String> + Sync);
+
 /// A format for `lorewright export`: Foundry VTT, JSON, CSV...
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Exporter {
     /// What `lorewright export <name>` calls it.
     pub name: &'static str,
     /// One line for `lorewright plugins` and `lorewright export --help`.
     pub about: &'static str,
-    pub run: &'static (dyn Fn(&ExportCx) -> Result<Vec<OutFile>, String> + Sync),
+    pub run: ExportRun,
+}
+
+impl Exporter {
+    pub const fn new(name: &'static str, about: &'static str, run: ExportRun) -> Exporter {
+        Exporter { name, about, run }
+    }
 }
 
 impl Exporter {
@@ -569,6 +732,7 @@ pub fn exporters() -> Vec<Exporter> {
 }
 
 /// What an importer is handed: where to read from, and the vault the notes are going into.
+#[non_exhaustive]
 pub struct ImportCx<'a> {
     pub vault: &'a lorewright_core::Vault,
     pub schema: Option<&'a lorewright_core::Schema>,
@@ -580,9 +744,28 @@ pub struct ImportCx<'a> {
     pub importer: &'a str,
 }
 
+impl<'a> ImportCx<'a> {
+    pub fn new(
+        vault: &'a lorewright_core::Vault,
+        schema: Option<&'a lorewright_core::Schema>,
+        source: &'a Path,
+        options: &'a BTreeMap<String, String>,
+        importer: &'a str,
+    ) -> Self {
+        ImportCx {
+            vault,
+            schema,
+            source,
+            options,
+            importer,
+        }
+    }
+}
+
 /// One note an importer brings in, as data: created if the vault has no note of that name, or
 /// (with `--update`) set over the one it has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Imported {
     pub name: String,
     /// Its traits (`components:`), first one first.
@@ -596,14 +779,34 @@ pub struct Imported {
     pub body: String,
 }
 
+impl Imported {
+    /// A note with only a name; set the fields it has.
+    pub fn new(name: impl Into<String>) -> Imported {
+        Imported {
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+}
+
+/// What an importer does: the notes it answers with go into the vault as one change.
+pub type ImportRun = &'static (dyn Fn(&ImportCx) -> Result<Vec<Imported>, String> + Sync);
+
 /// A source for `lorewright import`: a folder of Markdown, a JSON export...
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Importer {
     /// What `lorewright import <name>` calls it.
     pub name: &'static str,
     /// One line for `lorewright plugins` and `lorewright import --help`.
     pub about: &'static str,
-    pub run: &'static (dyn Fn(&ImportCx) -> Result<Vec<Imported>, String> + Sync),
+    pub run: ImportRun,
+}
+
+impl Importer {
+    pub const fn new(name: &'static str, about: &'static str, run: ImportRun) -> Importer {
+        Importer { name, about, run }
+    }
 }
 
 impl Importer {
@@ -625,6 +828,7 @@ pub type BuildRun =
 /// A `lorewright build` step a plugin adds. `run` stages its edits in the build's transaction
 /// and returns lines to print. Keep steps mechanical: a build never invents lore.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct BuildStep {
     /// Its name for `--steps`, like `kin-pairs`.
     pub name: &'static str,
@@ -634,6 +838,23 @@ pub struct BuildStep {
     /// One line for `lorewright plugins`.
     pub about: &'static str,
     pub run: BuildRun,
+}
+
+impl BuildStep {
+    pub const fn new(name: &'static str, about: &'static str, run: BuildRun) -> BuildStep {
+        BuildStep {
+            name,
+            parts: &[],
+            about,
+            run,
+        }
+    }
+
+    /// Smaller steps inside it that `--steps` can also name.
+    pub const fn parts(mut self, names: &'static [&'static str]) -> Self {
+        self.parts = names;
+        self
+    }
 }
 
 impl BuildStep {
@@ -678,6 +899,7 @@ pub fn run_build_steps(
 }
 
 /// What a build step is told about the run.
+#[non_exhaustive]
 pub struct BuildCx<'a> {
     /// The step running now, by name, so one `run` can serve several (an extension's).
     pub step: &'a str,
@@ -687,6 +909,17 @@ pub struct BuildCx<'a> {
     pub notes: &'a [String],
     /// `--dry-run`: stage edits but write no other files (pictures and the like).
     pub dry_run: bool,
+}
+
+impl<'a> BuildCx<'a> {
+    pub fn new(step: &'a str, steps: &'a [&'a str], notes: &'a [String], dry_run: bool) -> Self {
+        BuildCx {
+            step,
+            steps,
+            notes,
+            dry_run,
+        }
+    }
 }
 
 impl BuildCx<'_> {
@@ -702,6 +935,7 @@ impl BuildCx<'_> {
 }
 
 /// What a plugin's CLI command gets.
+#[non_exhaustive]
 pub struct CommandCx<'a> {
     pub root: &'a Path,
     pub vault: &'a lorewright_core::Vault,
@@ -726,8 +960,8 @@ pub struct CommandCx<'a> {
 }
 
 impl<'a> CommandCx<'a> {
-    /// A plain run of `command` on the vault at `root`, with none of the flags; set the others with
-    /// `CommandCx { json: true, ..CommandCx::new(..) }`.
+    /// A plain run of `command` on the vault at `root`, with none of the flags; the
+    /// methods named as they are set them.
     pub fn new(
         root: &'a Path,
         vault: &'a lorewright_core::Vault,
@@ -747,6 +981,36 @@ impl<'a> CommandCx<'a> {
             warnings: Default::default(),
             writer: &Disk,
         }
+    }
+
+    /// `--json`.
+    pub fn json(mut self, on: bool) -> Self {
+        self.json = on;
+        self
+    }
+
+    /// `--dry-run`.
+    pub fn dry_run(mut self, on: bool) -> Self {
+        self.dry_run = on;
+        self
+    }
+
+    /// `--force`.
+    pub fn force(mut self, on: bool) -> Self {
+        self.force = on;
+        self
+    }
+
+    /// `-q`.
+    pub fn quiet(mut self, on: bool) -> Self {
+        self.quiet = on;
+        self
+    }
+
+    /// What writes its changes; the vault itself unless this is set.
+    pub fn writer(mut self, writer: &'a dyn Writer) -> Self {
+        self.writer = writer;
+        self
     }
 
     /// Say something beside the answer, on the error output.
@@ -843,10 +1107,7 @@ impl<'a> CommandCx<'a> {
     /// What writing `ops` would come to, with every plugin's rules run over it, and nothing written.
     /// (`Ops::plan` in a sandbox knows only the plugin's own rules.)
     pub fn try_out(&self, ops: lorewright_core::ops::Ops) -> Result<Applied, String> {
-        let terms = Terms {
-            dry_run: true,
-            force: self.force,
-        };
+        let terms = Terms::new(true, self.force);
         self.writer
             .apply(self.vault, self.schema, ops.into_change(), terms)
     }
@@ -855,10 +1116,7 @@ impl<'a> CommandCx<'a> {
     ///
     /// [`Ops`]: lorewright_core::ops::Ops
     pub fn apply(&self, ops: lorewright_core::ops::Ops) -> Result<Applied, String> {
-        let terms = Terms {
-            dry_run: self.dry_run,
-            force: self.force,
-        };
+        let terms = Terms::new(self.dry_run, self.force);
         self.writer
             .apply(self.vault, self.schema, ops.into_change(), terms)
     }
@@ -901,6 +1159,7 @@ pub type CommandRun = &'static (dyn Fn(&CommandCx, &[String]) -> Result<String, 
 /// A CLI command a plugin adds. `run` gets the words after the command's name and returns what to
 /// print; an error is printed as one and exits non-zero.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Command {
     pub name: &'static str,
     /// One line for `lorewright plugins`: its arguments, then a colon and what it does
@@ -920,6 +1179,45 @@ pub struct Command {
     pub run: CommandRun,
 }
 
+impl Command {
+    /// A command that only reads, listed under its plugin's name.
+    pub const fn new(name: &'static str, about: &'static str, run: CommandRun) -> Command {
+        Command {
+            name,
+            about,
+            help: "",
+            effect: Effect::Reads,
+            group: "",
+            args: None,
+            run,
+        }
+    }
+
+    /// The rest of its `--help`.
+    pub const fn help(mut self, text: &'static str) -> Self {
+        self.help = text;
+        self
+    }
+
+    /// What it changes.
+    pub const fn effect(mut self, effect: Effect) -> Self {
+        self.effect = effect;
+        self
+    }
+
+    /// The heading it is listed under.
+    pub const fn group(mut self, heading: &'static str) -> Self {
+        self.group = heading;
+        self
+    }
+
+    /// Its arguments, declared with clap.
+    pub const fn args(mut self, args: Args) -> Self {
+        self.args = Some(args);
+        self
+    }
+}
+
 /// A switched-on plugin's command by name.
 pub fn command(name: &str) -> Option<Command> {
     offered(|o| o.commands.iter().map(|(_, c)| *c).find(|c| c.name == name))
@@ -927,6 +1225,7 @@ pub fn command(name: &str) -> Option<Command> {
 
 /// A command's arguments, declared with clap (the `clap` this crate re-exports).
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Args {
     /// `<T as clap::CommandFactory>::command` of a `#[derive(clap::Parser)]` type, named as the
     /// command is.
@@ -934,6 +1233,19 @@ pub struct Args {
     /// The sub-commands that change something else than [`Command::effect`] says (`("new",
     /// Effect::Writes)`).
     pub effects: &'static [(&'static str, Effect)],
+}
+
+impl Args {
+    /// `clap`: `<T as clap::CommandFactory>::command`.
+    pub const fn new(clap: &'static (dyn Fn() -> clap::Command + Sync)) -> Args {
+        Args { clap, effects: &[] }
+    }
+
+    /// What sub-commands change, where that differs from the command.
+    pub const fn effects(mut self, effects: &'static [(&'static str, Effect)]) -> Self {
+        self.effects = effects;
+        self
+    }
 }
 
 /// What a command changes. The `With` ones change something only when given that flag.
@@ -1537,27 +1849,13 @@ mod tests {
     struct A;
     impl Plugin for A {
         fn info(&self) -> Info {
-            Info {
-                id: "a",
-                name: "A",
-                about: "",
-                kind: Kind::View,
-                on_by_default: true,
-                experimental: false,
-            }
+            Info::new("a", "A", "", Kind::View)
         }
     }
     struct B;
     impl Plugin for B {
         fn info(&self) -> Info {
-            Info {
-                id: "b",
-                name: "B",
-                about: "",
-                kind: Kind::Tool,
-                on_by_default: false,
-                experimental: false,
-            }
+            Info::new("b", "B", "", Kind::Tool).off()
         }
     }
 
@@ -1613,14 +1911,7 @@ mod order_tests {
     struct Needs(&'static str, &'static [&'static str]);
     impl Plugin for Needs {
         fn info(&self) -> Info {
-            Info {
-                id: self.0,
-                name: self.0,
-                about: "",
-                kind: Kind::Tool,
-                on_by_default: true,
-                experimental: false,
-            }
+            Info::new(self.0, self.0, "", Kind::Tool)
         }
         fn requires(&self) -> &'static [&'static str] {
             self.1
@@ -1672,14 +1963,7 @@ mod order_tests {
     }
     impl Plugin for P {
         fn info(&self) -> Info {
-            Info {
-                id: self.0,
-                name: self.0,
-                about: "",
-                kind: Kind::Tool,
-                on_by_default: true,
-                experimental: false,
-            }
+            Info::new(self.0, self.0, "", Kind::Tool)
         }
         fn order(&self) -> Order {
             self.1
@@ -1692,34 +1976,10 @@ mod order_tests {
 
     #[test]
     fn after_and_before_rearrange_the_registry_order() {
-        static A: P = P(
-            "a",
-            Order {
-                after: &["c"],
-                before: &[],
-            },
-        );
-        static B: P = P(
-            "b",
-            Order {
-                after: &[],
-                before: &[],
-            },
-        );
-        static C: P = P(
-            "c",
-            Order {
-                after: &["missing"],
-                before: &[],
-            },
-        );
-        static D: P = P(
-            "d",
-            Order {
-                after: &[],
-                before: &["b"],
-            },
-        );
+        static A: P = P("a", Order::ANY.after(&["c"]));
+        static B: P = P("b", Order::ANY);
+        static C: P = P("c", Order::ANY.after(&["missing"]));
+        static D: P = P("d", Order::ANY.before(&["b"]));
         let p = Plugins::new(vec![&A, &B, &C, &D]);
         assert_eq!(ids(&p), ["c", "a", "d", "b"]);
         assert!(p.order_problems().is_empty());
@@ -1727,27 +1987,9 @@ mod order_tests {
 
     #[test]
     fn a_loop_is_reported_and_keeps_registry_order() {
-        static X: P = P(
-            "x",
-            Order {
-                after: &["y"],
-                before: &[],
-            },
-        );
-        static Y: P = P(
-            "y",
-            Order {
-                after: &["x"],
-                before: &[],
-            },
-        );
-        static Z: P = P(
-            "z",
-            Order {
-                after: &[],
-                before: &[],
-            },
-        );
+        static X: P = P("x", Order::ANY.after(&["y"]));
+        static Y: P = P("y", Order::ANY.after(&["x"]));
+        static Z: P = P("z", Order::ANY);
         let p = Plugins::new(vec![&X, &Y, &Z]);
         assert_eq!(ids(&p), ["z", "x", "y"]);
         assert_eq!(p.order_problems().len(), 1);
@@ -1763,14 +2005,7 @@ mod crash_tests {
     struct Crashy;
     impl Plugin for Crashy {
         fn info(&self) -> Info {
-            Info {
-                id: "crashy",
-                name: "Crashy",
-                about: "",
-                kind: Kind::Tool,
-                on_by_default: true,
-                experimental: false,
-            }
+            Info::new("crashy", "Crashy", "", Kind::Tool)
         }
         fn hides(&self) -> Option<Hides> {
             Some(&|_| panic!("on purpose"))
@@ -1782,28 +2017,15 @@ mod crash_tests {
         let vault = Vault::empty();
         let none = BTreeMap::new();
 
-        let command = Command {
-            name: "boom",
-            about: "",
-            help: "",
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &|_, _| panic!("on purpose"),
-        };
+        let command = Command::new("boom", "", &|_, _| panic!("on purpose"));
         let cx = CommandCx::new(Path::new("."), &vault, None, "boom");
         let e = command.call(&cx, &[]).unwrap_err();
         assert_eq!(e, "the command 'boom' crashed (on purpose)");
 
-        let step = BuildStep {
-            name: "half",
-            parts: &[],
-            about: "",
-            run: &|_, ops| {
-                ops.tx_mut().write("Half.md", "half a note");
-                panic!("on purpose")
-            },
-        };
+        let step = BuildStep::new("half", "", &|_, ops| {
+            ops.tx_mut().write("Half.md", "half a note");
+            panic!("on purpose")
+        });
         let cx = BuildCx {
             step: "half",
             steps: &[],
@@ -1817,11 +2039,7 @@ mod crash_tests {
         let files: Vec<String> = ops.plan().edits.into_iter().map(|e| e.rel).collect();
         assert_eq!(files, ["Kept.md"]);
 
-        let exporter = Exporter {
-            name: "boom",
-            about: "",
-            run: &|_| panic!("on purpose"),
-        };
+        let exporter = Exporter::new("boom", "", &|_| panic!("on purpose"));
         let cx = ExportCx {
             vault: &vault,
             schema: None,
@@ -1838,11 +2056,7 @@ mod crash_tests {
                 .contains("exporter 'boom' crashed")
         );
 
-        let importer = Importer {
-            name: "boom",
-            about: "",
-            run: &|_| panic!("on purpose"),
-        };
+        let importer = Importer::new("boom", "", &|_| panic!("on purpose"));
         let cx = ImportCx {
             vault: &vault,
             schema: None,
@@ -1877,15 +2091,7 @@ mod crash_tests {
     fn a_failing_build_step_leaves_the_rest_standing() {
         let step = |name, run| {
             let (parts, about) = (&[] as &[_], "");
-            (
-                "p",
-                BuildStep {
-                    name,
-                    parts,
-                    about,
-                    run,
-                },
-            )
+            ("p", BuildStep::new(name, about, run).parts(parts))
         };
         let steps = [
             step("first", &write_a_note),
@@ -1953,14 +2159,7 @@ mod clash_tests {
 
     impl Plugin for Named {
         fn info(&self) -> Info {
-            Info {
-                id: self.id,
-                name: self.id,
-                about: "",
-                kind: Kind::Tool,
-                on_by_default: true,
-                experimental: false,
-            }
+            Info::new(self.id, self.id, "", Kind::Tool)
         }
         fn is_extension(&self) -> bool {
             self.extension
@@ -1969,77 +2168,38 @@ mod clash_tests {
             self.order
         }
         fn commands(&self) -> Vec<Command> {
-            vec![Command {
-                name: self.name,
-                about: "",
-                help: "",
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &|_, _| Ok(String::new()),
-            }]
+            vec![Command::new(self.name, "", &|_, _| Ok(String::new()))]
         }
         fn actions(&self) -> Vec<Action> {
-            vec![Action {
-                id: self.name,
-                label: String::new(),
-                about: "",
-                when: &lorewright_core::action::always,
-                run: &|_, _| Ok(String::new()),
-            }]
+            vec![Action::new(self.name, String::new(), "", &|_, _| {
+                Ok(String::new())
+            })]
         }
         fn exporters(&self) -> Vec<Exporter> {
-            vec![Exporter {
-                name: self.name,
-                about: "",
-                run: &|_| Ok(Vec::new()),
-            }]
+            vec![Exporter::new(self.name, "", &|_| Ok(Vec::new()))]
         }
         fn importers(&self) -> Vec<Importer> {
-            vec![Importer {
-                name: self.name,
-                about: "",
-                run: &|_| Ok(Vec::new()),
-            }]
+            vec![Importer::new(self.name, "", &|_| Ok(Vec::new()))]
         }
         fn renderers(&self) -> Vec<lorewright_core::render::Renderer> {
-            vec![lorewright_core::render::Renderer {
-                lang: self.name,
-                about: "",
-                run: &|_, _| Ok(String::new()),
-            }]
+            vec![lorewright_core::render::Renderer::new(self.name, "", &|_, _| {
+                Ok(String::new())
+            })]
         }
         fn callouts(&self) -> Vec<Callout> {
-            vec![Callout {
-                name: self.name,
-                label: "",
-                about: "",
-                colour: "",
-                icon: "",
-            }]
+            vec![Callout::new(self.name, "", "").colour("").icon("")]
         }
         fn build_steps(&self) -> Vec<BuildStep> {
-            vec![BuildStep {
-                name: self.name,
-                parts: &["a-part"],
-                about: "",
-                run: &|_, _| Ok(Vec::new()),
-            }]
+            vec![BuildStep::new(self.name, "", &|_, _| Ok(Vec::new())).parts(&["a-part"])]
         }
     }
 
-    const FIRST: Order = Order {
-        after: &[],
-        before: &["map"],
-    };
+    const FIRST: Order = Order::ANY.before(&["map"]);
     static MAP: Named = Named {
         id: "map",
         name: "maps",
         extension: false,
-        order: Order {
-            after: &[],
-            before: &[],
-        },
+        order: Order::ANY,
     };
     static ATLAS: Named = Named {
         id: "atlas",
@@ -2124,10 +2284,7 @@ mod clash_tests {
             id: "other",
             name: "maps",
             extension: true,
-            order: Order {
-                after: &[],
-                before: &[],
-            },
+            order: Order::ANY,
         };
         let i = Plugins::new(vec![&PIRATE, &OTHER]).installed(&Settings::default(), None);
         assert_eq!(holders(&i), ["pirate"]);

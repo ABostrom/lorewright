@@ -14,37 +14,18 @@ use crate::history;
 
 pub fn all() -> Vec<Command> {
     vec![
-        Command {
-            name: "status",
-            about: ": what has changed in the vault's git repository, and how far it is from the remote",
-            help: concat!(
+        Command::new("status", ": what has changed in the vault's git repository, and how far it is from the remote", &run_status).help(concat!(
                 "Prints the branch, the remote, commits ahead and behind (as of the last fetch), and each changed file.\n",
                 "Examples:\n",
                 "  lorewright status\n",
                 "  lorewright status --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_status,
-        },
-        Command {
-            name: "pull",
-            about: ": bring in what changed on the remote (fast-forward, or merge)",
-            help: concat!(
+            )),
+        Command::new("pull", ": bring in what changed on the remote (fast-forward, or merge)", &run_pull).help(concat!(
                 "A merge that can't go cleanly is aborted, leaving nothing changed.\n",
                 "Examples:\n",
                 "  lorewright pull"
-            ),
-            effect: Effect::Git,
-            group: "",
-            args: None,
-            run: &run_pull,
-        },
-        Command {
-            name: "publish",
-            about: "[-m <message>] [<files>...]: commit the given files and push them to the remote",
-            help: concat!(
+            )).effect(Effect::Git),
+        Command::new("publish", "[-m <message>] [<files>...]: commit the given files and push them to the remote", &run_publish).help(concat!(
                 "Arguments:\n",
                 "  <files>...         files to commit, as paths from the vault's root\n",
                 "Options:\n",
@@ -53,16 +34,8 @@ pub fn all() -> Vec<Command> {
                 "Examples:\n",
                 "  lorewright publish -m \"Add Millford\" docs/Places/Millford.md\n",
                 "  lorewright publish"
-            ),
-            effect: Effect::Git,
-            group: "",
-            args: None,
-            run: &run_publish,
-        },
-        Command {
-            name: "sync",
-            about: "[-m <message>] [--no-push] [--refs] [<files>...]: one safe round of pull, commit and push",
-            help: concat!(
+            )).effect(Effect::Git),
+        Command::new("sync", "[-m <message>] [--no-push] [--refs] [<files>...]: one safe round of pull, commit and push", &run_sync).help(concat!(
                 "Arguments:\n",
                 "  <files>...         files to commit (paths from the vault's root); nothing else is committed\n",
                 "Options:\n",
@@ -74,22 +47,14 @@ pub fn all() -> Vec<Command> {
                 "  lorewright sync -m \"Notes from session 4\" docs/Places/Millford.md\n",
                 "  lorewright sync --no-push\n",
                 "  lorewright sync --refs"
-            ),
-            effect: Effect::Git,
-            group: "",
-            args: None,
-            run: &run_sync,
-        },
+            )).effect(Effect::Git),
     ]
 }
 
 /// The History plugin's commands.
 pub fn history() -> Vec<Command> {
     vec![
-        Command {
-            name: "versions",
-            about: "<note> [--limit n]: every saved version of a note, newest first, from git",
-            help: concat!(
+        Command::new("versions", "<note> [--limit n]: every saved version of a note, newest first, from git", &run_versions).help(concat!(
                 "Arguments:\n",
                 "  <note>             the note's name (or an alias)\n",
                 "Options:\n",
@@ -98,16 +63,8 @@ pub fn history() -> Vec<Command> {
                 "Examples:\n",
                 "  lorewright versions Millford\n",
                 "  lorewright versions Millford --limit 5 --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_versions,
-        },
-        Command {
-            name: "compare",
-            about: "<note> [<older>] [<newer>]: what changed in a note between two versions",
-            help: concat!(
+            )),
+        Command::new("compare", "<note> [<older>] [<newer>]: what changed in a note between two versions", &run_compare).help(concat!(
                 "Arguments:\n",
                 "  <note>             the note's name (or an alias)\n",
                 "  <older>            a version: its number from `versions`, or a commit, tag or branch (default: the newest saved one)\n",
@@ -118,16 +75,8 @@ pub fn history() -> Vec<Command> {
                 "  lorewright compare Millford 3          # since version 3\n",
                 "  lorewright compare Millford 3 2\n",
                 "  lorewright compare Millford session-4 --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_compare,
-        },
-        Command {
-            name: "restore",
-            about: "<note> <version> | --deleted <name>: put a note back as it was, or bring back a deleted one",
-            help: concat!(
+            )),
+        Command::new("restore", "<note> <version> | --deleted <name>: put a note back as it was, or bring back a deleted one", &run_restore).help(concat!(
                 "Arguments:\n",
                 "  <note>             the note's name (or an alias)\n",
                 "  <version>          its number from `versions`, or a commit, tag or branch\n",
@@ -138,30 +87,14 @@ pub fn history() -> Vec<Command> {
                 "  lorewright restore Millford 3 --dry-run\n",
                 "  lorewright restore Millford 3\n",
                 "  lorewright restore --deleted \"Old Mill\""
-            ),
-            effect: Effect::Writes,
-            group: "",
-            args: None,
-            run: &run_restore,
-        },
-        Command {
-            name: "deleted",
-            about: ": notes deleted in the vault's history and not back since",
-            help: concat!(
+            )).effect(Effect::Writes),
+        Command::new("deleted", ": notes deleted in the vault's history and not back since", &run_deleted).help(concat!(
                 "Lists each with its path, the day it went and the commit that removed it. Bring one back with `restore --deleted <name>`.\n",
                 "Examples:\n",
                 "  lorewright deleted\n",
                 "  lorewright deleted --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_deleted,
-        },
-        Command {
-            name: "since",
-            about: "<when>: the notes new, changed, moved or deleted since a day or a commit",
-            help: concat!(
+            )),
+        Command::new("since", "<when>: the notes new, changed, moved or deleted since a day or a commit", &run_since).help(concat!(
                 "Arguments:\n",
                 "  <when>             a day (2026-12-01, \"3 days ago\", \"last week\") or a commit, tag or branch\n",
                 "Compares with the last commit before that day; unsaved edits count. Good for \"what did I change since last session\": tag a session's commit (git tag session-4) and ask `since session-4`.\n",
@@ -169,12 +102,7 @@ pub fn history() -> Vec<Command> {
                 "  lorewright since 2026-12-14\n",
                 "  lorewright since \"1 week ago\" --json\n",
                 "  lorewright since session-4"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_since,
-        },
+            )),
     ]
 }
 

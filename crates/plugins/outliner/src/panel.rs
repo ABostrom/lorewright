@@ -447,7 +447,7 @@ impl Panel for Outliner {
                     self.move_into(&d.items, onto.folder(), cx);
                 }
             }
-            Event::Done { key, result } if key == "moved" => match result {
+            Event::Done { key, result, .. } if key == "moved" => match result {
                 Ok(done) => cx.say(done.line),
                 Err(e) => cx.say_error(format!("Not moved: {e}")),
             },
@@ -462,9 +462,6 @@ impl Panel for Outliner {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            own: serde_json::to_string(&self.open).unwrap_or_default(),
-            ..Default::default()
-        }
+        Saved::own(serde_json::to_string(&self.open).unwrap_or_default())
     }
 }

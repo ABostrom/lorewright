@@ -47,27 +47,23 @@ impl Env {
         let problems = note.map_or(Vec::new(), |i| self.problems(&vault.notes[i].rel, cx));
         let shared = Topics::read(&vault.root, cx).cloned().unwrap_or_default();
         let views = self.host.saved_views(cx).cloned().unwrap_or_default();
+        let mut around = Around::default();
+        around.takers = self.takers(cx);
+        around.shared = shared;
+        around.problems = problems;
+        around.views = views;
         Some(World {
             vault,
             schema,
             note,
-            around: Around {
-                takers: self.takers(cx),
-                shared,
-                problems,
-                views,
-            },
+            around,
         })
     }
 
     pub fn problems(&self, rel: &str, cx: &App) -> Vec<Problem> {
         let found = self.host.findings(rel, cx).iter();
         found
-            .map(|(kind, message, warning)| Problem {
-                kind: kind.to_string(),
-                message: message.clone(),
-                warning: *warning,
-            })
+            .map(|(kind, message, warning)| Problem::new(*kind, message.clone(), *warning))
             .collect()
     }
 
@@ -75,13 +71,12 @@ impl Env {
         let others = self.host.takers(cx).into_iter();
         others
             .filter(|t| t.view.0 != self.seat)
-            .map(|t| Taker {
-                role: self.seats.role(t.view),
-                takes: Takes {
-                    place: t.takes.place.into(),
-                    about: t.takes.about.into(),
-                    picked: t.takes.picked,
-                },
+            .map(|t| {
+                let takes = Takes::new(t.takes.place, t.takes.about);
+                Taker::new(
+                    self.seats.role(t.view),
+                    if t.takes.picked { takes.picked() } else { takes },
+                )
             })
             .collect()
     }

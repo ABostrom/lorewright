@@ -25,10 +25,22 @@ use crate::vault::Vault;
 
 /// One file's change. `None` before means a new file; `None` after means a delete.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Edit {
     pub rel: String,
     pub before: Option<String>,
     pub after: Option<String>,
+}
+
+impl Edit {
+    /// `before` or `after` is None where there is no such file then.
+    pub fn new(rel: impl Into<String>, before: Option<String>, after: Option<String>) -> Edit {
+        Edit {
+            rel: rel.into(),
+            before,
+            after,
+        }
+    }
 }
 
 /// How strictly a commit treats new checker errors.
@@ -178,7 +190,7 @@ impl<'a> Tx<'a> {
             };
             let after = after.map(|a| match_line_ends(before.as_deref(), &a));
             if before != after {
-                edits.push(Edit { rel, before, after });
+                edits.push(Edit::new(rel, before, after));
             }
         }
         let (errors_before, errors_after) = match schema {
@@ -757,11 +769,7 @@ impl Journal {
                 .edits
                 .iter()
                 .rev()
-                .map(|e| Edit {
-                    rel: e.rel.clone(),
-                    before: e.after.clone(),
-                    after: e.before.clone(),
-                })
+                .map(|e| Edit::new(e.rel.clone(), e.after.clone(), e.before.clone()))
                 .collect(),
             moved: Vec::new(),
             errors_before: 0,

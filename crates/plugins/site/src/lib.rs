@@ -21,14 +21,12 @@ pub static SITE: SitePlugin = SitePlugin;
 
 impl Plugin for SitePlugin {
     fn info(&self) -> Info {
-        Info {
-            id: "site",
-            name: "Website",
-            about: "`lorewright site`: the vault as a website, with the browser app, every note as HTML, the maps and pictures",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "site",
+            "Website",
+            "`lorewright site`: the vault as a website, with the browser app, every note as HTML, the maps and pictures",
+            Kind::Tool,
+        )
     }
 
     fn uses(&self) -> Vec<Use> {
@@ -40,10 +38,7 @@ impl Plugin for SitePlugin {
     }
 
     fn commands(&self) -> Vec<Command> {
-        vec![Command {
-            name: "site",
-            about: "[--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]: write the vault as a website (the browser app, every note as HTML, the map and pictures)",
-            help: concat!(
+        vec![Command::new("site", "[--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]: write the vault as a website (the browser app, every note as HTML, the map and pictures)", &run_site).help(concat!(
                 "`--public` keeps the wiki's hiding rules (no Story/, no `publish: false` notes, and what the switched-on plugins hide: \"Behind the screen\" with GM notes, secret `[!truth]` callouts with Knowledge). While a plugin that hides secrets is off, a public site that would carry them is refused.\n",
                 "Options:\n",
                 "  --out <dir>             folder to write the site into (default \"site\")\n",
@@ -55,12 +50,7 @@ impl Plugin for SitePlugin {
                 "Examples:\n",
                 "  lorewright site --out site\n",
                 "  lorewright site --out public --public --repo owner/name"
-            ),
-            effect: Effect::Files,
-            group: "",
-            args: None,
-            run: &run_site,
-        }]
+            )).effect(Effect::Files)]
     }
 }
 

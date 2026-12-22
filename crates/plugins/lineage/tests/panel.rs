@@ -202,12 +202,7 @@ fn a_card_opens_its_note_and_the_tree_comes_back_into_view() {
         ends[1].x - ends[0].x
     };
     let resize = |p: &mut Driver, width: f32| {
-        p.send(Event::Camera {
-            canvas: "tree".into(),
-            camera: Default::default(),
-            width,
-            height: 500.,
-        });
+        p.send(Event::camera("tree", Default::default(), width, 500.));
     };
     let full = across(&p);
     resize(&mut p, 300.);
@@ -218,11 +213,7 @@ fn a_card_opens_its_note_and_the_tree_comes_back_into_view() {
     p.asked();
 
     // Two clicks on bare canvas bring the whole tree back.
-    p.send(Event::Clicked(Click {
-        key: "tree".into(),
-        count: 2,
-        ..Default::default()
-    }));
+    p.send(Event::Clicked(Click::on("tree").count(2)));
     assert!(matches!(p.asked().as_slice(), [Request::Show { canvas, .. }] if canvas == "tree"));
 
     p.click("copy-mermaid");
@@ -261,13 +252,7 @@ fn kin_are_listed_and_added() {
     p.click("add:child");
     assert!(p.find("kin-name").is_none());
     p.click("add:child");
-    let typed = |p: &mut Driver, text: &str| {
-        p.send(Event::Changed {
-            key: "kin-name".into(),
-            value: text.into(),
-            done: false,
-        })
-    };
+    let typed = |p: &mut Driver, text: &str| p.send(Event::changed("kin-name", text.into(), false));
     typed(&mut p, "zz");
     assert!(p.shows("No one by that name."));
     typed(&mut p, "bram");

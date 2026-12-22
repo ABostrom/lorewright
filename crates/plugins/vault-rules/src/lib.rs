@@ -34,14 +34,12 @@ pub static RULES: &[&dyn Rule] = &[
 
 impl Plugin for VaultRules {
     fn info(&self) -> Info {
-        Info {
-            id: "vault-rules",
-            name: "Vault rules",
-            about: "The structural checks: note names, components, link targets, broken links and two-way links",
-            kind: Kind::Rules,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "vault-rules",
+            "Vault rules",
+            "The structural checks: note names, components, link targets, broken links and two-way links",
+            Kind::Rules,
+        )
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
@@ -229,13 +227,13 @@ impl Rule for OneWayLink {
                         l.field, other.stem, other.stem, l.back
                     ),
                 );
-                f.fixes.push(Fix {
-                    name: "list-it",
-                    rel: other.rel.clone(),
-                    op: "add",
-                    field: l.back,
-                    value: format!("[[{}]]", n.stem),
-                });
+                f.fixes.push(Fix::new(
+                    "list-it",
+                    other.rel.clone(),
+                    "add",
+                    l.back,
+                    format!("[[{}]]", n.stem),
+                ));
                 out.push(f);
                 continue;
             }
@@ -255,21 +253,21 @@ impl Rule for OneWayLink {
             );
             // Linking back only where it can't overwrite another value.
             if list || empty {
-                f.fixes.push(Fix {
-                    name: "link-back",
-                    rel: other.rel.clone(),
-                    op: if list { "add" } else { "set" },
-                    field: l.back,
-                    value: format!("[[{}]]", n.stem),
-                });
+                f.fixes.push(Fix::new(
+                    "link-back",
+                    other.rel.clone(),
+                    if list { "add" } else { "set" },
+                    l.back,
+                    format!("[[{}]]", n.stem),
+                ));
             }
-            f.fixes.push(Fix {
-                name: "unlist",
-                rel: n.rel.clone(),
-                op: "remove",
-                field: l.field,
-                value: format!("[[{}]]", other.stem),
-            });
+            f.fixes.push(Fix::new(
+                "unlist",
+                n.rel.clone(),
+                "remove",
+                l.field,
+                format!("[[{}]]", other.stem),
+            ));
             out.push(f);
         }
     }

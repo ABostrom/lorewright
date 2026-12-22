@@ -31,16 +31,12 @@ pub struct Linked {
 
 pub fn jobs() -> Vec<Job> {
     vec![
-        Job {
-            name: EXPORT,
-            about: "Writing a handout",
-            run: &|cx, json| export_note(cx, &read(json)?),
-        },
-        Job {
-            name: EXPORT_LINKED,
-            about: "Writing handout PDFs",
-            run: &|cx, json| export_linked(cx, &read(json)?),
-        },
+        Job::new(EXPORT, "Writing a handout", &|cx, json| {
+            export_note(cx, &read(json)?)
+        }),
+        Job::new(EXPORT_LINKED, "Writing handout PDFs", &|cx, json| {
+            export_linked(cx, &read(json)?)
+        }),
     ]
 }
 
@@ -61,10 +57,8 @@ fn export_note(cx: &JobCx, e: &Export) -> Result<Answer, String> {
     let paper = page::paper(root);
     let html = page::html(cx.vault, &h, &e.style, e.title, paper);
     let out = export::write_in_vault(&html, root, &h.name, e.kind, paper)?;
-    Ok(Answer {
-        line: format!("Wrote {}", out.display()),
-        json: Some(serde_json::json!(inside(&out, root)).to_string()),
-    })
+    Ok(Answer::new(format!("Wrote {}", out.display()))
+        .json(serde_json::json!(inside(&out, root)).to_string()))
 }
 
 /// A file's path in the vault, as `Request::OpenFile` takes it.
@@ -84,9 +78,9 @@ fn export_linked(cx: &JobCx, l: &Linked) -> Result<Answer, String> {
     }
     match errors.first() {
         Some(first) => Err(format!("{} of {n} failed: {first}", errors.len())),
-        None => Ok(Answer {
-            line: format!("Wrote {n} PDFs to {}", export::folder(&cx.vault.root).display()),
-            json: None,
-        }),
+        None => Ok(Answer::new(format!(
+            "Wrote {n} PDFs to {}",
+            export::folder(&cx.vault.root).display()
+        ))),
     }
 }

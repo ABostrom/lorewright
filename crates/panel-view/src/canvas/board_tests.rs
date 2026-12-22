@@ -267,10 +267,7 @@ fn bare_canvas_pans_chooses_or_draws() {
     );
     assert_eq!(
         b.up([5., 5.], Button::Left, NONE),
-        [Event::Selected {
-            key: "c".into(),
-            keys: vec!["a".into(), "l".into()],
-        }]
+        [Event::selected("c", vec!["a".into(), "l".into()])]
     );
     assert_eq!(b.rubber(), None);
 

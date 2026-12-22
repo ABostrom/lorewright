@@ -240,10 +240,7 @@ impl PanelView {
 
     /// Tell the panel which rows are chosen now, and show it at once.
     fn select_rows(&mut self, list: &str, keys: Vec<String>, cx: &mut Context<Self>) -> u64 {
-        let event = Event::Selected {
-            key: list.into(),
-            keys: keys.clone(),
-        };
+        let event = Event::selected(list, keys.clone());
         let seq = self.send(event, cx);
         if let Some(l) = self.lists.get_mut(list) {
             l.ahead = Some((keys, seq));
@@ -394,20 +391,13 @@ impl PanelView {
     fn fold(&mut self, list: &str, row: Option<Arc<Node>>, open: bool, cx: &mut Context<Self>) {
         cx.stop_propagation();
         if let Some(row) = row {
-            let event = Event::Folded {
-                key: list.into(),
-                row: row.key.clone(),
-                open,
-            };
+            let event = Event::folded(list, row.key.clone(), open);
             self.send(event, cx);
         }
     }
 
     fn opened(&mut self, list: &str, row: &str, cx: &mut Context<Self>) {
-        let event = Event::Opened {
-            key: list.into(),
-            row: row.into(),
-        };
+        let event = Event::opened(list, row);
         self.send(event, cx);
     }
 

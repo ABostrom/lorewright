@@ -18,28 +18,22 @@ use lorewright_sync_api::{
 use crate::{answer, given, tell};
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "sync",
-        title: "Publish and Pull",
-        tip: "Publish your changes to GitHub, or pull in changes made elsewhere",
-        icon: "github",
-        home: Dock::Centre,
-        slots: vec![Slot {
-            workspace: "Everything".into(),
-            dock: Dock::Right,
-            stack: 1,
-            order: 3,
-            height: Some(300.),
-        }],
-        takes: None,
-        keys: &[],
-        was: &["SyncView"],
-        make: &|cx, _: Saved| Box::new(PublishPanel::new(cx)),
-    }
+    PanelSpec::new("sync", "Publish and Pull", Dock::Centre, &|cx, _: Saved| {
+        Box::new(PublishPanel::new(cx))
+    })
+    .tip("Publish your changes to GitHub, or pull in changes made elsewhere")
+    .icon("github")
+    .slots(vec![
+        Slot::new("Everything", Dock::Right)
+            .stack(1)
+            .order(3)
+            .height(300.),
+    ])
+    .was(&["SyncView"])
 }
 
 pub fn jobs() -> Vec<Job> {
-    let job = |name, about, run| Job { name, about, run };
+    let job = |name, about, run| Job::new(name, about, run);
     vec![
         job("pull", "Pulling", &|cx, _| {
             tell(api::PULL.ask(&cx.seat(), &All {}))
@@ -381,7 +375,7 @@ impl Panel for PublishPanel {
 
     fn event(&mut self, event: Event, cx: &mut Cx) {
         match event {
-            Event::Shared { topic, json } if topic == STATE => {
+            Event::Shared { topic, json, .. } if topic == STATE => {
                 self.hear(json.and_then(|j| serde_json::from_str(&j).ok()));
             }
             Event::Clicked(click) => self.clicked(&click.key, cx),
@@ -399,7 +393,7 @@ impl Panel for PublishPanel {
                     self.tick(file);
                 }
             }
-            Event::Done { key, result } => self.done(&key, result, cx),
+            Event::Done { key, result, .. } => self.done(&key, result, cx),
             _ => cx.same(),
         }
     }
@@ -417,12 +411,12 @@ impl Panel for PublishPanel {
         if state.settings.auto && state.last.as_ref().is_some_and(|r| r.offline) {
             label += " · offline";
         }
-        Some(Button {
-            text: label,
-            icon: "github".into(),
-            tip: spec().tip.into(),
-            loud: s.behind > 0,
-        })
+        Some(
+            Button::new(label)
+                .icon("github")
+                .tip(spec().tip)
+                .loud(s.behind > 0),
+        )
     }
 }
 
@@ -570,10 +564,7 @@ mod tests {
         assert!(d.shows("Sync automatically") && d.shows("Off: publish and pull by hand below."));
         d.click("automatic");
         assert_eq!(started(&mut d), [("automatic".to_string(), "true".to_string())]);
-        d.send(Event::Done {
-            key: "automatic".into(),
-            result: answer(Ok(true)),
-        });
+        d.send(Event::done("automatic", answer(Ok(true))));
         assert_eq!(started(&mut d)[0].0, "sync");
         s.settings = Settings {
             auto: true,

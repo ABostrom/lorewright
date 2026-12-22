@@ -80,10 +80,7 @@ impl Panel for Dots {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            own: self.said.clone(),
-            ..Default::default()
-        }
+        Saved::own(self.said.clone())
     }
 }
 
@@ -195,11 +192,7 @@ fn changes_can_be_made_and_problems_found() {
     d.set("add:Edda.md", "She left.");
     d.make_changes();
     assert!(d.asked().is_empty() && d.shows("She left."));
-    d.set_problems(vec![Problem {
-        kind: "no-traits".into(),
-        message: "Edda has no traits".into(),
-        warning: true,
-    }]);
+    d.set_problems(vec![Problem::new("no-traits", "Edda has no traits", true)]);
     assert!(d.shows("Edda has no traits"));
     std::fs::remove_dir_all(dir).unwrap();
 }

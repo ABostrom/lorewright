@@ -266,9 +266,11 @@ mod tests {
             lorewright_core::visibility::blocks(body)
                 .into_iter()
                 .filter(|b| b.title().eq_ignore_ascii_case("behind the screen"))
-                .map(|b| lorewright_core::visibility::Hidden {
-                    lines: b.lines,
-                    from: lorewright_core::visibility::Trust::Public,
+                .map(|b| {
+                    lorewright_core::visibility::Hidden::new(
+                        b.lines,
+                        lorewright_core::visibility::Trust::Public,
+                    )
                 })
                 .collect()
         }

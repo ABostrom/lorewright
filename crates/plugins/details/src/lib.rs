@@ -18,14 +18,12 @@ pub static DETAILS: Details = Details;
 
 impl Plugin for Details {
     fn info(&self) -> Info {
-        Info {
-            id: "details",
-            name: "Details",
-            about: "The current note's traits and fields as a form, with its problems, backlinks and unlinked mentions",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "details",
+            "Details",
+            "The current note's traits and fields as a form, with its problems, backlinks and unlinked mentions",
+            Kind::View,
+        )
     }
 
     fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {

@@ -138,27 +138,21 @@ fn names(d: &Driver) -> Vec<String> {
 
 /// The strip came to rest here.
 fn camera(d: &mut Driver, x: f64, zoom: f64) {
-    d.send(Event::Camera {
-        canvas: "strip".into(),
-        camera: Camera {
+    d.send(Event::camera(
+        "strip",
+        Camera {
             x,
             y: 100.,
             zoom_x: zoom,
             zoom_y: 1.,
         },
-        width: 1150.,
-        height: 600.,
-    });
+        1150.,
+        600.,
+    ));
 }
 
 fn click(shape: &str, x: f64, y: f64, count: u8) -> Event {
-    Event::Clicked(Click {
-        key: "strip".into(),
-        shape: shape.into(),
-        at: at(x, y),
-        count,
-        ..Default::default()
-    })
+    Event::Clicked(Click::on("strip").count(count).shape(shape).at(at(x, y)))
 }
 
 /// The middle of a lane, down the strip.
@@ -313,14 +307,10 @@ fn no_two_names_in_a_lane_lie_on_each_other() {
 fn the_query_narrows_and_is_handed_on() {
     let dir = dir("query");
     let mut d = strip(&dir);
-    d.set_takers(vec![Taker {
-        role: "content-browser".into(),
-        takes: Takes {
-            place: "in browser".into(),
-            about: "Show these notes".into(),
-            picked: false,
-        },
-    }]);
+    d.set_takers(vec![Taker::new(
+        "content-browser",
+        Takes::new("in browser", "Show these notes"),
+    )]);
     assert!(d.find("to:content-browser").is_none(), "nothing to hand on yet");
     d.typing("query", "character");
     assert!(d.shows("2 on the strip"));
@@ -357,16 +347,10 @@ fn a_click_opens_the_note() {
     assert_eq!(opened(&mut d), (WAR.into(), false));
     d.click_shape("strip", "age:Ages/The First Age.md");
     assert_eq!(opened(&mut d), ("Ages/The First Age.md".into(), false));
-    d.send(Event::Clicked(Click {
-        key: "strip".into(),
-        shape: WAR.into(),
-        count: 1,
-        mods: Mods {
-            ctrl: true,
-            ..Default::default()
-        },
+    d.send(Event::Clicked(Click::on("strip").shape(WAR).mods(Mods {
+        ctrl: true,
         ..Default::default()
-    }));
+    })));
     assert_eq!(opened(&mut d), (WAR.into(), true));
     d.click("loose:Lost/The Omen.md");
     assert_eq!(opened(&mut d), ("Lost/The Omen.md".into(), false));
@@ -427,11 +411,7 @@ fn a_change_is_reported_and_taken_back() {
     );
     assert!((x(&d, FLOOD) - from - 100.).abs() < 0.01);
 
-    let command = |name: &str| Event::Command {
-        name: name.into(),
-        key: "strip".into(),
-        shape: String::new(),
-    };
+    let command = |name: &str| Event::command(name, "strip", String::new());
     d.send(command("undo"));
     assert_eq!(d.asked(), [Request::Undo { key: "undo".into() }]);
     d.done("undo", Ok("date The Flood"));
@@ -459,12 +439,9 @@ fn an_undated_event_is_dropped_on_the_strip() {
     let accepts = d.node("strip").props.texts("accept");
     assert_eq!(accepts, [carried.split(':').next().unwrap()]);
     let year_500 = x(&d, FLOOD) + 200.;
-    d.send(Event::Dropped(Dropped {
-        items: vec![carried],
-        key: "strip".into(),
-        shape: String::new(),
-        at: at(year_500, 10.),
-    }));
+    d.send(Event::Dropped(
+        Dropped::on("strip", vec![carried]).at(at(year_500, 10.)),
+    ));
     d.make_changes();
     assert!(d.shows("The Omen: now 1A 500"), "{:?}", d.words());
     assert!(d.find("tray").is_none(), "the last one is placed");
@@ -521,11 +498,7 @@ fn a_double_click_starts_an_event() {
     d.click("cancel");
     assert!(d.find("new-name").is_none());
     d.send(click("", war, y, 2));
-    d.send(Event::Command {
-        name: "cancel".into(),
-        key: "new-name".into(),
-        shape: String::new(),
-    });
+    d.send(Event::command("cancel", "new-name", String::new()));
     assert!(d.find("new-name").is_none());
     // The ages have the pointer to themselves.
     d.send(click("head", war, y, 2));

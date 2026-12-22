@@ -16,23 +16,15 @@ use crate::jobs::{self, Export, Linked};
 use crate::page;
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "handout",
-        title: "Handout",
-        tip: "The open handout as the players will get it: print it, or export a PDF or a picture",
-        icon: "scroll-text",
-        home: Dock::Centre,
-        slots: Vec::new(),
-        takes: None,
-        keys: &[],
-        was: &["HandoutView"],
-        make: &|cx, _| {
-            Box::new(HandoutPanel {
-                styles: page::styles(&cx.vault.root),
-                ..Default::default()
-            })
-        },
-    }
+    PanelSpec::new("handout", "Handout", Dock::Centre, &|cx, _| {
+        Box::new(HandoutPanel {
+            styles: page::styles(&cx.vault.root),
+            ..Default::default()
+        })
+    })
+    .tip("The open handout as the players will get it: print it, or export a PDF or a picture")
+    .icon("scroll-text")
+    .was(&["HandoutView"])
 }
 
 /// The job running: there is one at a time.
@@ -106,8 +98,8 @@ impl Panel for HandoutPanel {
                     *status = format!("Writing {line}…");
                 }
             }
-            Event::Done { key, result } if key == JOB => self.written(result, cx),
-            Event::Done { key, result } if key == MADE => self.made(result.err(), cx),
+            Event::Done { key, result, .. } if key == JOB => self.written(result, cx),
+            Event::Done { key, result, .. } if key == MADE => self.made(result.err(), cx),
             _ => cx.same(),
         }
     }

@@ -46,28 +46,15 @@ const UNDATED: &str = "undated";
 const AGES: [&str; 6] = ["#6e5035", "#35536e", "#366e35", "#5c356e", "#6e3535", "#356e5d"];
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "timeline",
-        title: "Timeline",
-        tip: "Every dated note on one strip, by age",
-        icon: "chart-gantt",
-        home: Dock::Centre,
-        slots: vec![Slot {
-            workspace: "Everything".into(),
-            dock: Dock::Centre,
-            stack: 0,
-            order: 2,
-            height: None,
-        }],
-        takes: Some(Takes {
-            place: "on timeline".into(),
-            about: "Draw only these notes on the Timeline".into(),
-            picked: true,
-        }),
-        keys: &[("ctrl-z", "undo"), ("escape", "cancel")],
-        was: &["TimelineView"],
-        make: &|cx, saved| Box::new(TimelinePanel::new(cx, saved)),
-    }
+    PanelSpec::new("timeline", "Timeline", Dock::Centre, &|cx, saved| {
+        Box::new(TimelinePanel::new(cx, saved))
+    })
+    .tip("Every dated note on one strip, by age")
+    .icon("chart-gantt")
+    .slots(vec![Slot::new("Everything", Dock::Centre).order(2)])
+    .takes(Takes::new("on timeline", "Draw only these notes on the Timeline").picked())
+    .keys(&[("ctrl-z", "undo"), ("escape", "cancel")])
+    .was(&["TimelineView"])
 }
 
 /// A lane as laid out at the zoom of the moment.
@@ -490,7 +477,7 @@ impl Panel for TimelinePanel {
                 self.set_query(query, cx);
                 true
             }
-            Event::Done { key, result } => self.done(&key, result.map(|a| a.line)),
+            Event::Done { key, result, .. } => self.done(&key, result.map(|a| a.line)),
             _ => false,
         };
         if !new {
@@ -500,15 +487,14 @@ impl Panel for TimelinePanel {
 
     fn save(&self) -> Saved {
         let lanes = Lanes::ALL.iter().find(|(by, _)| *by == self.by);
-        let mut saved = Saved {
-            own: serde_json::json!({
+        let mut saved = Saved::own(
+            serde_json::json!({
                 "lanes": lanes.map(|(_, name)| name),
                 "folded": self.folded,
                 "order": self.order,
             })
             .to_string(),
-            ..Saved::default()
-        };
+        );
         saved.shared.set("query", self.query.as_str());
         saved
     }

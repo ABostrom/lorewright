@@ -161,22 +161,15 @@ fn opens(note: &str, tab: bool, front: bool) -> Request {
 }
 
 fn command(name: &str) -> Event {
-    Event::Command {
-        name: name.into(),
-        key: String::new(),
-        shape: String::new(),
-    }
+    Event::command(name, String::new(), String::new())
 }
 
 fn held(ctrl: bool, shift: bool) -> Click {
-    Click {
-        mods: Mods {
-            ctrl,
-            shift,
-            alt: false,
-        },
-        ..Default::default()
-    }
+    Click::default().mods(Mods {
+        ctrl,
+        shift,
+        alt: false,
+    })
 }
 
 fn read(f: &Folder, rel: &str) -> String {
@@ -392,13 +385,7 @@ fn clicking_picks_and_double_clicking_opens() {
     assert_eq!((picked(&d), d.asked()), (vec!["Edda".into()], vec![]));
     d.double_click(&person("Edda"));
     d.open_row(&person("Mira"));
-    d.click_as(
-        &person("Tam"),
-        Click {
-            middle: true,
-            ..Default::default()
-        },
-    );
+    d.click_as(&person("Tam"), Click::default().middle());
     assert_eq!(
         d.asked(),
         [
@@ -455,13 +442,7 @@ fn more_like_this() {
     assert_eq!(picked(&d).len(), 4);
     d.asked();
     d.click(&person("Borin"));
-    d.click_as(
-        "like:People/Tam.md",
-        Click {
-            count: 2,
-            ..Default::default()
-        },
-    );
+    d.click_as("like:People/Tam.md", Click::default().count(2));
     assert_eq!((picked(&d), d.asked()), (vec!["Borin".into()], vec![]));
     d.click("like:People/Tam.md");
 
@@ -533,10 +514,7 @@ fn other_panels_hand_over_queries_and_views() {
         state: None,
     };
     d.set_saved_views(Views::new(vec![view("Houses", "House")]));
-    let shown = |name: &str, query: &str| Event::View {
-        name: name.into(),
-        query: query.into(),
-    };
+    let shown = |name: &str, query: &str| Event::view(name, query);
     d.send(shown("Houses", "House"));
     assert_eq!(results(&mut d), ["House Stone", "House Vey"]);
     assert_eq!(d.saved_views().loaded.as_deref(), Some("Houses"));
@@ -545,14 +523,8 @@ fn other_panels_hand_over_queries_and_views() {
 }
 
 fn taker(role: &str, picked: bool) -> Taker {
-    Taker {
-        role: role.into(),
-        takes: Takes {
-            place: format!("on {role}"),
-            about: "Show them there".into(),
-            picked,
-        },
-    }
+    let takes = Takes::new(format!("on {role}"), "Show them there");
+    Taker::new(role, if picked { takes.picked() } else { takes })
 }
 
 #[test]
@@ -669,7 +641,7 @@ fn a_field_is_set_on_picked_notes() {
     assert!(d.find("dialog").is_none());
 
     d.right_click(&person("Tam"), "set");
-    d.send(Event::Dismissed { key: "dialog".into() });
+    d.send(Event::dismissed("dialog"));
     assert!(d.find("dialog").is_none());
 }
 
@@ -746,8 +718,7 @@ fn it_opens_as_it_was_left() {
 
     // Another plugin's panel had the role before: its query and layout carry over.
     let shared = saved.shared;
-    let own = "not ours".into();
-    let mut again = Driver::reopen(super::make, Saved { shared, own }, vault(), None);
+    let mut again = Driver::reopen(super::make, Saved::own("not ours").with(shared), vault(), None);
     assert_eq!(results(&mut again), ["Borin", "Tam"]);
     assert_eq!(again.node("results").kind, "table");
 }

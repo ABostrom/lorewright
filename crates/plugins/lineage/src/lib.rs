@@ -8,7 +8,7 @@
 
 use lorewright_lineage_api as api;
 use lorewright_plugin::contract::{Contract, Seat, Use};
-use lorewright_plugin::{BuildStep, Command, CommandCx, Effect, Info, Kind, Plugin};
+use lorewright_plugin::{BuildStep, Command, CommandCx, Info, Kind, Plugin};
 
 pub mod kin;
 mod panel;
@@ -24,14 +24,12 @@ pub static LINEAGE: Lineage = Lineage;
 
 impl Plugin for Lineage {
     fn info(&self) -> Info {
-        Info {
-            id: "lineage",
-            name: "Lineage",
-            about: "Family trees and kinship, worked out from parents, children and partners",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "lineage",
+            "Lineage",
+            "Family trees and kinship, worked out from parents, children and partners",
+            Kind::View,
+        )
     }
 
     fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
@@ -39,10 +37,13 @@ impl Plugin for Lineage {
     }
 
     fn commands(&self) -> Vec<Command> {
-        vec![Command {
-            name: "family",
-            about: "<note> [--steps N]: a family chart as a ```mermaid block (Obsidian draws it)",
-            help: concat!(
+        vec![
+            Command::new(
+                "family",
+                "<note> [--steps N]: a family chart as a ```mermaid block (Obsidian draws it)",
+                &cmd_family,
+            )
+            .help(concat!(
                 "Arguments:\n",
                 "  <note>      the person the chart is centred on\n",
                 "Options:\n",
@@ -51,12 +52,8 @@ impl Plugin for Lineage {
                 "Examples:\n",
                 "  lorewright family \"Aldric Vey\"\n",
                 "  lorewright family \"Aldric Vey\" --steps 2"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &cmd_family,
-        }]
+            )),
+        ]
     }
 
     fn contracts(&self) -> Vec<Contract> {
@@ -71,22 +68,23 @@ impl Plugin for Lineage {
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {
-        vec![BuildStep {
-            name: "kin-pairs",
-            parts: &[],
-            about: "write the other side of one-way kin links (spouse, parents and children, friends)",
-            run: &kin_pairs,
-        }]
+        vec![BuildStep::new(
+            "kin-pairs",
+            "write the other side of one-way kin links (spouse, parents and children, friends)",
+            &kin_pairs,
+        )]
     }
 
     fn actions(&self) -> Vec<lorewright_plugin::Action> {
-        vec![lorewright_plugin::Action {
-            id: "link-kin-both-ways",
-            label: "Link kin both ways".into(),
-            about: "write this note's one-way spouse, parent, child and friend links back on the other notes",
-            when: &lorewright_core::action::on_a_note,
-            run: &link_kin_action,
-        }]
+        vec![
+            lorewright_plugin::Action::new(
+                "link-kin-both-ways",
+                "Link kin both ways",
+                "write this note's one-way spouse, parent, child and friend links back on the other notes",
+                &link_kin_action,
+            )
+            .when(&lorewright_core::action::on_a_note),
+        ]
     }
 }
 
@@ -247,12 +245,7 @@ mod tests {
         let vault = Vault::open(&root).unwrap();
         let schema = Schema::load(&root.join(".types")).unwrap();
         let mut ops = Ops::new(&vault, Some(&schema), "test");
-        let cx = lorewright_plugin::BuildCx {
-            step: "kin-pairs",
-            steps: &[],
-            notes: &[],
-            dry_run: true,
-        };
+        let cx = lorewright_plugin::BuildCx::new("kin-pairs", &[], &[], true);
         let lines = super::kin_pairs(&cx, &mut ops).unwrap();
         assert_eq!(lines, ["kin-pairs: 3 links written back"]);
         let plan = ops.plan();

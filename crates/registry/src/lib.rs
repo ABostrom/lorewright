@@ -184,10 +184,10 @@ impl lorewright_core::visibility::Hider for AllHider {
         if body.trim().is_empty() {
             return Vec::new();
         }
-        vec![lorewright_core::visibility::Hidden {
-            lines: 0..body.split('\n').count(),
-            from: lorewright_core::visibility::Trust::Shared,
-        }]
+        vec![lorewright_core::visibility::Hidden::new(
+            0..body.split('\n').count(),
+            lorewright_core::visibility::Trust::Shared,
+        )]
     }
 }
 
@@ -198,10 +198,10 @@ struct OffHider(lorewright_plugin::Hides);
 impl lorewright_core::visibility::Hider for OffHider {
     fn hidden(&self, body: &str) -> Vec<lorewright_core::visibility::Hidden> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.0)(body))).unwrap_or_else(|_| {
-            vec![lorewright_core::visibility::Hidden {
-                lines: 0..body.split('\n').count(),
-                from: lorewright_core::visibility::Trust::Full,
-            }]
+            vec![lorewright_core::visibility::Hidden::new(
+                0..body.split('\n').count(),
+                lorewright_core::visibility::Trust::Full,
+            )]
         })
     }
 }
@@ -400,10 +400,7 @@ mod tests {
                 } else {
                     shared
                 };
-                let saved = Saved {
-                    shared: shared.clone(),
-                    own: "what another plugin wrote".into(),
-                };
+                let saved = Saved::own("what another plugin wrote").with(shared.clone());
                 let d = Driver::reopen(spec.make, saved, lorewright_core::Vault::empty(), None);
                 let kept = d.panel().save();
                 assert_eq!(role.problems(&kept), [""; 0]);

@@ -194,16 +194,10 @@ fn exporters_get_a_bundle_and_cannot_write_outside() {
 
     let out = dir.join("out");
     for bad in ["../escape.txt", "/etc/escape.txt", "a/../../b", ""] {
-        let f = OutFile {
-            path: bad.into(),
-            contents: vec![],
-        };
+        let f = OutFile::new(bad, vec![]);
         assert!(save(&[f], &out).is_err(), "{bad} was allowed");
     }
-    let f = OutFile {
-        path: "deep/ok.txt".into(),
-        contents: b"fine".to_vec(),
-    };
+    let f = OutFile::new("deep/ok.txt", b"fine".to_vec());
     save(&[f], &out).unwrap();
     assert_eq!(std::fs::read_to_string(out.join("deep/ok.txt")).unwrap(), "fine");
     let _ = std::fs::remove_dir_all(dir);

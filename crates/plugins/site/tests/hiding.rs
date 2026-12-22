@@ -44,10 +44,7 @@ fn build(root: &Path, public: bool) -> Built {
     if public {
         args.push("--public".into());
     }
-    let cx = CommandCx {
-        quiet: true,
-        ..CommandCx::new(root, &vault, None, "site")
-    };
+    let cx = CommandCx::new(root, &vault, None, "site").quiet(true);
     let site = lorewright_site_plugin::SITE.commands()[0];
     site.call(&cx, &args).unwrap();
     let text = std::fs::read_to_string(out.path().join("vault.json")).unwrap();
@@ -66,10 +63,7 @@ fn try_site(root: &Path, extra: &[&str]) -> Result<String, String> {
     let out = tempfile::tempdir().unwrap();
     let mut args = vec!["--out".to_string(), out.path().display().to_string()];
     args.extend(extra.iter().map(|s| s.to_string()));
-    let cx = CommandCx {
-        quiet: true,
-        ..CommandCx::new(root, &vault, None, "site")
-    };
+    let cx = CommandCx::new(root, &vault, None, "site").quiet(true);
     lorewright_site_plugin::SITE.commands()[0].call(&cx, &args)
 }
 

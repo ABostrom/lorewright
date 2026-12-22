@@ -86,10 +86,7 @@ mod tests {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
         let v = Vault::open(root).unwrap();
-        let needs = Needs {
-            read: &[],
-            write: &["maps"],
-        };
+        let needs = Needs::NONE.write(&["maps"]);
         let ok = |rel: &str| allowed(&v, &needs, rel).is_ok();
         for good in [
             "Edda.md",

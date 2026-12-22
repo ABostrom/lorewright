@@ -10,7 +10,7 @@ use std::path::Path;
 
 use lorewright_core::{Schema, Vault};
 use lorewright_extension_host::{ExtensionPlugin, UiKind, UiNode};
-use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin, Settings};
+use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin, Settings};
 
 #[cfg(feature = "ui")]
 pub mod view;
@@ -21,21 +21,17 @@ pub static EXT_PANELS: ExtPanels = ExtPanels;
 
 impl Plugin for ExtPanels {
     fn info(&self) -> Info {
-        Info {
-            id: "ext-panels",
-            name: "Extension panels",
-            about: "Shows the panels that installed extensions bring, one tab each, for the open note",
-            kind: Kind::View,
-            on_by_default: false,
-            experimental: true,
-        }
+        Info::new(
+            "ext-panels",
+            "Extension panels",
+            "Shows the panels that installed extensions bring, one tab each, for the open note",
+            Kind::View,
+        )
+        .experimental()
     }
 
     fn commands(&self) -> Vec<Command> {
-        vec![Command {
-            name: "panel",
-            about: "[<panel>] [--note <note>]: an extension's panel as text, or the list of panels",
-            help: concat!(
+        vec![Command::new("panel", "[<panel>] [--note <note>]: an extension's panel as text, or the list of panels", &run_panel_command).help(concat!(
                 "Arguments:\n",
                 "  <panel>            the panel's id, or extension:panel when two share an id\n",
                 "Options:\n",
@@ -45,12 +41,7 @@ impl Plugin for ExtPanels {
                 "  lorewright panel\n",
                 "  lorewright panel roster --note Millford\n",
                 "  lorewright panel roster --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_panel_command,
-        }]
+            ))]
     }
 }
 

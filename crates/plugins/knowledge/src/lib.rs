@@ -9,9 +9,7 @@ use lorewright_core::vault::{Target, Vault};
 use lorewright_core::visibility::{Hidden, Trust, blocks};
 use lorewright_knowledge_api as api;
 use lorewright_plugin::contract::{Contract, Seat};
-use lorewright_plugin::{
-    Action, ActionCx, Callout, CheckRule, Command, CommandCx, Effect, Info, Kind, Plugin,
-};
+use lorewright_plugin::{Action, ActionCx, Callout, CheckRule, Command, CommandCx, Info, Kind, Plugin};
 use serde_json::{Value, json};
 
 pub mod model;
@@ -36,24 +34,20 @@ pub static CLAIM_TOOLS: ClaimTools = ClaimTools;
 
 impl Plugin for ClaimTools {
     fn info(&self) -> Info {
-        Info {
-            id: "claim-tools",
-            name: "Claim tools (experimental)",
-            about: "Right-click selected words to make them a false claim, a secret truth or an open question",
-            kind: Kind::Tool,
-            on_by_default: false,
-            experimental: true,
-        }
+        Info::new(
+            "claim-tools",
+            "Claim tools (experimental)",
+            "Right-click selected words to make them a false claim, a secret truth or an open question",
+            Kind::Tool,
+        )
+        .experimental()
     }
 
     /// Right-click on selected text: make it a false claim, a secret truth or an open question.
     fn actions(&self) -> Vec<Action> {
-        let one = |id, label: &str, about| Action {
-            id,
-            label: label.to_string(),
-            about,
-            when: &lorewright_core::action::with_selection,
-            run: &claim_from_selection,
+        let one = |id, label: &str, about| {
+            Action::new(id, label, about, &claim_from_selection)
+                .when(&lorewright_core::action::with_selection)
         };
         vec![
             one(
@@ -77,14 +71,12 @@ impl Plugin for ClaimTools {
 
 impl Plugin for KnowledgePlugin {
     fn info(&self) -> Info {
-        Info {
-            id: "knowledge",
-            name: "Knowledge",
-            about: "Claims, truth and who believes what: lies and false beliefs worked out",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "knowledge",
+            "Knowledge",
+            "Claims, truth and who believes what: lies and false beliefs worked out",
+            Kind::Tool,
+        )
     }
 
     fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
@@ -108,40 +100,21 @@ impl Plugin for KnowledgePlugin {
 
     fn commands(&self) -> Vec<Command> {
         vec![
-            Command {
-                name: "claims",
-                about: "<note>: its claims, their truth, and who tells, believes or doubts them",
-                help: concat!(
+            Command::new("claims", "<note>: its claims, their truth, and who tells, believes or doubts them", &cmd_claims).help(concat!(
                     "Arguments:\n",
                     "  <note>      a note holding claims, or a person or group who holds some\n",
                     "The claims written in the note ([!truth], [!claim], [!account] callouts), whether each is true,\n",
                     "and each holder's stance (tells, believes, doubts, lie...). Format: docs/Knowledge.md.\n",
                     "Example:\n",
                     "  lorewright claims \"Fall of Ashford\" --json"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_claims,
-            },
-            Command {
-                name: "lies",
-                about: "[--by <holder>]: lies, who tells them and who believes them",
-                help: concat!(
+                )),
+            Command::new("lies", "[--by <holder>]: lies, who tells them and who believes them", &cmd_lies).help(concat!(
                     "Options:\n",
                     "  --by <holder>   only lies this person or group tells\n",
                     "Example:\n",
                     "  lorewright lies --by \"Lord Ashen\""
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_lies,
-            },
-            Command {
-                name: "believes",
-                about: "<holder> [--false]: what a holder believes, with their groups' common beliefs",
-                help: concat!(
+                )),
+            Command::new("believes", "<holder> [--false]: what a holder believes, with their groups' common beliefs", &cmd_believes).help(concat!(
                     "Arguments:\n",
                     "  <holder>    a person or group\n",
                     "Options:\n",
@@ -149,31 +122,15 @@ impl Plugin for KnowledgePlugin {
                     "Includes what their faction, race or culture teaches them.\n",
                     "Example:\n",
                     "  lorewright believes \"Aldric Vey\" --false"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_believes,
-            },
-            Command {
-                name: "who-knows",
-                about: "<Note#^id>: every holder's stance on one claim",
-                help: concat!(
+                )),
+            Command::new("who-knows", "<Note#^id>: every holder's stance on one claim", &cmd_who_knows).help(concat!(
                     "Arguments:\n",
                     "  <Note#^id>  one claim, by its note and block id\n",
                     "Every stance on the claim, then who holds it through their groups.\n",
                     "Example:\n",
                     "  lorewright who-knows \"Fall of Ashford#^fall\" --json"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_who_knows,
-            },
-            Command {
-                name: "view-as",
-                about: "<holder> <note>: the note as that holder would read it",
-                help: concat!(
+                )),
+            Command::new("view-as", "<holder> <note>: the note as that holder would read it", &cmd_view_as).help(concat!(
                     "Arguments:\n",
                     "  <holder>    a person or group\n",
                     "  <note>      the note to read\n",
@@ -181,38 +138,33 @@ impl Plugin for KnowledgePlugin {
                     "never heard left out, accounts they believe told their way.\n",
                     "Example:\n",
                     "  lorewright view-as \"Aldric Vey\" \"Fall of Ashford\""
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_view_as,
-            },
+                )),
         ]
     }
 
     fn callouts(&self) -> Vec<Callout> {
         vec![
-            Callout {
-                name: "truth",
-                label: "Secret truth",
-                about: "What really happened; kept from the players unless it says secret:: false",
-                colour: "#3F8F5A",
-                icon: "eye-off",
-            },
-            Callout {
-                name: "claim",
-                label: "Claim",
-                about: "Something said about the world, with its truth and who tells or believes it",
-                colour: "#C98A1B",
-                icon: "message-circle-question-mark",
-            },
-            Callout {
-                name: "account",
-                label: "Account",
-                about: "Another telling of the note, by someone who tells it differently",
-                colour: "#7A6FB0",
-                icon: "scroll-text",
-            },
+            Callout::new(
+                "truth",
+                "Secret truth",
+                "What really happened; kept from the players unless it says secret:: false",
+            )
+            .colour("#3F8F5A")
+            .icon("eye-off"),
+            Callout::new(
+                "claim",
+                "Claim",
+                "Something said about the world, with its truth and who tells or believes it",
+            )
+            .colour("#C98A1B")
+            .icon("message-circle-question-mark"),
+            Callout::new(
+                "account",
+                "Account",
+                "Another telling of the note, by someone who tells it differently",
+            )
+            .colour("#7A6FB0")
+            .icon("scroll-text"),
         ]
     }
 
@@ -237,15 +189,13 @@ fn hidden(body: &str) -> Vec<Hidden> {
             None => kind == "truth",
         };
         if secret {
-            out.push(Hidden {
-                lines: b.lines,
-                from: Trust::Shared,
-            });
+            out.push(Hidden::new(b.lines, Trust::Shared));
         } else {
-            out.extend(fields.into_iter().map(|(i, _, _)| Hidden {
-                lines: i..i + 1,
-                from: Trust::Shared,
-            }));
+            out.extend(
+                fields
+                    .into_iter()
+                    .map(|(i, _, _)| Hidden::new(i..i + 1, Trust::Shared)),
+            );
         }
     }
     out

@@ -56,6 +56,7 @@ pub struct Ops<'a> {
 /// A change worked out but not yet checked or written, as plain data: what a plugin in its sandbox
 /// hands back ([`Ops::into_change`]) for Lorewright to stage ([`Ops::stage`]), check and write.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct Change {
     pub label: String,
     /// Each file's text before and after: `before` is how a change that has gone stale is told.

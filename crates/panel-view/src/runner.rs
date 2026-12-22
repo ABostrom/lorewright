@@ -241,10 +241,7 @@ struct Work {
 
 impl Work {
     fn run(mut self, make: Make, asked: mpsc::Receiver<(u64, Ask)>) {
-        let saved = Saved {
-            shared: self.left.shared.clone(),
-            own: self.left.own.clone(),
-        };
+        let saved = Saved::own(self.left.own.clone()).with(self.left.shared.clone());
         let world = self.world.clone();
         let mut panel = self.timed(|_| make(&world.cx(), saved));
         let (requests, _) = self.event(&mut *panel, Event::Started);
@@ -550,10 +547,7 @@ mod tests {
             }
         }
         fn save(&self) -> Saved {
-            Saved {
-                own: self.typed.join(","),
-                ..Default::default()
-            }
+            Saved::own(self.typed.join(","))
         }
     }
 
@@ -575,19 +569,12 @@ mod tests {
     }
 
     fn click(key: &str) -> Ask {
-        let c = lorewright_panel::Click {
-            key: key.into(),
-            ..Default::default()
-        };
+        let c = lorewright_panel::Click::on(key);
         Ask::Event(Event::Clicked(c), None)
     }
 
     fn typing(t: &str, done: bool) -> Ask {
-        let e = Event::Changed {
-            key: "box".into(),
-            value: t.into(),
-            done,
-        };
+        let e = Event::changed("box", t.into(), done);
         Ask::Event(e, None)
     }
 

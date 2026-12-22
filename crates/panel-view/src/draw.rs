@@ -329,14 +329,7 @@ impl PanelView {
     fn dropped(&mut self, key: &str, items: Vec<String>, cx: &mut Context<Self>) {
         if !items.is_empty() {
             let key = key.to_string();
-            self.send(
-                Event::Dropped(Drop {
-                    items,
-                    key,
-                    ..Default::default()
-                }),
-                cx,
-            );
+            self.send(Event::Dropped(Drop::on(key, items)), cx);
         }
     }
 

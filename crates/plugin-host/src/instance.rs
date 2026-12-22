@@ -384,10 +384,7 @@ impl State {
         let writer = self.lent.and_then(|l| l.writer).map(|(w, t)| (unsafe { &*w }, t));
         let (writer, asked) = writer.ok_or("changes can only be made at once from a command or a job")?;
         // A dry run stays one whatever the plugin says, and only the user can force a change through.
-        let terms = Terms {
-            dry_run: terms.dry_run || asked.dry_run,
-            force: terms.force && asked.force,
-        };
+        let terms = Terms::new(terms.dry_run || asked.dry_run, terms.force && asked.force);
         let change = crate::scope::checked(seat.vault, &self.needs, from_change(change))?;
         let a = writer.apply(seat.vault, seat.schema, change, terms)?;
         Ok(wit::vault::Applied {

@@ -18,27 +18,18 @@ pub struct Found {
 }
 
 pub fn jobs() -> Vec<Job> {
-    vec![Job {
-        name: CHECK,
-        about: "Checking a draft",
-        run: &check,
-    }]
+    vec![Job::new(CHECK, "Checking a draft", &check)]
 }
 
 fn check(cx: &JobCx, json: &str) -> Result<Answer, String> {
     let req: Request = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let mut ops = Ops::new(cx.vault, cx.schema, "generate (preview)");
     Generators::new(&cx.vault.root).run(&mut ops, &req)?;
-    let terms = Terms {
-        dry_run: true,
-        ..Default::default()
-    };
+    let terms = Terms::new(true, false);
     let would = cx.writer.apply(cx.vault, cx.schema, ops.into_change(), terms)?;
     let found = Found {
         new_errors: would.errors_after.saturating_sub(would.errors_before),
     };
-    Ok(Answer {
-        line: String::new(),
-        json: serde_json::to_string(&found).ok(),
-    })
+    let json = serde_json::to_string(&found).map_err(|e| e.to_string())?;
+    Ok(Answer::new("").json(json))
 }

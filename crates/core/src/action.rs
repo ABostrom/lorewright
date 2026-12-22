@@ -19,6 +19,7 @@ use crate::types::Schema;
 use crate::vault::Vault;
 
 /// What an action gets to look at.
+#[non_exhaustive]
 pub struct ActionCx<'a> {
     pub vault: &'a Vault,
     pub schema: Option<&'a Schema>,
@@ -56,6 +57,7 @@ pub type Run = &'static (dyn Fn(&ActionCx, &mut Ops) -> Result<String, String> +
 
 /// One undoable change with a name.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct Action {
     /// Stable, as a slug: `link-back`, `claim-from-selection`. Unique among the installed actions.
     pub id: &'static str,
@@ -66,6 +68,25 @@ pub struct Action {
     /// Whether it is offered here (a note's traits, a selection). [`always`] when it always is.
     pub when: &'static (dyn Fn(&ActionCx) -> bool + Sync),
     pub run: Run,
+}
+
+impl Action {
+    /// One that is offered everywhere.
+    pub fn new(id: &'static str, label: impl Into<String>, about: &'static str, run: Run) -> Action {
+        Action {
+            id,
+            label: label.into(),
+            about,
+            when: &always,
+            run,
+        }
+    }
+
+    /// Where it is offered.
+    pub fn when(mut self, when: &'static (dyn Fn(&ActionCx) -> bool + Sync)) -> Action {
+        self.when = when;
+        self
+    }
 }
 
 impl std::fmt::Debug for Action {
@@ -287,13 +308,8 @@ mod tests {
         assert!(run(&a, &ActionCx::new(&vault, Some(&schema), None, ""), &mut ops).is_err());
 
         let mut f = Finding::new("Millford.md", "x".into());
-        f.fixes.push(Fix {
-            name: "list-it",
-            rel: "Millford.md".into(),
-            op: "add",
-            field: "tags".into(),
-            value: "town".into(),
-        });
+        f.fixes
+            .push(Fix::new("list-it", "Millford.md", "add", "tags", "town"));
         let acts = for_finding(&f);
         assert_eq!(acts.len(), 1);
         assert_eq!(acts[0].id, "list-it");

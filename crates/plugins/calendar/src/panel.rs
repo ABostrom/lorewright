@@ -7,18 +7,10 @@ use lorewright_calendar_model::{Day, Days, World};
 use lorewright_panel::*;
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "calendar",
-        title: "Calendar",
-        tip: "The world's calendar: a month at a time, with festivals, moons and what happened each day",
-        icon: "calendar",
-        home: Dock::Centre,
-        slots: Vec::new(),
-        takes: None,
-        keys: &[],
-        was: &["CalendarView"],
-        make: &make,
-    }
+    PanelSpec::new("calendar", "Calendar", Dock::Centre, &make)
+        .tip("The world's calendar: a month at a time, with festivals, moons and what happened each day")
+        .icon("calendar")
+        .was(&["CalendarView"])
 }
 
 pub fn make(cx: &Cx, saved: Saved) -> Box<dyn Panel> {
@@ -337,9 +329,7 @@ impl Panel for Calendar {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            shared: Props::new().with("mode", if self.by_year { "year" } else { "month" }),
-            own: self.shown.map(|(y, m)| format!("{y} {m}")).unwrap_or_default(),
-        }
+        Saved::own(self.shown.map(|(y, m)| format!("{y} {m}")).unwrap_or_default())
+            .with(Props::new().with("mode", if self.by_year { "year" } else { "month" }))
     }
 }

@@ -629,13 +629,13 @@ impl SettingSpec {
 
     /// The setting, leaking its words: for a plugin being loaded.
     pub fn setting(&self) -> Setting {
-        Setting {
-            key: leak(&self.key),
-            label: leak(&self.label),
-            help: leak(&self.help),
-            kind: self.setting_kind().unwrap_or(SettingKind::Text),
-            default: leak(&self.default),
-        }
+        Setting::new(
+            leak(&self.key),
+            leak(&self.label),
+            self.setting_kind().unwrap_or(SettingKind::Text),
+            leak(&self.default),
+        )
+        .help(leak(&self.help))
     }
 }
 
@@ -699,10 +699,7 @@ impl CommandSpec {
                     )
                 })
                 .collect();
-            Args {
-                clap: Box::leak(Box::new(move || spec.clap())),
-                effects: Box::leak(effects.into_boxed_slice()),
-            }
+            Args::new(Box::leak(Box::new(move || spec.clap()))).effects(Box::leak(effects.into_boxed_slice()))
         });
         Command {
             name: leak(&self.name),
@@ -945,39 +942,25 @@ impl ArgSpec {
 
 impl CalloutSpec {
     pub fn callout(&self) -> Callout {
-        Callout {
-            name: leak(&self.name),
-            label: leak(&self.label),
-            about: leak(&self.about),
-            colour: leak(&self.colour),
-            icon: leak(&self.icon),
-        }
+        Callout::new(leak(&self.name), leak(&self.label), leak(&self.about))
+            .colour(leak(&self.colour))
+            .icon(leak(&self.icon))
     }
 }
 
 impl PointSpec {
     pub fn point(&self) -> Point {
-        Point {
-            on_failure: if self.refuse {
-                OnFailure::Refuse
-            } else {
-                OnFailure::Allow
-            },
-            ..Point::new(
-                leak(&self.name),
-                point_kind(&self.kind).unwrap_or(HookKind::Event),
-                leak(&self.about),
-            )
-        }
+        let kind = point_kind(&self.kind).unwrap_or(HookKind::Event);
+        let point = Point::new(leak(&self.name), kind, leak(&self.about));
+        if self.refuse { point.refusing() } else { point }
     }
 }
 
 impl NeedsSpec {
     pub fn needs(&self) -> Needs {
-        Needs {
-            read: leak_list(&self.read),
-            write: leak_list(&self.write),
-        }
+        Needs::NONE
+            .read(leak_list(&self.read))
+            .write(leak_list(&self.write))
     }
 }
 

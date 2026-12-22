@@ -280,10 +280,7 @@ fn stall_typing(cx: &HookCx, text: &mut String) -> Result<(), String> {
 /// answered at once, the text is saved as typed within the limit, and no letter is lost.
 #[gpui_kit::test]
 fn stalling_plugins_hold_up_nothing(cx: &mut TestAppContext) {
-    let hook = Hook {
-        point: hook::NOTE_SAVING,
-        run: Handler::Pipeline(&stall_typing),
-    };
+    let hook = Hook::new(hook::NOTE_SAVING, Handler::Pipeline(&stall_typing));
     let mut d = desk("stall", &[hook], cx);
     d.type_("ab");
     let start = Instant::now();
@@ -352,14 +349,11 @@ fn refuse(cx: &HookCx) -> Result<(), String> {
 #[gpui_kit::test]
 fn a_hooks_rewrite_shows_unless_more_was_typed(cx: &mut TestAppContext) {
     let hooks = [
-        Hook {
-            point: hook::NOTE_SAVING,
-            run: Handler::Pipeline(&shout),
-        },
-        Hook {
-            point: hook::NOTE_BEFORE_SAVE,
-            run: Handler::Gate(&refuse, hook::OnFailure::Allow),
-        },
+        Hook::new(hook::NOTE_SAVING, Handler::Pipeline(&shout)),
+        Hook::new(
+            hook::NOTE_BEFORE_SAVE,
+            Handler::Gate(&refuse, hook::OnFailure::Allow),
+        ),
     ];
     let mut d = desk("rewrite", &hooks, cx);
     d.type_("a");
@@ -403,10 +397,7 @@ fn index(cx: &HookCx, ops: &mut Ops) -> Result<(), String> {
 /// What a plugin does after a save turns up too, without anyone waiting for it.
 #[gpui_kit::test]
 fn an_answer_to_a_save_arrives_later(cx: &mut TestAppContext) {
-    let hook = Hook {
-        point: hook::NOTE_SAVED,
-        run: Handler::Event(&index),
-    };
+    let hook = Hook::new(hook::NOTE_SAVED, Handler::Event(&index));
     let mut d = desk("answer", &[hook], cx);
     d.type_("a");
     d.pause();

@@ -340,11 +340,7 @@ impl PanelView {
         let Some(input) = self.controls.inputs.get(key) else {
             return 0;
         };
-        let event = Event::Changed {
-            key: key.into(),
-            value: input.value_of(&text),
-            done,
-        };
+        let event = Event::changed(key, input.value_of(&text), done);
         let seq = self.send(event, cx);
         if let Some(input) = self.controls.inputs.get_mut(key) {
             input.draft.seq = seq;

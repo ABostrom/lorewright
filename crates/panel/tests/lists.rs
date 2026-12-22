@@ -71,7 +71,7 @@ impl Panel for Numbers {
         match event {
             Event::Selected { keys, .. } => self.chosen = keys,
             Event::Folded { open, .. } => self.shut = !open,
-            Event::Changed { key, value, done } => self.heard.push(format!("{key} {value:?} {done}")),
+            Event::Changed { key, value, done, .. } => self.heard.push(format!("{key} {value:?} {done}")),
             Event::Dropped(d) => self.heard.push(format!("{} on {}", d.items.join(" "), d.key)),
             Event::Opened { row, .. } => self.heard.push(format!("open {row}")),
             Event::Clicked(c) if c.key == "ok" => cx.edit_views(Edit::Add {
@@ -93,12 +93,11 @@ impl Panel for Numbers {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            shared: Props::new()
+        Saved::own(self.heard.join("\n")).with(
+            Props::new()
                 .with("chosen", self.chosen.clone())
                 .with("built", self.built),
-            own: self.heard.join("\n"),
-        }
+        )
     }
 }
 
@@ -126,10 +125,7 @@ const SHIFT: Mods = Mods {
 };
 
 fn held(mods: Mods) -> Click {
-    Click {
-        mods,
-        ..Default::default()
-    }
+    Click::default().mods(mods)
 }
 
 #[test]
@@ -163,13 +159,7 @@ fn clicks_opens_folds_menus_and_drops() {
     let mut d = open();
     d.double_click("n2");
     d.double_click("n3");
-    d.click_as(
-        "n3",
-        Click {
-            middle: true,
-            ..Default::default()
-        },
-    );
+    d.click_as("n3", Click::default().middle());
     assert_eq!(heard(&d), "open n2\nclick n3 1\nclick n3 2\nclick n3 1 middle");
 
     let mut d = open();
@@ -205,14 +195,10 @@ fn enter_presses_the_button_beside_the_box() {
 fn a_panel_knows_who_takes_a_query() {
     let mut d = open();
     assert!(d.find("to:map").is_none());
-    d.set_takers(vec![Taker {
-        role: "map".into(),
-        takes: Takes {
-            place: "on map".into(),
-            about: String::new(),
-            picked: true,
-        },
-    }]);
+    d.set_takers(vec![Taker::new(
+        "map",
+        Takes::new("on map", String::new()).picked(),
+    )]);
     assert!(d.shows("Show on map"));
 }
 

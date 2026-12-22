@@ -12,24 +12,16 @@ use crate::model::{Case, Claim, Holder, Knowledge, Stance, Truth};
 use crate::write::{NewClaim, with_claim};
 
 pub fn spec() -> PanelSpec {
-    PanelSpec {
-        role: "claims",
-        title: "Claims",
-        tip: "The open note's claims: what is true, and who lies or is fooled",
-        icon: "scale",
-        home: Dock::Right,
-        slots: vec![Slot {
-            workspace: "Everything".into(),
-            dock: Dock::Right,
-            stack: 1,
-            order: 2,
-            height: Some(300.),
-        }],
-        takes: None,
-        keys: &[],
-        was: &["ClaimsView"],
-        make: &make,
-    }
+    PanelSpec::new("claims", "Claims", Dock::Right, &make)
+        .tip("The open note's claims: what is true, and who lies or is fooled")
+        .icon("scale")
+        .slots(vec![
+            Slot::new("Everything", Dock::Right)
+                .stack(1)
+                .order(2)
+                .height(300.),
+        ])
+        .was(&["ClaimsView"])
 }
 
 pub fn make(_: &Cx, saved: Saved) -> Box<dyn Panel> {
@@ -408,7 +400,7 @@ impl Panel for Claims {
                 }
                 _ => cx.same(),
             },
-            Event::Done { key, result } if key == "add" => {
+            Event::Done { key, result, .. } if key == "add" => {
                 let sent = self.adding.take();
                 self.said = match result {
                     Ok(_) => {
@@ -430,9 +422,6 @@ impl Panel for Claims {
     }
 
     fn save(&self) -> Saved {
-        Saved {
-            shared: Props::new().with("mode", if self.all { "all" } else { "note" }),
-            own: self.draft.clone(),
-        }
+        Saved::own(self.draft.clone()).with(Props::new().with("mode", if self.all { "all" } else { "note" }))
     }
 }

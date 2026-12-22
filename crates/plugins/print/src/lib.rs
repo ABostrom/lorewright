@@ -17,14 +17,12 @@ pub static PRINT: Print = Print;
 
 impl Plugin for Print {
     fn info(&self) -> Info {
-        Info {
-            id: "print",
-            name: "Print",
-            about: "Makes PDFs and pictures of pages for other plugins, such as Handouts, with the Chrome or Edge on this computer",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "print",
+            "Print",
+            "Makes PDFs and pictures of pages for other plugins, such as Handouts, with the Chrome or Edge on this computer",
+            Kind::Tool,
+        )
     }
 
     fn contracts(&self) -> Vec<Contract> {
