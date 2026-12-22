@@ -55,6 +55,12 @@ pub fn fitting(lore: &Lore, traits: &[String]) -> Vec<String> {
     fit.into_iter().cloned().collect()
 }
 
+/// Whether a trait is the vault's own, not one a plugin brings.
+pub fn is_own(lore: &Lore, name: &str) -> bool {
+    lore.root()
+        .is_some_and(|root| root.join(".types").join(format!("{name}.toml")).exists())
+}
+
 /// How many notes have each trait first.
 fn usage(lore: &Lore) -> std::collections::HashMap<String, usize> {
     let mut used = std::collections::HashMap::new();
@@ -92,7 +98,12 @@ impl NewNote {
                 .as_ref()
                 .map(|s| s.traits.keys().filter(|k| !fit.contains(k)).cloned().collect())
                 .unwrap_or_default();
-            rest.sort_by_key(|t| std::cmp::Reverse(used.get(t).copied().unwrap_or(0)));
+            rest.sort_by_cached_key(|t| {
+                (
+                    std::cmp::Reverse(used.get(t).copied().unwrap_or(0)),
+                    !is_own(l, t),
+                )
+            });
             let chosen = fit.first().cloned().into_iter().collect::<Vec<_>>();
             (
                 fit.into_iter().chain(rest).take(SHOWN).collect::<Vec<_>>(),

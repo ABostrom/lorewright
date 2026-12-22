@@ -81,7 +81,9 @@ pub fn create_options(lore: &Lore, query: &str) -> Vec<(Vec<String>, String)> {
     let mut used: Vec<(&str, usize)> = counts.into_iter().collect();
     used.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
     let mut out: Vec<Vec<String>> = if used.is_empty() {
-        kinds.iter().take(5).map(|k| vec![k.to_string()]).collect()
+        let mut first = kinds.clone();
+        first.sort_by_cached_key(|k| !crate::new_note::is_own(lore, k));
+        first.iter().take(5).map(|k| vec![k.to_string()]).collect()
     } else {
         used.iter().take(3).map(|(k, _)| vec![k.to_string()]).collect()
     };
@@ -523,4 +525,46 @@ fn open_full(
         }
         s.focus(window, cx);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use lorewright_core::ops::Ops;
+    use lorewright_core::{Schema, Vault};
+
+    use super::create_options;
+    use crate::state::Lore;
+
+    /// In a folder with no traits a plain note is offered, and can be made. Once it has traits, its
+    /// own come before a plugin's.
+    #[test]
+    fn a_first_note_can_always_be_made() {
+        let root = std::env::temp_dir().join(format!("lw-first-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut l = Lore::new();
+        l.vault = Some(Arc::new(Vault::open(&root).unwrap()));
+        assert_eq!(
+            create_options(&l, "Mira Vane"),
+            [(vec![], "Mira Vane".to_string())]
+        );
+        let vault = l.vault.clone().unwrap();
+        let mut ops = Ops::new(&vault, None, "new note");
+        ops.create_from(&[], "Mira Vane", "", vec![], None).unwrap();
+
+        std::fs::create_dir(root.join(".types")).unwrap();
+        std::fs::write(root.join(".types/town.toml"), "name = \"town\"\n").unwrap();
+        // What a plugin brings isn't in the folder any more than this is.
+        std::fs::write(root.join(".types/claim.toml"), "name = \"claim\"\n").unwrap();
+        let schema = Schema::load(&root.join(".types")).unwrap();
+        std::fs::remove_file(root.join(".types/claim.toml")).unwrap();
+        l.schema = Some(Arc::new(schema));
+        let kinds: Vec<_> = (create_options(&l, "Mira Vane").into_iter())
+            .map(|(t, _)| t)
+            .collect();
+        assert_eq!(kinds, [["town"], ["claim"]]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

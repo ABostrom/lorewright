@@ -220,6 +220,11 @@ pub fn fetch(src: &str) -> Result<Index, String> {
     Ok(index)
 }
 
+/// Whether reading the index failed only because nobody has published the catalogue yet.
+pub fn unpublished(src: &str, error: &str) -> bool {
+    src == DEFAULT_INDEX && error.contains("404")
+}
+
 /// The index as last fetched, to show something at once while a fresh one comes.
 pub fn cached() -> Option<Index> {
     let bytes = std::fs::read(cache_path()).ok()?;

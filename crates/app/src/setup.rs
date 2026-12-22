@@ -182,10 +182,10 @@ impl Render for Setup {
         let rows = self.found.iter().enumerate().map(|(k, (s, on))| {
             let n = s.notes.len();
             let label = format!(
-                "{}: {} {n} {}",
+                "{} ({n} {}): {}",
                 s.folder,
-                s.trait_,
-                if n == 1 { "note" } else { "notes" }
+                if n == 1 { "note" } else { "notes" },
+                s.trait_
             );
             Checkbox::new(("folder", k))
                 .label(label)
@@ -270,9 +270,16 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
 
 /// The bar over a vault that has no traits, until it is set up or waved away.
 pub fn bar(lore: &Entity<Lore>, cx: &App) -> Option<impl IntoElement + use<>> {
-    if !lore.read(cx).offer_setup {
+    let l = lore.read(cx);
+    if !l.offer_setup {
         return None;
     }
+    let said = if l.vault.as_ref()?.notes.is_empty() {
+        "This folder has no notes yet. Say what the vault is for, then make the first one."
+    } else {
+        "These are plain notes, and work as they are. Say what they are (a person, a place) and they \
+         get fields, a timeline and checks."
+    };
     let theme = cx.theme();
     let (go, away) = (lore.clone(), lore.clone());
     Some(
@@ -284,10 +291,7 @@ pub fn bar(lore: &Entity<Lore>, cx: &App) -> Option<impl IntoElement + use<>> {
             .border_color(theme.border)
             .bg(theme.primary.opacity(0.10))
             .child(Icon::new(IconName::Info).small().text_color(theme.primary))
-            .child(div().flex_1().text_sm().child(
-                "These are plain notes, and work as they are. Say what they are (a person, a place) \
-                 and they get fields, a timeline and checks.",
-            ))
+            .child(div().flex_1().text_sm().child(said))
             .child(
                 Button::new("setup-open")
                     .primary()
