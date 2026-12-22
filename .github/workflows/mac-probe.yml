@@ -1,0 +1,38 @@
+# Temporary, on a scratch branch: why the built Mac app draws nothing on an Intel Mac.
+name: mac-probe
+on:
+  push:
+    branches: [claude/project-thread-7wh0ha]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh run download 51186979607 -R "$GITHUB_REPOSITORY" -n releases-mac -D dist
+      - name: Open it and look
+        run: |
+          sudo installer -pkg dist/Lorewright-osx-Setup.pkg -target /
+          sleep 3; pkill -x Lorewright || true; sleep 1
+          app=/Applications/Lorewright.app
+          log="$HOME/Library/Application Support/Lorewright/lorewright.log"
+          cache="$HOME/Library/Caches/lorewright"
+          rm -rf "$log" "$cache"
+          du -sh $app/Contents/* $app/Contents/Resources/packages/code-*; sysctl -n hw.ncpu hw.memsize
+          open "$app" --args "$PWD/manual"
+          for i in $(seq 120); do
+            sleep 5
+            echo "$((i*5))s cpu $(ps -A -o %cpu,comm | grep 'MacOS/Lorewright$') compiled $(find "$cache/plugins" -name '*.cwasm' -not -path '*/shipped/*' 2>/dev/null | wc -l) unpacked $(ls "$cache/plugins/shipped" 2>/dev/null)"
+            case $i in 4|16|40) sample Lorewright 2 -mayDie -file s$i.txt >/dev/null 2>&1 || true
+              echo "== sample $i"; sed -n '/Call graph/,/^Total number/p' s$i.txt | cut -c1-230 | head -90;; esac
+            grep -q "first drawn after" "$log" && break
+          done
+          cat "$log"; sleep 10
+          screencapture -x screen.png
+          sips -Z 1600 -s format jpeg -s formatOptions 60 screen.png --out screen.jpg >/dev/null
+          base64 -i screen.jpg | fold -w 4000 | sed 's/^/picture:/'
