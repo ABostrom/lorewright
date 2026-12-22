@@ -98,6 +98,22 @@ fn group_of(name: &str) -> &'static str {
     }
 }
 
+/// Every plugin's commands, each name once. Two plugins may have one of the same name, as when one
+/// stands in for the other: it is the one that is on here, as that is the one that runs.
+pub fn plugin_commands(
+    plugins: &lorewright_plugin::Plugins,
+    settings: &lorewright_plugin::Settings,
+) -> Vec<(&'static dyn lorewright_plugin::Plugin, lorewright_plugin::Command)> {
+    let (on, off): (Vec<_>, Vec<_>) =
+        (plugins.all_commands().into_iter().enumerate()).partition(|(_, (p, _))| settings.is_on(&p.info()));
+    let mut names = std::collections::BTreeSet::new();
+    let mut kept: Vec<_> = (on.into_iter().chain(off))
+        .filter(|(_, (_, c))| names.insert(c.name.to_lowercase()))
+        .collect();
+    kept.sort_by_key(|(place, _)| *place);
+    kept.into_iter().map(|(_, c)| c).collect()
+}
+
 /// Every command: built-ins from clap, then each plugin's (switched on or not, marked).
 pub fn catalogue(
     cli: &ClapCommand,
@@ -118,7 +134,7 @@ pub fn catalogue(
         walk(sub, "", &[], &from, &mut out);
     }
     let built_in: std::collections::BTreeSet<String> = out.iter().map(|e| e.name.clone()).collect();
-    for (p, c) in plugins.all_commands() {
+    for (p, c) in plugin_commands(plugins, settings) {
         let info = p.info();
         let on = settings.is_on(&info);
         if built_in.contains(c.name) {

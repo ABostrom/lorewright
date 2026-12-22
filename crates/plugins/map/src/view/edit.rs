@@ -454,16 +454,16 @@ impl MapView {
         let Some(data) = self.map.as_ref().map(|m| m.data.clone()) else {
             return;
         };
-        let mut feats = self.features();
-        // Keep places added to the file since it was read (a generated building, the CLI).
-        if let (Ok(disk), Some(m)) = (crate::map::load(&data), self.map.as_ref()) {
-            for (k, f) in disk {
-                if !m.known.contains(&k) && !feats.contains_key(&k) {
-                    feats.insert(k, f);
-                }
-            }
-        }
-        if let Err(e) = crate::map::save(&data, &feats) {
+        // Over the file as it is now: something else may have been moved in it since it was read.
+        let mut now = self.features();
+        let changes = (self.changed.iter())
+            .map(|n| (n.clone(), now.remove(n)))
+            .collect();
+        let saved = crate::map::load(&data).and_then(|mut feats| {
+            crate::edit::lay(changes, &mut feats);
+            crate::map::save(&data, &feats)
+        });
+        if let Err(e) = saved {
             self.status = format!("Couldn't save the map: {e}");
             cx.notify();
             return;

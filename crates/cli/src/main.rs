@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod agents;
@@ -568,7 +568,7 @@ fn main() -> ExitCode {
     let all = plugins();
     let mut command = Cli::command();
     let mut declared = Vec::new();
-    for (_, c) in all.all_commands() {
+    for (_, c) in agents::plugin_commands(&all, &switches_here(std::env::args().collect())) {
         if command.find_subcommand(c.name).is_some() {
             continue; // that name is taken: `lorewright plugins` says by whom
         }
@@ -608,6 +608,17 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// Which plugins are on in the vault these arguments are about, before they are checked: how to check
+/// them hangs on it. A file that can't be read is complained of later, by the command.
+fn switches_here(words: Vec<String>) -> lorewright_plugin::Settings {
+    let after = |(i, w): (usize, &String)| match w.strip_prefix("--root")? {
+        "" => words.get(i + 1).cloned(),
+        rest => rest.strip_prefix('=').map(String::from),
+    };
+    let root = words.iter().enumerate().find_map(after);
+    lorewright_plugin::Settings::load(Path::new(root.as_deref().unwrap_or("."))).unwrap_or_default()
 }
 
 /// A plugin's command reaches us as raw words, so the global options written after its name
@@ -2754,6 +2765,60 @@ mod agent_tests {
                 }
                 clap.debug_assert();
             }
+        }
+    }
+
+    /// Where two plugins have a command of one name, it is the one that is on that is explained, and
+    /// that the words after it are checked by.
+    #[test]
+    fn a_command_is_the_plugins_that_is_on() {
+        static INK: Named = Named("map-ink");
+        static MAP: Named = Named("map");
+        struct Named(&'static str);
+        impl lorewright_plugin::Plugin for Named {
+            fn info(&self) -> lorewright_plugin::Info {
+                {
+                    let mut new_info =
+                        lorewright_plugin::Info::new(self.0, self.0, "", lorewright_plugin::Kind::View);
+                    new_info.on_by_default = true;
+                    new_info.experimental = false;
+                    new_info
+                }
+            }
+            fn commands(&self) -> Vec<lorewright_plugin::Command> {
+                vec![{
+                    let mut new_command =
+                        lorewright_plugin::Command::new("maps", "", &|_, _| Ok(String::new()));
+                    new_command.help = "";
+                    new_command.effect = lorewright_plugin::Effect::Reads;
+                    new_command.group = "";
+                    new_command
+                }]
+            }
+        }
+        let all = lorewright_plugin::Plugins::new(vec![&MAP, &INK]);
+        let whose = |on: &str| -> Vec<&str> {
+            let on: lorewright_plugin::Settings = toml::from_str(on).unwrap();
+            let all = agents::plugin_commands(&all, &on);
+            all.iter().map(|(p, _)| p.info().id).collect()
+        };
+        assert_eq!(whose(""), ["map"], "the first, as when it is run");
+        assert_eq!(whose("[plugins]\nmap = false"), ["map-ink"]);
+        assert_eq!(whose("[plugins]\nmap = false\nmap-ink = false"), ["map"]);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".lorewright")).unwrap();
+        std::fs::write(
+            dir.path().join(".lorewright/plugins.toml"),
+            "[plugins]\nmap = false\n",
+        )
+        .unwrap();
+        let root = dir.path().to_str().unwrap();
+        for words in [
+            vec!["maps", "--root", root],
+            vec![&format!("--root={root}"), "maps", "--help"],
+        ] {
+            let on = switches_here(words.iter().map(|w| w.to_string()).collect());
+            assert!(!on.is_on(&lorewright_plugin::Plugin::info(&MAP)));
         }
     }
 

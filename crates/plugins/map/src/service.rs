@@ -7,7 +7,7 @@ use lorewright_map_api::places::{self, Around, Picture, Place};
 use lorewright_plugin::Trust;
 use lorewright_plugin::contract::{Contract, Seat};
 
-use crate::atlas::Atlas;
+use crate::atlas::{Atlas, Spot};
 use crate::map::Feature;
 
 /// The picture's longer side, in pixels, when nobody says: enough for a printed page.
@@ -18,6 +18,7 @@ pub fn contract() -> Contract {
     Contract::new(places::NAME, places::VERSION, places::ABOUT)
         .answer(&places::MAPS, |seat, _| maps(seat))
         .answer(&places::PICTURE, |seat, ask| picture(seat, &ask))
+        .answer(&places::PUT, |seat, ask| put(seat, &ask))
 }
 
 fn maps(seat: &Seat) -> Result<Vec<places::Map>, String> {
@@ -25,11 +26,14 @@ fn maps(seat: &Seat) -> Result<Vec<places::Map>, String> {
     let mut out = Vec::new();
     for m in Atlas::load(root).maps {
         let image = m.image.strip_prefix(root).unwrap_or(&m.image);
+        let (width, height) = image::image_dimensions(&m.image).unwrap_or_default();
         let mut map = places::Map {
             name: m.name,
             of: m.of,
             parent: m.parent,
             image: image.to_string_lossy().replace('\\', "/"),
+            width,
+            height,
             places: crate::map::load(&m.data)?
                 .into_iter()
                 .map(|(name, f)| (name, place(f)))
@@ -41,6 +45,34 @@ fn maps(seat: &Seat) -> Result<Vec<places::Map>, String> {
         out.push(map);
     }
     Ok(out)
+}
+
+/// The map files with these places on them. Nothing is written: whoever asks does that.
+fn put(seat: &Seat, ask: &places::Put) -> Result<places::Change, String> {
+    if seat.reader != Trust::Full {
+        return Err("only a reader with full trust may change the maps".into());
+    }
+    let root = &seat.vault.root;
+    let wanted: Vec<_> = (ask.places.iter())
+        .map(|p| crate::atlas::Put {
+            name: &p.name,
+            map_of: p.map.as_deref(),
+            at: p.at.map_or(Spot::Near([0.5, 0.5]), Spot::At),
+        })
+        .collect();
+    let change = crate::atlas::put(root, &wanted)?;
+    let file = |(path, text): (std::path::PathBuf, String)| places::File {
+        path: (path.strip_prefix(root).unwrap_or(&path).to_string_lossy()).replace('\\', "/"),
+        text,
+    };
+    let spot = |(p, at): (&places::New, _)| places::Spot {
+        map: p.map.clone(),
+        at,
+    };
+    Ok(places::Change {
+        files: change.files.into_iter().map(file).collect(),
+        spots: ask.places.iter().zip(change.spots).map(spot).collect(),
+    })
 }
 
 fn place(f: Feature) -> Place {

@@ -5,6 +5,8 @@ use lorewright_core::note::{Note, scalar};
 use lorewright_core::ops::{Fields, Ops};
 use lorewright_core::query;
 use lorewright_core::types::Schema;
+use lorewright_map_api::places::{All, MAPS, Map};
+use lorewright_plugin::contract::Seat;
 use std::collections::BTreeMap;
 
 pub trait World {
@@ -19,13 +21,21 @@ pub trait World {
     fn home_of(&self, trait_: &str) -> String;
     /// Every note name and alias, lower-cased, staged ones included.
     fn existing_names(&self) -> Vec<String>;
-    /// The vault's root folder, where its map and settings are.
+    /// The world map, from whichever plugin keeps the maps (`lorewright.places`); None without one.
+    fn world_map(&self) -> Option<Map> {
+        None
+    }
+    /// The vault's root folder, where its pictures are.
     fn root(&self) -> Option<std::path::PathBuf> {
         None
     }
 }
 
 impl World for Ops<'_> {
+    fn world_map(&self) -> Option<Map> {
+        let seat = Seat::new(self.vault(), Ops::schema(self));
+        MAPS.ask(&seat, &All {}).ok()?.into_iter().next()
+    }
     fn root(&self) -> Option<std::path::PathBuf> {
         Some(self.vault().root.clone())
     }

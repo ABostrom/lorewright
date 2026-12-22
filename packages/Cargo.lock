@@ -632,7 +632,9 @@ version = "0.1.0"
 dependencies = [
  "image",
  "lorewright-core",
+ "lorewright-map-api",
  "lorewright-map-data",
+ "lorewright-plugin",
  "regex",
  "serde",
  "serde_json",
@@ -789,6 +791,21 @@ dependencies = [
  "image",
  "indexmap",
  "lorewright-core",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "lorewright-map-ink"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "lorewright-core",
+ "lorewright-map-api",
+ "lorewright-map-data",
+ "lorewright-panel",
+ "lorewright-plugin",
  "serde",
  "serde_json",
  "toml",
@@ -992,6 +1009,14 @@ name = "map"
 version = "2.0.0-alpha.3"
 dependencies = [
  "lorewright-map",
+ "lorewright-plugin-kit",
+]
+
+[[package]]
+name = "map-ink"
+version = "2.0.0-alpha.3"
+dependencies = [
+ "lorewright-map-ink",
  "lorewright-plugin-kit",
 ]
 
