@@ -82,6 +82,16 @@ pub struct Place {
     pub label: Option<[f64; 2]>,
 }
 
+/// A spot on a map. The panel in the role `map` shares the one last clicked as the topic `point`, so
+/// that another can make a place there.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Spot {
+    /// The note whose map it is on; None for the world map.
+    #[serde(default)]
+    pub map: Option<String>,
+    pub at: [f64; 2],
+}
+
 /// What [`PICTURE`] is asked.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Around {
