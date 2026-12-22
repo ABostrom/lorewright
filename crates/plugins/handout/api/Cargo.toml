@@ -8,3 +8,4 @@ license.workspace = true
 [dependencies]
 lorewright-core = { path = "../../../core" }
 lorewright-plugin = { path = "../../../plugin" }
+serde.workspace = true
