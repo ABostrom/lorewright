@@ -284,7 +284,7 @@ pub fn run(
         vault: sel.vault,
         schema,
         notes: &sel.notes,
-        public: sel.audience == Trust::Public,
+        reader: sel.audience,
         bundle: &bundle,
         exporter: exporter.name,
         options,

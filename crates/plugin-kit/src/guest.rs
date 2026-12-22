@@ -536,7 +536,7 @@ impl out::exporters::Guest for Kit {
                 vault: &here.vault,
                 schema: here.schema(),
                 notes: &here.notes(&r.notes),
-                public: here.reader() != Trust::Full,
+                reader: here.reader(),
                 bundle: &r.bundle,
                 exporter: &r.name,
                 options: &r.options.into_iter().collect(),

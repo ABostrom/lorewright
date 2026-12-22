@@ -504,8 +504,8 @@ pub struct ExportCx<'a> {
     pub schema: Option<&'a lorewright_core::Schema>,
     /// The exported notes, as indices into `vault.notes`, sorted by name.
     pub notes: &'a [usize],
-    /// Exporting for the public (the wiki's hiding rules), not the GM.
-    pub public: bool,
+    /// Who will read the export.
+    pub reader: Trust,
     /// The export bundle as JSON text: every exported note with its fields, links and text
     /// (Markdown and HTML), hidden parts already cut. Its shape is in docs/Export.md.
     pub bundle: &'a str,
@@ -1794,7 +1794,7 @@ mod crash_tests {
             vault: &vault,
             schema: None,
             notes: &[],
-            public: true,
+            reader: Trust::Public,
             bundle: "{}",
             exporter: "boom",
             options: &none,
