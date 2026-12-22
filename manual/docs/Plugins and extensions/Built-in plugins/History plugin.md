@@ -21,8 +21,8 @@ traits: []
 summary: Experimental. Every saved version of a note from git, deleted notes, and what changed lately
 covers:
   - crates/plugins/publish/src/history.rs
-  - crates/plugins/publish/src/history_view.rs
-verified_at: 6c265fa4124c05eaa4d08a590be5035834c894cc
+  - crates/plugins/publish/src/history_panel.rs
+verified_at: 1694191a79cb27494d0d8fdced85312450487024
 ---
 # History plugin
 
@@ -33,8 +33,8 @@ Reads the vault's git history: the [[Note history]] panel, and `versions`, `comp
 ordinary change, gated by the checker and taken back by Undo.
 
 It is experimental, so it is off until a vault switches it on: in the app, the Plugins page
-(Ctrl Shift X); on the command line, `lorewright plugins --on history`. It shares the [[Publish plugin]]'s
-crate and runs your own `git`.
+(Ctrl Shift X); on the command line, `lorewright plugins --on history`. It asks
+[[Git and sync]] for the versions, which runs your own `git`.
 
 ## Switching it off
 

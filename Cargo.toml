@@ -41,6 +41,7 @@ members = [
     "crates/plugins/rpg-pack",
     "crates/plugins/site",
     "crates/plugins/stamp",
+    "crates/plugins/sync",
     "crates/plugins/ties",
     "crates/plugins/ties/api",
     "crates/plugins/ties/graph",
@@ -50,6 +51,8 @@ members = [
     "crates/plugins/writing-aids",
     "crates/registry",
     "crates/site",
+    "crates/sync",
+    "crates/sync/api",
     "crates/web",
 ]
 exclude = ["extensions", "packages"]

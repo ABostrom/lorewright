@@ -1,14 +1,17 @@
 //! The website plugin: `lorewright site`, the vault written out as a website (the browser app,
 //! every note as HTML, the maps and pictures). The writing itself is `lorewright-site`'s, which
 //! the web build shares; this crate is the command, the maps it hands over and what
-//! other plugins add to a note's page ([`extras`]). Maps, families, claims and handouts come
-//! through those plugins' contracts and services, so none of them is linked in here.
+//! other plugins add to a note's page ([`extras`]). The maps and families come through the contracts
+//! `lorewright.places` and `lorewright.families`, claims and handouts through those plugins'
+//! services, so none of them is linked in here.
 
 mod extras;
 
 use std::path::{Path, PathBuf};
 
 use lorewright_core::visibility;
+use lorewright_map_api::places::{All, MAPS};
+use lorewright_plugin::contract::{Problem, Seat, Use};
 use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 use serde_json::json;
 
@@ -29,8 +32,11 @@ impl Plugin for SitePlugin {
         }
     }
 
-    fn uses(&self) -> Vec<lorewright_plugin::contract::Use> {
-        vec![lorewright_lineage_api::KIN.used("The family list on a person's page")]
+    fn uses(&self) -> Vec<Use> {
+        vec![
+            MAPS.used("The maps, and what is on them"),
+            lorewright_lineage_api::KIN.used("The family list on a person's page"),
+        ]
     }
 
     fn commands(&self) -> Vec<Command> {
@@ -128,7 +134,7 @@ fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             .unwrap_or_else(|| "Lore".into())
     });
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let maps = maps(cx.root, out)?;
+    let maps = maps(cx, out)?;
     let opts = lorewright_site::Options {
         public: a.public,
         title,
@@ -167,27 +173,30 @@ fn run_site(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     ))
 }
 
-/// Every map, from the Map plugin's service, each picture shrunk into files/. None while that
-/// plugin is off.
-fn maps(root: &Path, out: &Path) -> Result<Vec<lorewright_site::Map>, String> {
-    let Some(service) = lorewright_map_api::MAPS.get() else {
-        return Ok(Vec::new());
+/// Every map (`lorewright.places`), each picture shrunk into files/. None when no plugin that is on
+/// keeps maps. Asked for as the vault's owner: the export leaves out what readers may not see.
+fn maps(cx: &CommandCx, out: &Path) -> Result<Vec<lorewright_site::Map>, String> {
+    let seat = Seat::new(cx.vault, cx.schema);
+    let all = match MAPS.ask(&seat, &All {}) {
+        Ok(all) => all,
+        Err(Problem::Unavailable) => return Ok(Vec::new()),
+        Err(Problem::Failed(why)) => return Err(why),
     };
     let mut maps = Vec::new();
-    for (k, m) in (service.all)(root)?.into_iter().enumerate() {
+    for (k, m) in all.into_iter().enumerate() {
         let file = if k == 0 {
             "files/world-map.jpg".to_string()
         } else {
             format!("files/map-{k}.jpg")
         };
-        let size = lorewright_pictures::shrink(&m.image, &out.join(&file), 4096)?;
+        let size = lorewright_pictures::shrink(&cx.root.join(&m.image), &out.join(&file), 4096)?;
         maps.push(lorewright_site::Map {
             name: m.name,
             of: m.of,
             parent: m.parent,
             image: file,
             size,
-            features: m.features,
+            features: json!(m.places),
         });
     }
     Ok(maps)
