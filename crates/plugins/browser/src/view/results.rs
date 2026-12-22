@@ -203,13 +203,7 @@ impl ContentBrowser {
             return div().into_any_element();
         };
         let n = &vault.notes[i];
-        let monogram: String = n
-            .stem
-            .split_whitespace()
-            .filter_map(|w| w.chars().next())
-            .filter(|c| c.is_alphanumeric())
-            .take(2)
-            .collect();
+        let monogram = crate::notes::monogram(&n.stem);
         let picture = match pic {
             Some(p) => img(p).size_full().object_fit(ObjectFit::Cover).into_any_element(),
             None => div()
@@ -445,27 +439,13 @@ impl ContentBrowser {
     // ---- pictures and details ----
 
     pub(super) fn thumb(&mut self, i: usize, cx: &App) -> Option<PathBuf> {
-        use std::sync::LazyLock;
-        static EMBED: LazyLock<regex::Regex> = LazyLock::new(|| {
-            regex::Regex::new(r"(?i)!\[\[([^\[\]|#]+\.(?:png|jpe?g|webp|gif))(?:\|[^\]]*)?\]\]").unwrap()
-        });
         if let Some(t) = self.thumbs.get(&i) {
             return t.clone();
         }
         let host = self.host.clone();
-        let found = host.vault(cx).and_then(|v| {
-            let n = &v.notes[i];
-            // The note's own first picture, else its place-map picture.
-            EMBED
-                .captures_iter(&n.body)
-                .map(|c| c[1].trim().to_string())
-                .find(|f| !f.ends_with(" map.jpg"))
-                .and_then(|f| v.attachment(&f).map(|p| p.to_path_buf()))
-                .or_else(|| {
-                    v.attachment(&format!("{} map.jpg", n.stem))
-                        .map(|p| p.to_path_buf())
-                })
-        });
+        let found = (host.vault(cx))
+            .and_then(|v| crate::notes::picture(v, i))
+            .map(|p| p.to_path_buf());
         self.thumbs.insert(i, found.clone());
         found
     }
