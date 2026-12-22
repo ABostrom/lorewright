@@ -40,8 +40,8 @@ pub struct Atlas {
     pub maps: Vec<MapInfo>,
 }
 
-fn read_head(path: &Path) -> Option<(Option<String>, Option<String>, Vec<String>)> {
-    let text = std::fs::read_to_string(path).ok()?;
+fn read_head(text: Option<String>) -> Option<(Option<String>, Option<String>, Vec<String>)> {
+    let text = text?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let feats = v.get("features")?.as_object()?;
     Some((
@@ -69,11 +69,17 @@ pub fn file_for(root: &Path, name: &str) -> PathBuf {
 impl Atlas {
     /// Find the vault's maps: the world map, then every other `maps/**/*.json` holding `features`.
     pub fn load(root: &Path) -> Atlas {
+        Self::load_with(root, |p| std::fs::read_to_string(p).ok())
+    }
+
+    /// [`Atlas::load`], getting the text of each map file from `read`: for a change to one that isn't
+    /// written yet.
+    pub fn load_with(root: &Path, read: impl Fn(&Path) -> Option<String>) -> Atlas {
         let cfg = crate::Config::load(root).unwrap_or_default();
         let mut maps = Vec::new();
         let world = cfg.map_files(root);
         if let Some(w) = &world
-            && let Some((of, _, names)) = read_head(&w.data)
+            && let Some((of, _, names)) = read_head(read(&w.data))
         {
             maps.push(MapInfo {
                 name: of.clone().unwrap_or_else(|| {
@@ -112,7 +118,7 @@ impl Atlas {
         }
         files.sort();
         for data in files {
-            let Some((of, image, names)) = read_head(&data) else {
+            let Some((of, image, names)) = read_head(read(&data)) else {
                 continue;
             };
             // Only maps of a place count; any other features file stays out of the way.
@@ -225,7 +231,9 @@ pub fn create(root: &Path, of: &str, picture: &Path) -> Result<PathBuf, String> 
     let stem = data.file_stem().unwrap_or_default().to_string_lossy().to_string();
     let img_rel = format!("images/maps/{stem}.{ext}");
     let img = root.join(&img_rel);
-    if picture.canonicalize().ok() != img.canonicalize().ok() {
+    // The sandbox can't tell the full path of a file, but there a picked one is never the vault's.
+    let same = matches!((picture.canonicalize(), img.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if !same {
         if img.exists() {
             return Err(format!(
                 "{} is already there: pick it, or rename the picture",

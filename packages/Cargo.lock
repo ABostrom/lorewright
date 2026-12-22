@@ -767,8 +767,10 @@ dependencies = [
  "lorewright-gen",
  "lorewright-map-api",
  "lorewright-map-data",
+ "lorewright-panel",
  "lorewright-plugin",
  "regex",
+ "serde",
  "serde_json",
 ]
 

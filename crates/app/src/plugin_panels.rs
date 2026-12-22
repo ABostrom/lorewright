@@ -461,7 +461,7 @@ mod tests {
 
             p.follow(&seating(|_| true, true), false, &area, window, cx);
             assert_eq!(is_new(&p, "FamilyTree"), Some(true));
-            assert_eq!(is_new(&p, "MapView"), Some(false), "it has no 2.0 panel");
+            assert_eq!(is_new(&p, "MapView"), Some(true));
             assert!(p.on().iter().any(|(n, _)| *n == "widget-gallery.all"));
             assert_eq!(tabs(area.read(cx), DockPlacement::Center, cx), before);
 

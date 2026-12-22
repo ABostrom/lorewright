@@ -19,9 +19,13 @@ pub use lorewright_map_data::{Config, MapConfig, MapFiles, atlas, map, trace};
 
 pub mod cli;
 pub mod draw;
+pub mod edit;
 pub mod fill;
+pub mod kinds;
+mod panel;
 pub mod rename;
 pub mod render;
+mod scale;
 mod service;
 
 pub use draw::{Outcome, maps};
@@ -59,6 +63,14 @@ impl Plugin for MapPlugin {
 
     fn contracts(&self) -> Vec<lorewright_plugin::contract::Contract> {
         vec![service::contract()]
+    }
+
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        vec![panel::spec()]
+    }
+
+    fn jobs(&self) -> Vec<lorewright_plugin::Job> {
+        panel::jobs::all()
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {
@@ -101,7 +113,6 @@ fn maps_step(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<St
 }
 
 /// The workspace built round the map.
-#[cfg(feature = "ui")]
 const WORKSPACE: &str = "Map";
 
 #[cfg(feature = "ui")]
