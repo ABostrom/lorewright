@@ -7,6 +7,7 @@ pub mod complete;
 pub mod crash;
 pub mod fm;
 pub mod hook;
+pub mod mdlink;
 pub mod note;
 pub mod ops;
 pub mod query;

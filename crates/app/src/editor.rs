@@ -851,7 +851,7 @@ impl NoteEditor {
         let want = heading.trim().to_lowercase();
         let Some(h) = crate::complete::outline(&text)
             .into_iter()
-            .find(|h| h.text.to_lowercase() == want)
+            .find(|h| h.text.to_lowercase() == want || lorewright_core::mdlink::is_heading(&want, &h.text))
         else {
             return;
         };
@@ -1349,7 +1349,7 @@ fn scroll_preview_when_laid_out(scroll: ScrollHandle, fraction: f32, tries: u8, 
     });
 }
 
-/// The note (empty for this one) and heading of the `[[link]]` that covers byte `at`, if any.
+/// The note (empty for this one) and heading of the `[[link]]` (or `[link](Note.md)`) that covers byte `at`, if any.
 pub fn link_at(text: &str, at: usize) -> Option<(String, Option<String>)> {
     static LINK: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[\[([^\[\]]+)\]\]").unwrap());
@@ -1367,6 +1367,11 @@ pub fn link_at(text: &str, at: usize) -> Option<(String, Option<String>)> {
             (name.trim().to_string(), heading.filter(|h| !h.is_empty()))
         })
         .filter(|(n, h)| !n.is_empty() || h.is_some())
+        .or_else(|| {
+            let mut md = lorewright_core::mdlink::md_links(text).into_iter();
+            let l = md.find(|l| l.range.start <= at && at <= l.range.end)?;
+            Some((l.name, l.anchor))
+        })
 }
 
 #[cfg(test)]

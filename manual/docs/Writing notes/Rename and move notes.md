@@ -19,8 +19,8 @@ Lorewright rewrites them for you.
 
 ## Steps
 
-**Rename a note**: **F2** (or right-click in the [[Outliner]], **Rename**). Every `[[link]]` to it
-is rewritten, keeping display text and `#heading` / `#^block` anchors, and its places on the maps
+**Rename a note**: **F2** (or right-click in the [[Outliner]], **Rename**). Every link to it
+(`[[Ashwick]]`, or `[the ford](Ashwick.md)`) is rewritten, keeping display text and `#heading` / `#^block` anchors, and its places on the maps
 follow ([[Map files]]). The command line can keep the old name as an alias (`--alias`).
 
 ```
@@ -42,4 +42,5 @@ lorewright move-folder "Places/Old" "Places/Archive"
 
 Each is one change: **Ctrl Alt Z** puts everything back.
 
-Markdown-style links (`[text](Note.md)`) are not rewritten; use wikilinks.
+A Markdown link (`[text](Places/Ashwick.md)`) finds its note by the file's name, so in Lorewright it
+survives a move like any other. Its folder isn't rewritten, though: on GitHub the link would break.
