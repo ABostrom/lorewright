@@ -16,7 +16,8 @@ build it as a website with `lorewright --root manual site --out manual-site`. St
 Install it with `Lorewright-win-Setup.exe` from the newest
 [release](https://github.com/ABostrom/lorewright/releases) (it keeps itself up to date), or download
 `Lorewright-windows-x64.zip` from the **Latest build** release, unzip it anywhere and run
-`Lorewright.exe`. The Linux command line tool is `lorewright-linux-x64.tar.gz` on the same release. Click **Open vault…** and pick the folder with your notes (the one holding
+`Lorewright.exe`. Windows may say it "protected your PC", because the installer isn't signed yet: choose
+**More info**, then **Run anyway**. The Linux command line tool is `lorewright-linux-x64.tar.gz` on the same release. Click **Open vault…** and pick the folder with your notes (the one holding
 `.types/`, if it has one). It remembers the vault next time. `lorewright init` starts a new vault from a command line.
 
 - **Left, Outliner:** the folders. Type in the filter box to find a note by name.
@@ -77,7 +78,8 @@ Rust 2024 edition, latest stable Rust (1.100+; GPUI needs it). On Linux the app 
 
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To add a feature
 without changing Lorewright itself, write a plugin ([docs/Packages.md](docs/Packages.md)).
-Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
+Report security problems privately, as [SECURITY.md](SECURITY.md) explains. Lorewright collects
+nothing about you: see [PRIVACY.md](PRIVACY.md).
 
 ## Licence
 

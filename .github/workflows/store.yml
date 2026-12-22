@@ -1,0 +1,41 @@
+# Tries the Microsoft Store package on a pull request that changes how it, or the Windows build, is
+# made: builds the app, packs it, installs it and starts it. It publishes nothing; release.yml makes
+# the package that goes to the Store.
+name: store
+on:
+  pull_request:
+    paths:
+      - ".cargo/**"
+      - ".github/workflows/store.yml"
+      - "packaging/store/**"
+      - "scripts/store-package.ps1"
+permissions:
+  contents: read
+concurrency:
+  group: store-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p lorewright-app -p lorewright
+      - name: Pack, install and start it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/Lorewright | Out-Null
+          Copy-Item target/release/lorewright-app.exe dist/Lorewright/Lorewright.exe
+          Copy-Item target/release/lorewright.exe dist/Lorewright/lorewright-cli.exe
+          Copy-Item README.md, LICENSE dist/Lorewright/
+          cargo run --release -p lorewright-plugin-host --example pack -- packages dist/Lorewright/packages --compile x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          scripts/store-package.ps1 -App dist/Lorewright -Version $v -Out dist/store -Test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lorewright-Store-test
+          path: dist/store/*.msix
