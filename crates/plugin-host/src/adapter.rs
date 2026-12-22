@@ -108,7 +108,7 @@ impl Package {
         let path = dir.join("plugin.toml");
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let manifest = Manifest::read(&text).map_err(|e| format!("{}: {e}", dir.display()))?;
-        if !dir.join("plugin.wasm").is_file() {
+        if !dir.join("plugin.wasm").is_file() && !(bundled && crate::together::Together::of(dir).is_some()) {
             return Err(format!("{}: there is no plugin.wasm", dir.display()));
         }
         let me: &'static Package = Box::leak(Box::new(Package {
