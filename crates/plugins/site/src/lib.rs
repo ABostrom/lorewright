@@ -2,7 +2,7 @@
 //! every note as HTML, the maps and pictures). The writing itself is `lorewright-site`'s, which
 //! the web build shares; this crate is the command, the maps it hands over and what
 //! other plugins add to a note's page ([`extras`]). Maps, families, claims and handouts come
-//! through those plugins' services, so none of them is linked in here.
+//! through those plugins' contracts and services, so none of them is linked in here.
 
 mod extras;
 
@@ -27,6 +27,10 @@ impl Plugin for SitePlugin {
             on_by_default: true,
             experimental: false,
         }
+    }
+
+    fn uses(&self) -> Vec<lorewright_plugin::contract::Use> {
+        vec![lorewright_lineage_api::KIN.used("The family list on a person's page")]
     }
 
     fn commands(&self) -> Vec<Command> {

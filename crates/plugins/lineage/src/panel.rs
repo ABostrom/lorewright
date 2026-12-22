@@ -11,9 +11,9 @@ use lorewright_panel::{
     Click, Cx, Dock, Event, Node, Panel, PanelSpec, Point, Saved, Shape, Value, at, badge, button, canvas,
     choice, column, divider, input, label, layer, line, note, nothing, option, rect, row, scroll, text,
 };
-use lorewright_ties_graph::graph::Tension;
 
 use crate::kin::Family;
+use crate::ties::Tension;
 use crate::tree::{
     AddKin, KIN_STEPS, MAX_STEPS, MERMAID_STEPS, born_or_wed, candidates, dead, either_way, generations,
     house_key, house_of, lay_out,
@@ -82,7 +82,6 @@ struct FamilyPanel {
     /// Generations shown above and below.
     up: usize,
     down: usize,
-    hovered: Option<usize>,
     /// Goes up when the tree changes, so its layers are asked for again.
     rev: u64,
     /// Adding someone to the open person's family: what they'll be, and the name typed so far.
@@ -103,7 +102,6 @@ impl FamilyPanel {
             tab: saved.shared.text("mode").and_then(Tab::of).unwrap_or(Tab::Tree),
             up: steps("up"),
             down: steps("down"),
-            hovered: None,
             rev: 0,
             adding: None,
             typed: String::new(),
@@ -114,8 +112,8 @@ impl FamilyPanel {
     fn refresh(&mut self, v: &Vault) {
         if self.stale {
             self.stale = false;
-            self.family = crate::kin::family(v);
-            self.tensions = crate::ties_graph(v).tensions();
+            self.family = crate::kin::family(&crate::full(v));
+            self.tensions = crate::ties::tensions(&crate::full(v));
         }
     }
 
@@ -268,17 +266,11 @@ impl Panel for FamilyPanel {
         let new = match event {
             Event::Changed { key, value, .. } => self.changed(&key, value, cx),
             Event::Clicked(click) => self.clicked(&click, cx),
-            Event::Hovered { shape, .. } => {
-                let to = cx.vault.index_of(&shape);
-                std::mem::replace(&mut self.hovered, to) != to
-            }
             Event::NoteOpened => {
-                self.hovered = None;
                 self.fit(cx);
                 true
             }
             Event::VaultChanged => {
-                self.hovered = None;
                 self.stale = true;
                 true
             }
@@ -485,7 +477,7 @@ impl FamilyPanel {
                     .muted(),
             ];
         };
-        let inside: BTreeSet<usize> = crate::ties_graph(v).members(h).into_iter().collect();
+        let inside = crate::ties::members(&crate::full(v), h);
         let mut out = vec![flow([person(v, h), small(format!("{} members", inside.len()))])];
         if inside.is_empty() {
             out.push(text("No one names this house in their house or affiliation fields yet.").muted());
@@ -513,19 +505,15 @@ impl FamilyPanel {
         }
         let me = v.notes[c].stem.as_str();
         let kin = self.family.kin_list(v, c, KIN_STEPS);
-        let kin: BTreeSet<&str> = kin.iter().map(|(k, _)| v.notes[*k].stem.as_str()).collect();
+        let kin: BTreeSet<usize> = kin.into_iter().map(|(k, _)| k).collect();
         let near = |t: &Tension| {
-            if t.a == me || t.b == me {
+            if t.a == c || t.b == c {
                 0
-            } else if kin.contains(t.a.as_str()) || kin.contains(t.b.as_str()) {
+            } else if kin.contains(&t.a) || kin.contains(&t.b) {
                 1
             } else {
                 2
             }
-        };
-        let who = |name: &str| match v.notes.iter().position(|n| n.stem == name) {
-            Some(i) => person(v, i),
-            None => text(name),
         };
         let mut out = Vec::new();
         for (k, title) in [
@@ -542,7 +530,7 @@ impl FamilyPanel {
             }
             out.extend(here.map(|t| {
                 column([
-                    flow([who(&t.a), small(format!("({})", t.tie)), who(&t.b)]),
+                    flow([person(v, t.a), small(format!("({})", t.tie)), person(v, t.b)]),
                     small(t.why.as_str()),
                 ])
                 .prop("pad-y", 2)
@@ -583,9 +571,7 @@ impl FamilyPanel {
     fn tree(&self, v: &Vault, c: usize) -> Node {
         let (from, to) = self.places(v, c).bounds();
         let layers = [layer("ties", self.rev), layer("cards", self.rev)];
-        canvas("tree", from, to, layers)
-            .prop("max-scale", 1)
-            .prop("hover", "shapes")
+        canvas("tree", from, to, layers).prop("max-scale", 1)
     }
 
     /// Lines from a parent's bottom to a child's top, with an elbow, and between partners side by
@@ -619,17 +605,15 @@ impl FamilyPanel {
     fn cards(&self, v: &Vault, c: usize, places: &Places) -> Vec<Shape> {
         // People on the tree tied to someone else on it across rival sides (the Tensions tab says
         // why): their card says so.
-        let on_tree: BTreeSet<&str> = places.0.keys().map(|&i| v.notes[i].stem.as_str()).collect();
-        let torn: BTreeSet<&str> = self
+        let torn: BTreeSet<usize> = self
             .tensions
             .iter()
-            .filter(|t| on_tree.contains(t.a.as_str()) && on_tree.contains(t.b.as_str()))
-            .flat_map(|t| [t.a.as_str(), t.b.as_str()])
+            .filter(|t| places.0.contains_key(&t.a) && places.0.contains_key(&t.b))
+            .flat_map(|t| [t.a, t.b])
             .collect();
         let mut out = Vec::new();
         for (&i, &p) in &places.0 {
-            let n = &v.notes[i];
-            let rival = torn.contains(n.stem.as_str());
+            let rival = torn.contains(&i);
             let word = if i == c {
                 rival.then(|| "rival side".to_string())
             } else {
@@ -666,11 +650,11 @@ impl FamilyPanel {
             Some((w, _)) => format!("{}, {w}", n.stem),
             None => n.stem.clone(),
         };
-        let lit = open || self.hovered == Some(i);
         out.push(
             part(rect(corner, far))
                 .size(0.)
-                .fill(if lit { "hover" } else { "surface" })
+                .fill(if open { "hover" } else { "surface" })
+                .prop("hover-fill", "hover")
                 .prop("rounded", 6)
                 .tip(tip),
         );

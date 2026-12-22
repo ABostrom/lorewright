@@ -122,7 +122,6 @@ struct GraphPanel {
     depth: usize,
     /// The traits switched off in the legend.
     hidden: BTreeSet<String>,
-    hovered: Option<usize>,
     /// Goes up when the picture changes, so its layers are asked for again.
     rev: u64,
     narrow: String,
@@ -166,7 +165,6 @@ impl GraphPanel {
                 .flatten()
                 .filter_map(|t| t.as_str().map(str::to_string))
                 .collect(),
-            hovered: None,
             rev: 0,
             narrow: saved.shared.text("query").unwrap_or_default().into(),
             keep: Keep::All,
@@ -183,7 +181,6 @@ impl GraphPanel {
     fn set_narrow(&mut self, text: String, cx: &Cx) {
         self.keep = narrowing(&text, cx.vault, cx.schema);
         self.narrow = text;
-        self.hovered = None;
     }
 
     fn keeps(&self, i: usize) -> bool {
@@ -195,7 +192,6 @@ impl GraphPanel {
 
     fn set_tab(&mut self, tab: Tab, cx: &mut Cx) {
         self.tab = tab;
-        self.hovered = None;
         self.fit(cx);
     }
 
@@ -246,7 +242,6 @@ impl GraphPanel {
             "graph" if click.right || click.count > 1 => return false,
             "graph" => {
                 if let Some(i) = cx.vault.index_of(&click.shape) {
-                    self.hovered = None;
                     cx.open_as(&cx.vault.notes[i].rel, click.mods.ctrl, false);
                 }
                 return false;
@@ -306,7 +301,7 @@ impl Panel for GraphPanel {
         };
         let dots = self.dots(cx.vault, c);
         match layer {
-            "links" => self.link_shapes(c, &dots),
+            "links" => self.link_shapes(cx.vault, c, &dots),
             _ => self.note_shapes(cx.vault, c, &dots),
         }
     }
@@ -315,17 +310,11 @@ impl Panel for GraphPanel {
         let new = match event {
             Event::Changed { key, value, done } => self.changed(&key, value, done, cx),
             Event::Clicked(click) => self.clicked(&click, cx),
-            Event::Hovered { shape, .. } => {
-                let to = cx.vault.index_of(&shape);
-                std::mem::replace(&mut self.hovered, to) != to
-            }
             Event::NoteOpened => {
-                self.hovered = None;
                 self.fit(cx);
                 true
             }
             Event::VaultChanged => {
-                self.hovered = None;
                 self.stale = true;
                 true
             }
@@ -678,7 +667,7 @@ impl GraphPanel {
             REACH,
             [layer("links", rev), layer("notes", rev)],
         )
-        .prop("hover", "shapes")
+        .prop("focus-hover", true)
         .grow();
         row([self.legend(v, c), picture])
             .prop("stack-under", NARROW)
@@ -802,63 +791,65 @@ impl GraphPanel {
         dots
     }
 
-    /// The note under the pointer, while it is in the picture.
-    fn lit(&self, dots: &[Dot]) -> Option<usize> {
-        self.hovered.filter(|h| dots.iter().any(|d| d.i == *h))
-    }
-
-    /// The lines between notes, and the names of the fields they are linked by.
-    fn link_shapes(&self, c: usize, dots: &[Dot]) -> Vec<Shape> {
+    /// The lines between notes, and the names of the fields they are linked by. Pointing at a note
+    /// lights its own links, and brings out those the rings don't draw: to other notes in the
+    /// picture that didn't lead to it.
+    fn link_shapes(&self, v: &Vault, c: usize, dots: &[Dot]) -> Vec<Shape> {
         let adj = &self.links.adj;
-        let hovered = self.lit(dots);
         let pos: BTreeMap<usize, Point> = dots.iter().map(|d| (d.i, d.at)).collect();
-        let near: Vec<usize> = hovered
-            .into_iter()
-            .flat_map(|h| adj[h].iter().copied())
-            .filter(|k| pos.contains_key(k))
-            .collect();
-        // A hub's every link would bury the picture in words: then only its line to the middle.
-        let busy = near.len() > FIELD_LABELS_UPTO;
         let few = dots.iter().filter(|d| d.ring == 1).count() <= FIELD_LABELS_UPTO;
+        // A hub's every link would bury the picture in words: then only its line to the middle.
+        let busy: BTreeSet<usize> = pos
+            .keys()
+            .filter(|&&i| adj[i].iter().filter(|k| pos.contains_key(k)).count() > FIELD_LABELS_UPTO)
+            .copied()
+            .collect();
 
         let mut out = Vec::new();
         let mut names = Vec::new();
+        let mut add = |a: usize, b: usize, ring: usize| {
+            let (width, colour, opacity) = if ring == 1 {
+                (1.5, "muted", 0.6)
+            } else {
+                (1., "border", 1.)
+            };
+            let ends = [&v.notes[a].rel, &v.notes[b].rel];
+            for l in self.link((a, pos[&a]), (b, pos[&b])) {
+                let l = l
+                    .size(width)
+                    .colour(colour)
+                    .prop("opacity", opacity)
+                    .prop("near", keys(ends))
+                    .prop("hover-colour", "text")
+                    .prop("hover-size", 2.);
+                out.push(if ring == 0 { l.prop("only-near", true) } else { l });
+            }
+            let says = |i: usize, other: usize| !busy.contains(&i) || other == c;
+            let near = [(a, b), (b, a)].into_iter().filter(|&(i, other)| says(i, other));
+            let near = keys(near.map(|(i, _)| &v.notes[i].rel));
+            if let Some(name) = self.field_name(c, (a, pos[&a]), (b, pos[&b])) {
+                let always = ring == 1 && few;
+                if always || !near.is_empty() {
+                    let name = name.prop("near", near);
+                    names.push(if always {
+                        name
+                    } else {
+                        name.prop("only-near", true)
+                    });
+                }
+            }
+        };
         let mut drawn = BTreeSet::new();
         for d in dots {
-            let Some(p) = d.parent else { continue };
-            drawn.insert((p.min(d.i), p.max(d.i)));
-            let lit = hovered.is_some_and(|h| h == p || h == d.i);
-            let (width, colour, opacity) = match (lit, d.ring) {
-                (true, _) => (2., "text", 0.85),
-                (_, 1) => (1.5, "muted", 0.6),
-                _ => (1., "border", 1.),
-            };
-            let faded = if hovered.is_some() && !lit { 0.2 } else { 1. };
-            self.link(
-                &mut out,
-                (p, pos[&p]),
-                (d.i, d.at),
-                width,
-                colour,
-                opacity * faded,
-            );
-            let named = match hovered {
-                Some(h) if busy => h == d.i && p == c,
-                Some(_) => lit,
-                None => d.ring == 1 && few,
-            };
-            if named {
-                names.extend(self.field_name(c, (p, pos[&p]), (d.i, d.at)));
+            if let Some(p) = d.parent {
+                drawn.insert((p.min(d.i), p.max(d.i)));
+                add(p, d.i, d.ring);
             }
         }
-        // The lit note's links to other notes in the picture, which the rings don't draw.
-        if let Some(h) = hovered {
-            for k in near {
-                if drawn.insert((h.min(k), h.max(k))) {
-                    self.link(&mut out, (h, pos[&h]), (k, pos[&k]), 2., "text", 0.85);
-                    if !busy {
-                        names.extend(self.field_name(c, (h, pos[&h]), (k, pos[&k])));
-                    }
+        for &a in pos.keys() {
+            for &b in adj[a].iter().filter(|b| a < **b && pos.contains_key(b)) {
+                if drawn.insert((a, b)) {
+                    add(a, b, 0);
                 }
             }
         }
@@ -866,38 +857,26 @@ impl GraphPanel {
         out
     }
 
-    /// One link's line: dashed when it is only a mention in the text, with a head when only one of
-    /// the two links to the other.
-    fn link(
-        &self,
-        out: &mut Vec<Shape>,
-        (a, pa): (usize, Point),
-        (b, pb): (usize, Point),
-        width: f32,
-        colour: &str,
-        opacity: f32,
-    ) {
-        let dash = !self.links.typed(a, b);
-        let mut stroke = |from: Point, to: Point, head: bool| {
-            let mut s = line([from, to], width).colour(colour).prop("opacity", opacity);
-            if dash {
-                s = s.prop("dash", true);
+    /// One link's line, in one piece or two: dashed when it is only a mention in the text, with a
+    /// head when only one of the two links to the other.
+    fn link(&self, (a, pa): (usize, Point), (b, pb): (usize, Point)) -> Vec<Shape> {
+        let stroke = |from: Point, to: Point| {
+            let s = line([from, to], 1.);
+            if self.links.typed(a, b) {
+                s
+            } else {
+                s.prop("dash", true)
             }
-            if head {
-                s = s.prop("arrow", "end");
-            }
-            out.push(s);
         };
         let (from, to) = match (self.links.points(a, b), self.links.points(b, a)) {
             (true, false) => (pa, pb),
             (false, true) => (pb, pa),
-            _ => return stroke(pa, pb, false),
+            _ => return vec![stroke(pa, pb)],
         };
         // The head goes part way along, not at the dot, so the heads of many links into one note
         // don't pile up on it.
         let mid = between(from, to, 0.6);
-        stroke(from, mid, true);
-        stroke(mid, to, false);
+        vec![stroke(from, mid).prop("arrow", "end"), stroke(mid, to)]
     }
 
     /// The fields two notes are linked by, written on the line between them: towards the far end
@@ -918,51 +897,51 @@ impl GraphPanel {
     }
 
     /// The notes: a dot in the colour of its trait and a name, facing away from the middle. Names
-    /// that would lie on one another show on hover instead; the middle's comes first, then the inner
-    /// ring's.
+    /// that would lie on one another show only when lit; the middle's comes first, then the inner
+    /// ring's. The dots lie over the names, so that none is half covered.
     fn note_shapes(&self, v: &Vault, c: usize, dots: &[Dot]) -> Vec<Shape> {
-        let hovered = self.lit(dots);
+        let shown: BTreeSet<usize> = dots.iter().map(|d| d.i).collect();
         let mut out = Vec::new();
-        let mut names = Vec::new();
+        let mut spots = Vec::new();
         for d in dots {
             let n = &v.notes[d.i];
             let (radius, size) = [(8., 15.), (5., 12.), (3.5, 10.)][d.ring];
-            let on = hovered == Some(d.i);
-            let near = hovered.is_some_and(|h| on || self.links.adj[h].contains(&d.i));
-            let opacity = if hovered.is_some() && !near { 0.3 } else { 1. };
-            let ringed = d.i == c || on;
-
-            let mut spot = circle(d.at, radius)
-                .key(&n.rel)
-                .fill(format!("trait:{}", first_trait(v, d.i)))
-                .prop("cursor", "pointer")
-                .prop("opacity", opacity);
-            if ringed {
-                spot = spot.colour("text").prop("outline", 2);
-            }
-            out.push(spot);
-
             let left = d.ring > 0 && d.at.x < 0.;
-            let mut name = label(d.at, &n.stem)
+            let name = label(d.at, &n.stem)
                 .key(&n.rel)
                 .size(size)
-                .colour(if d.ring == 2 && !on { "muted" } else { "text" })
+                .colour(if d.ring == 2 { "muted" } else { "text" })
+                .prop("hover-colour", "text")
                 .prop("anchor", if left { "right" } else { "left" })
                 .prop("dx", if left { -radius - 4. } else { radius + 4. })
                 .prop("halo", true)
-                .prop("cursor", "pointer")
-                .prop("opacity", opacity);
-            if ringed {
-                name = name.prop("strong", true);
-            }
-            if !near && d.i != c {
-                name = name.prop("cull", true);
-            }
-            names.push(name);
+                .prop("cursor", "pointer");
+            out.push(name.prop(if d.i == c { "strong" } else { "cull" }, true));
+
+            let linked = self.links.adj[d.i].iter().filter(|k| shown.contains(k));
+            spots.push(
+                circle(d.at, radius)
+                    .key(&n.rel)
+                    .fill(format!("trait:{}", first_trait(v, d.i)))
+                    .prop("near", keys(linked.map(|&k| &v.notes[k].rel)))
+                    .prop("cursor", "pointer"),
+            );
+            // A ring round the open note, and round the one pointed at.
+            let ring = circle(d.at, radius).colour("text").prop("outline", 2);
+            spots.push(if d.i == c {
+                ring
+            } else {
+                ring.prop("near", keys([&n.rel])).prop("only-near", true)
+            });
         }
-        out.extend(names);
+        out.extend(spots);
         out
     }
+}
+
+/// Shapes' keys, for `near`.
+fn keys<'a>(of: impl IntoIterator<Item = &'a String>) -> Vec<String> {
+    of.into_iter().cloned().collect()
 }
 
 /// The point `part` of the way from `a` to `b`.

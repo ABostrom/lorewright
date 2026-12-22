@@ -406,20 +406,16 @@ let Some(maps) = lorewright_map_api::MAPS.get() else { return Ok(Vec::new()) };
 
 | Service | Contract crate | Gives | Read by |
 |---|---|---|---|
-| `ties.graph` | `lorewright-ties-graph` | the tie graph (the crate also holds the kinship maths) | Lineage |
-| `lineage.families` | `lorewright-lineage-api` | a note's kin in words, with or without secret ties | the website |
 | `knowledge.claims` | `lorewright-knowledge-api` | a note's claims, and links known only from secrets | the website (GM only), Lineage |
 | `handout.pages` | `lorewright-handout-api` | a handout note as its page | the website (GM only) |
 | `map.maps` | `lorewright-map-api` | every map, and a clean crop of the world map | the website, Handouts |
 
 So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
-needs the Map on; secret kin ties need Knowledge on. A service that can tell secrets makes the
-caller say whether it wants them (`lineage.families` takes `secrets`): pass false for anything
-players or the public will read.
+needs the Map on; secret kin ties need Knowledge on.
 
 Code with no plugin in it goes in a model crate anyone may depend on: `lorewright-calendar-model`
-(dates and calendars), the Map's `lorewright-map-data`, `lorewright-pictures`. Dev-dependencies
-don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
+(dates and calendars), `lorewright-ties-graph` (the tie graph and the kinship maths), the Map's
+`lorewright-map-data`, `lorewright-pictures`. Dev-dependencies don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
 none were installed; reading a service needs no such check.
 
 ### Contracts: the same, as plain data (2.0)
@@ -458,6 +454,11 @@ means, and plugins built before the change keep working. A provider that crashes
 itself the same thing, is a failed answer and nothing worse. New work should use contracts; the
 services above move over as their plugins do.
 
+| Contract | Crate | Functions | Provided by | Asked by |
+|---|---|---|---|---|
+| `lorewright.ties` | `lorewright-ties-api` | `kin` (every parent, child and partner tie), `members` (who stands with a house or faction), `tensions` (ties across rival sides) | Ties | Lineage, which reads the ties itself while nobody provides it |
+| `lorewright.families` | `lorewright-lineage-api` | `kin` (the kin of some notes, or of all, in words) | Lineage | the website |
+
 ## The manifest, jobs and folders (2.0)
 
 `Manifest::of(plugin, version)` ([`manifest`](../crates/plugin/src/manifest.rs)) turns everything a
@@ -494,8 +495,8 @@ One at a time, each as its own change:
 | Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |
-| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from the Ties plugin's graph, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
-| Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage builds its families on the same graph; switching Ties off removes only the commands |
+| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
+| Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage asks for the ties by the contract `lorewright.ties`, so another plugin can say who is whose kin; with Ties off it reads them itself |
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Old Ashstead"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the same calendar file as the timeline, through `crates/calendar-model`. See [Calendar](Calendar.md) |

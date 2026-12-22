@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use lorewright_core::{Schema, Vault};
 use lorewright_lineage::LINEAGE;
-use lorewright_panel::{Driver, Event, Request, Saved, Shape, at};
+use lorewright_panel::{Driver, Event, Request, Saved, Shape};
 use lorewright_plugin::Plugin as _;
 
 /// Three generations: old Ada, her sons Bram (dead) and Cole, Bram's wife Dova of a rival house,
@@ -192,19 +192,9 @@ fn a_card_opens_its_note_and_the_tree_comes_back_into_view() {
     }
 
     // Under the pointer a card lights up.
-    let hover = |p: &mut Driver, shape: &str| {
-        p.send(Event::Hovered {
-            canvas: "tree".into(),
-            shape: shape.into(),
-            at: at(0., 0.),
-        })
-    };
-    let fill = |p: &Driver| card(p, "Eve")[0].props.text("fill").unwrap().to_string();
-    assert_eq!(fill(&p), "surface");
-    hover(&mut p, "Eve.md");
-    assert_eq!(fill(&p), "hover");
-    hover(&mut p, "");
-    assert_eq!(fill(&p), "surface");
+    let props = &card(&p, "Eve")[0].props;
+    assert_eq!(props.text("fill"), Some("surface"));
+    assert_eq!(props.text("hover-fill"), Some("hover"));
 
     p.click("copy-mermaid");
     assert!(

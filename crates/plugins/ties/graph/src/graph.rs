@@ -27,6 +27,14 @@ pub const TOO_WIDE: [&str; 3] = ["realm", "continent", "era"];
 /// Fields holding a faction's enemies.
 pub const RIVALS: [&str; 1] = ["rival_factions"];
 
+/// A [`Tension`], by the notes' indices.
+pub struct Torn {
+    pub a: usize,
+    pub b: usize,
+    pub tie: &'static str,
+    pub why: String,
+}
+
 /// Every frontmatter link in the vault, by note, both ways.
 pub struct Graph<'v> {
     pub vault: &'v Vault,
@@ -350,10 +358,23 @@ impl<'v> Graph<'v> {
     /// Ties that pull against the sides people stand on: partners, kin or friends whose factions are
     /// rivals.
     pub fn tensions(&self) -> Vec<Tension> {
+        self.torn()
+            .into_iter()
+            .map(|t| Tension {
+                a: self.name(t.a),
+                b: self.name(t.b),
+                tie: t.tie.into(),
+                why: t.why,
+            })
+            .collect()
+    }
+
+    /// [`Graph::tensions`], by the notes' indices.
+    pub fn torn(&self) -> Vec<Torn> {
         let mut out = Vec::new();
         let mut done: BTreeSet<(usize, usize)> = BTreeSet::new();
         for a in 0..self.vault.notes.len() {
-            let ties: Vec<(&str, Vec<usize>)> = vec![
+            let ties: Vec<(&'static str, Vec<usize>)> = vec![
                 ("spouse", self.partners(a)),
                 ("parent", self.children(a)),
                 ("sibling", self.siblings(a)),
@@ -371,10 +392,10 @@ impl<'v> Graph<'v> {
                         .flat_map(|x| sb.iter().map(move |y| (*x, *y)))
                         .find(|(x, y)| self.rivals(*x, *y))
                     {
-                        out.push(Tension {
-                            a: self.name(a),
-                            b: self.name(b),
-                            tie: tie.into(),
+                        out.push(Torn {
+                            a,
+                            b,
+                            tie,
                             why: format!("{} and {} are rivals", self.name(x), self.name(y)),
                         });
                     }

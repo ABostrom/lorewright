@@ -5,14 +5,17 @@
 use std::collections::BTreeSet;
 
 use lorewright_core::vault::Vault;
-use lorewright_lineage_api::{Families, FamilyService, Kin};
+use lorewright_lineage_api::{Kinfolk, Of, Relative};
+use lorewright_plugin::contract::Seat;
 use lorewright_ties_graph::graph::{CHILDREN, PARENTS, PARTNERS};
 pub use lorewright_ties_graph::kin::{Family, Step};
 
 /// The whole vault's families, with the secret ties the Knowledge plugin finds (`parents::
-/// [[X]]` inside a `[!truth]` callout) added and marked; none while that plugin is off.
-pub fn family(v: &Vault) -> Family {
-    let mut f = open_family(v);
+/// [[X]]` inside a `[!truth]` callout) added and marked; none while that plugin is off, or for a
+/// reader whose vault has the secrets cut out.
+pub fn family(seat: &Seat) -> Family {
+    let v = seat.vault;
+    let mut f = crate::ties::family(seat);
     let Some(claims) = lorewright_knowledge_api::CLAIMS.get() else {
         return f;
     };
@@ -28,34 +31,33 @@ pub fn family(v: &Vault) -> Family {
     f
 }
 
-/// The families the open fields give, with no secret in them.
-fn open_family(v: &Vault) -> Family {
-    Family::from_graph(&crate::ties_graph(v))
-}
-
-/// The service other plugins read (`lineage.families`).
-pub static FAMILIES: FamilyService = FamilyService {
-    of: |v, secrets| Box::new(Kinfolk(if secrets { family(v) } else { open_family(v) })),
-};
-
-struct Kinfolk(Family);
-
-impl Families for Kinfolk {
-    fn kin(&self, v: &Vault, note: usize, steps: usize) -> Vec<Kin> {
-        if !self.0.has_kin(note) {
-            return Vec::new();
+/// How this plugin answers `lorewright.families`.
+pub fn told(seat: &Seat, of: Of) -> Result<Vec<Kinfolk>, String> {
+    let v = seat.vault;
+    let f = family(seat);
+    let notes: Vec<usize> = match &of.notes {
+        Some(notes) => notes.iter().filter_map(|rel| v.index_of(rel)).collect(),
+        None => (0..v.notes.len()).collect(),
+    };
+    let rel = |i: usize| v.notes[i].rel.clone();
+    let relative = |(k, word): (usize, String)| {
+        // "uncle Esk's wife" names Esk, a partner of hers.
+        let named = |p: &usize| word.contains(&format!(" {}'s ", v.notes[*p].stem));
+        let names = f.partners(k).iter().copied().find(named);
+        Relative {
+            note: rel(k),
+            names: names.map(rel),
+            word,
         }
-        self.0
-            .kin_list(v, note, steps)
-            .into_iter()
-            .map(|(k, word)| {
-                // "uncle Esk's wife" names Esk, a partner of hers.
-                let named = |p: &usize| word.contains(&format!(" {}'s ", v.notes[*p].stem));
-                let names = self.0.partners(k).iter().copied().find(named);
-                Kin { note: k, word, names }
-            })
-            .collect()
-    }
+    };
+    Ok(notes
+        .into_iter()
+        .filter(|&i| f.has_kin(i))
+        .map(|i| Kinfolk {
+            note: rel(i),
+            kin: f.kin_list(v, i, of.steps).into_iter().map(relative).collect(),
+        })
+        .collect())
 }
 
 /// A family chart in Mermaid, which Obsidian draws inside a ```` ```mermaid ```` block: everyone
@@ -161,6 +163,8 @@ pub fn kin_group(word: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lorewright_lineage_api::KIN;
+    use lorewright_plugin::Trust;
 
     /// A small family:
     ///
@@ -283,10 +287,11 @@ mod tests {
         )
         .unwrap();
         let v = Vault::open(&root).unwrap();
-        let plugins = lorewright_plugin::Plugins::new(vec![&lorewright_knowledge::KNOWLEDGE]);
+        let plugins =
+            lorewright_plugin::Plugins::new(vec![&crate::LINEAGE, &lorewright_knowledge::KNOWLEDGE]);
         let installed = plugins.installed(&Default::default(), None).into_snapshot();
         let _pinned = lorewright_core::snapshot::pin(installed.settled());
-        let f = super::family(&v);
+        let f = super::family(&crate::full(&v));
         let (kai, cato, gil, dara) = (ix("Kai"), ix("Cato"), ix("Gil"), ix("Dara"));
         assert!(f.parents(kai).contains(&cato));
         assert!(f.is_secret(kai, cato));
@@ -297,30 +302,42 @@ mod tests {
             "Gil is Kai's half-brother through the secret"
         );
         assert!(!f.secret_between(kai, dara));
-        // The service: a secret is told only to who asks for secrets, and a word that names a
-        // third person says who.
-        let told = |secrets: bool, of: &str| (FAMILIES.of)(&v, secrets).kin(&v, ix(of), 2);
-        let father = Kin {
-            note: cato,
+        // The contract: a secret is told only to who may read it, and a word that names a third
+        // person says who.
+        let told = |reader: Trust, of: &str, steps: usize| {
+            let seat = Seat {
+                reader,
+                ..crate::full(&v)
+            };
+            let of = Of {
+                notes: Some(vec![format!("{of}.md")]),
+                steps,
+            };
+            let mut all = KIN.ask(&seat, &of).unwrap();
+            all.pop().map(|k| k.kin).unwrap_or_default()
+        };
+        let father = Relative {
+            note: "Cato.md".into(),
             word: "father (secret)".into(),
             names: None,
         };
-        assert!(told(true, "Kai").contains(&father));
-        let open = told(false, "Kai");
+        assert!(told(Trust::Full, "Kai", 2).contains(&father));
+        let open = told(Trust::Public, "Kai", 2);
+        assert!(!open.is_empty());
         assert!(
-            open.iter().all(|k| k.note != cato && !k.word.contains("secret")),
+            open.iter()
+                .all(|k| k.note != father.note && !k.word.contains("secret")),
             "{open:?}"
         );
-        let fen = told(false, "Hale").into_iter().find(|k| k.note == ix("Fen"));
-        assert_eq!(fen, None, "three links away");
-        let fen = (FAMILIES.of)(&v, false)
-            .kin(&v, ix("Hale"), 4)
-            .into_iter()
-            .find(|k| k.note == ix("Fen"))
-            .unwrap();
+        let fen = |steps| {
+            let kin = told(Trust::Public, "Hale", steps).into_iter();
+            kin.filter(|k| k.note == "Fen.md").collect::<Vec<_>>()
+        };
+        assert!(fen(2).is_empty(), "three links away");
+        let fen = fen(4);
         assert_eq!(
-            (fen.word.as_str(), fen.names),
-            ("uncle Esk's wife", Some(ix("Esk")))
+            (fen[0].word.as_str(), fen[0].names.as_deref()),
+            ("uncle Esk's wife", Some("Esk.md"))
         );
         let m = mermaid(&f, &v, kai, 1);
         assert!(m.contains(&format!("n{cato} -. secret .-> n{kai}")), "{m}");

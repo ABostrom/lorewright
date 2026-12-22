@@ -1,10 +1,10 @@
 [package]
 name = "lorewright-lineage-api"
-description = "The Lineage plugin's service: who is whose kin, for other plugins to show"
+description = "The contract lorewright.families: who is whose kin, in words, for other plugins to show"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [dependencies]
-lorewright-core = { path = "../../../core" }
 lorewright-plugin = { path = "../../../plugin" }
+serde.workspace = true

@@ -42,6 +42,7 @@ members = [
     "crates/plugins/site",
     "crates/plugins/stamp",
     "crates/plugins/ties",
+    "crates/plugins/ties/api",
     "crates/plugins/ties/graph",
     "crates/plugins/timeline",
     "crates/plugins/vault-rules",

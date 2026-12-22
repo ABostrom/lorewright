@@ -1,14 +1,18 @@
 //! The lineage plugin: families worked out from `parents`, `children` and `spouse` / `partners`.
 //! [`kin`] is the maths, with no UI; `panel` is the Family panel, as plain data, and `view`,
-//! behind the `ui` feature, the gpui one it takes over from. The family links come from the Ties
-//! plugin's graph (its `ties.graph` service); that plugin also has the CLI's `kin`, `relation`,
-//! `path`, `ties`, `sides` and `tensions` commands.
-//! Other plugins read who is whose kin through this one's service (`lorewright-lineage-api`).
+//! behind the `ui` feature, the gpui one it takes over from. The family links come from the plugin
+//! that provides `lorewright.ties` ([`ties`]): the Ties plugin, which also has the CLI's `kin`,
+//! `relation`, `path`, `ties`, `sides` and `tensions` commands, unless the vault chose another.
+//! Other plugins ask this one who is whose kin by the contract `lorewright.families`
+//! (`lorewright-lineage-api`).
 
+use lorewright_lineage_api as api;
+use lorewright_plugin::contract::{Contract, Seat, Use};
 use lorewright_plugin::{BuildStep, Command, CommandCx, Effect, Info, Kind, Plugin};
 
 pub mod kin;
 mod panel;
+mod ties;
 mod tree;
 #[cfg(feature = "ui")]
 pub mod view;
@@ -18,20 +22,7 @@ pub struct Lineage;
 /// The plugin, for the app's and the CLI's lists.
 pub static LINEAGE: Lineage = Lineage;
 
-/// The tie graph, from the Ties plugin's service (or built directly when no plugins are
-/// installed, as in tests).
-pub fn ties_graph(v: &lorewright_core::Vault) -> lorewright_ties_graph::Graph<'_> {
-    match lorewright_ties_graph::GRAPH.get() {
-        Some(s) => (s.build)(v),
-        None => lorewright_ties_graph::Graph::build(v),
-    }
-}
-
 impl Plugin for Lineage {
-    fn requires(&self) -> &'static [&'static str] {
-        &["ties"]
-    }
-
     fn info(&self) -> Info {
         Info {
             id: "lineage",
@@ -68,8 +59,13 @@ impl Plugin for Lineage {
         }]
     }
 
-    fn services(&self) -> Vec<lorewright_plugin::Service> {
-        vec![lorewright_lineage_api::FAMILIES.offer(&kin::FAMILIES)]
+    fn contracts(&self) -> Vec<Contract> {
+        let about = "A note's kin by blood and marriage, in words";
+        vec![Contract::new(api::NAME, api::VERSION, about).answer(&api::KIN, kin::told)]
+    }
+
+    fn uses(&self) -> Vec<Use> {
+        ties::uses()
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {
@@ -89,6 +85,15 @@ impl Plugin for Lineage {
             when: &lorewright_core::action::on_a_note,
             run: &link_kin_action,
         }]
+    }
+}
+
+/// The seat of whoever may read everything: the vault's keeper.
+pub(crate) fn full(vault: &lorewright_core::Vault) -> Seat<'_> {
+    Seat {
+        vault,
+        schema: None,
+        reader: lorewright_plugin::Trust::Full,
     }
 }
 
@@ -112,7 +117,7 @@ fn cmd_family(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         Some(lorewright_core::vault::Target::Note(i)) => i,
         _ => return Err(format!("no note called '{name}'")),
     };
-    let chart = kin::mermaid(&kin::family(v), v, i, steps);
+    let chart = kin::mermaid(&kin::family(&full(v)), v, i, steps);
     Ok(if cx.json {
         serde_json::json!({ "mermaid": chart }).to_string()
     } else {
