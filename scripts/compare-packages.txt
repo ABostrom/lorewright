@@ -87,3 +87,20 @@ handouts --json
 !set Vecna status draft
 !undo
 actions Vecna
+# publish, history (with --git; the second needs `lorewright plugins --on history` in the vault)
+status
+status --json
+sync --refs
+!publish --dry-run
+!sync --dry-run
+versions Ishna
+versions Ishna --limit 3 --json
+compare Ishna 2
+compare Ishna 3 1 --json
+!restore Ishna 2
+!restore Ishna 2 --dry-run
+!restore --deleted NoSuchNote
+deleted
+deleted --json
+since "1 month ago"
+since 2026-12-10 --json

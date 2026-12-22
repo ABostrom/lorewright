@@ -6,12 +6,37 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use lorewright_sync_api as api;
+
 /// One changed file, as `git status` reports it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     /// Two-letter status: index then worktree (`" M"`, `"??"`, `" D"`, `"R "`...).
     pub code: String,
     pub path: String,
+}
+
+impl Status {
+    /// As the contract has it. `fresh` says whether a file's change was made in Lorewright lately.
+    pub fn told(&self, mut fresh: impl FnMut(&str) -> bool) -> api::Status {
+        api::Status {
+            branch: self.branch.clone(),
+            remote: self.remote.clone().map(|(name, url)| api::Remote {
+                service: crate::github::is_github(&url).then(|| "GitHub".into()),
+                name,
+                url,
+            }),
+            ahead: self.ahead,
+            behind: self.behind,
+            changes: (self.changes.iter())
+                .map(|c| api::Change {
+                    file: c.path.clone(),
+                    change: c.word().into(),
+                    fresh: fresh(&c.path),
+                })
+                .collect(),
+        }
+    }
 }
 
 impl Change {
@@ -48,7 +73,9 @@ pub struct Status {
 
 fn git(root: &Path) -> Command {
     let mut c = Command::new("git");
-    c.arg("-C").arg(root).env("GIT_TERMINAL_PROMPT", "0");
+    // Names as they are, not `"caf\\303\\251.md"`.
+    c.args(["-c", "core.quotepath=off", "-C"]).arg(root);
+    c.env("GIT_TERMINAL_PROMPT", "0");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
@@ -62,7 +89,10 @@ pub(crate) fn run(root: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn run_with(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<String, String> {
-    let mut cmd = git(root);
+    finish(git(root), args, input)
+}
+
+fn finish(mut cmd: Command, args: &[&str], input: Option<&[u8]>) -> Result<String, String> {
     cmd.args(args)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -215,7 +245,7 @@ pub fn remotes(root: &Path) -> Vec<(String, String)> {
 /// the first.
 pub fn publish_remote(root: &Path) -> Option<(String, String)> {
     let remotes = remotes(root);
-    let named = crate::sync::Settings::load(root).remote;
+    let named = crate::settings::load(root).remote;
     let upstream = run(root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
         .ok()
         .and_then(|s| s.trim().split('/').next().map(str::to_string));
@@ -257,6 +287,14 @@ pub fn parse_changes(z: &str) -> Vec<Change> {
     out
 }
 
+/// [`run`] without taking git's lock to tidy its index, so that looking at the vault never makes a
+/// commit running beside it fail.
+fn quietly(root: &Path, args: &[&str]) -> Result<String, String> {
+    let mut cmd = git(root);
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
+    finish(cmd, args, None)
+}
+
 /// What has changed, and how far this branch is from the remote's (without fetching).
 pub fn status(root: &Path) -> Result<Status, String> {
     // A repository with no commits yet still has a branch name (rev-parse can't name it).
@@ -270,7 +308,7 @@ pub fn status(root: &Path) -> Result<Status, String> {
     // Backups and leftovers stay out of the list: through git's own exclude file where it can be
     // written, and by name here either way (a file git already tracks still shows when it changes).
     let _ = keep_excludes(root);
-    let changes = parse_changes(&run(
+    let changes = parse_changes(&quietly(
         root,
         &[
             "status",
@@ -322,21 +360,37 @@ pub fn fetch(root: &Path) -> Result<(), String> {
     run(root, &["fetch", &name, &s.branch]).map(|_| ())
 }
 
+/// What came in, and a line that says so.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pulled {
+    pub commits: usize,
+    pub line: String,
+}
+
 /// Bring in what the remote has: fast-forward when possible, otherwise merge. Local edits that
 /// aren't committed stay as they are; git refuses (and nothing changes) if the merge would touch them.
-pub fn pull(root: &Path) -> Result<String, String> {
+pub fn pull(root: &Path) -> Result<Pulled, String> {
     fetch(root)?;
     let s = status(root)?;
     let (name, _) = s.remote.clone().ok_or("no remote")?;
     if s.behind == 0 {
-        return Ok("Already up to date.".into());
+        return Ok(Pulled {
+            commits: 0,
+            line: "Already up to date.".into(),
+        });
     }
     let theirs = format!("{name}/{}", s.branch);
     if run(root, &["merge", "--ff-only", &theirs]).is_ok() {
-        return Ok(format!("Brought in {} change(s).", s.behind));
+        return Ok(Pulled {
+            commits: s.behind,
+            line: format!("Brought in {} change(s).", s.behind),
+        });
     }
     match run(root, &["merge", "--no-edit", &theirs]) {
-        Ok(_) => Ok(format!("Merged {} change(s) from {name}.", s.behind)),
+        Ok(_) => Ok(Pulled {
+            commits: s.behind,
+            line: format!("Merged {} change(s) from {name}.", s.behind),
+        }),
         Err(e) => {
             // Name the files both sides changed, before the merge is undone.
             let both: Vec<String> = run(root, &["diff", "--name-only", "--diff-filter=U"])
@@ -383,10 +437,11 @@ pub fn commit(root: &Path, paths: &[String], message: &str) -> Result<(), String
 }
 
 /// Commit exactly `paths` (new, changed or deleted files; nothing else that has changed), then
-/// bring in the remote's changes and push. With no paths, pushes what is already committed.
-pub fn publish(root: &Path, paths: &[String], message: &str) -> Result<String, String> {
+/// bring in the remote's changes and push. With no paths, pushes what is already committed. Answers
+/// with what was done, in a line, and how many commits came in on the way.
+pub fn publish(root: &Path, paths: &[String], message: &str) -> Result<Pulled, String> {
     before_push(root, paths)?;
-    let mut said = Vec::new();
+    let (mut said, mut commits) = (Vec::new(), 0);
     if !paths.is_empty() {
         commit(root, paths, message)?;
         said.push(format!("Committed {} file(s).", paths.len()));
@@ -395,12 +450,17 @@ pub fn publish(root: &Path, paths: &[String], message: &str) -> Result<String, S
     let (name, _) = s.remote.clone().ok_or("this vault has no remote to publish to")?;
     // The remote may have moved on (another computer, a cloud edit): take that in first.
     if fetch(root).is_ok() && status(root)?.behind > 0 {
-        said.push(pull(root)?);
+        let came = pull(root)?;
+        commits = came.commits;
+        said.push(came.line);
     }
     run(root, &["push", &name, &format!("HEAD:refs/heads/{}", s.branch)])?;
     said.push(format!("Published to {name}."));
     after_push(root, paths);
-    Ok(said.join(" "))
+    Ok(Pulled {
+        commits,
+        line: said.join(" "),
+    })
 }
 
 /// Ask the plugins' `publish.before` gates; a refusal stops the push.
@@ -409,7 +469,7 @@ pub fn before_push(root: &Path, paths: &[String]) -> Result<(), String> {
     let cx = HookCx {
         root: Some(root),
         files: paths,
-        ..HookCx::new(crate::PUBLISH_BEFORE)
+        ..HookCx::new(crate::BEFORE)
     };
     hook::gate(&cx).map_err(|r| format!("not published: {r}"))
 }
@@ -417,7 +477,7 @@ pub fn before_push(root: &Path, paths: &[String]) -> Result<(), String> {
 /// Tell the plugins' `publish.done` hooks; their edits are one undoable change (not pushed).
 pub fn after_push(root: &Path, paths: &[String]) {
     use lorewright_core::hook::{self, HookCx};
-    if !hook::listening(crate::PUBLISHED) {
+    if !hook::listening(crate::DONE) {
         return;
     }
     let Ok(vault) = lorewright_core::Vault::open(root) else {
@@ -430,7 +490,7 @@ pub fn after_push(root: &Path, paths: &[String]) {
         vault: Some(&vault),
         schema: schema.as_ref(),
         files: paths,
-        ..HookCx::new(crate::PUBLISHED)
+        ..HookCx::new(crate::DONE)
     };
     if hook::event(&cx, &mut ops) {
         let plan = ops.plan();

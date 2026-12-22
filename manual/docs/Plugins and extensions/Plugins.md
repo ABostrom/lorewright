@@ -8,7 +8,7 @@ see_also:
   - "[[lorewright plugins]]"
 covers:
   - crates/plugin/src/**
-verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
+verified_at: 1694191a79cb27494d0d8fdced85312450487024
 ---
 # Plugins
 
@@ -42,6 +42,7 @@ by default.
 | [[Generate plugin]] | tool | yes | Generate panel |
 | [[Handout plugin]] | view | yes | Handout panel; `handout`, `handouts` |
 | [[Export plugin]] | tool | yes | `export` (JSON, Foundry VTT) |
+| [[Git and sync]] | tool | yes | keeps the vault in step with its git remote, for the next two |
 | [[Publish plugin]] | tool | yes | Publish button and panel; `status`, `pull`, `publish`, `sync` |
 | [[Lore rules]] | rules | yes | `alias-clash`, `self-link` |
 | [[RPG world pack]] | world | no | 34 traits for a tabletop world |

@@ -433,6 +433,26 @@ await test("2.0 panels take the old ones' places when they are switched on", asy
   grab("desktop-new-graph");
 });
 
+await test("the 2.0 History and Publish panels read git through the app", async () => {
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  writeFileSync(file, readFileSync(file, "utf8") + "\nThe ferry sank.\n");
+  await sleep(1500);
+  await clickText("Greyvale", { before: 330 });
+  await openView("History");
+  await clickText("First draft", { right: 340 });
+  await waitFor("Put back", 15000, { right: 340 });
+  await sleep(500);
+  grab("desktop-new-history");
+  await clickText("Put back", { right: 340 });
+  const end = Date.now() + 5000;
+  while (Date.now() < end && readFileSync(file, "utf8").includes("sank")) await sleep(200);
+  assert(!readFileSync(file, "utf8").includes("sank"), "the old version was never put back");
+  // The app looks at git by itself, and the button in the bottom bar opens the panel.
+  await clickText("Publish", { right: 1180, below: 900 });
+  await waitFor("ticked to publish", 15000, { right: 340 });
+  grab("desktop-new-publish");
+});
+
 await test("the app logged no errors", async () => {
   const errs = appLog.split("\n").filter((l) => /\b(ERROR|panicked)\b/.test(l));
   assert(errs.length === 0, errs.slice(0, 5).join("\n"));
