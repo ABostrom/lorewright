@@ -237,6 +237,16 @@ fn a_menu_opens_on_a_right_click(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_command_says_which_shape_it_is_about(cx: &mut TestAppContext) {
+    let mut b = gallery("canvas", cx);
+    b.click("board");
+    b.keys("tab n");
+    b.heard("Command count on dot-0 in board");
+    b.keys("tab n");
+    b.heard("Command count on dot-1 in board");
+}
+
+#[gpui_kit::test]
 fn a_crash_stops_only_the_panel(cx: &mut TestAppContext) {
     let mut b = gallery("trouble", cx);
     b.click("crash");
