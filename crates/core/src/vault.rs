@@ -7,8 +7,9 @@ use walkdir::WalkDir;
 
 use crate::note::Note;
 
-/// Folders that never hold notes. `.obsidian` is Obsidian's and is never read.
-pub const SKIP_DIRS: &[&str] = &[".obsidian", ".smart-connections", ".trash"];
+/// Files at the top of a repository that tell AI agents how to work in it. `lorewright agents --write`
+/// writes two of them, and in a vault with no `docs/` they lie among the notes without being any.
+const FOR_AGENTS: &[&str] = &["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
 
 #[derive(Clone)]
 pub struct Vault {
@@ -37,8 +38,10 @@ pub enum Target {
     Note(usize),
 }
 
-fn is_skipped(name: &str) -> bool {
-    SKIP_DIRS.contains(&name)
+/// Hidden folders never hold notes: `.obsidian` is Obsidian's, `.trash` what was deleted, `.claude` and
+/// `.agents` an agent's skills.
+fn is_hidden(name: &str) -> bool {
+    name.starts_with('.')
 }
 
 impl Vault {
@@ -149,7 +152,11 @@ impl Vault {
         // that say nothing of their own order would change with it.
         let walker = WalkDir::new(&docs).sort_by_file_name();
         let walker = walker.into_iter().filter_entry(|e| {
-            !(e.file_type().is_dir() && e.depth() > 0 && is_skipped(&e.file_name().to_string_lossy()))
+            let name = e.file_name().to_string_lossy();
+            match e.file_type().is_dir() {
+                true => e.depth() == 0 || !is_hidden(&name),
+                false => docs != root || e.depth() > 1 || !FOR_AGENTS.contains(&name.as_ref()),
+            }
         });
         for entry in walker.filter_map(Result::ok) {
             let p = entry.path();
@@ -170,7 +177,7 @@ impl Vault {
                 return true;
             }
             let n = e.file_name().to_string_lossy();
-            !(is_skipped(&n) || n.starts_with('.') || n == "node_modules" || n == "__pycache__")
+            !(is_hidden(&n) || n == "node_modules" || n == "__pycache__")
         });
         for entry in walker.filter_map(Result::ok) {
             if entry.file_type().is_file() {
@@ -601,6 +608,33 @@ mod closest_tests {
 #[cfg(test)]
 mod resolve_tests {
     use super::{Target, Vault};
+
+    #[test]
+    fn what_is_there_for_agents_is_not_a_note() {
+        let notes = |files: &[&str]| {
+            let d = tempfile::tempdir().unwrap();
+            for f in files {
+                let p = d.path().join(f);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(p, "# Text\n").unwrap();
+            }
+            let vault = Vault::open(d.path()).unwrap();
+            let mut names: Vec<String> = vault.notes.iter().map(|n| n.rel.clone()).collect();
+            names.sort();
+            names
+        };
+        let flat = [
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".claude/skills/lorewright/SKILL.md",
+            ".agents/skills/lorewright/SKILL.md",
+            "Index.md",
+            "People/GEMINI.md",
+        ];
+        assert_eq!(notes(&flat), ["Index.md", "People/GEMINI.md"]);
+        // With the notes in a folder of their own, a note there may have any name.
+        assert_eq!(notes(&["AGENTS.md", "docs/AGENTS.md"]), ["AGENTS.md"]);
+    }
 
     #[test]
     fn a_dot_in_a_note_name_is_not_an_extension() {

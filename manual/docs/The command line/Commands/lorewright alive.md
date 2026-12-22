@@ -29,8 +29,8 @@ Who was alive at a date (or during a note's span).
 ## Examples
 
 ```
-lorewright alive "2A 450"
-lorewright alive "The Sundering" --where 'affiliation contains [[House Orien]]'
+lorewright alive 212
+lorewright alive "The Drowning" --where 'affiliation contains [[Tidewardens]]'
 ```
 
 ## Notes

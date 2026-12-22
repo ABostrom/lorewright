@@ -36,5 +36,6 @@ has no rules or panels of its own: it only tells the core which lines the player
 
 ## Switching it off
 
-`gm-notes = false` in the [[Plugins file]], and "Behind the screen" parts are printed like any
-other text.
+`gm-notes = false` in the [[Plugins file]], and nothing knows what "Behind the screen" means any more. Public
+output is refused until it is on again, unless you pass `--allow-unhidden`
+([[Hiding from the public]]).

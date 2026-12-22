@@ -19,13 +19,13 @@ uses:
    right-click and pick **Make it a secret truth** (or **Make it a false claim**, **Make it an
    open question**); they become the callout, with an id.
 2. Write what people say instead as a `[!claim]` with `truth:: false`, and list the holders:
-   `told_by:: [[War Council]] (lie)`, `believed_by:: [[Imperial scholars]]`.
-3. Open the [[Claims panel]]: the War Council shows as lying (red), the scholars as fooled (amber).
-4. **See as** a scholar: the note as they'd tell it, secrets gone, the claim told as fact.
+   `told_by:: [[Tobias Quill]] (lie)`, `believed_by:: [[Salt Company]]`.
+3. Open the [[Claims panel]]: Tobias Quill shows as lying (red), the Salt Company as fooled (amber).
+4. **See as** the Salt Company: the note as they'd tell it, secrets gone, the claim told as fact.
 5. Put shared beliefs on the group: everyone with that `affiliation`, `race` or `culture` inherits
    them.
 
 ```
 lorewright lies
-lorewright view-as "Imperial scholars" Kas
+lorewright view-as "Salt Company" "The Drowning"
 ```

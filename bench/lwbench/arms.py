@@ -1,10 +1,10 @@
 """Arms: ways an agent could answer a task. Each runs real commands in the vault and keeps every
 command and its output, so cost is measured on what an agent would have read.
 
-  naive-grep  the same, written the way a hurried first try is: exact-case patterns, a link
-              and a plain mention on one line counted as linked
-  grep        the careful baseline: find, grep and cat, used the way a good agent uses them
+  grep        link-aware grep: find, grep and cat, allowing for the ways a link can be written
               (narrow patterns, -l where it only needs file names, reading only what it must)
+  naive-grep  literal grep: the same without those allowances. Exact-case patterns, and a line
+              that links a note and also names it counts as linked
   lorewright  the Lorewright CLI, reading its --json output (more verbose than its text output,
               so this arm's cost is if anything overstated)
   lorewright-text  the same commands, costed on their text output
@@ -126,7 +126,6 @@ class Grep:
         return frozenset(vals)
 
     def refs(self, sh, note):
-        p = self.find(sh, note)
         pat = r"\[\[" + re.escape(note) + r"(\||#|\]\])"
         out = sh(f"grep -rliE --include='*.md' {q(pat)} docs")
         return frozenset(stem(x) for x in out.split("\n") if x.strip() and stem(x) != note)
@@ -187,7 +186,6 @@ class Grep:
 
     def filter(self, sh, kind, f1, x, f2, y):
         p1 = "^" + f1 + r': "\[\[' + re.escape(x) + r'(\||\]\])'
-        files = sh(f"grep -rlE --include='*.md' {q(p1)} docs").split()
         files = [f for f in sh(f"grep -rlE --include='*.md' {q(p1)} docs").split("\n") if f.strip()]
         if not files:
             return frozenset()
@@ -249,8 +247,8 @@ class Grep:
 
 
 class Naive(Grep):
-    """The grep arm as a hurried agent writes it on a first try: exact-case patterns, and the
-    shortcuts that look right on a small vault. Everything else is as the careful arm."""
+    """Literal grep: matches a note's name exactly as typed, and drops any line that links the note
+    when looking for plain mentions. Everything else is as link-aware grep."""
     name = "naive-grep"
 
     def refs(self, sh, note):

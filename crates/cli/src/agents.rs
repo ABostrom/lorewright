@@ -851,9 +851,9 @@ lorewright undo                                               # take the last ch
 Many changes as one (`lorewright apply --help` lists every op):
 ```
 lorewright apply - <<'EOF'
-{"op":"new","traits":["@kind@"],"name":"@plain@"}
+{"op":"new","traits":["@kind@"],"name":"@plain@"@in@}
 {"op":"set","note":"@plain@","field":"@link@","values":["@target@"]}
-{"op":"write","note":"@plain@","text":"What there is to say."}
+{"op":"write","note":"@plain@","whole":true,"text":"What there is to say."}
 {"op":"add","where":"@bulkwhere@","field":"tags","items":["new"]}
 EOF
 ```
@@ -863,6 +863,22 @@ Check and mend:
 lorewright check --summary
 lorewright check --only @only@ --json        # each finding has an id and its fixers
 lorewright fix <id> --dry-run                # or fix <id>=<fixer>, or fix --all
+```
+
+Anything bigger, as a script. These commands are the whole interface, so there is no server to connect
+to: read with `--json`, work out the changes in code, and send them as one `apply`:
+```python
+import json, subprocess
+
+def lorewright(*args, stdin=None):
+    done = subprocess.run(["lorewright", *args, "--json"], input=stdin, capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        raise SystemExit(done.stdout + done.stderr)
+    return json.loads(done.stdout)
+
+notes = lorewright("query", "@kind@ && !tags")
+steps = [{"op": "add", "note": n["name"], "field": "tags", "items": ["to-sort"]} for n in notes]
+print(lorewright("apply", "-", "--dry-run", stdin="\n".join(map(json.dumps, steps))))
 ```
 "#;
 
@@ -879,7 +895,7 @@ list`) are named queries: `--view <name>` wherever `--where` is taken.
 
 ## Output and exit codes
 
-- `0`: done. `1`: a change was refused, or `check` found errors. `2`: the command failed
+- `0`: done. `1`: a change was refused, or `check` found anything, warnings included. `2`: the command failed
   (`error: ...` on stderr; with `--json`, `{"error": "..."}` on stderr).
 - Read commands print short text, or one JSON value with `--json`.
 "#;

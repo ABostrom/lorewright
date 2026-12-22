@@ -26,7 +26,7 @@ A note's headings with line counts: a map of a long note before reading part of 
 ## Examples
 
 ```
-lorewright outline "Lion's Rest"
+lorewright outline Harrowmouth
 ```
 
 ## Notes

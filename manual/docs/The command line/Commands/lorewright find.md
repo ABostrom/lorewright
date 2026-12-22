@@ -35,8 +35,9 @@ Lines come grouped by note, the best match first, each under the heading it sits
 ## Examples
 
 ```
-lorewright find "salt road"
-lorewright find tilsim --where faction
+lorewright find "sea walls"
+lorewright find gate --where event
+lorewright find who paid for the gate
 ```
 
 ## Notes

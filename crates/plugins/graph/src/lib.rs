@@ -39,7 +39,8 @@ impl Plugin for Graph {
 lorewright around "One note" --depth 2           # everything within two links of it
 lorewright chains "One note" "Another"       # how two notes are connected
 lorewright find "two words"                  # every line with these words, best notes first
-lorewright find who betrayed the reeve       # no such line? the notes that come nearest"#
+lorewright find who betrayed the reeve       # no such line? the notes that come nearest
+lorewright around "One note" --depth 1 --json    # the rest of an answer is often one link from the best match"#
     }
 }
 

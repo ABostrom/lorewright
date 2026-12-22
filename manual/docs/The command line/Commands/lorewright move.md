@@ -32,8 +32,8 @@ Links are by name, so none change
 ## Examples
 
 ```
-lorewright move "Ashwick Ford" Places/Vasir
-lorewright move Places/Vasir --where 'settlement && province == [[Vasir]]'
+lorewright move "Ashwick Ford" Places/Greyfen
+lorewright move Places/Greyfen --where 'settlement && province == [[Greyfen]]'
 ```
 
 ## Notes

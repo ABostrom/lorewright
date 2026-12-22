@@ -425,7 +425,7 @@ lorewright new <traits> <name> [--in <folder>] [--set <field=value>] [--from <no
 - `<traits>`: Comma-separated traits; the first decides the template's body
 - `<name>`: The new note's name
 - `--in <folder>`: Folder under docs/. Without it (or --from), where notes of its first trait mostly live
-- `--set <field=value>`: field=value, one or more (`--set race=Leonin house="House Medani"`); lists split on ';' (repeatable)
+- `--set <field=value>`: field=value, one or more (`--set size=village province="The High Downs"`); lists split on ';' (repeatable)
 - `--from <note>`: Make it in the context of this note: a character from a house gets the house and affiliation, a settlement from a region gets the province and continent, and the folder is where that kind of note already lives nearest it
 
 ```
@@ -1280,7 +1280,7 @@ Changes: nothing (read only). From: plugin lineage.
 
 ### titles
 
-characters' titles ("Reeve of Old Ashstead"); without a note, every character with a role
+characters' titles ("Reeve of Millford"); without a note, every character with a role
 
 ```
 lorewright titles [note]
@@ -1289,7 +1289,7 @@ lorewright titles [note]
 ```
 Arguments:
   [note]      a character; leave it out for every character with a role
-How each role reads in its culture ("Reeve of Old Ashstead"), from role, role_of and the
+How each role reads in its culture ("Reeve of Millford"), from role, role_of and the
 vault's .lorewright/roles.toml.
 ```
 

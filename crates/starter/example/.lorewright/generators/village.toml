@@ -1,0 +1,14 @@
+# A hamlet or a village, started from the region it stands in.
+description = "A hamlet or village"
+makes = ["settlement"]
+name = { names = "saltreach", kind = "place" }
+
+# What the note it starts from hands on: a new village stands in that region, under the same rule.
+[from.region]
+province = "it"
+controlled_by = "its.controlled_by"
+
+[fields]
+# At a point on the map there is no note to start from: the ground says which region it is.
+province = { copy = "here.region" }
+size = { table = { hamlet = 2, village = 3 } }

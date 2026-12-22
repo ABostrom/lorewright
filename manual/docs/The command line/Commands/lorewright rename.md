@@ -32,7 +32,7 @@ Rename a note and fix every link to it.
 
 ```
 lorewright rename Ashwick "Ashwick Ford"
-lorewright rename Ashwick "Ashwick Ford" --alias
+lorewright rename Millford "Old Millford" --alias
 ```
 
 ## Notes

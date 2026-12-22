@@ -36,7 +36,7 @@ anything not yet written can be placed later.
 
    ```
    lorewright maps place world "Ashwick" --near 0.42,0.61   # a free spot on dry land near there
-   lorewright maps fill 0.19,0.69 --save "Vasir"
+   lorewright maps fill 0.19,0.69 --save "Greyfen"
    lorewright build                                         # every place map, the World Map note
    ```
 

@@ -72,9 +72,9 @@ unless `--allow-unhidden` is given.
 ```
 lorewright handouts                                  # every handout note: campaign, format, style
 lorewright handouts --from "Session 2 - The North Road" --export pdf   # every handout a session links to
-lorewright handouts --campaign Zahirah --export png  # a campaign's
-lorewright handout "The Khadi's Summons"             # PDF to exports/handouts/
-lorewright handout "Magic in Thraysia" --out m.png   # the kind follows the extension
+lorewright handouts --campaign "The Broken Wall" --export png  # a campaign's
+lorewright handout "A Letter from Wren"             # PDF to exports/handouts/
+lorewright handout "A Letter from Wren" --out m.png   # the kind follows the extension
 lorewright handout <note> --style notice --title --html
 lorewright handout <note> --check                    # only the report: names not in reveals, hidden notes
 ```

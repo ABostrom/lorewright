@@ -28,4 +28,4 @@ small typos are forgiven, so you can describe a note you only half remember.
 
 Click a hit to open the note at that line. Case and apostrophes don't matter. Put a phrase in
 quotes to find it exactly as written. For structured
-questions ("towns in Vasir with no ruler") use [[Queries]] instead.
+questions ("towns in Greyfen with no ruler") use [[Queries]] instead.

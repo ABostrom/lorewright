@@ -20,8 +20,8 @@ one change:
 ```
 lorewright retype --where 'feature && kind contains forest' --add region --dry-run
 lorewright retype --where 'feature && kind contains forest' --add region
-lorewright set --where 'settlement && province == [[Vasir]]' continent Pyrosia
-lorewright add tags reviewed --where 'waterway && continent == [[Pyrosia]]'
+lorewright set --where 'settlement && province == [[Greyfen]]' controlled_by Tidewardens
+lorewright add tags reviewed --where 'waterway && kind == river'
 lorewright remove tags draft --where 'status == canon'
 ```
 

@@ -47,5 +47,7 @@ players is hidden from the public too.
 | [[GM notes]] | "Behind the screen" sections and callouts, from the players |
 | [[Knowledge]] | secret `[!truth]` callouts whole, and the stance lines of claims and accounts |
 
-Switch a plugin off and its parts are printed. A new plugin can hide its own markup
+While one of these is switched off, its marks mean nothing, so `lorewright site --public`, a public
+export and a handout are refused rather than let a secret out. `--allow-unhidden` makes them anyway,
+for a vault that has no secrets of that kind. A new plugin can hide its own markup
 the same way ([[Write a plugin in Rust]]).
