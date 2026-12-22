@@ -373,6 +373,22 @@ fn the_camera_is_told_once_it_rests_and_only_when_watched(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn a_watched_canvas_tells_its_size_and_a_new_one(cx: &mut TestAppContext) {
+    let mut b = bench(board(vec![layer("dots", 1)]).prop("watch-camera", true), cx);
+    b.wait(200);
+    let size_told = |b: &Bench| match b.heard.take().as_slice() {
+        [Event::Camera { width, height, .. }] => (*width, *height),
+        other => panic!("{other:?}"),
+    };
+    let (wide, high) = size_told(&b);
+    assert!(wide > 700. && high > 500., "{wide} x {high}");
+    b.cx.simulate_resize(size(px(400.), px(600.)));
+    b.cx.run_until_parked();
+    b.wait(200);
+    assert_eq!(size_told(&b), (wide - 400., high));
+}
+
+#[gpui_kit::test]
 fn a_drag_is_told_once_a_frame_and_its_end_always(cx: &mut TestAppContext) {
     let mut b = bench(board(vec![layer("dots", 1)]), cx);
     let told = |b: &Bench| -> Vec<(bool, i32)> {

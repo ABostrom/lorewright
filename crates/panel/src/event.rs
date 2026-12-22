@@ -114,9 +114,13 @@ pub enum Event {
         shape: String,
         at: Point,
     },
+    /// A canvas with `watch-camera` came to rest somewhere else, or has another size: `width` and
+    /// `height` are its pixels. Comes once when it is first drawn, too.
     Camera {
         canvas: String,
         camera: Camera,
+        width: f32,
+        height: f32,
     },
     /// A dialog or popover was closed without a button.
     Dismissed {
