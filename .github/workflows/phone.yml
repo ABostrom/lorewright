@@ -15,7 +15,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: phone-${{ github.ref }}
   cancel-in-progress: true
@@ -84,32 +83,3 @@ jobs:
           name: phone-screenshots
           path: mobile/shots
           if-no-files-found: ignore
-
-  # TEMPORARY, not to be merged.
-  stress:
-    needs: android
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        apk: ["51115607366", new]
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          id=${{ matrix.apk }}; [ $id = new ] && id=${{ github.run_id }}
-          gh run download $id -n lorewright-android -D mobile
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: default
-          arch: x86_64
-          profile: pixel_7
-          disable-animations: true
-          working-directory: mobile
-          script: python3 try-apk.py lorewright.apk

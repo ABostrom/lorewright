@@ -47,6 +47,9 @@ def wait(what, match, seconds=60):
         now = screen()
         if clear_away(now):
             continue
+        if any("GitHub is asking for a pause" in w for w, *_ in now):
+            shot("failed")
+            sys.exit(f"FAILED: GitHub is limiting this machine's address, before {what}. Not the app: run the job again")
         for item in now:
             if match(item):
                 print("ok:", what, flush=True)
@@ -108,9 +111,6 @@ def search_and_read(tag):
     shot(f"{tag}-note")
 
 
-adb("wait-for-device")
-adb("install", "-r", sys.argv[1])
-adb("shell", "cmd", "uimode", "night", "no")  # the phone in light mode; the app stays dark
 def leaving():
     """Back on the first screen shows the phone's home screen, with the app still open behind it."""
     for _ in range(30):
@@ -125,6 +125,9 @@ def leaving():
     print("ok: Back leaving the app", flush=True)
 
 
+adb("wait-for-device")
+adb("install", "-r", sys.argv[1])
+adb("shell", "cmd", "uimode", "night", "no")  # the phone in light mode; the app stays dark
 start = ("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 adb(*start)
 tap(wait("the first screen", field, 120))
