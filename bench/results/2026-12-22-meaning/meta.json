@@ -1,0 +1,39 @@
+{
+ "lorewright": "main c945926 (recall: search-by-meaning 0.1.0 built from plugins/); find: PR #272 at 6383ccd (ranked find, not yet merged)",
+ "talon": "talon 0.4.6",
+ "tokenizer": "o200k_base (gpt-tokenizer)",
+ "cap": 2500,
+ "resamples": 8,
+ "per": 25,
+ "seed": 2026,
+ "datasets": [
+  {
+   "dataset": "SciFact",
+   "notes": 2500
+  },
+  {
+   "dataset": "NFCorpus",
+   "notes": 2823
+  },
+  {
+   "dataset": "ArguAna",
+   "notes": 2500
+  },
+  {
+   "dataset": "SciDocs",
+   "notes": 2500
+  },
+  {
+   "dataset": "FiQA",
+   "notes": 2500
+  },
+  {
+   "dataset": "HotpotQA",
+   "notes": 2500,
+   "links": 1238,
+   "pairs_linked": 169
+  }
+ ],
+ "sidecar": "bench/lwbench/sidecar.py: fastembed BAAI/bge-small-en-v1.5 (texts cut to 1,200 chars) + Xenova/ms-marco-MiniLM-L-6-v2 reranker; no chat model",
+ "machine": "4-core Intel Xeon 2.1 GHz cloud VM, no GPU"
+}

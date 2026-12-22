@@ -31,6 +31,15 @@ critical difference diagrams.
 The write-up is [paper/paper.md](paper/paper.md); `python3 paper/build.py results/<date>` fills its
 numbers from a results folder and writes the site in `paper/site/`.
 
+## Search by meaning on public question sets
+
+`python3 -m lwbench meaning` (lwbench/meaning.py) turns six public question sets (SciFact, NFCorpus,
+ArguAna, SciDocs and FiQA from BEIR, and HotpotQA with its paragraph links kept) into vaults and
+compares search by meaning, ranked `find`, their fusion, search followed by links, grep, talon
+(hybrid, on a local model server: `python3 -m lwbench.sidecar`) and a bge-small reference. Results:
+[results/2026-12-22-meaning/MEANING.md](results/2026-12-22-meaning/MEANING.md); paper Section 6.
+The sets are fetched from Hugging Face, not kept here (see each set's licence).
+
 A second suite times Lorewright's commands and measures their peak memory as vaults grow.
 
 ## Latest results (22 Dec 2026)

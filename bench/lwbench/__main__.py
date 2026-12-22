@@ -5,6 +5,7 @@
   report  REPORT.md and charts from a results folder
   all     run + perf + report into one folder (the full study; about an hour on a laptop)
   archive the named datasets (vaults, questions, answers) and MANIFEST.tsv
+  meaning search by meaning on public question sets (see lwbench/meaning.py)
   quick   a small run that fails if the Lorewright arm is not exactly right (used by CI)
 """
 from __future__ import annotations
@@ -13,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import archive, arms, perf, report, run
+from . import archive, arms, meaning, perf, report, run
 from .profiles import PROFILES
 
 
@@ -49,6 +50,8 @@ def main():
         report.main(rest)
     elif cmd == "archive":
         archive.main(rest)
+    elif cmd == "meaning":
+        meaning.main(rest)
     elif cmd == "quick":
         return quick(rest)
     elif cmd == "all":

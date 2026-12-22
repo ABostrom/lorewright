@@ -9,7 +9,7 @@ Aaron Bostrom
 
 ## Abstract
 
-Coding agents such as Claude Code work through a shell. To find something in a knowledge base kept as linked Markdown notes (a game world, an engineering wiki, a team handbook, research notes) they call the command-line tools that are installed: almost always `grep`, `find` and `cat`, and sometimes a vault tool added for the purpose. There is, however, no shared set of problems on which to compare such tools. We address this by introducing the Linked Notes Archive, 15 generated datasets drawn from five kinds of knowledge base at three sizes, each with three resamples, in which every question has an exact answer computed from the generating graph. The research question addressed is whether a tool built from the ground up for agents, one that reads the typed links in the notes, is more accurate and cheaper than the tools an agent has today. The methods are scripted: we measure what each tool returns and what that output costs to read, not how well a model uses it. We compare five command-line methods over 405 problems (360 that every method can attempt): two forms of text search, an existing agent-oriented vault tool (talon), and two output forms of Lorewright, the tool we built. Lorewright answered every question exactly. Careful text search reached a mean F1 of 0.953, hurried text search 0.898, and talon 0.846 on the 88% of questions it has commands for, because its link graph holds only the links in the prose and not those in typed fields. Ranked over problems, Lorewright is significantly cheaper than every other method (Friedman and Nemenyi tests, alpha 0.05): careful text search read a median of 3.8x as many tokens per question (95% CI 3.6x to 4.0x) and talon 3.4x. It is not significantly more accurate than careful text search, which is exact on most problems it can finish; its failures are concentrated in questions that follow links through large vaults, where the cost of finding the answer grows with the size of the vault. Running the archive also exposed two defects in Lorewright, both since fixed. The archive, the code and all results are open.
+Coding agents such as Claude Code work through a shell. To find something in a knowledge base kept as linked Markdown notes (a game world, an engineering wiki, a team handbook, research notes) they call the command-line tools that are installed: almost always `grep`, `find` and `cat`, and sometimes a vault tool added for the purpose. There is, however, no shared set of problems on which to compare such tools. We address this by introducing the Linked Notes Archive, 15 generated datasets drawn from five kinds of knowledge base at three sizes, each with three resamples, in which every question has an exact answer computed from the generating graph. The research question addressed is whether a tool built from the ground up for agents, one that reads the typed links in the notes, is more accurate and cheaper than the tools an agent has today. The methods are scripted: we measure what each tool returns and what that output costs to read, not how well a model uses it. We compare five command-line methods over 405 problems (360 that every method can attempt): two forms of text search, an existing agent-oriented vault tool (talon), and two output forms of Lorewright, the tool we built. Lorewright answered every question exactly. Careful text search reached a mean F1 of 0.953, hurried text search 0.898, and talon 0.846 on the 88% of questions it has commands for, because its link graph holds only the links in the prose and not those in typed fields. Ranked over problems, Lorewright is significantly cheaper than every other method (Friedman and Nemenyi tests, alpha 0.05): careful text search read a median of 3.8x as many tokens per question (95% CI 3.6x to 4.0x) and talon 3.4x. It is not significantly more accurate than careful text search, which is exact on most problems it can finish; its failures are concentrated in questions that follow links through large vaults, where the cost of finding the answer grows with the size of the vault. Running the archive also exposed two defects in Lorewright, both since fixed. On six public question sets asked in other words, where no answer is exact, Lorewright's search by meaning was about as accurate as ranked word search and below a neural embedding model with a reranker, while needing no index or model server; following the vault's links from the first notes found raised the share of two-note questions with both notes in the first ten from 73% to 96%. The archive, the code and all results are open.
 
 ## 1. Introduction
 
@@ -24,10 +24,11 @@ The research question addressed is whether a search tool that reads the typed li
 - **The Linked Notes Archive.** We define 15 datasets of linked-note knowledge bases from five domains at three sizes, with three resamples each, in which every question has an exact, machine-checkable answer computed from the graph that generated the notes (Section 3). The datasets are rebuilt byte for byte from a seed and published with checksums.
 - **Problems.** We define nine task families at three levels of difficulty, from looking up a field to finding every unlinked mention of a note in the whole vault, and generate five instances of each on every dataset resample (Section 3.4).
 - **An experimental evaluation.** We compare five command-line methods, two forms of text search, an existing agent-oriented vault tool and two output forms of Lorewright, on accuracy and on cost, using average ranks over problems, the Friedman and Nemenyi tests, pairwise tests and bootstrap intervals (Sections 4 and 5).
-- **An analysis of errors.** We classify every wrong answer by cause, and report the two defects in the tool that the archive exposed (Section 6).
+- **Questions in other words.** We turn six public question sets (five from BEIR, and HotpotQA with its links kept) into vaults and compare nine methods, including search by meaning and search combined with links (Section 6).
+- **An analysis of errors.** We classify every wrong answer by cause, and report the two defects in the tool that the archive exposed (Section 7).
 - **Open code and data.** The generator, the methods, the evaluation and all raw results are open source.
 
-The remainder of this paper is organised as follows. Section 2 gives the background and related work. Section 3 describes the archive and the problems. Section 4 describes the methods compared and the experimental methodology. Section 5 presents the results and Section 6 the analysis of errors. Section 7 discusses threats to validity, and Section 8 concludes and describes future work.
+The remainder of this paper is organised as follows. Section 2 gives the background and related work. Section 3 describes the archive and the problems. Section 4 describes the methods compared and the experimental methodology. Section 5 presents the results. Section 6 compares search by meaning, word search and their combination with links on six public question sets asked in other words. Section 7 analyses the errors, Section 8 discusses threats to validity, and Section 9 concludes and describes future work.
 
 ## 2. Background and related work
 
@@ -302,7 +303,87 @@ Given enough commands, careful grep finds the path: at 1,000 notes every questio
 
 Every command grows more slowly than the vault (all exponents are below 1), and every command except `chains` completes in under a second at 20,000 notes. The graph commands (`refs`, `around`, `chains`) take two to four times as long as the others at 20,000 notes and about four times the memory; we believe this is because the link index stores the fields of each pair of notes three times. A single `grep -r` pass is faster than any Lorewright command, but the multi-hop questions in Section 5.2 needed a median of 44 commands each.
 
-## 6. Analysis of errors
+## 6. Questions in other words: search by meaning
+
+Every question in the archive has one exact answer, which favours exact tools. People more often ask for a note they half remember, in words the note may not use. To study this kind of question without writing the questions ourselves, we turned six public question sets into vaults and compared nine methods on them, including Lorewright's optional search-by-meaning plugin and two ways of combining search with the vault's links.
+
+### 6.1 Datasets
+
+Five sets come from the BEIR benchmark (Thakur et al., 2021): SciFact (scientific claims and the abstracts that support or refute them), NFCorpus (questions about nutrition and medical documents), ArguAna (arguments and their counter-arguments), SciDocs (paper titles and the papers they cite) and FiQA (financial questions and forum answers). Each gives questions written by people and the documents judged relevant to each. The sixth is HotpotQA (Yang et al., 2018): we take bridge questions from its distractor development set, each of which needs two Wikipedia paragraphs, the first naming the subject of the second. Where a paragraph names the title of another paragraph in the vault, we write the name as a link, as Wikipedia links it, so this vault has a link graph; 169 of the 200 question pairs are linked this way. The BEIR documents have no links between them.
+
+Each document becomes a note, named by its title. Each vault holds every document judged relevant to the questions asked, made up to 2,500 notes with others drawn at random (NFCorpus holds 2,823, its relevant documents alone exceeding the cap); this keeps the time needed to embed every note on a CPU within bounds, and makes the task easier than the full sets, so scores here are not comparable with published BEIR scores. From each set we draw 200 test questions with a fixed seed and split them into 8 resamples of 25; as in the archive, a problem is one resample, giving 48 problems. Nothing was tuned on these questions: every setting below was fixed before the first run.
+
+### 6.2 Methods
+
+Each method returns its best ten notes, best first, for the question as typed.
+
+- **Search by meaning** (`lorewright recall`): the plugin. A static word-piece embedding (potion-base-32M, cut to 160 dimensions), averaged over passages of about 80 words, plus a bonus for rare words shared with the question. No index is kept: the vault is read and embedded in memory on every search.
+- **Ranked find** (`lorewright find`): word search ranked by BM25, without a model or a saved index. This is the version in an open pull request (#272), not yet released; the released `find` returns only lines that hold every word, and so almost nothing for a whole question.
+- **Meaning + find**: both, combined by reciprocal rank fusion (k = 60).
+- **Meaning + links** and **find + links** (HotpotQA only): a search gives the starting notes and their scores; Lorewright's `context` command gives the links out of and into the best three; a linked note gains half the score of the best note that links it. For `find`, which gives ranks only, a note's score is one over its place.
+- **grep**: the question's content words (stop words removed), and the files that hold the most of them, in one pipeline.
+- **talon (hybrid)**: talon's full mode, with BM25, embeddings (bge-small-en-v1.5), a cross-encoder reranker (ms-marco-MiniLM-L-6-v2) and its link-graph signal, served by a local model server we wrote to the routes talon expects. There is no chat model, so its LLM query expansion is off.
+- **talon (lexical)**: talon's BM25 and title search alone, as in the archive.
+- **bge-small (reference)**: the embedding model talon uses, on its own: nearest passages by cosine, over the passages talon embedded. It is not a command an agent runs (it needs the model server and an index built in advance), so it is a reference for accuracy and is left out of the cost comparison.
+
+Accuracy is nDCG@10, the usual score for these sets, with the right note first (hit@1), a right note in the first ten (hit@10) and MRR@10 reported alongside. For HotpotQA we also report how often both paragraphs are in the first ten. Cost is the tokens a method's commands print, the commands run, and the seconds each search takes; the time to build an index is reported apart.
+
+### 6.3 Results
+
+Table 7 gives nDCG@10 by dataset. Over the 48 problems (Figure 9) the methods rank: the bge-small reference 2.19, talon (hybrid) 2.97, meaning + find 3.17, ranked find 4.19, search by meaning 4.25, talon (lexical) 4.59 and grep 6.65 (Friedman chi-squared 128.5, Iman-Davenport F 37.9, CD 1.30). Search by meaning is not significantly different from ranked find (W/D/L 26/0/22), talon's lexical mode or talon's hybrid mode, and is significantly better than grep and significantly worse than the reference. Fusing it with ranked find beat either alone on most problems (35/0/13 against each). On the five BEIR sets alone (40 problems, CD 1.43), talon (hybrid) comes closer to the reference (2.35 against 1.98), and talon's lexical mode (4.25) moves ahead of search by meaning (4.42) and ranked find (4.65).
+
+*Table 7. nDCG@10 by dataset (200 questions each).*
+
+| Dataset | Search by meaning | Ranked find | Meaning + find | grep | talon (hybrid) | talon (lexical) | bge-small (reference) |
+|---|---|---|---|---|---|---|---|
+| SciFact | 0.729 | 0.740 | **0.751** | 0.548 | 0.721 | 0.727 | **0.751** |
+| NFCorpus | 0.348 | 0.329 | 0.351 | 0.264 | **0.381** | 0.328 | 0.369 |
+| ArguAna | 0.557 | 0.474 | 0.584 | 0.225 | 0.676 | 0.636 | **0.688** |
+| SciDocs | 0.331 | 0.333 | 0.341 | 0.181 | 0.380 | 0.321 | **0.398** |
+| FiQA | 0.546 | 0.538 | 0.559 | 0.349 | 0.639 | 0.511 | **0.674** |
+| HotpotQA | 0.758 | **0.799** | 0.791 | 0.642 | 0.118 | 0.074 | 0.765 |
+
+![Figure 9](meaning-cd-ndcg.svg)
+
+*Figure 9. Critical difference diagram, nDCG@10, over 48 problems (dataset x resample). Methods joined by a bar are not significantly different (Nemenyi test, alpha 0.05).*
+
+talon returned nothing for 170 of the 200 HotpotQA questions in its hybrid mode, and 181 in its lexical mode. The same question returns results in the ArguAna vault, whose notes are long, and none in the HotpotQA vault, whose paragraphs are short: its word search appears to need every word of the question in one note, and its hybrid mode did not fill the gap. Its HotpotQA scores therefore say more about how it takes a question than about its ranking.
+
+Table 8 gives the HotpotQA results, where both paragraphs are needed. Following links from the best notes found both paragraphs far more often than either search alone: find + links put both in the first ten for 95.5% of questions, against 73.0% for ranked find; meaning + links 87.0%, against 68.5% for search by meaning. Find + links put the right note first as often as ranked find (90%); meaning + links did so slightly less often than search by meaning (77.5% against 82.0%).
+
+*Table 8. HotpotQA: both paragraphs in the first ten, the right note first, and the cost of each question.*
+
+| Method | both in ten | right note first | commands | tokens (median) | seconds (median) |
+|---|---|---|---|---|---|
+| Search by meaning | 0.685 | 0.820 | 1 | 644 | 0.46 |
+| Ranked find | 0.730 | 0.900 | 1 | 722 | 0.09 |
+| Meaning + find | 0.740 | 0.860 | 2 | 2,650 | 0.46 |
+| Meaning + links | 0.870 | 0.775 | 4 | 2,071 | 0.46 |
+| Find + links | **0.955** | 0.900 | 4 | 868 | 0.17 |
+| grep | 0.535 | 0.670 | 1 | 117 | 0.04 |
+| talon (hybrid) | 0.120 | 0.115 | 1 | 23 | 0.02 |
+| bge-small (reference) | 0.730 | 0.785 | n/a | n/a | n/a |
+
+Table 9 gives the cost over all six sets. Every method but the combinations runs one command per question. grep prints least, a list of file names; the others print a passage or line for each note, about 750 to 1,000 tokens. Ranked find took a median 0.14 seconds and search by meaning 0.59, because the plugin reads and embeds the vault on every search; talon (hybrid) took 0.69 seconds a search, but first spent 88 minutes embedding the six vaults on four CPU cores. Search by meaning needs no index and no model server.
+
+*Table 9. Cost per question over all six sets.*
+
+| Method | commands | tokens (median) | seconds (median) | index build, all vaults |
+|---|---|---|---|---|
+| Search by meaning | 1 | 752 | 0.59 | none |
+| Ranked find | 1 | 780 | 0.14 | none |
+| Meaning + find | 2 | 2,906 | 0.76 | none |
+| grep | 1 | 192 | 0.07 | none |
+| talon (hybrid) | 1 | 1,008 | 0.69 | 88 min |
+| talon (lexical) | 1 | 980 | 0.04 | 24 s |
+
+### 6.4 Discussion
+
+On questions asked in other words, a neural embedding model with a reranker is the most accurate single method, as expected; talon, which uses one, ranks second overall and first among the tools. Lorewright's search by meaning, a static embedding with no neural network, is about as accurate as ranked word search over these sets, not better, although the two are right on different questions, so that combining them beats either. This differs from the plugin's own evaluation on a game-world vault, where it was clearly ahead of word search; there its settings were chosen on the same questions it was scored on, and the names of an invented world are words no model has seen, which these sets do not test. The plugin's advantage is what it does not need: no index to build, no model server, and nothing sent off the machine.
+
+The clearest result is the combination of search and links. On questions that need two notes, following the links of the first few notes found raised the share of questions with both notes in the first ten from 73% to 96% for ranked find, at a cost of three more short commands. The links did the work that a better model could not: the second paragraph often shares few words, and little meaning, with the question, but it is linked from the first. This supports building search and the link graph into one tool, and suggests that the best default for an agent is a search followed by a step along the links.
+
+## 7. Analysis of errors
 
 Table 12 lists every wrong answer by method and family. We classified them by cause from their precision, recall and command counts, and by reading a sample of transcripts from each row.
 
@@ -324,15 +405,15 @@ The errors fall into five causes. Careful and hurried grep exhaust their budget 
 
 The archive also exposed two defects in Lorewright. On the first run, its `mentions` command counted a name said inside a longer note's name (`Vel` inside `Vel Harrow`) as a mention. When the product-support profile was added, Lorewright failed to resolve links to notes whose names contain a dot (`[[v1.2.0]]`), treating the part after the last dot as a file extension. Both were fixed before the results reported here, and each now has a regression test. A defect in the careful grep method was found the same way: it located notes with a case-sensitive `find`, so a link written in lower case ended its search. This was corrected, and every result in this paper comes from the corrected method.
 
-## 7. Threats to validity
+## 8. Threats to validity
 
 **No model in the loop.** The methods are scripted, and answers are extracted from tool output by code. The results measure what each tool lets an agent find and what it must read to find it, not what a particular LLM would do. A live agent may choose worse commands, read more than it needs, or misread long output.
 
 **The baselines are ours.** We wrote both text search methods, as well as Lorewright, and the scripts that drive every method. We have tried to make careful grep as good as a skilled agent would be, and corrected it when the archive showed a flaw, but a better text search method is possible: one could, for example, write an `awk` program that builds the link graph in one pass. Such a program would be a graph tool written in `awk`, which is in a sense the point. talon is not ours; we used it as its own agent guide directs, and a different use of its commands might do better on some families, though none can reach the typed links its graph leaves out.
 
-**talon ran in its lexical mode.** talon was run without its embedding search, reranking or query expansion, which need a model server. Its scores are therefore not its full capability on questions about wording. They would not change on questions about links: its link graph, which embedding search does not alter, leaves out typed links.
+**talon ran in its lexical mode on the archive.** On the archive, talon was run without its embedding search, reranking or query expansion, which need a model server. This would not change its scores on questions about links: its link graph, which embedding search does not alter, leaves out typed links. In Section 6 it ran in its hybrid mode, with an embedding model and reranker we chose (small models, to suit a CPU) and without query expansion; larger models would probably score higher.
 
-**Every question has an exact answer.** The archive asks only questions with one correct set of names or one number, which favours exact tools. It has no fuzzy or paraphrased questions ("which notes are about the war in the north?"), where embedding search should do best.
+**Every question has an exact answer.** The archive asks only questions with one correct set of names or one number, which favours exact tools. Section 6 adds questions in other words from public sets, but those are not linked notes, apart from HotpotQA's paragraphs, whose links we made from the titles they name; the vaults were cut to 2,500 notes; and the search-by-meaning plugin was tuned on another vault before this study, though on none of these questions.
 
 **Generated data.** Generated notes are more regular than real ones, and the prose is plainer. This probably makes `unlinked` and `phrase` easier for text search than they would be in practice. The planted problems were chosen from those seen in a real vault, and the proportions were set by hand.
 
@@ -342,11 +423,11 @@ The archive also exposed two defects in Lorewright. On the first run, its `menti
 
 **Hardware.** Times and memory come from one machine and include process start-up.
 
-## 8. Conclusions and future work
+## 9. Conclusions and future work
 
-We have introduced the Linked Notes Archive, 15 datasets of generated linked-note knowledge bases with exact answers, and used it to compare five command-line methods an agent might use. Over 360 problems, Lorewright, a tool built from the ground up for agents, was significantly cheaper than text search and than an existing agent-oriented vault tool, and was exact on every question. The existing tool's weakness was structural rather than one of speed: by building its graph from prose links only, it cannot see the typed links that carry most of a vault's structure. It was not significantly more accurate than careful text search when ranked over problems, because careful text search is exact on most problems it can finish. The difference lies in what it costs to finish: on questions that follow links, careful text search reads one to three orders of magnitude more, and its cost grows with the size of the vault until it runs out of budget. Text search remains the cheaper choice when only a list of names is wanted.
+We have introduced the Linked Notes Archive, 15 datasets of generated linked-note knowledge bases with exact answers, and used it to compare five command-line methods an agent might use. Over 360 problems, Lorewright, a tool built from the ground up for agents, was significantly cheaper than text search and than an existing agent-oriented vault tool, and was exact on every question. The existing tool's weakness was structural rather than one of speed: by building its graph from prose links only, it cannot see the typed links that carry most of a vault's structure. It was not significantly more accurate than careful text search when ranked over problems, because careful text search is exact on most problems it can finish. The difference lies in what it costs to finish: on questions that follow links, careful text search reads one to three orders of magnitude more, and its cost grows with the size of the vault until it runs out of budget. Text search remains the cheaper choice when only a list of names is wanted. On questions asked in other words, search by meaning without a neural network matched ranked word search but not a neural model, and the largest gain came from combining search with the vault's links, which found both notes of a two-note question far more often than any search alone.
 
-The most important piece of future work is to put an LLM in the loop: to give agents the same questions with and without the graph-aware tool, let them choose their own commands, and score their answers against the archive. The archive was built for this, and its questions are already worded in plain English. We also intend to add a second version of the archive with fuzzy and paraphrased questions, scored against hand-checked answers, on which methods with embedding search can be compared fairly; to add further command-line tools as they appear; to add further profiles and larger sizes to the archive; to include real vaults with hand-checked answers; and to add question families about time and about what different notes claim. Finally, the results suggest two improvements to Lorewright itself: an output that lists only names, and a smaller link index.
+The most important piece of future work is to put an LLM in the loop: to give agents the same questions with and without the graph-aware tool, let them choose their own commands, and score their answers against the archive. The archive was built for this, and its questions are already worded in plain English. We also intend to add questions in other words to the archive's own linked vaults, scored against hand-checked answers, so that search by meaning and links can be compared on typed links and not only on prose links; to try search followed by links on more than two steps; to add further command-line tools as they appear; to add further profiles and larger sizes to the archive; to include real vaults with hand-checked answers; and to add question families about time and about what different notes claim. Finally, the results suggest two improvements to Lorewright itself: an output that lists only names, and a smaller link index.
 
 ## Appendix A. Using the archive and reproducing the results
 
@@ -360,6 +441,10 @@ python3 -m lwbench run  --out results/mine         # Sections 5.1 to 5.5
 python3 experiments/budget.py results/mine/budget.jsonl    # Section 5.6
 python3 -m lwbench perf --out results/mine         # Section 5.7
 python3 -m lwbench report results/mine             # tables and figures
+python3 -m lwbench.sidecar &                       # Section 6: local embedding and rerank server (fastembed)
+python3 -m lwbench meaning build --out meaning-vaults
+python3 -m lwbench meaning run --vaults meaning-vaults --out results/mine-meaning
+python3 -m lwbench meaning report results/mine-meaning
 ```
 
 Each dataset resample holds the vault, `truth.json` and `questions.jsonl`, in which every line has the question's family, level, arguments, a plain-English wording and the answer. A new method needs only to answer the questions; its answers can then be scored and ranked with the others.
@@ -367,6 +452,8 @@ Each dataset resample holds the vault, `truth.json` and `questions.jsonl`, in wh
 ## References
 
 - Bagnall, A., Lines, J., Bostrom, A., Large, J. and Keogh, E. (2017). The great time series classification bake off: a review and experimental evaluation of recent algorithmic advances. *Data Mining and Knowledge Discovery*, 31(3), 606–660.
-- Demšar, J. (2006). Statistical comparisons of classifiers over multiple data sets. *Journal of Machine Learning Research*, 7, 1–30.
 - Dau, H. A., Bagnall, A., Kamgar, K., Yeh, C.-C. M., Zhu, Y., Gharghabi, S., Ratanamahatana, C. A. and Keogh, E. (2019). The UCR time series archive. *IEEE/CAA Journal of Automatica Sinica*, 6(6), 1293–1305.
+- Demšar, J. (2006). Statistical comparisons of classifiers over multiple data sets. *Journal of Machine Learning Research*, 7, 1–30.
 - Dziatkovskii, A. (2026). When does graph expansion help personal-corpus retrieval? A query-class-stratified evaluation over human-curated wikilink graphs.
+- Thakur, N., Reimers, N., Rücklé, A., Srivastava, A. and Gurevych, I. (2021). BEIR: a heterogeneous benchmark for zero-shot evaluation of information retrieval models. In *NeurIPS Datasets and Benchmarks*.
+- Yang, Z., Qi, P., Zhang, S., Bengio, Y., Cohen, W. W., Salakhutdinov, R. and Manning, C. D. (2018). HotpotQA: a dataset for diverse, explainable multi-hop question answering. In *EMNLP*, 2369–2380.
