@@ -82,8 +82,11 @@ handout "The Khadi's Summons" --check --json
 !export json --out out
 !export foundry --out out
 !export json --out out --audience gm
+!export foundry --out out --audience gm --where character
 !export nonsense --out out
 !import markdown docs/Races
+!import markdown docs/Races --update
+!import json nowhere
 !site --out out
 !site --out out --public
 # saving, with every save hook on

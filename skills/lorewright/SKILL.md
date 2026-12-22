@@ -251,13 +251,10 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright publish [-m <message>] [<files>...]`: commit the given files and push them to the remote *(git)*
 - `lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]`: one safe round of pull, commit and push *(git)*
 
-### Export (plugin)
+### Export and import (plugin)
 
-- `lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`: write the notes for another tool (json, foundry, or a format an extension adds) *(writes files)*
-
-### Import (plugin)
-
-- `lorewright import <importer> <source> [--opt key=value] [--update]`: bring notes in from a folder or file (markdown, json, or an importer an extension adds) *(changes notes)*
+- `lorewright export [<format>] [--out <dir>] [--where <query>] [--view <name>] [--audience <public|gm>] [--allow-unhidden] [--opt <key=value>]`: Write the notes for another tool *(writes files)*
+- `lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]`: Bring notes in from a folder or file *(changes notes)*
 
 ### Website (plugin)
 

@@ -5,6 +5,7 @@ members = [
     "crates/calendar-model",
     "crates/cli",
     "crates/core",
+    "crates/exchange",
     "crates/extension-api",
     "crates/extension-host",
     "crates/gen",

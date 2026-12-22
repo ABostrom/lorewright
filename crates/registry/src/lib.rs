@@ -20,13 +20,25 @@ type WithPanels = dyn Plugin;
 enum Entry {
     Plain(&'static dyn Plugin),
     Panels(&'static WithPanels),
+    /// Lorewright's own work rather than a plugin's, listed here so that it has a switch and its
+    /// commands: no package runs in its place.
+    Native(&'static dyn Plugin),
+}
+
+impl Entry {
+    fn plugin(&self) -> &'static dyn Plugin {
+        match *self {
+            Entry::Plain(p) | Entry::Native(p) => p,
+            Entry::Panels(p) => p as &'static dyn Plugin,
+        }
+    }
 }
 
 /// The one list of built-in plugins. Its order is the order everything runs and is shown in: checks,
 /// build steps, commands, and the panels' buttons. (A plugin's own `order` and `requires` can still
 /// move it, see [`lorewright_plugin::ordered`]; the buttons keep this order.)
 fn list() -> Vec<Entry> {
-    use Entry::{Panels, Plain};
+    use Entry::{Native, Panels, Plain};
     vec![
         // The structural checks first, so their findings head the report.
         Plain(&lorewright_vault_rules::VAULT_RULES),
@@ -48,12 +60,12 @@ fn list() -> Vec<Entry> {
         Panels(&lorewright_generate::GENERATE),
         Panels(&lorewright_timeline::TIMELINE),
         Panels(&lorewright_handout::HANDOUT),
-        // Always built in: it runs a browser, which no package may.
-        Plain(&lorewright_print::PRINT),
+        Native(&lorewright_print::PRINT),
         Panels(&lorewright_calendar::CALENDAR),
-        Plain(&lorewright_sync_plugin::SYNC),
+        Native(&lorewright_sync_plugin::SYNC),
         Panels(&lorewright_publish::PUBLISH),
         Panels(&lorewright_publish::HISTORY),
+        Native(&lorewright_exchange::EXCHANGE),
         Plain(&lorewright_export::EXPORT),
         Plain(&lorewright_import::IMPORT),
         Plain(&lorewright_site_plugin::SITE),
@@ -68,22 +80,22 @@ fn list() -> Vec<Entry> {
 
 /// The built-in plugins, in the list's order.
 pub fn built_in() -> Vec<&'static dyn Plugin> {
-    list()
-        .into_iter()
-        .map(|e| match e {
-            Entry::Plain(p) => p,
-            Entry::Panels(p) => p as &'static dyn Plugin,
-        })
-        .collect()
+    list().iter().map(Entry::plugin).collect()
 }
 
 /// The plugins that came with Lorewright, as they run: the package of each built-in one that has one,
 /// or else the one built in, then the packages of plugins that aren't built in.
 pub fn bundled() -> Vec<&'static dyn Plugin> {
     let mut packages = packages::bundled().clone();
-    let mut all: Vec<_> = built_in()
-        .into_iter()
-        .map(|p| packages.remove(p.info().id).unwrap_or(p))
+    let mut all: Vec<_> = list()
+        .iter()
+        .map(|e| {
+            let p = e.plugin();
+            match (e, packages.remove(p.info().id)) {
+                (Entry::Native(_), _) | (_, None) => p,
+                (_, Some(package)) => package,
+            }
+        })
         .collect();
     all.extend(packages.into_values());
     all
@@ -200,7 +212,7 @@ pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
     list()
         .into_iter()
         .filter_map(|e| match e {
-            Entry::Plain(_) => None,
+            Entry::Plain(_) | Entry::Native(_) => None,
             Entry::Panels(p) => Some(p),
         })
         .collect()
@@ -242,7 +254,7 @@ mod tests {
     #[test]
     fn view_plugins_are_listed_with_their_panels() {
         for e in list() {
-            if let Entry::Plain(p) = e {
+            if let Entry::Plain(p) | Entry::Native(p) = e {
                 let info = p.info();
                 assert!(
                     info.kind != Kind::View,

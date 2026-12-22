@@ -1,8 +1,11 @@
+use lorewright_export::foundry_id;
+
 use super::*;
 
 fn vault(files: &[(&str, &str)]) -> (std::path::PathBuf, Vault) {
-    // The hiders a vault has by default: GM notes and knowledge.
+    // The hiders a vault has by default (GM notes and knowledge), and the formats.
     lorewright_plugin::Plugins::new(vec![
+        &lorewright_export::EXPORT,
         &lorewright_gm_notes::GM_NOTES,
         &lorewright_knowledge::KNOWLEDGE,
     ])
@@ -96,10 +99,11 @@ fn gm_keeps_everything_but_comments() {
 fn foundry_entries_link_by_fixed_ids() {
     let (dir, v) = vault(FILES);
     let sel = Selection::new(&v, None, Trust::Public, None).unwrap();
-    let docs = to_foundry(&sel);
-    assert_eq!(docs.len(), 2);
-    let (name, g) = &docs[0];
-    assert_eq!(name, "Greyvale");
+    let out = dir.join("out");
+    assert_eq!(write(&sel, "foundry", &out), 4);
+    let g: Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("foundry/Greyvale.json")).unwrap()).unwrap();
+    assert_eq!(g["name"], json!("Greyvale"));
     let id = foundry_id("Greyvale");
     assert_eq!(id.len(), 16);
     assert!(id.chars().all(|c| c.is_ascii_alphanumeric()));
@@ -120,13 +124,56 @@ fn foundry_entries_link_by_fixed_ids() {
     assert!(html.contains("<strong>Leadership</strong>: Reeve Ammon"));
     assert_eq!(g["flags"]["lorewright"]["folder"], json!("Settlement"));
 
-    let out = dir.join("out");
-    assert_eq!(write(&sel, Format::Foundry, &out).unwrap(), 2);
-    assert!(out.join("import.js").is_file() && out.join("foundry/Greyvale.json").is_file());
+    assert!(out.join("import.js").is_file());
     let index: Vec<String> =
         serde_json::from_str(&std::fs::read_to_string(out.join("foundry/index.json")).unwrap()).unwrap();
     assert_eq!(index, ["Greyvale.json", "Reeve Ammon.json"]);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Run one of the installed exporters; how many files it wrote.
+fn write(sel: &Selection, format: &str, out: &Path) -> usize {
+    let e = exporters().into_iter().find(|e| e.name == format).unwrap();
+    run(&e, sel, None, &Default::default(), out).unwrap()
+}
+
+#[test]
+fn json_is_the_bundle_without_its_html() {
+    let (dir, v) = vault(FILES);
+    let sel = Selection::new(&v, None, Trust::Public, None).unwrap();
+    let out = dir.join("out");
+    assert_eq!(write(&sel, "json", &out), 1);
+    let lore: Value = serde_json::from_str(&std::fs::read_to_string(out.join("lore.json")).unwrap()).unwrap();
+    assert_eq!(lore, to_json(&sel));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Links go by the note's own name in Foundry, however the text names it.
+#[test]
+fn foundry_follows_a_link_by_path() {
+    let (dir, v) = vault(&[
+        ("Gods/Vecna.md", "A lich.\n"),
+        ("Cult.md", "Serves [[Gods/vecna|the Whispered One]].\n"),
+    ]);
+    let sel = Selection::new(&v, None, Trust::Public, None).unwrap();
+    let out = dir.join("out");
+    write(&sel, "foundry", &out);
+    let cult = std::fs::read_to_string(out.join("foundry/Cult.json")).unwrap();
+    let link = format!("@UUID[JournalEntry.{}]{{the Whispered One}}", foundry_id("Vecna"));
+    assert!(cult.contains(&link), "{cult}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The command is Lorewright's: with the formats' plugin off it is still there, and says so.
+#[test]
+fn without_formats_the_command_says_where_they_are() {
+    let none = lorewright_plugin::Plugins::new(vec![]);
+    none.installed(&Default::default(), None).with(|| {
+        let v = Vault::empty();
+        let cx = CommandCx::new(Path::new("."), &v, None, "export");
+        let why = run_export(&cx, &[]).unwrap_err();
+        assert!(why.contains("plugins --on export"), "{why}");
+    });
 }
 
 #[test]

@@ -29,6 +29,7 @@ lorewright-core = { path = "../core" }
 lorewright-panel = { path = "../panel" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-plugin-ui = { path = "../plugin-ui", optional = true }
+lorewright-exchange = { path = "../exchange" }
 lorewright-extension-host = { path = "../extension-host" }
 lorewright-plugin-host = { path = "../plugin-host" }
 lorewright-outliner = { path = "../plugins/outliner" }

@@ -1,10 +1,9 @@
 ---
 components: [command]
 status: done
-summary: "Write the notes for another tool (json, foundry, or a format an extension adds)"
+summary: "Write the notes for another tool"
 area: "[[The command line]]"
-plugin: "[[Export plugin]]"
-usage: "lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]"
+usage: "lorewright export [<format>] [--out <dir>] [--where <query>] [--view <name>] [--audience <public|gm>] [--allow-unhidden] [--opt <key=value>]"
 group: share
 writes: "yes"
 see_also:
@@ -17,18 +16,19 @@ Formats are json, foundry and any an extension adds.
 ## Usage
 
 %% help: start %%
-`lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`
+`lorewright export [<format>] [--out <dir>] [--where <query>] [--view <name>] [--audience <public|gm>] [--allow-unhidden] [--opt <key=value>]`
 
 | Argument | What |
 |---|---|
-| `<format>` | json, foundry, or one an extension adds (`lorewright plugins` lists them) |
-| `--out <dir>` | folder to write into (required) |
-| `--where <query>` | only notes this query matches |
-| `--view <name>` | only notes a saved view finds |
-| `--audience <public\|gm>` | public (default) keeps the wiki's hiding rules; gm exports everything |
-| `--opt <key=value>` | a setting for the exporter (repeatable) |
+| `<format>` | json, foundry, or one a plugin adds. Leave it out to list them |
+| `--out <dir>` | Folder to write into (required) |
+| `--where <query>` | Only notes this query matches |
+| `--view <name>` | Only notes a saved view finds |
+| `--audience <public\|gm>` | `public` keeps the wiki's hiding rules; `gm` exports everything (default public) |
+| `--allow-unhidden` | Export for the public even though a switched-off plugin's secrets would show |
+| `--opt <key=value>` | A setting for the exporter (repeatable) |
 
-Writes files outside docs/; nothing in the vault changes. Shapes: docs/Export.md.
+Files go outside docs/ and nothing in the vault changes. The shapes are in docs/Export.md
 
 *It writes files outside the notes.*
 %% help: end %%

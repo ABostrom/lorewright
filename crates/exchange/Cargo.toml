@@ -1,0 +1,19 @@
+[package]
+name = "lorewright-exchange"
+description = "Lorewright's own export and import: picks the notes, keeps secrets back, writes and stages; the formats are plugins'"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-plugin = { path = "../plugin" }
+lorewright-site = { path = "../site" }
+regex.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+lorewright-export = { path = "../plugins/export" }
+lorewright-gm-notes = { path = "../plugins/gm-notes" }
+lorewright-import = { path = "../plugins/import" }
+lorewright-knowledge = { path = "../plugins/knowledge" }

@@ -14,7 +14,8 @@ these (see [Extensions](Extensions.md)).
 | `crates/panel` (`lorewright-panel`) | What a 2.0 panel is made of: widgets, canvas, events and a test driver, as plain data. See [Panels](Panels.md). |
 | `crates/plugin-ui` (`lorewright-plugin-ui`) | How a plugin adds a panel: the `Host` a view talks to, `ViewSpec`, `MadeView`, `UiPlugin`. |
 | `crates/plugins/<name>` | One plugin each. Its headless part is always built; its panel sits behind a `ui` feature. |
-| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain` or `Panels`. `built_in()`, `all()` (with installed extensions) and, under `ui`, `with_views()` all read it. |
+| `crates/exchange` (`lorewright-exchange`) | The `export` and `import` commands, over the formats plugins bring. Listed as a plugin, so a vault can switch it off, but always built in: no package replaces it (`Native` in the registry's list). |
+| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain`, `Panels` or `Native` (never a package). `built_in()`, `all()` (with installed extensions) and, under `ui`, `with_views()` all read it. |
 | `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
 ## Switching plugins per vault
@@ -119,19 +120,19 @@ factions, history and play to fill in.
 
 ## Exporters
 
-`Plugin::exporters` adds formats to `lorewright export`. The export plugin picks the notes and
+`Plugin::exporters` adds formats to `lorewright export`, which is Lorewright's own command
+(`crates/exchange`, built in, never a package). It picks the notes and
 cuts what the audience mustn't see, then hands each `Exporter` an `ExportCx` (the vault, schema,
 chosen notes, audience, `--opt` settings and the shared JSON bundle); the exporter returns
-`OutFile`s, which are written inside `--out`. JSON and Foundry are the export plugin's own
-exporters; extensions can add more. See [Export.md](Export.md).
+`OutFile`s, which are written inside `--out`. JSON and Foundry are the
+exporters of the `export` plugin; extensions can add more. See [Export.md](Export.md).
 
 ## Importers
 
-`Plugin::importers` adds sources to `lorewright import`, the import plugin's command
-(`crates/plugins/import`, id `import`). An `Importer` (`name`, `about`, `run`) is handed an
+`Plugin::importers` adds sources to `lorewright import`, Lorewright's own command as well. An `Importer` (`name`, `about`, `run`) is handed an
 `ImportCx` (the vault, schema, `source` path the user gave, `--opt` settings and its own name) and
 only reads: it returns `Imported` notes as data (`name`, `traits`, `folder`, empty for where the
-first trait's notes usually live, `fields` as `(field, values)`, and `body`). The import plugin
+first trait's notes usually live, `fields` as `(field, values)`, and `body`). Lorewright
 makes them one transaction: a new name is created from its traits' templates (`Ops::create`, or
 by hand when the vault doesn't know a trait), then its fields are set as given, links shaped by
 the schema, and its body written (`Ops::set_body`). Fields are taken as the source has them, with
@@ -139,7 +140,7 @@ no two-way links added, so a sound source comes back sound. A name the vault has
 skipped, or with `--update` set over. The change is checked and journalled like any other:
 `--dry-run` shows the diff, and `lorewright undo` takes the whole import back.
 
-The import plugin's own importers are `markdown` (a folder of `.md` files, such as an Obsidian
+The importers of the `import` plugin (`crates/plugins/import`) are `markdown` (a folder of `.md` files, such as an Obsidian
 vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
 `components:`) and `json` (`lore.json` from `lorewright export json`, so an export comes back in).
 
@@ -506,8 +507,8 @@ One at a time, each as its own change:
 
 | Feature | Kind | State |
 |---|---|---|
-| Import (new) | tool | `crates/plugins/import`: `lorewright import` (a folder of Markdown, a JSON export), see [Importers](#importers) |
-| Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
+| Import (new) | tool | `lorewright import` is native (`crates/exchange`); `crates/plugins/import` brings its sources (a folder of Markdown, a JSON export), see [Importers](#importers) |
+| Export (new) | tool | `lorewright export` is native (`crates/exchange`); `crates/plugins/export` brings its formats (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |
 | Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from the Ties plugin's graph, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
