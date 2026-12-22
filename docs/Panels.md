@@ -171,7 +171,7 @@ handles are three layers, so moving a handle asks only for the last one again.
 
 ## Testing
 
-`Driver` opens a panel on a vault with no window. It asks for what the app would ask for, and fails
+`Driver` opens a panel on a vault with no window (open the vault from a folder if the test changes notes). It asks for what the app would ask for, and fails
 the test on a widget, prop or shape the interface doesn't have.
 
 ```rust

@@ -34,6 +34,7 @@ step "cargo fmt --all --check" cargo fmt --all --check
 step "cargo clippy --workspace --all-targets -- -D warnings" cargo clippy --workspace --all-targets -- -D warnings
 [ "$quick" = 1 ] && { echo "All quick checks passed."; exit 0; }
 step "cargo test --workspace" cargo test --workspace
+step "scripts/check-examples.sh" scripts/check-examples.sh
 
 # release.yml builds the core as WebAssembly for `lorewright site`.
 if command -v wasm-bindgen >/dev/null && rustup target list --installed 2>/dev/null | grep -q wasm32-unknown-unknown; then
