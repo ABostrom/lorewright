@@ -307,8 +307,11 @@ mod tests {
         assert_eq!(family.panel, "FamilyTree");
         assert_eq!(InDock.role(ViewId("FamilyTree")), "family");
         assert_eq!(InDock.seat("family"), Some(ViewId("FamilyTree")));
-        // One without a 2.0 panel goes by its name in the dock.
-        assert_eq!(InDock.seat("MapView"), Some(ViewId("MapView")));
+        // Those without a 2.0 panel go by their name in the dock.
+        let old = crate::plugins::with_views().into_iter().flat_map(|p| p.views());
+        for v in old.filter(|v| all().iter().all(|o| o.panel != v.panel)) {
+            assert_eq!(InDock.seat(v.panel), Some(ViewId(v.panel)));
+        }
 
         let names = |new| -> Vec<&str> { places(new).iter().map(|(n, _)| *n).collect() };
         assert!(!names(false).contains(&"widget-gallery.all"));

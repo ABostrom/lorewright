@@ -7,59 +7,7 @@ use gpui_kit::*;
 use lorewright_core::vault::Target;
 
 use super::{Drawing, Grab, MapView, Place, Shape, Snap};
-
-/// Move a place, one corner of it, or (with `label`) only its name, by `d` (map fractions).
-pub(super) fn shift(f: &mut Feature, d: [f64; 2], vertex: Option<(usize, usize)>, label: bool) {
-    let mv = |p: &mut [f64; 2]| {
-        p[0] = (p[0] + d[0]).clamp(0., 1.);
-        p[1] = (p[1] + d[1]).clamp(0., 1.);
-    };
-    let middle = f.label_at();
-    match f {
-        Feature::Point { at } => mv(at),
-        Feature::Line { parts, label: l } | Feature::Area { parts, label: l } => match vertex {
-            _ if label => mv(l.get_or_insert(middle)),
-            Some((part, k)) => {
-                // Move every corner sitting on this one too, so branches stay joined.
-                if let Some(old) = parts.get(part).and_then(|pp| pp.get(k)).copied() {
-                    parts.iter_mut().flatten().filter(|p| **p == old).for_each(mv)
-                }
-            }
-            None => {
-                parts.iter_mut().flatten().for_each(mv);
-                if let Some(l) = l {
-                    mv(l)
-                }
-            }
-        },
-    }
-}
-
-/// Put a line's or area's name back in its middle.
-pub(super) fn reset_label(f: &mut Feature) -> bool {
-    match f {
-        Feature::Line { label, .. } | Feature::Area { label, .. } => label.take().is_some(),
-        Feature::Point { .. } => false,
-    }
-}
-
-/// Round to four places, as the map file keeps them.
-pub(super) fn round(p: [f64; 2]) -> [f64; 2] {
-    let r = |v: f64| (v * 10000.).round() / 10000.;
-    [r(p[0]), r(p[1])]
-}
-
-pub(super) fn round_all(f: &mut Feature) {
-    match f {
-        Feature::Point { at } => *at = round(*at),
-        Feature::Line { parts, label } | Feature::Area { parts, label } => {
-            parts.iter_mut().flatten().for_each(|p| *p = round(*p));
-            if let Some(l) = label {
-                *l = round(*l)
-            }
-        }
-    }
-}
+use crate::edit::{reset_label, round, round_all, shift};
 
 impl MapView {
     /// While adding a branch, pull a click onto the shape it joins: onto a corner, or onto a

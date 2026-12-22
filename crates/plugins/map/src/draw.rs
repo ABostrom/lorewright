@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use lorewright_core::Vault;
@@ -13,13 +13,21 @@ use lorewright_core::tx::Tx;
 use lorewright_core::types::Schema;
 use regex::Regex;
 
-use crate::{Config, atlas, map, render};
+use crate::{Config, atlas, map, render, scale};
 
 pub struct Outcome {
     /// One line per thing worth saying.
     pub lines: Vec<String>,
     /// Image files written (or that would be, on a dry run).
     pub images: Vec<PathBuf>,
+}
+
+/// A file of the vault as a transaction names it: by its path from the notes folder, which the maps
+/// and pictures may sit beside.
+pub fn beside_notes(vault: &Vault, file: &Path) -> Option<String> {
+    let up = if vault.docs == vault.root { "" } else { "../" };
+    let rel = file.strip_prefix(&vault.root).ok()?.to_string_lossy();
+    Some(format!("{up}{}", rel.replace('\\', "/")))
 }
 
 static BLOCK: LazyLock<Regex> =
@@ -60,6 +68,23 @@ pub fn maps(
     dry_run: bool,
     steps: &[&str],
 ) -> Result<Outcome, String> {
+    maps_telling(vault, schema, tx, only, dry_run, steps, &|_, _| Ok(()))
+}
+
+/// Hears how far something has got: a line, and 0 to 1. Its error stops the work.
+pub type Tell<'a> = &'a dyn Fn(&str, Option<f32>) -> Result<(), String>;
+
+/// [`maps`], saying how far it has got to `tell`, whose error stops it. A map file staged in `tx` is
+/// drawn as it will be.
+pub fn maps_telling(
+    vault: &Vault,
+    schema: Option<&Schema>,
+    tx: &mut Tx,
+    only: &[String],
+    dry_run: bool,
+    steps: &[&str],
+    tell: Tell,
+) -> Result<Outcome, String> {
     let cfg = Config::load(&vault.root)?;
     let Some(files) = cfg.map_files(&vault.root) else {
         return Ok(Outcome {
@@ -67,14 +92,23 @@ pub fn maps(
             images: vec![],
         });
     };
-    let atlas = atlas::Atlas::load(&vault.root);
+    let staged = tx.staged();
+    let read = |p: &Path| match beside_notes(vault, p).and_then(|rel| staged.get(&rel).cloned()) {
+        Some(text) => text,
+        None => std::fs::read_to_string(p).ok(),
+    };
+    let places = |p: &Path| {
+        let text = read(p).ok_or_else(|| format!("{}: it can't be read", p.display()))?;
+        map::parse(&text).map_err(|e| format!("{}: {e}", p.display()))
+    };
+    let atlas = atlas::Atlas::load_with(&vault.root, read);
     // Every map's places: the world map first, then maps of single places.
     let mut all: Vec<(String, BTreeMap<String, map::Feature>, PathBuf)> = Vec::new();
     for m in &atlas.maps {
-        all.push((m.name.clone(), map::load(&m.data)?, m.image.clone()));
+        all.push((m.name.clone(), places(&m.data)?, m.image.clone()));
     }
     if all.is_empty() {
-        all.push(("World".into(), map::load(&files.data)?, files.image.clone()));
+        all.push(("World".into(), places(&files.data)?, files.image.clone()));
     }
     let feats = all[0].1.clone();
     let by_name: BTreeMap<String, usize> = vault
@@ -219,10 +253,12 @@ pub fn maps(
         } else {
             only.iter().filter_map(|n| by_name.get(n).copied()).collect()
         };
-        let mut bases: BTreeMap<usize, image::RgbaImage> = BTreeMap::new();
+        let mut bases: BTreeMap<usize, render::Base> = BTreeMap::new();
         let mut written = 0;
-        for i in targets {
+        let count = targets.len();
+        for (done, i) in targets.into_iter().enumerate() {
             let n = &vault.notes[i];
+            tell(&n.stem, Some(done as f32 / count as f32))?;
             let file = format!("{} map.jpg", n.stem);
             let on = best_map(&n.stem);
             if let Some(k) = on {
@@ -231,12 +267,8 @@ pub fn maps(
                     let img = image::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
                     let w = 3000.min(img.width());
                     let h = (img.height() as f64 * w as f64 / img.width() as f64).round() as u32;
-                    e.insert(image::imageops::resize(
-                        &img.to_rgba8(),
-                        w,
-                        h,
-                        image::imageops::FilterType::Lanczos3,
-                    ));
+                    let whole = [0, 0, img.width(), img.height()];
+                    e.insert(render::Base::new(scale::scale(&img.to_rgba8(), whole, w, h)));
                 }
                 let img = render::place(&n.stem, &all[k].1, &traits, &bases[&k]);
                 let mut buf = Cursor::new(Vec::new());

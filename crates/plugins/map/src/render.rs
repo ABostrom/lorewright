@@ -3,12 +3,14 @@
 
 use std::collections::BTreeMap;
 
-use ab_glyph::{FontRef, PxScale};
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use image::{Rgba, RgbaImage, imageops};
-use imageproc::drawing::{Blend, draw_filled_circle_mut, draw_polygon_mut, draw_text_mut, text_size};
+use imageproc::drawing::{Blend, Canvas, draw_filled_circle_mut, draw_polygon_mut, text_size};
+use imageproc::pixelops::weighted_sum;
 use imageproc::point::Point;
 
 use crate::map::{Feature, Pt};
+use crate::scale::scale;
 
 pub const PAGE: (u32, u32) = (960, 640);
 static FONT: &[u8] = include_bytes!("../../../../assets/fonts/DejaVuSerif-Bold.ttf");
@@ -34,6 +36,37 @@ fn rgba(c: [u8; 3], a: u8) -> Rgba<u8> {
     Rgba([c[0], c[1], c[2], a])
 }
 
+/// A filled circle as a run of pixels a row, worked out once for a whole stroke.
+struct Brush {
+    r: i32,
+    /// How far each row reaches either side of the middle, from the top row down.
+    reach: Vec<i32>,
+}
+
+impl Brush {
+    fn new(r: i32) -> Brush {
+        let side = 2 * r as u32 + 1;
+        let mut dot = image::GrayImage::new(side, side);
+        draw_filled_circle_mut(&mut dot, (r, r), r, image::Luma([255]));
+        let reach = dot
+            .rows()
+            .map(|row| (row.filter(|p| p.0[0] > 0).count() as i32 - 1) / 2)
+            .collect();
+        Brush { r, reach }
+    }
+
+    fn dab(&self, mask: &mut image::GrayImage, (x, y): (i32, i32)) {
+        let (w, h) = (mask.width() as i32, mask.height() as i32);
+        for (row, reach) in (y - self.r..).zip(&self.reach) {
+            let (from, to) = ((x - reach).max(0), (x + reach + 1).min(w));
+            if (0..h).contains(&row) && from < to {
+                let start = row * w;
+                mask.as_flat_samples_mut().samples[(start + from) as usize..(start + to) as usize].fill(255);
+            }
+        }
+    }
+}
+
 /// Draw a polyline once at `col`'s alpha, so overlapping strokes don't build up darker.
 fn stroke(img: &mut Blend<RgbaImage>, pts: &[(f32, f32)], closed: bool, w: f32, col: Rgba<u8>) {
     if pts.len() < 2 {
@@ -50,6 +83,8 @@ fn stroke(img: &mut Blend<RgbaImage>, pts: &[(f32, f32)], closed: bool, w: f32, 
     }
     let mut mask = image::GrayImage::new(x1 - x0, y1 - y0);
     let r = (w / 2.0).max(0.5);
+    let brush = Brush::new(r.round() as i32);
+    let mut last = None;
     let n = pts.len();
     let segs = if closed { n } else { n - 1 };
     for i in 0..segs {
@@ -62,17 +97,16 @@ fn stroke(img: &mut Blend<RgbaImage>, pts: &[(f32, f32)], closed: bool, w: f32, 
                 a.0 + (b.0 - a.0) * t - x0 as f32,
                 a.1 + (b.1 - a.1) * t - y0 as f32,
             );
-            draw_filled_circle_mut(
-                &mut mask,
-                (x.round() as i32, y.round() as i32),
-                r.round() as i32,
-                image::Luma([255]),
-            );
+            let at = (x.round() as i32, y.round() as i32);
+            if last != Some(at) {
+                brush.dab(&mut mask, at);
+                last = Some(at);
+            }
         }
     }
     for (mx, my, px) in mask.enumerate_pixels() {
         if px.0[0] > 0 {
-            imageproc::drawing::Canvas::draw_pixel(img, x0 + mx, y0 + my, col);
+            img.draw_pixel(x0 + mx, y0 + my, col);
         }
     }
 }
@@ -93,16 +127,72 @@ fn polygon(img: &mut Blend<RgbaImage>, pts: &[(f32, f32)], fill: Rgba<u8>, outli
 }
 
 fn label(img: &mut Blend<RgbaImage>, at: (i32, i32), text: &str, size: f32, fill: Rgba<u8>, font: &FontRef) {
-    let s = PxScale::from(size);
+    let ink = ink(text, size, font);
     let halo = Rgba([255, 250, 240, 255]);
     for dx in -2..=2 {
         for dy in -2..=2 {
             if dx * dx + dy * dy <= 5 && (dx, dy) != (0, 0) {
-                draw_text_mut(img, halo, at.0 + dx, at.1 + dy, s, font, text);
+                write(img, halo, (at.0 + dx, at.1 + dy), &ink);
             }
         }
     }
-    draw_text_mut(img, fill, at.0, at.1, s, font, text);
+    write(img, fill, at, &ink);
+}
+
+/// The pixels a text covers, from its top left corner, and how much of each. Working the letters'
+/// outlines out is the slow part of a label, and its halo draws them twenty times.
+fn ink(text: &str, size: f32, font: &FontRef) -> Vec<(i32, i32, f32)> {
+    let scaled = font.as_scaled(PxScale::from(size));
+    let mut out = Vec::new();
+    let (mut x, mut last) = (0.0, None);
+    for c in text.chars() {
+        let id = scaled.glyph_id(c);
+        let glyph = id.with_scale_and_position(size, ab_glyph::point(x, scaled.ascent()));
+        x += scaled.h_advance(id);
+        if let Some(g) = scaled.outline_glyph(glyph) {
+            // Laid out as `text_size` measures it, so that a label fits the room found for it.
+            if let Some(last) = last {
+                x += scaled.kern(id, last);
+            }
+            last = Some(id);
+            let min = g.px_bounds().min;
+            let (left, top) = (min.x.round() as i32, min.y.round() as i32);
+            g.draw(|gx, gy, cover| {
+                if cover > 0.0 {
+                    out.push((gx as i32 + left, gy as i32 + top, cover.min(1.0)));
+                }
+            });
+        }
+    }
+    out
+}
+
+fn write(img: &mut Blend<RgbaImage>, colour: Rgba<u8>, at: (i32, i32), ink: &[(i32, i32, f32)]) {
+    let (w, h) = (img.0.width() as i32, img.0.height() as i32);
+    for (x, y, cover) in ink {
+        let (x, y) = (x + at.0, y + at.1);
+        if (0..w).contains(&x) && (0..h).contains(&y) {
+            let (x, y) = (x as u32, y as u32);
+            let mixed = weighted_sum(*img.0.get_pixel(x, y), colour, 1.0 - cover, *cover);
+            img.draw_pixel(x, y, mixed);
+        }
+    }
+}
+
+/// The whole map, ready to draw many places from.
+pub struct Base {
+    pub image: RgbaImage,
+    /// The small map in the corner, the same on every page.
+    inset: RgbaImage,
+}
+
+impl Base {
+    pub fn new(image: RgbaImage) -> Base {
+        let w = 200;
+        let h = (w as f64 * image.height() as f64 / image.width() as f64).round() as u32;
+        let inset = imageops::resize(&image, w, h, imageops::FilterType::Triangle);
+        Base { image, inset }
+    }
 }
 
 /// The page map for `name`. `base` is the whole world map; `traits` gives each placed name's traits.
@@ -110,8 +200,9 @@ pub fn place(
     name: &str,
     feats: &BTreeMap<String, Feature>,
     traits: &dyn Fn(&str) -> Vec<String>,
-    base: &RgbaImage,
+    whole: &Base,
 ) -> RgbaImage {
+    let base = &whole.image;
     let font = FontRef::try_from_slice(FONT).expect("bundled font");
     let (w, h) = (base.width() as f64, base.height() as f64);
     let (ow, oh) = (PAGE.0 as f64, PAGE.1 as f64);
@@ -125,20 +216,13 @@ pub fn place(
     let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
     let l = (cx - sw / 2.0).max(0.0).min(1.0 - sw);
     let t = (cy - sh / 2.0).max(0.0).min(1.0 - sh);
-    let crop = imageops::crop_imm(
-        base,
+    let part = [
         (l * w).round() as u32,
         (t * h).round() as u32,
         ((sw * w).round() as u32).max(1),
         ((sh * h).round() as u32).max(1),
-    )
-    .to_image();
-    let mut img = Blend(imageops::resize(
-        &crop,
-        PAGE.0,
-        PAGE.1,
-        imageops::FilterType::Lanczos3,
-    ));
+    ];
+    let mut img = Blend(scale(base, part, PAGE.0, PAGE.1));
     let xy = |p: Pt| (((p[0] - l) / sw * ow) as f32, ((p[1] - t) / sh * oh) as f32);
     let red = [190, 25, 25];
 
@@ -243,9 +327,8 @@ pub fn place(
     let mut img = img.0;
     // A world inset in the corner that hides least of the place.
     if sw < 0.6 {
-        let iw = 200u32;
-        let ih = (iw as f64 * h / w).round() as u32;
-        let mut inset = Blend(imageops::resize(base, iw, ih, imageops::FilterType::Triangle));
+        let mut inset = Blend(whole.inset.clone());
+        let (iw, ih) = inset.0.dimensions();
         let (a, b) = ((l * iw as f64) as f32, (t * ih as f64) as f32);
         let (c, d) = (((l + sw) * iw as f64) as f32, ((t + sh) * ih as f64) as f32);
         stroke(
@@ -323,20 +406,13 @@ pub fn excerpt(
     let (sw, sh) = (side / w, side / h);
     let l = (cx - sw / 2.0).clamp(0.0, 1.0 - sw);
     let t = (cy - sh / 2.0).clamp(0.0, 1.0 - sh);
-    let crop = imageops::crop_imm(
-        base,
+    let part = [
         (l * w).round() as u32,
         (t * h).round() as u32,
         (side.round() as u32).max(1),
         (side.round() as u32).max(1),
-    )
-    .to_image();
-    let mut img = Blend(imageops::resize(
-        &crop,
-        size,
-        size,
-        imageops::FilterType::Lanczos3,
-    ));
+    ];
+    let mut img = Blend(scale(base, part, size, size));
     let o = size as f64;
     let xy = |p: Pt| (((p[0] - l) / sw * o) as f32, ((p[1] - t) / sh * o) as f32);
     let ink = Rgba([40, 26, 12, 255]);
