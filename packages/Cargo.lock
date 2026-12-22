@@ -645,8 +645,11 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-gen",
+ "lorewright-map-api",
  "lorewright-map-data",
+ "lorewright-panel",
  "lorewright-plugin",
+ "serde",
  "serde_json",
 ]
 

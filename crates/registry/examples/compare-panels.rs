@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use lorewright_core::{Schema, Vault};
-use lorewright_panel::{Camera, Driver, Event, Node, PanelSpec, Request, Shape};
+use lorewright_panel::{Camera, Driver, Event, Node, PanelSpec, Request, Saved, Shape};
 use lorewright_plugin::Settings;
 use lorewright_plugin::contract::Seat;
 use lorewright_plugin::{Disk, JobCx, Plugin};
@@ -163,8 +163,10 @@ fn main() -> Result<(), String> {
         }
         let package = Package::load(&dir, true)?;
         for (one, two) in panels.iter().zip(package.panels()) {
-            let open = |s: &PanelSpec| Driver::open(s.make, vault.clone(), types());
-            let (mut a, mut b) = (open(one), open(&two));
+            let open = |s: &PanelSpec, saved: Saved| Driver::reopen(s.make, saved, vault.clone(), types());
+            // Both start from what one keeps, which holds the seed of a panel that rolls dice.
+            let kept = open(one, Saved::default()).panel().save();
+            let (mut a, mut b) = (open(one, kept.clone()), open(&two, kept));
             a.share(STATE, Some(state.clone()));
             b.share(STATE, Some(state.clone()));
             let mut steps = 0;

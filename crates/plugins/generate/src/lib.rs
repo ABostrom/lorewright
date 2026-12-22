@@ -7,6 +7,8 @@
 use lorewright_plugin::{Info, Kind, Plugin};
 
 pub mod cli;
+mod jobs;
+mod panel;
 #[cfg(feature = "ui")]
 pub mod view;
 
@@ -29,13 +31,22 @@ impl Plugin for Generate {
 
     fn needs(&self) -> lorewright_plugin::Needs {
         lorewright_plugin::Needs {
-            read: &["maps"],
-            write: &[],
+            // A town's own map: its picture can be anywhere in the vault.
+            read: &["maps", "*"],
+            write: &["maps"],
         }
     }
 
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
         cli::commands()
+    }
+
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        vec![panel::spec()]
+    }
+
+    fn jobs(&self) -> Vec<lorewright_plugin::Job> {
+        jobs::jobs()
     }
 }
 

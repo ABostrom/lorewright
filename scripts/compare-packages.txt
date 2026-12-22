@@ -58,6 +58,7 @@ gen list
 gen nonsense
 gen village --seed 7
 !gen village --seed 7 --lock
+!gen village --seed 7 --at 0.42,0.55 --lock
 !gen village --seed 7 --save draft.json
 gen --request nowhere.json
 # maps

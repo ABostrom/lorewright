@@ -4718,9 +4718,12 @@ dependencies = [
  "gpui-kit",
  "lorewright-core",
  "lorewright-gen",
+ "lorewright-map-api",
  "lorewright-map-data",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "serde",
  "serde_json",
  "tempfile",
 ]
