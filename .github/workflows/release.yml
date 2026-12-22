@@ -25,6 +25,8 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -40,6 +42,7 @@ jobs:
       # Until the release named in COMING is tagged, they are its pre-releases (2.0.0-pre.<run>),
       # below it, so that a copy on "latest" goes on to it.
       - name: Version (the tag's version on v* tags, else just above the newest tag)
+        id: version
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,6 +70,7 @@ jobs:
             fi
           fi
           echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
           # Stamp it into the build, so the app's log and file details match the installer.
           sed -i "0,/^version = \".*\"/s//version = \"$v\"/" Cargo.toml
           grep -m1 '^version' Cargo.toml
@@ -137,6 +141,26 @@ jobs:
           git tag -f latest && git push -f origin latest
           gh release view latest -R "$PUBLISH_REPO" >/dev/null 2>&1 || gh release create latest -R "$PUBLISH_REPO" --prerelease --title "Latest build" --notes "Built from the newest commit on main. Download the zip, unzip it anywhere and run Lorewright.exe."
           gh release upload latest -R "$PUBLISH_REPO" dist/Lorewright-windows-x64.zip --clobber
+
+  # The same build as a package for the Microsoft Store, which signs what it publishes. It is
+  # installed and started here first. To publish a tagged release there, download Lorewright-Store
+  # from its run and upload the .msix in Partner Center.
+  store:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lorewright-windows-x64
+          path: dist/Lorewright
+      - name: Pack, install and start it
+        shell: pwsh
+        run: scripts/store-package.ps1 -App dist/Lorewright -Version "${{ needs.windows.outputs.version }}" -Out dist/store -Test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lorewright-Store
+          path: dist/store/*.msix
 
   # The CLI for Linux, so a vault's CI can build its website: `lorewright site --public`.
   linux-cli:

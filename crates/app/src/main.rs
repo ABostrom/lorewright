@@ -284,7 +284,7 @@ impl Workspace {
         // Look for an update now and every few hours (installed copies only). Each check shows in
         // the bottom bar's background tasks.
         cx.spawn(async move |this, cx| {
-            loop {
+            while !update::from_store() {
                 // A download and unpack while a game runs costs it frames: wait for the focus.
                 let checked = this.update(cx, |w: &mut Workspace, cx| {
                     if w.in_background {
@@ -358,6 +358,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let found = cx.background_spawn(async { update::check() }).await;
             let outcome: Result<String, String> = match found {
+                update::Check::Store => Ok("The Microsoft Store keeps this copy up to date".into()),
                 update::Check::NotInstalled => Ok("Not installed, so this copy doesn't update itself".into()),
                 update::Check::UpToDate(v) => Ok(format!("Up to date ({v}, {channel})")),
                 update::Check::Failed(e) => Err(format!("Couldn't ask GitHub: {e}")),
@@ -1202,7 +1203,11 @@ impl Render for Workspace {
                 .label(format!(
                     "v{} · {}",
                     env!("CARGO_PKG_VERSION"),
-                    config::channel().name()
+                    if update::from_store() {
+                        "Store"
+                    } else {
+                        config::channel().name()
+                    }
                 ))
                 .tooltip("Settings: theme, fonts, colours and updates")
                 .on_click(cx.listener(|this, _, window, cx| this.show_view(ViewKind::Settings, window, cx))),

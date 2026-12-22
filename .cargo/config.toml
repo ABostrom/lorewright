@@ -1,0 +1,4 @@
+# Windows doesn't come with Microsoft's C++ runtime (VCRUNTIME140.dll), so a program that asks for it
+# won't start on a fresh PC. This builds it in.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -840,7 +840,9 @@ impl Render for SettingsView {
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::OpenPlugins), cx)),
         );
 
-        let channel = {
+        let channel = if crate::update::from_store() {
+            h_flex().child("The Microsoft Store keeps this copy up to date.")
+        } else {
             let ch = crate::config::channel();
             h_flex().gap_2().children(
                 [crate::config::Channel::Latest, crate::config::Channel::Stable]
