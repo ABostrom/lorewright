@@ -95,11 +95,12 @@ fn canvases(d: &Driver) -> Vec<(String, f64, f64)> {
 /// What is on show, every row of the lists, every shape, and what was asked for.
 fn seen(d: &mut Driver, plugin: &'static dyn Plugin, vault: &Vault) -> String {
     let asked = work(d, plugin, vault);
-    // The sandbox's sines differ from the computer's in the last digit, which nobody sees.
+    // The sandbox's sines differ from the computer's in the last digit, which nobody sees; a
+    // zero with a minus is the same place as one without, so adding 0 drops the minus.
     let round = |s: &Shape| {
         let mut s = s.clone();
         for p in &mut s.points {
-            (p.x, p.y) = ((p.x * 1000.).round(), (p.y * 1000.).round());
+            (p.x, p.y) = ((p.x * 1000.).round() + 0., (p.y * 1000.).round() + 0.);
         }
         s
     };
