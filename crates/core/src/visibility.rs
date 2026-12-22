@@ -47,6 +47,11 @@ pub struct Hidden {
 /// A plugin's say on what to hide. Data only: it never edits the text.
 pub trait Hider: Send + Sync {
     fn hidden(&self, body: &str) -> Vec<Hidden>;
+
+    /// The plugin it speaks for, if any.
+    fn plugin(&self) -> &str {
+        ""
+    }
 }
 
 /// Every installed hider's ranges for one body, in the order the hiders gave them.

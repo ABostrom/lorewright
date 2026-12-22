@@ -90,6 +90,10 @@ fn board(children: Vec<Node>) -> Node {
 }
 
 fn bench(node: Node, cx: &mut TestAppContext) -> Bench<'_> {
+    bench_of(node, dots(), cx)
+}
+
+fn bench_of(node: Node, shapes: Vec<Shape>, cx: &mut TestAppContext) -> Bench<'_> {
     let heard = Rc::new(Heard::default());
     let host = heard.clone();
     cx.update(gpui_kit::init);
@@ -104,7 +108,7 @@ fn bench(node: Node, cx: &mut TestAppContext) -> Bench<'_> {
     canvas.update(cx, |c, cx| {
         c.set_node(&node, cx);
         for l in c.wants() {
-            c.set_layer(&l, Some("1".into()), dots(), cx);
+            c.set_layer(&l, Some("1".into()), shapes.clone(), cx);
         }
     });
     cx.simulate_resize(size(px(800.), px(600.)));
@@ -140,7 +144,7 @@ impl Bench<'_> {
     }
 }
 
-fn near(a: f32, b: f32) -> bool {
+fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.01
 }
 
@@ -450,4 +454,44 @@ fn a_label_with_no_room_shows_while_it_is_lit(cx: &mut TestAppContext) {
     b.cx.simulate_mouse_move(away, None, Modifiers::default());
     b.cx.run_until_parked();
     assert_eq!(drawn(&mut b), [2]);
+}
+
+#[gpui_kit::test]
+fn a_long_bars_name_lies_along_what_shows_of_it(cx: &mut TestAppContext) {
+    let name = |key: &str, y: f64, anchor: &str| {
+        let mut l = label(at(0., y), "Name").key(key).prop("anchor", anchor);
+        l.points.push(at(1000., y));
+        l
+    };
+    let node = canvas("c", at(0., 0.), at(1000., 100.), [layer("names", 1)])
+        .prop("zoom", "x")
+        .prop("inset-left", 100);
+    let shapes = vec![
+        name("left", 20., "left"),
+        name("middle", 40., "center"),
+        name("right", 60., "right"),
+        name("cut", 80., "left").prop("width", 20),
+    ];
+    let b = bench_of(node, shapes, cx);
+    let wide = b.canvas.read_with(b.cx, |c, _| c.board.view.size[0]);
+    let labels = b.canvas.read_with(b.cx, |c, _| c.board.labels.clone());
+    let found = |i: usize| labels[&(0, i)];
+    assert_eq!(found(0).x0, 100., "clear of the ruler");
+    assert_eq!(found(1).middle()[0], (100. + wide) / 2.);
+    assert_eq!(found(2).x1, wide);
+    assert!(found(3).w() <= 20.);
+}
+
+#[gpui_kit::test]
+fn a_name_can_keep_off_other_dots(cx: &mut TestAppContext) {
+    let name = |x: f64, cull: &str| label(at(x, 100.), "Name").key("a").prop("cull", cull);
+    let mut shapes = dots();
+    shapes.extend([name(100., "dots"), name(300., "dots")]);
+    let b = bench_of(board(vec![layer("l", 1)]), shapes.clone(), cx);
+    let shown = |b: &Bench, i: usize| {
+        b.canvas
+            .read_with(b.cx, |c, _| c.board.labels.contains_key(&(0, i)))
+    };
+    assert!(shown(&b, 2), "its own dot is no matter");
+    assert!(!shown(&b, 3), "another's is");
 }

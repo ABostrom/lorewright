@@ -336,13 +336,18 @@ const SPOILER: PanelSpec = PanelSpec {
     takes: None,
     keys: &[],
     was: &[],
-    make: &|_, _| Box::new(Spoiler { said: "ready".into() }),
+    make: &|_, _| {
+        Box::new(Spoiler {
+            said: "not started".into(),
+        })
+    },
 };
 
 impl Panel for Spoiler {
     fn view(&mut self, _: &Cx) -> Node {
         column([
             button("spoil", "Spoil it"),
+            button("warned", "Spoil it, knowingly"),
             text(self.said.clone()),
             list("rows", 10, 20.).prop("rev", 1),
         ])
@@ -358,12 +363,17 @@ impl Panel for Spoiler {
 
     fn event(&mut self, event: Event, cx: &mut Cx) {
         match event {
-            Event::Clicked(_) => {
+            Event::Started => self.said = "ready".into(),
+            Event::Clicked(c) => {
                 let spoil = |ops: &mut lorewright_core::ops::Ops| {
                     ops.tx_mut().write("Edda Vey.md", "bad");
                     Ok(())
                 };
-                cx.change("spoil", "spoil Edda", spoil).unwrap();
+                if c.key == "warned" {
+                    cx.change_warned("spoil", "spoil Edda", spoil).unwrap();
+                } else {
+                    cx.change("spoil", "spoil Edda", spoil).unwrap();
+                }
             }
             Event::Done { result, .. } => {
                 self.said = match result {
@@ -409,6 +419,10 @@ fn a_change_that_adds_problems_waits_for_the_user(cx: &mut TestAppContext) {
     b.click("anyway");
     assert!(b.shows("did spoil Edda"));
     assert_eq!(*b.desk.made.borrow(), ["spoil Edda"]);
+
+    // The panel has asked already.
+    b.click("warned");
+    assert_eq!(b.desk.made.borrow().len(), 2);
 }
 
 /// Has room for less than one of its rows, and counts how often it is asked for them.
@@ -453,6 +467,41 @@ fn a_list_lower_than_a_row_shows_the_first(cx: &mut TestAppContext) {
     b.cx.simulate_event(wheel(450_000.));
     b.settle();
     b.at("r0");
+}
+
+/// A button whose tip says what it will do next.
+struct Tipped(usize);
+
+impl Panel for Tipped {
+    fn view(&mut self, _: &Cx) -> Node {
+        button("go", "Go").tip(format!("{} so far", self.0))
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        if let Event::Clicked(_) = event {
+            std::thread::sleep(Duration::from_millis(50));
+            self.0 += 1;
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_tip_says_what_the_panel_says_now(cx: &mut TestAppContext) {
+    let spec = PanelSpec {
+        role: "tipped",
+        make: &|_, _| Box::new(Tipped(0)),
+        ..SPOILER
+    };
+    let mut b = open(spec, cx);
+    let at = b.at("go");
+    let none = Modifiers::default();
+    b.cx.simulate_click(at, none);
+    // Pointed at again before the panel has answered.
+    b.cx.simulate_mouse_move(at + point(px(1.), px(1.)), None, none);
+    b.settle();
+    b.cx.executor().advance_clock(Duration::from_secs(2));
+    b.settle();
+    b.at("tip:1 so far");
 }
 
 /// Made for a later Lorewright, with a widget this one has never heard of.

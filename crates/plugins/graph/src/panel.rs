@@ -16,7 +16,7 @@
 //! "Show in graph" fills it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 use lorewright_core::note::shorten;
 use lorewright_core::{Schema, Vault, query};
@@ -43,7 +43,7 @@ const CHAIN_LEN: usize = 6;
 const SUGGESTIONS: usize = 8;
 
 /// The outer ring's radius, in the canvas's units.
-const RADIUS: f32 = 100.;
+const RADIUS: f64 = 100.;
 /// Half of what the canvas shows at first: the ring, and room at the sides for names.
 const REACH: Point = Point { x: 165., y: 112. };
 
@@ -739,7 +739,7 @@ impl GraphPanel {
     fn dots(&self, v: &Vault, c: usize) -> Vec<Dot> {
         let adj = &self.links.adj;
         let shown = |j: usize| self.keeps(j) && !self.hidden.contains(&first_trait(v, j));
-        let on = |r: f32, a: f32| at(r * a.cos(), r * a.sin());
+        let on = |r: f64, a: f64| at(r * a.cos(), r * a.sin());
 
         let mut inner: Vec<(String, usize)> = adj[c]
             .iter()
@@ -757,13 +757,13 @@ impl GraphPanel {
         // Each trait gets a slice of the circle in proportion to its count, with a gap between. The
         // gaps never take more than a quarter of the circle in all: a note linked to twenty kinds of
         // thing would otherwise have no room left for the notes themselves.
-        let groups = inner.chunk_by(|a, b| a.0 == b.0).count() as f32;
+        let groups = inner.chunk_by(|a, b| a.0 == b.0).count() as f64;
         let gap = if groups > 1. {
-            0.35f32.min(TAU * 0.25 / groups)
+            0.35f64.min(TAU * 0.25 / groups)
         } else {
             0.
         };
-        let step = (TAU - gap * groups) / inner.len().max(1) as f32;
+        let step = (TAU - gap * groups) / inner.len().max(1) as f64;
         let r = if self.depth > 1 { RADIUS * 0.55 } else { RADIUS };
         let mut angle = -FRAC_PI_2;
         for group in inner.chunk_by(|a, b| a.0 == b.0) {
@@ -791,10 +791,10 @@ impl GraphPanel {
                 );
             }
             outer.truncate(OUTER_MAX);
-            let step = TAU / outer.len().max(1) as f32;
+            let step = TAU / outer.len().max(1) as f64;
             dots.extend(outer.into_iter().enumerate().map(|(k, (parent, i))| Dot {
                 i,
-                at: on(RADIUS, -FRAC_PI_2 + (k as f32 + 0.5) * step),
+                at: on(RADIUS, -FRAC_PI_2 + (k as f64 + 0.5) * step),
                 ring: 2,
                 parent: Some(parent),
             }));
@@ -966,7 +966,7 @@ impl GraphPanel {
 }
 
 /// The point `part` of the way from `a` to `b`.
-fn between(a: Point, b: Point, part: f32) -> Point {
+fn between(a: Point, b: Point, part: f64) -> Point {
     at(a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part)
 }
 

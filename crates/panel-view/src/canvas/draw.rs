@@ -294,6 +294,33 @@ impl Taken {
     }
 }
 
+/// The boxes round the circles on screen, by the key of each, for labels that keep off them. None are
+/// looked for when no label does.
+fn dots(board: &Board, near: &Rect) -> HashMap<(i32, i32), Vec<(Rect, SharedString)>> {
+    let mut out: HashMap<_, Vec<_>> = HashMap::new();
+    let mut items = board.shown().flat_map(|(_, l, _)| &l.items);
+    if !items.any(|i| matches!(&i.kind, Kind::Label(l) if l.off_dots)) {
+        return out;
+    }
+    for (_, layer, map) in board.shown() {
+        for item in &layer.items {
+            if matches!(item.kind, Kind::Circle { .. })
+                && !item.only_near
+                && board.draws(item)
+                && let Some(Placed::Disc(c, r)) = item.place(&map, board.shift(layer, item))
+            {
+                let r = Rect::about(c, r * 2., r * 2.);
+                if r.touches(near) {
+                    for s in Taken::squares(&r) {
+                        out.entry(s).or_default().push((r, item.key.clone()));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The labels to draw, with their text laid out. Those that must show take their places first; the
 /// ones that `cull` then fill what is left, earliest first.
 fn labels(
@@ -304,13 +331,28 @@ fn labels(
 ) -> Vec<(Spot, Rect, Text)> {
     let view = whole(board.bounds);
     let near = view.grow(APRON);
+    let open = board.view.open();
     let font = window.text_style().font();
     let plain = colour("text", cx);
     let mut taken = Taken::default();
+    let dots = dots(board, &near);
     let mut out: Vec<(Spot, Rect, Text)> = Vec::new();
     for culled in [false, true] {
         for (l, layer, map) in board.shown() {
             let mut inks: Option<Vec<Hsla>> = None;
+            // Where a long bar's name may lie: clear of the rulers, unless the layer is one itself.
+            let (x, y) = match layer.space {
+                Space::World => (open, open),
+                Space::X => (open, view),
+                Space::Y => (view, open),
+                Space::Screen => (view, view),
+            };
+            let clear = Rect {
+                x0: x.x0,
+                y0: y.y0,
+                x1: x.x1,
+                y1: y.y1,
+            };
             for (i, item) in layer.items.iter().enumerate() {
                 let Kind::Label(label) = &item.kind else {
                     continue;
@@ -332,17 +374,32 @@ fn labels(
                 }
                 let shift = board.shift(layer, item);
                 let points = item.points_px(&map, shift);
+                let width = label.width.map(|w| w * if item.scales { map.size } else { 1. });
+                // A name with a width stays in what is seen of its bar.
+                let room = Label::span(&points, &clear).map(|s| (s.w() - label.by[0].abs() * 2.).max(0.));
+                let short = width.zip(room).filter(|(w, room)| room < w);
+                let width = short.map(|(_, room)| room).or(width);
                 // The least room it could take: a label can be ruled out by it without laying out
                 // its text, which is most of the work when there are thousands.
                 let least = match label.measured.get() {
                     Some((at, w, h)) if at == height as f32 => (w, h),
                     _ => (item.text.len().min(4) as f64 * height * 0.2, height),
                 };
-                let Some(r) = label.place(&points, least, &view) else {
+                // Whether there is room for one that needs it.
+                let free = |taken: &Taken, r: &Rect| {
+                    let clear = |s| {
+                        let there = dots.get(&s).into_iter().flatten();
+                        let mut others = there.filter(|(_, key)| key.is_empty() || *key != item.key);
+                        !others.any(|(dot, _)| dot.touches(r))
+                    };
+                    taken.free(r) && (!label.off_dots || Taken::squares(r).all(clear))
+                };
+                let least = (least.0.min(width.unwrap_or(f64::INFINITY)), least.1);
+                let Some(r) = label.place(&points, least, &clear) else {
                     continue;
                 };
                 let far = height * item.text.len() as f64;
-                if !r.grow(far).touches(&near) || (culled && !lit && !taken.free(&r)) {
+                if !r.grow(far).touches(&near) || (culled && !lit && !free(&taken, &r)) {
                     continue;
                 }
                 let inks = inks.get_or_insert_with(|| layer.inks.iter().map(|c| colour(c, cx)).collect());
@@ -350,16 +407,20 @@ fn labels(
                     .colour
                     .map_or(plain, |c| inks[c as usize])
                     .opacity(seen(board, item));
-                let width = label.width.map(|w| w * if item.scales { map.size } else { 1. });
                 let (text, size) = lay_out(item, label, height, width, &font, ink, window);
-                label.measured.set(Some((height as f32, size.0, size.1)));
-                let Some(r) = label.place(&points, size, &view) else {
-                    continue;
-                };
-                if !r.touches(&near) || (culled && !lit && !taken.free(&r)) {
+                if short.is_none() {
+                    label.measured.set(Some((height as f32, size.0, size.1)));
+                } else if size.0 > width.unwrap_or(0.) + 1. {
+                    // Not even its first letter fits.
                     continue;
                 }
-                if !item.only_near && !(culled && lit && !taken.free(&r)) {
+                let Some(r) = label.place(&points, size, &clear) else {
+                    continue;
+                };
+                if !r.touches(&near) || (culled && !lit && !free(&taken, &r)) {
+                    continue;
+                }
+                if !item.only_near && !(culled && lit && !free(&taken, &r)) {
                     taken.take(r);
                 }
                 if r.touches(&view) {
@@ -470,7 +531,7 @@ impl Text {
 /// painted as one group.
 enum Op<'a> {
     Quad(PaintQuad),
-    Path(Path, Hsla),
+    Path(Path, Background),
     Text(&'a Item, Rect, &'a Text),
 }
 
@@ -558,7 +619,7 @@ impl<'a> Painter<'a, '_> {
             }
         }
         if let Ok(path) = b.build() {
-            self.push(Op::Path(path, colour), cx);
+            self.push(Op::Path(path, colour.into()), cx);
         }
     }
 
@@ -652,7 +713,7 @@ impl<'a> Painter<'a, '_> {
         }
     }
 
-    fn area(&mut self, points: &[P], colour: Hsla, cx: &mut App) {
+    fn area(&mut self, points: &[P], colour: impl Into<Background>, cx: &mut App) {
         let near = self.view.grow(2.);
         let mut points = if near.holds(&Rect::around(points.iter().copied())) {
             points.to_vec()
@@ -670,7 +731,7 @@ impl<'a> Painter<'a, '_> {
         }
         b.close();
         if let Ok(path) = b.build() {
-            self.add(Op::Path(path, colour), cx);
+            self.add(Op::Path(path, colour.into()), cx);
         }
     }
 
@@ -823,6 +884,14 @@ impl At for &mut (Spot, AnyElement) {
     }
 }
 
+/// A shape's fill: flat, or slanting lines.
+fn filling(item: &Item, fill: Hsla) -> Background {
+    match item.hatch {
+        true => pattern_slash(fill, 1.5, 5.),
+        false => fill.into(),
+    }
+}
+
 /// Draw any shape but a label or an image.
 #[allow(clippy::too_many_arguments)]
 fn draw(
@@ -855,7 +924,7 @@ fn draw(
         }
         (Kind::Area { .. }, Some(Placed::Path(points, _))) => {
             if let Some(fill) = fill {
-                to.area(&points, fill, cx);
+                to.area(&points, filling(item, fill), cx);
             }
             if let Some(outline) = outline {
                 to.line(&points, true, width, outline, dash, cx);
@@ -869,8 +938,9 @@ fn draw(
         (Kind::Rect { rounded, fade, .. }, Some(Placed::Box(r))) => {
             let radius = *rounded * if item.scales { map.size as f32 } else { 1. };
             let line = outline.map(|o| (width as f32, o, dash.is_some()));
-            let Some(fill) = fill.filter(|_| *fade != Ends::default()) else {
-                to.quad(&r, radius, fill.unwrap_or(transparent_black()), line, cx);
+            let Some(fill) = fill.filter(|_| *fade != Ends::default() && !item.hatch) else {
+                let fill = fill.map_or(transparent_black().into(), |f| filling(item, f));
+                to.quad(&r, radius, fill, line, cx);
                 return;
             };
             let faint = fill.opacity(0.05);

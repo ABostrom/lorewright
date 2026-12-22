@@ -269,6 +269,11 @@ pub struct JobCx<'a> {
 }
 
 impl JobCx<'_> {
+    /// For asking other plugins' [contracts](contract).
+    pub fn seat(&self) -> contract::Seat<'_> {
+        contract::Seat::new(self.vault, self.schema)
+    }
+
     /// Say how far it has got: a line, and 0 to 1 when that is known. An error once the user has
     /// cancelled, so `cx.progress(..)?` stops the work.
     pub fn progress(&self, line: &str, part: Option<f32>) -> Result<(), String> {
@@ -334,6 +339,21 @@ pub struct Offers {
     pub build_steps: Vec<(&'static str, BuildStep)>,
     /// The running plugins' settings and the open vault's values for them, by plugin id.
     pub settings: BTreeMap<&'static str, config::PluginSettings>,
+}
+
+impl Offers {
+    /// The full name of a value `plugin` shares: `<plugin>/<topic>`, or a topic given as
+    /// `<contract>/<topic>` when the plugin provides that contract. Whoever reads it then needn't know
+    /// which plugin does.
+    pub fn topic(&self, plugin: &str, topic: &str) -> Result<String, String> {
+        match topic.split_once('/') {
+            None => Ok(format!("{plugin}/{topic}")),
+            Some((of, _)) if self.contracts.iter().any(|(p, c)| *p == plugin && c.name == of) => {
+                Ok(topic.to_string())
+            }
+            Some((of, _)) => Err(format!("'{topic}' is for a plugin that provides '{of}'")),
+        }
+    }
 }
 
 /// What the running plugins offer, as [`Plugins::install`] last set it; None before that.
@@ -482,6 +502,10 @@ pub type Hides = &'static (dyn Fn(&str) -> Vec<Hidden> + Send + Sync);
 struct PluginHider(&'static str, Hides);
 
 impl lorewright_core::visibility::Hider for PluginHider {
+    fn plugin(&self) -> &str {
+        self.0
+    }
+
     fn hidden(&self, body: &str) -> Vec<Hidden> {
         crash::catch(|| (self.1)(body)).unwrap_or_else(|why| {
             lorewright_core::hook::note_trouble(
@@ -740,6 +764,11 @@ impl<'a> CommandCx<'a> {
                 .trim_end()
                 .to_string()
         })
+    }
+
+    /// For asking other plugins' [contracts](contract), which hear of a dry run.
+    pub fn seat(&self) -> contract::Seat<'_> {
+        contract::Seat::new(self.vault, self.schema).dry_run(self.dry_run)
     }
 
     /// A note's index in the vault, the way every built-in command finds one: see [`find_note`].

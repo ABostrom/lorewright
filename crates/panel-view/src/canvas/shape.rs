@@ -89,6 +89,8 @@ pub struct Label {
     pub italic: bool,
     pub halo: Option<Ink>,
     pub cull: bool,
+    /// One that culls keeps off circles too, but for its own.
+    pub off_dots: bool,
     pub width: Option<f64>,
     pub wrap: bool,
     /// How big the text came out, and at what height it was measured, so that it is measured once.
@@ -110,6 +112,8 @@ pub struct Item {
     pub size: f32,
     pub colour: Option<Ink>,
     pub fill: Option<Ink>,
+    /// `fill` is slanting lines.
+    pub hatch: bool,
     pub dash: Option<f64>,
     pub text: SharedString,
     pub tip: SharedString,
@@ -270,7 +274,7 @@ impl Item {
             Some("elbow") => Curve::Elbow,
             _ => Curve::Straight,
         };
-        let points: Vec<P> = s.points.iter().map(|p| [p.x as f64, p.y as f64]).collect();
+        let points: Vec<P> = s.points.iter().map(|p| [p.x, p.y]).collect();
         let need = match s.kind.as_str() {
             "line" | "image" => 2,
             "area" => 3,
@@ -306,7 +310,8 @@ impl Item {
                     Some(Value::Text(c)) => inks.of(c),
                     _ => None,
                 },
-                cull: p.flag("cull"),
+                cull: p.flag("cull") || p.text("cull").is_some(),
+                off_dots: p.text("cull") == Some("dots"),
                 width: p.number("width").filter(|w| *w > 0.),
                 wrap: p.flag("wrap"),
                 measured: Cell::new(None),
@@ -338,6 +343,7 @@ impl Item {
                 Some(Value::Flag(true)) => Some(DASH),
                 _ => p.number("dash").filter(|n| *n > 0.),
             },
+            hatch: p.flag("hatch"),
             tip: p.text("tip").unwrap_or_default().to_string().into(),
             drag: p.get("drag").and_then(|d| match d {
                 Value::Text(t) if t == "x" => Some(Axis::X),
@@ -517,24 +523,30 @@ impl Item {
 }
 
 impl Label {
-    /// Where text `w` by `h` pixels goes. With two points it is in the middle of the part of the
-    /// span on screen, and nowhere when none of it is.
+    /// The part of a two-point label's span in `view`, on screen; None when none of it is, and for a
+    /// label with one point.
+    pub fn span(points: &[P], view: &Rect) -> Option<Rect> {
+        let span = Rect::around(points.iter().copied());
+        (points.len() > 1 && span.touches(view)).then(|| Rect {
+            x0: span.x0.max(view.x0),
+            y0: span.y0.max(view.y0),
+            x1: span.x1.min(view.x1),
+            y1: span.y1.min(view.y1),
+        })
+    }
+
+    /// Where text `w` by `h` pixels goes. With two points it lies along the part of the span in `view`,
+    /// with the anchor saying where in that, and nowhere when none of it is in view.
     pub fn place(&self, points: &[P], (w, h): (f64, f64), view: &Rect) -> Option<Rect> {
         let at = match points {
             [] => return None,
             [p] => *p,
             _ => {
-                let span = Rect::around(points.iter().copied());
-                if !span.touches(view) {
-                    return None;
-                }
-                Rect {
-                    x0: span.x0.max(view.x0),
-                    y0: span.y0.max(view.y0),
-                    x1: span.x1.min(view.x1),
-                    y1: span.y1.min(view.y1),
-                }
-                .middle()
+                let span = Self::span(points, view)?;
+                [
+                    span.x0 + span.w() * self.anchor.0,
+                    span.y0 + span.h() * self.anchor.1,
+                ]
             }
         };
         let x0 = at[0] - w * self.anchor.0 + self.by[0];

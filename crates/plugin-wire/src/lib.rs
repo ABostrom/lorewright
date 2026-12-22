@@ -73,6 +73,7 @@ macro_rules! conversions {
                 moved: c.moved,
                 created: c.created,
                 log: c.log,
+                more: Vec::new(),
             }
         }
 
@@ -367,6 +368,7 @@ macro_rules! conversions {
                     more: Vec::new(),
                 }),
                 E::Tick { key } => W::Tick(key),
+                E::Started => W::Started,
                 E::NoteOpened => W::NoteOpened,
                 E::VaultChanged => W::VaultChanged,
                 E::Checked => W::Checked,
@@ -439,6 +441,7 @@ macro_rules! conversions {
                     shape: c.shape,
                 },
                 W::Tick(key) => E::Tick { key },
+                W::Started => E::Started,
                 W::NoteOpened => E::NoteOpened,
                 W::VaultChanged => E::VaultChanged,
                 W::Checked => E::Checked,
@@ -462,9 +465,14 @@ macro_rules! conversions {
             use p::Request as R;
             use wp::Request as W;
             match r {
-                R::Change { key, change } => W::Change(wp::ChangeRequest {
+                R::Change {
+                    key,
+                    change,
+                    warned,
+                } => W::Change(wp::ChangeRequest {
                     key,
                     change: to_change(change),
+                    warned,
                     more: Vec::new(),
                 }),
                 R::Undo { key } => W::Undo(key),
@@ -487,11 +495,13 @@ macro_rules! conversions {
                     job,
                     json,
                     picked,
+                    quiet,
                 } => W::Start(wp::StartRequest {
                     key,
                     job,
                     json,
                     picked,
+                    quiet,
                     more: Vec::new(),
                 }),
                 R::After { key, ms } => W::After((key, ms)),
@@ -542,6 +552,7 @@ macro_rules! conversions {
                 W::Change(c) => R::Change {
                     key: c.key,
                     change: from_change(c.change),
+                    warned: c.warned,
                 },
                 W::Undo(key) => R::Undo { key },
                 W::OpenNote(o) => R::OpenNote {
@@ -568,6 +579,7 @@ macro_rules! conversions {
                     job: s.job,
                     json: s.json,
                     picked: s.picked,
+                    quiet: s.quiet,
                 },
                 W::After((key, ms)) => R::After { key, ms },
                 W::Stop(key) => R::Stop { key },
