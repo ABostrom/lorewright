@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use lorewright_core::{Schema, Vault};
 use lorewright_lineage::LINEAGE;
-use lorewright_panel::{Driver, Event, Request, Saved, Shape, at};
+use lorewright_panel::{Click, Driver, Event, Request, Saved, Shape};
 use lorewright_plugin::Plugin as _;
 
 /// Three generations: old Ada, her sons Bram (dead) and Cole, Bram's wife Dova of a rival house,
@@ -133,8 +133,8 @@ fn the_tree_shows_who_everyone_is() {
     };
     assert!(faded(&p, "Bram") && !faded(&p, "Dova"));
     // Their edges are in the colours of their houses.
-    assert_eq!(card(&p, "Dova")[1].colour, "trait:House Elm");
-    assert_eq!(card(&p, "Finn")[1].colour, "trait:character");
+    assert_eq!(card(&p, "Dova")[1].props.text("fill"), Some("trait:House Elm"));
+    assert_eq!(card(&p, "Finn")[1].props.text("fill"), Some("trait:character"));
 
     // Ada to Bram, Bram and Dova to Eve; two couples.
     let lines = |p: &Driver| {
@@ -192,19 +192,38 @@ fn a_card_opens_its_note_and_the_tree_comes_back_into_view() {
     }
 
     // Under the pointer a card lights up.
-    let hover = |p: &mut Driver, shape: &str| {
-        p.send(Event::Hovered {
-            canvas: "tree".into(),
-            shape: shape.into(),
-            at: at(0., 0.),
-        })
+    let props = &card(&p, "Eve")[2].props;
+    assert_eq!(props.text("fill"), Some("hover"));
+    assert_eq!(props.text("hover-fill"), Some("border"));
+
+    // In a narrow window the cards are narrowed, and the text keeps its size.
+    let across = |p: &Driver| {
+        let ends = &card(p, "Eve")[0].points;
+        ends[1].x - ends[0].x
     };
-    let fill = |p: &Driver| card(p, "Eve")[0].props.text("fill").unwrap().to_string();
-    assert_eq!(fill(&p), "surface");
-    hover(&mut p, "Eve.md");
-    assert_eq!(fill(&p), "hover");
-    hover(&mut p, "");
-    assert_eq!(fill(&p), "surface");
+    let resize = |p: &mut Driver, width: f32| {
+        p.send(Event::Camera {
+            canvas: "tree".into(),
+            camera: Default::default(),
+            width,
+            height: 500.,
+        });
+    };
+    let full = across(&p);
+    resize(&mut p, 300.);
+    assert!(across(&p) < full);
+    assert!(matches!(p.asked().as_slice(), [Request::Show { points, .. }] if points[1].x <= 150.));
+    resize(&mut p, 900.);
+    assert_eq!(across(&p), full);
+    p.asked();
+
+    // Two clicks on bare canvas bring the whole tree back.
+    p.send(Event::Clicked(Click {
+        key: "tree".into(),
+        count: 2,
+        ..Default::default()
+    }));
+    assert!(matches!(p.asked().as_slice(), [Request::Show { canvas, .. }] if canvas == "tree"));
 
     p.click("copy-mermaid");
     assert!(

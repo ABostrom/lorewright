@@ -41,10 +41,6 @@ impl Plugin for HandoutPlugin {
         vec![lorewright_handout_api::PAGES.offer(&PAGES)]
     }
 
-    fn uses(&self) -> Vec<lorewright_plugin::contract::Use> {
-        vec![lorewright_map_api::places::PICTURE.used("The map on a map handout")]
-    }
-
     fn contracts(&self) -> Vec<Contract> {
         vec![
             Contract::new(api::NAME, api::VERSION, "Handout notes as pages to print")
@@ -53,7 +49,10 @@ impl Plugin for HandoutPlugin {
     }
 
     fn uses(&self) -> Vec<Use> {
-        vec![lorewright_print_api::PAGE.used("Handouts as PDFs and pictures")]
+        vec![
+            lorewright_map_api::places::PICTURE.used("The map on a map handout"),
+            lorewright_print_api::PAGE.used("Handouts as PDFs and pictures"),
+        ]
     }
 
     fn needs(&self) -> Needs {

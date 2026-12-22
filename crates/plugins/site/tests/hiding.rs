@@ -184,8 +184,15 @@ fn a_site_shows_each_reader_only_their_part() {
     assert_eq!(gm.handouts, 0);
     assert!(gm.maps.as_array().unwrap().is_empty());
     assert!(gm.family("Dara").contains(&"Esk: brother".to_string()));
-    // Lineage needs Ties.
+    // Lineage reads the ties itself when Ties is off.
     settings.plugins.insert("ties".into(), false);
+    plugins.install(&settings, None);
+    assert!(
+        build(root, false)
+            .family("Dara")
+            .contains(&"Esk: brother".to_string())
+    );
+    settings.plugins.insert("lineage".into(), false);
     plugins.install(&settings, None);
     assert_eq!(build(root, false).extra("Dara"), Value::Null);
 }

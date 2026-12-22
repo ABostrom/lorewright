@@ -4,27 +4,37 @@
 //! known only from a secret is left out, and claims (which say who lies) and handouts (under
 //! `Story/`) stay off it entirely.
 //!
-//! Each part comes from its plugin's service or contract, so it is simply missing while that plugin is off.
+//! Each part comes from another plugin, so it is simply missing while that plugin is off.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use lorewright_core::Vault;
-use lorewright_knowledge_api::{CLAIMS, Claim, Of};
+use lorewright_knowledge_api::{CLAIMS, Claim};
+use lorewright_lineage_api as families;
+use lorewright_plugin::Trust;
 use lorewright_plugin::contract::{Problem, Seat};
 use serde_json::{Value, json};
 
 /// The extras hook for `lorewright site`, and the handout pages it links to (written into `out`).
 pub fn extras(vault: &Vault, out: &Path, public: bool) -> Result<lorewright_site::Extras, String> {
-    let families = lorewright_lineage_api::FAMILIES
-        .get()
-        .map(|s| (s.of)(vault, !public));
+    // A public site's lists are worked out from the vault with the unpublished notes and the secrets
+    // cut out of it.
+    let seat = Seat::new(vault, None).reader(if public { Trust::Public } else { Trust::Full });
+    let everyone = families::Of {
+        notes: None,
+        steps: 2,
+    };
+    let kin: HashMap<String, Vec<families::Relative>> = match families::KIN.ask(&seat, &everyone) {
+        Ok(all) => all.into_iter().map(|k| (k.note, k.kin)).collect(),
+        Err(Problem::Unavailable) => HashMap::new(),
+        Err(Problem::Failed(why)) => return Err(format!("the family lists: {why}")),
+    };
     // The GM's alone: never asked for on a public site.
     let gm = !public;
     let mut claims: BTreeMap<String, Vec<Claim>> = BTreeMap::new();
     if gm {
-        let seat = Seat::new(vault, None);
-        match CLAIMS.ask(&seat, &Of::default()) {
+        match CLAIMS.ask(&seat, &Default::default()) {
             Ok(all) => {
                 for c in all {
                     claims.entry(c.note.clone()).or_default().push(c);
@@ -48,16 +58,14 @@ pub fn extras(vault: &Vault, out: &Path, public: bool) -> Result<lorewright_site
     }
     Ok(Box::new(move |v, i, site| {
         let mut x = serde_json::Map::new();
-        if let Some(families) = &families {
-            let kin: Vec<Value> = families
-                .kin(v, i, 2)
-                .into_iter()
-                .filter(|k| k.names.is_none_or(|n| site(n).is_some()))
-                .filter_map(|k| site(k.note).map(|at| json!([at, k.word])))
-                .collect();
-            if !kin.is_empty() {
-                x.insert("fam".into(), json!(kin));
-            }
+        let on_site = |rel: &str| v.index_of(rel).and_then(site);
+        let kin = kin.get(&v.notes[i].rel).into_iter().flatten();
+        let kin: Vec<Value> = kin
+            .filter(|k| k.names.as_ref().is_none_or(|n| on_site(n).is_some()))
+            .filter_map(|k| on_site(&k.note).map(|at| json!([at, k.word])))
+            .collect();
+        if !kin.is_empty() {
+            x.insert("fam".into(), json!(kin));
         }
         if let Some(claims) = claims.get(&v.notes[i].rel) {
             x.insert("claims".into(), json!(claims));

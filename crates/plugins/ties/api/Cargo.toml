@@ -1,0 +1,10 @@
+[package]
+name = "lorewright-ties-api"
+description = "The contract lorewright.ties: who is whose kin, who stands with whom, and where that pulls"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-plugin = { path = "../../../plugin" }
+serde.workspace = true

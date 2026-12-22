@@ -731,7 +731,9 @@ dependencies = [
  "lorewright-lineage-api",
  "lorewright-panel",
  "lorewright-plugin",
+ "lorewright-ties-api",
  "lorewright-ties-graph",
+ "serde",
  "serde_json",
 ]
 
@@ -739,8 +741,8 @@ dependencies = [
 name = "lorewright-lineage-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]
@@ -940,9 +942,18 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+ "lorewright-ties-api",
  "lorewright-ties-graph",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-ties-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]
@@ -950,7 +961,6 @@ name = "lorewright-ties-graph"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
- "lorewright-plugin",
  "serde",
 ]
 

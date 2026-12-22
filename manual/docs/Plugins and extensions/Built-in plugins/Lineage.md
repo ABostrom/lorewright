@@ -36,4 +36,4 @@ The Family panel, `family`, the build step and the action go. The [[Ties]] comma
 
 ## Under the hood
 
-Families are built on the [[Ties]] plugin's graph.
+Families come from the [[Ties]] plugin, or from another plugin that provides them in its place. With none on, Lineage reads the fields itself.
