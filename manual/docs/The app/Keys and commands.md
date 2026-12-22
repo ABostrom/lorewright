@@ -26,7 +26,7 @@ The app's named actions and their default keys. On a Mac, Ctrl reads Cmd.
 | Rename this note | F2 |
 | Delete this note | (palette) |
 | Save | Ctrl S |
-| Preview, Split or Markdown | Ctrl E |
+| Preview, Live, Split or Markdown | Ctrl E |
 | Go to a heading | Ctrl Shift O |
 | Turn selected text into a note | Ctrl Shift N |
 | Open this note in a new tab | Ctrl T |
@@ -41,6 +41,7 @@ The app's named actions and their default keys. On a Mac, Ctrl reads Cmd.
 | Show or hide the top bar | Ctrl Shift B |
 | Check for updates | (palette, menu) |
 | Open vault | Ctrl O |
+| New vault, Try the example world, Set up this vault | (palette, menu) |
 | Quit | Ctrl Q |
 
 Inside panels: Ctrl Z / Ctrl Shift Z undo typing in the editor and map or timeline edits; the

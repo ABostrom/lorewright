@@ -55,6 +55,12 @@ pub fn fitting(lore: &Lore, traits: &[String]) -> Vec<String> {
     fit.into_iter().cloned().collect()
 }
 
+/// Whether a trait is the vault's own, not one a plugin brings.
+pub fn is_own(lore: &Lore, name: &str) -> bool {
+    lore.root()
+        .is_some_and(|root| root.join(".types").join(format!("{name}.toml")).exists())
+}
+
 /// How many notes have each trait first.
 fn usage(lore: &Lore) -> std::collections::HashMap<String, usize> {
     let mut used = std::collections::HashMap::new();
@@ -92,7 +98,12 @@ impl NewNote {
                 .as_ref()
                 .map(|s| s.traits.keys().filter(|k| !fit.contains(k)).cloned().collect())
                 .unwrap_or_default();
-            rest.sort_by_key(|t| std::cmp::Reverse(used.get(t).copied().unwrap_or(0)));
+            rest.sort_by_cached_key(|t| {
+                (
+                    std::cmp::Reverse(used.get(t).copied().unwrap_or(0)),
+                    !is_own(l, t),
+                )
+            });
             let chosen = fit.first().cloned().into_iter().collect::<Vec<_>>();
             (
                 fit.into_iter().chain(rest).take(SHOWN).collect::<Vec<_>>(),
@@ -289,6 +300,11 @@ impl Render for NewNote {
                     .label("More…")
                     .on_click(cx.listener(|this, _, window, cx| this.more_traits(window, cx))),
             );
+        let has_kinds = !self.offered.is_empty();
+        let folder_label = match self.lore.read(cx).vault.as_ref() {
+            Some(v) if v.docs != v.root => "Folder, under docs/",
+            _ => "Folder",
+        };
         let label = |s: &str| {
             div()
                 .text_xs()
@@ -298,8 +314,10 @@ impl Render for NewNote {
         v_flex()
             .gap_2()
             .child(Input::new(&self.name))
-            .child(label("What it is (the first one decides its folder)"))
-            .child(traits)
+            .when(has_kinds, |d| {
+                d.child(label("What it is (the first one decides its folder)"))
+                    .child(traits)
+            })
             .when_some(from_stem, |d, stem| {
                 d.child(
                     h_flex().gap_2().items_center().child(
@@ -322,7 +340,7 @@ impl Render for NewNote {
                     .join("   ");
                 d.child(label("Starts with")).child(div().text_sm().child(text))
             })
-            .child(label("Folder, under docs/"))
+            .child(label(folder_label))
             .child(Input::new(&self.folder).small())
             .when_some(self.error.clone(), |d, e| {
                 d.child(div().text_sm().text_color(theme.danger).child(e))
@@ -379,6 +397,9 @@ fn open_with(
         dialog
             .title("New note")
             .w(px(520.))
+            // Enter in the name box makes the note, which closes this once it is made. If it can't
+            // be, the reason stays up.
+            .on_ok(|_, _, _| false)
             .content(move |content, _, _| content.child(view.clone()))
     });
     focus.update(cx, |s, cx| s.focus(window, cx));

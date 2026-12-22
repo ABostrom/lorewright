@@ -155,6 +155,23 @@ await test("edits a note and saves it to disk (Ctrl S)", async () => {
   assert(readFileSync(file, "utf8").includes("Its bridge is new."), "the edit never reached the file");
 });
 
+await test("types into the formatted note in Live mode", async () => {
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  await clickText("Live", { right: 340, before: 1180 });
+  const at = await waitFor("market town", 15000, { right: 340 });
+  click(at.x, at.y);
+  await sleep(400);
+  key("End");
+  type(" Its walls are old.");
+  key("ctrl+s");
+  const end = Date.now() + 5000;
+  while (Date.now() < end && !readFileSync(file, "utf8").includes("Its walls are old.")) await sleep(200);
+  grab("desktop-live");
+  assert(readFileSync(file, "utf8").includes("bridge is new. Its walls are old."), readFileSync(file, "utf8"));
+  // Leaving Live is remembered too, so the notes opened after this one start in the preview.
+  await clickText("Markdown", { right: 340 });
+});
+
 await test("checks in the background when files change outside the app", async () => {
   const file = join(vault, "docs", "Geography", "Greyvale.md");
   const text = readFileSync(file, "utf8");
@@ -407,6 +424,32 @@ await test("the widget gallery draws every widget", async () => {
   const panel = grab("desktop-gallery");
   execFileSync("convert", [panel, "-crop", "890x570+340+85", "+repage", panel]);
   shot(panel, "desktop-gallery");
+});
+
+await test("notes from another program are shown, brought in and taken back", async () => {
+  const old = join(out, "import-me");
+  rmSync(old, { recursive: true, force: true });
+  mkdirSync(join(old, "Harbours"), { recursive: true });
+  writeFileSync(join(old, "Harbours", "Saltmere.md"), "A quiet harbour.\n");
+  const made = join(vault, "docs", "Harbours", "Saltmere.md");
+  key("ctrl+shift+p");
+  await sleep(400);
+  type("Import from another");
+  await sleep(300);
+  key("Return");
+  await clickText("Markdown files");
+  await clickText("exported");
+  type(old);
+  key("Return");
+  await waitFor("Saltmere");
+  grab("desktop-import");
+  assert(!existsSync(made), "it was written before Import was pressed");
+  await clickText("Import 1 note");
+  await sleep(1500);
+  assert(readFileSync(made, "utf8").includes("A quiet harbour."), "the note never came in");
+  key("ctrl+alt+z");
+  await sleep(1500);
+  assert(!existsSync(made), "undo left the note there");
 });
 
 await test("the History and Publish panels read git through the app", async () => {

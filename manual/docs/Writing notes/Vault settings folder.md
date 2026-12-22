@@ -25,6 +25,7 @@ everyone who opens it gets the same:
 | `browse.toml` | the content browser's columns and wording per trait | [[Browse settings]] |
 | `calendar.toml` | ages, months, weekdays, festivals, moons | [[Calendar file]] |
 | `build.toml` | the world map's file, and the vault's own build steps | [[Build file]] |
+| `words.txt` | words the spell checker shouldn't mark | [[Spelling]] |
 | `sync.toml` | automatic sync | [[Sync settings]] |
 | `roles.toml` | the words for each role | [[Roles file]] |
 | `handouts.toml`, `handouts/*.css` | paper size, handout styles | [[Handout settings]] |

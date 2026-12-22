@@ -17,6 +17,7 @@ ones to copy; what this page says of a `Plugin` holds for both.
 | `crates/panel-view` (`lorewright-panel-view`) | Draws panels in the app. |
 | `crates/plugins/<name>` | One plugin each, its panel included. None of them knows gpui. |
 | `crates/exchange` (`lorewright-exchange`) | The `export` and `import` commands, over the formats plugins bring. Listed as a plugin, so a vault can switch it off, but always built in: no package replaces it (`Native` in the registry's list). |
+| `crates/source` (`lorewright-source`) | What importers share: a folder or a zip as one list of files, and HTML as Markdown. |
 | `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain` or `Native` (never a package). `built_in()` and `all()` (with installed packages) read it. |
 | `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
@@ -130,7 +131,12 @@ skipped, or with `--update` set over. The change is checked and journalled like 
 
 The importers of the `import` plugin (`crates/plugins/import`) are `markdown` (a folder of `.md` files, such as an Obsidian
 vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
-`components:`) and `json` (`lore.json` from `lorewright export json`, so an export comes back in).
+`components:`), `json` (`lore.json` from `lorewright export json`, so an export comes back in), `kanka`
+(a campaign's JSON export: links go in the fields the vault's traits have for them, the rest is written
+out in the note, and what Kanka hides goes behind the screen), `worldanvil` (a World Anvil world export
+in JSON; what it reads is told at the top of `crates/plugins/import/src/worldanvil/mod.rs`), `notion` (a
+Markdown & CSV export), `legendkeeper` (a `.lk` file) and `word` (`.docx`). How the last three make names,
+traits and fields is in `common.rs`.
 
 ```rust
 fn importers(&self) -> Vec<Importer> {
@@ -143,6 +149,15 @@ fn csv(cx: &ImportCx) -> Result<Vec<Imported>, String> {
     Ok(vec![])
 }
 ```
+
+A note can bring files with it: `pictures` names each one's path in the source and the file name to keep
+it under, and Lorewright copies it into the vault's `images/` once the notes are written. It never writes
+over a file: a name another picture has gets a new one, in the note as well. Undo takes back the
+notes and leaves the pictures.
+
+`crates/source` (`lorewright-source`) is what the bundled importers share. `Source` reads a folder, a zip
+or bytes in memory as one list of files, zips inside zips too, and `html::markdown` turns HTML into
+Markdown, with a say for the importer in what each link and picture becomes.
 
 ## Callout types
 
@@ -479,7 +494,7 @@ One at a time, each as its own change:
 
 | Feature | Kind | State |
 |---|---|---|
-| Import (new) | tool | `lorewright import` is native (`crates/exchange`); `crates/plugins/import` brings its sources (a folder of Markdown, a JSON export), see [Importers](#importers) |
+| Import (new) | tool | `lorewright import` is native (`crates/exchange`); `crates/plugins/import` brings its sources (a folder of Markdown, a JSON export, a Kanka campaign), see [Importers](#importers) |
 | Export (new) | tool | `lorewright export` is native (`crates/exchange`); `crates/plugins/export` brings its formats (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |

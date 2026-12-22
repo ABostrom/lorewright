@@ -6,6 +6,7 @@ pub mod check;
 pub mod complete;
 pub mod crash;
 pub mod fm;
+pub mod footnotes;
 pub mod glob;
 pub mod hook;
 pub mod mdlink;

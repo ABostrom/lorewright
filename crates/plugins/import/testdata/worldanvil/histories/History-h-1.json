@@ -1,0 +1,32 @@
+{
+ "id": "h-1",
+ "title": "The Gate Shuts",
+ "entityClass": "History",
+ "isDraft": false,
+ "folderId": "-1",
+ "icon": null,
+ "state": null,
+ "year": "1204",
+ "month": 3,
+ "day": 12,
+ "endingYear": null,
+ "content": "[p]It has not opened since.[/p]",
+ "characters": [
+  {
+   "id": "a-mara",
+   "title": "Mara Voss",
+   "entityClass": "Person",
+   "isDraft": false,
+   "folderId": "-1",
+   "icon": null
+  }
+ ],
+ "location": {
+  "id": "a-tern",
+  "title": "Tern’s Rest",
+  "entityClass": "Settlement",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ }
+}

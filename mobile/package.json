@@ -1,0 +1,7 @@
+{
+  "name": "lorewright-phone",
+  "private": true,
+  "description": "Only for Tauri's command line tool, which the Android build calls back through npm",
+  "scripts": { "tauri": "tauri" },
+  "devDependencies": { "@tauri-apps/cli": "2.13.1" }
+}

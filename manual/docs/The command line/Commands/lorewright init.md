@@ -36,4 +36,10 @@ lorewright --root ../handbook init --preset wiki --dry-run
 
 ## Notes
 
+- In a folder with notes, those without a trait are fine: it writes `no-components = "off"` in the
+  [[Rules file]]. With `--type` every note gets one, so the rule stays on.
+- It then says which folders look like people, places and so on, with the [[lorewright retype]] command
+  that gives their notes the trait.
+- The app does the same from **New vault…** and **Set up…** ([[Open a vault]]).
+
 Global flags: [[Command line basics]].
