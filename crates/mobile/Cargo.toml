@@ -1,0 +1,20 @@
+[package]
+name = "lorewright-mobile"
+description = "The phone app's engine: a copy of a vault from GitHub, kept on the phone to read and search offline"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-site = { path = "../site" }
+serde.workspace = true
+serde_json.workspace = true
+# ring rather than the default provider: it cross-compiles to Android with only the NDK's clang.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+
+[dev-dependencies]
+tempfile = "3"
+tiny_http = "0.12"
