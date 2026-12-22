@@ -19,11 +19,7 @@ async fn wait<T: Send + 'static>(
 }
 
 #[tauri::command]
-async fn call(
-    phone: Engine<'_>,
-    name: String,
-    args: serde_json::Value,
-) -> Result<serde_json::Value, String> {
+async fn call(phone: Engine<'_>, name: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
     wait(&phone, move |p| p.call(&name, &args)).await
 }
 
