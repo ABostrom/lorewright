@@ -11,6 +11,8 @@ pub mod page;
 pub mod view;
 
 use lorewright_core::{Vault, vault::Target};
+use lorewright_handout_api as api;
+use lorewright_plugin::contract::Contract;
 use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
 
 pub use handout::{Handout, is_handout};
@@ -38,6 +40,13 @@ impl Plugin for HandoutPlugin {
 
     fn uses(&self) -> Vec<lorewright_plugin::contract::Use> {
         vec![lorewright_map_api::places::PICTURE.used("The map on a map handout")]
+    }
+
+    fn contracts(&self) -> Vec<Contract> {
+        vec![
+            Contract::new(api::NAME, api::VERSION, "Handout notes as pages to print")
+                .answer(&api::ALL_PAGES, |seat, _| Ok(every_page(seat.vault))),
+        ]
     }
 
     fn commands(&self) -> Vec<Command> {
@@ -107,6 +116,17 @@ static PAGES: lorewright_handout_api::PageService = lorewright_handout_api::Page
     is_handout,
     html: |v, i| own_page(v, &Handout::read(v, i)),
 };
+
+/// What the contract `lorewright.handouts` answers.
+fn every_page(vault: &Vault) -> Vec<api::Page> {
+    (vault.notes.iter().enumerate())
+        .filter(|(_, n)| is_handout(n))
+        .map(|(i, n)| api::Page {
+            note: n.rel.clone(),
+            html: own_page(vault, &Handout::read(vault, i)),
+        })
+        .collect()
+}
 
 /// A handout as its page: its own style, titled as that style is, on the vault's paper.
 fn own_page(vault: &Vault, h: &Handout) -> String {
@@ -409,4 +429,37 @@ fn run_list(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         })
         .collect::<Vec<_>>()
         .join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lorewright_plugin::contract::Seat;
+    use lorewright_plugin::{Plugins, Trust};
+
+    #[test]
+    fn every_handout_comes_as_a_page_without_the_gms_parts() {
+        let mut vault = Vault::empty();
+        let letter = "---\ncomponents: [handout]\nformat: letter\n---\n# Letter\n\nSealed.\n\n\
+                      > [!quote] For the players\n> Come at once.\n\n## Behind the Screen\nA trap.\n";
+        vault.put_many([
+            ("Story/Letter.md", Some(letter)),
+            ("Edda.md", Some("# Edda\n\nNo handout.\n")),
+        ]);
+        let on = Plugins::new(vec![&HANDOUT, &lorewright_gm_notes::GM_NOTES]);
+        let pages = on.installed(&Default::default(), None).with(|| {
+            let seat = Seat {
+                vault: &vault,
+                schema: None,
+                reader: Trust::Full,
+            };
+            api::ALL_PAGES.ask(&seat, &api::Pages {}).unwrap()
+        });
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].note, "Story/Letter.md");
+        assert!(pages[0].html.contains("Come at once."));
+        for kept in ["Sealed", "A trap"] {
+            assert!(!pages[0].html.contains(kept), "{kept}");
+        }
+    }
 }
