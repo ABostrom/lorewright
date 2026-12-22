@@ -29,6 +29,9 @@ Runs your own `git` with your sign-in for the plugins that show it: the [[Publis
 What is safe is decided here, whichever plugin asks: it never force-pushes, commits only the files it
 was given, leaves no merge half done, and holds a push back when a plugin refuses it. See [[Sync]].
 
+It also reads the code repository a vault documents ([[Repository file]]), for plugins such as
+[[code-wiki]]: the names of its files and which of them changed, never what is in them.
+
 It is built into Lorewright and never comes as a package, because a package can't run other programs.
 
 ## Switching it off
