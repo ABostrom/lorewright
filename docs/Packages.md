@@ -92,7 +92,7 @@ that are off.
   `Ops::plan` in a sandbox knows only the plugin's own rules: `cx.try_out` asks Lorewright.
 - **Dry runs** write nothing: `cx.apply` shows the change, and the folders it could write are read-only
   for that call.
-- **Ask other plugins** for the [contracts](Plugins.md#contracts-the-same-as-plain-data-20) in `uses()`.
+- **Ask other plugins** for the [contracts](Plugins.md#contracts-using-what-another-plugin-does) in `uses()`.
 - **Open** notes, web and mail links, and documents and pictures of the vault, but not programs.
 - **Say where a file is**: `/vault/exports/a.pdf` in what a command, a job or their errors say becomes the
   real path.
