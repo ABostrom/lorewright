@@ -13,17 +13,16 @@ use lorewright_core::render::Renderer;
 use lorewright_core::{Vault, visibility};
 use lorewright_panel::{Answer, PanelSpec};
 use lorewright_plugin::contract::{Contract, Problem, Seat};
-use lorewright_plugin::manifest::{Manifest, leak, leak_list};
+use lorewright_plugin::manifest::{CommandSpec, Manifest, leak, leak_list};
 use lorewright_plugin::{
-    Action, ActionCx, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, ExportCx, Exporter,
+    Action, ActionCx, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, Effect, ExportCx, Exporter,
     Handler, Hidden, Hides, Hook, HookCx, ImportCx, Imported, Importer, Info, Job, JobCx, Kind, Needs, Order,
     OutFile, Plugin, Point, Setting, Terms, Trust,
 };
 
-use crate::instance::{Broken, Call, Ctx, Instance, Place};
+use crate::instance::{Broken, Call, Ctx, Exports, Instance, Place, rename};
 use crate::panel::Remote;
 use crate::wire::{from_change, from_problem, from_trust, to_edit};
-use crate::wit::Everything;
 use crate::wit::exports::lorewright::plugin as out;
 use crate::wit::lorewright::plugin::types as wt;
 
@@ -153,16 +152,16 @@ impl Package {
     fn call<T>(
         &self,
         call: &Call,
-        f: impl FnOnce(&Everything, &mut Ctx) -> wasmtime::Result<T>,
+        f: impl FnOnce(&Exports, &mut Ctx) -> wasmtime::Result<T>,
     ) -> Result<T, Broken> {
         self.call_at(Place::of(call), call, f)
     }
 
     fn call_at<T>(
         &self,
-        place: Place,
+        mut place: Place,
         call: &Call,
-        f: impl FnOnce(&Everything, &mut Ctx) -> wasmtime::Result<T>,
+        f: impl FnOnce(&Exports, &mut Ctx) -> wasmtime::Result<T>,
     ) -> Result<T, Broken> {
         /// Counts a call out again, however it ends.
         struct Busy<'a>(&'a Mutex<Pool>);
@@ -171,6 +170,7 @@ impl Package {
                 lock(self.0).busy -= 1;
             }
         }
+        place.make(self.needs(), call.makes)?;
         let (kept, stops) = {
             let mut pool = lock(&self.pool);
             if pool.busy >= MOST {
@@ -208,7 +208,7 @@ impl Package {
     fn ask<T>(
         &self,
         call: &Call,
-        f: impl FnOnce(&Everything, &mut Ctx) -> wasmtime::Result<Result<T, String>>,
+        f: impl FnOnce(&Exports, &mut Ctx) -> wasmtime::Result<Result<T, String>>,
     ) -> Result<T, String> {
         self.call(call, f).map_err(|e| self.failed(e))?
     }
@@ -224,7 +224,10 @@ impl Package {
     }
 
     fn command(&self, cx: &CommandCx, words: &[String]) -> Result<String, String> {
+        let spec = self.manifest.commands.iter().find(|c| c.name == cx.command);
         let call = Call {
+            dry_run: cx.dry_run,
+            makes: spec.is_some_and(|c| makes(c, words)),
             writer: Some((
                 cx.writer,
                 Terms {
@@ -235,7 +238,6 @@ impl Package {
             ..Call::new(cx.vault, cx.schema, LONG)
         };
         // The files and folders its words name are lent to it, and nothing else outside the vault is.
-        let spec = self.manifest.commands.iter().find(|c| c.name == cx.command);
         let paths = spec
             .and_then(|c| c.args.as_ref())
             .map(|a| a.paths(words))
@@ -258,16 +260,16 @@ impl Package {
             force: cx.force,
             quiet: cx.quiet,
         };
+        let real = place.clone();
+        let outside = |text: &str| real.outside(&lent.outside(text, cx.json), cx.json);
         let a = self
-            .call_at(place, &call, |p, s| {
-                p.lorewright_plugin_commands().call_run(s, &asked)
-            })
+            .call_at(place, &call, |p, s| p.commands()?.call_run(s, &asked))
             .map_err(|e| self.failed(e))?
-            .map_err(|e| lent.outside(&e))?;
+            .map_err(|e| outside(&e))?;
         lent.give_back()?;
-        a.errors.iter().for_each(|line| cx.warn(lent.outside(line)));
+        a.errors.iter().for_each(|line| cx.warn(outside(line)));
         cx.exit.set(a.exit);
-        Ok(lent.outside(&a.text))
+        Ok(outside(&a.text))
     }
 
     fn offers(&self, cx: &ActionCx) -> bool {
@@ -283,8 +285,7 @@ impl Package {
         if last.as_ref().is_none_or(|(at, _)| *at != here) {
             let call = Call::new(cx.vault, cx.schema, QUICK);
             let ids = self.call(&call, |p, s| {
-                p.lorewright_plugin_actions()
-                    .call_offered(s, &place, message.as_deref())
+                p.actions()?.call_offered(s, &place, message.as_deref())
             });
             let ids = ids.unwrap_or_else(|e| {
                 hook::note_trouble("actions", self.id, e.why);
@@ -302,10 +303,7 @@ impl Package {
         let place = spot(cx, |rel| ops.follow(rel));
         let message = cx.finding.map(|f| f.message.as_str());
         let call = Call::new(&vault, cx.schema, QUICK);
-        let (line, change) = self.ask(&call, |p, s| {
-            p.lorewright_plugin_actions()
-                .call_run(s, cx.action, &place, message)
-        })?;
+        let (line, change) = self.ask(&call, |p, s| p.actions()?.call_run(s, cx.action, &place, message))?;
         ops.stage(self.change(&vault, change)?)?;
         Ok(line)
     }
@@ -314,6 +312,7 @@ impl Package {
         let call = Call {
             writer: Some((cx.writer, Terms::default())),
             tell: Some(cx.tell),
+            makes: true,
             ..Call::new(cx.vault, cx.schema, JOB)
         };
         let picked = Lending::of(cx.picked)?;
@@ -321,15 +320,17 @@ impl Package {
             lent: picked.folders.clone(),
             ..Place::of(&call)
         };
+        let real = place.clone();
+        let outside = |text: &str| real.outside(&picked.outside(text, false), false);
         let done = self
             .call_at(place, &call, |p, s| {
-                p.lorewright_plugin_jobs()
-                    .call_run(s, cx.job, json, &picked.inside)
+                p.jobs()?.call_run(s, cx.job, json, &picked.inside)
             })
-            .map_err(|e| self.failed(e))??;
+            .map_err(|e| self.failed(e))?
+            .map_err(|e| outside(&e))?;
         picked.give_back()?;
         Ok(Answer {
-            line: picked.outside(&done.line),
+            line: outside(&done.line),
             json: done.json,
         })
     }
@@ -342,16 +343,12 @@ impl Package {
             notes: cx.notes.to_vec(),
             dry_run: cx.dry_run,
         };
-        let call = Call::new(&vault, ops.schema(), LONG);
-        let place = Place {
+        let call = Call {
             dry_run: cx.dry_run,
-            ..Place::of(&call)
+            makes: true,
+            ..Call::new(&vault, ops.schema(), LONG)
         };
-        let (lines, change) = self
-            .call_at(place, &call, |p, s| {
-                p.lorewright_plugin_build_steps().call_run(s, &asked)
-            })
-            .map_err(|e| self.failed(e))??;
+        let (lines, change) = self.ask(&call, |p, s| p.build_steps()?.call_run(s, &asked))?;
         ops.stage(self.change(&vault, change)?)?;
         Ok(lines)
     }
@@ -369,7 +366,7 @@ impl Package {
             reader,
             ..Call::new(&vault, cx.schema, LONG)
         };
-        let files = self.ask(&call, |p, s| p.lorewright_plugin_exporters().call_run(s, &asked))?;
+        let files = self.ask(&call, |p, s| p.exporters()?.call_run(s, &asked))?;
         Ok(files
             .into_iter()
             .map(|f| OutFile {
@@ -407,9 +404,7 @@ impl Package {
             options: cx.options.clone().into_iter().collect(),
         };
         let notes = self
-            .call_at(place, &call, |p, s| {
-                p.lorewright_plugin_importers().call_run(s, &asked)
-            })
+            .call_at(place, &call, |p, s| p.importers()?.call_run(s, &asked))
             .map_err(|e| self.failed(e))??;
         Ok(notes
             .into_iter()
@@ -425,9 +420,7 @@ impl Package {
 
     fn render(&self, language: &str, code: &str) -> Result<String, String> {
         let call = Call::new(&NO_VAULT, None, QUICK);
-        self.ask(&call, |p, s| {
-            p.lorewright_plugin_renderers().call_run(s, language, code)
-        })
+        self.ask(&call, |p, s| p.renderers()?.call_run(s, language, code))
     }
 
     fn complete(&self, name: &str, cx: &CompleteCx) -> Vec<Completion> {
@@ -441,8 +434,7 @@ impl Package {
             ..Call::new(vault, cx.schema, SAVE)
         };
         let list = self.call(&call, |p, s| {
-            p.lorewright_plugin_completions()
-                .call_run(s, name, cx.line, cx.frontmatter)
+            p.completions()?.call_run(s, name, cx.line, cx.frontmatter)
         });
         match list {
             Ok(list) => list
@@ -463,7 +455,7 @@ impl Package {
 
     fn hides(&self, body: &str) -> Vec<Hidden> {
         let call = Call::new(&NO_VAULT, None, QUICK);
-        let list = self.ask(&call, |p, s| p.lorewright_plugin_visibility().call_run(s, body));
+        let list = self.ask(&call, |p, s| p.visibility()?.call_run(s, body));
         match list {
             Ok(list) => list
                 .into_iter()
@@ -493,7 +485,7 @@ impl Package {
         let saving = [hook::NOTE_BEFORE_SAVE, hook::NOTE_SAVING].contains(&cx.point);
         let limit = if saving { SAVE } else { QUICK };
         self.ask(&Call::new(vault, cx.schema, limit), |p, s| {
-            p.lorewright_plugin_hooks().call_run(s, &asked)
+            p.hooks()?.call_run(s, &asked)
         })
     }
 
@@ -536,11 +528,11 @@ impl Package {
     fn answer(&self, contract: &str, seat: &Seat, function: &str, json: &str) -> Result<String, Problem> {
         let call = Call {
             reader: seat.reader,
+            dry_run: seat.dry_run,
             ..Call::new(seat.vault, seat.schema, LONG)
         };
         self.call(&call, |p, s| {
-            p.lorewright_plugin_provides()
-                .call_answer(s, contract, function, json)
+            p.provides()?.call_answer(s, contract, function, json)
         })
         .map_err(|e| Problem::Failed(self.failed(e)))?
         .map_err(from_problem)
@@ -550,7 +542,7 @@ impl Package {
     fn check(&self, cx: &Cx) -> Result<HashMap<String, Result<Vec<Finding>, String>>, Broken> {
         let rules: Vec<String> = self.manifest.rules.iter().map(|r| r.kind.clone()).collect();
         let call = Call::new(cx.vault, Some(cx.schema), CHECK);
-        let found = self.call(&call, |p, s| p.lorewright_plugin_checks().call_run(s, &rules))?;
+        let found = self.call(&call, |p, s| p.checks()?.call_run(s, &rules))?;
         Ok(found
             .into_iter()
             .map(|(rule, found)| (rule, found.map(|list| list.into_iter().map(finding).collect())))
@@ -636,15 +628,10 @@ impl Lending {
     }
 
     /// What the plugin says, with the real names of what it was lent.
-    pub fn outside(&self, text: &str) -> String {
-        let mut text = text.to_string();
-        // The longest first: `/picked/1` starts `/picked/10` too.
-        let mut names: Vec<_> = self.names.iter().collect();
-        names.sort_by_key(|(inside, _)| std::cmp::Reverse(inside.len()));
-        for (inside, real) in names {
-            text = text.replace(inside, real);
-        }
-        text
+    pub fn outside(&self, text: &str, json: bool) -> String {
+        self.names.iter().fold(text.to_string(), |t, (inside, real)| {
+            rename(&t, inside, real, json)
+        })
     }
 }
 
@@ -657,6 +644,14 @@ fn put(from: &Path, to: &Path) -> std::io::Result<()> {
 
 fn changed(p: &Path) -> Option<std::time::SystemTime> {
     p.metadata().ok()?.modified().ok()
+}
+
+/// Whether a command run with these words may write something.
+fn makes(c: &CommandSpec, words: &[String]) -> bool {
+    let reads = Effect::Reads.name();
+    let flagged = |flag: &Option<String>| flag.as_ref().is_none_or(|f| words.contains(f));
+    (c.effect != reads && flagged(&c.effect_flag))
+        || (c.effects.iter()).any(|[name, effect, _]| effect != reads && words.contains(name))
 }
 
 /// Where an action acts, with its note's path as `now` says it is.

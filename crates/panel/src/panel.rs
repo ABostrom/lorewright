@@ -243,7 +243,9 @@ impl<'a> Cx<'a> {
     }
 
     /// Share a value with every panel, or clear it. Topics are the plugin's own: `selection` shared by
-    /// `browser` is `browser/selection` to everyone. They hear [`Event::Shared`], and so does this
+    /// `browser` is `browser/selection` to everyone. A plugin that provides a contract can share one
+    /// under that instead (`lorewright.places/point`), so that another provider can take its place.
+    /// They hear [`Event::Shared`], and so does this
     /// panel: until then [`Cx::shared`] still gives the old value.
     pub fn share(&mut self, topic: &str, value: Option<&impl serde::Serialize>) {
         match value.map(serde_json::to_string).transpose() {
@@ -295,11 +297,33 @@ impl<'a> Cx<'a> {
         label: &str,
         f: impl FnOnce(&mut Ops) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.change_as(key, label, false, f)
+    }
+
+    /// [`Cx::change`] when a dialog of the panel's own has said what it breaks and the user agreed:
+    /// they aren't asked again.
+    pub fn change_warned(
+        &mut self,
+        key: &str,
+        label: &str,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.change_as(key, label, true, f)
+    }
+
+    fn change_as(
+        &mut self,
+        key: &str,
+        label: &str,
+        warned: bool,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+    ) -> Result<(), String> {
         let mut ops = Ops::new(self.vault, self.schema, label);
         f(&mut ops)?;
         self.request(Request::Change {
             key: key.into(),
             change: ops.into_change(),
+            warned,
         });
         Ok(())
     }
@@ -320,18 +344,36 @@ impl<'a> Cx<'a> {
 
     /// Start one of the plugin's jobs with `args`; it reports as `Progress` and `Done` with `key`.
     pub fn start(&mut self, key: &str, job: &str, args: &impl serde::Serialize) {
-        self.start_with(key, job, args, Vec::new());
+        self.start_as(key, job, args, Vec::new(), false);
+    }
+
+    /// [`Cx::start`] for a job that only reads something the panel shows, with no line among the
+    /// window's background tasks.
+    pub fn start_quietly(&mut self, key: &str, job: &str, args: &impl serde::Serialize) {
+        self.start_as(key, job, args, Vec::new(), true);
     }
 
     /// [`Cx::start`] with files the user picked or dropped, by the names the panel was given for
     /// them. The job finds them in `JobCx::picked`.
     pub fn start_with(&mut self, key: &str, job: &str, args: &impl serde::Serialize, picked: Vec<String>) {
+        self.start_as(key, job, args, picked, false);
+    }
+
+    fn start_as(
+        &mut self,
+        key: &str,
+        job: &str,
+        args: &impl serde::Serialize,
+        picked: Vec<String>,
+        quiet: bool,
+    ) {
         match serde_json::to_string(args) {
             Ok(json) => self.request(Request::Start {
                 key: key.into(),
                 job: job.into(),
                 json,
                 picked,
+                quiet,
             }),
             Err(e) => self.say_error(e.to_string()),
         }
