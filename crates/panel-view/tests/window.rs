@@ -10,7 +10,10 @@ use gpui_kit::component::{Root, ThemeMode};
 use gpui_kit::*;
 use lorewright_core::check::{self, Finding, Rule};
 use lorewright_core::snapshot::{self, Snapshot};
-use lorewright_panel::{Cx, Event, Node, Panel, PanelSpec, button, column, input, list, text};
+use lorewright_panel::{
+    Camera, Cx, Event, Node, Panel, PanelSpec, Shape, at as pt, button, canvas, card, column, input, layer,
+    list, rect, space, stack, text,
+};
 use lorewright_panel_view::PanelView;
 use lorewright_plugin::Plugin;
 use lorewright_plugin_host::{Package, pack};
@@ -77,6 +80,12 @@ impl Bench<'_> {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// Wait until the panel has heard that a canvas came to rest.
+    fn rest(&mut self) {
+        self.cx.executor().advance_clock(Duration::from_secs(1));
+        self.settle();
     }
 
     fn at(&mut self, key: &str) -> Point<Pixels> {
@@ -502,6 +511,102 @@ fn a_tip_says_what_the_panel_says_now(cx: &mut TestAppContext) {
     b.cx.executor().advance_clock(Duration::from_secs(2));
     b.settle();
     b.at("tip:1 so far");
+}
+
+/// A canvas that comes with the first press, with a card pinned over it.
+#[derive(Default)]
+struct Board {
+    open: bool,
+    camera: Camera,
+}
+
+impl Panel for Board {
+    fn view(&mut self, _: &Cx) -> Node {
+        let mut parts = vec![button("open", "Open")];
+        if self.open {
+            let board = canvas("board", pt(0., 0.), pt(100., 100.), [layer("all", 1)]);
+            let tools = card([space().height(80.), button("tool", "Draw")]).prop("at", "top-left");
+            parts.push(stack([
+                board.prop("watch-camera", true).height(400.),
+                tools.width(200.),
+            ]));
+        }
+        let Camera { x, y, zoom_x, .. } = self.camera;
+        parts.push(text(format!("at {x:.0} {y:.0}, {zoom_x:.1} to one")));
+        column(parts)
+    }
+
+    fn layer(&mut self, _: &str, _: &str, _: &Cx) -> Vec<Shape> {
+        vec![rect(pt(0., 0.), pt(100., 100.)).fill("muted")]
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx) {
+        match event {
+            Event::Clicked(c) if c.key == "open" => {
+                self.open = true;
+                cx.show("board", vec![pt(10., 10.), pt(20., 20.)]);
+            }
+            Event::Camera { camera, .. } => self.camera = camera,
+            _ => {}
+        }
+    }
+}
+
+fn board() -> PanelSpec {
+    PanelSpec {
+        role: "board",
+        make: &|_, _| Box::<Board>::default(),
+        ..SPOILER
+    }
+}
+
+#[gpui_kit::test]
+fn a_new_canvas_goes_where_it_is_asked_to(cx: &mut TestAppContext) {
+    let mut b = open(board(), cx);
+    b.click("open");
+    b.rest();
+    assert!(b.shows("at 15 15"));
+}
+
+#[gpui_kit::test]
+fn a_card_over_a_canvas_keeps_the_mouse(cx: &mut TestAppContext) {
+    let mut b = open(board(), cx);
+    b.click("open");
+    b.rest();
+    let none = Modifiers::default();
+    let sight = |b: &mut Bench| {
+        b.view.read_with(b.cx, |v, _| {
+            v.tree().children[2].props.text("text").map(str::to_string)
+        })
+    };
+    let first = sight(&mut b);
+    // On the card, clear of its button.
+    let on = b.at("tool") - point(px(0.), px(50.));
+    let drag = |b: &mut Bench, from: Point<Pixels>| {
+        b.cx.simulate_mouse_down(from, MouseButton::Left, none);
+        for i in 1..5 {
+            let to = from + point(px(20. * i as f32), px(0.));
+            b.cx.simulate_mouse_move(to, Some(MouseButton::Left), none);
+        }
+        b.cx.simulate_mouse_up(from + point(px(80.), px(0.)), MouseButton::Left, none);
+        b.rest();
+    };
+    let wheel = |b: &mut Bench, at: Point<Pixels>| {
+        b.cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Lines(point(0., 1.)),
+            ..Default::default()
+        });
+        b.rest();
+    };
+    drag(&mut b, on);
+    assert_eq!(sight(&mut b), first, "a drag on the card moved the canvas");
+    wheel(&mut b, on);
+    assert_eq!(sight(&mut b), first, "the wheel over the card zoomed the canvas");
+    // Beside it, both do.
+    let beside = on + point(px(400.), px(0.));
+    drag(&mut b, beside);
+    assert_ne!(sight(&mut b), first);
 }
 
 /// Made for a later Lorewright, with a widget this one has never heard of.

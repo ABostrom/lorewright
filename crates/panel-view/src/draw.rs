@@ -1,5 +1,6 @@
 //! Widgets to elements. The rules of layout, for panel authors, are in docs/Panels.md.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -412,7 +413,17 @@ impl PanelView {
                     let pinned = c.props.text("at");
                     let el = self.draw(c, down.child(i), window, cx);
                     d = match pinned {
-                        Some(corner) => d.child(pin(corner).child(el)),
+                        // It covers what it lies on: a drag or the wheel over it stays with it.
+                        Some(corner) => {
+                            let cover = div()
+                                .occlude()
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .max_w_full()
+                                .max_h_full();
+                            d.child(pin(corner).child(cover.child(el)))
+                        }
                         // The first one gives the stack its size, and the others lie over it.
                         None if i == 0 => d.child(el),
                         None => d.child(div().absolute().inset_0().flex().flex_col().child(el)),
@@ -525,6 +536,8 @@ impl PanelView {
                 };
                 let sized = p.number("height").is_some();
                 let shown = self.picture(&name, blob.is_some(), cx);
+                // One on its way says nothing yet.
+                let coming = blob.is_some() || self.pictures.values().any(Option::is_none);
                 Drawn::In(match shown {
                     Some(source) => img(source)
                         .object_fit(fit)
@@ -534,7 +547,7 @@ impl PanelView {
                     None => div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child(if blob.is_some() { "" } else { "No such picture" })
+                        .child(if coming { "" } else { "No such picture" })
                         .into_any_element(),
                 })
             }
@@ -818,7 +831,37 @@ impl PanelView {
             Some(path) => path,
             None => vault.attachment(name)?.to_path_buf(),
         };
-        Some(ImageSource::from(path))
+        self.on_disk(path, cx)
+    }
+
+    /// A picture file, or the smaller copy that is drawn for one too large.
+    fn on_disk(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Option<ImageSource> {
+        if let Some(known) = self.pictures.get(&path) {
+            return known.clone().map(ImageSource::from);
+        }
+        if !lorewright_pictures::too_large(&path) {
+            self.pictures
+                .insert(path.clone(), Some(Arc::from(path.as_path())));
+            return Some(ImageSource::from(path));
+        }
+        self.pictures.insert(path.clone(), None);
+        let from = path.clone();
+        let small = cx
+            .background_executor()
+            .spawn(async move { lorewright_pictures::for_screen(&from) });
+        cx.spawn(async move |this, cx| {
+            let drawn = small.await.map(|(small, _)| small).unwrap_or_else(|why| {
+                log::warn!("no smaller copy of a picture: {why}");
+                path.clone()
+            });
+            let _ = this.update(cx, |v, cx| {
+                v.pictures.insert(path, Some(drawn.into()));
+                v.redraw_canvases(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        None
     }
 
     // ---- Controls ----

@@ -106,8 +106,8 @@ pub struct View {
     follow: Follow,
     /// The box round the shapes, which the view never leaves altogether.
     pub shapes: Rect,
-    /// Asked for before the canvas had a size.
-    waiting: Option<(Vec<Point>, Option<Camera>)>,
+    /// Asked for before the canvas had a size, in order: where it was left, and then a point to show.
+    waiting: Vec<(Vec<Point>, Option<Camera>)>,
 }
 
 impl View {
@@ -121,7 +121,7 @@ impl View {
             },
             follow: Follow::First,
             shapes: Rect::EMPTY,
-            waiting: None,
+            waiting: Vec::new(),
         }
     }
 
@@ -186,7 +186,7 @@ impl View {
             self.look.at[k] += ([now.w(), now.h()][k] - [was.w(), was.h()][k]) / 2.;
         }
         self.settle();
-        if let Some((points, camera)) = self.waiting.take() {
+        for (points, camera) in std::mem::take(&mut self.waiting) {
             self.show(&points, camera);
         }
         self.look != before
@@ -262,7 +262,7 @@ impl View {
     /// Bring points into view, or go to a camera, as the panel asks.
     pub fn show(&mut self, points: &[Point], camera: Option<Camera>) {
         if !self.ready() {
-            self.waiting = Some((points.to_vec(), camera));
+            self.waiting.push((points.to_vec(), camera));
             return;
         }
         if let Some(c) = camera {
@@ -541,6 +541,16 @@ mod tests {
         v.resize([148., 148.]);
         assert_eq!(v.look.at, [3., 3.], "one asked for early waits for the size");
         assert!((v.look.zoom[0] - 50.).abs() < 1e-9, "with a margin round it");
+        let left = v.camera();
+        let mut again = View::new(Rules::of(&square()));
+        again.show(&[], Some(left));
+        again.show(&[at(3.1, 3.)], None);
+        again.resize([148., 148.]);
+        assert_eq!(
+            again.camera(),
+            left,
+            "put back first, then asked for a place in sight"
+        );
         let before = v.look;
         v.show(&[at(3.1, 3.)], None);
         assert_eq!(v.look, before, "a place in sight moves nothing");
