@@ -144,16 +144,17 @@ impl Vault {
         } else {
             root.to_path_buf()
         };
-        let mut notes = Vec::new();
+        let mut paths = Vec::new();
         let walker = WalkDir::new(&docs).into_iter().filter_entry(|e| {
             !(e.file_type().is_dir() && e.depth() > 0 && is_skipped(&e.file_name().to_string_lossy()))
         });
         for entry in walker.filter_map(Result::ok) {
             let p = entry.path();
             if entry.file_type().is_file() && p.extension().is_some_and(|x| x == "md") {
-                notes.push(Note::load(&docs, p)?);
+                paths.push(p.to_path_buf());
             }
         }
+        let notes = load_all(&docs, &paths)?;
         let mut by_stem: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, n) in notes.iter().enumerate() {
             by_stem.entry(n.stem.to_lowercase()).or_default().push(i);
@@ -245,32 +246,29 @@ impl Vault {
     /// Resolve a link target the way Obsidian does: an attachment by file name, else a note by name,
     /// narrowed by any path given.
     pub fn resolve(&self, target: &str) -> Option<Target> {
-        let t = target.replace('\\', "/");
-        let base = t.rsplit('/').next().unwrap_or(&t);
-        let ext = match base.rfind('.') {
-            Some(i) if i > 0 => base[i..].to_lowercase(),
-            _ => String::new(),
-        };
+        let base = target.rsplit(['/', '\\']).next().unwrap_or(target);
+        let mut key = base.to_lowercase();
         // A dot in the name is not always an extension: `[[v1.2.0]]` or `[[Dr. Vel]]` name notes.
         // An attachment by that file name wins, as in Obsidian; otherwise look for a note.
-        if !ext.is_empty() && ext != ".md" && self.files.contains(&base.to_lowercase()) {
+        if key.rfind('.').is_some_and(|i| i > 0 && &key[i..] != ".md") && self.files.contains(&key) {
             return Some(Target::File);
         }
-        let key = base.strip_suffix(".md").unwrap_or(base).to_lowercase();
-        let hits = self.by_stem.get(&key)?;
-        if t.contains('/') {
-            let want = t.to_lowercase();
-            let want = want.strip_suffix(".md").unwrap_or(&want).to_string();
-            hits.iter()
-                .copied()
-                .find(|&i| {
-                    let rel = self.notes[i].rel.to_lowercase();
-                    rel.strip_suffix(".md").unwrap_or(&rel).ends_with(&want)
-                })
-                .map(Target::Note)
-        } else {
-            hits.first().copied().map(Target::Note)
+        if base.ends_with(".md") {
+            key.truncate(key.len() - ".md".len());
         }
+        let hits = self.by_stem.get(&key)?;
+        if base.len() == target.len() {
+            return hits.first().copied().map(Target::Note);
+        }
+        let want = target.replace('\\', "/").to_lowercase();
+        let want = want.strip_suffix(".md").unwrap_or(&want);
+        hits.iter()
+            .copied()
+            .find(|&i| {
+                let rel = self.notes[i].rel.to_lowercase();
+                rel.strip_suffix(".md").unwrap_or(&rel).ends_with(want)
+            })
+            .map(Target::Note)
     }
 
     /// Notes a frontmatter field links to.
@@ -396,34 +394,69 @@ impl Vault {
         out
     }
 
+    /// Hand `with` each note that note `i` links to, in its frontmatter and then its text, once for
+    /// every link.
+    pub fn each_linked(&self, i: usize, mut with: impl FnMut(usize)) {
+        let n = &self.notes[i];
+        let texts = n.meta.iter().map(|(_, v)| v.as_str()).chain([n.body.as_str()]);
+        for text in texts {
+            crate::note::each_link(text, |t| {
+                if let Some(Target::Note(j)) = self.resolve(t) {
+                    with(j);
+                }
+            });
+        }
+    }
+
     /// Notes whose frontmatter or body links to note `i`.
     pub fn backlinks(&self, i: usize) -> Vec<usize> {
-        let mut out = Vec::new();
-        for (j, n) in self.notes.iter().enumerate() {
-            if j == i {
-                continue;
-            }
-            let mut hit = false;
-            for (_, v) in &n.meta {
-                if crate::note::links(v)
-                    .iter()
-                    .any(|t| self.resolve(t) == Some(Target::Note(i)))
-                {
-                    hit = true;
-                    break;
+        (0..self.notes.len())
+            .filter(|&j| {
+                let mut hit = false;
+                if j != i {
+                    self.each_linked(j, |to| hit |= to == i);
                 }
-            }
-            if !hit {
-                hit = crate::note::links(&n.body)
-                    .iter()
-                    .any(|t| self.resolve(t) == Some(Target::Note(i)));
-            }
-            if hit {
-                out.push(j);
-            }
+                hit
+            })
+            .collect()
+    }
+
+    /// For each note, whether any other note links to it: [`Vault::backlinks`] for all of them, in
+    /// one pass.
+    pub fn linked_to(&self) -> Vec<bool> {
+        let mut out = vec![false; self.notes.len()];
+        for i in 0..self.notes.len() {
+            self.each_linked(i, |to| out[to] |= to != i);
         }
         out
     }
+}
+
+/// The notes at `paths`, in that order. A big vault is read by several threads: every command starts
+/// here, so this is most of what a short one costs.
+fn load_all(docs: &Path, paths: &[PathBuf]) -> std::io::Result<Vec<Note>> {
+    let threads = match std::thread::available_parallelism() {
+        Ok(n) if !cfg!(target_family = "wasm") => n.get().min(8).min(paths.len() / 250),
+        _ => 1,
+    };
+    if threads < 2 {
+        return paths.iter().map(|p| Note::load(docs, p)).collect();
+    }
+    let read = |part: &[PathBuf]| -> std::io::Result<Vec<Note>> {
+        part.iter().map(|p| Note::load(docs, p)).collect()
+    };
+    let parts: Vec<std::io::Result<Vec<Note>>> = std::thread::scope(|s| {
+        let parts = paths.chunks(paths.len().div_ceil(threads));
+        let running: Vec<_> = parts.map(|part| s.spawn(move || read(part))).collect();
+        let done = running.into_iter().map(|t| t.join());
+        done.map(|r| r.unwrap_or_else(|why| std::panic::resume_unwind(why)))
+            .collect()
+    });
+    let mut notes = Vec::with_capacity(paths.len());
+    for part in parts {
+        notes.extend(part?);
+    }
+    Ok(notes)
 }
 
 /// Why `name` can't be a note's name, if it can't: it must work as a file name on Windows,
@@ -558,14 +591,20 @@ fn edit_distance(a: &str, b: &str) -> usize {
     if a.len().abs_diff(b.len()) > 3 {
         return usize::MAX;
     }
+    let mut before: Vec<usize> = Vec::new();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
         let mut cur = vec![i + 1];
         for (j, cb) in b.iter().enumerate() {
             let sub = prev[j] + usize::from(ca != cb);
-            cur.push(sub.min(prev[j + 1] + 1).min(cur[j] + 1));
+            let mut least = sub.min(prev[j + 1] + 1).min(cur[j] + 1);
+            // Two letters the wrong way round are one slip.
+            if i > 0 && j > 0 && *ca == b[j - 1] && a[i - 1] == *cb {
+                least = least.min(before[j - 1] + 1);
+            }
+            cur.push(least);
         }
-        prev = cur;
+        before = std::mem::replace(&mut prev, cur);
     }
     prev[b.len()]
 }

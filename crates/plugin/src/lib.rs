@@ -1082,6 +1082,17 @@ pub fn find_note(vault: &lorewright_core::Vault, name: &str) -> Result<usize, St
     if let Some(i) = vault.index_of(&t) {
         return Ok(i);
     }
+    // As other tools print it: `docs/Places/Millford.md`, `./docs/...`, or from the disk's root.
+    if t.ends_with(".md") {
+        let t = t.replace('\\', "/");
+        let docs = vault.docs.to_string_lossy().replace('\\', "/");
+        let path = t.strip_prefix(docs.as_str()).unwrap_or(&t);
+        let path = path.trim_start_matches("./").trim_start_matches('/');
+        let path = path.strip_prefix("docs/").unwrap_or(path);
+        if let Some(i) = vault.index_of(path) {
+            return Ok(i);
+        }
+    }
     if let Some(Target::Note(i)) = vault.resolve(&t) {
         return Ok(i);
     }

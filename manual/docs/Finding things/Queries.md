@@ -30,6 +30,10 @@ Graph's Narrow box, the timeline's narrowing, generators and exports.
 | `house == [[House Orien]]` | links compare by target, whatever the display text |
 | `affiliation contains [[The Ember Court]]` | a list holding it; text holding the words |
 | `size in [town, city]` | one of these |
+| `house.seat == [[Vasir]]` | whose `house` links to a note with that seat |
+| `links_to == [[Vasir]]` | that link to it, in a field or in the text |
+| `linked_from == [[Vasir]]` | that it links to |
+| `links_in >= 10` | that at least ten notes link to |
 | `a && b`, `a \|\| b`, `!a`, `( )` | and, or, not, grouping |
 
 A bare lower-case word tests both the trait and a field of that name. When a vault has a field
@@ -37,7 +41,11 @@ named like a trait (a `panel` field on commands, say), write the trait with a ca
 `traits contains panel`.
 
 Pseudo-fields every note has: `name`, `path`, `traits`, `body` (its text), `links` (every link in
-its text) and `tags` ([[Tags]]).
+its text), `links_to` (those and the ones in its fields), `links_in` (how many notes link to it) and
+`tags` ([[Tags]]).
+
+On the command line, a trait, field or note that the vault doesn't have is said beside the answer, with
+the nearest name there is.
 
 Values may be bare words, several words, or quoted: `location == Lion's Rest`,
 `name == "The Ashen Omen"`.
@@ -54,4 +62,6 @@ path contains "Story/" || tags contains secret
 ```
 lorewright query 'settlement && size >= town' --select province,size --limit 20
 lorewright query 'character && house == ""' --count
+lorewright query settlement --count-by province
+lorewright query character --sort -links_in --select links_in --limit 10
 ```

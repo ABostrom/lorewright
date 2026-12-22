@@ -19,6 +19,7 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 | `commands` | every command this vault has (built-in and plugins'), one line each, grouped |
 | `commands --json` | each command's usage, summary, details, arguments and options (kind, default, repeatable), examples, what it changes (`effect`: read, write, files, git, computer; `effect_with` when only a flag makes it change anything), and the plugin it comes from; plus the global options and exit codes |
 | `commands <name> [--json]`, `<command> --help` | one command in full, with examples; a plugin's `--help` works outside a vault too |
+| `commands <group>` | a group's commands (`graph`, `timeline`, `maps`), one line each |
 | `agents` | prints the agent skill (`SKILL.md`, the Agent Skills format Claude Code, Codex, Gemini CLI, Cursor and others read), with examples in the vault's own traits and notes unless it is a world with settlements and characters |
 | `agents --write [--for claude,codex,gemini]` | writes it into the vault: `.claude/skills/lorewright/` (Claude), `.agents/skills/lorewright/` (Codex, Gemini and others), each with `SKILL.md` and a full `reference.md`, and a marked pointer block in `AGENTS.md` and `GEMINI.md` (a rerun replaces only that block). `--dry-run` lists the files |
 | `agents --out <dir>` | the same two files into any folder |
@@ -37,13 +38,15 @@ date (`LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill` rewrites it).
 
 | Command | What you get |
 |---|---|
-| `get <note> [--fields a,b] [--section "History"] [--body]` | fields, a few fields, or one section |
+| `get <note>... [--fields a,b] [--section "History"] [--body]` | fields, a few fields, or one section; of several notes too (`--json`: a list) |
 | `outline <note>` | headings, each with its section's lines and characters |
 | `context <note>` | fields, headings, links out, unwritten links, linked from: one call |
 | `query '<expr>' [--select a,b] [--count] [--limit n]` | matching notes, with chosen fields (`name`, `path`, `traits`, `tags`, `links` work too). `field == ''` finds notes with no value, `field != ''` notes with one |
+| `query [<expr>] --count-by <field>` | how many of the matches have each value of a field, the commonest first (`--count-by tags`, `--count-by owner.city`) |
+| `query [<expr>] --sort <field>` | in a field's order, `-field` for the largest first: `query character --sort -links_in --select links_in --limit 10` lists the most linked |
 | `missing [--limit n]` | link targets with no note yet, most linked first |
 | `orphans [--only <path>]` | notes nothing links to |
-| `mentions <note> [--link] [--limit N]` | notes that name it (or an alias) in plain text without a link; `--link` links them all |
+| `mentions <note> [--names] [--link] [--limit N]` | notes that name it (or an alias) in plain text without a link; `--link` links them all |
 | `stats` | counts by trait, status, folder; checker errors |
 | `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
 | `check --profile` | how long reading the vault and each rule takes, slowest first ([Performance.md](Performance.md)) |
@@ -51,6 +54,18 @@ date (`LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill` rewrites it).
 | `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
 | `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`), and the commands they add |
 | `history`, `undo [--forget]` | the journal; `--forget` drops the newest step without writing (when its files were edited since) |
+
+**Only names.** `--names` on `query`, `missing`, `mentions`, `orphans`, `refs`, `around` and
+`find` prints the names alone, one a line, and with `--json` a plain list of them. It is the cheapest answer
+to read, and prints all of them unless `--limit` is given. Elsewhere a list stops at a number of lines and
+says so; `--limit 0` is all of it.
+
+**What a query can ask.** Besides fields: `links_to == [[A]]` (in a field or the text), `links` (the text
+only), `linked_from == [[A]]`, `links_in` (how many notes link to it), and `owner.city == [[A]]` for a field of
+the note that `owner` links to. A trait, field, value or note that the vault doesn't have is said on stderr,
+with the nearest one.
+
+A command that isn't there gets a pointer to the one that does it (`search` to `find`, `backlinks` to `refs`).
 
 ### Tracing ties
 
@@ -62,7 +77,7 @@ Ties plugin (on unless a vault switches it off) and the `family` chart from Line
 | `ties <note>` | every link out, every link in (by field), and worked-out kin |
 | `kin <note> [--up n] [--down n]` | parents, children and partners as a tree; siblings worked out |
 | `relation <a> <b>` | what a is to b ("first cousin once removed", "brother-in-law", "husband's nephew") and the chain |
-| `path <a> <b> [--via f,g]` | the shortest chain of links either way; skips realm/continent/era and very wide notes unless `--via` |
+| `path <a> <b> [--via f,g]` | the shortest chain of links either way that says something: it steps round realm, continent, era and very wide notes, and adds the shortest of all when that is shorter |
 | `sides <faction> [<faction>]` | who stands with it (affiliation, house, parent factions); with two, who stands with both and kin across |
 | `tensions` | partners, kin and friends on rival sides, with the rivalry |
 | `family <note> [--steps N]` | (lineage plugin) a family chart as a ```` ```mermaid ```` block to paste into a note: Obsidian draws it, couples joined at a dot, names linking to notes; `N` links out (3) |
@@ -78,11 +93,11 @@ walk itself goes through anything); `--json` for agents.
 
 | Command | What you get |
 |---|---|
-| `refs <note> [--depth n] [--where q \| --view v] [--limit n]` | who links to it, grouped by field, then each text mention with its sentence and the heading it sits under; `--depth 2` or `3` follows the references back (who links to those) |
-| `around <note> [--depth n] [--where q \| --view v] [--fields a,b] [--no-text] [--through-hubs]` | every note within n links either way, by distance and trait, with the field of each first step; `--fields` walks only those fields (`text` for links in the text) |
+| `refs <note>... [--names] [--depth n] [--where q \| --view v] [--limit n]` | who links to it, grouped by field, then each text mention with its sentence and the heading it sits under; `--depth 2` or `3` follows the references back (who links to those). With several notes: the notes that link to all of them |
+| `around <note> [--names] [--depth n] [--where q \| --view v] [--fields a,b] [--no-text] [--through-hubs]` | every note within n links either way, by distance and trait, with the field of each first step; `--fields` walks only those fields (`text` for links in the text) |
 | `chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]` | the ways a and b are linked: every shortest chain first (fewest text-only steps leading), then longer ones through other notes; quotes the sentence behind each text step unless `--short` |
 
-| `find <words> [--where q \| --view v] [--limit n] [--body]` | every line holding all the words, the best matching note first, each line under its heading; a phrase in quotes must be there as written |
+| `find <words> [--names] [--regex] [--where q \| --view v] [--limit n] [--body]` | every line holding all the words, the best matching note first, each line under its heading; a phrase in quotes must be there as it reads, whatever is bold or linked in it; `--regex` takes a pattern |
 
 When no line has every word, `find` says so and lists up to ten notes that come nearest, each with
 the line that says most of what was asked. Those are ranked by the words they share with the

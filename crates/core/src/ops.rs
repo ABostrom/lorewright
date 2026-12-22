@@ -1072,7 +1072,10 @@ impl<'a> Ops<'a> {
 
     /// Notes (by path) that a query matches, in the staged state.
     pub fn query(&self, q: &str) -> Result<Vec<Note>, String> {
-        let e = crate::query::parse(q)?;
+        let mut e = crate::query::parse(q)?;
+        if crate::query::needs_plan(&e) {
+            e = crate::query::plan(e, &self.so_far(), self.schema).expr;
+        }
         let mut out = Vec::new();
         for r in self.all_rels() {
             if let Ok(n) = self.note(&r)

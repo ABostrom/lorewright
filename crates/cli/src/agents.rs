@@ -470,9 +470,15 @@ pub fn global_options(cli: &ClapCommand) -> Vec<ArgInfo> {
 
 /// The command list as text: one line each, grouped.
 pub fn text_list(list: &[Entry]) -> String {
-    let mut s = String::from(
-        "Every lorewright command. `lorewright <command> --help` explains one; `--json` here gives all of it.\n",
-    );
+    format!(
+        "Every lorewright command. `lorewright <command> --help` explains one; `--json` here gives all of it.\n{}\nEvery command takes --root <vault>, --json, --dry-run, --force and -q.\n",
+        text_lines(list)
+    )
+}
+
+/// The commands, one line each under their groups.
+pub fn text_lines(list: &[Entry]) -> String {
+    let mut s = String::new();
     let width = list.iter().map(|e| e.name.len()).max().unwrap_or(10).min(20);
     for g in groups(list) {
         s.push_str(&format!("\n{g}\n"));
@@ -481,7 +487,6 @@ pub fn text_list(list: &[Entry]) -> String {
             s.push_str(&format!("  {:<width$}  {}{off}\n", e.name, e.summary));
         }
     }
-    s.push_str("\nEvery command takes --root <vault>, --json, --dry-run, --force and -q.\n");
     s
 }
 
@@ -610,39 +615,48 @@ pub fn skill_md(list: &[Entry], recipes: &[(&str, &str)], words: &Words, vault_n
         ));
     }
     s.push_str(&words.fill(SKILL_BODY));
-    for (plugin, lines) in recipes {
-        s.push_str(&format!(
-            "\nWith the {plugin} plugin on:\n```\n{}\n```\n",
-            lines.trim()
-        ));
+    for (_, lines) in recipes {
+        s.push_str(&format!("{}\n", lines.trim()));
     }
-    s.push_str(&words.fill(SKILL_REST));
-    s.push_str("\n## Every command\n\nOne line each; `lorewright <command> --help` or [reference.md](reference.md) for the rest.\n");
+    s.push_str("```\n");
+    s.push_str(&words.fill(SKILL_CHANGE));
+    s.push_str(
+        "\n## Every command\n\n`lorewright commands <group>` says in a line each what these do, `<command> --help` how.\n\n",
+    );
     for g in groups(list) {
-        s.push_str(&format!("\n### {g}\n\n"));
-        for e in list.iter().filter(|e| e.group == g && e.on) {
-            let mark = match e.effect {
-                Effect::Reads => "",
-                Effect::WritesWith(_) | Effect::FilesWith(_) => " *(changes with a flag)*",
-                Effect::Writes => " *(changes notes)*",
-                Effect::Files => " *(writes files)*",
-                Effect::Git => " *(git)*",
-                Effect::Computer => " *(installs)*",
-            };
-            s.push_str(&format!("- `{}`: {}{mark}\n", e.usage, e.summary));
+        let on = list.iter().filter(|e| e.group == g && e.on);
+        let names = folded(on.map(|e| e.name.as_str()));
+        if !names.is_empty() {
+            s.push_str(&format!("- {}: {names}\n", group_name(&g)));
         }
     }
-    let off: Vec<&str> = list.iter().filter(|e| !e.on).map(|e| e.name.as_str()).collect();
+    let off = folded(list.iter().filter(|e| !e.on).map(|e| e.name.as_str()));
     if !off.is_empty() {
         s.push_str(&format!(
-            "\nSwitched off in this vault (`lorewright plugins` to see which plugin): {}.\n",
-            off.iter()
-                .map(|n| format!("`{n}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
+            "- Switched off here (see `lorewright plugins`): {off}\n"
         ));
     }
     s
+}
+
+/// A group as people name it: "Graph (plugin)" is "Graph".
+pub fn group_name(group: &str) -> &str {
+    group.strip_suffix(" (plugin)").unwrap_or(group)
+}
+
+/// Command names on one line, those of one command together: `get`, `views list|run|save|rm`.
+fn folded<'n>(names: impl Iterator<Item = &'n str>) -> String {
+    let mut out: Vec<(&str, Vec<&str>)> = Vec::new();
+    for n in names {
+        let (first, sub) = n.split_once(' ').unwrap_or((n, ""));
+        match out.last_mut() {
+            Some((f, subs)) if *f == first => subs.push(sub),
+            _ => out.push((first, vec![sub])),
+        }
+    }
+    let one =
+        |(first, subs): &(&str, Vec<&str>)| format!("`{}`", format!("{first} {}", subs.join("|")).trim());
+    out.iter().map(one).collect::<Vec<_>>().join(", ")
 }
 
 /// Every command in full.
@@ -779,109 +793,74 @@ description: Read, search, link and edit a Lorewright vault (an Obsidian-style w
 "#;
 
 const SKILL_BODY: &str = r#"
-A Lorewright vault is a folder of Markdown notes@folder@. Each note's frontmatter lists its
-traits (`components: [@kind@]`), and each trait's schema in `.types/` says which fields it has
-and what each link field must point at. Notes are linked by name (`[[Name]]`), and many links
-come in pairs@pair@.
+Markdown notes@folder@. A note's frontmatter lists its traits (`components: [@kind@]`); `.types/`
+says which fields each trait has. Notes link by name (`[[Name]]`), and many links come in
+pairs@pair@. The vault's own instructions (CLAUDE.md, AGENTS.md) win over this.
 
-The `lorewright` CLI reads and changes the vault through the same core as the Lorewright app. It
-plans each change in memory, checks it, keeps paired links in step, bumps `updated:`, writes it in
-one go and records it so `lorewright undo` takes it back.
+Run it from @holding@, or with `--root <path>`.
+`lorewright <command> --help` explains one command, with examples.
 
-## Start
+## Read: ask for as little as answers the question
 
-- Run it from the vault's root (@holding@), or pass `--root <path>`.
-  On Windows the program may be `lorewright-cli.exe` (in `%LOCALAPPDATA%\Lorewright\current\`).
-- `lorewright commands` lists every command this vault has, plugins' included.
-  `lorewright <command> --help` explains one with examples. `lorewright commands --json` gives
-  every command's usage, arguments, defaults, examples and what it changes, in one call.
-- The vault may have its own instructions (CLAUDE.md, AGENTS.md, a README): they win over this.
-
-## Rules
-
-1. **Change notes through the CLI**, not by editing frontmatter by hand: `set`, `add`, `remove`,
-   `new`, `rename`, `move`, `retype`, `write`. Hand edits skip the paired links, the checker and
-   undo. Body prose may be edited by hand, but `write --section` is safer.
-2. **Read narrow.** `context` or `outline` first, then `get --fields a,b` or `get --section
-   <heading>`, and `query ... --select a,b`. `outline` gives each section's size: read a
-   long one with `--brief`, or in parts with `--limit 20000` and the `--from` it ends with.
-3. **Use `--json`** whenever you will parse the answer. A change prints
-   `{"status": "written"|"dry-run"|"unchanged"|"refused", "files": [...], "did": [...],
-   "errors_before": n, "errors_after": n}`, with `"why"` naming the new errors if it adds any.
-4. **`--dry-run` first** for anything wide: `--where`, `apply`, `fix --all`, `rename`,
-   `move-folder`, `mentions --link`. It prints the diff and writes nothing.
-5. **Don't force past the checker.** A change that would add checker errors is refused (exit 1);
-   fix the cause instead of adding `--force`. `lorewright check --summary` after a session of edits.
-6. **Batch** many edits into one `apply` (JSON lines): one check, one undo.
-7. **Don't invent.** Fill a field only with what the notes (or the person you work for) say.
-   A blank field is better than a plausible guess that will read as settled fact.
-8. Names, not paths: a note is found by its name or an alias, case and apostrophes forgiven.
-   A miss suggests the nearest name ("did you mean").
-
-## Recipes
-
-Find something:
 ```
-lorewright query '@kind@ && @link@ == [[@target@]]' --select @select@ --json
-lorewright mentions @named@               # named in text but not linked
-lorewright missing --limit 20                # linked but not written yet
-```
-
-Read a note:
-```
-lorewright context @note@ --json           # fields, headings, links out and in: one call
-lorewright outline @note@                  # headings with line counts
-lorewright get @note@ --fields @fields@
+lorewright query '@query@' --select @select@
+lorewright query @kind@ --count                      # or --count-by <field>, --sort -<field> --limit 5
+lorewright get @note@ --fields @fields@         # several notes at once: get A B C
+lorewright outline @note@                    # its sections and their sizes, before reading a long note
 lorewright get @note@ --section @heading@
-```
-
-Make and change notes:
-```
-lorewright new @kind@ @new@ --set @link@=@targetarg@ @set@=@value@ --dry-run
-lorewright new @other@ @newother@ --from @from@        # links and folder from context
-lorewright write @new@ --section @heading@ "What to say there."
-lorewright set @new@ @link@ @targetarg@                      # the @targetkind@'s @inverse@ list follows
-lorewright add @new@ tags @tags@
-lorewright set @bulk@ --where '@bulkwhere@' --dry-run
-lorewright rename @new@ @renamed@ --alias                  # every link is rewritten
-lorewright retype @new@ --add @extra@
-lorewright undo                                               # take the last change back
-```
-
-Many changes as one (`lorewright apply --help` lists every op):
-```
-lorewright apply - <<'EOF'
-{"op":"new","traits":["@kind@"],"name":"@plain@"}
-{"op":"set","note":"@plain@","field":"@link@","values":["@target@"]}
-{"op":"write","note":"@plain@","text":"What there is to say."}
-{"op":"add","where":"@bulkwhere@","field":"tags","items":["new"]}
-EOF
-```
-
-Check and mend:
-```
-lorewright check --summary
-lorewright check --only @only@ --json        # each finding has an id and its fixers
-lorewright fix <id> --dry-run                # or fix <id>=<fixer>, or fix --all
-```
+lorewright context @note@                    # its fields, headings, and links out and in
+lorewright missing --names                     # linked to, but not written yet
+lorewright mentions @named@ --names         # says the name without linking it
 "#;
 
-/// What follows the recipes.
-const SKILL_REST: &str = r#"
+/// What follows the reading commands: the plugins' own come between.
+const SKILL_CHANGE: &str = r#"
+`--names` prints only names, one a line and all of them. Use it whenever the names are the answer:
+the default output quotes the text around each. The default stops at a number of lines and says so;
+`--limit 0` gives all. `--json` is for parsing in a script, and costs more to read than the text.
+
 ## Queries
 
-`@query@`. A bare word is a trait test
-(`@other@`) or a filled field (`status`); `Trait.field` tests both. Operators: `== != < <= > >=`,
-`contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers,
-enums in their schema's order@atleast@. `field == ''` finds notes with no value.
-Pseudo-fields: `name`, `path`, `traits`, `body`, `links`, `tags`. Saved views (`lorewright views
-list`) are named queries: `--view <name>` wherever `--where` is taken.
+A bare word is a trait (`@other@`) or a filled field (`status`). `== != < <= > >=`, `contains`,
+`in [a, b]`, `&& || !`, brackets. Numbers compare as numbers, enums in their schema's order@atleast@.
+`field == ''`: no value. A field of the note that a field links to: `@link@.status == draft`. Also:
+- `links_to == [[Name]]`: links to it, in a field or in the text (`links`: in the text only)
+- `linked_from == [[Name]]`: the notes it links to
+- `links_in`: how many notes link to this one (`--sort -links_in`)
+- `name`, `path`, `traits`, `tags`, `body`
 
-## Output and exit codes
+A misspelt trait, field or note is said on stderr: read it before you believe an empty answer.
 
-- `0`: done. `1`: a change was refused, or `check` found errors. `2`: the command failed
-  (`error: ...` on stderr; with `--json`, `{"error": "..."}` on stderr).
-- Read commands print short text, or one JSON value with `--json`.
+## Change: through the CLI, never by hand in the frontmatter
+
+It checks each change, keeps paired links in step and can undo it.
+
+```
+lorewright new @kind@ @new@ --set @link@=@targetarg@ @set@=@value@
+lorewright new @other@ @newother@ --from @from@   # links and folder from context
+lorewright set @new@ @link@ @targetarg@              # the @targetkind@'s @inverse@ list follows
+lorewright add @new@ tags @tags@
+lorewright write @new@ --section @heading@ "What to say there."
+lorewright set @bulk@ --where '@bulkwhere@' --dry-run
+lorewright rename @new@ @renamed@ --alias          # every link is rewritten
+lorewright apply - <<'EOF'
+{"op":"set","note":"@note@","field":"@link@","values":["@target@"]}
+{"op":"write","note":"@note@","section":"@heading@","text":"What there is to say."}
+EOF
+lorewright check --summary
+lorewright undo
+```
+
+- `--dry-run` first for anything wide: it prints the diff and writes nothing. Many edits go in one
+  `apply` (`apply --help` lists its ops): one check, one undo.
+- A change that would add checker errors is refused (exit 1). Mend the cause (`check --json`, then
+  `fix <id>`); don't `--force`.
+- Don't invent. Fill a field only with what the notes, or the person you work for, say.
+
+## Exit codes
+
+`0` done. `1` a change was refused, or `check` found something. `2` the command failed: `error: ...`
+on stderr, or `{"error": "..."}` with `--json`.
 "#;
 
 #[cfg(test)]
@@ -893,7 +872,7 @@ mod tests {
         // A plugin's commands may be off: its recipes come from the plugin (`Plugin::recipes`).
         let cli = <crate::Cli as clap::CommandFactory>::command();
         for l in (SKILL_BODY.lines())
-            .chain(SKILL_REST.lines())
+            .chain(SKILL_CHANGE.lines())
             .filter_map(|l| l.strip_prefix("lorewright "))
         {
             let name = l.split(' ').next().unwrap();
@@ -929,6 +908,7 @@ mod tests {
             assert!(!skill.contains(l), "{l}\n{skill}");
         }
         assert!(!Words::world().fill(SKILL_BODY).contains('@'));
+        assert!(!Words::world().fill(SKILL_CHANGE).contains('@'));
     }
 
     #[test]
@@ -947,7 +927,7 @@ mod tests {
         let mut settings = lorewright_plugin::Settings::default();
         assert!(
             skill_md(&[], &plugin_recipes(&plugins, &settings), &Words::world(), None)
-                .contains("With the Graph plugin on:")
+                .contains("lorewright refs")
         );
         settings.set(&plugins.get("graph").unwrap().info(), false);
         let off = skill_md(&[], &plugin_recipes(&plugins, &settings), &Words::world(), None);

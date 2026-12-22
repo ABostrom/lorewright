@@ -15,11 +15,22 @@
 //! the field together. A capitalised word before an operator is a field (`House == X` = `house`).
 //! Links compare by the note they point at, ignoring case and display text, so `"[[Vasir]]"`,
 //! `[[Vasir|the Vasir]]` and `Vasir` are all equal. A list field matches if any item does.
-//! Pseudo-fields: `name`, `path`, `traits`, `body`, `links`.
+//! Pseudo-fields: `name`, `path`, `traits`, `body`, `links` (in the text), `links_to` (in the text
+//! or any field). What needs more than the note itself is worked out first, by [`plan`]:
+//!
+//! ```text
+//! owner.city == "[[Vasir]]"          # a field of the note that `owner` links to
+//! links_in > 20                      # how many notes link to it
+//! linked_from == "[[Vasir]]"         # the notes Vasir links to
+//! ```
+
+use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::fm::list_items;
 use crate::note::{Note, links, scalar};
 use crate::types::Schema;
+use crate::vault::{Target, Vault, closest};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
@@ -36,6 +47,11 @@ pub enum Expr {
         trait_: Option<String>,
         op: Op,
         value: Vec<String>,
+    },
+    /// One of these notes, by path: a test that [`plan`] has worked out, and the query it was.
+    Among {
+        notes: Arc<HashSet<String>>,
+        was: Box<Expr>,
     },
 }
 
@@ -253,7 +269,7 @@ impl Parser {
                 let (trait_, field) = if self.peek() == Some(&Tok::Dot) {
                     self.pos += 1;
                     match self.next() {
-                        Some(Tok::Ident(f)) => (Some(first.to_lowercase()), field_name(&f)),
+                        Some(Tok::Ident(f)) => (Some(first.clone()), field_name(&f)),
                         t => Err(format!("a field name should follow '.'{}", found(&t)))?,
                     }
                 } else {
@@ -391,14 +407,7 @@ pub fn to_text(e: &Expr) -> String {
     }
     fn head(field: &str, trait_: &Option<String>) -> String {
         match trait_ {
-            Some(t) => {
-                let mut c = t.chars();
-                let t: String = c
-                    .next()
-                    .map(|f| f.to_uppercase().chain(c).collect())
-                    .unwrap_or_default();
-                format!("{t}.{field}")
-            }
+            Some(t) => format!("{t}.{field}"),
             None => field.to_string(),
         }
     }
@@ -416,6 +425,7 @@ pub fn to_text(e: &Expr) -> String {
                 .unwrap_or_default()
         }
         Expr::Has { field, trait_ } => head(field, trait_),
+        Expr::Among { was, .. } => to_text(was),
         Expr::Cmp {
             field,
             trait_,
@@ -480,6 +490,10 @@ pub fn values(note: &Note, field: &str) -> Vec<String> {
         "traits" | "components" => note.traits.clone(),
         "body" => vec![note.body.clone()],
         "links" => links(&note.body),
+        "links_to" if note.field(field).is_none() => {
+            let fields = note.meta.iter().map(|(_, v)| v.as_str());
+            fields.chain([note.body.as_str()]).flat_map(links).collect()
+        }
         "tags" | "tag" => note.tags(),
         _ => note
             .meta
@@ -529,6 +543,7 @@ pub fn matches(e: &Expr, note: &Note, schema: Option<&Schema>) -> bool {
         Expr::Or(a, b) => matches(a, note, schema) || matches(b, note, schema),
         Expr::Not(a) => !matches(a, note, schema),
         Expr::Trait(t) => has_trait(t),
+        Expr::Among { notes, .. } => notes.contains(&note.rel),
         Expr::Has { field, trait_ } => {
             // A bare lower-case word is a trait test too: `character` finds characters.
             (trait_.is_none() && has_trait(field))
@@ -562,6 +577,11 @@ pub fn matches(e: &Expr, note: &Note, schema: Option<&Schema>) -> bool {
                 Op::Ne if norm(&value[0]).is_empty() => any(&|v| !norm(v).is_empty()),
                 Op::Eq => any(&|v| norm(v) == norm(&value[0])),
                 Op::Ne => !any(&|v| norm(v) == norm(&value[0])),
+                // Tags are whole words: `salt` finds `#salt` and `#salt/coarse`, not `#salted`.
+                Op::Contains if field == "tags" || field == "tag" => {
+                    let want = format!("/{}/", norm(&value[0]).trim_matches(['#', '/']));
+                    any(&|v| format!("/{}/", norm(v)).contains(&want))
+                }
                 Op::Contains => {
                     let want = norm(&value[0]);
                     any(&|v| v.to_lowercase().contains(&want) || norm(v).contains(&want))
@@ -576,9 +596,431 @@ pub fn matches(e: &Expr, note: &Note, schema: Option<&Schema>) -> bool {
     }
 }
 
+/// The fields every note has that aren't in its frontmatter.
+pub const PSEUDO: [&str; 11] = [
+    "name",
+    "path",
+    "traits",
+    "components",
+    "tags",
+    "tag",
+    "links",
+    "links_to",
+    "body",
+    "links_in",
+    "linked_from",
+];
+
+/// A query made ready for a vault.
+pub struct Plan {
+    /// The query, with what needs the other notes worked out: for [`matches`].
+    pub expr: Expr,
+    /// What in it nothing in the vault answers to, most likely a slip: a trait, field or note that
+    /// isn't there. Without a word on it, "no matches" reads as "there are none".
+    pub doubts: Vec<String>,
+}
+
+/// Make a query ready for `vault`: tests on linked notes (`owner.city`, `links_in`,
+/// `linked_from`) are worked out, and what looks like a slip is noted.
+pub fn plan(e: Expr, vault: &Vault, schema: Option<&Schema>) -> Plan {
+    let known = Known::of(vault, schema);
+    let mut doubts = Vec::new();
+    let expr = known.ready(e, &mut doubts);
+    Plan { expr, doubts }
+}
+
+/// Whether [`plan`] has something to work out, and not only to look over.
+pub fn needs_plan(e: &Expr) -> bool {
+    match e {
+        Expr::And(a, b) | Expr::Or(a, b) => needs_plan(a) || needs_plan(b),
+        Expr::Not(a) => needs_plan(a),
+        Expr::Trait(_) | Expr::Among { .. } => false,
+        Expr::Has { field, trait_ } | Expr::Cmp { field, trait_, .. } => {
+            trait_.is_some() || matches!(field.as_str(), "links_in" | "linked_from")
+        }
+    }
+}
+
+/// How many other notes link to each note.
+pub fn links_in(vault: &Vault) -> Vec<usize> {
+    let mut count = vec![0; vault.notes.len()];
+    let mut last = vec![usize::MAX; vault.notes.len()];
+    for i in 0..vault.notes.len() {
+        vault.each_linked(i, |to| {
+            if to != i && last[to] != i {
+                last[to] = i;
+                count[to] += 1;
+            }
+        });
+    }
+    count
+}
+
+/// What a vault's notes and schema have, in lower case.
+struct Known<'v> {
+    vault: &'v Vault,
+    schema: Option<&'v Schema>,
+    traits: HashSet<String>,
+    fields: HashSet<String>,
+}
+
+impl<'v> Known<'v> {
+    fn of(vault: &'v Vault, schema: Option<&'v Schema>) -> Self {
+        let mut traits: HashSet<String> = HashSet::new();
+        let mut fields: HashSet<String> = HashSet::new();
+        // Asked first whether it is there, so as not to make a string for every field of every note.
+        let add = |set: &mut HashSet<String>, name: &str| {
+            if !set.contains(name) {
+                set.insert(name.to_lowercase());
+            }
+        };
+        for n in &vault.notes {
+            n.traits.iter().for_each(|t| add(&mut traits, t));
+            n.meta.iter().for_each(|(k, _)| add(&mut fields, k));
+        }
+        for (name, t) in schema.iter().flat_map(|s| &s.traits) {
+            add(&mut traits, name);
+            t.fields.keys().for_each(|f| add(&mut fields, f));
+        }
+        let common = schema.iter().flat_map(|s| s.common.keys());
+        common.for_each(|f| add(&mut fields, f));
+        Known {
+            vault,
+            schema,
+            traits,
+            fields,
+        }
+    }
+
+    fn ready(&self, e: Expr, doubts: &mut Vec<String>) -> Expr {
+        let mut doubt = |d: String| {
+            if !doubts.contains(&d) {
+                doubts.push(d);
+            }
+        };
+        let near = |want: &str, names: &HashSet<String>| match self.nearest(want, names) {
+            Some(n) => format!(" (did you mean '{n}'?)"),
+            None => String::new(),
+        };
+        match &e {
+            Expr::And(..) | Expr::Or(..) | Expr::Not(_) => {
+                return match e {
+                    Expr::And(a, b) => {
+                        Expr::And(self.ready(*a, doubts).into(), self.ready(*b, doubts).into())
+                    }
+                    Expr::Or(a, b) => Expr::Or(self.ready(*a, doubts).into(), self.ready(*b, doubts).into()),
+                    Expr::Not(a) => Expr::Not(self.ready(*a, doubts).into()),
+                    e => e,
+                };
+            }
+            Expr::Among { .. } => return e,
+            Expr::Trait(t) => {
+                if !self.traits.contains(t) {
+                    doubt(format!("no note has the trait '{t}'{}", near(t, &self.traits)));
+                }
+                return e;
+            }
+            Expr::Has { field, trait_: None } if self.traits.contains(field) => return e,
+            Expr::Has { field, trait_ } | Expr::Cmp { field, trait_, .. } => {
+                // `owner.city`, where `owner` is a field: the note it links to. A word that names a
+                // trait too means both, as it does on its own, unless it has a capital.
+                let first = trait_.as_ref().map(|t| t.to_lowercase());
+                let is_trait = first.as_ref().is_some_and(|t| self.traits.contains(t));
+                let small = trait_
+                    .as_ref()
+                    .is_some_and(|t| !t.starts_with(char::is_uppercase));
+                let through = first
+                    .as_ref()
+                    .filter(|t| self.fields.contains(*t) && (small || !is_trait));
+                if let Some(t) = &first
+                    && through.is_none()
+                    && !is_trait
+                {
+                    let all = self.traits.union(&self.fields).cloned().collect();
+                    doubt(format!("there is no trait or field '{t}'{}", near(t, &all)));
+                    return e;
+                }
+                if !self.fields.contains(field) && !PSEUDO.contains(&field.as_str()) {
+                    let bare = matches!(e, Expr::Has { trait_: None, .. });
+                    let (what, all) = match bare {
+                        true => (
+                            "trait or field",
+                            self.traits.union(&self.fields).cloned().collect(),
+                        ),
+                        false => ("field", self.fields.clone()),
+                    };
+                    doubt(format!("no note has the {what} '{field}'{}", near(field, &all)));
+                    return e;
+                }
+                if let Expr::Cmp { op, value, .. } = &e {
+                    for v in value {
+                        if let Some(d) = self.odd_value(field, *op, v) {
+                            doubt(d);
+                        }
+                    }
+                }
+                if let Some(t) = through {
+                    return self.through(t, &e, is_trait);
+                }
+            }
+        }
+        match &e {
+            Expr::Has { field, .. } | Expr::Cmp { field, .. } if !self.fields.contains(field) => {
+                match field.as_str() {
+                    "links_in" => self.by_count(e),
+                    "linked_from" => self.linked_from(e),
+                    _ => e,
+                }
+            }
+            _ => e,
+        }
+    }
+
+    fn nearest(&self, want: &str, names: &HashSet<String>) -> Option<String> {
+        let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
+        names.sort_unstable();
+        closest(want, names)
+    }
+
+    /// Why nothing can have this value in this field, when that is plain to see.
+    fn odd_value(&self, field: &str, op: Op, value: &str) -> Option<String> {
+        let want = norm(value);
+        if want.is_empty() {
+            return None;
+        }
+        if let Some(name) = links(value).first() {
+            return match self.vault.resolve(name) {
+                Some(_) => None,
+                // One that is only linked to so far can still be asked about.
+                None if self.any_value(field, |v| norm(v) == want) => None,
+                None => Some(match self.vault.suggest(name) {
+                    Some(s) => format!("there is no note '{name}' (did you mean '{s}'?)"),
+                    None => format!("there is no note '{name}'"),
+                }),
+            };
+        }
+        if PSEUDO.contains(&field) {
+            return None;
+        }
+        let of_kind = |test: &dyn Fn(&crate::types::Field) -> bool| {
+            let mut traits = self.schema.iter().flat_map(|s| s.traits.values());
+            traits.any(|t| t.fields.get(field).is_some_and(test))
+        };
+        let listed = of_kind(&|f| f.values.iter().any(|x| x.eq_ignore_ascii_case(&want)));
+        match op {
+            Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                let number = |v: &str| norm(v).parse::<f64>().is_ok();
+                (!listed && !number(value) && self.any_value(field, number))
+                    .then(|| format!("'{field}' holds numbers, and '{value}' isn't one"))
+            }
+            Op::Eq | Op::Ne | Op::In if !listed && !self.any_value(field, |v| norm(v) == want) => {
+                let mut had: HashSet<String> = HashSet::new();
+                self.any_value(field, |v| {
+                    let v = scalar(v.trim());
+                    had.insert(links(v).into_iter().next().unwrap_or_else(|| v.to_string()));
+                    false
+                });
+                let traits = self.schema.iter().flat_map(|s| s.traits.values());
+                let mut allowed: Vec<&str> = Vec::new();
+                for v in traits.filter_map(|t| t.fields.get(field)).flat_map(|f| &f.values) {
+                    if !allowed.contains(&v.as_str()) {
+                        allowed.push(v);
+                    }
+                }
+                had.extend(allowed.iter().map(|v| v.to_string()));
+                let hint = match self.nearest(&want, &had) {
+                    Some(near) => format!("did you mean '{near}'?"),
+                    None if !allowed.is_empty() => format!("it can be {}", allowed.join(", ")),
+                    None => return None,
+                };
+                Some(format!("no note has '{value}' in '{field}' ({hint})"))
+            }
+            _ => None,
+        }
+    }
+
+    fn any_value(&self, field: &str, mut test: impl FnMut(&str) -> bool) -> bool {
+        let mut notes = self.vault.notes.iter();
+        notes.any(|n| values(n, field).iter().any(|v| test(v)))
+    }
+
+    /// The notes whose `field` links to one that passes the rest of the test; and, with `is_trait`,
+    /// those that pass it as it stands.
+    fn through(&self, field: &str, e: &Expr, is_trait: bool) -> Expr {
+        let mut rest = e.clone();
+        if let Expr::Has { trait_, .. } | Expr::Cmp { trait_, .. } = &mut rest {
+            *trait_ = None;
+        }
+        // The linked note may be asked for its links in turn.
+        let rest = self.ready(rest, &mut Vec::new());
+        let passes: Vec<bool> = (self.vault.notes.iter())
+            .map(|n| matches(&rest, n, self.schema))
+            .collect();
+        self.among(e.clone(), |_, n| {
+            if is_trait && matches(e, n, self.schema) {
+                return true;
+            }
+            let texts = values(n, field);
+            texts
+                .iter()
+                .flat_map(|t| links(t))
+                .any(|t| matches!(self.vault.resolve(&t), Some(Target::Note(j)) if passes[j]))
+        })
+    }
+
+    fn by_count(&self, e: Expr) -> Expr {
+        let count = links_in(self.vault);
+        let (op, value) = match &e {
+            Expr::Cmp { op, value, .. } => (*op, value.clone()),
+            _ => (Op::Gt, vec!["0".to_string()]),
+        };
+        let wants: Vec<usize> = value.iter().filter_map(|v| norm(v).parse().ok()).collect();
+        self.among(e, |i, _| {
+            wants.iter().any(|w| match op {
+                Op::Eq | Op::In | Op::Contains => count[i] == *w,
+                Op::Ne => count[i] != *w,
+                Op::Lt => count[i] < *w,
+                Op::Le => count[i] <= *w,
+                Op::Gt => count[i] > *w,
+                Op::Ge => count[i] >= *w,
+            })
+        })
+    }
+
+    fn linked_from(&self, e: Expr) -> Expr {
+        let Expr::Cmp { op, value, .. } = &e else {
+            let linked = self.vault.linked_to();
+            return self.among(e, |i, _| linked[i]);
+        };
+        let mut to = vec![false; self.vault.notes.len()];
+        for v in value {
+            let v = scalar(v.trim());
+            let name = links(v).first().cloned().unwrap_or_else(|| v.to_string());
+            if let Some(Target::Note(i)) = self.vault.resolve(&name) {
+                self.vault.each_linked(i, |j| to[j] |= j != i);
+            }
+        }
+        let not = *op == Op::Ne;
+        self.among(e, |i, _| to[i] != not)
+    }
+
+    fn among(&self, was: Expr, test: impl Fn(usize, &Note) -> bool) -> Expr {
+        let notes = self.vault.notes.iter().enumerate();
+        let notes = notes.filter(|(i, n)| test(*i, n)).map(|(_, n)| n.rel.clone());
+        Expr::Among {
+            notes: Arc::new(notes.collect()),
+            was: Box::new(was),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plan_follows_links_and_names_slips() {
+        let mut v = Vault::empty();
+        v.put_many([
+            (
+                "Mill.md",
+                Some("---\ncomponents: [place]\nowner: \"[[Vey]]\"\nsize: 3\n---\nBy [[Ford]].\n"),
+            ),
+            (
+                "Ford.md",
+                Some("---\ncomponents: [place]\nowner: \"[[Orien]]\"\n---\nBy [[Mill]].\n"),
+            ),
+            (
+                "Vey.md",
+                Some("---\ncomponents: [house]\nseat: \"[[Ford]]\"\n---\n"),
+            ),
+            (
+                "Esk.md",
+                Some("---\ncomponents: [person]\nhouse: \"[[Vey]]\"\n---\n"),
+            ),
+            (
+                "Orien.md",
+                Some("---\ncomponents: [house]\n---\nOf [[Mill]], [[Mill]] and [[Ford]].\n"),
+            ),
+        ]);
+        let ask = |q: &str| {
+            let p = plan(parse(q).unwrap(), &v, None);
+            let found = v.notes.iter().filter(|n| matches(&p.expr, n, None));
+            (
+                found.map(|n| n.stem.clone()).collect::<Vec<_>>().join(" "),
+                p.doubts,
+            )
+        };
+        let clean = |q: &str| {
+            let (found, doubts) = ask(q);
+            assert!(doubts.is_empty(), "{q}: {doubts:?}");
+            found
+        };
+        assert_eq!(clean("owner.seat == [[Ford]]"), "Mill");
+        assert_eq!(clean("owner.seat"), "Mill");
+        assert_eq!(clean("place && !owner.seat"), "Ford");
+        assert_eq!(
+            clean("place.owner == Vey"),
+            "Mill",
+            "a trait before the dot is still one"
+        );
+        assert_eq!(
+            clean("person && house.seat == Ford"),
+            "Esk",
+            "a field and a trait: both"
+        );
+        assert_eq!(clean("House.seat == Ford"), "Vey", "a capital: the trait");
+        assert_eq!(clean("links_in >= 3"), "Ford");
+        assert_eq!(clean("links_in == 2"), "Mill Vey", "each note counts once");
+        assert_eq!(clean("linked_from == [[Orien]]"), "Mill Ford");
+        assert_eq!(clean("links_to == [[Ford]]"), "Mill Vey Orien");
+        assert_eq!(
+            clean("links contains [[Ford]]"),
+            "Mill Orien",
+            "in the text alone"
+        );
+        assert_eq!(clean("links_to == [[Mill]] && links_to == [[Ford]]"), "Orien");
+
+        for (q, said) in [
+            (
+                "place && ownr == [[Vey]]",
+                "no note has the field 'ownr' (did you mean 'owner'?)",
+            ),
+            (
+                "plase",
+                "no note has the trait or field 'plase' (did you mean 'place'?)",
+            ),
+            ("Plase", "no note has the trait 'plase' (did you mean 'place'?)"),
+            (
+                "owner == [[Oriem]]",
+                "there is no note 'Oriem' (did you mean 'Orien'?)",
+            ),
+            (
+                "owner == Oriem",
+                "no note has 'Oriem' in 'owner' (did you mean 'Orien'?)",
+            ),
+            (
+                "ownr.seat == Ford",
+                "there is no trait or field 'ownr' (did you mean 'owner'?)",
+            ),
+            ("size > big", "'size' holds numbers, and 'big' isn't one"),
+        ] {
+            assert_eq!(ask(q), (String::new(), vec![said.to_string()]), "{q}");
+        }
+        assert_eq!(
+            to_text(&plan(parse("owner.seat == Ford").unwrap(), &v, None).expr),
+            "owner.seat == Ford"
+        );
+    }
+
+    #[test]
+    fn a_tag_is_whole() {
+        let has = |text: &str, q: &str| matches(&parse(q).unwrap(), &note(text), None);
+        assert!(has("A #salt road.", "tags contains salt"));
+        assert!(has("#salt/coarse", "tags contains salt"));
+        assert!(has("#trade/salt/coarse", "tags contains salt"));
+        assert!(!has("#salted", "tags contains salt"));
+    }
 
     fn note(text: &str) -> Note {
         Note::parse("X/Zahirah.md".into(), text)

@@ -22,12 +22,13 @@ lorewright commands [<name>...]
 
 The place for an AI agent (or a script) to start
 
-- `<name>`: Only this command (`get`, `maps place`): its full help (repeatable)
+- `<name>`: Only this command (`get`, `maps place`), in full, or a group's (`graph`, `timeline`), a line each (repeatable)
 
 ```
 lorewright commands
 lorewright commands --json
 lorewright commands get --json
+lorewright commands timeline
 ```
 
 Changes: nothing (read only). From: built-in.
@@ -84,10 +85,10 @@ Changes: files outside the notes, only with --write; otherwise nothing. From: bu
 Read a note: its fields, or just some of them, or one section of its body
 
 ```
-lorewright get <note> [--fields <a,b>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]
+lorewright get <note>... [--fields <a,b>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]
 ```
 
-- `<note>`: The note's name (or an alias). Case and apostrophes are forgiven
+- `<note>`: The note's name, an alias or its path. Case and apostrophes are forgiven. Several notes are answered one after another (with --json, as a list) (repeatable)
 - `--fields <a,b>`: Comma-separated fields to show (default: all) (repeatable)
 - `--section <heading>`: Show only this section of the body (heading text)
 - `--body`: Include the whole body
@@ -98,6 +99,7 @@ lorewright get <note> [--fields <a,b>] [--section <heading>] [--body] [--brief] 
 ```
 lorewright get Millford --json
 lorewright get Millford --fields province,size
+lorewright get Millford Greyvale "House Vey" --fields status
 lorewright get Millford --section History
 lorewright get Millford --section History --brief
 lorewright get Millford --section History --limit 20000 --from 212
@@ -142,20 +144,29 @@ Changes: nothing (read only). From: built-in.
 Find notes
 
 ```
-lorewright query [<expr>] [--view <name>] [--select <a,b>] [--count] [--limit <n>]
+lorewright query [<expr>] [--view <name>] [--select <a,b>] [--count] [--count-by <field>] [--sort <field>] [--names] [--limit <n>]
 ```
 
-`Character && house == [[House Vey]] && age > 16`
+`Character && house == [[House Vey]] && age > 16`.
 
-- `<expr>`: The query. Leave it out with --view
+Besides their fields, every note has `name`, `path`, `traits`, `tags`, `body`, `links` (in its text), `links_to` (in its text and fields) and `links_in` (how many notes link to it), and `linked_from == [[Millford]]` finds what a note links to. `house.seat == [[Millford]]` asks the note that `house` links to. A trait, field or note that isn't there is said on stderr.
+
+- `<expr>`: The query. Leave it out with --view, or for every note with --sort, --count-by and the like
 - `--view <name>`: Run a saved view instead (by name)
 - `--select <a,b>`: Comma-separated fields to print for each match (repeatable)
 - `--count`: Print only how many match
+- `--count-by <field>`: Print how many of the matches have each value of this field, the commonest first
+- `--sort <field>`: Sort by this field (-field: largest first). Numbers sort as numbers
+- `--names`: Only names: the text is that already, so this is for a plain list with --json
 - `--limit <n>`: At most this many matches (0: all) (default 0)
 
 ```
 lorewright query 'settlement && province == [[Greyvale]]' --select size,population --json
 lorewright query 'character && house == ''' --count
+lorewright query settlement --count-by province
+lorewright query --sort -links_in --select links_in --limit 10
+lorewright query 'links_to == [[Millford]] && links_to == [[House Vey]]'
+lorewright query 'character && house.seat == [[Millford]]'
 lorewright query --view Towns --limit 20
 ```
 
@@ -166,13 +177,15 @@ Changes: nothing (read only). From: built-in.
 Link targets with no note yet, most-linked first: the to-do list
 
 ```
-lorewright missing [--limit <n>]
+lorewright missing [--limit <n>] [--names]
 ```
 
-- `--limit <n>`: How many to list (default 30)
+- `--limit <n>`: How many to list (30 unless given, 0: all)
+- `--names`: Only the names, one a line and all of them: the cheapest answer to read
 
 ```
 lorewright missing --limit 10 --json
+lorewright missing --names
 ```
 
 Changes: nothing (read only). From: built-in.
@@ -182,13 +195,15 @@ Changes: nothing (read only). From: built-in.
 Notes nothing links to
 
 ```
-lorewright orphans [--only <path>]
+lorewright orphans [--names] [--only <path>]
 ```
 
+- `--names`: Only the names, not the paths
 - `--only <path>`: Only notes whose path contains this text
 
 ```
 lorewright orphans --only Places
+lorewright orphans --names
 ```
 
 Changes: nothing (read only). From: built-in.
@@ -198,7 +213,7 @@ Changes: nothing (read only). From: built-in.
 Notes that name this one (or an alias) in plain text without linking it
 
 ```
-lorewright mentions [<note>] [--all] [--first] [--link] [--limit <n>]
+lorewright mentions [<note>] [--all] [--first] [--link] [--names] [--limit <n>]
 ```
 
 With --all, every note named somewhere without a link, most-mentioned first: the links still to make
@@ -207,10 +222,12 @@ With --all, every note named somewhere without a link, most-mentioned first: the
 - `--all`: Every note in the vault, counted: how often each is named without a link. Counts only mentions written with a capital, so a note called Nature isn't credited with "nature"
 - `--first`: Only the first mention in each note, written with a capital, and only in notes that don't link it anywhere yet (the wiki habit: link a name the first time a note uses it)
 - `--link`: Turn every mention listed into a link
-- `--limit <n>`: How many to list (default 50)
+- `--names`: Only the names of the notes, one a line and all of them
+- `--limit <n>`: How many to list (50 unless given, 0: all)
 
 ```
 lorewright mentions Greyvale
+lorewright mentions Greyvale --names
 lorewright mentions Greyvale --first --link --dry-run
 lorewright mentions --all --limit 20
 ```
@@ -507,7 +524,7 @@ List recent changes made through Lorewright (newest first)
 lorewright history [--limit <n>]
 ```
 
-- `--limit <n>`: How many changes to list (default 20)
+- `--limit <n>`: How many changes to list (0: all) (default 20)
 
 ```
 lorewright history --limit 5
@@ -1002,26 +1019,30 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 
 ### refs
 
-who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those
+who links to it, by field, with the sentence for each mention; several notes: who links to all of them; --depth 2+ follows who links to those
 
 ```
-lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]
+lorewright refs <note> [<note>...] [--depth n] [--where q | --view v] [--limit n] [--names]
 ```
 
 ```
 Arguments:
   <note>        the note being referred to
+  <note>...     with more than one, only the notes that link to every one of them
 Options:
   --depth n     1 (default): who links to it; 2 or 3: also who links to those
   --where q     list only referrers this query matches (the walk still goes through anything)
   --view v      the same, with a saved view
-  --limit n     at most n referrers (default 200)
+  --limit n     at most n referrers (default 200, 0 for all)
+  --names       only their names, one a line and all of them: the cheapest answer to read
 Field links come grouped by field; each text mention is quoted with its sentence and heading.
 The quickest way to learn what the vault says about something.
 ```
 
 ```
 lorewright refs Greyvale
+lorewright refs Greyvale --names
+lorewright refs Greyvale "House Vey" --names
 lorewright refs Greyvale --depth 2 --where character --json
 ```
 
@@ -1032,7 +1053,7 @@ Changes: nothing (read only). From: plugin graph.
 every note within n steps, by distance and trait
 
 ```
-lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]
+lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n] [--names]
 ```
 
 ```
@@ -1045,13 +1066,14 @@ Options:
   --fields a,b      walk only these fields (`text` = links in the body)
   --no-text         don't walk links in the body
   --through-hubs    also walk through hub notes (realm, continent...)
-  --limit n         at most n notes (default 300)
+  --limit n         at most n notes (default 300, 0 for all)
+  --names           only their names, one a line and all of them, nearest first
 Notes tied by frontmatter fields all the way come first; those reached through some
 note's text are listed after them as "through text" (looser ties).
 ```
 
 ```
-lorewright around "Lord Ashen" --depth 2 --where character
+lorewright around "Lord Ashen" --depth 2 --where character --names
 lorewright around "Millford" --fields province,inside --json
 ```
 
@@ -1092,7 +1114,7 @@ Changes: nothing (read only). From: plugin graph.
 every line holding all the words, best notes first, with its heading; if no line has them all, the notes that come nearest
 
 ```
-lorewright find <words> [--where q | --view v] [--limit n] [--body]
+lorewright find <words> [--where q | --view v] [--limit n] [--body] [--names] [--regex]
 ```
 
 ```
@@ -1102,7 +1124,9 @@ Options:
   --where q     only in notes this query matches
   --view v      the same, with a saved view
   --body        only the text, not frontmatter fields
-  --limit n     at most n lines (default 60)
+  --limit n     at most n lines (default 60, 0 for all)
+  --names       only the names of the notes with such a line, one a line and all of them
+  --regex       the words are one regular expression, tried on each line (case ignored)
 Lines come grouped by note, the best match first, each under the heading it sits beneath; a
 frontmatter hit shows as its field. Apostrophes don't matter: lions finds Lion's. When no
 line has all the words, up to ten notes that come nearest follow instead (`close` in the
@@ -1115,6 +1139,8 @@ for how notes are tied.
 lorewright find "salt road"
 lorewright find toll bridge --where settlement
 lorewright find ferry --body --json
+lorewright find "salt road" --names
+lorewright find --regex "built in 1[0-9]{3}"
 lorewright find who betrayed the reeve
 ```
 
@@ -1169,7 +1195,7 @@ Changes: nothing (read only). From: plugin ties.
 
 ### path
 
-the shortest chain of links either way
+the shortest chain of field links either way, and any shorter one through text
 
 ```
 lorewright path <a> <b> [--via f,g]
@@ -1180,7 +1206,9 @@ Arguments:
   <a> <b>     any two notes
 Options:
   --via f,g   follow only these fields (and then hubs such as realms and continents are allowed)
-Skips realm/continent/era notes and notes linked from very many others unless --via names them.
+Follows links in fields, not in the text, and skips realm/continent/era fields and notes linked
+from very many others. If a way through any of those is shorter, it is given too, as the
+shortest of all (with --json, on the error output). `chains` lists several ways.
 ```
 
 ```

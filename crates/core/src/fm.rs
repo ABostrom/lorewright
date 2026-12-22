@@ -198,7 +198,7 @@ fn set_lf(text: &str, key: &str, value: &Value) -> String {
     let line = render(key, value);
     let (fm, body) = split_frontmatter(text);
     let Some(fm) = fm else {
-        return format!("---\n{line}\n---\n{text}");
+        return format!("---\n{line}\n---\n{body}");
     };
     let mut lines: Vec<String> = fm.split('\n').map(str::to_string).collect();
     match field_spans(fm).into_iter().find(|(k, _, _)| k == key) {

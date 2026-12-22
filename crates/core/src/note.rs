@@ -87,7 +87,16 @@ pub fn plain_links(text: &str) -> String {
     .into_owned()
 }
 
-static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Za-z_][\w -]*?):(.*)$").unwrap());
+/// A frontmatter line that starts a field, as its key and what follows the colon: `size: town`. By
+/// hand rather than with a regex where it can be, since every line of every note's frontmatter comes through here.
+fn key_line(line: &str) -> Option<(&str, &str)> {
+    let (key, rest) = line.split_once(':')?;
+    static WORDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w -]*$").unwrap());
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' ');
+    let good = key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && (key.bytes().all(plain) || (!key.is_ascii() && WORDS.is_match(key)));
+    good.then(|| (key.trim(), rest.trim()))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
@@ -254,16 +263,22 @@ fn rel_path(root: &Path, path: &Path) -> String {
         .join("/")
 }
 
+/// The mark that some Windows editors begin a file with. It says how the file is written, and is no
+/// part of what is in it.
+pub const BYTE_ORDER_MARK: char = '\u{feff}';
+
 /// `---\n...\n---` at the very top, else no frontmatter. Windows line ends (CRLF) count as line ends.
 pub fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
-    let open = match text {
-        t if t.starts_with("---\n") => 4,
-        t if t.starts_with("---\r\n") => 5,
-        _ => return (None, text),
-    };
+    let mark = text.len() - text.trim_start_matches(BYTE_ORDER_MARK).len();
+    let open = mark
+        + match &text[mark..] {
+            t if t.starts_with("---\n") => 4,
+            t if t.starts_with("---\r\n") => 5,
+            _ => return (None, &text[mark..]),
+        };
     // From the opening line's own line break: `---\n---` is empty frontmatter.
     let Some(end) = text[open - 1..].find("\n---").map(|i| i + open - 1) else {
-        return (None, text);
+        return (None, &text[mark..]);
     };
     let fm = &text[open.min(end)..end];
     (Some(fm.strip_suffix('\r').unwrap_or(fm)), &text[end + 4..])
@@ -273,15 +288,13 @@ pub fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
 fn parse_meta(fm: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for line in fm.split('\n') {
-        let starts_key = !line.starts_with(char::is_whitespace) && !line.starts_with('-');
-        match KEY.captures(line).filter(|_| starts_key) {
-            Some(c) => {
-                let key = c[1].trim().to_string();
-                let val = c[2].trim().to_string();
-                if let Some(slot) = out.iter_mut().find(|(k, _)| *k == key) {
+        match key_line(line) {
+            Some((key, val)) => {
+                let val = val.to_string();
+                if let Some(slot) = out.iter_mut().find(|(k, _)| k == key) {
                     slot.1 = val;
                 } else {
-                    out.push((key, val));
+                    out.push((key.to_string(), val));
                 }
             }
             None => {
@@ -336,23 +349,55 @@ pub fn links(text: &str) -> Vec<String> {
     out
 }
 
+/// Hand `with` each of a text's [`links`], in the same order. For going through a whole vault, where
+/// most links are looked at once and a string for each would cost more than the looking.
+pub fn each_link(text: &str, mut with: impl FnMut(&str)) {
+    each_inner(text, |inner| {
+        let t = target_of(inner);
+        if !t.is_empty() {
+            with(t);
+        }
+    });
+    for l in crate::mdlink::md_links(text) {
+        with(&l.name);
+    }
+}
+
+/// The target in what stands inside a `[[...]]`.
+fn target_of(inner: &str) -> &str {
+    let target = inner.split(['|', '#', '^']).next().unwrap_or("");
+    // `[[Name\|shown]]` is how a link with display text is written inside a table row.
+    target.trim().trim_end_matches('\\').trim()
+}
+
 /// The targets of the `[[wikilinks]]` alone.
 pub fn wikilinks(text: &str) -> Vec<String> {
-    let inner = wikilinks_whole(text);
-    let targets = inner.iter().map(|inner| {
-        let target = inner.split(['|', '#', '^']).next().unwrap_or("");
-        // `[[Name\|shown]]` is how a link with display text is written inside a table row.
-        target.trim().trim_end_matches('\\').trim()
+    let mut out = Vec::new();
+    each_inner(text, |inner| {
+        let t = target_of(inner);
+        if !t.is_empty() {
+            out.push(t.to_string());
+        }
     });
-    targets.filter(|t| !t.is_empty()).map(str::to_string).collect()
+    out
 }
 
 /// What stands inside each `[[...]]`, outside code: `Name#Heading|shown`.
 pub fn wikilinks_whole(text: &str) -> Vec<String> {
-    if text.contains('`') || text.contains("~~~") {
-        return scan_links(&without_code(text));
+    let mut out = Vec::new();
+    each_inner(text, |inner| out.push(inner.to_string()));
+    out
+}
+
+/// Hand `with` what stands inside each `[[...]]`, outside code.
+fn each_inner(text: &str, with: impl FnMut(&str)) {
+    if !text.contains("[[") {
+        return;
     }
-    scan_links(text)
+    if text.contains('`') || text.contains("~~~") {
+        return scan_links(&without_code(text), with);
+    }
+    scan_links(text, with)
 }
 
 /// The text with every code block and inline code span blanked out (link scanning only).
@@ -601,23 +646,21 @@ fn in_one_block(text: &str, start: usize, end: usize) -> bool {
     })
 }
 
-fn scan_links(text: &str) -> Vec<String> {
+fn scan_links(text: &str, mut with: impl FnMut(&str)) {
     let b = text.as_bytes();
-    let mut out = Vec::new();
     let mut i = 0;
     while let Some(off) = text[i..].find("[[") {
         let start = i + off + 2;
         // The link runs to the first bracket; it must be `]]` with no `[` or `]` inside.
         match b[start..].iter().position(|&c| c == b'[' || c == b']') {
             Some(p) if b[start + p] == b']' && b.get(start + p + 1) == Some(&b']') => {
-                out.push(text[start..start + p].to_string());
+                with(&text[start..start + p]);
                 i = start + p + 2;
             }
             Some(_) => i = i + off + 1,
             None => break,
         }
     }
-    out
 }
 
 #[cfg(test)]

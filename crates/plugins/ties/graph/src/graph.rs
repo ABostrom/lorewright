@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::Serialize;
 
-use lorewright_core::note::links;
+use lorewright_core::note::{each_link, links};
 use lorewright_core::query;
 use lorewright_core::vault::{Target, Vault};
 
@@ -92,19 +92,22 @@ impl<'v> Graph<'v> {
         let mut out = vec![Vec::new(); n];
         let mut inc = vec![Vec::new(); n];
         for (i, note) in vault.notes.iter().enumerate() {
-            for (field, _) in &note.meta {
+            for (field, _) in note
+                .meta
+                .iter()
+                .filter(|(_, v)| v.contains("[[") || v.contains("]("))
+            {
+                let f = field.to_lowercase();
                 for v in query::values(note, field) {
-                    for t in links(&v) {
-                        if let Some(Target::Note(j)) = vault.resolve(&t)
+                    each_link(&v, |t| {
+                        if let Some(Target::Note(j)) = vault.resolve(t)
                             && j != i
+                            && !out[i].iter().any(|(g, k)| *k == j && *g == f)
                         {
-                            let f = field.to_lowercase();
-                            if !out[i].contains(&(f.clone(), j)) {
-                                out[i].push((f.clone(), j));
-                                inc[j].push((f, i));
-                            }
+                            out[i].push((f.clone(), j));
+                            inc[j].push((f.clone(), i));
                         }
-                    }
+                    });
                 }
             }
         }
@@ -279,6 +282,62 @@ impl<'v> Graph<'v> {
             from: self.name(from),
             field: f,
             dir: "in".into(),
+            to: self.name(to),
+        }
+    }
+
+    /// The shortest chain of links from `a` to `b` through any link at all, in a field or in the text
+    /// (a hop whose field is `text`), and through any note.
+    pub fn any_path(&self, a: usize, b: usize) -> Option<Vec<Hop>> {
+        let n = self.vault.notes.len();
+        let mut near: Vec<Vec<u32>> = vec![Vec::new(); n];
+        for i in 0..n {
+            self.vault.each_linked(i, |j| {
+                if j != i {
+                    near[i].push(j as u32);
+                    near[j].push(i as u32);
+                }
+            });
+        }
+        let mut from: Vec<Option<usize>> = vec![None; n];
+        from[a] = Some(a);
+        let mut q = VecDeque::from([a]);
+        while let Some(x) = q.pop_front().filter(|_| from[b].is_none()) {
+            for &j in &near[x] {
+                let j = j as usize;
+                if from[j].is_none() {
+                    from[j] = Some(x);
+                    q.push_back(j);
+                }
+            }
+        }
+        let mut hops = Vec::new();
+        let mut at = b;
+        while at != a {
+            let before = from[at]?;
+            hops.push(self.any_hop(before, at));
+            at = before;
+        }
+        hops.reverse();
+        Some(hops)
+    }
+
+    /// The step between two linked notes: by a field, if there is one either way.
+    fn any_hop(&self, from: usize, to: usize) -> Hop {
+        let by = |links: &[(String, usize)]| links.iter().find(|(_, j)| *j == to).map(|(f, _)| f.clone());
+        let (dir, field) = if let Some(f) = by(&self.out[from]) {
+            ("out", f)
+        } else if let Some(f) = by(&self.inc[from]) {
+            ("in", f)
+        } else {
+            let mut out = false;
+            self.vault.each_linked(from, |j| out |= j == to);
+            (if out { "out" } else { "in" }, "text".to_string())
+        };
+        Hop {
+            from: self.name(from),
+            field,
+            dir: dir.into(),
             to: self.name(to),
         }
     }
