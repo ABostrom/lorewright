@@ -88,8 +88,8 @@ impl Browser {
         let cells = (self.out.columns.iter()).map(|c| cell(browse::cell(n, &c.field)));
         item(key(&n.rel), [cell(n.stem.clone())].into_iter().chain(cells))
             .prop("clicks", true)
-            .prop("drag", carried(cx, i))
-            .prop("strong", cx.note == Some(i))
+            .prop("drag", format!("note:{}", n.rel))
+            .prop("strong", cx.note.is_some_and(|open| open.rel == n.rel))
     }
 
     pub(super) fn tile(&mut self, i: usize, cx: &Cx) -> Node {
@@ -110,8 +110,8 @@ impl Browser {
             ])],
         )
         .prop("clicks", true)
-        .prop("drag", carried(cx, i))
-        .prop("strong", cx.note == Some(i))
+        .prop("drag", format!("note:{}", n.rel))
+        .prop("strong", cx.note.is_some_and(|open| open.rel == n.rel))
         .prop("border", "border")
         .prop("rounded", true)
     }
@@ -135,13 +135,10 @@ impl Browser {
 
     /// The picked notes: those on show in their order, then any the filters now hide.
     pub(super) fn picked_notes(&self, cx: &Cx) -> Vec<usize> {
-        // One walk of the vault, as every note may be picked.
-        let rels: std::collections::HashSet<&str> = self.picked.iter().map(String::as_str).collect();
-        let notes = cx.vault.notes.iter().enumerate();
-        let set: std::collections::BTreeSet<usize> = notes
-            .filter(|(_, n)| rels.contains(n.rel.as_str()))
-            .map(|(i, _)| i)
+        let picked: Vec<usize> = (self.picked.iter())
+            .filter_map(|r| cx.vault.index_of(r))
             .collect();
+        let set: std::collections::BTreeSet<usize> = picked.into_iter().collect();
         let mut out: Vec<usize> = (self.out.results.iter().copied())
             .filter(|i| set.contains(i))
             .collect();
@@ -197,8 +194,8 @@ impl Browser {
         let vault = cx.vault;
         let stems = picked.iter().map(|&i| &vault.notes[i].stem);
         match what {
-            "open" => cx.open_as(first, false, true),
-            "tab" => picked.iter().for_each(|&i| cx.open_as(i, true, false)),
+            "open" => cx.open_as(&vault.notes[first].rel, false, true),
+            "tab" => (picked.iter()).for_each(|&i| cx.open_as(&vault.notes[i].rel, true, false)),
             "copy" => {
                 let links: Vec<String> = stems.map(|s| format!("[[{s}]]")).collect();
                 cx.copy(links.join("\n"));
@@ -226,9 +223,4 @@ impl Browser {
             }
         }
     }
-}
-
-/// What a result carries when it is dragged: the note, named as a link would.
-fn carried(cx: &Cx, i: usize) -> String {
-    format!("note:{}", cx.link_name(i))
 }

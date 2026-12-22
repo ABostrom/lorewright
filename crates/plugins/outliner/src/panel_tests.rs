@@ -57,6 +57,27 @@ fn chosen(d: &Driver) -> String {
     d.node("tree").props.texts("selected")[0].clone()
 }
 
+/// Write the changes asked for to the vault, and tell the panel as the app would.
+fn write(f: &Folder, d: &mut Driver) {
+    for r in d.asked() {
+        let Request::Change { key, change } = r else {
+            continue;
+        };
+        for e in &change.edits {
+            let path = f.0.join("docs").join(&e.rel);
+            match &e.after {
+                Some(text) => {
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    std::fs::write(path, text).unwrap();
+                }
+                None => std::fs::remove_file(path).unwrap(),
+            }
+        }
+        d.change_vault(Vault::open(&f.0).unwrap());
+        d.done(&key, Ok(&change.log.join("; ")));
+    }
+}
+
 fn opens(note: &str, tab: bool, front: bool) -> Request {
     let note = note.into();
     Request::OpenNote { note, tab, front }
@@ -222,28 +243,28 @@ fn dragging_moves_notes_and_folders() {
     let (f, mut d) = open("drag");
     let there = |rel: &str| f.0.join("docs").join(rel).is_file();
     d.drag_onto("n:People/Mira.md", "d:Places");
-    d.make_changes();
+    write(&f, &mut d);
     assert!(there("Places/Mira.md") && !there("People/Mira.md"));
     assert!(matches!(&d.asked()[..], [Request::Say { error: false, .. }]));
 
     // Onto a note: into its folder. At the top, that is out of every folder.
     d.drag_onto("d:People/Dwarves", "n:Places/Vey Harbour.md");
-    d.make_changes();
+    write(&f, &mut d);
     assert!(there("Places/Dwarves/Borin.md"));
     d.drag_onto("d:Places/Dwarves", "n:Start.md");
-    d.make_changes();
+    write(&f, &mut d);
     assert!(there("Dwarves/Borin.md"));
 
     // Two notes share a name, and the one dragged is the one moved.
     d.asked();
     d.click("d:Places/Old");
     d.drag_onto("n:Places/Old/Mira.md", "d:People");
-    d.make_changes();
+    write(&f, &mut d);
     assert!(there("People/Mira.md") && there("Places/Mira.md") && !there("Places/Old/Mira.md"));
 
     // Several from another panel are one change.
     d.asked();
-    d.drop(&["note:Start", "note:Borin"], "d:People");
+    d.drop(&["note:Start.md", "note:People/Dwarves/Borin.md"], "d:People");
     assert_eq!(d.asked().len(), 1);
 }
 
@@ -280,7 +301,7 @@ fn saved_views_are_listed_opened_and_deleted() {
     };
     let mut views = Views::new(vec![view("Towns"), view("Dead")]);
     views.loaded = Some("Dead".into());
-    d.set_saved_views(&views);
+    d.set_saved_views(views);
     assert!(d.shows("SAVED VIEWS") && d.shows("Towns"));
     let lit = |d: &Driver, k: &str| d.node(k).props.get("background").is_some();
     assert!(lit(&d, "view:1") && !lit(&d, "view:0"));

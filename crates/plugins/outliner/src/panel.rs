@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use lorewright_core::vault::Target;
+use lorewright_core::views::Edit;
 use lorewright_core::{Note, Vault};
 use lorewright_panel::*;
 
@@ -161,7 +161,7 @@ impl Outliner {
 
     /// Choose the open note's row, where it shows. Gives its place in the list.
     fn choose_current(&mut self, cx: &Cx) -> Option<usize> {
-        let place = Place::Note(cx.vault.notes.get(cx.note?)?.rel.clone());
+        let place = Place::Note(cx.note?.rel.clone());
         let at = self.rows.iter().position(|r| r.place == place)?;
         self.chosen = place.key();
         Some(at)
@@ -170,7 +170,7 @@ impl Outliner {
     /// Another note was opened: open the folders down to it and scroll to it, as VS Code does.
     fn follow_note(&mut self, cx: &mut Cx) {
         let quiet = std::mem::take(&mut self.quiet);
-        if !quiet && let Some(n) = cx.note.and_then(|i| cx.vault.notes.get(i)) {
+        if !quiet && let Some(n) = cx.note {
             let mut folder = parent(&n.rel);
             while !folder.is_empty() {
                 self.open.insert(folder.to_string());
@@ -200,9 +200,7 @@ impl Outliner {
         match place {
             Place::Folder(f) => self.fold(&f, !self.open.contains(&f), cx),
             Place::Note(rel) => {
-                if let Some(i) = cx.vault.index_of(&rel) {
-                    cx.open_as(i, tab, false);
-                }
+                cx.open_as(&rel, tab, false);
             }
         }
     }
@@ -219,17 +217,18 @@ impl Outliner {
             }
             Place::Note(rel) => rel,
         };
-        let Some(i) = cx.vault.index_of(&rel) else {
-            return;
-        };
         match what {
-            "open" => cx.open_as(i, false, true),
-            "tab" => cx.open_as(i, true, false),
-            "copy" => cx.copy(format!("[[{}]]", cx.vault.notes[i].stem)),
+            "open" => cx.open_as(&rel, false, true),
+            "tab" => cx.open_as(&rel, true, false),
+            "copy" => {
+                if let Some(i) = cx.vault.index_of(&rel) {
+                    cx.copy(format!("[[{}]]", cx.vault.notes[i].stem));
+                }
+            }
             "move" => cx.ask("move", Props::new().with("note", rel)),
             // These two are about the note on show.
             "rename" | "delete" => {
-                cx.open_as(i, false, true);
+                cx.open_as(&rel, false, true);
                 cx.ask(what, Props::new().with("note", rel));
             }
             _ => {}
@@ -288,17 +287,14 @@ enum Move {
 }
 
 impl Move {
-    /// What moving `item` (`note:Edda Vey`, `folder:People/Dwarves`) into `into` takes. None when it
+    /// What moving `item` (`note:People/Edda Vey.md`, `folder:People/Dwarves`) into `into` takes. None when it
     /// is there already, or a folder would go into itself.
     fn new(vault: &Vault, item: &str, into: &str) -> Option<Move> {
         match item.split_once(':')? {
-            ("note", name) => match vault.resolve(name)? {
-                Target::Note(i) => {
-                    let rel = &vault.notes[i].rel;
-                    (parent(rel) != into).then(|| Move::Note(rel.clone()))
-                }
-                Target::File => None,
-            },
+            ("note", rel) => {
+                vault.index_of(rel)?;
+                (parent(rel) != into).then(|| Move::Note(rel.into()))
+            }
             ("folder", from) => {
                 let inside = into == from || into.starts_with(&format!("{from}/"));
                 (!inside && parent(from) != into).then(|| {
@@ -317,6 +313,11 @@ impl Move {
             _ => None,
         }
     }
+}
+
+/// The name of a saved view, by its place in the list.
+fn view_at(cx: &Cx, k: usize) -> Option<String> {
+    Some(cx.saved_views().list.get(k)?.name.clone())
 }
 
 /// Right click on a row: what any file tree offers.
@@ -360,7 +361,7 @@ impl Panel for Outliner {
     }
 
     fn rows(&mut self, _: &str, range: Range<usize>, cx: &Cx) -> Vec<Node> {
-        let current = cx.note.and_then(|i| cx.vault.notes.get(i)).map(|n| &n.rel);
+        let current = cx.note.map(|n| &n.rel);
         let row_of = |r: &Row| {
             let (picture, open, carries, strong) = match &r.place {
                 Place::Folder(f) => {
@@ -368,11 +369,7 @@ impl Panel for Outliner {
                     let picture = if open { "folder-open" } else { "folder" };
                     (picture, Some(open), format!("folder:{f}"), false)
                 }
-                Place::Note(rel) => {
-                    let i = cx.vault.index_of(rel);
-                    let name = i.map_or_else(|| r.label.clone(), |i| cx.link_name(i));
-                    ("file", None, format!("note:{name}"), current == Some(rel))
-                }
+                Place::Note(rel) => ("file", None, format!("note:{rel}"), current == Some(rel)),
             };
             item(
                 r.place.key(),
@@ -414,9 +411,15 @@ impl Panel for Outliner {
                 _ => {}
             },
             Event::Clicked(c) => {
-                if let Some(k) = c.key.strip_prefix("unsave:").and_then(|k| k.parse().ok()) {
+                if let Some(k) = c
+                    .key
+                    .strip_prefix("unsave:")
+                    .and_then(|k| k.parse::<usize>().ok())
+                {
                     // Undo sits in the content browser's Saved views.
-                    cx.edit_views(|s| s.delete(k));
+                    if let Some(name) = view_at(cx, k) {
+                        cx.edit_views(Edit::Remove { name });
+                    }
                 } else if let Some(k) = c.key.strip_prefix("view:").and_then(|k| k.parse::<usize>().ok()) {
                     if let Some(v) = cx.saved_views().list.get(k) {
                         cx.hand_view(BROWSER, v);
@@ -451,7 +454,7 @@ impl Panel for Outliner {
                 self.rebuild(cx);
                 self.choose_current(cx);
             }
-            Event::Shared { topic, .. } if topic == SAVED_VIEWS => {}
+            Event::ViewsChanged => {}
             _ => cx.same(),
         }
     }

@@ -113,10 +113,7 @@ impl Browser {
         }
         let rel = rel.to_string();
         if c.middle {
-            if let Some(i) = cx.vault.index_of(&rel) {
-                cx.open_as(i, true, false);
-            }
-            return;
+            return cx.open_as(&rel, true, false);
         }
         if c.mods.shift {
             let run = self.run_to(&rel, cx);

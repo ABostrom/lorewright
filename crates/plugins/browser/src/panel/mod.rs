@@ -4,11 +4,11 @@
 //!
 //! This file holds the state and what each event does to it; the others draw it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
 use lorewright_core::browse::{self, Kind, Mode, Output, State};
-use lorewright_core::views::View;
+use lorewright_core::views::{Edit, View};
 use lorewright_panel::*;
 
 mod bar;
@@ -62,7 +62,7 @@ struct Browser {
     /// The same for the range and contains boxes, by field.
     boxes: HashMap<String, String>,
     /// The saved view being renamed, and its new name so far.
-    naming: Option<(usize, String)>,
+    naming: Option<(String, String)>,
     asking: Option<Asking>,
     /// Pictures by note path, from the vault's folder. None: it has none.
     pictures: HashMap<String, Option<String>>,
@@ -132,9 +132,9 @@ impl Browser {
             *self.traits.entry(c.clone()).or_default() += 1;
         }
         // A note deleted or renamed is let go.
-        let rels: HashSet<&str> = cx.vault.notes.iter().map(|n| n.rel.as_str()).collect();
-        self.picked.retain(|rel| rels.contains(rel.as_str()));
-        self.at = self.at.take().filter(|rel| rels.contains(rel.as_str()));
+        let there = |rel: &String| cx.vault.index_of(rel).is_some();
+        self.picked.retain(there);
+        self.at = self.at.take().filter(there);
         self.refresh(cx);
     }
 
@@ -205,7 +205,7 @@ impl Browser {
     fn pick_trait(&mut self, t: Option<&str>, cx: &mut Cx) {
         // A fresh start isn't an edit of the view that was loaded.
         if cx.saved_views().loaded.is_some() {
-            cx.edit_views(|s| s.loaded = None);
+            cx.edit_views(Edit::Load { name: None });
         }
         let state = State {
             traits: t.map(str::to_string).into_iter().collect(),
@@ -301,6 +301,15 @@ impl Browser {
         }
     }
 
+    /// What is on show, as a saved view.
+    fn as_view(&self, name: String) -> View {
+        View {
+            name,
+            query: self.query.clone(),
+            state: Some(self.state.clone()),
+        }
+    }
+
     /// Whether the browser has moved away from the view it loaded.
     fn view_changed(&self, view: &View) -> bool {
         match &view.state {
@@ -310,7 +319,9 @@ impl Browser {
     }
 
     fn load_view(&mut self, view: View, cx: &mut Cx) {
-        cx.edit_views(|s| s.loaded = Some(view.name.clone()));
+        cx.edit_views(Edit::Load {
+            name: Some(view.name.clone()),
+        });
         self.naming = None;
         match view.state {
             Some(state) => self.set_state(state, cx),
@@ -326,17 +337,23 @@ impl Browser {
         match act {
             "view" => self.load_view(view, cx),
             "v-upd" => {
-                let (query, state) = (self.query.clone(), self.state.clone());
-                cx.edit_views(|s| s.update(k, query, state));
+                let name = view.name.clone();
+                let view = self.as_view(view.name);
+                cx.edit_views(Edit::Set { name, view });
             }
             "v-ren" => {
-                self.naming = Some((k, view.name));
+                self.naming = Some((view.name.clone(), view.name));
                 cx.focus("name");
             }
-            "v-cln" => cx.edit_views(|s| s.duplicate(k)),
+            "v-cln" => {
+                let after = Some(view.name.clone());
+                let name = format!("{} copy", view.name);
+                let view = View { name, ..view };
+                cx.edit_views(Edit::Add { view, after });
+            }
             "v-del" => {
                 self.naming = None;
-                cx.edit_views(|s| s.delete(k));
+                cx.edit_views(Edit::Remove { name: view.name });
             }
             _ => {}
         }
@@ -354,17 +371,18 @@ impl Browser {
             }),
             // One click: the current view goes into Saved views, named from its sentence.
             "save-view" => {
-                let view = View {
-                    name: self.suggested_name(),
-                    query: self.query.clone(),
-                    state: Some(self.state.clone()),
-                };
-                cx.edit_views(|s| s.add(view));
+                let view = self.as_view(self.suggested_name());
+                cx.edit_views(Edit::Add { view, after: None });
             }
-            "undo-delete" => cx.edit_views(|s| s.undo_delete()),
+            "undo-delete" => cx.edit_views(Edit::PutBack),
             "name-ok" => {
-                if let Some((k, name)) = self.naming.take() {
-                    cx.edit_views(|s| s.rename(k, &name));
+                // Only the name changes, whatever the view has come to hold meanwhile.
+                if let Some((name, to)) = self.naming.take()
+                    && let Some(k) = cx.saved_views().index(&name)
+                {
+                    let old = cx.saved_views().list[k].clone();
+                    let view = View { name: to, ..old };
+                    cx.edit_views(Edit::Set { name, view });
                 }
             }
             "name-cancel" => self.naming = None,
@@ -377,8 +395,8 @@ impl Browser {
             }
             "way-all" => self.pick_trait(None, cx),
             "open-note" => {
-                if let Some(i) = self.at_index(cx) {
-                    cx.open(i);
+                if let Some(rel) = &self.at {
+                    cx.open(rel);
                 }
             }
             "narrow-like" => self.narrow_like(cx),
@@ -457,19 +475,9 @@ impl Browser {
             }
             "like" => self.pick(arg, c, cx),
             // A result: a middle click opens it in a new tab, as in a web browser.
-            "n" if c.middle => {
-                if let Some(i) = cx.vault.index_of(arg) {
-                    cx.open_as(i, true, false);
-                }
-            }
-            "n" if c.count == 2 => self.open_note(arg, cx),
+            "n" if c.middle => cx.open_as(arg, true, false),
+            "n" if c.count == 2 => cx.open(arg),
             _ => cx.same(),
-        }
-    }
-
-    fn open_note(&self, rel: &str, cx: &mut Cx) {
-        if let Some(i) = cx.vault.index_of(rel) {
-            cx.open(i);
         }
     }
 
@@ -562,11 +570,11 @@ impl Panel for Browser {
             }
             Event::Opened { row, .. } => {
                 if let Some(rel) = row.strip_prefix("n:") {
-                    self.open_note(rel, cx);
+                    cx.open(rel);
                 }
             }
             Event::Dismissed { key } if key == "dialog" => self.asking = None,
-            Event::Command(what) => self.command(&what, cx),
+            Event::Command { name, .. } => self.command(&name, cx),
             Event::Done { key, result } => self.done(&key, result, cx),
             // "Show in browser" from another panel: its query becomes ours.
             Event::Query(q) => self.load_query(&q, cx),
@@ -581,7 +589,7 @@ impl Panel for Browser {
             Event::VaultChanged => self.read_vault(cx),
             // The open note is outlined.
             Event::NoteOpened => self.rev += 1,
-            Event::Shared { topic, .. } if topic == SAVED_VIEWS => {}
+            Event::ViewsChanged => {}
             _ => cx.same(),
         }
         // New filters start the results at the top; a change to the vault keeps the place.

@@ -134,9 +134,38 @@ fn sentence(d: &Driver) -> String {
     words.replace('\u{a0}', " ")
 }
 
+/// Write the changes asked for to the vault, and tell the panel as the app would.
+fn write(f: &Folder, d: &mut Driver) {
+    for r in d.asked() {
+        let Request::Change { key, change } = r else {
+            continue;
+        };
+        for e in &change.edits {
+            let path = f.0.join("docs").join(&e.rel);
+            match &e.after {
+                Some(text) => {
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    std::fs::write(path, text).unwrap();
+                }
+                None => std::fs::remove_file(path).unwrap(),
+            }
+        }
+        d.change_vault(Vault::open(&f.0).unwrap());
+        d.done(&key, Ok(&change.log.join("; ")));
+    }
+}
+
 fn opens(note: &str, tab: bool, front: bool) -> Request {
     let note = note.into();
     Request::OpenNote { note, tab, front }
+}
+
+fn command(name: &str) -> Event {
+    Event::Command {
+        name: name.into(),
+        key: String::new(),
+        shape: String::new(),
+    }
 }
 
 fn held(ctrl: bool, shift: bool) -> Click {
@@ -268,7 +297,7 @@ fn the_sentence_opens_each_fields_options() {
     d.click("opt:character");
     assert_eq!(results(&mut d).len(), 2);
     // Escape shuts the options; with none open and nothing picked it does nothing.
-    d.send(Event::Command("let-go".into()));
+    d.send(command("let-go"));
     assert!(d.find("opt-done").is_none());
 }
 
@@ -385,7 +414,7 @@ fn clicking_picks_and_double_clicking_opens() {
     d.click_as(&person("Mira"), held(false, true));
     assert_eq!(picked(&d), ["Borin", "Edda", "Mira"]);
     // Escape keeps the one in Details.
-    d.send(Event::Command("let-go".into()));
+    d.send(command("let-go"));
     assert_eq!(picked(&d), ["Mira"]);
     d.choose_all("results");
     assert_eq!(picked(&d).len(), 4);
@@ -445,7 +474,7 @@ fn more_like_this() {
 }
 
 fn views(d: &mut Driver) -> Vec<String> {
-    d.saved_views().list.into_iter().map(|v| v.name).collect()
+    d.saved_views().list.iter().map(|v| v.name.clone()).collect()
 }
 
 #[test]
@@ -503,7 +532,7 @@ fn other_panels_hand_over_queries_and_views() {
         query: query.into(),
         state: None,
     };
-    d.set_saved_views(&Views::new(vec![view("Houses", "House")]));
+    d.set_saved_views(Views::new(vec![view("Houses", "House")]));
     let shown = |name: &str, query: &str| Event::View {
         name: name.into(),
         query: query.into(),
@@ -602,7 +631,7 @@ fn picked_notes_are_moved() {
     );
     d.right_click(&person("Mira"), "move");
     d.enter("dialog-text", "Crew/Gull/");
-    d.make_changes();
+    write(&f, &mut d);
     assert!(!read(&f, "Crew/Gull/Edda.md").is_empty() && read(&f, "People/Mira.md").is_empty());
     assert!(d.find("dialog").is_none());
     assert!(matches!(&d.asked()[..], [Request::Say { error: false, .. }]));
@@ -634,7 +663,7 @@ fn a_field_is_set_on_picked_notes() {
     d.done("set", Err("no"));
     assert!(d.find("dialog").is_some());
     d.click("dialog-ok");
-    d.make_changes();
+    write(&f, &mut d);
     assert!(read(&f, "People/Edda.md").contains("fate: lost"));
     assert!(read(&f, "People/Mira.md").contains("fate: lost"));
     assert!(d.find("dialog").is_none());
@@ -657,7 +686,7 @@ fn a_trait_is_added_to_picked_notes() {
     assert!(d.find("dialog").is_none(), "nothing typed, nothing done");
     d.right_click(&person("Edda"), "add");
     d.enter("dialog-text", "Place");
-    d.make_changes();
+    write(&f, &mut d);
     let text = read(&f, "People/Edda.md");
     assert!(
         text.contains("[character, place]") && text.contains("climate:"),
@@ -674,11 +703,11 @@ fn deleting_asks_first() {
     assert!(d.find("dialog").is_none());
 
     d.choose("results", &[&person("Edda"), &person("Mira")]);
-    d.send(Event::Command("delete".into()));
+    d.send(command("delete"));
     assert!(d.shows("Delete 2 notes?") && d.shows("Nothing else links to them."));
     d.asked();
     d.click("dialog-ok");
-    d.make_changes();
+    write(&f, &mut d);
     assert!(read(&f, "People/Edda.md").is_empty() && read(&f, "People/Mira.md").is_empty());
     assert_eq!(results(&mut d), ["Borin", "Tam"]);
     assert!(picked(&d).is_empty() && d.find("details").is_none());
