@@ -60,7 +60,7 @@ fn chosen(d: &Driver) -> String {
 /// Write the changes asked for to the vault, and tell the panel as the app would.
 fn write(f: &Folder, d: &mut Driver) {
     for r in d.asked() {
-        let Request::Change { key, change } = r else {
+        let Request::Change { key, change, .. } = r else {
             continue;
         };
         for e in &change.edits {
