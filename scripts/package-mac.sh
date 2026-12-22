@@ -34,7 +34,7 @@ both lorewright-app "$app/Contents/MacOS/Lorewright"
 both lorewright "$app/Contents/MacOS/lorewright-cli"
 cp assets/lorewright.icns README.md LICENSE "$app/Contents/Resources/"
 # Lorewright's own plugins, compiled for Apple's chips. An Intel Mac compiles them at the first start.
-cargo run --release --target "$(rustc -vV | sed -n 's/^host: //p')" -p lorewright-plugin-host --example pack -- \
+cargo run --release --target "$(rustc -vV | sed -n 's/^host: //p')" -p lorewright-plugin-host --features cross --example pack -- \
   packages "$app/Contents/Resources/packages" --compile aarch64-apple-darwin
 
 # CFBundleShortVersionString takes numbers only.
