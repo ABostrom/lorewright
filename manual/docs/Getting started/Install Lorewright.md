@@ -39,8 +39,6 @@ GitHub's build machines, so please
    button is there for about an hour after you tried to open the file.
 3. Go through the installer. The app is in Applications, and keeps itself up to date.
 
-On an Intel Mac the first start takes longer, while the plugins are made ready for it.
-
 **Linux.** Download `Lorewright.AppImage`, allow it to run and open it:
 
 ```

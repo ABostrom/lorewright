@@ -14,7 +14,8 @@ use lorewright_plugin_host::catalogue::{self, Entry, Index, Status};
 use lorewright_plugin_host::{Manifest, Package, pack};
 
 /// Where Lorewright's own plugins are as packages: `$LOREWRIGHT_PACKAGES`, or `packages` beside the
-/// program (in a Mac app, in its `Resources`, as only programs may be beside the program).
+/// program. A Mac app has them in its `Resources`, as only programs may be beside the program: a set for
+/// each kind of processor it runs on, so that both find theirs compiled (`packages-aarch64`).
 fn bundled_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("LOREWRIGHT_PACKAGES") {
         return (!dir.is_empty()).then(|| dir.into());
@@ -24,7 +25,10 @@ fn bundled_dir() -> Option<PathBuf> {
     #[cfg(unix)]
     let exe = exe.canonicalize().unwrap_or(exe);
     let beside = exe.with_file_name("packages");
-    let resources = exe.parent()?.with_file_name("Resources").join("packages");
+    let resources = exe
+        .parent()?
+        .with_file_name("Resources")
+        .join(format!("packages-{}", std::env::consts::ARCH));
     [beside, resources].into_iter().find(|d| d.is_dir())
 }
 

@@ -25,6 +25,6 @@ wasmtime = { version = "52", default-features = false, features = ["component-mo
 wasmtime-wasi = { version = "52", default-features = false, features = ["p2"] }
 
 [features]
-# Compile packages for another kind of processor than this one's (`pack --compile`), as when an Intel
-# Mac makes the app for Apple's chips. Only for making releases, as it makes the program bigger.
+# Compile packages for another kind of processor than this one's (`pack --compile`), as when one
+# Mac makes the app for both kinds. Only for making releases, as it makes the program bigger.
 cross = ["wasmtime/all-arch"]

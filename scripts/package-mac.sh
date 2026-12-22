@@ -33,9 +33,12 @@ both() { lipo -create -output "$2" "target/aarch64-apple-darwin/release/$1" "tar
 both lorewright-app "$app/Contents/MacOS/Lorewright"
 both lorewright "$app/Contents/MacOS/lorewright-cli"
 cp assets/lorewright.icns README.md LICENSE "$app/Contents/Resources/"
-# Lorewright's own plugins, compiled for Apple's chips. An Intel Mac compiles them at the first start.
-cargo run --release --target "$(rustc -vV | sed -n 's/^host: //p')" -p lorewright-plugin-host --features cross --example pack -- \
-  packages "$app/Contents/Resources/packages" --compile aarch64-apple-darwin
+# Lorewright's own plugins, compiled for each kind of Mac, which looks for its own: compiling them at
+# the first start would keep the window away for minutes.
+for arch in aarch64 x86_64; do
+  cargo run --release --target "$(rustc -vV | sed -n 's/^host: //p')" -p lorewright-plugin-host --features cross --example pack -- \
+    packages "$app/Contents/Resources/packages-$arch" --compile "$arch-apple-darwin"
+done
 
 # CFBundleShortVersionString takes numbers only.
 cat > "$app/Contents/Info.plist" <<EOF

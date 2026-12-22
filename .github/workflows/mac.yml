@@ -96,6 +96,8 @@ jobs:
       matrix:
         mac: [macos-latest, macos-26-intel]
     runs-on: ${{ matrix.mac }}
+    # Most of it is for the machine's icon service: scripts/try-mac-app.sh.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
