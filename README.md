@@ -103,7 +103,8 @@ Rust 2024 edition, latest stable Rust (1.100+; GPUI needs it). On Linux the app 
 
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To add a feature
 without changing Lorewright itself, write a plugin ([docs/Packages.md](docs/Packages.md)).
-Report security problems privately, as [SECURITY.md](SECURITY.md) explains.
+Report security problems privately, as [SECURITY.md](SECURITY.md) explains. Lorewright collects
+nothing about you: see [PRIVACY.md](PRIVACY.md).
 
 ## Licence
 

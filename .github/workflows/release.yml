@@ -155,6 +155,26 @@ jobs:
           gh release view latest -R "$PUBLISH_REPO" >/dev/null 2>&1 || gh release create latest -R "$PUBLISH_REPO" --prerelease --title "Latest build" --notes "Built from the newest commit on main. Download the zip, unzip it anywhere and run Lorewright.exe."
           gh release upload latest -R "$PUBLISH_REPO" dist/Lorewright-windows-x64.zip --clobber
 
+  # The same build as a package for the Microsoft Store, which signs what it publishes. It is
+  # installed and started here first. To publish a tagged release there, download Lorewright-Store
+  # from its run and upload the .msix in Partner Center.
+  store:
+    needs: [version, windows]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lorewright-windows-x64
+          path: dist/Lorewright
+      - name: Pack, install and start it
+        shell: pwsh
+        run: scripts/store-package.ps1 -App dist/Lorewright -Version "${{ needs.version.outputs.version }}" -Out dist/store -Test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lorewright-Store
+          path: dist/store/*.msix
+
   # The CLI for Linux, so a vault's CI can build its website: `lorewright site --public`.
   linux-cli:
     needs: version
