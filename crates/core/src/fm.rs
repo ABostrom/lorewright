@@ -152,8 +152,24 @@ fn comment_start(v: &str) -> Option<usize> {
     None
 }
 
+/// Whether the text is written with Windows line ends (CRLF).
+fn crlf(text: &str) -> bool {
+    text.contains("\r\n")
+}
+
+/// An edit written for `\n` line ends, on text that may have CRLF ones: they come back as they were.
+fn keeping_line_ends(text: &str, edit: impl Fn(&str) -> String) -> String {
+    if !crlf(text) {
+        return edit(text);
+    }
+    edit(&text.replace("\r\n", "\n")).replace('\n', "\r\n")
+}
+
 /// The raw value of `key`, if the note has it.
 pub fn get(text: &str, key: &str) -> Option<String> {
+    if crlf(text) {
+        return get(&text.replace("\r\n", "\n"), key);
+    }
     let (fm, _) = split_frontmatter(text);
     let fm = fm?;
     let lines: Vec<&str> = fm.split('\n').collect();
@@ -175,6 +191,10 @@ pub fn get(text: &str, key: &str) -> Option<String> {
 /// Set `key` to `value`, replacing it where it stands or adding it at the end of the frontmatter.
 /// Creates the frontmatter if the note has none.
 pub fn set(text: &str, key: &str, value: &Value) -> String {
+    keeping_line_ends(text, |t| set_lf(t, key, value))
+}
+
+fn set_lf(text: &str, key: &str, value: &Value) -> String {
     let line = render(key, value);
     let (fm, body) = split_frontmatter(text);
     let Some(fm) = fm else {
@@ -207,6 +227,10 @@ pub fn set(text: &str, key: &str, value: &Value) -> String {
 
 /// Remove `key` entirely.
 pub fn unset(text: &str, key: &str) -> String {
+    keeping_line_ends(text, |t| unset_lf(t, key))
+}
+
+fn unset_lf(text: &str, key: &str) -> String {
     let (Some(fm), body) = split_frontmatter(text) else {
         return text.to_string();
     };
@@ -256,6 +280,27 @@ mod tests {
     use super::*;
 
     const NOTE: &str = "---\ncomponents: [settlement]\nprovince: \"[[Vasir]]\"   # a comment\nleadership:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\nsize: town\ncreated: '2023-01-01'\nupdated: '2023-01-01'\n---\n# Body\n";
+
+    #[test]
+    fn windows_line_ends_are_kept() {
+        let crlf = NOTE.replace('\n', "\r\n");
+        let same = |out: String, lf: String| assert_eq!(out, lf.replace('\n', "\r\n"));
+        let one = Value::Scalar("city".into());
+        // A field it has, a new one, a list, and one taken out.
+        same(set(&crlf, "size", &one), set(NOTE, "size", &one));
+        same(set(&crlf, "kind", &one), set(NOTE, "kind", &one));
+        same(
+            add_item(&crlf, "leadership", "[[C]]").unwrap(),
+            add_item(NOTE, "leadership", "[[C]]").unwrap(),
+        );
+        same(unset(&crlf, "leadership"), unset(NOTE, "leadership"));
+        assert_eq!(get(&crlf, "leadership"), get(NOTE, "leadership"));
+        // No frontmatter yet.
+        assert_eq!(
+            set("Text.\r\n", "size", &one),
+            "---\r\nsize: city\r\n---\r\nText.\r\n"
+        );
+    }
 
     #[test]
     fn reads_fields() {

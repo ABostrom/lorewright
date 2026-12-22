@@ -404,6 +404,25 @@ pub fn error_counts(before: &Findings, after: &Findings) -> (usize, usize) {
     out
 }
 
+/// The errors `after` has and `before` hasn't, each as a line: `one-way link: Edda.md: …`.
+pub fn new_errors(before: &Findings, after: &Findings) -> Vec<String> {
+    let mut out = Vec::new();
+    for (kind, found) in after {
+        let mut old: Vec<&Finding> = before.get(kind).into_iter().flatten().collect();
+        for f in found.iter().filter(|f| !f.warning) {
+            // Taken out as it is matched: two alike are two errors.
+            if let Some(i) = old.iter().position(|o| o.rel == f.rel && o.message == f.message) {
+                old.swap_remove(i);
+            } else if f.rel.is_empty() {
+                out.push(format!("{kind}: {}", f.message));
+            } else {
+                out.push(format!("{kind}: {}: {}", f.rel, f.message));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,6 +454,23 @@ mod tests {
                 out.push(Finding::new(&n.rel, "later"));
             }
         }
+    }
+
+    #[test]
+    fn new_errors_are_the_ones_a_change_adds() {
+        let found = |list: &[(&str, bool)]| -> Findings {
+            let f = list.iter().map(|(rel, warning)| Finding {
+                warning: *warning,
+                ..Finding::new(rel, "here")
+            });
+            BTreeMap::from([("every note", f.collect())])
+        };
+        let before = found(&[("A.md", false)]);
+        let after = found(&[("A.md", false), ("A.md", false), ("B.md", false), ("C.md", true)]);
+        assert_eq!(
+            new_errors(&before, &after),
+            ["every note: A.md: here", "every note: B.md: here"]
+        );
     }
 
     #[test]

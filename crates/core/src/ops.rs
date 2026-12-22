@@ -1223,6 +1223,23 @@ mod change_tests {
     }
 
     #[test]
+    fn a_note_with_windows_line_ends_keeps_its_one_frontmatter() {
+        let (root, v) = vault("crlf");
+        let path = root.join("docs/Edda.md");
+        std::fs::write(&path, "---\r\nrace: dwarf\r\n---\r\n# Edda\r\nSmith.\r\n").unwrap();
+        let mut ops = Ops::new(&v, None, "edit");
+        ops.set("Edda", "race", &["human"]).unwrap();
+        ops.add("Edda", "kin", &["[[Kin]]".into()]).unwrap();
+        ops.set_body("Edda", "# Edda\nBaker.\n").unwrap();
+        let after = ops.plan().edits[0].after.clone().unwrap();
+        assert_eq!(
+            after,
+            "---\r\nrace: human\r\nkin:\r\n  - \"[[Kin]]\"\r\n---\r\n# Edda\r\nBaker.\r\n"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_change_gone_stale_is_refused_whole() {
         let (root, v) = vault("stale");
         let mut ops = Ops::new(&v, None, "set");
