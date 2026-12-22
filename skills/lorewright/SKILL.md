@@ -29,7 +29,8 @@ one go and records it so `lorewright undo` takes it back.
    `new`, `rename`, `move`, `retype`, `write`. Hand edits skip the paired links, the checker and
    undo. Body prose may be edited by hand, but `write --section` is safer.
 2. **Read narrow.** `context` or `outline` first, then `get --fields a,b` or `get --section
-   <heading>`, and `query ... --select a,b`. Whole notes only when you need the prose.
+   <heading>`, and `query ... --select a,b`. `outline` gives each section's size: read a
+   long one with `--brief`, or in parts with `--limit 20000` and the `--from` it ends with.
 3. **Use `--json`** whenever you will parse the answer. A change prints
    `{"status": "written"|"dry-run"|"unchanged"|"refused", "files": [...], "did": [...],
    "errors_before": n, "errors_after": n}`, with `"why"` naming the new errors if it adds any.
@@ -126,8 +127,8 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Read and find
 
-- `lorewright get <note> [--fields <a,b>] [--section <heading>] [--body]`: Read a note: its fields, or just some of them, or one section of its body
-- `lorewright outline <note>`: A note's headings with line counts: a map of a long note before reading part of it
+- `lorewright get <note> [--fields <a,b>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]`: Read a note: its fields, or just some of them, or one section of its body
+- `lorewright outline <note>`: A note's headings with the size of each section: a map of a long note before reading part of it
 - `lorewright context <note>`: Everything around a note in one go: fields, outline, links out, links in
 - `lorewright query [<expr>] [--view <name>] [--select <a,b>] [--count] [--limit <n>]`: Find notes
 - `lorewright missing [--limit <n>]`: Link targets with no note yet, most-linked first: the to-do list

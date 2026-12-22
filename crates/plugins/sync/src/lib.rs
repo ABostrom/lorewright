@@ -12,7 +12,7 @@ use lorewright_core::hook::Kind as HookKind;
 use lorewright_plugin::contract::{Contract, Seat};
 use lorewright_plugin::{Info, Kind, Plugin, Point, Trust};
 use lorewright_sync::{BEFORE, DONE, history, live, repo, round, settings};
-use lorewright_sync_api::{self as api, All, Commit, Files, Repository, Text, file_of};
+use lorewright_sync_api::{self as api, All, Commit, Commits, Files, Repository, Text, file_of};
 
 pub struct Sync;
 
@@ -151,7 +151,7 @@ impl Plugin for Repo {
     fn contracts(&self) -> Vec<Contract> {
         let code = Contract::new(
             api::REPO,
-            "1.1",
+            "1.2",
             "The code repository the vault documents: its files' names, and which changed",
         )
         .answer(&api::REPOSITORY, |seat, All {}| {
@@ -164,6 +164,9 @@ impl Plugin for Repo {
         .answer(&api::COMMIT, |seat, ask| {
             let sha = repo::commit(&code(seat)?, &ask.commit);
             Ok(Commit { sha })
+        })
+        .answer(&api::COMMITS, |seat, ask| {
+            repo::commits(&code(seat)?, &ask.commits).map(|shas| Commits { shas })
         })
         .answer(&api::FILES, |seat, ask| {
             let mut folders = ask.folders;

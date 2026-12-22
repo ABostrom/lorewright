@@ -12,7 +12,10 @@ use std::process::ExitCode;
 
 mod agents;
 mod package;
+mod part;
 mod words;
+
+use part::Part;
 
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
@@ -114,7 +117,7 @@ enum Cmd {
     },
     /// Read a note: its fields, or just some of them, or one section of its body.
     #[command(
-        after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --section History"
+        after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --section History\n  lorewright get Millford --section History --brief\n  lorewright get Millford --section History --limit 20000 --from 212"
     )]
     Get {
         /// The note's name (or an alias). Case and apostrophes are forgiven.
@@ -128,8 +131,17 @@ enum Cmd {
         /// Include the whole body.
         #[arg(long)]
         body: bool,
+        /// Only the opening of the section (or of the body), and the headings below it with their sizes.
+        #[arg(long)]
+        brief: bool,
+        /// Stop at the last line end within this many characters, and say how to go on.
+        #[arg(long, value_name = "characters")]
+        limit: Option<usize>,
+        /// Go on from this line, as the last answer or `outline --json` counts them.
+        #[arg(long, value_name = "line")]
+        from: Option<usize>,
     },
-    /// A note's headings with line counts: a map of a long note before reading part of it.
+    /// A note's headings with the size of each section: a map of a long note before reading part of it.
     #[command(after_help = "Examples:\n  lorewright outline Millford")]
     Outline {
         /// The note's name.
@@ -687,7 +699,19 @@ fn run(cli: Cli) -> Res<ExitCode> {
             fields,
             section,
             body,
-        } => cmd_get(&cx, &note, &fields, section.as_deref(), body),
+            brief,
+            limit,
+            from,
+        } => {
+            let show = Shown {
+                section: section.as_deref(),
+                body,
+                brief,
+                limit,
+                from,
+            };
+            cmd_get(&cx, &note, &fields, show)
+        }
         Cmd::Outline { note } => cmd_outline(&cx, &note),
         Cmd::Context { note } => cmd_context(&cx, &note),
         Cmd::Query {
@@ -1298,26 +1322,41 @@ fn note_fields(n: &Note, only: &[String]) -> Vec<(String, String)> {
     }
 }
 
-/// Headings in a body: (level, text, start line, line count).
-use lorewright_core::ops::headings as outline;
-
-fn section<'b>(body: &'b str, name: &str) -> Option<String> {
-    let lines: Vec<&'b str> = body.lines().collect();
-    let want = name.trim().trim_start_matches('#').trim().to_lowercase();
-    outline(body)
-        .into_iter()
-        .find(|h| h.1.to_lowercase() == want)
-        .map(|h| lines[h.2..h.2 + h.3].join("\n"))
+/// Which part of the body `get` shows.
+struct Shown<'a> {
+    section: Option<&'a str>,
+    body: bool,
+    brief: bool,
+    limit: Option<usize>,
+    from: Option<usize>,
 }
 
-fn cmd_get(cx: &Ctx, name: &str, fields: &[String], sec: Option<&str>, body: bool) -> Res<ExitCode> {
+fn cmd_get(cx: &Ctx, name: &str, fields: &[String], show: Shown) -> Res<ExitCode> {
     let n = find(cx, name)?;
-    let text = match sec {
-        Some(s) => Some(section(&n.body, s).ok_or_else(|| format!("{}: no section '{s}'", n.stem))?),
-        None if body => Some(n.body.trim().to_string()),
+    let part = match show.section {
+        Some(s) => Some(Part::section(&n.body, s).ok_or_else(|| format!("{}: no section '{s}'", n.stem))?),
+        None if show.body || show.brief || show.limit.is_some() || show.from.is_some() => {
+            Some(Part::whole(&n.body))
+        }
         None => None,
     };
-    let fs = if sec.is_some() && fields.is_empty() {
+    let (part, below) = match part.map(|p| p.brief(&n.body)) {
+        Some((opening, below)) if show.brief => (Some(opening), below),
+        _ => (part, Vec::new()),
+    };
+    let part = match (part, show.from) {
+        (Some(p), Some(from)) => Some(p.starting(from)?),
+        (p, _) => p,
+    };
+    let (part, rest) = match (part, show.limit) {
+        (Some(p), Some(limit)) => {
+            let (some, rest) = p.at_most(&n.body, limit);
+            (Some(some), rest)
+        }
+        (p, _) => (p, None),
+    };
+    let text = part.map(|p| p.text(&n.body));
+    let fs = if text.is_some() && !show.body && fields.is_empty() {
         vec![]
     } else {
         note_fields(n, fields)
@@ -1332,38 +1371,53 @@ fn cmd_get(cx: &Ctx, name: &str, fields: &[String], sec: Option<&str>, body: boo
         if let Some(t) = text {
             o["text"] = json!(t);
         }
+        if let Some(r) = rest {
+            o["more"] = json!({"from": r.from, "chars": r.chars});
+        }
+        if show.brief {
+            o["headings"] = headings_json(&below);
+        }
         println!("{o}");
     } else {
-        if sec.is_none() || !fields.is_empty() {
+        if text.is_none() || show.body || !fields.is_empty() {
             println!("{} ({})", n.stem, n.rel);
             for (k, v) in &fs {
                 println!("{k}: {}", field_text(v));
             }
         }
         if let Some(t) = text {
-            println!("{t}");
+            println!("{}", if show.brief { t.trim_end() } else { &t });
+        }
+        if let Some(r) = rest {
+            println!("... {} more: --from {}", part::characters(r.chars), r.from);
+        }
+        if !below.is_empty() {
+            print!("\nBelow it:\n{}", part::listed(&below));
         }
     }
     Ok(ExitCode::SUCCESS)
 }
 
+fn headings_json(headings: &[part::Heading]) -> Json {
+    let one = |h: &part::Heading| json!({"level": h.0, "heading": h.1, "line": h.2, "lines": h.3.lines, "chars": h.3.chars});
+    headings.iter().map(one).collect()
+}
+
 fn cmd_outline(cx: &Ctx, name: &str) -> Res<ExitCode> {
     let n = find(cx, name)?;
-    let o = outline(&n.body);
+    let o = part::outline(&n.body);
+    let all = part::Size {
+        lines: n.body.lines().count(),
+        chars: n.body.chars().count(),
+    };
     if cx.json {
-        let v: Vec<Json> = o
-            .iter()
-            .map(|h| json!({"level": h.0, "heading": h.1, "line": h.2 + 1, "lines": h.3}))
-            .collect();
         println!(
             "{}",
-            json!({"name": n.stem, "path": n.rel, "lines": n.body.lines().count(), "headings": v})
+            json!({"name": n.stem, "path": n.rel, "lines": all.lines, "chars": all.chars, "headings": headings_json(&o)})
         );
     } else {
-        println!("{} ({} lines)", n.rel, n.body.lines().count());
-        for h in o {
-            println!("{}{} ({})", "  ".repeat(h.0.saturating_sub(1)), h.1, h.3);
-        }
+        println!("{} ({all})", n.rel);
+        print!("{}", part::listed(&o));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -1390,7 +1444,7 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
         .iter()
         .map(|&j| cx.vault.notes[j].stem.clone())
         .collect();
-    let heads: Vec<String> = outline(&n.body)
+    let heads: Vec<String> = lorewright_core::ops::headings(&n.body)
         .into_iter()
         .map(|h| format!("{} {}", "#".repeat(h.0), h.1))
         .collect();

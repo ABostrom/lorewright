@@ -174,10 +174,11 @@ fn stale_pages(code: &Code, pages: &[Page]) -> Result<Vec<Finding>, String> {
 }
 
 fn unknown_commits(code: &Code, pages: &[Page]) -> Result<Vec<Finding>, String> {
+    let there = code.commits(pages)?;
     let mut found = Vec::new();
     for page in pages {
         let at = &page.verified_at;
-        if !at.is_empty() && !code.has(at)? {
+        if !at.is_empty() && !there.contains(at) {
             let why = format!("verified_at {at} is not a commit in the repository");
             found.push(Finding::new(&page.note, why));
         }

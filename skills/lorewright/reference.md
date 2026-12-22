@@ -84,25 +84,30 @@ Changes: files outside the notes, only with --write; otherwise nothing. From: bu
 Read a note: its fields, or just some of them, or one section of its body
 
 ```
-lorewright get <note> [--fields <a,b>] [--section <heading>] [--body]
+lorewright get <note> [--fields <a,b>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]
 ```
 
 - `<note>`: The note's name (or an alias). Case and apostrophes are forgiven
 - `--fields <a,b>`: Comma-separated fields to show (default: all) (repeatable)
 - `--section <heading>`: Show only this section of the body (heading text)
 - `--body`: Include the whole body
+- `--brief`: Only the opening of the section (or of the body), and the headings below it with their sizes
+- `--limit <characters>`: Stop at the last line end within this many characters, and say how to go on
+- `--from <line>`: Go on from this line, as the last answer or `outline --json` counts them
 
 ```
 lorewright get Millford --json
 lorewright get Millford --fields province,size
 lorewright get Millford --section History
+lorewright get Millford --section History --brief
+lorewright get Millford --section History --limit 20000 --from 212
 ```
 
 Changes: nothing (read only). From: built-in.
 
 ### outline
 
-A note's headings with line counts: a map of a long note before reading part of it
+A note's headings with the size of each section: a map of a long note before reading part of it
 
 ```
 lorewright outline <note>
