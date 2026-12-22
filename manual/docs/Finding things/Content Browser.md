@@ -3,7 +3,7 @@ components: [panel]
 status: done
 summary: Every note as tiles or a table, narrowed by clicks or a query, saved as views
 area: "[[Finding things]]"
-opens_with: the bottom dock; the bottom bar's toggle
+opens_with: the bottom dock; click its tab, or the button beside it
 dock: bottom
 on_web: "yes"
 commands:

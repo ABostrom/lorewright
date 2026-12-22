@@ -7,6 +7,7 @@ mod commands;
 mod complete;
 mod config;
 mod crashlog;
+mod dock_skin;
 mod editor;
 mod highlight;
 mod hover;
@@ -37,7 +38,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dock::{DockArea, DockPlacement, DockSkin, PanelStyle};
+use gpui_kit::component::dock::{DockArea, DockPlacement};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
@@ -102,7 +103,6 @@ enum ViewKind {
 pub struct Workspace {
     lore: Entity<Lore>,
     dock_area: Entity<DockArea>,
-    _skin: Rc<DockSkin>,
     editor: Entity<NoteEditor>,
     /// Extra note tabs, besides the main note panel.
     tabs: Rc<RefCell<Vec<WeakEntity<NoteEditor>>>>,
@@ -131,7 +131,7 @@ pub struct Workspace {
 impl Workspace {
     fn new(start: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let lore = cx.new(|_| Lore::new());
-        let (dock_area, skin) = DockSkin::dock_area("lorewright-dock", Some(1), window, cx);
+        let dock_area = dock_skin::dock_area("lorewright-dock", Some(1), window, cx);
 
         let editor = cx.new(|cx| NoteEditor::new(lore.clone(), window, cx));
         let views = Views {
@@ -139,9 +139,7 @@ impl Workspace {
             plugins_page: cx.new(|cx| plugins_page::PluginsPage::new(lore.clone(), window, cx)),
         };
 
-        // Every panel has a tab header, with a close button; the Window menu brings it back.
-        skin.set_panel_style(PanelStyle::TabBar, cx);
-        skin.set_close_button_visible(true, cx);
+        // Every panel can be closed from its tab, the middle's last one too; ☰, Panels brings it back.
         dock_area.update(cx, |area, cx| area.set_center_emptiable(true, window, cx));
 
         use DockPlacement::Center;
@@ -325,7 +323,6 @@ impl Workspace {
         Workspace {
             lore,
             dock_area,
-            _skin: skin,
             editor,
             tabs,
             panels,
@@ -1022,24 +1019,6 @@ impl Workspace {
         };
         self.note_panel(cx).update(cx, |e, cx| e.set_status(msg, cx));
     }
-
-    fn toggle_dock_button(
-        id: &'static str,
-        icon: IconName,
-        tip: &'static str,
-        place: DockPlacement,
-        cx: &mut Context<Self>,
-    ) -> Button {
-        Button::new(id)
-            .ghost()
-            .xsmall()
-            .icon(icon)
-            .tooltip(tip)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.dock_area
-                    .update(cx, |area, cx| area.toggle_dock(place, window, cx));
-            }))
-    }
 }
 
 impl Focusable for Workspace {
@@ -1180,20 +1159,6 @@ impl Render for Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_top_bar(cx))),
                 )
             })
-            .left(Self::toggle_dock_button(
-                "t-left",
-                IconName::PanelLeft,
-                "Outliner",
-                DockPlacement::Left,
-                cx,
-            ))
-            .left(Self::toggle_dock_button(
-                "t-bottom",
-                IconName::PanelBottom,
-                "Content Browser",
-                DockPlacement::Bottom,
-                cx,
-            ))
             .left(div().text_xs().child(format!("{notes} notes")))
             .left(div().text_xs().child(if problems == 0 && checking {
                 "Checking...".to_string()
@@ -1231,30 +1196,18 @@ impl Render for Workspace {
             ),
             None => status,
         };
-        let status = plugin_status
-            .into_iter()
-            .fold(status, |s, b| s.right(b))
-            .right(
-                Button::new("settings")
-                    .ghost()
-                    .xsmall()
-                    .label(format!(
-                        "v{} · {}",
-                        env!("CARGO_PKG_VERSION"),
-                        config::channel().name()
-                    ))
-                    .tooltip("Settings: theme, fonts, colours and updates")
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.show_view(ViewKind::Settings, window, cx)),
-                    ),
-            )
-            .right(Self::toggle_dock_button(
-                "t-right",
-                IconName::PanelRight,
-                "Details",
-                DockPlacement::Right,
-                cx,
-            ));
+        let status = plugin_status.into_iter().fold(status, |s, b| s.right(b)).right(
+            Button::new("settings")
+                .ghost()
+                .xsmall()
+                .label(format!(
+                    "v{} · {}",
+                    env!("CARGO_PKG_VERSION"),
+                    config::channel().name()
+                ))
+                .tooltip("Settings: theme, fonts, colours and updates")
+                .on_click(cx.listener(|this, _, window, cx| this.show_view(ViewKind::Settings, window, cx))),
+        );
 
         v_flex()
             .id("workspace")
