@@ -1463,7 +1463,7 @@ fn cmd_get(cx: &Ctx, name: &str, fields: &[String], sec: Option<&str>, body: boo
         note_fields(n, fields)
     };
     if cx.json {
-        let mut o = json!({"name": n.stem, "path": n.rel, "traits": n.components});
+        let mut o = json!({"name": n.stem, "path": n.rel, "traits": n.traits});
         let mut m = serde_json::Map::new();
         for (k, v) in &fs {
             m.insert(k.clone(), field_json(v));
@@ -1547,11 +1547,11 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
         }
         println!(
             "{}",
-            json!({"name": n.stem, "path": n.rel, "traits": n.components, "fields": m, "headings": heads,
+            json!({"name": n.stem, "path": n.rel, "traits": n.traits, "fields": m, "headings": heads,
                    "links_out": out_links, "unwritten": missing, "linked_from": back})
         );
     } else {
-        println!("{} ({}) [{}]", n.stem, n.rel, n.components.join(", "));
+        println!("{} ({}) [{}]", n.stem, n.rel, n.traits.join(", "));
         for (k, v) in &fields {
             println!("{k}: {}", field_text(v));
         }
@@ -1831,10 +1831,10 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
     let mut status: BTreeMap<String, usize> = BTreeMap::new();
     let mut folders: BTreeMap<String, usize> = BTreeMap::new();
     for n in &cx.vault.notes {
-        for c in &n.components {
+        for c in &n.traits {
             *traits.entry(c.clone()).or_default() += 1;
         }
-        if n.components.is_empty() {
+        if n.traits.is_empty() {
             *traits.entry("(none)".into()).or_default() += 1;
         }
         let s = n.field("status").map(field_text).unwrap_or_default();
@@ -2329,7 +2329,7 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
     if cx.json {
         println!("{}", json!({"total": total, "findings": out}));
     } else {
-        let typed = cx.vault.notes.iter().filter(|n| !n.components.is_empty()).count();
+        let typed = cx.vault.notes.iter().filter(|n| !n.traits.is_empty()).count();
         println!(
             "\n{} notes, {typed} with components, {total} findings",
             cx.vault.notes.len()

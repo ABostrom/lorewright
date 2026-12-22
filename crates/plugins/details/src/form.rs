@@ -85,7 +85,7 @@ impl Row {
     /// The one called `field`, whether or not the note has it.
     pub fn of(note: &Note, schema: Option<&Schema>, field: &str) -> Row {
         let raw = note.field(field).map(str::to_string);
-        let def = schema.and_then(|s| s.field_or_common(&note.components, field));
+        let def = schema.and_then(|s| s.field_or_common(&note.traits, field));
         Row {
             field: field.to_string(),
             control: Control::of(def, raw.as_deref()),
@@ -113,7 +113,7 @@ pub fn rows(note: &Note, schema: Option<&Schema>) -> (Vec<Row>, Vec<Row>) {
         .collect();
     let mut empty: Vec<Row> = Vec::new();
     for t in note
-        .components
+        .traits
         .iter()
         .filter_map(|c| schema.and_then(|s| s.traits.get(c)))
     {
@@ -135,7 +135,7 @@ pub fn traits_to_add(note: &Note, schema: Option<&Schema>) -> Vec<(String, Strin
     schema
         .iter()
         .flat_map(|s| s.traits.values())
-        .filter(|t| !note.components.contains(&t.name))
+        .filter(|t| !note.traits.contains(&t.name))
         .map(|t| {
             let fields: Vec<&str> = t.fields.keys().map(String::as_str).take(4).collect();
             (t.name.clone(), fields.join(", "))

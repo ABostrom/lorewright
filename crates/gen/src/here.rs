@@ -138,7 +138,7 @@ pub fn here_with(
                 lorewright_core::note::links(&v).first().cloned().unwrap_or(v)
             })
             .filter(|v| !v.trim().is_empty());
-        placed.push((name, f, n.components.clone(), kinds, province, distance(f, at)));
+        placed.push((name, f, n.traits.clone(), kinds, province, distance(f, at)));
     }
     let has = |c: &[String], t: &str| c.iter().any(|x| x == t);
     let mut kinds: Vec<String> = Vec::new();

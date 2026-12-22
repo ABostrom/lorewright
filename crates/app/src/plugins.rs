@@ -180,6 +180,7 @@ impl Host for LoreHost {
                     LoreEvent::QueryHandedTo(_) => HostEvent::QueryHandedOver,
                     LoreEvent::QueryChosen(k) => HostEvent::ViewChosen(*k),
                     LoreEvent::QueriesChanged => HostEvent::ViewsChanged,
+                    LoreEvent::PluginSettings => HostEvent::SettingsChanged,
                     LoreEvent::Checked { .. } => HostEvent::Checked,
                     LoreEvent::PluginsChanged
                     | LoreEvent::NotSaved(_)

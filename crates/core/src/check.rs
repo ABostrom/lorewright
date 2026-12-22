@@ -158,10 +158,10 @@ impl Fix {
 }
 
 impl Finding {
-    pub fn new(rel: &str, message: String) -> Self {
+    pub fn new(rel: &str, message: impl Into<String>) -> Self {
         Finding {
             rel: rel.to_string(),
-            message,
+            message: message.into(),
             fixes: Vec::new(),
             actions: Vec::new(),
             guess: false,
@@ -416,7 +416,7 @@ mod tests {
         }
         fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
             for n in &cx.vault.notes {
-                out.push(Finding::new(&n.rel, "here".into()));
+                out.push(Finding::new(&n.rel, "here"));
             }
         }
     }
@@ -432,7 +432,7 @@ mod tests {
         }
         fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
             for n in &cx.vault.notes {
-                out.push(Finding::new(&n.rel, "later".into()));
+                out.push(Finding::new(&n.rel, "later"));
             }
         }
     }
@@ -478,7 +478,7 @@ mod tests {
         }
         fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
             for n in &cx.vault.notes {
-                out.push(Finding::new(&n.rel, "seen".into()));
+                out.push(Finding::new(&n.rel, "seen"));
                 assert!(n.stem != "Bad", "can't read {}", n.stem);
             }
         }

@@ -309,7 +309,7 @@ impl Render for GenView {
             self.host
                 .vault(cx)
                 .zip(self.host.current(cx))
-                .map(|(v, i)| v.notes[i].components.clone())
+                .map(|(v, i)| v.notes[i].traits.clone())
         };
         let (fit, rest): (Vec<_>, Vec<_>) = self
             .catalog

@@ -363,6 +363,7 @@ impl SettingsView {
                 if self.plugin_note.as_ref().is_some_and(|(k, _)| *k == id) {
                     self.plugin_note = None;
                 }
+                self.lore.update(cx, |_, cx| cx.emit(LoreEvent::PluginSettings));
             }
             Err(e) => self.plugin_note = Some((id, e)),
         }
@@ -371,10 +372,11 @@ impl SettingsView {
     }
 
     fn reset_plugin(&mut self, plugin: &'static str, cx: &mut Context<Self>) {
-        if let Some(root) = self.lore.read(cx).root()
-            && let Err(e) = lorewright_plugin_ui::config::reset(&root, plugin)
-        {
-            self.plugin_note = Some((format!("{plugin}/"), e));
+        if let Some(root) = self.lore.read(cx).root() {
+            match lorewright_plugin_ui::config::reset(&root, plugin) {
+                Ok(_) => self.lore.update(cx, |_, cx| cx.emit(LoreEvent::PluginSettings)),
+                Err(e) => self.plugin_note = Some((format!("{plugin}/"), e)),
+            }
         }
         self.read_plugins(cx);
         cx.notify();

@@ -197,7 +197,7 @@ pub fn to_json(sel: &Selection) -> Value {
         .iter()
         .map(|&i| {
             let n = &sel.vault.notes[i];
-            traits.extend(n.components.iter().cloned());
+            traits.extend(n.traits.iter().cloned());
             let (fields, links) = fields(sel, i);
             let text = rewrite_links(&clean_body(&n.body, sel.audience), sel, &|_, name, shown| {
                 if name == shown {
@@ -209,7 +209,7 @@ pub fn to_json(sel: &Selection) -> Value {
             json!({
                 "name": n.stem,
                 "path": n.rel,
-                "traits": n.components,
+                "traits": n.traits,
                 "fields": fields,
                 "links": links,
                 "text": text,

@@ -356,7 +356,7 @@ impl GeneratePanel {
     /// The generators: those the open note can start, then the rest.
     fn offers(&self, note: Option<&Note>) -> Vec<Node> {
         let (fit, rest): (Vec<_>, Vec<_>) =
-            (self.catalog.iter()).partition(|e| note.is_none_or(|n| e.fits(&n.components)));
+            (self.catalog.iter()).partition(|e| note.is_none_or(|n| e.fits(&n.traits)));
         let rows = |all: &[&Entry], ok| all.iter().map(|e| self.offer(e, ok)).collect::<Vec<_>>();
         let mut out = Vec::new();
         if !fit.is_empty() {

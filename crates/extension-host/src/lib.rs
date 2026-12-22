@@ -783,7 +783,7 @@ fn extension_action_offered(cx: &ActionCx) -> bool {
         return true;
     }
     cx.note.is_some_and(|i| {
-        let comps = &cx.vault.notes[i].components;
+        let comps = &cx.vault.notes[i].traits;
         d.traits
             .iter()
             .any(|t| comps.iter().any(|c| c.eq_ignore_ascii_case(t)))

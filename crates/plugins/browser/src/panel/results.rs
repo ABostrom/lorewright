@@ -174,7 +174,7 @@ impl Browser {
         let takers = cx.takers().iter().filter(|t| t.takes.picked);
         all.extend(takers.map(|t| option(format!("show-in:{}", t.role), t.label(n))));
         if let [i] = picked.as_slice()
-            && let Some(kind) = cx.vault.notes[*i].components.first()
+            && let Some(kind) = cx.vault.notes[*i].traits.first()
         {
             let label = browse::label(kind);
             all.push(option("only", format!("Show only {label} notes")));
@@ -207,7 +207,7 @@ impl Browser {
                 cx.copy(links.join("\n"));
             }
             "only" => {
-                let kind = vault.notes[first].components.first().cloned();
+                let kind = vault.notes[first].traits.first().cloned();
                 self.edit(cx, |s| {
                     s.traits = kind.into_iter().collect();
                     s.filters.clear();

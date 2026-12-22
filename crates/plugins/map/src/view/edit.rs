@@ -134,9 +134,7 @@ impl MapView {
                     Some(Target::Note(i)) => Some(i),
                     _ => None,
                 };
-                let traits = note
-                    .map(|i| vault.notes[i].components.clone())
-                    .unwrap_or_default();
+                let traits = note.map(|i| vault.notes[i].traits.clone()).unwrap_or_default();
                 Place {
                     name,
                     feature,
@@ -191,7 +189,7 @@ impl MapView {
         let i = self.host.current(cx)?;
         let n = &self.host.vault(cx)?.notes[i];
         let place = self.map.as_ref()?.places.iter().position(|p| p.note == Some(i));
-        Some((n.stem.clone(), n.components.clone(), place))
+        Some((n.stem.clone(), n.traits.clone(), place))
     }
 
     pub(super) fn start_drawing(&mut self, name: String, shape: Shape, branch: bool, cx: &mut Context<Self>) {

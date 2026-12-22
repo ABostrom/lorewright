@@ -249,7 +249,7 @@ mod tests {
 
     fn stub(cx: &ActionCx, ops: &mut Ops) -> Result<String, String> {
         let name = cx.note_name().ok_or("no note")?;
-        ops.set(name, "status", &["stub".into()])?;
+        ops.set(name, "status", &["stub"])?;
         Ok(format!("{name} is a stub"))
     }
 
@@ -276,7 +276,7 @@ mod tests {
         let i = vault.notes.iter().position(|n| n.stem == "Millford").unwrap();
         let cx = ActionCx::new(&vault, Some(&schema), Some(i), "");
         let mut ops = Ops::new(&vault, Some(&schema), "t");
-        ops.set("Millford", "tags", &["kept".into()]).unwrap();
+        ops.set("Millford", "tags", &["kept"]).unwrap();
         let e = run(&action("half", &always, &half_done), &cx, &mut ops).unwrap_err();
         assert_eq!(e, "the action 'half' crashed (on purpose)");
         // The one after it still runs, and the crashed one's half-made edit is gone.
@@ -307,7 +307,7 @@ mod tests {
         let mut ops = Ops::new(&vault, Some(&schema), "t");
         assert!(run(&a, &ActionCx::new(&vault, Some(&schema), None, ""), &mut ops).is_err());
 
-        let mut f = Finding::new("Millford.md", "x".into());
+        let mut f = Finding::new("Millford.md", "x");
         f.fixes
             .push(Fix::new("list-it", "Millford.md", "add", "tags", "town"));
         let acts = for_finding(&f);

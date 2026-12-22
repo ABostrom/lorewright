@@ -361,7 +361,7 @@ impl NoteEditor {
                             .field("aliases")
                             .map(lorewright_core::fm::list_items)
                             .unwrap_or_default();
-                        (n.stem.clone(), n.components.join(", "), aliases)
+                        (n.stem.clone(), n.traits.join(", "), aliases)
                     })
                     .collect()
             })

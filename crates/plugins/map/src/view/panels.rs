@@ -27,7 +27,7 @@ impl MapView {
                 let text = lorewright_core::note::plain_links(&lorewright_core::note::opening(&n.body, None));
                 (
                     n.stem.clone(),
-                    n.components.join(", "),
+                    n.traits.join(", "),
                     lorewright_core::note::shorten(text.trim(), 260),
                 )
             }

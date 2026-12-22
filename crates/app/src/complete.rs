@@ -149,7 +149,7 @@ impl CompletionProvider for LinkCompletions {
         let full = rope.to_string();
         let fm = frontmatter_before(&full, offset);
         let traits = if fm.is_some() {
-            lorewright_core::note::Note::parse(String::new(), &full).components
+            lorewright_core::note::Note::parse(String::new(), &full).traits
         } else {
             Vec::new()
         };

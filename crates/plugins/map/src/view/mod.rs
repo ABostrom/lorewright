@@ -263,9 +263,7 @@ impl MapView {
                     Some(Target::Note(i)) => Some(i),
                     _ => None,
                 };
-                let traits = note
-                    .map(|i| vault.notes[i].components.clone())
-                    .unwrap_or_default();
+                let traits = note.map(|i| vault.notes[i].traits.clone()).unwrap_or_default();
                 Place {
                     name,
                     feature,

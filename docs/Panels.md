@@ -57,6 +57,9 @@ The vault's saved views belong to Lorewright. `cx.saved_views()` reads them and 
 asks for one change (`views::Edit`: save, rename, delete, move...), made to the list as it then is, so
 two panels never undo each other's. Every panel hears `Event::ViewsChanged`.
 
+A panel reads its plugin's settings when it draws, and hears `Event::SettingsChanged` when the user
+changes one.
+
 Panels have no clock of their own: `cx.after(key, wait)` sends `Event::Tick` later.
 
 ## Widgets

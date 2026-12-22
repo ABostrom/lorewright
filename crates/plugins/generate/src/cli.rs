@@ -176,7 +176,7 @@ fn gaps(cx: &CommandCx, g: &Generators, req: &pipeline::Request, t: &str) -> Res
         .vault
         .notes
         .iter()
-        .filter(|n| n.components.iter().any(|c| c == t))
+        .filter(|n| n.traits.iter().any(|c| c == t))
         .map(|n| n.stem.clone())
         .collect();
     for s in &starts {

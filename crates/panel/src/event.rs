@@ -258,6 +258,8 @@ pub enum Event {
     },
     /// The vault's saved views changed ([`crate::Cx::saved_views`]).
     ViewsChanged,
+    /// The user changed a plugin's settings, this one's or another's: read them again.
+    SettingsChanged,
     /// A shared value ([`crate::Cx::shared`]) changed, whoever changed it, this panel included: its
     /// topic (`<plugin>/<topic>`), and it as JSON (None: cleared).
     #[non_exhaustive]

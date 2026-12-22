@@ -342,11 +342,11 @@ impl Panel for Details {
         let mut body = vec![heading(3, n.stem.clone()), small(rel).muted()];
 
         let mut traits: Vec<Node> = Vec::new();
-        if n.components.is_empty() {
+        if n.traits.is_empty() {
             traits.push(badge("no traits").colour("warning"));
         }
-        for (k, c) in n.components.iter().enumerate() {
-            if !n.components[..k].contains(c) {
+        for (k, c) in n.traits.iter().enumerate() {
+            if !n.traits[..k].contains(c) {
                 let off = cross(key(&["drop", rel, c]), c);
                 traits.push(row([badge(c).colour("accent"), off]).align("center"));
             }

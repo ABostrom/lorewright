@@ -60,7 +60,7 @@ impl Rule for FileName {
             if CURLY.is_match(&n.stem) {
                 out.push(Finding::new(
                     &n.rel,
-                    "use straight apostrophes and quotes in note names".into(),
+                    "use straight apostrophes and quotes in note names",
                 ));
             }
         }
@@ -75,13 +75,13 @@ impl Rule for NoComponents {
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         for n in &cx.vault.notes {
-            if n.components.is_empty() {
+            if n.traits.is_empty() {
                 let why = if n.has_frontmatter {
                     "frontmatter has no components:"
                 } else {
                     "no frontmatter"
                 };
-                out.push(Finding::new(&n.rel, why.into()));
+                out.push(Finding::new(&n.rel, why));
             }
         }
     }
@@ -96,7 +96,7 @@ impl Rule for UnknownComponent {
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         let known = cx.schema.known();
         for n in &cx.vault.notes {
-            for c in &n.components {
+            for c in &n.traits {
                 if !known.contains(c) {
                     out.push(Finding::new(&n.rel, c.clone()));
                 }
@@ -147,7 +147,7 @@ impl Rule for WrongTarget {
                 };
                 for t in links(raw) {
                     if let Some(Target::Note(j)) = vault.resolve(&t) {
-                        let tc = &vault.notes[j].components;
+                        let tc = &vault.notes[j].traits;
                         if !tc.is_empty() && !tc.iter().any(|c| allowed.contains(c)) {
                             let want: Vec<&str> = allowed.iter().map(String::as_str).collect();
                             out.push(Finding::new(
@@ -238,7 +238,7 @@ impl Rule for OneWayLink {
                 continue;
             }
             let list = schema
-                .field(&other.components, &l.back)
+                .field(&other.traits, &l.back)
                 .is_some_and(|f| f.kind.starts_with("list"));
             let empty = other.field(&l.back).is_none_or(|v| {
                 let v = v.trim();

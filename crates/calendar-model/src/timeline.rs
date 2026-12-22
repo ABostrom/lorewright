@@ -495,7 +495,7 @@ impl<'a> Builder<'a> {
             }
         } else {
             let eras: Vec<usize> = (0..self.notes.len())
-                .filter(|&i| self.notes[i].components.contains(&f.age_trait))
+                .filter(|&i| self.notes[i].traits.contains(&f.age_trait))
                 .collect();
             for i in self.order_ages(&eras) {
                 let start = year_of(i, &f.start);
@@ -916,13 +916,13 @@ impl Timeline {
         let mut raws: Vec<Raw> = Vec::new();
         let mut loose: Vec<Loose> = Vec::new();
         for (i, n) in notes.iter().enumerate() {
-            if age_notes.contains(&i) || n.components.contains(&f.age_trait) {
+            if age_notes.contains(&i) || n.traits.contains(&f.age_trait) {
                 continue;
             }
-            let is_event = n.components.iter().any(|c| f.event_traits.contains(c));
+            let is_event = n.traits.iter().any(|c| f.event_traits.contains(c));
             let kind = if is_event {
                 Kind::Event
-            } else if n.components.iter().any(|c| f.people_traits.contains(c)) {
+            } else if n.traits.iter().any(|c| f.people_traits.contains(c)) {
                 Kind::Life
             } else {
                 Kind::Span
@@ -1126,7 +1126,7 @@ impl Timeline {
                         note: r.note,
                         name: n.stem.clone(),
                         kind: r.kind,
-                        trait_: n.components.first().cloned().unwrap_or_default(),
+                        trait_: n.traits.first().cloned().unwrap_or_default(),
                         start,
                         end,
                         u0,
@@ -1179,7 +1179,7 @@ impl Timeline {
             }
         }
         for n in notes {
-            if !n.components.iter().any(|c| c == "account") {
+            if !n.traits.iter().any(|c| c == "account") {
                 continue;
             }
             let Some(about) = n.field("about").and_then(|v| b.link_in(v)) else {
@@ -1225,7 +1225,7 @@ impl Timeline {
             add_present("Present day".into(), &cal.present);
         }
         for n in notes {
-            if n.components.iter().any(|c| c == "campaign")
+            if n.traits.iter().any(|c| c == "campaign")
                 && let Some(v) = n.field("present").map(scalar).filter(|v| !v.trim().is_empty())
             {
                 add_present(n.stem.clone(), v);

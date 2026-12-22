@@ -117,7 +117,7 @@ impl<'g, 'w> Generator<'g, 'w> {
             None => None,
         };
         if let Some(src) = &src {
-            if !preset.from.is_empty() && !preset.from.keys().any(|k| src.components.contains(k)) {
+            if !preset.from.is_empty() && !preset.from.keys().any(|k| src.traits.contains(k)) {
                 return Err(format!(
                     "'{}' can't start from {} (it starts from {})",
                     preset.id,
@@ -127,7 +127,7 @@ impl<'g, 'w> Generator<'g, 'w> {
             }
             d.from = Some(src.stem.clone());
             for (t, map) in &preset.from {
-                if !src.components.contains(t) {
+                if !src.traits.contains(t) {
                     continue;
                 }
                 for (field, expr) in map {

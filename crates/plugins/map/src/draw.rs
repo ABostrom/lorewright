@@ -120,7 +120,7 @@ pub fn maps_telling(
     let traits = |name: &str| {
         by_name
             .get(name)
-            .map(|&i| vault.notes[i].components.clone())
+            .map(|&i| vault.notes[i].traits.clone())
             .unwrap_or_default()
     };
     // The map a name is drawn from on its note: the most detailed one it is on.
@@ -247,7 +247,7 @@ pub fn maps_telling(
             (0..vault.notes.len())
                 .filter(|&i| {
                     // The traits marked `place = true` in the vault's types.
-                    schema.is_some_and(|s| s.is_place(&vault.notes[i].components))
+                    schema.is_some_and(|s| s.is_place(&vault.notes[i].traits))
                 })
                 .collect()
         } else {

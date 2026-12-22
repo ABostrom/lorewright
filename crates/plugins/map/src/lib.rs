@@ -106,16 +106,6 @@ const WORKSPACE: &str = "Map";
 
 #[cfg(feature = "ui")]
 impl lorewright_plugin_ui::UiPlugin for MapPlugin {
-    fn workspaces(&self) -> Vec<lorewright_plugin_ui::WorkspaceSpec> {
-        vec![lorewright_plugin_ui::WorkspaceSpec {
-            name: WORKSPACE,
-            about: "The map in the middle, with the note and its details beside it",
-            note: lorewright_plugin_ui::DockPlacement::Right,
-            open: [false, true, false],
-            sizes: [240., 440., 220.],
-        }]
-    }
-
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
         vec![lorewright_plugin_ui::ViewSpec {
             panel: "MapView",

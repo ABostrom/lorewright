@@ -74,7 +74,7 @@ pub fn stage(ops: &mut Ops, items: &[Imported], update: bool) -> Report {
             if update {
                 staged.push(Staged {
                     rel: n.rel.clone(),
-                    traits: n.components.clone(),
+                    traits: n.traits.clone(),
                     item,
                     raw: false,
                     before: ops.text(&n.rel).ok(),

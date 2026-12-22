@@ -147,7 +147,7 @@ impl Links {
 /// The trait a note is grouped under: its first, or "note".
 pub fn first_trait(v: &Vault, i: usize) -> String {
     v.notes[i]
-        .components
+        .traits
         .first()
         .cloned()
         .unwrap_or_else(|| "note".into())

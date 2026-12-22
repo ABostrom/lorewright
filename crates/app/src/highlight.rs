@@ -173,7 +173,7 @@ fn frontmatter(
         return 0;
     };
     let end = 4 + close + 4;
-    let traits = lorewright_core::note::Note::parse(String::new(), text).components;
+    let traits = lorewright_core::note::Note::parse(String::new(), text).traits;
     let mut pos = 4;
     let mut key: Option<String> = None;
     for line in fm[..close + 1].split_inclusive('\n') {

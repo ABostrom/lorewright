@@ -402,6 +402,7 @@ interface panels {
         vault-changed,
         checked,
         views-changed,
+        settings-changed,
         query(string),
         view(tuple<string, string>),
         shared(tuple<string, option<string>>),

@@ -283,6 +283,9 @@ impl PanelView {
             HostEvent::ViewsChanged => {
                 self.tell(Event::ViewsChanged, cx);
             }
+            HostEvent::SettingsChanged => {
+                self.tell(Event::SettingsChanged, cx);
+            }
             HostEvent::ViewChosen(k) => {
                 let chosen = self.env.host.saved_views(cx).and_then(|v| v.list.get(k));
                 if let Some(v) = chosen.filter(|_| self.env.shows_views) {

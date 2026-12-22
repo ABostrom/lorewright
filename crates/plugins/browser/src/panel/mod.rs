@@ -128,7 +128,7 @@ impl Browser {
         self.config = browse::Config::load(&cx.vault.root);
         self.pictures.clear();
         self.traits.clear();
-        for c in cx.vault.notes.iter().flat_map(|n| &n.components) {
+        for c in cx.vault.notes.iter().flat_map(|n| &n.traits) {
             *self.traits.entry(c.clone()).or_default() += 1;
         }
         // A note deleted or renamed is let go.

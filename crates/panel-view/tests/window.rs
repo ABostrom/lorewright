@@ -485,7 +485,7 @@ impl Rule for Bad {
     }
     fn check(&self, cx: &check::Cx, out: &mut Vec<Finding>) {
         let bad = cx.vault.notes.iter().filter(|n| n.body.contains("bad"));
-        out.extend(bad.map(|n| Finding::new(&n.rel, "it is bad".into())));
+        out.extend(bad.map(|n| Finding::new(&n.rel, "it is bad")));
     }
 }
 

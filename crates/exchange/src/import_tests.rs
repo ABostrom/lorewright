@@ -163,7 +163,7 @@ fn an_export_comes_back_with_its_fields() {
             .find(|b| b.stem == n.stem)
             .unwrap_or_else(|| panic!("{} didn't come back", n.stem));
         assert_eq!(b.rel, n.rel);
-        assert_eq!(b.components, n.components);
+        assert_eq!(b.traits, n.traits);
         for (k, raw) in &n.meta {
             let got = b.field(k).unwrap_or_else(|| panic!("{}.{k} is gone", n.stem));
             assert_eq!(list_items(got), list_items(raw), "{}.{k}", n.stem);

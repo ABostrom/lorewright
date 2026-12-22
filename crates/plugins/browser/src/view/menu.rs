@@ -149,7 +149,7 @@ fn build(
     let kinds = {
         host.vault(cx)
             .and_then(|v| v.notes.get(first))
-            .map(|n| n.components.clone())
+            .map(|n| n.traits.clone())
             .unwrap_or_default()
     };
     if n == 1

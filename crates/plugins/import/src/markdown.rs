@@ -57,10 +57,10 @@ pub fn import_markdown(cx: &ImportCx) -> Result<Vec<Imported>, String> {
                 .unwrap_or(&rel)
         );
         let note = Note::parse(rel.clone(), &text);
-        let traits = if note.components.is_empty() {
+        let traits = if note.traits.is_empty() {
             trait_.iter().cloned().collect()
         } else {
-            note.components.clone()
+            note.traits.clone()
         };
         let folder = match rel.rsplit_once('/') {
             Some((dir, _)) if !flat => dir.to_string(),

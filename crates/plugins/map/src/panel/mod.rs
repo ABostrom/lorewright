@@ -296,7 +296,7 @@ impl MapPanel {
                 };
                 let pin = Pin {
                     note: note.map(|n| n.rel.clone()),
-                    kind: note.map_or("unwritten", |n| kinds::of(&n.components)),
+                    kind: note.map_or("unwritten", |n| kinds::of(&n.traits)),
                     inner: self.atlas.of_place(name).filter(|k| Some(*k) != here),
                 };
                 (name.clone(), pin)

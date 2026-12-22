@@ -315,7 +315,7 @@ impl wit::vault::Host for State {
             q => Some(query::parse(q)?),
         };
         let values = |n: &lorewright_core::Note, f: &String| match f.as_str() {
-            "components" => n.components.clone(),
+            "components" => n.traits.clone(),
             "name" => vec![n.stem.clone()],
             f => match n.field(f) {
                 None | Some("") => Vec::new(),

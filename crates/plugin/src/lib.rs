@@ -611,10 +611,10 @@ pub struct OutFile {
 }
 
 impl OutFile {
-    pub fn new(path: impl Into<String>, contents: Vec<u8>) -> OutFile {
+    pub fn new(path: impl Into<String>, contents: impl Into<Vec<u8>>) -> OutFile {
         OutFile {
             path: path.into(),
-            contents,
+            contents: contents.into(),
         }
     }
 }

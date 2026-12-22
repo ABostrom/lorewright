@@ -234,7 +234,10 @@ impl Node {
         self.prop("tip", text.into())
     }
     pub fn small(self) -> Self {
-        self.prop("small", true)
+        match self.kind.as_str() {
+            "text" | "note" => self.style("small"),
+            _ => self.prop("small", true),
+        }
     }
     pub fn style(self, name: &str) -> Self {
         self.prop("style", name)

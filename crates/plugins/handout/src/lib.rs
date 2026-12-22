@@ -151,7 +151,7 @@ pub fn campaigns(vault: &Vault) -> Vec<String> {
     let mut out: Vec<String> = vault
         .notes
         .iter()
-        .filter(|n| n.components.iter().any(|c| c == "campaign"))
+        .filter(|n| n.traits.iter().any(|c| c == "campaign"))
         .filter_map(|n| {
             let rest = n.rel.strip_prefix("Story/")?;
             let (dir, _) = rest.split_once('/')?;

@@ -143,7 +143,7 @@ impl ContentBrowser {
         // Every trait with how many notes have it: a note counts under each of its traits.
         let mut traits: std::collections::BTreeMap<String, usize> = Default::default();
         for n in &vault.notes {
-            for c in &n.components {
+            for c in &n.traits {
                 *traits.entry(c.clone()).or_default() += 1;
             }
         }

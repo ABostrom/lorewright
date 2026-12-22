@@ -175,7 +175,7 @@ fn write_kin_back(ops: &mut lorewright_core::ops::Ops, only: Option<&str>) -> Re
         }
         // A list gains the link; a single-value field (spouse) takes it only when it's empty.
         let list = schema
-            .field(&other.components, &l.back)
+            .field(&other.traits, &l.back)
             .is_some_and(|f| f.kind.starts_with("list"));
         let empty = other
             .field(&l.back)

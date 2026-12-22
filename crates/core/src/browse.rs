@@ -200,7 +200,7 @@ fn number(v: &str) -> Option<f64> {
 pub fn kind_of(notes: &[&Note], field: &str, schema: Option<&Schema>) -> Kind {
     if let Some(schema) = schema {
         for n in notes.iter().take(50) {
-            if let Some(f) = schema.field(&n.components, field) {
+            if let Some(f) = schema.field(&n.traits, field) {
                 let k = f.kind.as_str();
                 if !f.values.is_empty() || k == "enum" {
                     return Kind::Enum;
@@ -450,7 +450,7 @@ impl<'a> Ctx<'a> {
 fn has_traits(n: &Note, traits: &[String]) -> bool {
     traits
         .iter()
-        .all(|t| n.components.iter().any(|c| c.eq_ignore_ascii_case(t)))
+        .all(|t| n.traits.iter().any(|c| c.eq_ignore_ascii_case(t)))
 }
 
 fn search_hit(n: &Note, search: &str) -> bool {
@@ -627,7 +627,7 @@ fn default_sort(ctx: &Ctx, state: &State) -> Sort {
 }
 
 fn enum_rank(ctx: &Ctx, n: &Note, field: &str, v: &str) -> Option<usize> {
-    let f = ctx.schema?.field(&n.components, field)?;
+    let f = ctx.schema?.field(&n.traits, field)?;
     f.values.iter().position(|x| x.eq_ignore_ascii_case(v))
 }
 
@@ -881,7 +881,7 @@ pub fn from_query(ctx: &Ctx, base: &State, text: &str) -> Result<State, String> 
     let known: std::collections::BTreeSet<String> = ctx
         .notes
         .iter()
-        .flat_map(|n| n.components.iter().map(|c| c.to_lowercase()))
+        .flat_map(|n| n.traits.iter().map(|c| c.to_lowercase()))
         .collect();
     let tests = conjuncts(parse(text)?);
     // Ways in first: the other tests' kinds are judged among those traits' notes.
@@ -1222,7 +1222,7 @@ impl State {
 /// it shares that tell it apart, most telling first.
 pub fn more_like(ctx: &Ctx, i: usize, n: usize) -> Vec<(usize, Vec<String>)> {
     let me = &ctx.notes[i];
-    let Some(first) = me.components.first() else {
+    let Some(first) = me.traits.first() else {
         return Vec::new();
     };
     let state = State {
@@ -1230,7 +1230,7 @@ pub fn more_like(ctx: &Ctx, i: usize, n: usize) -> Vec<(usize, Vec<String>)> {
         ..State::default()
     };
     let peers: Vec<usize> = (0..ctx.notes.len())
-        .filter(|&j| ctx.notes[j].components.contains(first))
+        .filter(|&j| ctx.notes[j].traits.contains(first))
         .collect();
     let total = peers.len().max(1) as f64;
     let mine: Vec<(String, Vec<String>)> = me

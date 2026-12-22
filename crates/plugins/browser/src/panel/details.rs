@@ -29,7 +29,7 @@ impl Browser {
             all.push(picture.height(140.).prop("rounded", 4));
         }
         all.push(text(n.stem.clone()).style("heading3"));
-        let traits: Vec<String> = n.components.iter().map(|c| browse::label(c)).collect();
+        let traits: Vec<String> = n.traits.iter().map(|c| browse::label(c)).collect();
         all.push(small(traits.join(", ")).colour("accent"));
         for c in &self.out.columns {
             let values = browse::cell_values(n, &c.field);
@@ -93,7 +93,7 @@ impl Browser {
         let Some(i) = self.at_index(cx) else { return };
         let n = &cx.vault.notes[i];
         let mut state = State {
-            traits: n.components.first().cloned().into_iter().collect(),
+            traits: n.traits.first().cloned().into_iter().collect(),
             mode: self.state.mode,
             ..State::default()
         };

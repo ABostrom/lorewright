@@ -477,7 +477,7 @@ pub fn values(note: &Note, field: &str) -> Vec<String> {
     match field {
         "name" => vec![note.stem.clone()],
         "path" => vec![note.rel.clone()],
-        "traits" | "components" => note.components.clone(),
+        "traits" | "components" => note.traits.clone(),
         "body" => vec![note.body.clone()],
         "links" => links(&note.body),
         "tags" | "tag" => note.tags(),
@@ -492,7 +492,7 @@ pub fn values(note: &Note, field: &str) -> Vec<String> {
 
 fn enum_rank(schema: Option<&Schema>, note: &Note, field: &str, v: &str) -> Option<usize> {
     let schema = schema?;
-    for c in &note.components {
+    for c in &note.traits {
         if let Some(f) = schema.traits.get(c).and_then(|t| t.fields.get(field))
             && !f.values.is_empty()
         {
@@ -523,7 +523,7 @@ fn compare(
 }
 
 pub fn matches(e: &Expr, note: &Note, schema: Option<&Schema>) -> bool {
-    let has_trait = |t: &str| note.components.iter().any(|c| c.eq_ignore_ascii_case(t));
+    let has_trait = |t: &str| note.traits.iter().any(|c| c.eq_ignore_ascii_case(t));
     match e {
         Expr::And(a, b) => matches(a, note, schema) && matches(b, note, schema),
         Expr::Or(a, b) => matches(a, note, schema) || matches(b, note, schema),
