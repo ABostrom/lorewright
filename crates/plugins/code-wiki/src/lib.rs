@@ -17,7 +17,7 @@ use lorewright_plugin::{CheckRule, Command, CommandCx, Info, Job, Kind, Plugin};
 use lorewright_sync_api::CHANGED;
 use serde_json::json;
 
-use wiki::{Behind, Code, Page};
+use wiki::{Behind, Code, Known, Page};
 
 pub struct CodeWiki;
 
@@ -58,9 +58,9 @@ impl Plugin for CodeWiki {
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
         vec![
-            &Finds("covers matches no file", |f| &f.dead),
-            &Finds("page behind its code", |f| &f.stale),
-            &Finds("verified_at is not a commit", |f| &f.unknown),
+            &Finds("covers matches no file", dead_covers),
+            &Finds("page behind its code", stale_pages),
+            &Finds("verified_at is not a commit", unknown_commits),
         ]
     }
 
@@ -185,31 +185,9 @@ fn unknown_commits(code: &Code, pages: &[Page]) -> Result<Vec<Finding>, String> 
     Ok(found)
 }
 
-/// What the three rules find. They share it, so that a check reads the repository once.
-#[derive(Default)]
-struct Found {
-    dead: Vec<Finding>,
-    stale: Vec<Finding>,
-    unknown: Vec<Finding>,
-}
-
-impl Found {
-    fn of(seat: Seat) -> Result<Found, String> {
-        let pages = wiki::pages(seat.vault);
-        // A vault with no repository has nothing to be told about it.
-        let Ok(code) = Code::of(seat) else {
-            return Ok(Found::default());
-        };
-        Ok(Found {
-            dead: dead_covers(&code, &pages)?,
-            stale: stale_pages(&code, &pages)?,
-            unknown: unknown_commits(&code, &pages)?,
-        })
-    }
-}
-
-/// A rule: what its findings are called, and which of [`Found`] they are.
-struct Finds(&'static str, fn(&Found) -> &[Finding]);
+/// A rule: what its findings are called, and what finds them. Each asks the repository only for what it
+/// needs, so one that is off costs nothing.
+struct Finds(&'static str, fn(&Code, &[Page]) -> Result<Vec<Finding>, String>);
 
 impl Rule for Finds {
     fn kind(&self) -> &'static str {
@@ -221,10 +199,15 @@ impl Rule for Finds {
     }
 
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
-        let found = cx.shared(|vault| Found::of(Seat::new(vault, Some(cx.schema))));
-        match &*found {
-            Ok(found) => out.extend_from_slice((self.1)(found)),
-            Err(why) => out.push(Finding::crash(why.clone())),
+        let pages = cx.shared(wiki::pages);
+        // A vault with no repository has nothing to be told about it.
+        let Ok(code) = Code::of(Seat::new(cx.vault, Some(cx.schema))) else {
+            return;
+        };
+        let code = code.knowing(cx.shared(|_| Known::default()));
+        match (self.1)(&code, &pages) {
+            Ok(found) => out.extend(found),
+            Err(why) => out.push(Finding::crash(why)),
         }
     }
 }
