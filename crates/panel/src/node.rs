@@ -131,7 +131,7 @@ widgets! {
     "switch" (keyed): "On or off" ["on", "text", "disabled"];
     "checkbox" (keyed): "On or off, in a list" ["on", "text", "disabled"];
     "choice" (keyed): "Buttons in a row, one of them on; children are options" ["value", "small", "disabled"];
-    "select" (keyed): "A drop-down; children are options" ["value", "placeholder", "disabled", "search"];
+    "select" (keyed): "A drop-down; children are options" ["value", "placeholder", "disabled", "search", "small"];
     "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; `enter`: send on Enter alone, for a box that adds something; `clear`: a × that empties it; `mono`: fixed-width text; children are suggestions, shown as given: Enter sends the `value` of the one lit up (the first to start with), leaving the box sends what was typed" ["value", "placeholder", "mode", "live", "enter", "error", "disabled", "small", "focus", "clear", "mono"];
     "pick-note" (keyed): "A button that opens the note picker, searched as the user types, and sends the chosen note's path; `traits` offers only notes with one of them; `title` heads the picker" ["text", "icon", "style", "small", "disabled", "title", "traits"];
     "slider" (keyed): "A number between two ends" ["value", "min", "max", "step", "disabled"];

@@ -469,6 +469,41 @@ fn a_list_lower_than_a_row_shows_the_first(cx: &mut TestAppContext) {
     b.at("r0");
 }
 
+/// A button whose tip says what it will do next.
+struct Tipped(usize);
+
+impl Panel for Tipped {
+    fn view(&mut self, _: &Cx) -> Node {
+        button("go", "Go").tip(format!("{} so far", self.0))
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        if let Event::Clicked(_) = event {
+            std::thread::sleep(Duration::from_millis(50));
+            self.0 += 1;
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_tip_says_what_the_panel_says_now(cx: &mut TestAppContext) {
+    let spec = PanelSpec {
+        role: "tipped",
+        make: &|_, _| Box::new(Tipped(0)),
+        ..SPOILER
+    };
+    let mut b = open(spec, cx);
+    let at = b.at("go");
+    let none = Modifiers::default();
+    b.cx.simulate_click(at, none);
+    // Pointed at again before the panel has answered.
+    b.cx.simulate_mouse_move(at + point(px(1.), px(1.)), None, none);
+    b.settle();
+    b.cx.executor().advance_clock(Duration::from_secs(2));
+    b.settle();
+    b.at("tip:1 so far");
+}
+
 /// Made for a later Lorewright, with a widget this one has never heard of.
 struct Later {
     heard: String,

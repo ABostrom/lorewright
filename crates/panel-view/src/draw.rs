@@ -218,7 +218,22 @@ impl PanelView {
         }
         if let Some(tip) = p.text("tip").filter(|t| !t.is_empty()) {
             let tip = SharedString::from(tip.to_string());
-            d = d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
+            let (me, key) = (cx.entity().downgrade(), node.key.clone());
+            // Read as it is shown: the panel may say something else by then, and while it shows.
+            let now = move |cx: &App| {
+                let view = me.upgrade().filter(|_| !key.is_empty())?;
+                let node = view.read(cx).tree().walk().find(|n| n.key == key)?;
+                node.props.text("tip").map(|t| SharedString::from(t.to_string()))
+            };
+            let now = std::rc::Rc::new(now);
+            d = d.tooltip(move |window, cx| {
+                let (tip, now) = (tip.clone(), now.clone());
+                Tooltip::element(move |_, cx| {
+                    let words = now(cx).unwrap_or_else(|| tip.clone());
+                    div().debug_selector(|| format!("tip:{words}")).child(words)
+                })
+                .build(window, cx)
+            });
         }
         if p.flag("clicks") && node.kind != "item" && node.kind != "button" {
             let key = node.key.clone();

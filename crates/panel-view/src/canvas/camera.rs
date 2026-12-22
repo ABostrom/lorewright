@@ -56,6 +56,8 @@ pub struct Rules {
     pub most: f64,
     pub max_scale: f64,
     pub keep_inside: bool,
+    /// Pixels at the left, top, right and bottom that rulers cover.
+    pub insets: [f64; 4],
 }
 
 impl Rules {
@@ -70,6 +72,7 @@ impl Rules {
             most: n("max-zoom", 40.).max(least),
             max_scale: n("max-scale", f64::INFINITY),
             keep_inside: node.props.flag("keep-inside"),
+            insets: ["left", "top", "right", "bottom"].map(|side| n(&format!("inset-{side}"), 0.).max(0.)),
         }
     }
 
@@ -87,7 +90,7 @@ enum Follow {
     Nothing,
 }
 
-/// The view: what is in its middle, and the pixels to a unit along each axis.
+/// The view: what is in the middle of the part no ruler covers, and the pixels to a unit along each axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub at: P,
@@ -126,6 +129,44 @@ impl View {
         self.size[0] > 0. && self.size[1] > 0.
     }
 
+    /// The part of the canvas that no ruler covers, in pixels. Rulers never have more than most of a
+    /// small canvas.
+    pub fn open(&self) -> Rect {
+        let [left, top, right, bottom] = self.rules.insets;
+        let share = |k: usize, both: f64| (self.size[k] * 0.8 / both).min(1.);
+        let (x, y) = (share(0, left + right), share(1, top + bottom));
+        Rect {
+            x0: left * x,
+            y0: top * y,
+            x1: self.size[0] - right * x,
+            y1: self.size[1] - bottom * y,
+        }
+    }
+
+    /// Take the rules of a new tree. A ruler that comes or goes leaves the rest where it is on screen.
+    pub fn set_rules(&mut self, rules: Rules) {
+        let was = self.open().middle();
+        let moves = self.rules.insets != rules.insets;
+        self.rules = rules;
+        if !moves || !self.ready() {
+            return;
+        }
+        let now = self.open().middle();
+        for k in [0, 1] {
+            self.look.at[k] += (now[k] - was[k]) / self.look.zoom[k];
+        }
+        self.settle();
+    }
+
+    /// Go on showing what the view follows.
+    fn settle(&mut self) {
+        match &self.follow {
+            Follow::First => self.look = self.fit(self.rules.first),
+            Follow::These(r) => self.look = self.fit_with_room(*r),
+            Follow::Nothing => self.keep_in_sight(),
+        }
+    }
+
     /// Whether the user or the panel has taken it away from the first view.
     pub fn moved(&self) -> bool {
         self.ready() && self.follow != Follow::First
@@ -136,19 +177,15 @@ impl View {
         if size == self.size || size[0] <= 0. || size[1] <= 0. {
             return false;
         }
-        let was = std::mem::replace(&mut self.size, size);
-        let before = self.look;
-        match &self.follow {
-            Follow::First => self.look = self.fit(self.rules.first),
-            Follow::These(r) => self.look = self.fit_with_room(*r),
-            // An axis in pixels keeps its start where it is; the rest keeps its middle.
-            Follow::Nothing if !self.rules.even() => {
-                let k = if self.rules.zoom.x { 1 } else { 0 };
-                self.look.at[k] += (size[k] - was[k]) / 2.;
-                self.keep_in_sight();
-            }
-            Follow::Nothing => self.keep_in_sight(),
+        let was = self.open();
+        self.size = size;
+        let (before, now) = (self.look, self.open());
+        // An axis in pixels keeps its start where it is; the rest keeps its middle.
+        if self.follow == Follow::Nothing && !self.rules.even() {
+            let k = if self.rules.zoom.x { 1 } else { 0 };
+            self.look.at[k] += ([now.w(), now.h()][k] - [was.w(), was.h()][k]) / 2.;
         }
+        self.settle();
         if let Some((points, camera)) = self.waiting.take() {
             self.show(&points, camera);
         }
@@ -157,7 +194,7 @@ impl View {
 
     /// The view that shows all of `r`.
     fn fit(&self, r: Rect) -> Look {
-        let [w, h] = self.size;
+        let (w, h) = (self.open().w(), self.open().h());
         let scale = |room: f64, of: f64| {
             let z = room / of;
             // A box with no width or height says nothing about that axis.
@@ -196,10 +233,11 @@ impl View {
     fn fit_with_room(&self, r: Rect) -> Look {
         let first = self.fit(self.rules.first);
         let mut look = self.fit(r);
+        let open = [self.open().w(), self.open().h()];
         for k in [0, 1] {
             let axis = [self.rules.zoom.x, self.rules.zoom.y][k];
             if axis || self.rules.even() {
-                let room = ((self.size[k] - MARGIN * 2.) / self.size[k]).max(0.5);
+                let room = ((open[k] - MARGIN * 2.) / open[k]).max(0.5);
                 look.zoom[k] = (look.zoom[k] * room)
                     .clamp(first.zoom[k] * self.rules.least, first.zoom[k] * self.rules.most);
             }
@@ -238,7 +276,7 @@ impl View {
                 zoom: [c.zoom_x, zoom_y],
             };
             self.follow = Follow::Nothing;
-            self.zoom_by(1., [self.size[0] / 2., self.size[1] / 2.]);
+            self.zoom_by(1., self.open().middle());
             return;
         }
         let r = Rect::around(
@@ -257,14 +295,9 @@ impl View {
         } else if r.w() == 0. && r.h() == 0. {
             // One place: go there without changing how close the view is, unless it's in sight.
             let map = self.map(Space::World);
-            let screen = Rect {
-                x0: 0.,
-                y0: 0.,
-                x1: self.size[0],
-                y1: self.size[1],
-            };
-            let room = (self.size[0].min(self.size[1]) / 4.).min(MARGIN * 2.);
-            if !screen.grow(-room).has(map.px(r.middle())) {
+            let open = self.open();
+            let room = (open.w().min(open.h()) / 4.).min(MARGIN * 2.);
+            if !open.grow(-room).has(map.px(r.middle())) {
                 self.look.at = r.middle();
                 self.follow = Follow::Nothing;
                 self.keep_in_sight();
@@ -287,10 +320,8 @@ impl View {
 
     pub fn map(&self, space: Space) -> Map {
         let Look { at, zoom } = self.look;
-        let off = [
-            self.size[0] / 2. - at[0] * zoom[0],
-            self.size[1] / 2. - at[1] * zoom[1],
-        ];
+        let middle = self.open().middle();
+        let off = [middle[0] - at[0] * zoom[0], middle[1] - at[1] * zoom[1]];
         let size = if self.rules.zoom.y && !self.rules.zoom.x {
             zoom[1]
         } else {
@@ -325,6 +356,7 @@ impl View {
         let under = self.map(Space::World).units(about);
         let first = self.fit(self.rules.first);
         let zooms = [self.rules.zoom.x, self.rules.zoom.y];
+        let middle = self.open().middle();
         for k in [0, 1] {
             // Next to an axis that zooms, the other is in pixels, whatever camera was asked for.
             self.look.zoom[k] = if zooms[k] || self.rules.even() {
@@ -333,7 +365,7 @@ impl View {
             } else {
                 first.zoom[k]
             };
-            self.look.at[k] = under[k] - (about[k] - self.size[k] / 2.) / self.look.zoom[k];
+            self.look.at[k] = under[k] - (about[k] - middle[k]) / self.look.zoom[k];
         }
         self.follow = Follow::Nothing;
         self.keep_in_sight();
@@ -369,9 +401,10 @@ impl View {
         } else {
             self.rules.first.join(&self.shapes)
         };
+        let open = [self.open().w(), self.open().h()];
         for (k, from, to) in [(0, all.x0, all.x1), (1, all.y0, all.y1)] {
             let pixels = !self.rules.even() && ![self.rules.zoom.x, self.rules.zoom.y][k];
-            let half = self.size[k] / 2. / self.look.zoom[k];
+            let half = open[k] / 2. / self.look.zoom[k];
             let at = &mut self.look.at[k];
             *at = if !self.rules.keep_inside {
                 at.clamp(from, to)
@@ -454,6 +487,41 @@ mod tests {
             [0., 7.],
             "a ruler doesn't scroll away"
         );
+    }
+
+    #[test]
+    fn the_view_keeps_clear_of_rulers() {
+        let strip = || {
+            canvas("t", at(0., 0.), at(1000., 600.), [])
+                .prop("zoom", "x")
+                .prop("keep-inside", true)
+        };
+        let ruled = || strip().prop("inset-left", 100).prop("inset-top", 50);
+        let mut v = view(ruled(), 600., 250.);
+        let px = |v: &View, p| v.map(Space::World).px(p);
+        assert_eq!(px(&v, [0., 0.]), [100., 50.], "it starts beside them");
+        assert_eq!(px(&v, [1000., 0.])[0], 600.);
+        assert_eq!(v.map(Space::X).px([0., 7.]), [100., 7.]);
+        v.pan_by([1e6, -1e6]);
+        assert_eq!(px(&v, [0., 600.]), [100., 250.], "and stops there");
+        v.zoom_by(4., [100., 100.]);
+        assert_eq!(px(&v, [0., 0.])[0], 100.);
+        v.show(&[at(400., 0.), at(600., 600.)], None);
+        assert_eq!(px(&v, [500., 0.])[0], 350., "in the middle of what is left");
+        v.show(&[at(0., 0.)], None);
+        assert_eq!(px(&v, [0., 0.]), [100., 50.], "behind a ruler isn't in sight");
+
+        // One taken away leaves the rest where it was, unless that is past the edge.
+        v.zoom_by(2., [300., 100.]);
+        v.pan_by([-300., -100.]);
+        let was = px(&v, [500., 300.]);
+        v.set_rules(Rules::of(&strip()));
+        assert_eq!(px(&v, [500., 300.]), was);
+
+        let mut tiny = view(ruled(), 60., 30.);
+        assert!(tiny.open().w() > 0. && tiny.look.zoom[0] > 0.);
+        tiny.pan_by([5., 5.]);
+        assert!(tiny.look.at.iter().all(|n| n.is_finite()));
     }
 
     #[test]
