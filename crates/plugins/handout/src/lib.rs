@@ -444,11 +444,7 @@ mod tests {
         ]);
         let on = Plugins::new(vec![&HANDOUT, &lorewright_gm_notes::GM_NOTES]);
         let pages = on.installed(&Default::default(), None).with(|| {
-            let seat = Seat {
-                vault: &vault,
-                schema: None,
-                reader: Trust::Full,
-            };
+            let seat = Seat::new(&vault, None);
             api::ALL_PAGES.ask(&seat, &api::Pages {}).unwrap()
         });
         assert_eq!(pages.len(), 1);
