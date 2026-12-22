@@ -20,25 +20,93 @@ deliberate attack would need doesn't belong in it.
 
 ## Making one
 
-Write the plugin as [Plugins.md](Plugins.md) says; nothing in it knows where it runs. Then a small crate
-turns it into a package:
+Copy one of the two in [`examples/`](../examples):
+
+| | |
+|---|---|
+| `csv-export` | the smallest: one exporter |
+| `status-checks` | two checker rules, an action that mends a finding, a setting, a command and a panel |
+
+A package is one crate, outside Lorewright's own workspace. Its `Cargo.toml`:
 
 ```toml
+[package]
+name = "hello"
+version = "1.0.0"     # the package's version
+edition = "2024"
+
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]     # the package, and a library for the tests
 
 [dependencies]
-lorewright-plugin-kit = "2.0.0-alpha.3"
+lorewright-plugin-kit = { git = "https://github.com/ABostrom/lorewright", branch = "v2" }
 ```
+
+The kit isn't on crates.io yet, and until 2.0 is out it is on the branch `v2`. It has all of Lorewright
+a plugin needs: `core` (notes, types, changes, the checker), `plugin` (what a plugin can bring) and
+`panel`. A whole `src/lib.rs`:
+
 ```rust
-lorewright_plugin_kit::export!(my_plugin::MINE);
+use lorewright_plugin_kit::plugin::{Command, CommandCx, Info, Kind, Plugin};
+
+lorewright_plugin_kit::export!(HELLO);
+pub static HELLO: Hello = Hello;
+
+pub struct Hello;
+
+impl Plugin for Hello {
+    fn info(&self) -> Info {
+        Info::new("hello", "Hello", "Counts the notes", Kind::Tool)
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        vec![Command::new("hello", ": how many notes there are", &hello)]
+    }
+}
+
+fn hello(cx: &CommandCx, _: &[String]) -> Result<String, String> {
+    Ok(format!("{} notes", cx.vault.notes.len()))
+}
 ```
+
+[Plugins.md](Plugins.md) goes through what else a `Plugin` can bring, and [Panels.md](Panels.md) its
+panels. Nobody writes `plugin.toml`: Lorewright asks the plugin.
+
+**Install from folder** (below) builds the crate and installs it. To try it from the command line, in a
+copy of Lorewright's repository:
 
 ```
 rustup target add wasm32-wasip2
-cargo run --release -p lorewright-plugin-host --example pack -- packages/ties target/packages
-LOREWRIGHT_PACKAGES=target/packages lorewright ties "Edda Vey"
+cargo run --release -p lorewright-plugin-host --example pack -- ../hello target/packages
+LOREWRIGHT_PACKAGES=target/packages lorewright hello
 ```
+
+### Reading notes
+
+| To get | Write |
+|---|---|
+| a note's name, path, traits and text | `note.stem`, `note.rel`, `note.traits`, `note.body` |
+| whether it has a trait | `note.is_a("character")` |
+| a field's one value, or its list | `note.value("status")`, `note.values("tags")`; `note.field` gives it as written, quotes and all |
+| the notes a field links to | `vault.linked(i, "province")`, as indices into `vault.notes` |
+| a note by its path | `vault.index_of("People/Edda Vey.md")` |
+
+In a finding, a change and a panel, a note is its path.
+
+### Testing it
+
+A plugin is ordinary Rust, so `cargo test` tries it with no sandbox and no window: call its exporter,
+rule or action with a context (`ExportCx::new`, `check::Cx::new`, `ActionCx::new`) and drive its panel
+with [`Driver`](Panels.md#testing). Two things to know:
+
+- A change reads the notes it edits from disk, so a test that makes one needs a `Vault::open` on a real
+  folder, not notes put in memory.
+- Settings are there only while the plugin is on. Put what reads them inside
+  `Plugins::new(vec![&HELLO]).installed(&Settings::default(), None).with(|| ...)`.
+
+`tests/plugin.rs` of `status-checks` does all of this.
+
+### Lorewright's own
 
 `packages/` holds one such crate for each bundled plugin, but for the few that are
 `Native` in the registry's list and always built in: the website, the `export` and `import` commands,

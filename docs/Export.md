@@ -94,14 +94,14 @@ A native exporter (in a crate of this repo or a plugin) is a plain function:
 
 ```rust
 fn exporters(&self) -> Vec<Exporter> {
-    vec![Exporter { name: "bible", about: "one book for a view", run: &bible }]
+    vec![Exporter::new("bible", "one book for a view", &bible)]
 }
 
 fn bible(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
     let bundle: serde_json::Value = serde_json::from_str(cx.bundle).map_err(|e| e.to_string())?;
     // cx.vault, cx.schema and cx.notes are there too, for exporters that need more than the bundle.
     // In a package cx.vault holds only what the audience may see; built in it is the whole vault.
-    Ok(vec![OutFile { path: "bible.md".into(), contents: b"...".to_vec() }])
+    Ok(vec![OutFile::new("bible.md", "...")])
 }
 ```
 
