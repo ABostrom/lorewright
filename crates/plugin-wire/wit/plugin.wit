@@ -47,6 +47,9 @@ interface types {
     /// Something with a name, that a later version may add a kind of.
     record named { name: string, props: list<prop> }
 
+    /// Lines of a body, the end left out, that `level` and those less trusted mustn't read.
+    record hidden { start: u32, end: u32, level: trust }
+
     /// A file, by a `/`-separated path.
     record file { path: string, contents: list<u8> }
 
@@ -74,6 +77,9 @@ interface context {
         today: string,
         /// The plugin's settings that aren't at their default.
         settings: list<tuple<string, string>>,
+        /// Plugins that hide things and aren't on, so nothing cuts what they would: id and name. What
+        /// is written for readers who mustn't see everything is checked against `vault.hides` first.
+        keepers-off: list<tuple<string, string>>,
         props: list<prop>,
     }
     current: func() -> call;
@@ -86,7 +92,7 @@ interface context {
 
 /// The vault. A plugin keeps its own copy and asks what changed at the start of each call.
 interface vault {
-    use types.{change, prop};
+    use types.{change, hidden, prop};
 
     /// A note, taken apart. Its name is its file's, and its traits are the `components` field.
     record note {
@@ -124,6 +130,9 @@ interface vault {
     /// a copy.
     record row { note: string, fields: list<list<string>> }
     rows: func(query: string, fields: list<string>) -> result<list<row>, string>;
+
+    /// What the other plugins hide in a body: those that are on, or else one of `keepers-off`.
+    hides: func(body: string, keeper-off: option<string>) -> list<hidden>;
 
     record terms {
         /// Show what would change and write nothing.
@@ -273,9 +282,7 @@ interface hooks {
 }
 
 interface visibility {
-    use types.{trust};
-    /// Lines of a body, the end left out, that `level` and those less trusted mustn't read.
-    record hidden { start: u32, end: u32, level: trust }
+    use types.{hidden};
     /// When it fails, the whole body is held back.
     run: func(body: string) -> result<list<hidden>, string>;
 }
@@ -358,6 +365,7 @@ interface panels {
     record answer { line: string, json: option<string>, more: list<prop> }
 
     variant event {
+        started,
         clicked(click),
         changed(change-of),
         selected(tuple<string, list<string>>),
@@ -382,7 +390,12 @@ interface panels {
         other(named),
     }
 
-    record change-request { key: string, change: change, more: list<prop> }
+    record change-request {
+        key: string, change: change,
+        /// The user has seen what it breaks and said yes, in a dialog of the panel's own.
+        warned: bool,
+        more: list<prop>,
+    }
     record open-request { note: string, tab: bool, front: bool, more: list<prop> }
     record start-request {
         key: string, job: string, json: string, picked: list<string>,

@@ -13,14 +13,14 @@ use lorewright_core::render::Renderer;
 use lorewright_core::{Vault, visibility};
 use lorewright_panel::{Answer, PanelSpec};
 use lorewright_plugin::contract::{Contract, Problem, Seat};
-use lorewright_plugin::manifest::{Manifest, leak, leak_list};
+use lorewright_plugin::manifest::{CommandSpec, Manifest, leak, leak_list};
 use lorewright_plugin::{
-    Action, ActionCx, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, ExportCx, Exporter,
+    Action, ActionCx, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, Effect, ExportCx, Exporter,
     Handler, Hidden, Hides, Hook, HookCx, ImportCx, Imported, Importer, Info, Job, JobCx, Kind, Needs, Order,
     OutFile, Plugin, Point, Setting, Terms, Trust,
 };
 
-use crate::instance::{Broken, Call, Ctx, Exports, Instance, Place};
+use crate::instance::{Broken, Call, Ctx, Exports, Instance, Place, rename};
 use crate::panel::Remote;
 use crate::wire::{from_change, from_problem, from_trust, to_edit};
 use crate::wit::exports::lorewright::plugin as out;
@@ -159,7 +159,7 @@ impl Package {
 
     fn call_at<T>(
         &self,
-        place: Place,
+        mut place: Place,
         call: &Call,
         f: impl FnOnce(&Exports, &mut Ctx) -> wasmtime::Result<T>,
     ) -> Result<T, Broken> {
@@ -170,6 +170,7 @@ impl Package {
                 lock(self.0).busy -= 1;
             }
         }
+        place.make(self.needs(), call.makes)?;
         let (kept, stops) = {
             let mut pool = lock(&self.pool);
             if pool.busy >= MOST {
@@ -223,8 +224,10 @@ impl Package {
     }
 
     fn command(&self, cx: &CommandCx, words: &[String]) -> Result<String, String> {
+        let spec = self.manifest.commands.iter().find(|c| c.name == cx.command);
         let call = Call {
             dry_run: cx.dry_run,
+            makes: spec.is_some_and(|c| makes(c, words)),
             writer: Some((
                 cx.writer,
                 Terms {
@@ -235,7 +238,6 @@ impl Package {
             ..Call::new(cx.vault, cx.schema, LONG)
         };
         // The files and folders its words name are lent to it, and nothing else outside the vault is.
-        let spec = self.manifest.commands.iter().find(|c| c.name == cx.command);
         let paths = spec
             .and_then(|c| c.args.as_ref())
             .map(|a| a.paths(words))
@@ -258,14 +260,16 @@ impl Package {
             force: cx.force,
             quiet: cx.quiet,
         };
+        let real = place.clone();
+        let outside = |text: &str| real.outside(&lent.outside(text, cx.json), cx.json);
         let a = self
             .call_at(place, &call, |p, s| p.commands()?.call_run(s, &asked))
             .map_err(|e| self.failed(e))?
-            .map_err(|e| lent.outside(&e))?;
+            .map_err(|e| outside(&e))?;
         lent.give_back()?;
-        a.errors.iter().for_each(|line| cx.warn(lent.outside(line)));
+        a.errors.iter().for_each(|line| cx.warn(outside(line)));
         cx.exit.set(a.exit);
-        Ok(lent.outside(&a.text))
+        Ok(outside(&a.text))
     }
 
     fn offers(&self, cx: &ActionCx) -> bool {
@@ -308,6 +312,7 @@ impl Package {
         let call = Call {
             writer: Some((cx.writer, Terms::default())),
             tell: Some(cx.tell),
+            makes: true,
             ..Call::new(cx.vault, cx.schema, JOB)
         };
         let picked = Lending::of(cx.picked)?;
@@ -315,14 +320,17 @@ impl Package {
             lent: picked.folders.clone(),
             ..Place::of(&call)
         };
+        let real = place.clone();
+        let outside = |text: &str| real.outside(&picked.outside(text, false), false);
         let done = self
             .call_at(place, &call, |p, s| {
                 p.jobs()?.call_run(s, cx.job, json, &picked.inside)
             })
-            .map_err(|e| self.failed(e))??;
+            .map_err(|e| self.failed(e))?
+            .map_err(|e| outside(&e))?;
         picked.give_back()?;
         Ok(Answer {
-            line: picked.outside(&done.line),
+            line: outside(&done.line),
             json: done.json,
         })
     }
@@ -337,6 +345,7 @@ impl Package {
         };
         let call = Call {
             dry_run: cx.dry_run,
+            makes: true,
             ..Call::new(&vault, ops.schema(), LONG)
         };
         let (lines, change) = self.ask(&call, |p, s| p.build_steps()?.call_run(s, &asked))?;
@@ -619,15 +628,10 @@ impl Lending {
     }
 
     /// What the plugin says, with the real names of what it was lent.
-    pub fn outside(&self, text: &str) -> String {
-        let mut text = text.to_string();
-        // The longest first: `/picked/1` starts `/picked/10` too.
-        let mut names: Vec<_> = self.names.iter().collect();
-        names.sort_by_key(|(inside, _)| std::cmp::Reverse(inside.len()));
-        for (inside, real) in names {
-            text = text.replace(inside, real);
-        }
-        text
+    pub fn outside(&self, text: &str, json: bool) -> String {
+        self.names.iter().fold(text.to_string(), |t, (inside, real)| {
+            rename(&t, inside, real, json)
+        })
     }
 }
 
@@ -640,6 +644,14 @@ fn put(from: &Path, to: &Path) -> std::io::Result<()> {
 
 fn changed(p: &Path) -> Option<std::time::SystemTime> {
     p.metadata().ok()?.modified().ok()
+}
+
+/// Whether a command run with these words may write something.
+fn makes(c: &CommandSpec, words: &[String]) -> bool {
+    let reads = Effect::Reads.name();
+    let flagged = |flag: &Option<String>| flag.as_ref().is_none_or(|f| words.contains(f));
+    (c.effect != reads && flagged(&c.effect_flag))
+        || (c.effects.iter()).any(|[name, effect, _]| effect != reads && words.contains(name))
 }
 
 /// Where an action acts, with its note's path as `now` says it is.

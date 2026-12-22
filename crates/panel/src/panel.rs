@@ -243,7 +243,9 @@ impl<'a> Cx<'a> {
     }
 
     /// Share a value with every panel, or clear it. Topics are the plugin's own: `selection` shared by
-    /// `browser` is `browser/selection` to everyone. They hear [`Event::Shared`], and so does this
+    /// `browser` is `browser/selection` to everyone. A plugin that provides a contract can share one
+    /// under that instead (`lorewright.places/point`), so that another provider can take its place.
+    /// They hear [`Event::Shared`], and so does this
     /// panel: until then [`Cx::shared`] still gives the old value.
     pub fn share(&mut self, topic: &str, value: Option<&impl serde::Serialize>) {
         match value.map(serde_json::to_string).transpose() {
@@ -295,11 +297,33 @@ impl<'a> Cx<'a> {
         label: &str,
         f: impl FnOnce(&mut Ops) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.change_as(key, label, false, f)
+    }
+
+    /// [`Cx::change`] when a dialog of the panel's own has said what it breaks and the user agreed:
+    /// they aren't asked again.
+    pub fn change_warned(
+        &mut self,
+        key: &str,
+        label: &str,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.change_as(key, label, true, f)
+    }
+
+    fn change_as(
+        &mut self,
+        key: &str,
+        label: &str,
+        warned: bool,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+    ) -> Result<(), String> {
         let mut ops = Ops::new(self.vault, self.schema, label);
         f(&mut ops)?;
         self.request(Request::Change {
             key: key.into(),
             change: ops.into_change(),
+            warned,
         });
         Ok(())
     }

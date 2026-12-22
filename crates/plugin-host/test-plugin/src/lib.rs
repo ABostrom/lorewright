@@ -3,6 +3,7 @@
 
 use lorewright_plugin_kit::core::ops::{Change, Ops};
 use lorewright_plugin_kit::core::tx::Edit;
+use lorewright_plugin_kit::core::visibility;
 use lorewright_plugin_kit::panel::{
     Cx, Dock, Event, Node, Panel, PanelSpec, Props, Request, Saved, Shape, at, button, circle, column, text,
 };
@@ -35,7 +36,7 @@ impl Plugin for Test {
     fn needs(&self) -> Needs {
         Needs {
             read: &[],
-            write: &["maps"],
+            write: &["maps", "exports"],
         }
     }
 
@@ -155,6 +156,15 @@ fn misbehave(cx: &CommandCx, words: &[String]) -> Result<String, String> {
             Ok("done".into())
         }
         ["read", path] => std::fs::read_to_string(path).map_err(|e| e.to_string()),
+        ["cut", body] => {
+            let unkept = visibility::unkept(body, Trust::Shared).join(" ");
+            Ok(format!("{}|{unkept}", visibility::cut(body, Trust::Shared)))
+        }
+        ["export"] => {
+            let to = cx.root.join("exports/a.txt");
+            std::fs::write(&to, "x").map_err(|e| format!("{}: {e}", to.display()))?;
+            Ok(format!("wrote {}", to.display()))
+        }
         ["save", path] => std::fs::write(path, "x")
             .map(|_| "saved".into())
             .map_err(|e| e.to_string()),
@@ -250,6 +260,9 @@ impl Panel for Counter {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx) {
+        if event == Event::Started {
+            cx.say("started");
+        }
         let Event::Clicked(c) = event else { return };
         match c.key.as_str() {
             "add" => self.count += 1,
@@ -258,10 +271,12 @@ impl Panel for Counter {
             "hook" => cx.request(Request::Change {
                 key: "hook".into(),
                 change: change("../.git/hooks/pre-commit", "x"),
+                warned: false,
             }),
             "note" => cx.request(Request::Change {
                 key: "note".into(),
                 change: change("New.md", "x"),
+                warned: false,
             }),
             _ => panic!("on purpose"),
         }

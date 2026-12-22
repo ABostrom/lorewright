@@ -49,14 +49,16 @@ runs instead of it.
 |---|---|
 | The notes, types and settings | in memory, as `cx.vault` and `cx.schema`, kept in step: after the first time, only what changed is sent |
 | `docs`, `.types`, `.lorewright` | as files under `/vault`, to read |
-| Folders in `needs().read` and `.write` | the same; `read: &["*"]` is every folder but the hidden ones |
+| Folders in `needs().read` and `.write` | the same; `read: &["*"]` is every folder but the hidden ones. A folder to write that isn't there is made for a command that writes, a job or a build step |
 | A file or folder the user names or picks | lent for that call: a job's `cx.picked`, or a command's argument whose type is `PathBuf` |
 | Anything else on the computer, the network, other programs, environment variables | nothing |
 
 A plugin working for readers who may not see everything (a public site, an export for players) gets the
 vault with what they may not see already cut out of it: no hidden lines, no note marked
 `publish: false` or under `Story/`, and only the names of files the notes left mention. It gets no
-files at all. So the plain way, going through `cx.vault.notes`, is the safe one.
+files at all. So the plain way, going through `cx.vault.notes`, is the safe one. One that cuts a text for
+readers itself, with `visibility::cut`, cuts what every other plugin hides too, and `unkept` names those
+that are off.
 
 `std::fs` works on those folders. Two traps: a path that climbs out of one folder into another
 (`maps/../images/a.png`) is refused, so build it with `lorewright_core::walk::beside`; and the
@@ -72,6 +74,8 @@ files at all. So the plain way, going through `cx.vault.notes`, is the safe one.
   for that call.
 - **Ask other plugins** for the [contracts](Plugins.md#contracts-the-same-as-plain-data-20) in `uses()`.
 - **Open** notes, web and mail links, and documents and pictures of the vault, but not programs.
+- **Say where a file is**: `/vault/exports/a.pdf` in what a command, a job or their errors say becomes the
+  real path.
 - **Print**: what it writes to standard output or error goes to a log. Run a command with
   `LOREWRIGHT_LOG=1` set to see it.
 

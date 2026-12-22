@@ -8,7 +8,9 @@ use std::time::Duration;
 use lorewright_core::{Vault, visibility};
 use lorewright_panel::{Driver, Request};
 use lorewright_plugin::contract::{Contract, Function, Problem, Seat};
-use lorewright_plugin::{CommandCx, Disk, Info, JobCx, Kind, Plugin, Plugins, Settings, Trust};
+use lorewright_plugin::{
+    CommandCx, Disk, Hidden, Hides, Info, JobCx, Kind, Plugin, Plugins, Settings, Trust,
+};
 use lorewright_plugin_host::{Package, pack};
 
 static PACKAGE: LazyLock<Option<&'static Package>> = LazyLock::new(|| {
@@ -55,6 +57,17 @@ impl Plugin for Native {
             on_by_default: true,
             experimental: false,
         }
+    }
+    fn hides(&self) -> Option<Hides> {
+        Some(&|body| {
+            let lines = body.split('\n').enumerate();
+            let mine = lines.filter(|(_, l)| l.starts_with("GM"));
+            mine.map(|(i, _)| Hidden {
+                lines: i..i + 1,
+                from: Trust::Shared,
+            })
+            .collect()
+        })
     }
     fn contracts(&self) -> Vec<Contract> {
         vec![Contract::new("native.far", "1.2", "").answer(&FAR, |seat, s| {
@@ -160,6 +173,7 @@ fn works(p: &'static Package) {
         d.click("add");
         d.open_note("Edda");
         assert!(d.shows("1 so far, Edda open, 0 views"));
+        d.asked();
         d.click("note");
         assert!(matches!(d.asked()[..], [Request::Change { .. }]));
     });
@@ -329,6 +343,7 @@ fn a_panel_keeps_its_state_and_asks_only_for_what_it_may() {
     let make = p.panels()[0].make;
     let mut d = Driver::open(make, v.clone(), None);
     assert!(d.shows("0 so far, nothing open, 0 views"));
+    assert!(matches!(&d.asked()[..], [Request::Say { line, .. }] if line == "started"));
     d.click("add");
     d.open_note("Edda");
     assert!(d.shows("1 so far, Edda open, 0 views"));
@@ -377,6 +392,52 @@ fn what_it_asks_of_others_is_not_its_own_time() {
         assert_eq!(ask(&["ask", "slowly"]).unwrap(), "slowly away");
         assert!(ask(&["ask", "slowly", "spin"]).unwrap_err().contains("stopped"));
     });
+}
+
+/// A plugin that cuts a text for readers itself, as handouts do, cuts what every plugin hides.
+#[test]
+fn it_cuts_what_other_plugins_hide_too() {
+    struct Off;
+    impl visibility::Hider for Off {
+        fn hidden(&self, body: &str) -> Vec<Hidden> {
+            NATIVE.hides().unwrap()(&body.replace("OFF", "GM"))
+        }
+    }
+    let p = package!();
+    let (_dir, v) = vault();
+    let all = Plugins::new(vec![p, &NATIVE]);
+    all.installed(&Settings::default(), None).with(|| {
+        let cut = |body| run(p, &v, &["cut", body]).unwrap();
+        assert_eq!(cut("Open.\nSECRET mine\nGM another's\nOpen."), "Open.\nOpen.|");
+        visibility::set_idle(vec![visibility::Idle {
+            id: "off",
+            name: "Off",
+            hider: std::sync::Arc::new(Off),
+        }]);
+        let said = cut("Open.\nOFF nobody cuts this");
+        visibility::set_idle(Vec::new());
+        assert_eq!(said, "Open.\nOFF nobody cuts this|off");
+    });
+}
+
+#[test]
+fn a_folder_it_writes_is_made_and_named_as_it_is() {
+    let p = package!();
+    let (dir, v) = vault();
+    let made = dir.path().join("exports");
+    // An instance from before the folder was there isn't used again after.
+    run(p, &v, &["print"]).unwrap();
+    std::fs::remove_dir(&made).unwrap();
+    let words = ["export".to_string()];
+    let cx = CommandCx {
+        dry_run: true,
+        ..CommandCx::new(&v.root, &v, None, "misbehave")
+    };
+    assert!(p.commands()[0].call(&cx, &words).is_err());
+    assert!(!made.exists());
+    let said = run(p, &v, &["export"]).unwrap();
+    assert_eq!(said, format!("wrote {}", made.join("a.txt").display()));
+    assert_eq!(std::fs::read_to_string(made.join("a.txt")).unwrap(), "x");
 }
 
 #[test]

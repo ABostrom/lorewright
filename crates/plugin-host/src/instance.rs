@@ -2,10 +2,9 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use lorewright_core::ops;
-use lorewright_core::{Schema, Vault};
+use lorewright_core::{Schema, Vault, ops, snapshot, visibility};
 use lorewright_panel::Around;
 use lorewright_plugin::contract::{self, Problem, Seat};
 use lorewright_plugin::{Needs, Outcome, Terms, Trust, Writer};
@@ -44,6 +43,8 @@ pub struct Call<'a> {
     pub around: Option<&'a Around>,
     /// Hears how far a job has got, and says whether to go on.
     pub tell: Option<&'a Tell<'a>>,
+    /// It may write in the folders it names, so one that isn't there yet is made for it.
+    pub makes: bool,
     /// It is stopped after this long.
     pub limit: Duration,
 }
@@ -59,6 +60,7 @@ impl<'a> Call<'a> {
             writer: None,
             around: None,
             tell: None,
+            makes: false,
             limit,
         }
     }
@@ -89,6 +91,9 @@ pub struct Place {
     pub reader: Trust,
     /// A dry run: it may write nowhere.
     pub dry_run: bool,
+    /// The folders it may write that are there, and since when. An instance started before one was
+    /// wouldn't see it.
+    pub made: Vec<(&'static str, Option<SystemTime>)>,
     /// Folders outside the vault for one call: where each is, where the plugin sees it, and whether
     /// it may write there.
     pub lent: Vec<(PathBuf, String, bool)>,
@@ -101,8 +106,34 @@ impl Place {
             docs: call.vault.docs.clone(),
             reader: call.reader,
             dry_run: call.dry_run,
+            made: Vec::new(),
             lent: Vec::new(),
         }
+    }
+
+    /// See to the folders it may write, making them if it is about to.
+    pub fn make(&mut self, needs: &Needs, make: bool) -> Result<(), String> {
+        if self.reader != Trust::Full || self.root.as_os_str().is_empty() {
+            return Ok(());
+        }
+        for f in needs.write {
+            let real = self.root.join(f);
+            if make && !self.dry_run {
+                std::fs::create_dir_all(&real).map_err(|e| format!("{}: {e}", real.display()))?;
+            }
+            if let Ok(m) = real.metadata()
+                && m.is_dir()
+            {
+                self.made.push((f, m.created().ok()));
+            }
+        }
+        Ok(())
+    }
+
+    /// What the plugin says, with the vault where it really is. `json`: it is JSON, so what is put in
+    /// must be written as JSON has it.
+    pub fn outside(&self, text: &str, json: bool) -> String {
+        rename(text, "/vault", &self.root.display().to_string(), json)
     }
 
     /// Where the plugin finds the notes' folder.
@@ -308,6 +339,29 @@ impl wit::vault::Host for State {
                 fields: fields.iter().map(|f| values(n, f)).collect(),
             })
             .collect())
+    }
+
+    fn hides(&mut self, body: String, keeper_off: Option<String>) -> Vec<wit::types::Hidden> {
+        let found = self.hosting(|s| match keeper_off {
+            Some(id) => visibility::idle()
+                .iter()
+                .filter(|k| k.id == id)
+                .flat_map(|k| k.hider.hidden(&body))
+                .collect::<Vec<_>>(),
+            // Its own it knows, and asking it again from inside its own call would go round.
+            None => (snapshot::current().hiders.iter())
+                .filter(|h| h.plugin() != s.id)
+                .flat_map(|h| h.hidden(&body))
+                .collect(),
+        });
+        found
+            .into_iter()
+            .map(|h| wit::types::Hidden {
+                start: h.lines.start as u32,
+                end: h.lines.end as u32,
+                level: to_trust(h.from),
+            })
+            .collect()
     }
 
     fn apply(
@@ -562,6 +616,7 @@ impl Instance {
                 dry_run: false,
                 today: String::new(),
                 settings: Vec::new(),
+                keepers_off: Vec::new(),
                 props: Vec::new(),
             },
             told: Told::default(),
@@ -630,6 +685,11 @@ impl Instance {
             dry_run: call.dry_run,
             today: ops::today(),
             settings: settings(state.id),
+            keepers_off: visibility::idle()
+                .iter()
+                .filter(|k| k.id != state.id)
+                .map(|k| (k.id.to_string(), k.name.to_string()))
+                .collect(),
             props: vec![wit::types::Prop {
                 name: "lorewright".into(),
                 value: wit::types::Value::Text(lorewright_plugin::manifest::API.into()),
@@ -709,4 +769,48 @@ fn settings(id: &str) -> Vec<(String, String)> {
 
 fn ticks(d: Duration) -> u64 {
     (d.as_millis() / TICK.as_millis()).max(1) as u64
+}
+
+/// `text` with the path `inside` as `real`, wherever it stands as a whole path or the start of one.
+pub fn rename(text: &str, inside: &str, real: &str, json: bool) -> String {
+    let real = if json {
+        let quoted = serde_json::Value::from(real).to_string();
+        quoted[1..quoted.len() - 1].to_string()
+    } else {
+        real.to_string()
+    };
+    let part_of_name = |c: char| c.is_alphanumeric() || "/_-.".contains(c);
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (at, _) in text.match_indices(inside) {
+        let end = at + inside.len();
+        let before = text[..at].chars().next_back();
+        let after = text[end..].chars().next();
+        if before.is_some_and(part_of_name) || after.is_some_and(|c| c.is_alphanumeric() || "_-".contains(c))
+        {
+            continue;
+        }
+        out.push_str(&text[done..at]);
+        out.push_str(&real);
+        done = end;
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rename;
+
+    #[test]
+    fn a_path_is_renamed_only_where_it_is_one() {
+        let to = |text, json| rename(text, "/vault", r"C:\Lore", json);
+        assert_eq!(
+            to("wrote /vault/a.txt and '/vault'", false),
+            r"wrote C:\Lore/a.txt and 'C:\Lore'"
+        );
+        assert_eq!(to(r#"{"out":"/vault/a"}"#, true), r#"{"out":"C:\\Lore/a"}"#);
+        let other = "/vaults https://x.org/vault/a /vault-2 my/vault";
+        assert_eq!(to(other, false), other);
+    }
 }

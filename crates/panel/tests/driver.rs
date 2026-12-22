@@ -112,7 +112,7 @@ fn a_panel_can_be_driven_without_a_window() {
     // A change is asked for, not made: the notes are as they were.
     d.click("rename");
     let asked = d.asked();
-    let [Request::Change { key, change }] = asked.as_slice() else {
+    let [Request::Change { key, change, .. }] = asked.as_slice() else {
         panic!("{asked:?}")
     };
     assert!(key == "renamed" && change.moved.len() == 1);

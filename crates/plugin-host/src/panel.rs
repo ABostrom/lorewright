@@ -75,8 +75,9 @@ impl Remote {
     /// A request, if a plugin in a sandbox may make it.
     fn vet(&self, r: Request, cx: &Cx) -> Result<Request, String> {
         match r {
-            Request::Change { key, change } => Ok(Request::Change {
+            Request::Change { key, change, warned } => Ok(Request::Change {
                 key,
+                warned,
                 change: self.of.vetted(cx.vault, change)?,
             }),
             Request::OpenUrl(url) if !may_visit(&url) => Err(format!("{url} isn't a web address")),

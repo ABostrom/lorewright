@@ -18,7 +18,7 @@ use lorewright_plugin_ui::{self as ui, Handoff, ViewId, tasks};
 
 use crate::env::Topics;
 use crate::view::PanelView;
-use crate::write::write;
+use crate::write::{Then, write, write_warned};
 
 /// The jobs a panel has running, by the key it gave them, and the files its user picked.
 #[derive(Default)]
@@ -51,16 +51,21 @@ impl PanelView {
     pub(crate) fn carry_out(&mut self, r: Request, window: &mut Window, cx: &mut Context<Self>) {
         let host = self.env.host.clone();
         match r {
-            Request::Change { key, change } => {
+            Request::Change { key, change, warned } => {
                 let me = cx.entity().downgrade();
-                let then = Box::new(move |result: Result<_, _>, window: &mut Window, cx: &mut App| {
+                let then: Then = Box::new(move |result: Result<_, _>, window: &mut Window, cx: &mut App| {
                     // The panel may be the one that is asking just now.
                     window.defer(cx, move |_, cx| {
                         let result = result.map(line);
                         let _ = me.update(cx, |v, cx| v.send(Event::Done { key, result }, cx));
                     });
                 });
-                write(&host, self.env.plugin_name, change, then, window, cx);
+                if warned {
+                    let result = write_warned(&host, &change, cx);
+                    then(result, window, cx);
+                } else {
+                    write(&host, self.env.plugin_name, change, then, window, cx);
+                }
             }
             Request::Undo { key } => {
                 let result = host.undo(cx);
@@ -79,10 +84,13 @@ impl PanelView {
             Request::HandView { to, name, query } => self.hand(&to, Some(&name), query, window, cx),
             Request::EditViews(edit) => host.edit_views(Box::new(move |v| v.edit(edit)), cx),
             Request::Share { topic, json } => {
-                if let Some(root) = host.root(cx) {
-                    // Its own topics only: no plugin speaks for another.
-                    let topic = format!("{}/{topic}", self.env.plugin);
-                    Topics::set(root, topic, json, cx);
+                let name = lorewright_plugin::offers()
+                    .unwrap_or_default()
+                    .topic(self.env.plugin, &topic);
+                match (name, host.root(cx)) {
+                    (Ok(topic), Some(root)) => Topics::set(root, topic, json, cx),
+                    (Err(why), _) => say(why, true, window, cx),
+                    _ => {}
                 }
             }
             Request::Start {

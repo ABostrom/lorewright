@@ -341,6 +341,21 @@ pub struct Offers {
     pub settings: BTreeMap<&'static str, config::PluginSettings>,
 }
 
+impl Offers {
+    /// The full name of a value `plugin` shares: `<plugin>/<topic>`, or a topic given as
+    /// `<contract>/<topic>` when the plugin provides that contract. Whoever reads it then needn't know
+    /// which plugin does.
+    pub fn topic(&self, plugin: &str, topic: &str) -> Result<String, String> {
+        match topic.split_once('/') {
+            None => Ok(format!("{plugin}/{topic}")),
+            Some((of, _)) if self.contracts.iter().any(|(p, c)| *p == plugin && c.name == of) => {
+                Ok(topic.to_string())
+            }
+            Some((of, _)) => Err(format!("'{topic}' is for a plugin that provides '{of}'")),
+        }
+    }
+}
+
 /// What the running plugins offer, as [`Plugins::install`] last set it; None before that.
 pub fn offers() -> Option<Arc<Offers>> {
     snapshot::current().host.clone()?.downcast().ok()
@@ -487,6 +502,10 @@ pub type Hides = &'static (dyn Fn(&str) -> Vec<Hidden> + Send + Sync);
 struct PluginHider(&'static str, Hides);
 
 impl lorewright_core::visibility::Hider for PluginHider {
+    fn plugin(&self) -> &str {
+        self.0
+    }
+
     fn hidden(&self, body: &str) -> Vec<Hidden> {
         crash::catch(|| (self.1)(body)).unwrap_or_else(|why| {
             lorewright_core::hook::note_trouble(

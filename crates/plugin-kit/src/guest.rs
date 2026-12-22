@@ -3,14 +3,16 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lorewright_core::check::{self, Finding, Memo};
 use lorewright_core::hook::HookCx;
 use lorewright_core::ops::{self, Ops};
+use lorewright_core::visibility::{Hidden, Hider, Idle, set_idle};
 use lorewright_core::{Note, Schema, Vault, snapshot};
 use lorewright_panel::{Around, Cx, Panel, Problem as Found, Taker, Takes};
 use lorewright_plugin::contract::{self, Problem, Seat};
-use lorewright_plugin::manifest::Manifest;
+use lorewright_plugin::manifest::{Manifest, leak};
 use lorewright_plugin::{
     ActionCx, Applied, BuildCx, CommandCx, ExportCx, Handler, ImportCx, JobCx, Outcome, Plugin, Plugins,
     Settings, Terms, Trust, Writer,
@@ -71,6 +73,7 @@ thread_local! {
             dry_run: false,
             today: String::new(),
             settings: Vec::new(),
+            keepers_off: Vec::new(),
             props: Vec::new(),
         },
         settings: None,
@@ -83,7 +86,11 @@ fn call<T>(reads_vault: bool, f: impl FnOnce(&Here) -> T) -> T {
     HERE.with(|h| {
         {
             let mut h = h.borrow_mut();
-            h.call = host::context::current();
+            let now = host::context::current();
+            if h.call.keepers_off != now.keepers_off {
+                keepers_off(&now.keepers_off);
+            }
+            h.call = now;
             ops::set_today(Some(h.call.today.clone()));
             if h.settings.as_ref() != Some(&h.call.settings) {
                 install(&h.call.settings);
@@ -107,7 +114,39 @@ fn install(settings: &[(String, String)]) {
     if let Some(mine) = new.offers.settings.get_mut(id) {
         mine.values = settings.iter().cloned().collect();
     }
-    snapshot::install(new.into_snapshot());
+    let mut snapshot = new.into_snapshot();
+    snapshot.hiders.push(Arc::new(Others { off: None }));
+    snapshot::install(snapshot);
+}
+
+/// What other plugins hide, asked of Lorewright: so that text cut here is cut as it is outside.
+struct Others {
+    /// Only this one, which is off.
+    off: Option<String>,
+}
+
+impl Hider for Others {
+    fn hidden(&self, body: &str) -> Vec<Hidden> {
+        host::vault::hides(body, self.off.as_deref())
+            .into_iter()
+            .map(|h| Hidden {
+                lines: h.start as usize..h.end as usize,
+                from: from_trust(h.level),
+            })
+            .collect()
+    }
+}
+
+/// Know which plugins that hide things are off.
+fn keepers_off(list: &[(String, String)]) {
+    let off = list.iter().map(|(id, name)| Idle {
+        id: leak(id),
+        name: leak(name),
+        hider: Arc::new(Others {
+            off: Some(id.clone()),
+        }),
+    });
+    set_idle(off.collect());
 }
 
 impl Here {
@@ -479,12 +518,12 @@ impl out::hooks::Guest for Kit {
 }
 
 impl out::visibility::Guest for Kit {
-    fn run(body: String) -> Result<Vec<out::visibility::Hidden>, String> {
+    fn run(body: String) -> Result<Vec<host::types::Hidden>, String> {
         call(false, |_| {
             let hides = me().hides().ok_or("this plugin hides nothing")?;
             Ok(hides(&body)
                 .into_iter()
-                .map(|h| out::visibility::Hidden {
+                .map(|h| host::types::Hidden {
                     start: h.lines.start as u32,
                     end: h.lines.end as u32,
                     level: to_trust(h.from),
