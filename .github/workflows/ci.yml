@@ -23,3 +23,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: scripts/check-examples.sh
+      - name: Benchmark suite tests (generator, scorer, stats; Lorewright answers exactly)
+        run: |
+          cargo build -p lorewright
+          cd bench && python3 -m unittest discover -s tests -t . -v

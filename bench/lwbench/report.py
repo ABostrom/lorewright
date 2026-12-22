@@ -1,0 +1,270 @@
+"""Turns results.jsonl (and perf.jsonl when present) into REPORT.md and SVG charts, with medians,
+bootstrap 95% confidence intervals and Wilcoxon signed-rank tests on paired tasks."""
+from __future__ import annotations
+
+import json
+import math
+from collections import defaultdict
+from pathlib import Path
+
+from . import stats, svg
+from .tasks import FAMILIES
+
+LW = "lorewright-text"  # the Lorewright arm the ratios are taken against (set in build)
+LEVELS = ["simple", "multi-hop", "vault-wide"]
+ARMS = ["lorewright-text", "lorewright", "grep", "naive-grep"]
+
+
+def load(path: Path):
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()] if path.exists() else []
+
+
+def key(r):
+    return (r["profile"], r["size"], r["seed"], r["task"])
+
+
+def paired(rows, a, b, where=lambda r: True, metric="tokens"):
+    """[(a's value, b's value)] for the same task, both arms."""
+    A = {key(r): r for r in rows if r["arm"] == a and where(r)}
+    B = {key(r): r for r in rows if r["arm"] == b and where(r)}
+    return [(A[k][metric], B[k][metric]) for k in sorted(A) if k in B]
+
+
+def ratio_summary(pairs, seed=0):
+    """Median of b/a per task with a bootstrap CI, geometric mean, Wilcoxon on log values."""
+    rs = [b / a for a, b in pairs if a > 0 and b > 0]
+    if not rs:
+        return None
+    lo, hi = stats.bootstrap(rs, seed=seed)
+    _, z, p, n = stats.wilcoxon([math.log(b) for a, b in pairs if a > 0 and b > 0],
+                                [math.log(a) for a, b in pairs if a > 0 and b > 0])
+    return {"median": stats.median(rs), "lo": lo, "hi": hi, "geo": stats.geomean(rs), "p": p, "n": len(rs),
+            "a_wins": sum(1 for a, b in pairs if a < b), "b_wins": sum(1 for a, b in pairs if b < a)}
+
+
+def fmt_p(p):
+    return "< 0.0001" if p < 1e-4 else f"{p:.4f}"
+
+
+def x(v):
+    return f"{v:.1f}x" if v >= 1 else f"{v:.2f}x"
+
+
+def table(head, body):
+    out = ["| " + " | ".join(head) + " |", "|" + "|".join("---" for _ in head) + "|"]
+    out += ["| " + " | ".join(str(c) for c in row) + " |" for row in body]
+    return out
+
+
+def build(out: Path):
+    rows = load(out / "results.jsonl")
+    perf = load(out / "perf.jsonl")
+    meta = json.loads((out / "meta.json").read_text()) if (out / "meta.json").exists() else {}
+    global LW
+    arms = [a for a in ARMS if any(r["arm"] == a for r in rows)]
+    LW = "lorewright-text" if "lorewright-text" in arms else "lorewright"
+    md = ["# Lorewright benchmark report", ""]
+    if meta:
+        md += [f"Lorewright `{meta.get('lorewright')}` (commit `{meta.get('commit')}`), run {meta.get('started')}. "
+               f"Profiles: {', '.join(meta.get('profiles', []))}. Sizes: {', '.join(map(str, meta.get('sizes', [])))} notes. "
+               f"Seeds: {', '.join(map(str, meta.get('seeds', [])))}. {meta.get('per_family')} tasks per family per vault. "
+               f"Tokens: {meta.get('tokenizer')}. Machine: {meta.get('machine')}.", ""]
+    if rows:
+        md += headline(rows, arms) + by_level(rows, arms) + by_family(rows, arms, out) + by_size(rows, arms, out) \
+            + by_profile(rows, arms)
+    if perf:
+        md += perf_section(perf, out)
+    md += method()
+    (out / "REPORT.md").write_text("\n".join(md) + "\n")
+    return out / "REPORT.md"
+
+
+def headline(rows, arms):
+    md = ["## Headline", ""]
+    body = []
+    for a in arms:
+        rs = [r for r in rows if r["arm"] == a]
+        f1 = [r["f1"] for r in rs]
+        lo, hi = stats.bootstrap(f1, stat=stats.mean)
+        body.append([a, len(rs), f"{stats.mean(f1):.3f} ({lo:.3f} to {hi:.3f})",
+                     f"{sum(1 for r in rs if r['f1'] == 1) / len(rs):.1%}",
+                     f"{sum(r['tokens'] for r in rs):,}", f"{stats.median([r['tokens'] for r in rs]):,.0f}",
+                     f"{sum(r['calls'] for r in rs):,}", f"{sum(r['secs'] for r in rs):.1f}"])
+    md += table(["arm", "tasks", "mean F1 (95% CI)", "exactly right", "tokens read, total", "median tokens per task",
+                 "commands", "seconds"], body) + [""]
+    s = ratio_summary(paired(rows, LW, "grep"))
+    if s:
+        md += [f"Per task, careful grep read a median **{x(s['median'])}** the tokens Lorewright did "
+               f"(95% CI {x(s['lo'])} to {x(s['hi'])}; geometric mean {x(s['geo'])}; Wilcoxon signed-rank p {fmt_p(s['p'])}, "
+               f"n = {s['n']}), reading Lorewright's text output. Lorewright read less on {s['a_wins']} tasks, grep on {s['b_wins']}.", ""]
+    tl = sum(r["tokens"] for r in rows if r["arm"] == LW)
+    tg = sum(r["tokens"] for r in rows if r["arm"] == "grep")
+    if tl:
+        md += [f"In total over every task, careful grep read **{x(tg / tl)}** the tokens and ran "
+               f"{x(sum(r['calls'] for r in rows if r['arm'] == 'grep') / max(1, sum(r['calls'] for r in rows if r['arm'] == LW)))} "
+               f"the commands. The total is driven by the multi-hop questions, where grep has to walk links one note at a time; "
+               f"the per-task median is the typical single question.", ""]
+    j = ratio_summary(paired(rows, "lorewright", "grep")) if LW != "lorewright" else None
+    if j:
+        md += [f"Counting Lorewright's wordier `--json` output instead: **{x(j['median'])}** "
+               f"(95% CI {x(j['lo'])} to {x(j['hi'])}; geometric mean {x(j['geo'])}; p {fmt_p(j['p'])}).", ""]
+    return md
+
+
+def by_level(rows, arms):
+    md = ["## By kind of question", "",
+          "Simple: one note or one search (lookup, who links here, a phrase, a two-field filter). Multi-hop: "
+          "following links (a path between two notes, everything of a kind within two links, ancestors). "
+          "Vault-wide: one answer about the whole vault (unwritten notes, unlinked mentions).", ""]
+    body = []
+    for lv in LEVELS:
+        w = lambda r, lv=lv: r["level"] == lv
+        s = ratio_summary(paired(rows, LW, "grep", w))
+        f1 = {a: stats.mean([r["f1"] for r in rows if r["arm"] == a and w(r)]) for a in arms}
+        med = {a: stats.median([r["tokens"] for r in rows if r["arm"] == a and w(r)]) for a in arms}
+        body.append([lv] + [f"{med[a]:,.0f}" for a in arms] + [f"{f1[a]:.3f}" for a in arms] +
+                    ([f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})", fmt_p(s["p"])] if s else ["", ""]))
+    md += table(["level"] + [f"median tokens, {a}" for a in arms] + [f"F1, {a}" for a in arms] +
+                ["grep / Lorewright tokens (95% CI)", "p"], body) + [""]
+    return md
+
+
+def by_family(rows, arms, out):
+    md = ["## By task family", "", "![Tokens per task by family](tokens-by-family.svg)", "",
+          "![F1 by family](f1-by-family.svg)", ""]
+    body, vals, fvals = [], {}, {}
+    fams = [f for f in FAMILIES if any(r["family"] == f for r in rows)]
+    for f in fams:
+        w = lambda r, f=f: r["family"] == f
+        s = ratio_summary(paired(rows, LW, "grep", w))
+        cells = [f]
+        for a in arms:
+            ts = [r["tokens"] for r in rows if r["arm"] == a and w(r)]
+            lo, hi = stats.bootstrap(ts)
+            vals[(f, a)] = (stats.median(ts), lo, hi)
+            f1 = [r["f1"] for r in rows if r["arm"] == a and w(r)]
+            flo, fhi = stats.bootstrap(f1, stat=stats.mean)
+            fvals[(f, a)] = (stats.mean(f1), flo, fhi)
+            calls = stats.median([r["calls"] for r in rows if r["arm"] == a and w(r)])
+            cells.append(f"{stats.median(ts):,.0f} / {calls:g} / {stats.mean(f1):.3f}")
+        cells += [f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})", fmt_p(s["p"])] if s else ["", ""]
+        body.append(cells)
+    md += ["Each arm's cell: median tokens per task / median commands per task / mean F1.", ""]
+    md += table(["family"] + arms + ["grep / Lorewright tokens (95% CI)", "p"], body) + [""]
+    (out / "tokens-by-family.svg").write_text(svg.dots(
+        "Tokens read per task, by task family", "Median over every profile, size and seed; whiskers are 95% bootstrap CIs. Log scale.",
+        fams, arms, vals, "tokens read per task (log scale)"))
+    (out / "f1-by-family.svg").write_text(svg.dots(
+        "How right the answers were, by task family", "Mean F1 against the generated truth; whiskers are 95% bootstrap CIs.",
+        fams, arms, fvals, "mean F1", log=False, lo=0, hi=1))
+    return md
+
+
+def by_size(rows, arms, out):
+    sizes = sorted({r["size"] for r in rows})
+    md = ["## By vault size", "", "![Token ratio by size](ratio-by-size.svg)", ""]
+    body, pts = [], defaultdict(list)
+    for sz in sizes:
+        cells = [f"{sz:,}"]
+        for lv in LEVELS:
+            s = ratio_summary(paired(rows, LW, "grep", lambda r: r["size"] == sz and r["level"] == lv))
+            cells.append(f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})" if s else "")
+            if s:
+                pts[lv].append((sz, s["median"]))
+        for a in arms:
+            cells.append(f"{stats.mean([r['f1'] for r in rows if r['arm'] == a and r['size'] == sz]):.3f}")
+        body.append(cells)
+    md += table(["notes"] + [f"grep / Lorewright tokens, {lv}" for lv in LEVELS] + [f"F1, {a}" for a in arms], body) + [""]
+    if len(sizes) > 1:
+        (out / "ratio-by-size.svg").write_text(svg.lines(
+            "How many times more tokens careful grep reads than Lorewright", "Median of the per-task ratio, by kind of question. Log scales.",
+            [lv for lv in LEVELS if pts[lv]], pts, "notes in the vault", "grep tokens / Lorewright tokens"))
+    return md
+
+
+def by_profile(rows, arms):
+    md = ["## By kind of knowledge base", ""]
+    body = []
+    for p in sorted({r["profile"] for r in rows}):
+        s = ratio_summary(paired(rows, LW, "grep", lambda r: r["profile"] == p))
+        body.append([p] + [f"{stats.mean([r['f1'] for r in rows if r['arm'] == a and r['profile'] == p]):.3f}" for a in arms] +
+                    ([f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})", fmt_p(s["p"])] if s else ["", ""]))
+    md += table(["profile"] + [f"F1, {a}" for a in arms] + ["grep / Lorewright tokens (95% CI)", "p"], body) + [""]
+    return md
+
+
+def perf_section(perf, out):
+    md = ["## Speed and memory", "",
+          "Each command is a fresh process (it reads the vault every time), warm file cache, median of repeated runs. "
+          "Peak memory is the process's max RSS. The scaling exponent is the slope of log time on log notes "
+          "(1.0 = time grows in step with the vault).", "", "![Latency by vault size](latency.svg)", "",
+          "![Peak memory by vault size](memory.svg)", ""]
+    cmds = list(dict.fromkeys(r["command"] for r in perf))
+    sizes = sorted({r["notes"] for r in perf if r["profile"] == perf[0]["profile"]})
+    by = defaultdict(list)
+    for r in perf:
+        by[(r["command"], r["size"])].append(r)
+    nominal = sorted({r["size"] for r in perf})
+    body = []
+    for c in cmds:
+        cells = [c]
+        xs, ys = [], []
+        for sz in nominal:
+            rs = by[(c, sz)]
+            if not rs:
+                cells.append("")
+                continue
+            m = stats.median([r["median"] for r in rs]) * 1000
+            cells.append(f"{m:,.0f} ms")
+            xs.append(stats.median([r["notes"] for r in rs]))
+            ys.append(m)
+        rss = max((r["rss_kib"] or 0) for r in perf if r["command"] == c and r["size"] == nominal[-1]) / 1024
+        cells += [f"{stats.slope(xs, ys):.2f}" if len(xs) > 1 else "", f"{rss:,.0f} MB"]
+        body.append(cells)
+    md += ["Median over the profiles at each size.", ""]
+    md += table(["command"] + [f"{s:,} notes" for s in nominal] + ["scaling exponent", f"peak memory at {nominal[-1]:,}"], body) + [""]
+    shown = [c for c in ["check", "query", "refs", "around", "find", "grep -r (floor)"] if c in cmds]
+    pts = {c: [(sz, stats.median([r["median"] for r in by[(c, sz)]]) * 1000) for sz in nominal if by[(c, sz)]] for c in shown}
+    (out / "latency.svg").write_text(svg.lines(
+        "Time per command as the vault grows", "Fresh process each run, so it includes loading the vault. Median over profiles. Log-log.",
+        shown, pts, "notes in the vault", "milliseconds"))
+    if all(r["rss_kib"] for r in perf):
+        mpts = {c: [(sz, stats.median([r["rss_kib"] for r in by[(c, sz)]]) / 1024) for sz in nominal if by[(c, sz)]]
+                for c in shown}
+        (out / "memory.svg").write_text(svg.lines(
+            "Peak memory per command as the vault grows", "Max RSS of one run, median over profiles. Log-log.",
+            shown, mpts, "notes in the vault", "MB"))
+    return md
+
+
+def method():
+    return ["## How this was measured", "",
+            "- **Vaults are generated, not borrowed.** `lwbench.worldgen` builds a knowledge base as a graph from a seed, "
+            "writes it as Markdown notes with typed frontmatter, and writes the true answers beside it. The truth comes from "
+            "the graph, never from reading the vault back, so no tool marks its own homework. Three kinds of knowledge base: "
+            "a game world, an engineering wiki (modules, services, APIs, decisions) and a team wiki (people, projects, meetings).",
+            "- **Real-vault traps are planted:** links in another case, links with display text and aliases, names inside other "
+            "names, names said in prose without a link (sometimes on a line that also links them), links to unwritten notes, hubs.",
+            "- **Arms answer from tool output alone, with perfect reasoning.** This measures what each tool lets an agent find and "
+            "what it costs to read, not how well a model reasons. `grep` is the careful baseline (find, grep and cat used well: "
+            "case-insensitive where links are, `-l` where only names are needed, cutting links out before looking for plain "
+            "mentions). `naive-grep` is the same with a hurried first try's shortcuts. `lorewright` reads the CLI's `--json` "
+            "output, which is wordier than its text output, so its cost is if anything overstated.",
+            "- **Cost** is every command and everything it printed, in tokens. **Accuracy** is precision, recall and F1 of the "
+            "answer set against the truth (a path length scores 1 when equal). Pairs are the same task on the same vault; "
+            "ratios are per task, summarised by the median with a 95% percentile bootstrap CI (2,000 resamples), and tested "
+            "with a two-sided Wilcoxon signed-rank test on log tokens.",
+            "- **Limits:** no live model in the loop yet (the next layer); generated prose is plainer than real writing; one "
+            "machine; times include process start. Re-run with `python3 -m lwbench all` (see bench/README.md).", ""]
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(prog="python3 -m lwbench.report")
+    ap.add_argument("out", nargs="?", default="bench/results/latest")
+    a = ap.parse_args(argv)
+    print(build(Path(a.out)))
+
+
+if __name__ == "__main__":
+    main()
