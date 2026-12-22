@@ -68,6 +68,10 @@ impl Plugin for Lineage {
         }]
     }
 
+    fn uses(&self) -> Vec<lorewright_plugin::contract::Use> {
+        vec![lorewright_knowledge_api::SECRET_LINKS.used("Kin known only from a secret, marked so")]
+    }
+
     fn services(&self) -> Vec<lorewright_plugin::Service> {
         vec![lorewright_lineage_api::FAMILIES.offer(&kin::FAMILIES)]
     }

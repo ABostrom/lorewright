@@ -407,7 +407,6 @@ let Some(pages) = lorewright_handout_api::PAGES.get() else { return Ok(Vec::new(
 |---|---|---|---|
 | `ties.graph` | `lorewright-ties-graph` | the tie graph (the crate also holds the kinship maths) | Lineage |
 | `lineage.families` | `lorewright-lineage-api` | a note's kin in words, with or without secret ties | the website |
-| `knowledge.claims` | `lorewright-knowledge-api` | a note's claims, and links known only from secrets | the website (GM only), Lineage |
 | `handout.pages` | `lorewright-handout-api` | a handout note as its page | the website (GM only) |
 
 So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
@@ -452,8 +451,6 @@ provide it. Any other contract is `<plugin id>.<thing>`. The manifest check refu
 same major version and at least that minor one is asked. Adding a function or a field raises the
 minor version; changing what one means takes a new major one, and a provider can offer both.
 
-Today: `lorewright.handouts` (`crates/plugins/handout/api`), every handout note as its page.
-
 `ask` goes to the vault's provider: the one named in `.lorewright/plugins.toml` under `[contracts]`
 (`"lorewright.kin" = "lineage"`), or the first that is on. `ask_all` goes to every one. The `Seat` holds the vault,
 the schema and who will read the answer (`Trust`), so there is no flag to forget: a provider
@@ -461,6 +458,11 @@ works from what that reader may see. Give new fields `#[serde(default)]` and nev
 means, and plugins built before the change keep working. A provider that crashes, or ends up asking
 itself the same thing, is a failed answer and nothing worse. New work should use contracts; the
 services above move over as their plugins do.
+
+| Contract | Crate | Gives | Asked by |
+|---|---|---|---|
+| `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | |
+| `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
 
 Lorewright's git engine is one such provider. It runs `git`, which nothing in a sandbox can, so Publish
 and Note history are plugins that ask it ([`lorewright-sync-api`](../crates/sync/api/src/lib.rs)):

@@ -5,7 +5,9 @@
 use std::collections::BTreeSet;
 
 use lorewright_core::vault::Vault;
+use lorewright_knowledge_api::{Fields, SECRET_LINKS};
 use lorewright_lineage_api::{Families, FamilyService, Kin};
+use lorewright_plugin::contract::{Problem, Seat};
 use lorewright_ties_graph::graph::{CHILDREN, PARENTS, PARTNERS};
 pub use lorewright_ties_graph::kin::{Family, Step};
 
@@ -13,17 +15,21 @@ pub use lorewright_ties_graph::kin::{Family, Step};
 /// [[X]]` inside a `[!truth]` callout) added and marked; none while that plugin is off.
 pub fn family(v: &Vault) -> Family {
     let mut f = open_family(v);
-    let Some(claims) = lorewright_knowledge_api::CLAIMS.get() else {
-        return f;
+    let fields = PARENTS.iter().chain(&CHILDREN).chain(&PARTNERS);
+    let ask = Fields {
+        fields: fields.map(|f| f.to_string()).collect(),
     };
-    let fields: Vec<&str> = PARENTS
-        .iter()
-        .chain(&CHILDREN)
-        .chain(&PARTNERS)
-        .copied()
-        .collect();
-    for l in (claims.of)(v).secret_links(v, &fields) {
-        f.add_secret(l.note, &l.field, l.to);
+    let seat = Seat::new(v, None);
+    let links = SECRET_LINKS.ask(&seat, &ask).unwrap_or_else(|e| {
+        if let Problem::Failed(why) = e {
+            lorewright_core::hook::note_trouble("lorewright.claims", "lineage", why);
+        }
+        Vec::new()
+    });
+    for l in links {
+        if let (Some(note), Some(to)) = (v.index_of(&l.note), v.index_of(&l.to)) {
+            f.add_secret(note, &l.field, to);
+        }
     }
     f
 }

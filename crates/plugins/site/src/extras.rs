@@ -4,11 +4,14 @@
 //! known only from a secret is left out, and claims (which say who lies) and handouts (under
 //! `Story/`) stay off it entirely.
 //!
-//! Each part comes from its plugin's service, so it is simply missing while that plugin is off.
+//! Each part comes from its plugin's service or contract, so it is simply missing while that plugin is off.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use lorewright_core::Vault;
+use lorewright_knowledge_api::{CLAIMS, Claim, Of};
+use lorewright_plugin::contract::{Problem, Seat};
 use serde_json::{Value, json};
 
 /// The extras hook for `lorewright site`, and the handout pages it links to (written into `out`).
@@ -18,10 +21,19 @@ pub fn extras(vault: &Vault, out: &Path, public: bool) -> Result<lorewright_site
         .map(|s| (s.of)(vault, !public));
     // The GM's alone: never asked for on a public site.
     let gm = !public;
-    let claims = gm
-        .then(|| lorewright_knowledge_api::CLAIMS.get())
-        .flatten()
-        .map(|s| (s.of)(vault));
+    let mut claims: BTreeMap<String, Vec<Claim>> = BTreeMap::new();
+    if gm {
+        let seat = Seat::new(vault, None);
+        match CLAIMS.ask(&seat, &Of::default()) {
+            Ok(all) => {
+                for c in all {
+                    claims.entry(c.note.clone()).or_default().push(c);
+                }
+            }
+            Err(Problem::Unavailable) => {}
+            Err(Problem::Failed(why)) => return Err(format!("the notes' claims: {why}")),
+        }
+    }
     let mut handouts = std::collections::HashSet::new();
     if let Some(pages) = gm.then(|| lorewright_handout_api::PAGES.get()).flatten() {
         for (i, n) in vault.notes.iter().enumerate() {
@@ -47,11 +59,8 @@ pub fn extras(vault: &Vault, out: &Path, public: bool) -> Result<lorewright_site
                 x.insert("fam".into(), json!(kin));
             }
         }
-        if let Some(claims) = &claims {
-            let claims = claims.on(v, i);
-            if !claims.is_empty() {
-                x.insert("claims".into(), json!(claims));
-            }
+        if let Some(claims) = claims.get(&v.notes[i].rel) {
+            x.insert("claims".into(), json!(claims));
         }
         if handouts.contains(&i) {
             x.insert("handout".into(), json!(format!("handouts/{i}.html")));

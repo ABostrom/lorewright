@@ -4598,6 +4598,7 @@ dependencies = [
  "gpui-kit",
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde_json",
@@ -4634,6 +4635,7 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
 ]
@@ -4774,6 +4776,7 @@ dependencies = [
  "gpui-kit",
  "lorewright-core",
  "lorewright-knowledge-api",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde_json",
@@ -4783,9 +4786,8 @@ dependencies = [
 name = "lorewright-knowledge-api"
 version = "0.1.0"
 dependencies = [
- "lorewright-core",
  "lorewright-plugin",
- "serde_json",
+ "serde",
 ]
 
 [[package]]

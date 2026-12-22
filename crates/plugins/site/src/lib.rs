@@ -1,9 +1,8 @@
 //! The website plugin: `lorewright site`, the vault written out as a website (the browser app,
 //! every note as HTML, the maps and pictures). The writing itself is `lorewright-site`'s, which
 //! the web build shares; this crate is the command, the maps it hands over and what
-//! other plugins add to a note's page ([`extras`]). The maps come through the contract
-//! `lorewright.places`, families, claims and handouts through those plugins' services, so none of them
-//! is linked in here.
+//! other plugins add to a note's page ([`extras`]). Maps, families, claims and handouts come
+//! through those plugins' services and contracts, so none of them is linked in here.
 
 mod extras;
 
@@ -33,7 +32,10 @@ impl Plugin for SitePlugin {
     }
 
     fn uses(&self) -> Vec<Use> {
-        vec![MAPS.used("The maps, and what is on them")]
+        vec![
+            MAPS.used("The maps, and what is on them"),
+            lorewright_knowledge_api::CLAIMS.used("A note's claims, on the GM's site"),
+        ]
     }
 
     fn commands(&self) -> Vec<Command> {

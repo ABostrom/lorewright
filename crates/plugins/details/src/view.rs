@@ -12,11 +12,12 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_core::fm::list_items;
 use lorewright_core::search::{Mention, unlinked_mentions};
 
 use lorewright_plugin_ui::dialog;
 use lorewright_plugin_ui::{Ask, HostEvent, HostRef, MadeView};
+
+use crate::form::{self, Control, Row, link_name, link_shown};
 
 /// Make the panel, once, when the app starts.
 pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
@@ -36,91 +37,6 @@ pub struct Details {
     /// What the last edit did, or why it was refused.
     status: Option<(bool, String)>,
     _subs: Vec<Subscription>,
-}
-
-/// How a field is edited, from its type in the trait's schema.
-#[derive(Clone, PartialEq, Debug)]
-enum Control {
-    /// One of a fixed set of values: a dropdown.
-    Choice(Vec<String>),
-    /// A link to one note of these kinds (any kind when empty): a note picker.
-    Link(Vec<String>),
-    /// Links to several notes.
-    Links(Vec<String>),
-    /// Several words or phrases.
-    List,
-    Number,
-    Date,
-    Text,
-}
-
-impl Control {
-    fn of(def: Option<&lorewright_core::types::Field>, raw: Option<&str>) -> Control {
-        let c = Self::by_type(def, raw);
-        // A text field that holds links (`house: "[[House Medani]]"`) is edited as links.
-        let links = raw.map(lorewright_core::note::links).unwrap_or_default();
-        match c {
-            Control::Text if links.len() == 1 => Control::Link(Vec::new()),
-            Control::Text | Control::List if !links.is_empty() => Control::Links(Vec::new()),
-            c => c,
-        }
-    }
-
-    fn by_type(def: Option<&lorewright_core::types::Field>, raw: Option<&str>) -> Control {
-        let Some(f) = def else {
-            // Not in any trait: go by what is written.
-            return match raw {
-                Some(r)
-                    if list_items(r).len() > 1
-                        || r.trim_start().starts_with('[') && !r.trim_start().starts_with("[[") =>
-                {
-                    Control::List
-                }
-                _ => Control::Text,
-            };
-        };
-        let kind = f.kind.as_str();
-        if !f.values.is_empty() && !kind.starts_with("list") {
-            return Control::Choice(f.values.clone());
-        }
-        match kind {
-            "link" => Control::Link(f.to.clone()),
-            k if k.starts_with("list") && k.contains("link") => Control::Links(f.to.clone()),
-            k if k.starts_with("list") => Control::List,
-            "number" | "int" | "integer" | "float" => Control::Number,
-            "date" => Control::Date,
-            _ => Control::Text,
-        }
-    }
-}
-
-/// `2026-12-19`: a real calendar day.
-fn is_date(s: &str) -> bool {
-    let p: Vec<&str> = s.split('-').collect();
-    let [y, m, d] = p.as_slice() else { return false };
-    let (Ok(y), Ok(m), Ok(d)) = (y.parse::<i32>(), m.parse::<u32>(), d.parse::<u32>()) else {
-        return false;
-    };
-    let days = match m {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
-        2 => 28,
-        _ => return false,
-    };
-    p[0].len() == 4 && (1..=days).contains(&d)
-}
-
-/// A scalar field's value as typed: no quotes.
-fn scalar_text(raw: &str) -> String {
-    list_items(raw).into_iter().next().unwrap_or_default()
-}
-
-/// A link item's note name: `[[Vialux|the city]]` -> `Vialux`.
-fn link_name(item: &str) -> String {
-    let t = item.trim().trim_matches(|c| c == '"' || c == '\'');
-    let inner = t.trim_start_matches("[[").trim_end_matches("]]");
-    inner.split(['|', '#']).next().unwrap_or(inner).trim().to_string()
 }
 
 impl Details {
@@ -257,7 +173,7 @@ impl Details {
             }
             return;
         }
-        let (raw, control) = {
+        let row = {
             let Some(note) = self
                 .host
                 .current(cx)
@@ -266,31 +182,18 @@ impl Details {
             else {
                 return;
             };
-            let raw = note.field(key).map(str::to_string);
-            let def = self
-                .host
-                .schema(cx)
-                .and_then(|s| s.field_or_common(&note.components, key));
-            (raw.clone(), Control::of(def, raw.as_deref()))
+            Row::of(note, self.host.schema(cx), key)
         };
-        let now = raw.as_deref().map(scalar_text).unwrap_or_default();
-        if text == now {
+        if text == row.text() {
             return;
         }
-        match control {
-            Control::Number if !text.is_empty() && text.parse::<f64>().is_err() => {
-                self.status = Some((false, format!("{key} is a number")));
-                cx.notify();
-            }
-            Control::Date if !text.is_empty() && !is_date(&text) => {
-                self.status = Some((false, format!("{key} is a date: YYYY-MM-DD")));
-                cx.notify();
-            }
-            _ => {
-                let values = if text.is_empty() { vec![] } else { vec![text] };
-                self.set_field(key, values, cx);
-            }
+        if let Some(why) = row.control.refuses(key, &text) {
+            self.status = Some((false, why));
+            cx.notify();
+            return;
         }
+        let values = if text.is_empty() { vec![] } else { vec![text] };
+        self.set_field(key, values, cx);
     }
 
     /// Pick a note for a link field: replaces a single link, adds to a list of links.
@@ -303,13 +206,11 @@ impl Details {
         cx: &mut Context<Self>,
     ) {
         let me = cx.entity().downgrade();
-        let title = if kinds.is_empty() {
-            format!("Choose a note for {field}")
-        } else {
-            format!("Choose a {} for {field}", kinds.join(" or "))
-        };
+        let title = form::pick_title(&field, &kinds);
         let on_pick: dialog::OnPick = Rc::new(move |name, _, cx| {
             let f = field.clone();
+            // As a link, since a field of plain text can hold one too.
+            let name = format!("[[{name}]]");
             let _ = me.update(cx, |this, cx| {
                 if many {
                     this.add_item(&f, name, cx)
@@ -331,21 +232,7 @@ impl Details {
         else {
             return;
         };
-        let have = note.components.clone();
-        let items: Vec<(String, String)> = self
-            .host
-            .schema(cx)
-            .map(|s| {
-                s.traits
-                    .values()
-                    .filter(|t| !have.contains(&t.name))
-                    .map(|t| {
-                        let fields: Vec<&str> = t.fields.keys().map(String::as_str).take(4).collect();
-                        (t.name.clone(), fields.join(", "))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let items = form::traits_to_add(note, self.host.schema(cx));
         let me = cx.entity().downgrade();
         let on_pick: dialog::OnPick = Rc::new(move |t, _, cx| {
             let _ = me.update(cx, |this, cx| {
@@ -387,21 +274,14 @@ impl Details {
     }
 
     /// One field of the form: its name, then the control its type calls for.
-    fn field_row(
-        &mut self,
-        key: &str,
-        raw: Option<&str>,
-        control: Control,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn field_row(&mut self, line: Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let host_e = self.host.clone();
+        let key = line.field.as_str();
         let id = |what: &str| SharedString::from(format!("{what}-{key}"));
-        let items: Vec<String> = raw.map(list_items).unwrap_or_default();
-        let value: AnyElement = match &control {
+        let (items, now) = (line.items(), line.text());
+        let value: AnyElement = match &line.control {
             Control::Choice(values) => {
-                let now = raw.map(scalar_text).unwrap_or_default();
                 let (values, k, me) = (values.clone(), key.to_string(), cx.entity().downgrade());
                 let button = Button::new(id("choice"))
                     .outline()
@@ -432,14 +312,11 @@ impl Details {
                 h_flex().child(button).into_any_element()
             }
             Control::Link(kinds) | Control::Links(kinds) => {
-                let many = matches!(control, Control::Links(_));
+                let many = matches!(line.control, Control::Links(_));
                 let mut col = v_flex().gap_0p5();
                 for (n, item) in items.iter().enumerate() {
                     let name = link_name(item);
-                    let shown = item
-                        .split_once('|')
-                        .map(|(_, s)| s.trim_end_matches("]]").trim().to_string())
-                        .unwrap_or_else(|| name.clone());
+                    let shown = link_shown(item);
                     let kind = (kinds.len() == 1).then(|| kinds[0].clone());
                     let (k, it) = (key.to_string(), item.clone());
                     col = col.child(
@@ -514,8 +391,7 @@ impl Details {
                 col.child(Input::new(&add).xsmall()).into_any_element()
             }
             Control::Number | Control::Date | Control::Text => {
-                let now = raw.map(scalar_text).unwrap_or_default();
-                let ph = match control {
+                let ph = match line.control {
                     Control::Number => "A number",
                     Control::Date => "YYYY-MM-DD",
                     _ => "",
@@ -535,7 +411,7 @@ impl Details {
                     .flex_shrink_0()
                     .pt_0p5()
                     .truncate()
-                    .text_color(if raw.is_some() {
+                    .text_color(if line.raw.is_some() {
                         theme.muted_foreground
                     } else {
                         theme.muted_foreground.opacity(0.7)
@@ -721,38 +597,16 @@ impl Render for Details {
             self.box_subs.clear();
             self.boxes_for = Some(i);
         }
-        let comps = note.components.clone();
-        let meta = note.meta.clone();
-        let mut rows: Vec<(String, Option<String>, Control)> = Vec::new();
-        let mut empty: Vec<(String, Option<String>, Control)> = Vec::new();
-        {
-            let schema = host.schema(cx);
-            let def = |k: &str| schema.and_then(|s| s.field_or_common(&comps, k));
-            for (k, v) in &meta {
-                if k == "components" {
-                    continue;
-                }
-                rows.push((k.clone(), Some(v.clone()), Control::of(def(k), Some(v))));
-            }
-            for c in &comps {
-                if let Some(t) = schema.and_then(|s| s.traits.get(c)) {
-                    for (k, f) in &t.fields {
-                        if !meta.iter().any(|(m, _)| m == k) && !empty.iter().any(|(e, _, _)| e == k) {
-                            empty.push((k.clone(), None, Control::of(Some(f), None)));
-                        }
-                    }
-                }
-            }
-        }
+        let (rows, empty) = form::rows(note, host.schema(cx));
         body = body.child(section("Fields", cx));
-        for (k, v, control) in rows {
-            let row = self.field_row(&k, v.as_deref(), control, window, cx);
+        for line in rows {
+            let row = self.field_row(line, window, cx);
             body = body.child(row);
         }
         if !empty.is_empty() {
             body = body.child(section("Still to fill", cx));
-            for (k, v, control) in empty {
-                let row = self.field_row(&k, v.as_deref(), control, window, cx);
+            for line in empty {
+                let row = self.field_row(line, window, cx);
                 body = body.child(row);
             }
         }
@@ -838,54 +692,5 @@ impl Render for Details {
         }
 
         div().id("details").size_full().overflow_y_scroll().child(body)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Control, is_date, link_name};
-    use lorewright_core::types::Schema;
-
-    #[test]
-    fn dates_are_real_days() {
-        assert!(is_date("2026-12-19"));
-        assert!(is_date("2024-02-29"));
-        assert!(!is_date("2026-02-29"));
-        assert!(!is_date("2026-13-01"));
-        assert!(!is_date("19 Dec"));
-    }
-
-    #[test]
-    fn fields_get_the_control_their_type_calls_for() {
-        let s = Schema::from_texts([r#"
-name = "character"
-[fields]
-race = { type = "link", to = ["race"] }
-affiliation = { type = "list<link>", to = ["faction", "house"] }
-importance = { type = "enum", values = ["minor", "major"] }
-role = { type = "list<text>" }
-age = { type = "number" }
-born = { type = "date" }
-house = { type = "text" }
-"#])
-        .unwrap();
-        let c = vec!["character".to_string()];
-        let of = |k: &str, raw: Option<&str>| Control::of(s.field(&c, k), raw);
-        assert_eq!(of("race", None), Control::Link(vec!["race".into()]));
-        assert_eq!(
-            of("affiliation", None),
-            Control::Links(vec!["faction".into(), "house".into()])
-        );
-        assert_eq!(
-            of("importance", None),
-            Control::Choice(vec!["minor".into(), "major".into()])
-        );
-        assert_eq!(of("role", None), Control::List);
-        assert_eq!(of("age", None), Control::Number);
-        assert_eq!(of("born", None), Control::Date);
-        assert_eq!(of("house", Some("Medani")), Control::Text);
-        // A text field holding a link is edited as one.
-        assert_eq!(of("house", Some("\"[[House Medani]]\"")), Control::Link(vec![]));
-        assert_eq!(link_name("\"[[Vialux|the city]]\""), "Vialux");
     }
 }
