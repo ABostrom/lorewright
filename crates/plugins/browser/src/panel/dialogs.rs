@@ -129,7 +129,7 @@ impl Browser {
                     [one] => format!("delete {}", stem(one)),
                     many => format!("delete {} notes", many.len()),
                 };
-                cx.change("delete", &label, |ops| {
+                cx.change_warned("delete", &label, |ops| {
                     notes.iter().try_for_each(|rel| ops.delete(rel))
                 })
             }
