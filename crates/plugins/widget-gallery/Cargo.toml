@@ -1,0 +1,13 @@
+[package]
+name = "lorewright-widget-gallery"
+description = "Lorewright plugin (experimental): a 2.0 panel that shows every widget, for people writing panels"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-panel = { path = "../../panel" }
+lorewright-plugin = { path = "../../plugin" }
+
+[dev-dependencies]
+lorewright-core = { path = "../../core" }

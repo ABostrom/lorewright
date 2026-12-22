@@ -12,9 +12,11 @@ const app = process.env.LOREWRIGHT_APP || join(repo, "target", "debug", "lorewri
 const W = 1600, H = 1000;
 const display = `:${90 + (process.pid % 9)}`;
 const vault = freshVault("desktop-vault");
-// Experimental plugins under test: the claim tools (right-click test) and note history.
+// Experimental plugins under test: the claim tools (right-click test), note history, and the gallery
+// of widgets (which shows only with 2.0 panels on).
 execFileSync(cli, ["--root", vault, "plugins", "--on", "claim-tools"], { stdio: "ignore" });
 execFileSync(cli, ["--root", vault, "plugins", "--on", "history"], { stdio: "ignore" });
+execFileSync(cli, ["--root", vault, "plugins", "--on", "widget-gallery"], { stdio: "ignore" });
 // A fresh home each run: the app restores the last session's tabs and layout from it.
 const home = join(out, "desktop-home");
 rmSync(home, { recursive: true, force: true });
@@ -400,6 +402,35 @@ await test("a plugin's panel goes when it is switched off and comes back in its 
   click(after.x, after.y + 30);
   await waitFor("Succession");
   grab("desktop-family-on");
+});
+
+await test("2.0 panels take the old ones' places when they are switched on", async () => {
+  await openView("Graph");
+  key("ctrl+comma");
+  const top = await waitFor("Theme", 15000, { right: 340 });
+  // Down to the switch, which is near the end.
+  x("mousemove", String(top.x + 300), String(top.y + 300));
+  x("click", "--repeat", "60", "--delay", "10", "5");
+  await sleep(800);
+  await clickText("2.0 panels");
+  const config = join(home, ".config", "Lorewright", "config.toml");
+  const end = Date.now() + 5000;
+  while (Date.now() < end && !/new_panels = true/.test(readFileSync(config, "utf8"))) await sleep(200);
+  assert(/new_panels = true/.test(readFileSync(config, "utf8")), "the switch wasn't saved");
+
+  await openView("Widget gallery");
+  await clickText("Controls", { right: 340, below: 80 });
+  await waitFor("Heard", 15000, { right: 340 });
+  await sleep(500);
+  // The panel alone: the Outliner has the villagers' names, which are new each run.
+  const panel = grab("desktop-new-panels");
+  execFileSync("convert", [panel, "-crop", "890x570+340+85", "+repage", panel]);
+  shot(panel, "desktop-new-panels");
+  // A real panel: Graph, still where it was, drawn by its new version. Its picture opens notes.
+  await openView("Graph");
+  await waitFor("mentioned in the text", 15000, { right: 340 });
+  await waitFor("Two steps out", 15000, { right: 340 });
+  grab("desktop-new-graph");
 });
 
 await test("the app logged no errors", async () => {

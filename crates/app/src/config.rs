@@ -20,6 +20,9 @@ struct Config {
     /// The top bar hidden (its menu then sits in the bottom bar).
     #[serde(default)]
     hide_top_bar: bool,
+    /// Show the plugins' 2.0 panels in place of their old views (experimental).
+    #[serde(default)]
+    new_panels: bool,
 }
 
 fn config_file() -> Option<PathBuf> {
@@ -97,6 +100,21 @@ pub fn set_top_bar_hidden(hidden: bool) {
     let mut c = load();
     c.hide_top_bar = hidden;
     store(&c);
+}
+
+pub fn new_panels() -> bool {
+    load().new_panels
+}
+
+pub fn set_new_panels(on: bool) {
+    let mut c = load();
+    c.new_panels = on;
+    store(&c);
+}
+
+/// Where 2.0 panels keep how they were left.
+pub fn panels_folder() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join("Lorewright").join("panels"))
 }
 
 fn store(c: &Config) {

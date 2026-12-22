@@ -107,6 +107,41 @@ End, Ctrl and Shift clicks and Ctrl A, and sends what is chosen; the panel gives
 | picks from the menu | `Changed` on the `context-menu` |
 | drags a row with `drag` | nothing; the widget it lands on hears `Dropped`, with every chosen row's `drag` |
 
+A list keeps the rows it has for as long as its `rev` stays the same. With no `rev` they are asked for
+again after every `view`. Set `reveal` to a row's number to bring it into sight; it is acted on when
+it changes. `columns` gives tiles a fixed number across.
+
+## How it is drawn
+
+`crates/panel-view` draws the tree. What it does when a panel doesn't say:
+
+- A `column` and a `row` leave the same small gap between their children, and a `row` lines them up on
+  their middles.
+- Lists, tables, canvases, scrolls and tabs fill what room is left. In a row, siblings that all
+  `grow` by 1 are equally wide.
+- A box in a row is 180 pixels wide, and in a column as wide as the column.
+- A `number` input sends a number when what is typed reads as one, and otherwise the text, so the
+  panel can say what is wrong with it.
+- A tab that comes back empty shows the last one's contents until the panel answers.
+
+Each panel has a thread of its own. The window shows the last tree until the next one comes, with a
+sign when that takes more than a second. A panel that crashes, or hasn't answered in 15 seconds, is
+stopped and shows why, with a Restart button; nothing else notices. A panel's Markdown can't hold raw
+HTML, its pictures come from the vault or the panel itself, and a dialog says whose it is.
+
+A change that would add problems the checker finds isn't refused outright: Lorewright lists them and
+the user chooses, and the panel hears the answer as `Done`.
+
+## Seeing it
+
+`cargo run -p lorewright-panel-view --example gallery` opens the widget gallery, a panel with every
+widget in it, and `-- shots <folder>` writes pictures of it in both themes. In the app, switch on
+**Settings, 2.0 panels (experimental)**: each panel that has a 2.0 version takes the place of the old
+one named in its `was`, and switching it off brings the old ones back. The gallery is there too once
+the `widget-gallery` plugin is on.
+
+`crates/panel-view/tests/window.rs` tests the drawing side, with a real window, mouse and keyboard.
+
 ## The canvas
 
 Maps, graphs and timelines draw shapes in layers on a `canvas`. Lorewright pans, zooms, finds what is

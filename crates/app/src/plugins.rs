@@ -109,7 +109,9 @@ impl Host for LoreHost {
     }
 
     fn takers(&self, _: &App) -> Vec<Taker> {
-        lorewright_plugin_ui::takers(&with_views(), lorewright_plugin_ui::is_running)
+        let on = lorewright_plugin_ui::is_running;
+        let old = lorewright_plugin_ui::takers(&with_views(), on);
+        crate::new_panels::takers(old, crate::new_panels::on(), on)
     }
 
     fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff> {
@@ -172,8 +174,8 @@ impl Host for LoreHost {
                     LoreEvent::QueryHandedTo(_) => HostEvent::QueryHandedOver,
                     LoreEvent::QueryChosen(k) => HostEvent::ViewChosen(*k),
                     LoreEvent::QueriesChanged => HostEvent::ViewsChanged,
+                    LoreEvent::Checked { .. } => HostEvent::Checked,
                     LoreEvent::PluginsChanged
-                    | LoreEvent::Checked { .. }
                     | LoreEvent::NotSaved(_)
                     | LoreEvent::ShowDraft(_)
                     | LoreEvent::Said(_)

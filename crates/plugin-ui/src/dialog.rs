@@ -8,7 +8,7 @@ use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
 use gpui_kit::*;
-use lorewright_core::Vault;
+use lorewright_core::{Note, Vault};
 
 use crate::HostRef;
 
@@ -145,6 +145,30 @@ pub fn pick_note(
     window: &mut Window,
     cx: &mut App,
 ) {
+    pick(host, title, kinds, |n| n.stem.clone(), on_pick, window, cx);
+}
+
+/// [`pick_note`], giving the note's path, which is right even when two notes share a name.
+pub fn pick_note_path(
+    host: HostRef,
+    title: &str,
+    kinds: Vec<String>,
+    on_pick: OnPick,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    pick(host, title, kinds, |n| n.rel.clone(), on_pick, window, cx);
+}
+
+fn pick(
+    host: HostRef,
+    title: &str,
+    kinds: Vec<String>,
+    gives: fn(&Note) -> String,
+    on_pick: OnPick,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let state = cx.new(|cx| CommandState::new(window, cx));
     let picker = cx.new(|cx| {
         let results = host
@@ -217,7 +241,7 @@ pub fn pick_note(
                                 let p = pc.read(cx);
                                 p.results
                                     .get(ix.row)
-                                    .and_then(|&i| p.host.vault(cx)?.notes.get(i).map(|n| n.stem.clone()))
+                                    .and_then(|&i| p.host.vault(cx)?.notes.get(i).map(gives))
                             };
                             window.close_dialog(cx);
                             if let Some(name) = name {
