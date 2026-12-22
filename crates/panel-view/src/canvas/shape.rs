@@ -250,7 +250,7 @@ impl Item {
             Some("elbow") => Curve::Elbow,
             _ => Curve::Straight,
         };
-        let points: Vec<P> = s.points.iter().map(|p| [p.x as f64, p.y as f64]).collect();
+        let points: Vec<P> = s.points.iter().map(|p| [p.x, p.y]).collect();
         let need = match s.kind.as_str() {
             "line" | "image" => 2,
             "area" => 3,

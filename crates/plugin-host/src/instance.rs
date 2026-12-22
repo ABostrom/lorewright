@@ -2,21 +2,22 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lorewright_core::ops;
 use lorewright_core::{Schema, Vault};
 use lorewright_panel::Around;
 use lorewright_plugin::contract::{self, Problem, Seat};
 use lorewright_plugin::{Needs, Outcome, Terms, Trust, Writer};
-use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::component::{Component, HasSelf, InstancePre, Linker, ResourceTable};
+use wasmtime::{Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::engine::{TICK, engine};
 use crate::news::Told;
 use crate::wire::{from_change, to_problem, to_trust};
 use crate::wit::Everything;
+use crate::wit::exports::lorewright::plugin as out;
 use crate::wit::lorewright::plugin as wit;
 
 /// The most memory one instance may hold.
@@ -35,6 +36,8 @@ pub struct Call<'a> {
     /// The open note's path.
     pub note: Option<&'a str>,
     pub reader: Trust,
+    /// The user asked to see what would happen, and nothing is to be written.
+    pub dry_run: bool,
     /// How changes are written, and how the user asked for them to be, for the calls that may.
     pub writer: Option<(&'a dyn Writer, Terms)>,
     /// What the rest of the window has, for a panel.
@@ -52,6 +55,7 @@ impl<'a> Call<'a> {
             schema,
             note: None,
             reader: Trust::Full,
+            dry_run: false,
             writer: None,
             around: None,
             tell: None,
@@ -96,7 +100,7 @@ impl Place {
             root: call.vault.root.clone(),
             docs: call.vault.docs.clone(),
             reader: call.reader,
-            dry_run: call.writer.is_some_and(|(_, t)| t.dry_run),
+            dry_run: call.dry_run,
             lent: Vec::new(),
         }
     }
@@ -171,6 +175,7 @@ struct Lent {
     around: Option<*const Around>,
     tell: Option<*const Tell<'static>>,
     reader: Trust,
+    dry_run: bool,
 }
 
 // SAFETY: a `Lent` is only in the store between the start and the end of one `Instance::run`, on the
@@ -182,6 +187,9 @@ pub struct State {
     table: ResourceTable,
     limits: StoreLimits,
     lent: Option<Lent>,
+    /// How long Lorewright and other plugins took over what this call asked them. It isn't the
+    /// plugin's time, so its deadline moves on by as much.
+    owed: Duration,
     about: wit::context::Call,
     told: Told,
     told_around: Option<Around>,
@@ -207,11 +215,15 @@ impl State {
         let l = self.lent.ok_or("no call is running")?;
         // SAFETY: see `Lent`.
         let (vault, schema) = unsafe { (&*l.vault, l.schema.map(|s| &*s)) };
-        Ok(Seat {
-            vault,
-            schema,
-            reader: l.reader,
-        })
+        Ok(Seat::new(vault, schema).reader(l.reader).dry_run(l.dry_run))
+    }
+
+    /// Do something the plugin asked for, on Lorewright's time.
+    fn hosting<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let start = Instant::now();
+        let out = f(self);
+        self.owed += start.elapsed();
+        out
     }
 }
 
@@ -256,6 +268,7 @@ impl wit::vault::Host for State {
                 files: None,
                 planned: None,
                 types: None,
+                more: Vec::new(),
             };
         };
         // SAFETY: see `Lent`.
@@ -302,6 +315,16 @@ impl wit::vault::Host for State {
         change: wit::types::Change,
         terms: wit::vault::Terms,
     ) -> Result<wit::vault::Applied, String> {
+        self.hosting(|s| s.written(change, terms))
+    }
+}
+
+impl State {
+    fn written(
+        &self,
+        change: wit::types::Change,
+        terms: wit::vault::Terms,
+    ) -> Result<wit::vault::Applied, String> {
         let seat = self.lent()?;
         // SAFETY: see `Lent`.
         let writer = self.lent.and_then(|l| l.writer).map(|(w, t)| (unsafe { &*w }, t));
@@ -325,6 +348,7 @@ impl wit::vault::Host for State {
             diff: a.diff,
             errors_before: a.errors_before as u32,
             errors_after: a.errors_after as u32,
+            more: Vec::new(),
         })
     }
 }
@@ -372,11 +396,13 @@ impl wit::contracts::Host for State {
         function: String,
         json: String,
     ) -> Result<String, wit::types::Problem> {
-        self.lent()
-            .map_err(Problem::Failed)
-            .and_then(|seat| self.may_ask(&contract).map(|()| seat))
-            .and_then(|seat| contract::ask(&seat, &contract, &version, &function, &json))
-            .map_err(to_problem)
+        self.hosting(|s| {
+            s.lent()
+                .map_err(Problem::Failed)
+                .and_then(|seat| s.may_ask(&contract).map(|()| seat))
+                .and_then(|seat| contract::ask(&seat, &contract, &version, &function, &json))
+                .map_err(to_problem)
+        })
     }
 
     fn ask_all(
@@ -386,10 +412,12 @@ impl wit::contracts::Host for State {
         function: String,
         json: String,
     ) -> Vec<(String, String)> {
-        self.lent()
-            .and_then(|seat| self.may_ask(&contract).map(|()| seat).map_err(|e| e.to_string()))
-            .map(|seat| contract::ask_all(&seat, &contract, &version, &function, &json))
-            .unwrap_or_default()
+        self.hosting(|s| {
+            s.lent()
+                .and_then(|seat| s.may_ask(&contract).map(|()| seat).map_err(|e| e.to_string()))
+                .map(|seat| contract::ask_all(&seat, &contract, &version, &function, &json))
+                .unwrap_or_default()
+        })
     }
 }
 
@@ -455,9 +483,48 @@ fn panic_words(printed: &str) -> Option<&str> {
     words.lines().next().filter(|l| !l.is_empty())
 }
 
+/// The interfaces a plugin has, each looked up by name. One built before an interface was added, or in
+/// another language with only those it needs, goes without the rest.
+macro_rules! exports {
+    ($($name:ident),*) => {
+        pub struct Exports { $($name: Result<out::$name::Guest, String>),* }
+
+        impl Exports {
+            fn of(pre: &InstancePre<State>, store: &mut Ctx, i: &wasmtime::component::Instance) -> wasmtime::Result<Self> {
+                Ok(Exports {
+                    $($name: match out::$name::GuestIndices::new(pre) {
+                        Ok(at) => Ok(at.load(&mut *store, i)?),
+                        Err(e) => Err(format!("{e:#}")),
+                    }),*
+                })
+            }
+
+            $(pub fn $name(&self) -> wasmtime::Result<&out::$name::Guest> {
+                self.$name.as_ref().map_err(|why| wasmtime::Error::msg(why.clone()))
+            })*
+        }
+    };
+}
+exports!(
+    plugin,
+    checks,
+    commands,
+    actions,
+    jobs,
+    build_steps,
+    hooks,
+    visibility,
+    renderers,
+    completions,
+    exporters,
+    importers,
+    provides,
+    panels
+);
+
 pub struct Instance {
     store: Store<State>,
-    plugin: Everything,
+    plugin: Exports,
     printed: Printed,
     broken: bool,
 }
@@ -488,9 +555,11 @@ impl Instance {
             table: ResourceTable::new(),
             limits: StoreLimitsBuilder::new().memory_size(MEMORY).build(),
             lent: None,
+            owed: Duration::ZERO,
             about: wit::context::Call {
                 note: None,
                 reader: wit::types::Trust::Public,
+                dry_run: false,
                 today: String::new(),
                 settings: Vec::new(),
                 props: Vec::new(),
@@ -504,9 +573,19 @@ impl Instance {
         };
         let mut store = Store::new(engine, state);
         store.limiter(|s| &mut s.limits);
+        store.epoch_deadline_callback(|mut s| {
+            Ok(match std::mem::take(&mut s.data_mut().owed) {
+                Duration::ZERO => UpdateDeadline::Interrupt,
+                more => UpdateDeadline::Continue(ticks(more)),
+            })
+        });
         store.set_epoch_deadline(ticks(Duration::from_secs(10)));
-        let plugin = Everything::instantiate(&mut store, code, &linker)
-            .map_err(|e| format!("it can't start: {e:#}"))?;
+        let mut start = || {
+            let pre = linker.instantiate_pre(code)?;
+            let instance = pre.instantiate(&mut store)?;
+            Exports::of(&pre, &mut store, &instance)
+        };
+        let plugin = start().map_err(|e: wasmtime::Error| format!("it can't start: {e:#}"))?;
         Ok(Instance {
             store,
             plugin,
@@ -524,7 +603,7 @@ impl Instance {
     pub fn run<T>(
         &mut self,
         call: &Call,
-        f: impl FnOnce(&Everything, &mut Ctx) -> wasmtime::Result<T>,
+        f: impl FnOnce(&Exports, &mut Ctx) -> wasmtime::Result<T>,
     ) -> Result<T, Broken> {
         if self.broken {
             return Err(Broken::from("it has stopped".to_string()));
@@ -548,6 +627,7 @@ impl Instance {
         state.about = wit::context::Call {
             note: call.note.map(str::to_string),
             reader: to_trust(call.reader),
+            dry_run: call.dry_run,
             today: ops::today(),
             settings: settings(state.id),
             props: vec![wit::types::Prop {
@@ -562,7 +642,9 @@ impl Instance {
             around: call.around.map(|a| a as *const Around),
             tell,
             reader: call.reader,
+            dry_run: call.dry_run,
         });
+        state.owed = Duration::ZERO;
         let limit = LIMIT.get().map_or(call.limit, |l| l.min(call.limit));
         self.store.set_epoch_deadline(ticks(limit));
         let out = {

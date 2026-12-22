@@ -5,7 +5,7 @@ use lorewright_panel::*;
 
 /// Dots on a line, one per note, with a list beside them.
 struct Dots {
-    at: Vec<f32>,
+    at: Vec<f64>,
     rev: u64,
     layers_drawn: usize,
     said: String,
@@ -13,7 +13,7 @@ struct Dots {
 
 fn make(cx: &Cx, saved: Saved) -> Box<dyn Panel> {
     Box::new(Dots {
-        at: (0..cx.vault.notes.len()).map(|i| i as f32).collect(),
+        at: (0..cx.vault.notes.len()).map(|i| i as f64).collect(),
         rev: 0,
         layers_drawn: 0,
         said: saved.own,

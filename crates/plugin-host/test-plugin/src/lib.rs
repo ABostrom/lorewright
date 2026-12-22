@@ -175,6 +175,13 @@ fn misbehave(cx: &CommandCx, words: &[String]) -> Result<String, String> {
             })
             .collect::<Result<Vec<_>, _>>()?
             .join("\n")),
+        ["ask", what] => FAR.ask(&cx.seat(), &what.into()).map_err(|e| e.to_string()),
+        ["ask", what, "spin"] => {
+            FAR.ask(&cx.seat(), &what.into()).map_err(|e| e.to_string())?;
+            loop {
+                std::hint::black_box(0);
+            }
+        }
         ["env"] => Ok(std::env::vars().map(|(k, _)| k).collect::<Vec<_>>().join(" ")),
         ["write", path] => {
             let done = cx

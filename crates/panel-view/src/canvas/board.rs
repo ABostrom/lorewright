@@ -965,10 +965,7 @@ impl Board {
 }
 
 fn point(p: P) -> Point {
-    Point {
-        x: p[0] as f32,
-        y: p[1] as f32,
-    }
+    Point { x: p[0], y: p[1] }
 }
 
 #[cfg(test)]

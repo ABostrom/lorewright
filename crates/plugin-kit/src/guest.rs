@@ -68,6 +68,7 @@ thread_local! {
         call: host::context::Call {
             note: None,
             reader: host::types::Trust::Public,
+            dry_run: false,
             today: String::new(),
             settings: Vec::new(),
             props: Vec::new(),
@@ -316,6 +317,7 @@ fn to_finding(f: Finding) -> out::checks::Finding {
             })
             .collect(),
         guess: f.guess,
+        more: Vec::new(),
     }
 }
 
@@ -339,6 +341,7 @@ impl out::commands::Guest for Kit {
                     text,
                     errors,
                     exit: cx.exit.get(),
+                    more: Vec::new(),
                 }),
                 // What it had to say goes with the reason it failed.
                 Err(why) => Err(errors.into_iter().chain([why]).collect::<Vec<_>>().join("\n")),
@@ -412,6 +415,7 @@ impl out::jobs::Guest for Kit {
             Ok(out::jobs::Done {
                 line: done.line,
                 json: done.json,
+                more: Vec::new(),
             })
         })
     }
@@ -521,6 +525,7 @@ impl out::completions::Guest for Kit {
                     insert: s.insert,
                     replace: s.replace as u32,
                     detail: s.detail,
+                    more: Vec::new(),
                 })
                 .collect()
         })
@@ -572,6 +577,7 @@ impl out::importers::Guest for Kit {
                     folder: n.folder,
                     fields: n.fields,
                     body: n.body,
+                    more: Vec::new(),
                 })
                 .collect())
         })
@@ -581,11 +587,9 @@ impl out::importers::Guest for Kit {
 impl out::provides::Guest for Kit {
     fn answer(contract: String, function: String, json: String) -> Result<String, host::types::Problem> {
         call(true, |here| {
-            let seat = Seat {
-                vault: &here.vault,
-                schema: here.schema(),
-                reader: here.reader(),
-            };
+            let seat = Seat::new(&here.vault, here.schema())
+                .reader(here.reader())
+                .dry_run(here.call.dry_run);
             let c = me().contracts().into_iter().find(|c| c.name == contract);
             c.ok_or(Problem::Unavailable)
                 .and_then(|c| c.run(&seat, &function, &json))

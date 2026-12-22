@@ -320,18 +320,36 @@ impl<'a> Cx<'a> {
 
     /// Start one of the plugin's jobs with `args`; it reports as `Progress` and `Done` with `key`.
     pub fn start(&mut self, key: &str, job: &str, args: &impl serde::Serialize) {
-        self.start_with(key, job, args, Vec::new());
+        self.start_as(key, job, args, Vec::new(), false);
+    }
+
+    /// [`Cx::start`] for a job that only reads something the panel shows, with no line among the
+    /// window's background tasks.
+    pub fn start_quietly(&mut self, key: &str, job: &str, args: &impl serde::Serialize) {
+        self.start_as(key, job, args, Vec::new(), true);
     }
 
     /// [`Cx::start`] with files the user picked or dropped, by the names the panel was given for
     /// them. The job finds them in `JobCx::picked`.
     pub fn start_with(&mut self, key: &str, job: &str, args: &impl serde::Serialize, picked: Vec<String>) {
+        self.start_as(key, job, args, picked, false);
+    }
+
+    fn start_as(
+        &mut self,
+        key: &str,
+        job: &str,
+        args: &impl serde::Serialize,
+        picked: Vec<String>,
+        quiet: bool,
+    ) {
         match serde_json::to_string(args) {
             Ok(json) => self.request(Request::Start {
                 key: key.into(),
                 job: job.into(),
                 json,
                 picked,
+                quiet,
             }),
             Err(e) => self.say_error(e.to_string()),
         }

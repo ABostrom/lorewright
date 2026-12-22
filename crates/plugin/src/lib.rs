@@ -269,6 +269,11 @@ pub struct JobCx<'a> {
 }
 
 impl JobCx<'_> {
+    /// For asking other plugins' [contracts](contract).
+    pub fn seat(&self) -> contract::Seat<'_> {
+        contract::Seat::new(self.vault, self.schema)
+    }
+
     /// Say how far it has got: a line, and 0 to 1 when that is known. An error once the user has
     /// cancelled, so `cx.progress(..)?` stops the work.
     pub fn progress(&self, line: &str, part: Option<f32>) -> Result<(), String> {
@@ -740,6 +745,11 @@ impl<'a> CommandCx<'a> {
                 .trim_end()
                 .to_string()
         })
+    }
+
+    /// For asking other plugins' [contracts](contract), which hear of a dry run.
+    pub fn seat(&self) -> contract::Seat<'_> {
+        contract::Seat::new(self.vault, self.schema).dry_run(self.dry_run)
     }
 
     /// A note's index in the vault, the way every built-in command finds one: see [`find_note`].

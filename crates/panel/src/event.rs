@@ -63,10 +63,10 @@ pub struct Drop {
 /// unit takes along each axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Camera {
-    pub x: f32,
-    pub y: f32,
-    pub zoom_x: f32,
-    pub zoom_y: f32,
+    pub x: f64,
+    pub y: f64,
+    pub zoom_x: f64,
+    pub zoom_y: f64,
 }
 
 /// More kinds may come, so a `match` needs a last arm that ignores the rest.
@@ -208,12 +208,14 @@ pub enum Request {
     /// Share a value with the other panels, or clear it. The topic is the plugin's own name for it.
     Share { topic: String, json: Option<String> },
     /// Start one of the plugin's jobs in the background; `Progress` and `Done` come with `key`.
-    /// `picked`: files from [`Request::Pick`] or a drop that it may use.
+    /// `picked`: files from [`Request::Pick`] or a drop that it may use. `quiet`: not shown among the
+    /// window's background tasks.
     Start {
         key: String,
         job: String,
         json: String,
         picked: Vec<String>,
+        quiet: bool,
     },
     /// Send [`Event::Tick`] once, after this many milliseconds.
     After { key: String, ms: u64 },

@@ -73,6 +73,7 @@ macro_rules! conversions {
                 moved: c.moved,
                 created: c.created,
                 log: c.log,
+                more: Vec::new(),
             }
         }
 
@@ -487,11 +488,13 @@ macro_rules! conversions {
                     job,
                     json,
                     picked,
+                    quiet,
                 } => W::Start(wp::StartRequest {
                     key,
                     job,
                     json,
                     picked,
+                    quiet,
                     more: Vec::new(),
                 }),
                 R::After { key, ms } => W::After((key, ms)),
@@ -568,6 +571,7 @@ macro_rules! conversions {
                     job: s.job,
                     json: s.json,
                     picked: s.picked,
+                    quiet: s.quiet,
                 },
                 W::After((key, ms)) => R::After { key, ms },
                 W::Stop(key) => R::Stop { key },
