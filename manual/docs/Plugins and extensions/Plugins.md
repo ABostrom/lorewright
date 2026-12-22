@@ -41,6 +41,7 @@ by default.
 | [[Map plugin]] | view | yes | Map panel; build step `maps` |
 | [[Generate plugin]] | tool | yes | Generate panel |
 | [[Handout plugin]] | view | yes | Handout panel; `handout`, `handouts` |
+| [[Print]] | tool | yes | PDFs and pictures for the plugins that ask |
 | [[Export plugin]] | tool | yes | `export` (JSON, Foundry VTT) |
 | [[Publish plugin]] | tool | yes | Publish button and panel; `status`, `pull`, `publish`, `sync` |
 | [[Lore rules]] | rules | yes | `alias-clash`, `self-link` |

@@ -1487,25 +1487,25 @@ Changes: notes in the vault (checked, journalled: `lorewright undo` takes it bac
 
 ### handout
 
-write a handout for the players
+Write a handout for the players
 
 ```
-lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]
+lorewright handout <note> [--style <s>] [--paper <size>] [--title] [--no-title] [--out <file>] [--pdf] [--png] [--html] [--check] [--allow-unhidden]
 ```
 
-```
-Arguments:
-  <note>            a handout note (or any note: then its whole public text)
-Options:
-  --style S         page style (default from the note's format; extra styles in .lorewright/handouts/)
-  --paper A4|Letter paper size (default from the vault's settings)
-  --title, --no-title  print the note's name as a title, or not
-  --out FILE        where to write; the extension picks PDF, PNG or HTML
-  --pdf|--png|--html  the kind, when --out is left out (default PDF, written beside the vault, kept out of git)
-  --check           write nothing; report names the players aren't meant to see yet, missing pictures
-  --allow-unhidden  write it even though a switched-off plugin (GM notes, Knowledge) would have kept part of it back
-Needs Chrome or Edge for PDF and PNG. The players' part is the "For the players" callout.
-```
+It holds the "For the players" callout and what follows it, with the GM's parts kept off. PDFs and pictures need the Print plugin, and Chrome or Edge.
+
+- `<note>`: A handout note (or any note: then its whole public text)
+- `--style <s>`: Page style (default from the note's format; extra styles in .lorewright/handouts/)
+- `--paper <size>`: Paper size: A4 or Letter (default from the vault's settings)
+- `--title`: Print the note's name as a title
+- `--no-title`: Leave the title off
+- `--out <file>`: Where to write; the extension picks PDF, PNG or HTML
+- `--pdf`: A PDF (what it is without --out: written to exports/handouts/ in the vault, kept out of git)
+- `--png`: A picture of the first page
+- `--html`: The page itself
+- `--check`: Write nothing; report names the players aren't meant to see yet, missing pictures
+- `--allow-unhidden`: Write it even though a switched-off plugin (GM notes, Knowledge) would have kept part of it back
 
 ```
 lorewright handout "The Reeve's Summons" --check --json
@@ -1516,18 +1516,15 @@ Changes: files outside the notes. From: plugin handout.
 
 ### handouts
 
-the vault's handout notes (or a campaign's, or the ones a session links to), and write them all
+List the vault's handout notes, and with --export write each one
 
 ```
-lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]
+lorewright handouts [--campaign <c>] [--from <note>] [--export <kind>]
 ```
 
-```
-Options:
-  --campaign C        only this campaign's handouts
-  --from NOTE         only the handouts this note (a session) links to
-  --export pdf|png|html  also write each one
-```
+- `--campaign <c>`: Only this campaign's handouts
+- `--from <note>`: Only the handouts this note (a session) links to
+- `--export <kind>`: Also write each one, to exports/handouts/
 
 ```
 lorewright handouts --json

@@ -11,16 +11,20 @@ ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 
 [dependencies]
 lorewright-core = { path = "../../core" }
+lorewright-panel = { path = "../../panel" }
 lorewright-plugin = { path = "../../plugin" }
+lorewright-print-api = { path = "../print/api" }
 lorewright-site = { path = "../../site" }
 lorewright-handout-api = { path = "api" }
 lorewright-map-api = { path = "../map/api" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
 gpui-kit = { version = "1", optional = true }
 regex.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+tempfile = "3"
 lorewright-gm-notes = { path = "../gm-notes" }
 lorewright-knowledge = { path = "../knowledge" }

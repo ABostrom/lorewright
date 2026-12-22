@@ -450,7 +450,8 @@ provide it. Any other contract is `<plugin id>.<thing>`. The manifest check refu
 same major version and at least that minor one is asked. Adding a function or a field raises the
 minor version; changing what one means takes a new major one, and a provider can offer both.
 
-Today: `lorewright.handouts` (`crates/plugins/handout/api`), every handout note as its page.
+Today: `lorewright.handouts` (`crates/plugins/handout/api`), every handout note as its page, and
+`lorewright.print` (`crates/plugins/print/api`), an HTML page as a PDF or a picture.
 
 `ask` goes to the vault's provider: the one named in `.lorewright/plugins.toml` under `[contracts]`
 (`"lorewright.kin" = "lineage"`), or the first that is on. `ask_all` goes to every one. The `Seat` holds the vault,
@@ -506,7 +507,8 @@ One at a time, each as its own change:
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | RPG template bundle | world | new, `crates/plugins/rpg-pack` (id `rpg`, off until a vault turns it on): 34 traits for a tabletop world, from Renascitur's with its names taken out. Turned on, it types a vault with no `.types` folder; a vault's own trait files still win |
 | Qualities, professions, class and ranks | world | the types hook is ready; these belong in a world's own pack (Renascitur's), not the engine |
-| Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
+| Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (HTML, and PDF or picture through Print), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
+| Print | tool | new, `crates/plugins/print`: answers `lorewright.print` with a headless Chrome or Edge. Built in and never a package, since a package can't run programs; packaged plugins ask it like any other contract |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
 | Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and bottom-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |

@@ -44,7 +44,7 @@ never adds words: what prints is what the note says, less what's the GM's.
 | plain | (by hand) | black on white |
 
 A map handout with no picture gets a clean crop of the world map round the places in `reveals:`,
-with only those named. PDFs and pictures are made by a browser already on the machine (Edge,
+with only those named. PDFs and pictures are made by [[Print]], with a browser already on the machine (Edge,
 Chrome or Chromium, or `LOREWRIGHT_BROWSER`), so Lorewright carries no PDF library. Exports go to
 `exports/handouts/`, which git ignores.
 

@@ -3,7 +3,6 @@
 //! Export image and Open in browser. On any other note: make a handout from it, for a campaign.
 
 use gpui_kit::component::Disableable as _;
-use std::path::PathBuf;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
@@ -15,6 +14,7 @@ use lorewright_plugin_ui::{HostRef, MadeView, tasks};
 use crate::export::{self, Kind};
 use crate::handout::{Handout, is_handout};
 use crate::page;
+use crate::panel::plain;
 
 /// Makes the panel for the app.
 pub fn make(host: HostRef, _: &mut Window, cx: &mut App) -> MadeView {
@@ -80,14 +80,7 @@ impl HandoutView {
         let style = self.style_of(i, &h);
         let paper = page::paper(&root);
         let html = page::html(v, &h, &style, self.title_of(i, &style), paper);
-        let out = if open {
-            std::env::temp_dir()
-                .join("lorewright-handouts")
-                .join(format!("{}.html", h.name.replace(['/', '\\', ':'], "_")))
-        } else {
-            export::keep_out_of_git(&root);
-            export::default_out(&root, &h.name, kind)
-        };
+        let name = h.name.clone();
         self.busy = true;
         self.status_on = Some(i);
         self.status = format!("Writing {}…", kind.ext().to_uppercase());
@@ -99,7 +92,14 @@ impl HandoutView {
         );
         cx.spawn(async move |this, cx| {
             let res = cx
-                .background_spawn(async move { export::write(&html, &out, kind, paper) })
+                .background_spawn(async move {
+                    if !open {
+                        return export::write_in_vault(&html, &root, &name, kind, paper);
+                    }
+                    let file = format!("{}.html", name.replace(['/', '\\', ':'], "_"));
+                    let out = std::env::temp_dir().join("lorewright-handouts").join(file);
+                    export::write(&html, &out, kind, paper)
+                })
                 .await;
             cx.update(|cx| {
                 let r = res
@@ -133,19 +133,15 @@ impl HandoutView {
             return;
         };
         let paper = page::paper(&root);
-        let jobs: Vec<(String, PathBuf)> = crate::linked_handouts(v, i)
+        let jobs: Vec<(String, String)> = crate::linked_handouts(v, i)
             .into_iter()
             .map(|k| {
                 let h = Handout::read(v, k);
                 let style = page::style_for(&h.format);
-                (
-                    page::html(v, &h, style, crate::titled(style), paper),
-                    export::default_out(&root, &h.name, Kind::Pdf),
-                )
+                (page::html(v, &h, style, crate::titled(style), paper), h.name)
             })
             .collect();
-        export::keep_out_of_git(&root);
-        let dir = root.join("exports").join("handouts");
+        let dir = export::folder(&root);
         self.busy = true;
         self.status_on = Some(i);
         self.status = format!("Writing {} PDFs…", jobs.len());
@@ -157,8 +153,8 @@ impl HandoutView {
                 .background_spawn(async move {
                     let mut errors = Vec::new();
                     let n = jobs.len();
-                    for (html, out) in jobs {
-                        if let Err(e) = export::write(&html, &out, Kind::Pdf, paper) {
+                    for (html, name) in jobs {
+                        if let Err(e) = export::write_in_vault(&html, &root, &name, Kind::Pdf, paper) {
                             errors.push(e);
                         }
                     }
@@ -253,31 +249,6 @@ impl Panel for HandoutView {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         "Handout"
     }
-}
-
-/// Markdown marks dropped, links as their words: the preview is a sketch of the page, the export
-/// is the page itself.
-fn plain(line: &str) -> String {
-    let mut s = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(a) = rest.find("[[") {
-        s.push_str(&rest[..a]);
-        let after = &rest[a + 2..];
-        match after.find("]]") {
-            Some(b) => {
-                let inner = &after[..b];
-                let shown = inner.rsplit('|').next().unwrap_or(inner);
-                s.push_str(shown.split('#').next().unwrap_or(shown));
-                rest = &after[b + 2..];
-            }
-            None => {
-                s.push_str(&rest[a..]);
-                rest = "";
-            }
-        }
-    }
-    s.push_str(rest);
-    s.replace("**", "").replace("__", "").replace(['*', '`'], "")
 }
 
 impl Render for HandoutView {
@@ -581,16 +552,5 @@ impl Render for HandoutView {
                     .child(h_flex().w_full().justify_center().child(sheet)),
             )
             .into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn plain_words() {
-        assert_eq!(
-            super::plain("**Bold** and [[A|the a]] and [[B#x]]"),
-            "Bold and the a and B"
-        );
     }
 }

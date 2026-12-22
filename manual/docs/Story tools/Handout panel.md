@@ -29,5 +29,6 @@ print from).
   change, so Undo takes it back.
 - On a note that links to handouts (a session plan): **Export them all as PDFs**, each in its own
   style.
+- An export runs in the background: **Stop** ends it. PDFs and images need [[Print]] switched on.
 
 A site built for yourself gives handout notes a **Print handout** button.

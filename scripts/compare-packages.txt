@@ -73,7 +73,11 @@ maps find "Magnus's Rest"
 handouts
 handouts --json
 !handout "The Khadi's Summons" --out out/khadi.html
-!handouts --export html --out out
+!handout "The Khadi's Summons" --html
+!handout "Magic in Thraysia" --png
+handout "The Khadi's Summons" --check
+handout "The Khadi's Summons" --check --json
+!handouts --export html
 # export, import, site
 !export json --out out
 !export foundry --out out

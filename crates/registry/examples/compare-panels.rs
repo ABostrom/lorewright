@@ -1,7 +1,9 @@
 //! Every 2.0 panel, built in and from its package, side by side: opened on a vault, taken from note to
 //! note, and clicked, they must show the same.
 //!
-//!     cargo run --release -p lorewright-registry --example compare-panels -- <vault> <packages>
+//!     cargo run --release -p lorewright-registry --example compare-panels -- <vault> <packages> [<note>...]
+//!
+//! It opens notes from all over the vault, and the notes named.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -48,7 +50,8 @@ fn main() -> Result<(), String> {
             let mut steps = 0;
             let mut wrong = BTreeSet::new();
             let step = vault.notes.len().div_ceil(NOTES).max(1);
-            for note in vault.notes.iter().step_by(step) {
+            let named = vault.notes.iter().filter(|n| args[2..].contains(&n.stem));
+            for note in vault.notes.iter().step_by(step).chain(named) {
                 a.open_note(&note.stem);
                 b.open_note(&note.stem);
                 let mut what = format!("{}: opened", note.stem);

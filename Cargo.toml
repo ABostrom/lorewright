@@ -36,6 +36,8 @@ members = [
     "crates/plugins/map/api",
     "crates/plugins/map/data",
     "crates/plugins/outliner",
+    "crates/plugins/print",
+    "crates/plugins/print/api",
     "crates/plugins/publish",
     "crates/plugins/roles",
     "crates/plugins/rpg-pack",
