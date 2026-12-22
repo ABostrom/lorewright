@@ -65,8 +65,10 @@ if [ "$installer" = 0 ]; then
 else
   dotnet tool install -g vpk ${VPK_VERSION:+--version "$VPK_VERSION"} 2>/dev/null || true
   export PATH="$PATH:$HOME/.dotnet/tools"
-  # Velopack signs with the hardened runtime, which needs a say-so for the plugins' compiled code.
-  sign=(--signAppIdentity "${MAC_SIGN_APP:--}" --signEntitlements scripts/mac-entitlements.plist)
+  # Velopack signs with the hardened runtime, which needs a say-so for the plugins' code: WebAssembly
+  # compiled to machine code on this computer, or loaded from a file. (No comments in that file: Apple's
+  # tools refuse them. vpk wants its name to end in .entitlements.)
+  sign=(--signAppIdentity "${MAC_SIGN_APP:--}" --signEntitlements scripts/mac.entitlements)
   [ -n "${MAC_SIGN_INSTALLER:-}" ] && sign+=(--signInstallIdentity "$MAC_SIGN_INSTALLER")
   [ -n "${MAC_NOTARY_PROFILE:-}" ] && sign+=(--notaryProfile "$MAC_NOTARY_PROFILE")
   vpk pack --packId Lorewright --packVersion "$version" --packDir "$app" --mainExe Lorewright \
