@@ -191,6 +191,11 @@ fn a_handout_is_sketched_without_the_gms_parts() {
     });
 }
 
+/// Whether this style is the one picked.
+fn on(p: &Driver, key: &str) -> bool {
+    p.node(key).props.text("style") == Some("primary")
+}
+
 #[test]
 fn the_style_and_the_title_are_this_notes_own() {
     with_all(|| {
@@ -199,14 +204,14 @@ fn the_style_and_the_title_are_this_notes_own() {
         std::fs::create_dir_all(&css).unwrap();
         std::fs::write(css.join("burnt.css"), "").unwrap();
         let mut p = open(&v, "Summons");
-        assert!(p.node("style:letter").props.flag("selected"));
+        assert!(on(&p, "style:letter"));
         assert_eq!(
             p.node("style:burnt").props.text("tip"),
             Some("This vault's own style")
         );
         p.click("style:notice");
-        assert!(p.node("style:notice").props.flag("selected"));
-        assert!(!p.node("style:letter").props.flag("selected"));
+        assert!(on(&p, "style:notice"));
+        assert!(!on(&p, "style:letter"));
         assert!(p.shows("Summons"), "a notice has a title");
         p.set("title", false);
         assert!(!p.shows("Summons"));
@@ -215,7 +220,7 @@ fn the_style_and_the_title_are_this_notes_own() {
         assert!(p.shows("Notice"), "the title was turned off for the other note");
         p.click("style:letter");
         p.open_note("Summons");
-        assert!(p.node("style:letter").props.flag("selected"));
+        assert!(on(&p, "style:letter"));
 
         // A style added while the panel is open.
         std::fs::write(css.join("soaked.css"), "").unwrap();

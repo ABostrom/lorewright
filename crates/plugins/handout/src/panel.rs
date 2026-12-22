@@ -306,9 +306,8 @@ impl HandoutPanel {
             let own = "This vault's own style";
             let tip = page::STYLES.iter().find(|(n, _)| n == s).map_or(own, |(_, t)| t);
             button(format!("style:{s}"), s.as_str())
-                .style("ghost")
+                .style(if on { "primary" } else { "ghost" })
                 .small()
-                .selected(on)
                 .tip(tip)
         });
         let export = |key: &str, label: &str, style: &str, tip: &str| {
