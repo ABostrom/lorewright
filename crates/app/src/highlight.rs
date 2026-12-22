@@ -12,14 +12,12 @@ use regex::Regex;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
-    /// A link to a note, with that note's first trait.
+    /// A link to a note, with that note's first trait. Covers the whole link, `|shown text` and all.
     Link(String),
     /// A link to a note that doesn't exist yet.
     Missing,
     /// A field's link to a note of a kind the field doesn't take.
     WrongKind,
-    /// The `|shown text` part of a link.
-    Alias,
     /// `![[...]]`.
     Embed,
     /// A frontmatter key, with the trait that defines it.
@@ -119,7 +117,8 @@ fn inside_link(text: &str, at: usize) -> bool {
     before.rfind("[[").is_some_and(|o| !before[o..].contains("]]"))
 }
 
-/// Marks for one link: its target (by kind, missing, or the wrong kind for `field_to`), its alias.
+/// Marks for one link, as a whole: by the kind of note it reaches, missing, or the wrong kind for
+/// `field_to`.
 fn link_marks(
     c: &regex::Captures,
     field_to: Option<&[String]>,
@@ -135,13 +134,13 @@ fn link_marks(
         .trim_end_matches(".md")
         .to_lowercase();
     if base.contains('.') {
-        // An attachment: an image or file, not a note.
+        // An attachment: an image or file, not a note, so it has no kind to colour it by.
+        out.push((m.range(), Mark::Link(String::new())));
         if !c[1].is_empty() {
             out.push((m.range(), Mark::Embed));
         }
         return;
     }
-    let end = c.get(4).map_or(m.end(), |a| a.start());
     let mark = match targets.get(&base) {
         None if base.is_empty() => Mark::Link(String::new()),
         None => Mark::Missing,
@@ -150,10 +149,7 @@ fn link_marks(
             _ => Mark::Link(traits.first().cloned().unwrap_or_default()),
         },
     };
-    out.push((m.start()..end, mark));
-    if let Some(a) = c.get(4) {
-        out.push((a.start()..m.end(), Mark::Alias));
-    }
+    out.push((m.range(), mark));
     if !c[1].is_empty() {
         out.push((m.start()..m.start() + 1, Mark::Embed));
     }
@@ -284,9 +280,35 @@ mod tests {
             at(text, &ms, &Mark::Key("settlement".into())),
             vec!["province", "size"]
         );
-        assert_eq!(at(text, &ms, &Mark::Link("region".into())), vec!["[[Ember Peaks"]);
-        assert_eq!(at(text, &ms, &Mark::Alias), vec!["|the peaks]]"]);
+        assert_eq!(
+            at(text, &ms, &Mark::Link("region".into())),
+            vec!["[[Ember Peaks|the peaks]]"]
+        );
         assert_eq!(at(text, &ms, &Mark::Missing), vec!["[[Nowhere]]"]);
+    }
+
+    #[test]
+    fn a_link_with_shown_text_is_one_colour() {
+        let text = "[[Magnus|him]], [[Ember Peaks#Top|the top]], [[Nowhere|there]]\n";
+        let ms = marks(text, None, &targets());
+        let want = [
+            ("[[Magnus|him]]", Mark::Link("character".into())),
+            ("[[Ember Peaks#Top|the top]]", Mark::Link("region".into())),
+            ("[[Nowhere|there]]", Mark::Missing),
+        ];
+        let got: Vec<_> = ms.iter().map(|(r, m)| (&text[r.clone()], m.clone())).collect();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn a_file_link_is_one_colour_brackets_and_all() {
+        let text = "![[canal.webp|300]] and [[deed.pdf]]\n";
+        let ms = marks(text, None, &targets());
+        assert_eq!(
+            at(text, &ms, &Mark::Link(String::new())),
+            vec!["![[canal.webp|300]]", "[[deed.pdf]]"]
+        );
+        assert_eq!(at(text, &ms, &Mark::Embed), vec!["![[canal.webp|300]]"]);
     }
 
     #[test]
