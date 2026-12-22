@@ -163,7 +163,7 @@ def build(res: Path, author: str):
                     [r(stats.mean([x["f1"] for x in arm(a, w)]), 3) for a in ARMS] +
                     [f"{ratio(s['median'])} ({ratio(s['lo'])} to {ratio(s['hi'])})"])
     t["levels"] = table(["level"] + [f"tokens, {LABELS[a]}" for a in ARMS] + [f"F1, {LABELS[a]}" for a in ARMS] +
-                        ["ratio, careful grep / Lorewright (text) (95% CI)"], body)
+                        ["ratio, link-aware grep / Lorewright (text) (95% CI)"], body)
     body = []
     for f in FAMILIES:
         w = lambda x, f=f: x["family"] == f
