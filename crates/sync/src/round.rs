@@ -7,69 +7,13 @@
 //! What it will never do: force-push, commit a file it wasn't given (edits made in other programs
 //! stay uncommitted until published by hand), delete anything, or leave a half-done merge behind.
 //! Backups and leftovers ([`git::NEVER_PUBLISHED`]) never show among the changes at all.
-//!
-//! Settings live in the vault, in `.lorewright/sync.toml`:
-//!
-//! ```toml
-//! auto = true          # sync in the background while the app is open (off unless set)
-//! every_minutes = 5    # how often
-//! commit = true        # commit the notes saved in the app (else only pull and push)
-//! push = true          # publish commits (else only bring changes in)
-//! remote = "origin"    # the remote to publish to (else GitHub's, the upstream, or origin)
-//! ```
 
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
+use lorewright_sync_api::{Report, SafetyRef};
 
 use crate::git::{self, run};
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
-#[serde(default)]
-pub struct Settings {
-    pub auto: bool,
-    pub every_minutes: u64,
-    pub commit: bool,
-    pub push: bool,
-    /// The remote to publish to, by name. Unset: see [`git::publish_remote`].
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remote: Option<String>,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Settings {
-            auto: false,
-            every_minutes: 5,
-            commit: true,
-            push: true,
-            remote: None,
-        }
-    }
-}
-
-impl Settings {
-    pub fn path(root: &Path) -> std::path::PathBuf {
-        root.join(".lorewright").join("sync.toml")
-    }
-
-    pub fn load(root: &Path) -> Settings {
-        std::fs::read_to_string(Self::path(root))
-            .ok()
-            .and_then(|t| toml::from_str(&t).ok())
-            .unwrap_or_default()
-    }
-
-    pub fn save(&self, root: &Path) -> Result<(), String> {
-        let p = Self::path(root);
-        if let Some(dir) = p.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        let text = toml::to_string(self).map_err(|e| e.to_string())?;
-        std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))
-    }
-}
 
 /// Errors the checker finds in the vault on disk, with the rules installed now: sync's push gate.
 pub fn checker_errors(root: &Path) -> usize {
@@ -90,50 +34,6 @@ pub struct Round {
     /// The commit message; made from the file names when empty.
     pub message: String,
     pub push: bool,
-}
-
-/// What a round did, for the status light and the log.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-pub struct Report {
-    /// Lock files moved aside (left by a git that crashed).
-    pub unlocked: Vec<String>,
-    /// The remote couldn't be reached: commits wait for the next round.
-    pub offline: bool,
-    /// Commits brought in.
-    pub pulled: usize,
-    /// The ref holding where the branch was before changes came in, to go back to.
-    pub safety_ref: Option<String>,
-    /// Files committed.
-    pub committed: usize,
-    /// Commits published.
-    pub pushed: usize,
-    /// Why something waited (a conflict, checker errors, git refusing).
-    pub waiting: Vec<String>,
-}
-
-impl Report {
-    /// One line for the title bar or the log.
-    pub fn line(&self) -> String {
-        let mut said = Vec::new();
-        if self.offline {
-            said.push("offline: will try again".to_string());
-        }
-        if self.pulled > 0 {
-            said.push(format!("brought in {}", self.pulled));
-        }
-        if self.committed > 0 {
-            said.push(format!("saved {} file(s)", self.committed));
-        }
-        if self.pushed > 0 {
-            said.push(format!("published {}", self.pushed));
-        }
-        said.extend(self.waiting.iter().cloned());
-        if said.is_empty() {
-            "in step".into()
-        } else {
-            said.join("; ")
-        }
-    }
 }
 
 /// Lock files older than this were left by a git that died, not one still running.
@@ -189,8 +89,8 @@ fn fresh_safety_ref(root: &Path) -> String {
         .expect("some name is free")
 }
 
-/// Safety refs left before changes came in, newest first: `(ref, commit, when)`.
-pub fn safety_refs(root: &Path) -> Vec<(String, String, String)> {
+/// Safety refs left before changes came in, newest first.
+pub fn safety_refs(root: &Path) -> Vec<SafetyRef> {
     run(
         root,
         &[
@@ -204,11 +104,11 @@ pub fn safety_refs(root: &Path) -> Vec<(String, String, String)> {
     .lines()
     .filter_map(|l| {
         let mut p = l.split('\t');
-        Some((
-            p.next()?.to_string(),
-            p.next()?.to_string(),
-            p.next()?.to_string(),
-        ))
+        Some(SafetyRef {
+            name: p.next()?.to_string(),
+            commit: p.next()?.to_string(),
+            subject: p.next()?.to_string(),
+        })
     })
     .collect()
 }
@@ -553,21 +453,6 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap()
-    }
-
-    #[test]
-    fn settings_round_trip() {
-        let tmp = std::env::temp_dir().join(format!("lw-sync-set-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        assert_eq!(Settings::load(&tmp), Settings::default());
-        let s = Settings {
-            auto: true,
-            every_minutes: 10,
-            ..Default::default()
-        };
-        s.save(&tmp).unwrap();
-        assert_eq!(Settings::load(&tmp), s);
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     /// The publish hooks are told which files the outgoing commits change.
