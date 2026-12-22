@@ -351,4 +351,5 @@ broken-link-body = "off"   # off, warning or error
 alias-clash = "error"
 ```
 
-Errors block a change that would add more of them (unless `--force`); warnings never do.
+Errors block a change that would add more of them (unless `--force`); warnings never do, and their rules don't
+run for an edit at all, so a slow one costs only a `check`.

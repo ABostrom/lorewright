@@ -1713,7 +1713,7 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
     let errors = cx
         .schema
         .as_ref()
-        .map(|s| lorewright_core::check::error_count(&check(&cx.vault, s)));
+        .map(|s| lorewright_core::check::error_count(&lorewright_core::check::check_errors(&cx.vault, s)));
     if cx.json {
         println!(
             "{}",
