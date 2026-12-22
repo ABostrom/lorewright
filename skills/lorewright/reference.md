@@ -1742,15 +1742,16 @@ lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]
 
 Everything goes in as one change: checked first, refused if it adds checker errors (unless --force), and `lorewright undo` takes it back
 
-- `<importer>`: markdown, json, or one a plugin adds. Leave it out to list them
+- `<importer>`: markdown, json, worldanvil, or one a plugin adds. Leave it out to list them
 - `<source>`: The file or folder to read from
-- `--opt <key=value>`: A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note|text]]` (repeatable)
+- `--opt <key=value>`: A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`, or for World Anvil articles the vault has no trait for; `flat=yes` to file notes where their trait usually lives, not in the source's folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note|text]]` (repeatable)
 - `--update`: Set the fields and replace the text of notes the vault already has (otherwise they are skipped)
 
 ```
 lorewright import markdown ../old-notes --opt trait=character --dry-run
 lorewright import json out/json/lore.json
 lorewright import json out/json --update
+lorewright import worldanvil my-world.zip --dry-run
 ```
 
 Changes: notes in the vault (checked, journalled: `lorewright undo` takes it back; --dry-run shows the diff). From: plugin exchange.

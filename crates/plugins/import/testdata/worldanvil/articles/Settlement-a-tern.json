@@ -1,0 +1,113 @@
+{
+ "id": "a-tern",
+ "title": "Tern’s Rest",
+ "slug": "tern’s rest",
+ "state": "public",
+ "isWip": false,
+ "isDraft": false,
+ "entityClass": "Settlement",
+ "icon": null,
+ "url": "https://www.worldanvil.com/w/reach/a/x",
+ "subscribergroups": [],
+ "folderId": "-1",
+ "tags": "#harbour #cold coast",
+ "creationDate": {
+  "date": "2024-03-01 08:15:00.000000",
+  "timezone_type": 3,
+  "timezone": "UTC"
+ },
+ "updateDate": {
+  "date": "2026-01-10 08:15:00.000000",
+  "timezone_type": 3,
+  "timezone": "UTC"
+ },
+ "publicationDate": {
+  "date": "2024-03-01 08:15:00.000000",
+  "timezone_type": 3,
+  "timezone": "UTC"
+ },
+ "templateType": "settlement",
+ "world": {
+  "id": "w-1",
+  "title": "The Reach",
+  "entityClass": "World",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "author": {
+  "id": "u-1",
+  "title": "someone",
+  "entityClass": "User",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "editURL": "https://x",
+ "wordcount": 12,
+ "likes": 3,
+ "views": 90,
+ "content": "[h1]Arrival[/h1]\n[p]The road from @[the Vale](location:a-vale) ends at the [b]sea gate[/b]. Ask for @[Mara](person:a-mara).[/p]\n[ul]\n- Nets\n-- Mended ones\n- Salt [sic][/ul]\n[quote]No tide takes us.|Mara Voss[/quote]\n[img:7001|center]\n[secret:s-gate]\n[subcontainer:g-1]The gate is [b]false[/b].[/subcontainer]\n/* rewrite this */",
+ "scrapbook": "[h1]Idea[/h1]\n# loose\nMaybe it sinks.",
+ "authornotes": "Draft two.",
+ "seeded": null,
+ "displaySidebar": true,
+ "allowComments": true,
+ "success": true,
+ "coverSource": "cover",
+ "cover": {
+  "id": "7001",
+  "title": "Tern",
+  "entityClass": "Image",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null,
+  "url": "https://example.invalid/uploads/tern (1).webp"
+ },
+ "portrait": null,
+ "category": {
+  "id": "c-north",
+  "title": "The North",
+  "entityClass": "Category",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "type": {
+  "id": "t2",
+  "title": "Village",
+  "entityClass": "LocationType",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "parent": {
+  "id": "a-vale",
+  "title": "The Vale",
+  "entityClass": "Location",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "organization": {
+  "id": "a-order",
+  "title": "The Order",
+  "entityClass": "Organization",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "person": {
+  "id": "a-mara",
+  "title": "Mara Voss",
+  "entityClass": "Person",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "population": "About 300",
+ "alternativename": "Ternhold, The Rest",
+ "geography": "[table][tr][th]Quarter[/th][th]Folk[/th][/tr][tr][td]Low[/td][td]@[Mara Voss](person:a-mara)[secret:s-low][/td][/tr][/table]",
+ "climate": "Wet and cold",
+ "demonym": "Terner"
+}

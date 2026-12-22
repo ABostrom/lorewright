@@ -1,5 +1,5 @@
 //! The sources Lorewright brings to `lorewright import`: a folder of Markdown (such as an Obsidian
-//! vault) and a `lorewright export json` file. Each only reads, and returns notes as data; making them
+//! vault), a `lorewright export json` file, and a World Anvil world export. Each only reads, and returns notes as data; making them
 //! one checked, undoable change is Lorewright's own (`crates/exchange`).
 
 use std::collections::BTreeMap;
@@ -8,9 +8,11 @@ use lorewright_plugin::{Importer, Info, Kind, Plugin};
 
 mod json;
 mod markdown;
+mod worldanvil;
 
 pub use json::{from_export, import_json};
 pub use markdown::import_markdown;
+pub use worldanvil::import_worldanvil;
 
 pub struct Import;
 pub static IMPORT: Import = Import;
@@ -20,7 +22,7 @@ impl Plugin for Import {
         Info::new(
             "import",
             "Import formats",
-            "Sources for `lorewright import`: a folder of Markdown and a JSON export",
+            "Sources for `lorewright import`: a folder of Markdown, a JSON export, a World Anvil export",
             Kind::Tool,
         )
     }
@@ -36,6 +38,11 @@ impl Plugin for Import {
                 "json",
                 "lore.json as `lorewright export json` writes it, so an export comes back in",
                 &import_json,
+            ),
+            Importer::new(
+                "worldanvil",
+                "a World Anvil world export (JSON), zipped or not: each article and timeline entry a note, secrets kept behind the screen",
+                &import_worldanvil,
             ),
         ]
     }

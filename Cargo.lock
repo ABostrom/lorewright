@@ -4671,6 +4671,7 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-site",
  "lorewright-source",
+ "lorewright-vault-rules",
  "regex",
  "serde_json",
 ]
@@ -4770,6 +4771,8 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+ "lorewright-source",
+ "regex",
  "serde_json",
 ]
 

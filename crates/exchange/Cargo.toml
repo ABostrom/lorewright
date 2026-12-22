@@ -18,3 +18,4 @@ lorewright-export = { path = "../plugins/export" }
 lorewright-gm-notes = { path = "../plugins/gm-notes" }
 lorewright-import = { path = "../plugins/import" }
 lorewright-knowledge = { path = "../plugins/knowledge" }
+lorewright-vault-rules = { path = "../plugins/vault-rules" }

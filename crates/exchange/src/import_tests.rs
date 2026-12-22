@@ -241,3 +241,54 @@ fn pictures_go_to_images_and_never_over_another() {
     let _ = std::fs::remove_dir_all(&src);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A World Anvil export through the whole of it: no finding for the checker, and nothing the author
+/// alone saw in what the public reads.
+#[test]
+fn a_world_anvil_export_comes_in_sound_and_keeps_its_secrets() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let formats = lorewright_plugin::Plugins::new(vec![
+        &lorewright_import::IMPORT,
+        &lorewright_gm_notes::GM_NOTES,
+        &lorewright_vault_rules::VAULT_RULES,
+    ]);
+    let on = formats.installed(&Default::default(), None).into_snapshot();
+    let _on = lorewright_core::snapshot::pin(on.settled());
+    let root = folder(
+        "anvil",
+        &[("docs/Home.md", "---\ncomponents: [essay]\n---\nHome.\n")],
+    );
+    let v = Vault::open(&root).unwrap();
+    let s = Schema::load(&here.join("../plugins/rpg-pack/types")).unwrap();
+    let source = here.join("../plugins/import/testdata/worldanvil");
+    let read = importers().into_iter().find(|i| i.name == "worldanvil").unwrap();
+    let items = super::read(&read, &v, Some(&s), &source, &Default::default()).unwrap();
+    let mut ops = Ops::new(&v, Some(&s), "import worldanvil");
+    let r = stage(&mut ops, &items, false);
+    assert_eq!((r.created.len(), r.skipped.len()), (13, 0), "{:?}", r.skipped);
+    ops.plan().commit(lorewright_core::Gate::Warn, None).unwrap();
+
+    let back = Vault::open(&root).unwrap();
+    let found = lorewright_core::check::check(&back, &s);
+    assert!(found.is_empty(), "{found:?}");
+    use crate::export::{Selection, Trust, to_json};
+    let public = to_json(&Selection::new(&back, None, Trust::Public, None).unwrap()).to_string();
+    assert!(public.contains("sea gate"));
+    for secret in [
+        "drowned bell",
+        "is **false**",
+        "rewrite this",
+        "They know",
+        "Draft two",
+        "Maybe it sinks",
+        "Drowning",
+        "She swore",
+        "The sea wins",
+        "or so Mara says",
+        "Old Voss",
+        "Tide Lamp",
+    ] {
+        assert!(!public.contains(secret), "{secret}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

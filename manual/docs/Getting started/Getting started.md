@@ -4,6 +4,7 @@ status: done
 summary: Install the app, open a vault, take the tour
 order: 1
 pages:
+  - "[[Bring a world from World Anvil]]"
   - "[[Coming from Obsidian]]"
   - "[[Install Lorewright]]"
   - "[[Make your first typed note]]"
