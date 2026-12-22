@@ -159,6 +159,35 @@ impl Drop for Desk<'_> {
     }
 }
 
+/// Live mode is the same editor seen through a gap: typing, moving from block to block, undo and
+/// saving all work as in Markdown mode, and a click on a drawn block goes to what was clicked.
+#[gpui_kit::test]
+fn live_mode_types_in_place(cx: &mut TestAppContext) {
+    let mut d = desk("live", &[], cx);
+    let note = "---\nstatus: draft\n---\n# Ash\n\nA **grim** city.\n\n- salt\n- iron\n";
+    d.outside("A.md", Some(note));
+    d.editor
+        .update_in(d.cx, |e, window, cx| e.set_mode(Mode::Live, window, cx));
+    d.cx.run_until_parked();
+    // It starts in the text, not in the fields.
+    d.type_("X");
+    assert_eq!(d.shown(), note.replace("# Ash", "X# Ash"));
+    // Down through a blank line into the paragraph, which is drawn until the cursor is in it.
+    d.cx.simulate_keystrokes("down down end");
+    d.type_(" Old");
+    let typed = note.replace("# Ash", "X# Ash").replace("city.", "city. Old");
+    assert_eq!(d.shown(), typed);
+    let place = d.editor.read_with(d.cx, |e, _| e.live_spot_of("iron")).unwrap();
+    d.cx.simulate_click(place, Default::default());
+    d.cx.simulate_keystrokes("end");
+    d.type_("!");
+    assert_eq!(d.shown(), typed.replace("- iron", "- iron!"));
+    d.pause();
+    assert_eq!(d.disk("A.md"), Some(typed.replace("- iron", "- iron!")));
+    d.cx.simulate_keystrokes("secondary-z");
+    assert_eq!(d.shown(), typed);
+}
+
 #[gpui_kit::test]
 fn a_reload_keeps_what_is_typed(cx: &mut TestAppContext) {
     let mut d = desk("reload", &[], cx);

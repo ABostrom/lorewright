@@ -1,4 +1,4 @@
-//! Centre panel: the note itself. Preview, Split or Markdown, saving as you type.
+//! Centre panel: the note itself. Preview, Live, Split or Markdown, saving as you type.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +13,8 @@ use gpui_kit::*;
 use crate::state::drafts::{self, Clash};
 use crate::state::{Lore, LoreEvent, find_again, name_of};
 use crate::wikilinks;
+
+mod live;
 
 actions!(note_editor, [GoToHeading, NoteFromSelection]);
 
@@ -30,6 +32,8 @@ pub struct RunOnSelection {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Preview,
+    /// The preview, typed in: see [`live`].
+    Live,
     Split,
     Markdown,
 }
@@ -54,6 +58,9 @@ pub struct NoteEditor {
     /// Lower-case note name (and alias) -> its traits, for colouring and checking links.
     targets: std::collections::HashMap<String, Vec<String>>,
     decorations: Option<gpui_kit::component::input::TextDecorationCollection>,
+    /// Bold, italic and the rest shown as such where they're typed, in Live mode.
+    emphasis: Option<gpui_kit::component::input::TextDecorationCollection>,
+    live: live::Live,
     /// A heading to show once the next note loads (from a `[[Note#Heading]]` link).
     jump: Option<String>,
     preview_scroll: ScrollHandle,
@@ -236,6 +243,8 @@ impl NoteEditor {
             fields,
             targets: Default::default(),
             decorations: None,
+            emphasis: None,
+            live: Default::default(),
             jump: None,
             preview_scroll: ScrollHandle::new(),
             tab,
@@ -251,6 +260,10 @@ impl NoteEditor {
             _subs: subs,
         };
         this.refresh_names(cx);
+        // Tests must not depend on how the app was left on this machine.
+        if !cfg!(test) && crate::config::live() {
+            this.show_mode(Mode::Live, window, cx);
+        }
         match open {
             Some(i) => {
                 let rel = this.path_of(i, cx);
@@ -437,6 +450,20 @@ impl NoteEditor {
         use gpui_kit::component::input::TextDecoration;
         use gpui_kit::{FontStyle, FontWeight, HighlightStyle, UnderlineStyle};
         let text = self.text(cx);
+        // First, as the first collection made wins: marks go faint even on a coloured link.
+        let emphasis = match self.mode {
+            Mode::Live => live::emphasis(&text, false, cx),
+            _ => Vec::new(),
+        };
+        match &self.emphasis {
+            Some(d) => d.set(emphasis, cx),
+            None => {
+                let d = self
+                    .editor
+                    .update(cx, |e, cx| e.create_decorations_collection(emphasis, cx));
+                self.emphasis = Some(d);
+            }
+        }
         let lore = self.lore.read(cx);
         let marks = crate::highlight::marks(&text, lore.schema.as_deref(), &self.targets);
         let wavy = |c: gpui_kit::Hsla| HighlightStyle {
@@ -452,7 +479,7 @@ impl NoteEditor {
             color: Some(c),
             ..Default::default()
         };
-        let out: Vec<TextDecoration> = marks
+        let mut out: Vec<TextDecoration> = marks
             .into_iter()
             .map(|(range, mark)| {
                 let style = match mark {
@@ -494,6 +521,9 @@ impl NoteEditor {
                 TextDecoration::new(range, style)
             })
             .collect();
+        if self.mode == Mode::Live {
+            out.extend(live::emphasis(&text, true, cx));
+        }
         match &self.decorations {
             Some(d) => d.set(out, cx),
             None => {
@@ -687,11 +717,28 @@ impl NoteEditor {
     }
 
     pub fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        self.mode = mode;
+        self.show_mode(mode, window, cx);
         if mode != Mode::Preview {
             self.editor.read(cx).focus_handle(cx).focus(window, cx);
         }
+    }
+
+    fn show_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        let was = std::mem::replace(&mut self.mode, mode);
+        if (was == Mode::Live) != (mode == Mode::Live) {
+            self.fit_editor(mode == Mode::Live, window, cx);
+            self.decorate(cx);
+        }
         cx.notify();
+    }
+
+    /// The mode was picked by the user, so it is how notes open from now on (Live or not).
+    fn pick_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_mode = None;
+        self.set_mode(mode, window, cx);
+        if !cfg!(test) {
+            crate::config::set_live(mode == Mode::Live);
+        }
     }
 
     /// A note just made: show its text (Split, unless already editing) with the cursor on the line
@@ -725,11 +772,12 @@ impl NoteEditor {
 
     pub fn cycle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = match self.mode {
-            Mode::Preview => Mode::Split,
+            Mode::Preview => Mode::Live,
+            Mode::Live => Mode::Split,
             Mode::Split => Mode::Markdown,
             Mode::Markdown => Mode::Preview,
         };
-        self.set_mode(next, window, cx);
+        self.pick_mode(next, window, cx);
     }
 
     fn text(&self, cx: &App) -> String {
@@ -831,6 +879,10 @@ impl NoteEditor {
         self.status = "".into();
         let text = self.agreed.clone();
         self.editor.update(cx, |e, cx| e.set_value(text, window, cx));
+        if self.mode == Mode::Live {
+            self.leave_fields(cx);
+            self.live.scroll.set_offset(point(px(0.), px(0.)));
+        }
         self.decorate(cx);
         self.preview_scroll.set_offset(point(px(0.), px(0.)));
         // Following a link in the preview drops the clicked text, and focus with it; keep the
@@ -1004,12 +1056,78 @@ impl NoteEditor {
         }
     }
 
+    /// The note's Markdown, filling the panel.
+    fn source(&self, cx: &mut Context<Self>) -> Div {
+        let input = self.markdown_editor(cx).bordered(false).h_full();
+        self.follows_links(input, cx).size_full()
+    }
+
+    /// `input` so that Ctrl+click (Cmd+click on a Mac) on a link opens the note it names.
+    fn follows_links(&self, input: Editor, cx: &mut Context<Self>) -> Div {
+        div()
+            .size_full()
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseUpEvent, window, cx| {
+                    if ev.modifiers.secondary(cx) {
+                        this.follow_at_cursor(window, cx);
+                    }
+                }),
+            )
+            .child(input)
+    }
+
+    /// The text field the note is typed in, in every mode that has one.
+    fn markdown_editor(&self, cx: &mut Context<Self>) -> Editor {
+        let me = cx.entity().downgrade();
+        // The plugins' actions offered on the selection first (make it a claim...), then the
+        // usual Cut, Copy, Paste.
+        Editor::new(&self.editor).context_menu(move |mut menu, _window, cx| {
+            let (offered, range) = me
+                .upgrade()
+                .map(|e| e.read(cx).selection_actions(cx))
+                .unwrap_or_default();
+            let selected = !range.is_empty();
+            for a in &offered {
+                menu = menu.menu(
+                    a.label.clone(),
+                    Box::new(RunOnSelection {
+                        id: a.id.to_string(),
+                        start: range.start,
+                        end: range.end,
+                    }),
+                );
+            }
+            if !offered.is_empty() {
+                menu = menu.separator();
+            }
+            gpui_kit::component::input::default_context_menu(
+                menu,
+                gpui_kit::base::input::InputContextMenuCapabilities::new().selection(selected),
+            )
+        })
+    }
+
     fn preview(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text(cx);
         let body = self.drawn_body(lorewright_core::note::split_frontmatter(&text).1, cx);
+        let source = self.to_shown(&body, cx);
+        let view = TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), source).selectable(true);
+        let view = self.dress(view, cx);
+        div()
+            .id("preview-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.preview_scroll)
+            .child(div().px_6().py_4().max_w(px(860.)).child(view))
+    }
+
+    /// Markdown as notes are written, made into Markdown a `TextView` can draw: links to notes,
+    /// embeds, callouts.
+    fn to_shown(&self, body: &str, cx: &App) -> String {
         let lore_r = self.lore.read(cx);
-        let source = wikilinks::to_markdown_with(
-            &body,
+        wikilinks::to_markdown_with(
+            body,
             &|t| {
                 lore_r
                     .vault
@@ -1027,71 +1145,64 @@ impl NoteEditor {
                 }
             },
             &|t| lore_r.vault.as_ref().is_none_or(|v| v.resolve(t).is_some()),
-        );
+        )
+    }
+
+    /// Pictures from the vault, and links that open notes and show what they reach.
+    fn dress(&self, view: TextView, cx: &mut Context<Self>) -> TextView {
         let lore = self.lore.clone();
         let me = cx.entity().downgrade();
-        div()
-            .id("preview-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.preview_scroll)
-            .child(
-                div().px_6().py_4().max_w(px(860.)).child(
-                    TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), source)
-                        .selectable(true)
-                        .image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
-                            Some(p) => ImageSource::from(p),
-                            None => ImageSource::from(uri.to_string()),
-                        })
-                        .link_tooltip({
-                            let lore = lore.clone();
-                            move |url, _, cx| {
-                                let peek = wikilinks::target_of(url)
-                                    .and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
-                                    .unwrap_or_else(|| crate::hover::Peek {
-                                        title: url.to_string(),
-                                        about: "Opens in your browser".into(),
-                                        excerpt: String::new(),
-                                    });
-                                crate::hover::PeekCard::view(peek, cx)
-                            }
-                        })
-                        .on_link_click(move |url, ev, window, cx| {
-                            // Ctrl click (Cmd on a Mac): open the note in a new tab.
-                            if ev.modifiers().secondary(cx)
-                                && let Some(target) = wikilinks::target_of(url)
-                                && !target.starts_with('#')
-                                && lore.update(cx, |l, cx| l.follow_in_tab(&target, cx))
-                            {
-                                return;
-                            }
-                            if let Some(target) = wikilinks::target_of(url) {
-                                // The clicked text goes away with the note; keep the keyboard here.
-                                let _ = me.update(cx, |e, cx| e.focus_handle.focus(window, cx));
-                                if let Some((name, h)) = target.split_once('#') {
-                                    // `[[#Heading]]` is in this note; `[[Note#Heading]]` once it opens.
-                                    let here = name.trim().is_empty();
-                                    let _ = me.update(cx, |e, cx| {
-                                        if here {
-                                            e.jump_to_heading(h, window, cx)
-                                        } else {
-                                            e.jump = Some(h.to_string())
-                                        }
-                                    });
-                                }
-                                let found = lore.update(cx, |l, cx| l.follow(&target, cx));
-                                // A note not written yet: offer to create it, as Obsidian does.
-                                if !found && !target.starts_with('#') {
-                                    let name = target.split(['#', '^', '|']).next().unwrap_or("");
-                                    let name = name.rsplit('/').next().unwrap_or(name).trim();
-                                    crate::switcher::open_new_named(lore.clone(), name, window, cx);
-                                }
-                            } else {
-                                cx.open_url(url);
-                            }
-                        }),
-                ),
-            )
+        view.image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
+            Some(p) => ImageSource::from(p),
+            None => ImageSource::from(uri.to_string()),
+        })
+        .link_tooltip({
+            let lore = lore.clone();
+            move |url, _, cx| {
+                let peek = wikilinks::target_of(url)
+                    .and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
+                    .unwrap_or_else(|| crate::hover::Peek {
+                        title: url.to_string(),
+                        about: "Opens in your browser".into(),
+                        excerpt: String::new(),
+                    });
+                crate::hover::PeekCard::view(peek, cx)
+            }
+        })
+        .on_link_click(move |url, ev, window, cx| {
+            // Ctrl click (Cmd on a Mac): open the note in a new tab.
+            if ev.modifiers().secondary(cx)
+                && let Some(target) = wikilinks::target_of(url)
+                && !target.starts_with('#')
+                && lore.update(cx, |l, cx| l.follow_in_tab(&target, cx))
+            {
+                return;
+            }
+            if let Some(target) = wikilinks::target_of(url) {
+                // The clicked text goes away with the note; keep the keyboard here.
+                let _ = me.update(cx, |e, cx| e.focus_handle.focus(window, cx));
+                if let Some((name, h)) = target.split_once('#') {
+                    // `[[#Heading]]` is in this note; `[[Note#Heading]]` once it opens.
+                    let here = name.trim().is_empty();
+                    let _ = me.update(cx, |e, cx| {
+                        if here {
+                            e.jump_to_heading(h, window, cx)
+                        } else {
+                            e.jump = Some(h.to_string())
+                        }
+                    });
+                }
+                let found = lore.update(cx, |l, cx| l.follow(&target, cx));
+                // A note not written yet: offer to create it, as Obsidian does.
+                if !found && !target.starts_with('#') {
+                    let name = target.split(['#', '^', '|']).next().unwrap_or("");
+                    let name = name.rsplit('/').next().unwrap_or(name).trim();
+                    crate::switcher::open_new_named(lore.clone(), name, window, cx);
+                }
+            } else {
+                cx.open_url(url);
+            }
+        })
     }
 }
 
@@ -1175,7 +1286,7 @@ impl Panel for NoteEditor {
 }
 
 impl Render for NoteEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mode = self.mode;
         let clash_bar = self.clash_bar(cx);
         let path = self.rel.as_deref().unwrap_or("");
@@ -1235,6 +1346,12 @@ impl Render for NoteEditor {
                             .selected(mode == Mode::Preview),
                     )
                     .child(
+                        Button::new("m-live")
+                            .label("Live")
+                            .tooltip("The preview, but you can type in it")
+                            .selected(mode == Mode::Live),
+                    )
+                    .child(
                         Button::new("m-split")
                             .label("Split")
                             .selected(mode == Mode::Split),
@@ -1247,61 +1364,21 @@ impl Render for NoteEditor {
                     .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
                         let mode = match clicked.first() {
                             Some(0) => Mode::Preview,
-                            Some(1) => Mode::Split,
+                            Some(1) => Mode::Live,
+                            Some(2) => Mode::Split,
                             _ => Mode::Markdown,
                         };
-                        this.set_mode(mode, window, cx);
+                        this.pick_mode(mode, window, cx);
                     })),
             );
 
-        // Ctrl+click (Cmd+click on a Mac) on a link in the Markdown opens the note it names.
-        let me = cx.entity().downgrade();
-        let source = || {
-            let menu_me = me.clone();
-            let me = me.clone();
-            div()
-                .size_full()
-                .on_mouse_up(MouseButton::Left, move |ev: &MouseUpEvent, window, cx| {
-                    if ev.modifiers.secondary(cx) {
-                        let _ = me.update(cx, |this, cx| this.follow_at_cursor(window, cx));
-                    }
-                })
-                .child(Editor::new(&self.editor).bordered(false).h_full().context_menu({
-                    // The plugins' actions offered on the selection first (make it a claim...),
-                    // then the usual Cut, Copy, Paste.
-                    let me = menu_me.clone();
-                    move |mut menu, _window, cx| {
-                        let (offered, range) = me
-                            .upgrade()
-                            .map(|e| e.read(cx).selection_actions(cx))
-                            .unwrap_or_default();
-                        let selected = !range.is_empty();
-                        for a in &offered {
-                            menu = menu.menu(
-                                a.label.clone(),
-                                Box::new(RunOnSelection {
-                                    id: a.id.to_string(),
-                                    start: range.start,
-                                    end: range.end,
-                                }),
-                            );
-                        }
-                        if !offered.is_empty() {
-                            menu = menu.separator();
-                        }
-                        gpui_kit::component::input::default_context_menu(
-                            menu,
-                            gpui_kit::base::input::InputContextMenuCapabilities::new().selection(selected),
-                        )
-                    }
-                }))
-        };
         let content = match mode {
             Mode::Preview => div().size_full().child(self.preview(cx)).into_any_element(),
-            Mode::Markdown => source().into_any_element(),
+            Mode::Live => self.live_view(window, cx),
+            Mode::Markdown => self.source(cx).into_any_element(),
             Mode::Split => h_flex()
                 .size_full()
-                .child(div().flex_1().h_full().min_w_0().child(source()))
+                .child(div().flex_1().h_full().min_w_0().child(self.source(cx)))
                 .child(div().w(px(1.)).h_full().bg(cx.theme().border))
                 .child(div().flex_1().h_full().min_w_0().child(self.preview(cx)))
                 .into_any_element(),

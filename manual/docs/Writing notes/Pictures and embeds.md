@@ -13,7 +13,7 @@ so `images/` is a convention, not a rule.
 
 ## Details
 
-- Pictures are shown in Preview and Split modes, in [[Hover previews]], on the website and in
+- Pictures are shown in Preview, Live and Split modes, in [[Hover previews]], on the website and in
   handouts. The [[Content Browser]]'s tile view shows each note's first picture (else its place map).
 - A picture that can't be found is reported by the checker as a broken link.
 - The map's crops at the top of placed notes (`images/maps/places/`) are written by

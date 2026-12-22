@@ -20,6 +20,9 @@ struct Config {
     /// The top bar hidden (its menu then sits in the bottom bar).
     #[serde(default)]
     hide_top_bar: bool,
+    /// Notes were last edited in Live mode, so they open in it.
+    #[serde(default)]
+    live: bool,
 }
 
 fn config_file() -> Option<PathBuf> {
@@ -97,6 +100,19 @@ pub fn set_top_bar_hidden(hidden: bool) {
     let mut c = load();
     c.hide_top_bar = hidden;
     store(&c);
+}
+
+/// Whether notes open in Live mode: they do once it has been picked, until another mode is.
+pub fn live() -> bool {
+    load().live
+}
+
+pub fn set_live(live: bool) {
+    let mut c = load();
+    if c.live != live {
+        c.live = live;
+        store(&c);
+    }
 }
 
 /// Where panels keep how they were left.
