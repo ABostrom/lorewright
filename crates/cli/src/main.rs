@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod agents;
+mod init;
 mod package;
+mod words;
 
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
@@ -29,7 +31,7 @@ use serde_json::{Value as Json, json};
     long_about = "Typed Markdown vault tools: read, find, link, check and change the notes of a Lorewright vault.\n\nStart here (people and AI agents alike): `lorewright commands` lists every command with one line each, `lorewright <command> --help` explains one with examples, and `lorewright commands --json` gives all of it machine-readably. `lorewright agents --write` puts a skill for Claude, Codex and Gemini into the vault."
 )]
 struct Cli {
-    /// The vault's repo root (holds docs/ and .types/).
+    /// The vault's folder: it holds .types/, and the notes in docs/ or, without one, anywhere in it.
     #[arg(long, global = true, default_value = ".", value_name = "path")]
     root: PathBuf,
     /// Machine-readable output.
@@ -59,6 +61,19 @@ enum Cmd {
     Commands {
         /// Only this command (`get`, `maps place`): its full help.
         name: Vec<String>,
+    },
+    /// Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off.
+    /// The folder may hold notes already, in docs/ or at its top level; they stay where they are.
+    #[command(
+        after_help = "Presets:\n  lore  character, event, faction, region, settlement\n  wiki  page, decision, guide, for documentation and notes on software\n\nExamples:\n  lorewright init\n  lorewright init --preset wiki --type page\n  lorewright --root ../handbook init --preset wiki --dry-run"
+    )]
+    Init {
+        /// What the vault is for: lore or wiki.
+        #[arg(long, default_value = "lore", value_name = "lore|wiki")]
+        preset: String,
+        /// Give this trait to every note that has none (`lorewright undo` takes it back).
+        #[arg(long = "type", value_name = "trait")]
+        type_: Option<String>,
     },
     /// The agent skill for this vault: a SKILL.md (the Agent Skills format Claude Code, Codex,
     /// Gemini CLI, Cursor and others read) and a reference.md listing every command in full.
@@ -349,7 +364,9 @@ enum Cmd {
         check: bool,
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
-    #[command(after_help = "Examples:\n  lorewright rules --json")]
+    #[command(
+        after_help = "Set levels in .lorewright/rules.toml, by id, as off, warning or error:\n  [rules]\n  broken-link-body = \"off\"\n\nExamples:\n  lorewright rules --json"
+    )]
     Rules,
     /// The callout types the switched-on plugins give meaning to (`[!truth]`...).
     #[command(
@@ -626,6 +643,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     // These need no vault: they describe the CLI (and read plugin switches if there is one).
     match &cli.cmd {
         Cmd::Commands { name } => return cmd_commands(&cli, name),
+        Cmd::Init { preset, type_ } => return cmd_init(&cli, preset, type_.as_deref()),
         Cmd::Agents {
             write,
             for_,
@@ -833,7 +851,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Hooks => cmd_hooks(&cx),
         Cmd::Settings { plugin, set, reset } => cmd_settings(&cx, plugin.as_deref(), &set, reset),
         Cmd::Rules => cmd_rules(&cx),
-        Cmd::Package(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
+        Cmd::Package(_) | Cmd::Commands { .. } | Cmd::Agents { .. } | Cmd::Init { .. } => {
             unreachable!("handled before the vault opens")
         }
         Cmd::Plugin(words) => {
@@ -1071,7 +1089,11 @@ fn parse_sets(sets: &[String]) -> Res<Vec<(String, Vec<String>)>> {
 /// Plan a change, show it, and (unless --dry-run) commit it through the journal.
 fn change(cx: &Ctx, label: &str, f: impl FnOnce(&mut Ops) -> Res<()>) -> Res<ExitCode> {
     let pcx = cx.plugin("");
-    println!("{}", pcx.report_change(label, f)?);
+    let said = pcx.report_change(label, f)?;
+    for line in pcx.warnings.take() {
+        eprintln!("{line}");
+    }
+    println!("{said}");
     Ok(ExitCode::from(pcx.exit.get()))
 }
 
@@ -1494,7 +1516,7 @@ fn cmd_missing(cx: &Ctx, limit: usize) -> Res<ExitCode> {
             .collect::<Vec<_>>()
             .join("\n");
         let mut seen = Vec::new();
-        for t in links(&n.body).into_iter().chain(links(&fm)) {
+        for t in cx.vault.unwritten(n).into_iter().chain(links(&fm)) {
             if cx.vault.resolve(&t).is_some() || seen.contains(&t.to_lowercase()) {
                 continue;
             }
@@ -1742,11 +1764,15 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     } else {
         let journal = Journal::for_vault(&cx.root).map_err(|e| e.to_string())?;
         let gate = if cx.force { Gate::Warn } else { Gate::Block };
+        let worse = plan.worse();
         match plan.commit(gate, Some(&journal)) {
             Ok(_) => println!("notes: {} updated", files.len()),
             Err(e) => {
                 // The scripts read the notes, so they don't run on ones that weren't brought up to date.
-                trouble.push(e.to_string());
+                trouble.push(match (&e, worse) {
+                    (lorewright_core::tx::TxError::Worse { .. }, Some(why)) => why,
+                    _ => e.to_string(),
+                });
                 return Err(trouble.join("\n"));
             }
         }
@@ -2125,7 +2151,8 @@ fn cmd_hooks(cx: &Ctx) -> Res<ExitCode> {
 
 fn cmd_rules(cx: &Ctx) -> Res<ExitCode> {
     use lorewright_core::check::{Level, levels, rules, slug};
-    let set = levels(&cx.root)?;
+    let trouble = lorewright_core::check::levels_trouble(&cx.root);
+    let set = levels(&cx.root).unwrap_or_default();
     let rows: Vec<_> = rules()
         .iter()
         .map(|r| {
@@ -2144,8 +2171,9 @@ fn cmd_rules(cx: &Ctx) -> Res<ExitCode> {
             .iter()
             .map(|(id, kind, l, set)| json!({"id": id, "kind": kind, "level": name(*l), "set_by_vault": set}))
             .collect();
-        println!("{}", json!({"rules": o}));
+        println!("{}", json!({"rules": o, "trouble": trouble}));
     } else {
+        trouble.iter().for_each(|t| eprintln!("{t}"));
         for (id, _, l, set) in &rows {
             println!(
                 "{:<26} {}{}",
@@ -2164,6 +2192,9 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
         .as_ref()
         .ok_or("no .types/ folder: nothing to check against")?;
     let findings = check(&cx.vault, schema);
+    for t in lorewright_core::check::levels_trouble(&cx.root) {
+        eprintln!("{t}");
+    }
     let mut total = 0;
     let mut out = serde_json::Map::new();
     for kind in lorewright_core::check::order() {
@@ -2493,6 +2524,60 @@ fn cmd_commands(cli: &Cli, name: &[String]) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn cmd_init(cli: &Cli, preset: &str, type_: Option<&str>) -> Res<ExitCode> {
+    let traits = init::traits(preset);
+    if let Some(t) = type_.filter(|t| !traits.is_empty() && !traits.contains(t)) {
+        return Err(format!(
+            "the {preset} preset has no trait '{t}': {}",
+            traits.join(", ")
+        ));
+    }
+    let files = init::write(&cli.root, preset, cli.dry_run)?;
+    let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
+    let bare: Vec<String> = (vault.notes.iter())
+        .filter(|n| n.traits.is_empty())
+        .map(|n| n.rel.clone())
+        .collect();
+    if cli.json {
+        println!(
+            "{}",
+            json!({"status": if cli.dry_run { "dry-run" } else { "written" }, "files": files, "traits": traits,
+                   "notes": vault.notes.len(), "without_traits": bare.len()})
+        );
+    } else {
+        for f in &files {
+            println!("{} {f}", if cli.dry_run { "would write" } else { "written    " });
+        }
+    }
+    let (n, s) = (bare.len(), if bare.len() == 1 { "" } else { "s" });
+    match type_ {
+        _ if bare.is_empty() => {}
+        Some(t) if cli.dry_run => eprintln!("{n} note{s} without a trait would become `{t}`"),
+        Some(t) => {
+            let cx = Ctx {
+                root: cli.root.clone(),
+                schema: Some(Schema::load(&cli.root.join(".types"))?),
+                vault,
+                json: cli.json,
+                dry_run: false,
+                force: cli.force,
+                quiet: cli.quiet,
+            };
+            return change(&cx, "init", |ops| {
+                for rel in &bare {
+                    ops.retype(rel, &[t.to_string()], &[])?;
+                }
+                Ok(())
+            });
+        }
+        None => eprintln!(
+            "{n} note{s} without a trait, which `lorewright check` reports. To give them all one:\n  lorewright retype --add {} --where \"traits == ''\"",
+            traits.last().unwrap_or(&"page")
+        ),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_agents(
     cli: &Cli,
     write: bool,
@@ -2504,7 +2589,15 @@ fn cmd_agents(
     let list = catalogue(cli, generic);
     let vault = (!generic).then(|| agents::vault_name(&cli.root)).flatten();
     let (all, settings) = agent_plugins(cli, generic);
-    let skill = agents::skill_md(&list, &agents::plugin_recipes(&all, &settings), vault.as_deref());
+    let words = match (generic, Schema::load(&cli.root.join(".types"))) {
+        (false, Ok(schema)) => {
+            let notes = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
+            words::Words::of(&notes, &schema)
+        }
+        _ => words::Words::world(),
+    };
+    let recipes = agents::plugin_recipes(&all, &settings);
+    let skill = agents::skill_md(&list, &recipes, &words, vault.as_deref());
     let reference = agents::reference_md(&list, &agents::global_options(&Cli::command()));
     let files: Vec<(PathBuf, String)> = if let Some(dir) = out {
         vec![
@@ -2512,9 +2605,12 @@ fn cmd_agents(
             (dir.join("reference.md"), reference.clone()),
         ]
     } else if write {
-        if !cli.root.join("docs").is_dir() && !generic {
+        let is_vault = ["docs", ".types", ".lorewright"]
+            .iter()
+            .any(|d| cli.root.join(d).is_dir());
+        if !is_vault && !generic {
             return Err(format!(
-                "{} has no docs/ folder: run this from the vault's root, or pass --root",
+                "{} has no docs/, .types/ or .lorewright/ folder: run this from the vault's root, or pass --root",
                 cli.root.display()
             ));
         }
@@ -2699,7 +2795,10 @@ mod agent_tests {
         let recipes = agents::plugin_recipes(&all, &settings);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/lorewright");
         let want = [
-            ("SKILL.md", agents::skill_md(&list, &recipes, None)),
+            (
+                "SKILL.md",
+                agents::skill_md(&list, &recipes, &words::Words::world(), None),
+            ),
             (
                 "reference.md",
                 agents::reference_md(&list, &agents::global_options(&Cli::command())),

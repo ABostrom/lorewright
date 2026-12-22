@@ -106,39 +106,132 @@ pub fn has_commit(root: &Path, rev: &str) -> bool {
     commit(root, rev).is_some()
 }
 
-/// Files under a folder of the repository: tracked, plus new ones not ignored.
-pub fn files(root: &Path, prefix: &str) -> Result<Vec<String>, String> {
-    let p = prefix.trim_matches('/');
-    if p.split('/').any(|s| s == "..") || prefix.starts_with('/') || prefix.contains('\\') {
-        return Err(format!("'{prefix}' isn't a folder inside the repository"));
+/// The most text of folder names to give git: Windows takes a command line of 32,000 characters.
+const MOST_NAMES: usize = 24_000;
+
+/// Folders (or files) of the repository to look in, those inside another left out. None for all of it.
+struct Within<'a>(Option<Vec<&'a str>>);
+
+impl<'a> Within<'a> {
+    fn of(folders: &'a [String]) -> Result<Self, String> {
+        let mut all = Vec::new();
+        for f in folders {
+            let p = f.trim_matches('/');
+            if p.split('/').any(|s| s == "..") || f.starts_with('/') || f.contains('\\') {
+                return Err(format!("'{f}' isn't a folder inside the repository"));
+            }
+            all.push(p);
+        }
+        if all.is_empty() || all.contains(&"") {
+            return Ok(Within(None));
+        }
+        all.sort_unstable();
+        let mut kept: Vec<&str> = Vec::new();
+        for p in all {
+            // Not only the one before: `a-b` sorts between `a` and `a/b`.
+            if !kept.iter().rev().any(|k| inside(k, p)) {
+                kept.push(p);
+            }
+        }
+        Ok(Within(Some(kept)))
     }
-    let mut args = vec![
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--deduplicate",
-        "--",
-    ];
-    if !p.is_empty() {
-        args.push(p);
+
+    /// Ask git for file names, giving it the folders unless they are too many for a command line:
+    /// then it is asked for everything, and the rest is dropped here.
+    fn ask(&self, root: &Path, mut args: Vec<&'a str>) -> Result<Vec<String>, String> {
+        args.push("--");
+        let Some(folders) = &self.0 else {
+            return Ok(lines(git(root, &args)?));
+        };
+        let few = folders.iter().map(|f| f.len() + 3).sum::<usize>() < MOST_NAMES;
+        if few {
+            args.extend(folders);
+        }
+        let mut files = lines(git(root, &args)?);
+        if !few {
+            files.retain(|f| {
+                let up = f.match_indices('/').map(|(i, _)| &f[..i]).chain([f.as_str()]);
+                up.into_iter().any(|p| folders.binary_search(&p).is_ok())
+            });
+        }
+        Ok(files)
     }
-    Ok(lines(git(root, &args)?))
 }
 
-/// Files that differ between `rev` and HEAD.
-pub fn changed_since(root: &Path, rev: &str) -> Result<Vec<String>, String> {
+/// Whether `path` is `folder` or in it.
+fn inside(folder: &str, path: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Files under these folders of the repository (all of it for none): tracked, plus new ones not
+/// ignored.
+pub fn files(root: &Path, folders: &[String]) -> Result<Vec<String>, String> {
+    Within::of(folders)?.ask(
+        root,
+        vec![
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--deduplicate",
+        ],
+    )
+}
+
+/// Files that differ between `rev` and HEAD, under these folders (anywhere for none).
+pub fn changed_since(root: &Path, rev: &str, folders: &[String]) -> Result<Vec<String>, String> {
     let r = safe_rev(rev)?;
+    let within = Within::of(folders)?;
     if !has_commit(root, r) {
         return Err(format!("no commit '{rev}' in the repository"));
     }
     // Files whose content differs between `rev` and HEAD: one tree comparison, fast even on
-    // big repositories (walking every commit's file list took minutes on a 240,000-file one).
-    let mut out = lines(git(
-        root,
-        &["diff", "--name-only", "--no-renames", r, "HEAD", "--"],
-    )?);
+    // big repositories (walking every commit's file list took minutes on a 240,000-file one). Given
+    // folders, git skips every tree outside them.
+    let mut out = within.ask(root, vec!["diff", "--name-only", "--no-renames", r, "HEAD"])?;
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn within(folders: &[&str]) -> Option<Vec<String>> {
+        let all: Vec<String> = folders.iter().map(|f| f.to_string()).collect();
+        let kept = Within::of(&all).unwrap().0;
+        kept.map(|k| k.into_iter().map(str::to_string).collect())
+    }
+
+    #[test]
+    fn folders_inside_others_are_left_out() {
+        assert_eq!(
+            within(&["a/b", "a-b", "a/", "c/d.h", "a"]).unwrap(),
+            ["a", "a-b", "c/d.h"]
+        );
+        assert_eq!(within(&[]), None);
+        assert_eq!(within(&["a", ""]), None);
+        for bad in ["../x", "/etc", "a\\b"] {
+            assert!(Within::of(&[bad.to_string()]).is_err());
+        }
+    }
+
+    #[test]
+    fn too_many_folders_for_a_command_line_answer_the_same() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        git(root, &["init", "-q"]).unwrap();
+        for f in ["a/x.h", "a-b/y.h", "c/d.h", "c/e.h"] {
+            std::fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+            std::fs::write(root.join(f), "").unwrap();
+        }
+        let few: Vec<String> = ["a", "c/d.h"].map(String::from).into();
+        let mut many = few.clone();
+        many.extend((0..2000).map(|i| format!("none/such/folder/{i}")));
+        let listed = files(root, &few).unwrap();
+        assert_eq!(listed, ["a/x.h", "c/d.h"]);
+        assert_eq!(files(root, &many).unwrap(), listed);
+    }
 }

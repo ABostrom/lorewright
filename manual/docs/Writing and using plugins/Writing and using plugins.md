@@ -20,7 +20,8 @@ pages:
   - "[[Roles]]"
   - "[[Ties]]"
   - "[[Timeline plugin]]"
-  - "[[code-wiki]]"
+  - "[[Code wiki]]"
+  - "[[Code repository]]"
   - "[[csv-export]]"
   - "[[status-checks]]"
   - "[[Plugin catalogue]]"
@@ -54,7 +55,8 @@ either on or off.
 - [[Plugins page]]: the app's page for them.
 - The built-in plugins: [[Graph]], [[Timeline plugin]], [[Calendar plugin]], [[Lineage]],
   [[Ties]], [[Knowledge]], [[Roles]], [[Map plugin]], [[Generate plugin]], [[Handout plugin]],
-  [[Print]], [[Export plugin]], [[Git and sync]], [[Publish plugin]], [[Lore rules]], [[RPG world pack]].
+  [[Print]], [[Export plugin]], [[Git and sync]], [[Publish plugin]], [[Lore rules]],
+  [[RPG world pack]], [[Code wiki]], [[Code repository]].
 - Your own: [[Packages]], [[Write a package]], [[Write an exporter]], [[Plugin catalogue]], and the
-  examples: [[csv-export]], [[status-checks]], [[code-wiki]].
+  examples: [[csv-export]], [[status-checks]].
 - One that comes with Lorewright: [[Write a plugin in Rust]].

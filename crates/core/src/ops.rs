@@ -548,7 +548,7 @@ impl<'a> Ops<'a> {
         out
     }
 
-    /// Rename a note and rewrite every link to it (display text is kept). The old name can stay as an
+    /// Rename a note and rewrite every link to it, Markdown ones too (display text is kept). The old name can stay as an
     /// alias. Fires [`hook::NOTE_RENAMED`], whose edits join this transaction.
     pub fn rename(&mut self, name: &str, new_name: &str, keep_alias: bool) -> Result<(), String> {
         let rel = self.resolve(name)?;
@@ -587,6 +587,10 @@ impl<'a> Ops<'a> {
                     c[0].to_string()
                 }
             });
+            let out = match crate::mdlink::renamed(&out, &old_stem, new_name) {
+                Some(md) => md.into(),
+                None => out,
+            };
             if out != text {
                 touched += 1;
                 self.put(&r, out.into_owned())?;
@@ -1219,6 +1223,40 @@ mod change_tests {
         let (there, here) = (ops.plan(), make().plan());
         assert_eq!(there.edits, here.edits);
         assert_eq!(there.moved, here.moved);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_note_with_windows_line_ends_keeps_its_one_frontmatter() {
+        let (root, v) = vault("crlf");
+        let path = root.join("docs/Edda.md");
+        std::fs::write(&path, "---\r\nrace: dwarf\r\n---\r\n# Edda\r\nSmith.\r\n").unwrap();
+        let mut ops = Ops::new(&v, None, "edit");
+        ops.set("Edda", "race", &["human"]).unwrap();
+        ops.add("Edda", "kin", &["[[Kin]]".into()]).unwrap();
+        ops.set_body("Edda", "# Edda\nBaker.\n").unwrap();
+        let after = ops.plan().edits[0].after.clone().unwrap();
+        assert_eq!(
+            after,
+            "---\r\nrace: human\r\nkin:\r\n  - \"[[Kin]]\"\r\n---\r\n# Edda\r\nBaker.\r\n"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_rename_carries_markdown_links() {
+        let (root, _) = vault("mdlinks");
+        std::fs::write(root.join("docs/Kin.md"), "Of [her](Edda.md#smith), [[Edda]].\n").unwrap();
+        let v = Vault::open(&root).unwrap();
+        assert_eq!(v.backlinks(v.index_of("Edda.md").unwrap()).len(), 1);
+        let mut ops = Ops::new(&v, None, "rename");
+        ops.rename("Edda", "Edda Vey", false).unwrap();
+        let plan = ops.plan();
+        let kin = plan.edits.iter().find(|e| e.rel == "Kin.md").unwrap();
+        assert_eq!(
+            kin.after.as_deref(),
+            Some("Of [her](Edda%20Vey.md#smith), [[Edda Vey]].\n")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

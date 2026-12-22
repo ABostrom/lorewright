@@ -6,7 +6,7 @@ use lorewright_plugin::manifest::is_id;
 
 /// Where a new plugin gets the kit from, until the kit is on crates.io. It changes to the
 /// release's tag once the interface is frozen; a test says so.
-const KIT: &str = r#"git = "https://github.com/ABostrom/lorewright", branch = "main""#;
+const KIT: &str = r#"git = "https://github.com/ABostrom/lorewright", tag = "v2.0.0""#;
 
 const FILES: [(&str, &str); 4] = [
     ("Cargo.toml", include_str!("../template/Cargo.toml.txt")),

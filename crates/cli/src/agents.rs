@@ -14,6 +14,8 @@ use clap::{Arg, ArgAction, Command as ClapCommand};
 use lorewright_plugin::Effect;
 use serde_json::{Value as Json, json};
 
+use crate::words::Words;
+
 /// One command as an agent sees it.
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -61,6 +63,7 @@ fn built_in_effect(name: &str) -> Effect {
         "mentions" => Effect::WritesWith("--link"),
         "plugins" => Effect::WritesWith("--on/--off"),
         "agents" => Effect::FilesWith("--write"),
+        "init" => Effect::Files,
         "settings" => Effect::FilesWith("--set/--reset"),
         "types-rust" => Effect::FilesWith("--out"),
         "package list" | "package catalogue" => Effect::Reads,
@@ -84,7 +87,7 @@ const BUILT_IN_GROUPS: &[&str] = &[
 fn group_of(name: &str) -> &'static str {
     let first = name.split(' ').next().unwrap_or(name);
     match first {
-        "commands" | "agents" => "Start here",
+        "commands" | "init" | "agents" => "Start here",
         "get" | "outline" | "context" | "query" | "views" | "stats" | "missing" | "orphans" | "mentions" => {
             "Read and find"
         }
@@ -597,23 +600,23 @@ pub fn plugin_recipes(
         .collect()
 }
 
-/// The skill's main file. `recipes` are the running plugins' ([`plugin_recipes`]).
-pub fn skill_md(list: &[Entry], recipes: &[(&str, &str)], vault_name: Option<&str>) -> String {
-    let mut s = String::new();
-    s.push_str(SKILL_HEAD);
+/// The skill's main file. `recipes` are the running plugins' ([`plugin_recipes`]), and `words` what the
+/// examples name.
+pub fn skill_md(list: &[Entry], recipes: &[(&str, &str)], words: &Words, vault_name: Option<&str>) -> String {
+    let mut s = words.fill(SKILL_HEAD);
     if let Some(v) = vault_name {
         s.push_str(&format!(
             "\nThis copy was written for the vault `{v}` by `lorewright agents --write`: it lists the commands its plugins add. Run that again after switching or installing plugins.\n"
         ));
     }
-    s.push_str(SKILL_BODY);
+    s.push_str(&words.fill(SKILL_BODY));
     for (plugin, lines) in recipes {
         s.push_str(&format!(
             "\nWith the {plugin} plugin on:\n```\n{}\n```\n",
             lines.trim()
         ));
     }
-    s.push_str(SKILL_REST);
+    s.push_str(&words.fill(SKILL_REST));
     s.push_str("\n## Every command\n\nOne line each; `lorewright <command> --help` or [reference.md](reference.md) for the rest.\n");
     for g in groups(list) {
         s.push_str(&format!("\n### {g}\n\n"));
@@ -691,7 +694,7 @@ pub fn reference_md(list: &[Entry], globals: &[ArgInfo]) -> String {
 /// The block written into AGENTS.md / GEMINI.md, between markers so a rerun replaces it.
 pub fn pointer_block(skill_dir: &str) -> String {
     format!(
-        "{START}\n## Lorewright vault\n\nThis folder is a Lorewright vault: typed Markdown notes under `docs/`, schemas in `.types/`. Read and change it through the `lorewright` CLI, which keeps two-way links in step, checks every change and lets `lorewright undo` take it back. Read `{skill_dir}/SKILL.md` before working on notes; `lorewright commands` lists every command and `lorewright <command> --help` explains one.\n{END}\n"
+        "{START}\n## Lorewright vault\n\nThis folder is a Lorewright vault: typed Markdown notes, schemas in `.types/`. Read and change it through the `lorewright` CLI, which keeps two-way links in step, checks every change and lets `lorewright undo` take it back. Read `{skill_dir}/SKILL.md` before working on notes; `lorewright commands` lists every command and `lorewright <command> --help` explains one.\n{END}\n"
     )
 }
 
@@ -769,17 +772,17 @@ pub fn vault_name(root: &Path) -> Option<String> {
 
 const SKILL_HEAD: &str = r#"---
 name: lorewright
-description: Read, search, link and edit a Lorewright vault (an Obsidian-style wiki of typed Markdown notes under docs/, with schemas in .types/) through the `lorewright` command line. Use it for any question about the vault's notes (people, places, factions, events, links, maps, timeline) and for every change to them.
+description: Read, search, link and edit a Lorewright vault (an Obsidian-style wiki of typed Markdown notes@under@, with schemas in .types/) through the `lorewright` command line. Use it for any question about the vault's notes (@about@) and for every change to them.
 ---
 
 # Working in a Lorewright vault
 "#;
 
 const SKILL_BODY: &str = r#"
-A Lorewright vault is a folder of Markdown notes under `docs/`. Each note's frontmatter lists its
-traits (`components: [settlement]`), and each trait's schema in `.types/` says which fields it has
-and what each link field must point at. Notes are linked by name (`[[Millford]]`), and many links
-come in pairs (a settlement's `province` and its region's `settlements`).
+A Lorewright vault is a folder of Markdown notes@folder@. Each note's frontmatter lists its
+traits (`components: [@kind@]`), and each trait's schema in `.types/` says which fields it has
+and what each link field must point at. Notes are linked by name (`[[Name]]`), and many links
+come in pairs@pair@.
 
 The `lorewright` CLI reads and changes the vault through the same core as the Lorewright app. It
 plans each change in memory, checks it, keeps paired links in step, bumps `updated:`, writes it in
@@ -787,7 +790,7 @@ one go and records it so `lorewright undo` takes it back.
 
 ## Start
 
-- Run it from the vault's root (the folder holding `docs/` and `.types/`), or pass `--root <path>`.
+- Run it from the vault's root (@holding@), or pass `--root <path>`.
   On Windows the program may be `lorewright-cli.exe` (in `%LOCALAPPDATA%\Lorewright\current\`).
 - `lorewright commands` lists every command this vault has, plugins' included.
   `lorewright <command> --help` explains one with examples. `lorewright commands --json` gives
@@ -803,7 +806,7 @@ one go and records it so `lorewright undo` takes it back.
    <heading>`, and `query ... --select a,b`. Whole notes only when you need the prose.
 3. **Use `--json`** whenever you will parse the answer. A change prints
    `{"status": "written"|"dry-run"|"unchanged"|"refused", "files": [...], "did": [...],
-   "errors_before": n, "errors_after": n}`.
+   "errors_before": n, "errors_after": n}`, with `"why"` naming the new errors if it adds any.
 4. **`--dry-run` first** for anything wide: `--where`, `apply`, `fix --all`, `rename`,
    `move-folder`, `mentions --link`. It prints the diff and writes nothing.
 5. **Don't force past the checker.** A change that would add checker errors is refused (exit 1);
@@ -818,45 +821,46 @@ one go and records it so `lorewright undo` takes it back.
 
 Find something:
 ```
-lorewright query 'settlement && province == [[Greyvale]]' --select size,controlled_by --json
-lorewright mentions "Greyvale"               # named in text but not linked
+lorewright query '@kind@ && @link@ == [[@target@]]' --select @select@ --json
+lorewright mentions @named@               # named in text but not linked
 lorewright missing --limit 20                # linked but not written yet
 ```
 
 Read a note:
 ```
-lorewright context Millford --json           # fields, headings, links out and in: one call
-lorewright outline Millford                  # headings with line counts
-lorewright get Millford --fields province,size
-lorewright get Millford --section History
+lorewright context @note@ --json           # fields, headings, links out and in: one call
+lorewright outline @note@                  # headings with line counts
+lorewright get @note@ --fields @fields@
+lorewright get @note@ --section @heading@
 ```
 
 Make and change notes:
 ```
-lorewright new settlement Ashford --set province=Greyvale size=village --dry-run
-lorewright new character "Mira Vey" --from "House Vey"        # house, affiliation, folder from context
-lorewright write Ashford --section Description "A ford town under the grey hills."
-lorewright set Ashford province Greyvale                      # the region's settlements list follows
-lorewright add Ashford tags river market
-lorewright set status draft --where 'settlement && status == stub' --dry-run
-lorewright rename Ashford "Ash Ford" --alias                  # every link is rewritten
-lorewright retype Ashford --add landmark
+lorewright new @kind@ @new@ --set @link@=@targetarg@ @set@=@value@ --dry-run
+lorewright new @other@ @newother@ --from @from@        # links and folder from context
+lorewright write @new@ --section @heading@ "What to say there."
+lorewright set @new@ @link@ @targetarg@                      # the @targetkind@'s @inverse@ list follows
+lorewright add @new@ tags @tags@
+lorewright set @bulk@ --where '@bulkwhere@' --dry-run
+lorewright rename @new@ @renamed@ --alias                  # every link is rewritten
+lorewright retype @new@ --add @extra@
 lorewright undo                                               # take the last change back
 ```
 
 Many changes as one (`lorewright apply --help` lists every op):
 ```
 lorewright apply - <<'EOF'
-{"op":"new","traits":["settlement"],"name":"Ashwick","set":{"province":"Greyvale"}}
-{"op":"write","note":"Ashwick","section":"History","text":"Built where the old ford was."}
-{"op":"add","where":"house == [[House Vey]]","field":"tags","items":["vey"]}
+{"op":"new","traits":["@kind@"],"name":"@plain@"}
+{"op":"set","note":"@plain@","field":"@link@","values":["@target@"]}
+{"op":"write","note":"@plain@","text":"What there is to say."}
+{"op":"add","where":"@bulkwhere@","field":"tags","items":["new"]}
 EOF
 ```
 
 Check and mend:
 ```
 lorewright check --summary
-lorewright check --only Places --json        # each finding has an id and its fixers
+lorewright check --only @only@ --json        # each finding has an id and its fixers
 lorewright fix <id> --dry-run                # or fix <id>=<fixer>, or fix --all
 ```
 "#;
@@ -865,10 +869,10 @@ lorewright fix <id> --dry-run                # or fix <id>=<fixer>, or fix --all
 const SKILL_REST: &str = r#"
 ## Queries
 
-`settlement && province == [[Greyvale]] && population > 500`. A bare word is a trait test
-(`character`) or a filled field (`province`); `Trait.field` tests both. Operators: `== != < <= > >=`,
+`@query@`. A bare word is a trait test
+(`@other@`) or a filled field (`status`); `Trait.field` tests both. Operators: `== != < <= > >=`,
 `contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers,
-enums in their schema's order (`size >= town`). `field == ''` finds notes with no value.
+enums in their schema's order@atleast@. `field == ''` finds notes with no value.
 Pseudo-fields: `name`, `path`, `traits`, `body`, `links`, `tags`. Saved views (`lorewright views
 list`) are named queries: `--view <name>` wherever `--where` is taken.
 
@@ -887,8 +891,7 @@ mod tests {
     fn the_skills_own_recipes_use_built_in_commands_only() {
         // A plugin's commands may be off: its recipes come from the plugin (`Plugin::recipes`).
         let cli = <crate::Cli as clap::CommandFactory>::command();
-        for l in SKILL_BODY
-            .lines()
+        for l in (SKILL_BODY.lines())
             .chain(SKILL_REST.lines())
             .filter_map(|l| l.strip_prefix("lorewright "))
         {
@@ -898,6 +901,33 @@ mod tests {
                 "`{name}` isn't a built-in command"
             );
         }
+    }
+
+    #[test]
+    fn a_vault_of_other_kinds_of_note_has_examples_of_its_own() {
+        let d = tempfile::tempdir().unwrap();
+        crate::init::write(d.path(), "wiki", false).unwrap();
+        let note = |name: &str, text: &str| std::fs::write(d.path().join(name), text).unwrap();
+        note(
+            "Netcode.md",
+            "---\ncomponents: [page]\n---\n# Netcode\n## Traps\nNone.\n",
+        );
+        note("Rollback.md", "---\ncomponents: [page]\n---\n");
+        note("Use rollback.md", "---\ncomponents: [decision]\n---\n");
+        let vault = lorewright_core::Vault::open(d.path()).unwrap();
+        let schema = lorewright_core::Schema::load(&d.path().join(".types")).unwrap();
+        let skill = skill_md(&[], &[], &Words::of(&vault, &schema), None);
+        for l in [
+            "lorewright get Netcode --section Traps",
+            "lorewright new decision \"One more\" --from Netcode",
+            "components: [page]",
+        ] {
+            assert!(skill.contains(l), "{l}\n{skill}");
+        }
+        for l in ["settlement", "Greyvale", "Ashford", "docs/", "@"] {
+            assert!(!skill.contains(l), "{l}\n{skill}");
+        }
+        assert!(!Words::world().fill(SKILL_BODY).contains('@'));
     }
 
     #[test]
@@ -915,10 +945,11 @@ mod tests {
         }
         let mut settings = lorewright_plugin::Settings::default();
         assert!(
-            skill_md(&[], &plugin_recipes(&plugins, &settings), None).contains("With the Graph plugin on:")
+            skill_md(&[], &plugin_recipes(&plugins, &settings), &Words::world(), None)
+                .contains("With the Graph plugin on:")
         );
         settings.set(&plugins.get("graph").unwrap().info(), false);
-        let off = skill_md(&[], &plugin_recipes(&plugins, &settings), None);
+        let off = skill_md(&[], &plugin_recipes(&plugins, &settings), &Words::world(), None);
         assert!(!off.contains("lorewright refs"));
     }
 

@@ -67,10 +67,12 @@ pub const REPOSITORY: Function<All, Repository> = Function::new(REPO, "1.0", "re
 /// Whether a commit, tag or branch is in the repository, and which commit that is.
 pub const COMMIT: Function<Named, Commit> = Function::new(REPO, "1.0", "commit");
 /// The files under a folder of the repository: those git keeps, and new ones it doesn't ignore.
-pub const FILES: Function<Under, Files> = Function::new(REPO, "1.0", "files");
+/// Since 1.1 it can be asked for several folders at once.
+pub const FILES: Function<Under, Files> = Function::new(REPO, "1.1", "files");
 /// The files that differ between a commit and the one checked out, whether changed, new or gone.
-/// Edits not committed yet don't count.
-pub const CHANGED: Function<Named, Files> = Function::new(REPO, "1.0", "changed");
+/// Edits not committed yet don't count. Since 1.1 it can be asked for some folders alone, which in a
+/// big repository is many times faster.
+pub const CHANGED: Function<Differs, Files> = Function::new(REPO, "1.1", "changed");
 
 /// Nothing to say about what is asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -394,12 +396,25 @@ pub struct Commit {
     pub sha: Option<String>,
 }
 
+/// End one written out with `..Default::default()`: it may gain fields.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Under {
     /// A folder or a file, from the repository's root (`src/ball`); empty for all of it. It names
     /// just that: a `*` in it is a star.
     pub folder: String,
+    /// More of them, for one answer about all. With `folder` empty, only these.
+    pub folders: Vec<String>,
+}
+
+/// End one written out with `..Default::default()`: it may gain fields.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Differs {
+    /// A commit, tag or branch.
+    pub commit: String,
+    /// Only files in these folders (or these files), named as [`Under`] names them. Empty for all.
+    pub folders: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

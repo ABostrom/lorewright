@@ -245,6 +245,35 @@ pub fn levels(root: &Path) -> Result<BTreeMap<String, Level>, String> {
     }
 }
 
+/// What in the vault's `rules.toml` sets nothing, as lines to show: a table or key that isn't
+/// `[rules]`, and an id no installed rule has. The file not reading at all is one too.
+pub fn levels_trouble(root: &Path) -> Vec<String> {
+    let set = match levels(root) {
+        Ok(set) => set,
+        Err(e) => return vec![format!("{} (so every rule is at its default)", e.trim_end())],
+    };
+    let text = std::fs::read_to_string(levels_path(root)).unwrap_or_default();
+    let file: toml::Table = toml::from_str(&text).unwrap_or_default();
+    let ids: Vec<String> = rules().iter().map(|r| slug(r.kind())).collect();
+    let mut out: Vec<String> = (file.iter().filter(|(k, _)| *k != "rules"))
+        .map(|(k, v)| {
+            let what = if v.is_table() {
+                format!("[{k}]")
+            } else {
+                format!("'{k}'")
+            };
+            format!("rules.toml: {what} sets nothing: write levels under [rules], such as broken-link-body = \"off\"")
+        })
+        .collect();
+    out.extend(set.keys().filter(|id| !ids.contains(id)).map(|id| {
+        let hint = crate::vault::closest(id, ids.iter().map(String::as_str))
+            .map(|near| format!(" (did you mean '{near}'?)"))
+            .unwrap_or_default();
+        format!("rules.toml: no plugin that is on has a rule '{id}'{hint}")
+    }));
+    out
+}
+
 /// Run every rule at the vault's levels. A `rules.toml` that won't read leaves every rule at its
 /// default (the CLI's `rules` command shows the error).
 pub fn check(vault: &Vault, schema: &Schema) -> Findings {
@@ -404,6 +433,25 @@ pub fn error_counts(before: &Findings, after: &Findings) -> (usize, usize) {
     out
 }
 
+/// The errors `after` has and `before` hasn't, each as a line: `one-way link: Edda.md: …`.
+pub fn new_errors(before: &Findings, after: &Findings) -> Vec<String> {
+    let mut out = Vec::new();
+    for (kind, found) in after {
+        let mut old: Vec<&Finding> = before.get(kind).into_iter().flatten().collect();
+        for f in found.iter().filter(|f| !f.warning) {
+            // Taken out as it is matched: two alike are two errors.
+            if let Some(i) = old.iter().position(|o| o.rel == f.rel && o.message == f.message) {
+                old.swap_remove(i);
+            } else if f.rel.is_empty() {
+                out.push(format!("{kind}: {}", f.message));
+            } else {
+                out.push(format!("{kind}: {}: {}", f.rel, f.message));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,6 +483,42 @@ mod tests {
                 out.push(Finding::new(&n.rel, "later"));
             }
         }
+    }
+
+    #[test]
+    fn a_rules_file_that_sets_nothing_is_told() {
+        let root = std::env::temp_dir().join(format!("lw-rules-toml-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".lorewright")).unwrap();
+        let told = |text: &str| {
+            std::fs::write(levels_path(&root), text).unwrap();
+            levels_trouble(&root)
+        };
+        assert_eq!(told("[rules]\n"), [""; 0]);
+        let of = told("top = \"off\"\n[levels]\nbroken = \"off\"\n[rules]\nno-such-rule = \"off\"\n");
+        assert_eq!(of.len(), 3, "{of:?}");
+        assert!(of.iter().any(|t| t.contains("[levels] sets nothing")));
+        assert!(of.iter().any(|t| t.contains("'top' sets nothing")));
+        assert!(of.iter().any(|t| t.contains("rule 'no-such-rule'")));
+        assert!(told("[rules]\nx = \"loud\"\n")[0].contains("every rule is at its default"));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(levels_trouble(&root), [""; 0]);
+    }
+
+    #[test]
+    fn new_errors_are_the_ones_a_change_adds() {
+        let found = |list: &[(&str, bool)]| -> Findings {
+            let f = list.iter().map(|(rel, warning)| Finding {
+                warning: *warning,
+                ..Finding::new(rel, "here")
+            });
+            BTreeMap::from([("every note", f.collect())])
+        };
+        let before = found(&[("A.md", false)]);
+        let after = found(&[("A.md", false), ("A.md", false), ("B.md", false), ("C.md", true)]);
+        assert_eq!(
+            new_errors(&before, &after),
+            ["every note: A.md: here", "every note: B.md: here"]
+        );
     }
 
     #[test]

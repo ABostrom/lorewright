@@ -107,6 +107,8 @@ pub fn prepare(md: &str) -> String {
     } else {
         md.to_string()
     };
+    // A Markdown link to a note opens the note, as `[[Note]]` does.
+    let piped = crate::mdlink::to_wikilinks(&piped, |_, _| None);
     expand(&piped)
 }
 

@@ -62,9 +62,25 @@ pub fn shorten(text: &str, max: usize) -> String {
     out
 }
 
+/// `[shown](Note.md)` -> `shown`.
+fn plain_md_links(text: &str) -> std::borrow::Cow<'_, str> {
+    let found = crate::mdlink::md_links(text);
+    if found.is_empty() {
+        return text.into();
+    }
+    let (mut out, mut at) = (String::new(), 0);
+    for l in found {
+        out.push_str(&text[at..l.range.start]);
+        out.push_str(&text[l.text]);
+        at = l.range.end;
+    }
+    (out + &text[at..]).into()
+}
+
 /// `[[Note|shown]]` -> `shown`, `[[Note]]` -> `Note`: links as plain words.
 pub fn plain_links(text: &str) -> String {
-    LINK.replace_all(text, |c: &regex::Captures| match c.get(2) {
+    let text = plain_md_links(text);
+    LINK.replace_all(&text, |c: &regex::Captures| match c.get(2) {
         Some(shown) => shown.as_str().to_string(),
         None => c[1].split('#').next().unwrap_or("").to_string(),
     })
@@ -238,16 +254,19 @@ fn rel_path(root: &Path, path: &Path) -> String {
         .join("/")
 }
 
-/// `---\n...\n---` at the very top, else no frontmatter.
+/// `---\n...\n---` at the very top, else no frontmatter. Windows line ends (CRLF) count as line ends.
 pub fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
-    if text.starts_with("---\n")
-        && let Some(end) = text[3..].find("\n---").map(|i| i + 3)
-        && end > 0
-    {
-        // `---\n---` is empty frontmatter: the closing line starts where the opening one ends.
-        return (Some(&text[4.min(end)..end]), &text[(end + 4).min(text.len())..]);
-    }
-    (None, text)
+    let open = match text {
+        t if t.starts_with("---\n") => 4,
+        t if t.starts_with("---\r\n") => 5,
+        _ => return (None, text),
+    };
+    // From the opening line's own line break: `---\n---` is empty frontmatter.
+    let Some(end) = text[open - 1..].find("\n---").map(|i| i + open - 1) else {
+        return (None, text);
+    };
+    let fm = &text[open.min(end)..end];
+    (Some(fm.strip_suffix('\r').unwrap_or(fm)), &text[end + 4..])
 }
 
 /// key -> raw value text. A key line starts at column 0; following lines belong to it.
@@ -303,7 +322,8 @@ pub fn parse_components(raw: &str) -> Vec<String> {
         .collect()
 }
 
-/// Link targets in a piece of text: `[[Target]]`, `[[Target|text]]`, `[[Target#h]]`, `![[embed]]`.
+/// Link targets in a piece of text: `[[Target]]`, `[[Target|text]]`, `[[Target#h]]`, `![[embed]]`,
+/// then the notes its Markdown links lead to (`[text](Target.md)`, see [`crate::mdlink`]).
 ///
 /// A plain scan rather than a regex: every checker rule reads links, often on several threads
 /// at once, and a shared regex makes them queue for its cache.
@@ -311,6 +331,24 @@ pub fn parse_components(raw: &str) -> Vec<String> {
 /// Links inside code are examples, not links: fenced blocks (```` ``` ```` or `~~~`) and inline
 /// code spans are skipped, as Obsidian does.
 pub fn links(text: &str) -> Vec<String> {
+    let mut out = wikilinks(text);
+    out.extend(crate::mdlink::md_links(text).into_iter().map(|l| l.name));
+    out
+}
+
+/// The targets of the `[[wikilinks]]` alone.
+pub fn wikilinks(text: &str) -> Vec<String> {
+    let inner = wikilinks_whole(text);
+    let targets = inner.iter().map(|inner| {
+        let target = inner.split(['|', '#', '^']).next().unwrap_or("");
+        // `[[Name\|shown]]` is how a link with display text is written inside a table row.
+        target.trim().trim_end_matches('\\').trim()
+    });
+    targets.filter(|t| !t.is_empty()).map(str::to_string).collect()
+}
+
+/// What stands inside each `[[...]]`, outside code: `Name#Heading|shown`.
+pub fn wikilinks_whole(text: &str) -> Vec<String> {
     if text.contains('`') || text.contains("~~~") {
         return scan_links(&without_code(text));
     }
@@ -330,6 +368,49 @@ fn without_code(text: &str) -> String {
             }
         },
     )
+}
+
+/// A line of a note's body, with the heading it is under. See [`prose_lines`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ProseLine<'a> {
+    /// Counted from 1, in the text given.
+    pub number: usize,
+    pub text: &'a str,
+    /// The nearest heading above, without its `#`s; a heading is its own.
+    pub heading: Option<&'a str>,
+}
+
+/// A body's lines outside fenced code, each with its heading. What a plugin that looks for something in
+/// a note's prose goes through: `for l in prose_lines(&note.body)`.
+pub fn prose_lines(body: &str) -> impl Iterator<Item = ProseLine<'_>> {
+    let (mut fence, mut heading) = (None, None);
+    body.lines().enumerate().filter_map(move |(i, text)| {
+        let t = text.trim_start();
+        match fence {
+            Some(f) => {
+                if t.starts_with(f) {
+                    fence = None;
+                }
+                return None;
+            }
+            None if t.starts_with("```") || t.starts_with("~~~") => {
+                fence = Some(&t[..3]);
+                return None;
+            }
+            None => {}
+        }
+        let after = text.trim_start_matches('#');
+        if (1..=6).contains(&(text.len() - after.len())) && after.starts_with(' ') {
+            heading = Some(after.trim());
+        }
+        let number = i + 1;
+        Some(ProseLine {
+            number,
+            text,
+            heading,
+        })
+    })
 }
 
 /// The text cut into pieces that alternate between prose and code, in order: `(piece, is_code)`.
@@ -435,13 +516,7 @@ fn scan_links(text: &str) -> Vec<String> {
         // The link runs to the first bracket; it must be `]]` with no `[` or `]` inside.
         match b[start..].iter().position(|&c| c == b'[' || c == b']') {
             Some(p) if b[start + p] == b']' && b.get(start + p + 1) == Some(&b']') => {
-                let inner = &text[start..start + p];
-                let target = inner.split(['|', '#', '^']).next().unwrap_or("");
-                // `[[Name\|shown]]` is how a link with display text is written inside a table row.
-                let t = target.trim().trim_end_matches('\\').trim();
-                if !t.is_empty() {
-                    out.push(t.to_string());
-                }
+                out.push(text[start..start + p].to_string());
                 i = start + p + 2;
             }
             Some(_) => i = i + off + 1,
@@ -454,6 +529,37 @@ fn scan_links(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prose_lines_know_their_heading_and_leave_code_out() {
+        let body = "Top\n## Traps\nMind it\n~~~\n# not a heading\n```\n~~~\n#tag\n### Deeper\nlast";
+        let got: Vec<_> = (prose_lines(body))
+            .map(|l| (l.number, l.text, l.heading.unwrap_or("-")))
+            .collect();
+        let want = [
+            (1, "Top", "-"),
+            (2, "## Traps", "Traps"),
+            (3, "Mind it", "Traps"),
+            (8, "#tag", "Traps"),
+            (9, "### Deeper", "Deeper"),
+            (10, "last", "Deeper"),
+        ];
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn frontmatter_with_windows_line_ends() {
+        assert_eq!(
+            split_frontmatter("---\r\na: 1\r\nb: 2\r\n---\r\n# T\r\n"),
+            (Some("a: 1\r\nb: 2"), "\r\n# T\r\n")
+        );
+        assert_eq!(split_frontmatter("---\r\n---\r\nx"), (Some(""), "\r\nx"));
+        assert_eq!(split_frontmatter("---\n---\nx"), (Some(""), "\nx"));
+        assert_eq!(
+            split_frontmatter("---\r\nnever closed"),
+            (None, "---\r\nnever closed")
+        );
+    }
 
     #[test]
     fn values_come_without_quotes() {

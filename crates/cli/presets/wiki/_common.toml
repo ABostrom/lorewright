@@ -1,0 +1,8 @@
+# Fields every note may have, whatever its traits.
+[fields]
+status = { type = "enum", values = ["stub", "draft", "done"], note = "stub: a name only; draft: being written; done: checked" }
+summary = { type = "text", note = "one line: what the page is for" }
+tags = { type = "list<text>" }
+aliases = { type = "list<text>", note = "other names it goes by" }
+created = { type = "date" }
+updated = { type = "date" }

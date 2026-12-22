@@ -50,7 +50,9 @@ plugin. For more to copy from, see [`examples/`](../examples), each written as s
 |---|---|
 | `csv-export` | the smallest: one exporter |
 | `status-checks` | two checker rules, an action that mends a finding, a setting, a command and a panel |
-| `code-wiki` | a whole one: rules, commands, note types, a setting, a job and a panel, over the code repository's history (`lorewright.repo`) |
+
+For a whole one, with rules, commands, note types, a setting, a job, a panel and a contract, read
+[`crates/plugins/code-wiki`](../crates/plugins/code-wiki), which comes with Lorewright.
 
 ### Reading notes
 
@@ -61,8 +63,19 @@ plugin. For more to copy from, see [`examples/`](../examples), each written as s
 | a field's one value, or its list | `note.value("status")`, `note.values("tags")`; `note.field` gives it as written, quotes and all |
 | the notes a field links to | `vault.linked(i, "province")`, as indices into `vault.notes` |
 | a note by its path | `vault.index_of("People/Edda Vey.md")` |
+| its lines, each with the heading it is under, without fenced code | `core::note::prose_lines(&note.body)` |
+| its headings, with where each section starts and ends | `core::ops::headings(&note.body)` |
+| whether a path fits a glob such as `src/net/**` | `glob::matches(glob, path)` |
 
 In a finding, a change and a panel, a note is its path.
+
+### Looking up a name
+
+`cargo doc` writes the reference for exactly the version your plugin uses, and opens it:
+
+```
+cargo doc --open -p lorewright-plugin-kit -p lorewright-plugin -p lorewright-core -p lorewright-panel
+```
 
 ### Testing it
 
@@ -132,7 +145,7 @@ file in `LOREWRIGHT_CATALOGUE`, to try a catalogue before publishing it. The Plu
 tab and `lorewright package catalogue` show what is in it.
 
 An entry says which version of the interface the plugin was built for, what it brings, which folders it
-writes in, and who made it (`authors` and `repository` in its `Cargo.toml`). `README.md` and `LICENSE` go
+reads and writes in, whether it looks at git, and who made it (`authors` and `repository` in its `Cargo.toml`). `README.md` and `LICENSE` go
 along in the archive. The same files always pack to the same bytes. Installing checks the archive's
 SHA-256 against the index, that the plugin runs on this Lorewright, and that it is the one the index named.
 
@@ -250,6 +263,5 @@ drawn in its place.
 
 Tests hold us to it. Each release's `plugin.wit` is kept in `crates/plugin-wire/tests/kept`, and
 `additions.rs` fails when anything in one has changed. Each release's test plugin is kept, built, in
-`crates/plugin-host/tests/kept`, and `sandbox.rs` runs it. Once the version has no `-` in it, both
-tests fail until that release's copies are there. `2.0.0-rc.1` is kept already, so the promise holds from
-there on; its copies make way for those of 2.0.0 when that is released.
+`crates/plugin-host/tests/kept`, and `sandbox.rs` runs it. Both tests
+fail until a new release's copies are there. `2.0.0` is the first, so the promise holds from there on.

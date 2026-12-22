@@ -4,7 +4,7 @@ Written by `lorewright agents` from the CLI itself. `lorewright commands --json`
 
 ## Options every command takes
 
-- `--root <path>`: The vault's repo root (holds docs/ and .types/) (default .)
+- `--root <path>`: The vault's folder: it holds .types/, and the notes in docs/ or, without one, anywhere in it (default .)
 - `--json`: Machine-readable output
 - `--dry-run`: Show what a change would do (a diff) and write nothing
 - `--force`: Write even if the checker would report more errors afterwards
@@ -31,6 +31,27 @@ lorewright commands get --json
 ```
 
 Changes: nothing (read only). From: built-in.
+
+### init
+
+Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off
+
+```
+lorewright init [--preset <lore|wiki>] [--type <trait>]
+```
+
+The folder may hold notes already, in docs/ or at its top level; they stay where they are
+
+- `--preset <lore|wiki>`: What the vault is for: lore or wiki (default lore)
+- `--type <trait>`: Give this trait to every note that has none (`lorewright undo` takes it back)
+
+```
+lorewright init
+lorewright init --preset wiki --type page
+lorewright --root ../handbook init --preset wiki --dry-run
+```
+
+Changes: files outside the notes. From: built-in.
 
 ### agents
 
@@ -1723,7 +1744,7 @@ Everything goes in as one change: checked first, refused if it adds checker erro
 
 - `<importer>`: markdown, json, or one a plugin adds. Leave it out to list them
 - `<source>`: The file or folder to read from
-- `--opt <key=value>`: A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's folders (repeatable)
+- `--opt <key=value>`: A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note|text]]` (repeatable)
 - `--update`: Set the fields and replace the text of notes the vault already has (otherwise they are skipped)
 
 ```

@@ -239,8 +239,10 @@ impl Vault {
             Some(i) if i > 0 => base[i..].to_lowercase(),
             _ => String::new(),
         };
-        if !ext.is_empty() && ext != ".md" {
-            return self.files.contains(&base.to_lowercase()).then_some(Target::File);
+        // A dot in the name is not always an extension: `[[v1.2.0]]` or `[[Dr. Vel]]` name notes.
+        // An attachment by that file name wins, as in Obsidian; otherwise look for a note.
+        if !ext.is_empty() && ext != ".md" && self.files.contains(&base.to_lowercase()) {
+            return Some(Target::File);
         }
         let key = base.strip_suffix(".md").unwrap_or(base).to_lowercase();
         let hits = self.by_stem.get(&key)?;
@@ -361,6 +363,25 @@ impl Vault {
         let stem = file.strip_suffix(".md").unwrap_or(file).to_lowercase();
         let hits = self.by_stem.get(&stem)?;
         hits.iter().copied().find(|&i| self.notes[i].rel == rel)
+    }
+
+    /// What a note's text links to that isn't written, each once: its `[[links]]`, then its Markdown
+    /// links, but not ones to files outside the notes' folder.
+    pub fn unwritten(&self, note: &Note) -> Vec<String> {
+        let ours = |l: &crate::mdlink::MdLink| !crate::mdlink::leads_out(&note.rel, &l.path);
+        let md = crate::mdlink::md_links(&note.body);
+        let mut out: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let named = crate::note::wikilinks(&note.body);
+        for t in named
+            .into_iter()
+            .chain(md.into_iter().filter(ours).map(|l| l.name))
+        {
+            if seen.insert(t.to_lowercase()) && self.resolve(&t).is_none() {
+                out.push(t);
+            }
+        }
+        out
     }
 
     /// Notes whose frontmatter or body links to note `i`.
@@ -558,5 +579,23 @@ mod closest_tests {
             closest("provnce", ["province", "continent"]).as_deref(),
             Some("province")
         );
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::{Target, Vault};
+
+    #[test]
+    fn a_dot_in_a_note_name_is_not_an_extension() {
+        let mut v = Vault::empty();
+        v.put_many([
+            ("Releases/v1.2.0.md", Some("# v1.2.0\n")),
+            ("People/Dr. Vel.md", Some("# Dr. Vel\n")),
+        ]);
+        assert!(matches!(v.resolve("v1.2.0"), Some(Target::Note(_))));
+        assert!(matches!(v.resolve("V1.2.0"), Some(Target::Note(_))));
+        assert!(matches!(v.resolve("Dr. Vel"), Some(Target::Note(_))));
+        assert!(v.resolve("map.png").is_none());
     }
 }

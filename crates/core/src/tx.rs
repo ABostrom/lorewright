@@ -193,12 +193,15 @@ impl<'a> Tx<'a> {
                 edits.push(Edit::new(rel, before, after));
             }
         }
+        let mut added = Vec::new();
         let (errors_before, errors_after) = match schema {
             Some(schema) if !edits.is_empty() => {
                 let mut next = self.vault.clone();
                 next.put_many(edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
                 next.plan_files(edits.iter().map(|e| (e.rel.as_str(), e.after.as_deref())));
-                crate::check::error_counts(&check(self.vault, schema), &check(&next, schema))
+                let (was, now) = (check(self.vault, schema), check(&next, schema));
+                added = crate::check::new_errors(&was, &now);
+                crate::check::error_counts(&was, &now)
             }
             _ => (0, 0),
         };
@@ -209,6 +212,7 @@ impl<'a> Tx<'a> {
             moved: Vec::new(),
             errors_before,
             errors_after,
+            added,
             exact: false,
         }
     }
@@ -232,6 +236,9 @@ pub struct Plan {
     pub(crate) moved: Vec<(String, String)>,
     pub errors_before: usize,
     pub errors_after: usize,
+    /// The errors the checker finds after the change and not before, as lines to show: `one-way
+    /// link: Edda.md: …`.
+    pub added: Vec<String>,
     /// Write exactly this text: an undo puts back what was there, so no plugin rewrites it.
     exact: bool,
 }
@@ -366,6 +373,27 @@ impl Plan {
             unasked: None,
             late: false,
         }
+    }
+
+    /// Why [`Gate::Block`] would refuse this, with the first few new errors, one to a line. None
+    /// when it adds none.
+    pub fn worse(&self) -> Option<String> {
+        const SHOWN: usize = 5;
+        if self.errors_after <= self.errors_before {
+            return None;
+        }
+        let mut out = TxError::Worse {
+            before: self.errors_before,
+            after: self.errors_after,
+        }
+        .to_string();
+        for line in self.added.iter().take(SHOWN) {
+            out.push_str(&format!("\n  {line}"));
+        }
+        if self.added.len() > SHOWN {
+            out.push_str(&format!("\n  and {} more", self.added.len() - SHOWN));
+        }
+        Some(out)
     }
 
     /// What can be said without the plugins: there is something to write, the checker allows it,
@@ -774,6 +802,7 @@ impl Journal {
             moved: Vec::new(),
             errors_before: 0,
             errors_after: 0,
+            added: Vec::new(),
             exact: true,
         };
         Ok((entry, plan))

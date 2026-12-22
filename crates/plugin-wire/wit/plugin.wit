@@ -14,7 +14,7 @@
 /// `tests/additions.rs` compares this file with the ones kept from earlier versions.
 ///
 /// Notes are named by their path under the notes folder (`People/Edda Vey.md`), which is unique.
-package lorewright:plugin@2.0.0-rc.1;
+package lorewright:plugin@2.0.0;
 
 /// Shapes shared by the rest.
 interface types {

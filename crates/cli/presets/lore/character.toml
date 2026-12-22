@@ -1,0 +1,21 @@
+# A person.
+name = "character"
+body = ["Appearance", "Personality", "History"]
+colour = { dark = "#7FB2E5", light = "#2160A0" }
+
+[fields]
+affiliation = { type = "list<link>", to = ["faction"] }
+location = { type = "link", to = ["region", "settlement"], place = true }
+living_status = { type = "enum", values = ["living", "deceased", "unknown"] }
+spouse = { type = "link", to = ["character"] }
+parents = { type = "list<link>", to = ["character"] }
+children = { type = "list<link>", to = ["character"] }
+friends = { type = "list<link>", to = ["character"] }
+rivals = { type = "list<link>", to = ["character"] }
+
+# A child names its parents here; their lists are kept in step.
+[relations]
+spouse = { inverse = "character.spouse" }
+parents = { inverse = "character.children" }
+friends = { inverse = "character.friends" }
+rivals = { inverse = "character.rivals" }
