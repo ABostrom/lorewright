@@ -311,6 +311,29 @@ fn renderers(&self) -> Vec<Renderer> {
 }
 ```
 
+### Live blocks
+
+A block that shows the vault as it is, and may be edited, is a panel with `PanelSpec::block`
+([Panels.md](Panels.md#in-a-note)). In the app the panel stands in the note. For the website, exports and
+handouts the plugin gives the same as Markdown, through the contract `lorewright.note-view`:
+
+```rust
+fn contracts(&self) -> Vec<Contract> {
+    vec![
+        Contract::new(note_view::NAME, note_view::VERSION, "Writes a table block out as Markdown")
+            .answer(&note_view::DRAW, |seat, block| draw(&block.text, seat.vault, seat.schema)),
+    ]
+}
+```
+
+`seat.vault` holds only what the reader may see. Draw nothing when there is nothing to show.
+
+A trait can carry such blocks, and Dataview queries, for every note of its kind: `[[views]]` in its
+file, a plugin's own types included. A vault's view of the same title stands in for the plugin's, and `off = true`
+switches it off.
+
+### Completions
+
 A completer suggests text while typing in the editor, beside the app's own link, heading and
 field completions. It gets the line up to the cursor and answers with what to put in place of
 its end:
@@ -481,7 +504,7 @@ packaged plugin sees and may do.
 plugins` say so. Ship these off by default, for the user to switch on and test.
 
 Today: `stamp` (Updated dates), `writing-aids` (dice tables, callout completions), `history`
-(note history from git) and `claim-tools` (right-click claims).
+(note history from git), `tables` (notes edited like a spreadsheet) and `claim-tools` (right-click claims).
 
 ## Moving features out of the core
 

@@ -119,7 +119,9 @@ pub fn read(control: &Control, field: &str, said: &str, vault: &Vault) -> Result
                 make.push(name.clone());
                 Ok(format!("[[{name}]]"))
             }
-            _ => Err(format!("there is no note called “{name}”")),
+            _ => Err(format!(
+                "there is no note called “{name}” yet: write “+ {name}” to make one"
+            )),
         }
     };
     let values = match control {

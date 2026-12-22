@@ -121,6 +121,48 @@ A list keeps the rows it has for as long as its `rev` stays the same. With no `r
 again after every `view`. Set `reveal` to a row's number to bring it into sight; it is acted on when
 it changes. `columns` gives tiles a fixed number across.
 
+### Tables one types in
+
+With `select` set to `cells`, a `table` works as a spreadsheet does. Lorewright moves about, draws what is chosen and reads the
+clipboard; the panel says what is in the cells and does the writing.
+
+A cell's key is its row's key, a tab, and its column's `value`. `selected` is two of them: where choosing
+began, and the other corner. A column marked `label` only names its rows, and an `item` marked `whole` is
+a heading that no cell of is chosen.
+
+| The user | The panel hears |
+|---|---|
+| clicks, drags or moves over cells, or presses Tab | `Selected` with the two corners |
+| presses Enter or double-clicks | `Opened` with the cell |
+| types on a cell, or presses F2 | `Other`, `typed`, with the `cell`, and `text` when something was typed |
+| presses Ctrl V | `Other`, `pasted`, with the `text`, a tab between cells |
+| drags the corner of what is chosen | `Other`, `filled`, with the `cell` it was dragged to |
+
+To let a cell be typed in, put an `input` there with `focus` and `style` set to `plain`, and with `text` as
+its value if there was any. What is typed before the box is there isn't lost. When it is done, take the
+box out and give the keyboard back with `cx.focus(table)`. Choosing another cell means this one is done
+too, so write what is in it then as well.
+
+Copy, clear and undo are keys of the panel's own (`PanelSpec::keys`), as they are about its data.
+`crates/plugins/tables` is a whole one, and `crates/fields` has the typed boxes it uses.
+
+## In a note
+
+`PanelSpec::block("table")` has the panel stand in for ` ```table ` blocks in notes, and for the views
+that types carry. It is then opened with two values in `Saved::shared`: `block`, the text between the fences, and
+`note`, the path of the note it is in. Give it no toolbar it could do without: it is as tall as its contents,
+up to 640 pixels, and scrolls within that.
+
+Change the block with `lorewright_note_block::rewrite`, and only when that finds it: a view that
+a type carries isn't in the note. Make other changes with `cx.change_here`, which leaves the user where they are when
+notes are made.
+
+Everything that isn't the app asks the plugin for the block as Markdown: give the contract
+`lorewright.note-view` ([Plugins.md](Plugins.md#live-blocks)).
+
+A block says what it shows with the keys `crates/note-block` reads (`from`, `via`, `where`, `sort`,
+`group`, `title`), and a view adds its own. Use it, so that blocks are all written alike.
+
 ## How it is drawn
 
 `crates/panel-view` draws the tree. What it does when a panel doesn't say:
@@ -184,5 +226,6 @@ assert!(d.shows("1 so far"));
 
 A row is clicked by its key like anything else, and chosen as the app would choose it;
 `d.click_as` holds Ctrl or Shift. `d.right_click(row, "rename")` picks from its menu, `d.drag_onto`
-drags one widget to another, and `d.double_click`, `d.open_row`, `d.fold`, `d.choose` and
+drags one widget to another, `d.choose_cells`, `d.type_over`, `d.paste` and `d.fill_to` work a table one
+types in, and `d.double_click`, `d.open_row`, `d.fold`, `d.choose` and
 `d.choose_all` do the rest. Each fails the test where the app would have done nothing.

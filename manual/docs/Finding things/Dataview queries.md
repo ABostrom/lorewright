@@ -38,7 +38,8 @@ are worked out from what that audience may read, so a query on a public page nev
 note ([[Hiding from the public]]). Editing a note on the website shows a query as it is written until the site
 is built again.
 
-For a new vault, a [[Saved views|saved view]] does the same job in the [[Content Browser]], and the command line and
+To edit what a table lists, use a [[Table blocks|table block]] in its place. Either can be shown on every
+note of a kind ([[Views on every note of a kind]]). For a new vault, a [[Saved views|saved view]] does the same job in the [[Content Browser]], and the command line and
 exports can use it too.
 
 ## Examples

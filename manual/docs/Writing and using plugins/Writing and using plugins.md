@@ -38,6 +38,7 @@ pages:
   - "[[Vault rules]]"
   - "[[Actions]]"
   - "[[History plugin]]"
+  - "[[Tables]]"
 ---
 # Writing and using plugins
 
@@ -57,7 +58,7 @@ either on or off.
 - The built-in plugins: [[Graph]], [[Timeline plugin]], [[Calendar plugin]], [[Lineage]],
   [[Ties]], [[Knowledge]], [[Roles]], [[Map plugin]], [[Generate plugin]], [[Handout plugin]],
   [[Print]], [[Export plugin]], [[Git and sync]], [[Publish plugin]], [[Lore rules]],
-  [[RPG world pack]], [[Code wiki]], [[Code repository]].
+  [[RPG world pack]], [[Code wiki]], [[Code repository]], [[Tables]] (experimental).
 - Your own: [[Packages]], [[Write a package]], [[Write an exporter]], [[Plugin catalogue]], and the
   examples: [[csv-export]], [[status-checks]], [[search-by-meaning]].
 - One that comes with Lorewright: [[Write a plugin in Rust]].
