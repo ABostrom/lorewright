@@ -5103,6 +5103,7 @@ dependencies = [
  "gpui-kit",
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "serde",

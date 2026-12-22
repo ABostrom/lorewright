@@ -46,13 +46,16 @@ pub const SHAPES: &[(&str, &[&str])] = &[
     ("line", &["dash", "curve", "arrow"]),
     // Closed, filled with `fill`; `size` and `colour` are the outline's. Without a `fill` only the
     // outline can be clicked.
-    ("area", &["fill", "dash", "curve"]),
+    ("area", &["fill", "dash", "curve", "hatch"]),
     // `fill` fills it and `colour` outlines it, `outline` pixels wide (1 without it). Either will do;
     // with only a `colour` it is a hollow ring.
     ("circle", &["fill", "outline"]),
     // Two opposite corners, or one point with `width` and `height` in pixels; `fill`, `colour` and
     // `size` as for an area. `fade`: the fill fades out towards its start, end or both.
-    ("rect", &["fill", "width", "height", "rounded", "dash", "fade"]),
+    (
+        "rect",
+        &["fill", "width", "height", "rounded", "dash", "fade", "hatch"],
+    ),
     // `anchor`: the part of the label that sits on its point, named as `at` is for a stack; `left`
     // runs on from the point, `center` (without one) lies over it. `dx` and `dy` move it by pixels.
     // `halo`: true for the panel's background behind the text, or a colour for that one. `cull`: left
