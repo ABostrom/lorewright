@@ -16,6 +16,10 @@ APP = "io.github.abostrom.lorewright"
 VAULT, QUERY, NOTE, SAYS = "ABostrom/Renascitur", "lions rest", "Lion's Rest", "Description"
 
 
+class ServicesDied(Exception):
+    """Android closed the app because Google Play services, which web views get fonts from, stopped."""
+
+
 def adb(*args, check=True):
     return subprocess.run(["adb", *args], check=check, capture_output=True, timeout=120).stdout
 
@@ -52,9 +56,15 @@ def wait(what, match, seconds=60):
                 print("ok:", what, flush=True)
                 return item
         time.sleep(1)
+    ended = adb("shell", "dumpsys", "activity", "exit-info", APP, check=False).decode(errors="replace")
+    # The newest end of the app itself, not of the web view's helper processes.
+    newest = next((e for e in ended.split("ApplicationExitInfo #") if f"process={APP} " in e), "")
+    gone = not adb("shell", "pidof", APP, check=False).strip()
+    if gone and "(DEPENDENCY DIED)" in newest and "com.google.android.gms" in newest:
+        raise ServicesDied
     shot("failed")
     print("on screen:", [w for w, *_ in screen() if w])
-    print("how it ended:", adb("shell", "dumpsys", "activity", "exit-info", APP, check=False).decode(errors="replace"))
+    print("how it ended:", ended)
     print("crashes:", adb("logcat", "-d", "-b", "crash").decode(errors="replace"))
     log = adb("logcat", "-d").decode(errors="replace").splitlines()
     print(*[line for line in log if APP in line][-60:], *log[-200:], sep="\n")
@@ -112,26 +122,41 @@ adb("wait-for-device")
 adb("install", "-r", sys.argv[1])
 adb("shell", "cmd", "uimode", "night", "no")  # the phone in light mode; the app stays dark
 start = ("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
-adb(*start)
-tap(wait("the first screen", field, 120))
-time.sleep(1)
-type_in(VAULT)
-shot("1-first-screen")
-adb("shell", "input", "keyevent", "KEYCODE_ENTER")
-wait("the vault open", words("Everything"), 180)
-shot("2-home")
-search_and_read("3")
-adb("shell", "input", "keyevent", "KEYCODE_BACK")
-wait("Back returning to the search", lambda i: field(i) and QUERY in i[0])
-adb("shell", "input", "keyevent", "KEYCODE_BACK")
-wait("Back returning to the first screen", words("Everything"))
-adb("shell", "input", "keyevent", "KEYCODE_BACK")
-wait("Back leaving the app", words("Phone Phone"))  # on the phone's home screen
 
-adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
-adb("shell", "am", "force-stop", APP)
-time.sleep(3)  # Android is still closing its window: one opened too soon is closed with it
-print(adb(*start).decode(errors="replace"), flush=True)
-wait("the vault open with no connection", words("Everything"))
-search_and_read("4-offline")
+
+def try_it():
+    adb(*start)
+    tap(wait("the first screen", field, 120))
+    time.sleep(1)
+    type_in(VAULT)
+    shot("1-first-screen")
+    adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+    wait("the vault open", words("Everything"), 180)
+    shot("2-home")
+    search_and_read("3")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait("Back returning to the search", lambda i: field(i) and QUERY in i[0])
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait("Back returning to the first screen", words("Everything"))
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait("Back leaving the app", words("Phone Phone"))  # on the phone's home screen
+
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+    adb("shell", "am", "force-stop", APP)
+    time.sleep(3)  # Android is still closing its window: one opened too soon is closed with it
+    print(adb(*start).decode(errors="replace"), flush=True)
+    wait("the vault open with no connection", words("Everything"))
+    search_and_read("4-offline")
+
+
+for attempt in range(3):
+    try:
+        try_it()
+        break
+    except ServicesDied:
+        print("past: Google Play services stopped and took the app with it; starting over", flush=True)
+        adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+        adb("shell", "pm", "clear", APP)
+else:
+    sys.exit("FAILED: Google Play services kept stopping")
 print("All of it worked.")
