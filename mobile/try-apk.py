@@ -111,6 +111,26 @@ def search_and_read(tag):
     shot(f"{tag}-note")
 
 
+def online():
+    """A phone that has only just started may not have its connection yet."""
+    for _ in range(20):
+        if subprocess.run(["adb", "shell", "nc -w 3 api.github.com 443 < /dev/null"], capture_output=True, timeout=120).returncode == 0:
+            return print("ok: the phone's connection", flush=True)
+        time.sleep(3)
+    print("not sure the phone has a connection; carrying on", flush=True)
+
+
+def open_vault():
+    """As the app asks of a person, try once more if GitHub couldn't be reached."""
+    unreached = lambda i: i[0].startswith("Can't reach GitHub")
+    opened = words("Everything")
+    if unreached(wait("an answer from GitHub", lambda i: opened(i) or unreached(i), 180)):
+        log = adb("logcat", "-d", "-s", "RustStdoutStderr").decode(errors="replace")
+        print("GitHub couldn't be reached, so once more. Why:", log, sep="\n", flush=True)
+        tap(wait("the button to try again", words("Open vault")))
+    wait("the vault open", opened, 180)
+
+
 def leaving():
     """Back on the first screen shows the phone's home screen, with the app still open behind it."""
     for _ in range(30):
@@ -128,6 +148,7 @@ def leaving():
 adb("wait-for-device")
 adb("install", "-r", sys.argv[1])
 adb("shell", "cmd", "uimode", "night", "no")  # the phone in light mode; the app stays dark
+online()
 start = ("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 adb(*start)
 tap(wait("the first screen", field, 120))
@@ -135,7 +156,7 @@ time.sleep(1)
 type_in(VAULT)
 shot("1-first-screen")
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
-wait("the vault open", words("Everything"), 180)
+open_vault()
 shot("2-home")
 search_and_read("3")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
