@@ -1,6 +1,7 @@
 [package]
 name = "lorewright-import"
 description = "Lorewright plugin: import formats (a folder of Markdown, a JSON export, a World Anvil export)"
+description = "Lorewright plugin: import formats (a folder of Markdown, a JSON export, a Kanka campaign)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

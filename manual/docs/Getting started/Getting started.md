@@ -5,6 +5,7 @@ summary: Install the app, open a vault, take the tour
 order: 1
 pages:
   - "[[Bring a world from World Anvil]]"
+  - "[[Bring a world from Kanka]]"
   - "[[Coming from Obsidian]]"
   - "[[Install Lorewright]]"
   - "[[Make your first typed note]]"
@@ -26,5 +27,6 @@ or writes Obsidian's `.obsidian` folder, so both apps can share a vault.
 3. [[Take the tour]]
 4. [[Make your first typed note]]
 
-Then, depending on what you came for: [[Coming from Obsidian]], [[Design your own traits]],
+Then, depending on what you came for: [[Coming from Obsidian]], [[Bring a world from Kanka]],
+[[Design your own traits]],
 [[Put your world on a map]] or [[Use Lorewright from scripts and agents]].
