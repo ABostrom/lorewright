@@ -6,6 +6,14 @@ it. Lorewright's own plugins become packages like anyone else's, so any of them 
 It is an alpha. Until 2.0.0 is frozen, a package runs only on the exact version of the interface it was
 built for. After that, Lorewright 2.x runs any package built for 2.0 up to its own version.
 
+## What the sandbox is for
+
+Installing a plugin means trusting it, as with any open-source code you choose to run. The sandbox
+isn't there to beat somebody who means harm. It is there so that an honest plugin's mistake can't lose
+or spoil your notes, run other programs on your computer, or put the GM's secrets and unpublished notes
+in front of readers; and so that a crash ends one call and not the window. A check that only a
+deliberate attack would need doesn't belong in it.
+
 ## Making one
 
 Write the plugin as [Plugins.md](Plugins.md) says; nothing in it knows where it runs. Then a small crate
@@ -42,8 +50,9 @@ runs instead of it.
 | Anything else on the computer, the network, other programs, environment variables | nothing |
 
 A plugin working for readers who may not see everything (a public site, an export for players) gets the
-vault with what they may not see already cut out of it, and no files at all. It can't leak what it was
-never given.
+vault with what they may not see already cut out of it: no hidden lines, no note marked
+`publish: false` or under `Story/`, and only the names of files the notes left mention. It gets no
+files at all. So the plain way, going through `cx.vault.notes`, is the safe one.
 
 `std::fs` works on those folders. Two traps: a path that climbs out of one folder into another
 (`maps/../images/a.png`) is refused, so build it with `lorewright_core::walk::beside`; and the
@@ -55,6 +64,8 @@ never given.
   every plugin's rules, writes it and keeps it for undo. Only notes, and files in `needs().write`, can
   be changed, and never one in a hidden folder. Only the user can force a change the checker refuses.
   `Ops::plan` in a sandbox knows only the plugin's own rules: `cx.try_out` asks Lorewright.
+- **Dry runs** write nothing: `cx.apply` shows the change, and the folders it could write are read-only
+  for that call.
 - **Ask other plugins** for the [contracts](Plugins.md#contracts-the-same-as-plain-data-20) in `uses()`.
 - **Open** notes, web and mail links, and documents and pictures of the vault, but not programs.
 - **Print**: what it writes to standard output or error goes to a log. Run a command with

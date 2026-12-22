@@ -187,9 +187,10 @@ pub(crate) fn words(v: Option<&Value>) -> String {
     match v {
         Some(Value::Text(t)) => t.clone(),
         Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Int(n)) => n.to_string(),
         Some(Value::Flag(b)) => b.to_string(),
         Some(Value::Texts(t)) => t.join(", "),
-        None => String::new(),
+        _ => String::new(),
     }
 }
 
@@ -486,6 +487,7 @@ impl PanelView {
         let step = of("step", f64::from(max - min) / 100.);
         let value = match self.controls.value(node, "value") {
             Some(Value::Number(n)) => n as f32,
+            Some(Value::Int(n)) => n as f32,
             _ => min,
         };
         if let Some((s, _)) = self.controls.sliders.get(&node.key) {
@@ -680,6 +682,7 @@ mod tests {
     fn numbers_come_out_as_they_look() {
         assert_eq!(tidy(0.1), 0.1);
         assert_eq!(words(Some(&Value::Number(3.))), "3");
+        assert_eq!(words(Some(&Value::Int(3))), "3");
         assert_eq!(hex(rgb(0x12ab9f).into()), "#12ab9f");
     }
 }

@@ -788,8 +788,10 @@ fn said(event: &Event) -> Option<String> {
             match value {
                 Value::Text(t) => format!("{key} is '{t}'{on}"),
                 Value::Number(n) => format!("{key} is {n}{on}"),
+                Value::Int(n) => format!("{key} is {n}{on}"),
                 Value::Flag(f) => format!("{key} is {f}"),
                 Value::Texts(t) => format!("{key} is {t:?}"),
+                _ => format!("{key} is something newer"),
             }
         }
         Event::Selected { key, keys } if keys.len() > 3 => format!("Selected {} in {key}", keys.len()),
