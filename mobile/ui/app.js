@@ -269,13 +269,12 @@ document.addEventListener("click", (e) => {
 });
 
 $("back").onclick = () => history.back();
-// The phone's own Back. Left to itself, Tauri asks the web view whether it can go back only when its
-// history changes, and an answer that comes too early closes the app from the middle of a note.
-// `phone` is what MainActivity.kt adds to the page.
-tauri?.app.onBackButtonPress(() => {
-  if (/^(#\/?)?$/.test(location.hash)) window.phone?.leave();
-  else history.back();
-});
+// The phone's own Back, asked by MainActivity.kt: false on the first screen, where Back leaves the app.
+window.goBack = () => {
+  if (/^(#\/?)?$/.test(location.hash)) return false;
+  history.back();
+  return true;
+};
 $("home").onclick = () => (location.hash = "#/");
 let typing;
 $("search").oninput = (e) => {

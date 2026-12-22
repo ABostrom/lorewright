@@ -2,12 +2,23 @@ package io.github.abostrom.lorewright
 
 import android.graphics.Color
 import android.os.Bundle
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
+  private var page: WebView? = null
+
+  /** Always on, and the page decides. Tauri's own handler can be off while there is a page to go
+   * back to, and Android then closes the app from the middle of a note. */
+  private val back = object : OnBackPressedCallback(true) {
+    override fun handleOnBackPressed() {
+      val page = page ?: return leave()
+      page.evaluateJavascript("window.goBack?.()") { if (it != "true") leave() }
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // Light clock and icons even when the phone is in light mode: the app is dark behind them.
     enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
@@ -16,16 +27,23 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
-    webView.addJavascriptInterface(Phone(), "phone")
+    page = webView
+    listenFirst()
   }
 
-  /** What the screens may ask of the phone itself, as `window.phone`. */
-  inner class Phone {
-    /** Back on the first screen: to the home screen, with the app still open behind it, as Android
-     * does by itself. Not Tauri's exit, which can crash on its way out. */
-    @JavascriptInterface
-    fun leave() {
-      runOnUiThread { moveTaskToBack(true) }
-    }
+  override fun onWebViewHistoryChanged(webView: WebView) {
+    super.onWebViewHistoryChanged(webView)
+    listenFirst()
+  }
+
+  /** Android asks the handler added last, and Tauri may add its own at any time while starting. */
+  private fun listenFirst() {
+    back.remove()
+    onBackPressedDispatcher.addCallback(back)
+  }
+
+  /** To the home screen, with the app still open behind it, as Android itself does. */
+  private fun leave() {
+    moveTaskToBack(true)
   }
 }
