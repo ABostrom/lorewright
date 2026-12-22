@@ -504,6 +504,57 @@ fn a_tip_says_what_the_panel_says_now(cx: &mut TestAppContext) {
     b.at("tip:1 so far");
 }
 
+/// Two boxes with a button between them that Tab passes over, and one after that it doesn't.
+struct Between(String);
+
+impl Panel for Between {
+    fn view(&mut self, _: &Cx) -> Node {
+        column([
+            input("first", ""),
+            button("off", "Off").no_tab(),
+            input("second", ""),
+            button("go", "Go"),
+            text(self.0.clone()),
+        ])
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        match event {
+            Event::Clicked(c) => self.0 = format!("pressed {}", c.key),
+            Event::Changed { key, value, .. } => self.0 = format!("{key} is {value:?}"),
+            _ => {}
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn tab_passes_over_what_says_so(cx: &mut TestAppContext) {
+    let spec = PanelSpec {
+        role: "between",
+        make: &|_, _| Box::new(Between(String::new())),
+        ..SPOILER
+    };
+    let mut b = open(spec, cx);
+    b.click("first");
+    b.keys("tab");
+    b.cx.simulate_input("bone");
+    b.keys("enter");
+    assert!(b.shows("second is Text(\"bone\")"));
+    // The button after it is still a stop: Tab, and its key goes down and up.
+    b.keys("tab");
+    let enter = Keystroke::parse("enter").unwrap();
+    b.cx.simulate_event(KeyDownEvent {
+        keystroke: enter.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    b.cx.simulate_event(KeyUpEvent { keystroke: enter });
+    b.settle();
+    assert!(b.shows("pressed go"));
+    b.click("off");
+    assert!(b.shows("pressed off"), "clicking it still works");
+}
+
 /// Made for a later Lorewright, with a widget this one has never heard of.
 struct Later {
     heard: String,

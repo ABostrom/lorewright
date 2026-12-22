@@ -300,7 +300,7 @@ impl Claims {
     fn page(&mut self, cx: &Cx) -> Vec<Node> {
         let v = cx.vault;
         let k = self.knowledge.get_or_insert_with(|| Knowledge::of(v));
-        let page = |name: &str, nodes: Vec<Node>| scroll(name, [column(nodes).gap(8.).pad(8.)]).grow();
+        let page = |name: &str, nodes: Vec<Node>| scroll(name, [column(nodes).gap(6.).pad(8.)]).grow();
         if self.all {
             return vec![page("every", every(v, k))];
         }
@@ -335,7 +335,8 @@ impl Claims {
                 .align("center"),
         ])
         .gap(4.)
-        .pad(8.);
+        .prop("pad-x", 8)
+        .prop("pad-y", 4);
         if !self.said.is_empty() {
             form = form.child(small(&self.said).muted());
         }
@@ -388,7 +389,7 @@ impl Panel for Claims {
         let page = self.page(cx);
         let on = if self.all { "all" } else { "note" };
         let mut show = [tab("note", "This note", []), tab("all", "Every claim", [])];
-        show[usize::from(self.all)].children = vec![column(page).grow()];
+        show[usize::from(self.all)].children = vec![column(page).gap(0.).grow()];
         tabs("show", on, show).grow()
     }
 
@@ -401,11 +402,7 @@ impl Panel for Claims {
                 ..
             } => match key.as_str() {
                 "show" => self.all = value == "all",
-                // The box shows it already.
-                "draft" => {
-                    self.draft = value;
-                    cx.same();
-                }
+                "draft" => self.draft = value,
                 _ => cx.same(),
             },
             Event::Done { key, result } if key == "add" => {

@@ -171,11 +171,7 @@ fn a_claim_is_added_to_the_open_note() {
     ] {
         let key = format!("{key}\tTib.md");
         // Typed, and the button clicked straight from the box.
-        d.send(Event::Changed {
-            key: "draft".into(),
-            value: title.into(),
-            done: false,
-        });
+        d.typing("draft", title);
         d.click(&key);
         assert!(d.node(&key).props.flag("disabled"), "one at a time");
         let asked = d.asked();
