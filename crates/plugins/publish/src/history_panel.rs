@@ -12,7 +12,7 @@ use lorewright_panel::{
     nothing, option, row, scroll, space, tab, tabs, text,
 };
 use lorewright_plugin::{Job, JobCx, Outcome};
-use lorewright_sync_api::{self as api, At, Changed, Deleted, Of, Since, Version, file_of, note_of};
+use lorewright_sync_api::{self as api, All, At, Changed, Deleted, Of, Since, Version, file_of, note_of};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +41,7 @@ pub fn jobs() -> Vec<Job> {
             answer(api::VERSIONS.ask(&cx.seat(), &given(json)?))
         }),
         job("deleted", "Reading the history", &|cx, _| {
-            answer(api::DELETED.ask(&cx.seat(), &()))
+            answer(api::DELETED.ask(&cx.seat(), &All {}))
         }),
         job("since", "Reading the history", &|cx, json| {
             answer(api::SINCE.ask(&cx.seat(), &given(json)?))
@@ -60,7 +60,7 @@ struct Compare {
 
 fn compare(cx: &JobCx, json: &str) -> Result<Answer, String> {
     let ask: Compare = given(json)?;
-    let old = api::TEXT.ask(&cx.seat(), &ask.was).map_err(crate::why)?;
+    let old = api::TEXT.ask(&cx.seat(), &ask.was).map_err(crate::why)?.text;
     let now = cx.vault.read_file(&ask.note).ok_or("the note is gone")?;
     answer(Ok(history::compare(&old, &now.replace("\r\n", "\n"))))
 }
@@ -78,7 +78,7 @@ struct PutBack {
 
 fn put_back(cx: &JobCx, json: &str) -> Result<Answer, String> {
     let ask: PutBack = given(json)?;
-    let text = api::TEXT.ask(&cx.seat(), &ask.was).map_err(crate::why)?;
+    let text = api::TEXT.ask(&cx.seat(), &ask.was).map_err(crate::why)?.text;
     let done = cx.change(&ask.label, |ops| {
         history::restore(ops, &ask.file, &text, &ask.what).map(drop)
     })?;

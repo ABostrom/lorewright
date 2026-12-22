@@ -209,7 +209,7 @@ mod tests {
     use std::sync::Arc;
 
     use lorewright_plugin_ui::Settings;
-    use lorewright_sync_api::Settings as How;
+    use lorewright_sync_api::Configure;
 
     use super::*;
 
@@ -300,12 +300,12 @@ mod tests {
         git(&other, &["add", "."]);
         git(&other, &["commit", "-qm", "Theirs"]);
         git(&other, &["push", "-q"]);
-        let how = How {
-            auto: true,
-            every_minutes: 1,
-            ..How::default()
+        let how = Configure {
+            auto: Some(true),
+            every_minutes: Some(1),
+            ..Configure::default()
         };
-        live::configure(&root, &how).unwrap();
+        live::configure(&root, how).unwrap();
         keeper.update(cx, |k, cx| k.tick(1, cx));
         until(cx, "a round goes both ways", |cx| {
             let last = told(&root, cx).last;

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use lorewright_core::Journal;
-use lorewright_sync_api::{Done, Publish, Report, Round, Settings, State, Status};
+use lorewright_sync_api::{Configure, Done, Publish, Report, Round, Settings, State, Status};
 
 use crate::{git, github, round, settings};
 
@@ -305,14 +305,16 @@ pub fn connect(root: &Path, url: &str) -> Result<Done, String> {
     })
 }
 
-pub fn configure(root: &Path, to: &Settings) -> Result<(), String> {
-    settings::save(root, to)?;
+pub fn configure(root: &Path, changes: Configure) -> Result<Settings, String> {
+    let mut to = settings::load(root);
+    changes.apply(&mut to);
+    settings::save(root, &to)?;
     let mut all = live();
     let l = all.entry(root.to_path_buf()).or_default();
     l.state.settings = to.clone();
     drop(all);
     tell(root, false);
-    Ok(())
+    Ok(to)
 }
 
 /// How things stood when last looked.

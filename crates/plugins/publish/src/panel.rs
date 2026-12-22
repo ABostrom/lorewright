@@ -11,7 +11,9 @@ use lorewright_panel::{
     input, row, scroll, text,
 };
 use lorewright_plugin::{Job, JobCx};
-use lorewright_sync_api::{self as api, Change, Connect, Done, Look, Publish, Round, STATE, State, Status};
+use lorewright_sync_api::{
+    self as api, All, Change, Configure, Connect, Done, Look, Publish, Round, STATE, State, Status,
+};
 
 use crate::{answer, given, tell};
 
@@ -39,7 +41,9 @@ pub fn spec() -> PanelSpec {
 pub fn jobs() -> Vec<Job> {
     let job = |name, about, run| Job { name, about, run };
     vec![
-        job("pull", "Pulling", &|cx, _| tell(api::PULL.ask(&cx.seat(), &()))),
+        job("pull", "Pulling", &|cx, _| {
+            tell(api::PULL.ask(&cx.seat(), &All {}))
+        }),
         job("publish", "Publishing", &|cx, json| {
             tell(api::PUBLISH.ask(&cx.seat(), &given(json)?))
         }),
@@ -66,10 +70,11 @@ pub fn jobs() -> Vec<Job> {
 /// Sync by itself from now on, or no longer.
 fn automatic(cx: &JobCx, json: &str) -> Result<lorewright_panel::Answer, String> {
     let on: bool = given(json)?;
-    let seat = cx.seat();
-    let mut settings = api::SETTINGS.ask(&seat, &()).map_err(crate::why)?;
-    settings.auto = on;
-    api::CONFIGURE.ask(&seat, &settings).map_err(crate::why)?;
+    let changes = Configure {
+        auto: Some(on),
+        ..Configure::default()
+    };
+    api::CONFIGURE.ask(&cx.seat(), &changes).map_err(crate::why)?;
     answer(Ok(on))
 }
 

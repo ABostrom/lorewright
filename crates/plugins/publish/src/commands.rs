@@ -5,7 +5,7 @@
 use lorewright_core::vault::Target;
 use lorewright_plugin::contract::Function;
 use lorewright_plugin::{Command, CommandCx, Effect};
-use lorewright_sync_api::{self as api, At, Look, Of, Publish, Round, Since, Version, Which, file_of};
+use lorewright_sync_api::{self as api, All, At, Look, Of, Publish, Round, Since, Version, Which, file_of};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -235,7 +235,7 @@ fn text_of(cx: &CommandCx, v: &Version) -> Result<String, String> {
         commit: v.sha.clone(),
         file: v.path.clone(),
     };
-    ask(cx, &api::TEXT, at)
+    ask(cx, &api::TEXT, at).map(|t| t.text)
 }
 
 fn run_versions(cx: &CommandCx, args: &[String]) -> Result<String, String> {
@@ -335,13 +335,13 @@ fn run_restore(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         if !rest.is_empty() {
             return Err("restore --deleted takes only the note's name".into());
         }
-        let list = ask(cx, &api::DELETED, ())?;
+        let list = ask(cx, &api::DELETED, All {})?;
         let want = name.trim_end_matches(".md");
         let d = list
             .iter()
             .find(|d| d.name.eq_ignore_ascii_case(want) || d.path == name)
             .ok_or_else(|| format!("no deleted note '{name}' (lorewright deleted)"))?;
-        let text = ask(cx, &api::TEXT, history::before_it_went(d))?;
+        let text = ask(cx, &api::TEXT, history::before_it_went(d))?.text;
         let when = format!("before {}", d.date);
         return cx.change(&format!("Bring back {}", d.name), |ops| {
             history::restore(ops, &d.path, &text, &when)
@@ -363,7 +363,7 @@ fn run_restore(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 
 fn run_deleted(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     words(args, &[])?;
-    let list = ask(cx, &api::DELETED, ())?;
+    let list = ask(cx, &api::DELETED, All {})?;
     if cx.json {
         return serde_json::to_string(&list).map_err(|e| e.to_string());
     }
@@ -451,7 +451,7 @@ fn run_status(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 
 fn run_pull(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     words(args, &[])?;
-    ask(cx, &api::PULL, ()).map(|done| done.line)
+    ask(cx, &api::PULL, All {}).map(|done| done.line)
 }
 
 fn run_publish(cx: &CommandCx, args: &[String]) -> Result<String, String> {
@@ -467,7 +467,7 @@ fn run_publish(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 fn run_sync(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let w = words(args, &["--no-push", "--refs"])?;
     if w.flags.iter().any(|f| f == "--refs") {
-        let r = ask(cx, &api::REFS, ())?;
+        let r = ask(cx, &api::REFS, All {})?;
         if cx.json {
             let r: Vec<_> = r.into_iter().map(|r| (r.name, r.commit, r.subject)).collect();
             return Ok(json!(r).to_string());

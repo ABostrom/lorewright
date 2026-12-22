@@ -32,7 +32,7 @@ pub const STATE: &str = "lorewright.sync/state";
 /// What has changed, read from git now.
 pub const LOOK: Function<Look, Status> = Function::new(SYNC, "1.0", "look");
 /// Bring in what changed elsewhere. Nothing changes when it can't be merged cleanly.
-pub const PULL: Function<(), Done> = Function::new(SYNC, "1.0", "pull");
+pub const PULL: Function<All, Done> = Function::new(SYNC, "1.0", "pull");
 /// Commit these files and nothing else, bring in what changed elsewhere, and push. With no files,
 /// push what is committed already.
 pub const PUBLISH: Function<Publish, Done> = Function::new(SYNC, "1.0", "publish");
@@ -40,22 +40,28 @@ pub const PUBLISH: Function<Publish, Done> = Function::new(SYNC, "1.0", "publish
 pub const ROUND: Function<Round, Report> = Function::new(SYNC, "1.0", "round");
 /// Publish to this address from now on.
 pub const CONNECT: Function<Connect, Done> = Function::new(SYNC, "1.0", "connect");
-/// How the vault syncs, and changing that. The engine keeps it in `.lorewright/sync.toml`.
-pub const SETTINGS: Function<(), Settings> = Function::new(SYNC, "1.0", "settings");
-pub const CONFIGURE: Function<Settings, ()> = Function::new(SYNC, "1.0", "configure");
+/// How the vault syncs. The engine keeps it in `.lorewright/sync.toml`.
+pub const SETTINGS: Function<All, Settings> = Function::new(SYNC, "1.0", "settings");
+/// Change how the vault syncs, and answer how it does then.
+pub const CONFIGURE: Function<Configure, Settings> = Function::new(SYNC, "1.0", "configure");
 /// Where the branch was before changes came in, newest first, to go back to.
-pub const REFS: Function<(), Vec<SafetyRef>> = Function::new(SYNC, "1.0", "refs");
+pub const REFS: Function<All, Vec<SafetyRef>> = Function::new(SYNC, "1.0", "refs");
 
 /// Every saved version of a note, newest first, followed back through moves.
 pub const VERSIONS: Function<Of, Vec<Version>> = Function::new(HISTORY, "1.0", "versions");
 /// The version of a note that somebody means by `3`, `a1b2c3d` or `session-4`.
 pub const FIND: Function<Which, Version> = Function::new(HISTORY, "1.0", "find");
 /// A file's text at a commit, with plain line ends.
-pub const TEXT: Function<At, String> = Function::new(HISTORY, "1.0", "text");
+pub const TEXT: Function<At, Text> = Function::new(HISTORY, "1.0", "text");
 /// Notes deleted and not back since, newest first.
-pub const DELETED: Function<(), Vec<Deleted>> = Function::new(HISTORY, "1.0", "deleted");
+pub const DELETED: Function<All, Vec<Deleted>> = Function::new(HISTORY, "1.0", "deleted");
 /// Notes new, changed, moved or deleted since a day or a commit, unsaved edits included.
 pub const SINCE: Function<Since, Vec<Changed>> = Function::new(HISTORY, "1.0", "since");
+
+/// Nothing to say about what is asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct All {}
 
 /// How things stand, for panels.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -228,6 +234,42 @@ impl Default for Settings {
     }
 }
 
+/// Changes to the [`Settings`]: what is left out stays as it is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Configure {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub every_minutes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push: Option<bool>,
+    /// Empty to unset it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+}
+
+impl Configure {
+    pub fn apply(self, to: &mut Settings) {
+        let Configure {
+            auto,
+            every_minutes,
+            commit,
+            push,
+            remote,
+        } = self;
+        to.auto = auto.unwrap_or(to.auto);
+        to.every_minutes = every_minutes.unwrap_or(to.every_minutes);
+        to.commit = commit.unwrap_or(to.commit);
+        to.push = push.unwrap_or(to.push);
+        if let Some(name) = remote {
+            to.remote = (!name.is_empty()).then_some(name);
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SafetyRef {
@@ -272,6 +314,12 @@ pub struct At {
     /// A commit, or any other name git has for one.
     pub commit: String,
     pub file: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Text {
+    pub text: String,
 }
 
 /// A note that was deleted and is not back.

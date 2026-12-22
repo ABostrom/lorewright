@@ -10,7 +10,7 @@ use lorewright_core::hook::Kind as HookKind;
 use lorewright_plugin::contract::{Contract, Seat};
 use lorewright_plugin::{Info, Kind, Plugin, Point, Trust};
 use lorewright_sync::{BEFORE, DONE, history, live, round, settings};
-use lorewright_sync_api::{self as api, file_of};
+use lorewright_sync_api::{self as api, All, Text, file_of};
 
 pub struct Sync;
 
@@ -69,7 +69,7 @@ impl Plugin for Sync {
             read(seat)?;
             live::look(&seat.vault.root, ask.fetch)
         })
-        .answer(&api::PULL, |seat, ()| {
+        .answer(&api::PULL, |seat, All {}| {
             change(seat, "brought in")?;
             live::pull(&seat.vault.root)
         })
@@ -85,15 +85,15 @@ impl Plugin for Sync {
             change(seat, "connected")?;
             live::connect(&seat.vault.root, &ask.url)
         })
-        .answer(&api::SETTINGS, |seat, ()| {
+        .answer(&api::SETTINGS, |seat, All {}| {
             read(seat)?;
             Ok(settings::load(&seat.vault.root))
         })
-        .answer(&api::CONFIGURE, |seat, to| {
+        .answer(&api::CONFIGURE, |seat, changes| {
             change(seat, "changed")?;
-            live::configure(&seat.vault.root, &to)
+            live::configure(&seat.vault.root, changes)
         })
-        .answer(&api::REFS, |seat, ()| {
+        .answer(&api::REFS, |seat, All {}| {
             read(seat)?;
             Ok(round::safety_refs(&seat.vault.root))
         });
@@ -110,9 +110,9 @@ impl Plugin for Sync {
             })
             .answer(&api::TEXT, |seat, at| {
                 read(seat)?;
-                history::text_at(&seat.vault.root, &at.commit, &at.file)
+                history::text_at(&seat.vault.root, &at.commit, &at.file).map(|text| Text { text })
             })
-            .answer(&api::DELETED, |seat, ()| {
+            .answer(&api::DELETED, |seat, All {}| {
                 read(seat)?;
                 history::deleted(&seat.vault.root, seat.vault)
             })
@@ -133,7 +133,7 @@ mod tests {
     use lorewright_core::Vault;
     use lorewright_plugin::contract::Problem;
     use lorewright_plugin::{Plugins, Settings as Switches};
-    use lorewright_sync_api::{At, Look, Of, Publish, Round, Settings, Since, Which};
+    use lorewright_sync_api::{At, Configure, Look, Of, Publish, Round, Settings, Since, Which};
 
     use super::*;
 
@@ -251,14 +251,25 @@ mod tests {
             ..Round::default()
         };
         // Only what the settings allow.
-        let mut how = with_sync(|| api::SETTINGS.ask(&seat, &())).unwrap();
+        let how = with_sync(|| api::SETTINGS.ask(&seat, &All {})).unwrap();
         assert_eq!(how, Settings::default());
-        how.commit = false;
-        with_sync(|| api::CONFIGURE.ask(&seat, &how)).unwrap();
+        let configure = |changes: Configure| with_sync(|| api::CONFIGURE.ask(&seat, &changes)).unwrap();
+        let commits = |on| Configure {
+            commit: Some(on),
+            ..Configure::default()
+        };
+        configure(commits(false));
         let report = with_sync(|| api::ROUND.ask(&seat, &auto)).unwrap();
         assert_eq!((report.committed, report.pushed), (0, 0), "{report:?}");
-        how.commit = true;
-        with_sync(|| api::CONFIGURE.ask(&seat, &how)).unwrap();
+        // What a change leaves out stays as it is, and an empty remote is none.
+        let remote = |name: &str| Configure {
+            remote: Some(name.into()),
+            ..Configure::default()
+        };
+        let how = configure(remote("origin"));
+        assert_eq!((how.commit, how.remote.as_deref()), (false, Some("origin")));
+        assert_eq!(configure(remote("")).remote, None);
+        assert_eq!(configure(commits(true)), Settings::default());
         let report = with_sync(|| api::ROUND.ask(&seat, &auto)).unwrap();
         assert_eq!((report.committed, report.pushed), (1, 1), "{report:?}");
         assert_eq!(live::state(&root).last, Some(report));
@@ -286,8 +297,8 @@ mod tests {
                 commit: first.sha,
                 file: first.path,
             };
-            assert_eq!(api::TEXT.ask(&seat, &at).unwrap(), "A river.\n");
-            assert_eq!(api::DELETED.ask(&seat, &()).unwrap(), []);
+            assert_eq!(api::TEXT.ask(&seat, &at).unwrap().text, "A river.\n");
+            assert_eq!(api::DELETED.ask(&seat, &All {}).unwrap(), []);
             let when = "1 week ago".into();
             assert_eq!(api::SINCE.ask(&seat, &Since { when }).unwrap().len(), 1);
         });
@@ -304,18 +315,18 @@ mod tests {
                 let note = "Kell.md".into();
                 refused(api::VERSIONS.ask(&seat, &Of { note }), "see all of it");
                 refused(api::LOOK.ask(&seat, &Look::default()), "see all of it");
-                refused(api::PULL.ask(&seat, &()), "see all of it");
+                refused(api::PULL.ask(&seat, &All {}), "see all of it");
             }
             let dry = Seat::new(&vault, None).dry_run(true);
             assert!(api::LOOK.ask(&dry, &Look::default()).is_ok());
-            refused(api::PULL.ask(&dry, &()), "nothing was brought in");
+            refused(api::PULL.ask(&dry, &All {}), "nothing was brought in");
             refused(
                 api::PUBLISH.ask(&dry, &Publish::default()),
                 "nothing was published",
             );
             refused(api::ROUND.ask(&dry, &Round::default()), "nothing was synced");
             refused(
-                api::CONFIGURE.ask(&dry, &Settings::default()),
+                api::CONFIGURE.ask(&dry, &Configure::default()),
                 "nothing was changed",
             );
         });
