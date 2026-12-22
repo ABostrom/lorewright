@@ -23,6 +23,11 @@ World Anvil doesn't publish what its export looks like, so the importer was writ
 public API gives articles. Look at the result before you build on it, and if something comes in
 wrong, open an issue that says which kind of article it was.
 
+**Without the command line**: in the app, choose **Import from another program…** in the ☰ menu, then
+**World Anvil**. It shows what will come in before it writes anything. The steps are in
+[[Import from Notion, LegendKeeper or Word]]. **Add the RPG world pack** there
+gives items, buildings and the like their traits.
+
 ## Steps
 
 1. Make a vault, and switch on the traits for a game's world, so that an item or a building has one:

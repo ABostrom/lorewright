@@ -12,38 +12,41 @@ next: "[[Design your own traits]]"
 ---
 # Import from Notion, LegendKeeper or Word
 
-## Before you start
-
-Importing is a command, so you need the [[Command line basics|command line]] and a vault to import
-into. `lorewright init` in an empty folder makes one, with a few traits to start from.
-
-## Steps
+## In the app
 
 1. Get the file out of the other program.
    - **Notion**: Export, then **Markdown & CSV**, with subpages. Keep the `.zip` as it is.
    - **LegendKeeper**: Project Settings, Export, **Download .lk file**.
    - **Word**: nothing to do. Give one `.docx`, or a folder of them.
-2. See what would happen. `--dry-run` changes nothing:
+2. Choose **Import from another program…** in the ☰ menu. With no vault open, the first screen has it
+   too, and it starts by making a vault for the notes to go in.
+3. Choose the program, then its file or folder. Lorewright reads it and lists every note that will come
+   in. Nothing is written yet.
+4. Say what kinds of note they are. A folder, page or database named after a trait (Characters,
+   Settlements) gives its notes that trait. For the others, choose one beside the folder: it goes for the
+   folders inside it too. Notes with none come in plain.
+5. Press **Import**. It is one change, so **Undo last change** takes all the notes back (pictures copied
+   into `images/` stay).
 
-   ```
-   lorewright import notion Export.zip --dry-run
-   lorewright import legendkeeper "My world.lk" --dry-run
-   lorewright import word "World bible.docx" --opt split=2 --dry-run
-   ```
+For Word, choose whether each document is a note, or each heading down to a level. A note the vault
+already has is left alone, unless you tick the box to replace it.
 
-3. Say what kinds of note they are. A folder, page or database named after a trait (Characters,
-   Settlements) gives its notes that trait. For the others:
+The window has every format that is switched on: World Anvil ([[Bring a world from World Anvil]]), Kanka
+([[Bring a world from Kanka]]), Markdown files and Lorewright's own JSON as well.
 
-   ```
-   lorewright import notion Export.zip --opt trait.People=character --opt trait=event
-   ```
+## On the command line
 
-   `trait.People` is for what is under People, and `trait` is for everything left. Lorewright refuses
-   an import that leaves notes without a trait; `--force` brings them in as they are.
-4. Run it without `--dry-run`. It is one change, so `lorewright undo` takes all the notes back
-   (pictures copied into `images/` stay).
+The [[Command line basics|command line]] does the same. `--dry-run` changes nothing:
 
-A note the vault already has is left alone and listed. `--update` replaces it.
+```
+lorewright import notion Export.zip --dry-run
+lorewright import legendkeeper "My world.lk" --dry-run
+lorewright import word "World bible.docx" --opt split=2 --dry-run
+```
+
+`--opt trait.People=character` gives a trait to what is under People, and `--opt trait=event` to
+everything left. Lorewright refuses an import that leaves notes without a trait where the vault's checker
+wants one; `--force` brings them in as they are. `--update` replaces the notes the vault already has.
 
 ## What comes over
 

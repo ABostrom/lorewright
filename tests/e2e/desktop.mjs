@@ -409,6 +409,32 @@ await test("the widget gallery draws every widget", async () => {
   shot(panel, "desktop-gallery");
 });
 
+await test("notes from another program are shown, brought in and taken back", async () => {
+  const old = join(out, "import-me");
+  rmSync(old, { recursive: true, force: true });
+  mkdirSync(join(old, "Harbours"), { recursive: true });
+  writeFileSync(join(old, "Harbours", "Saltmere.md"), "A quiet harbour.\n");
+  const made = join(vault, "docs", "Harbours", "Saltmere.md");
+  key("ctrl+shift+p");
+  await sleep(400);
+  type("Import from another");
+  await sleep(300);
+  key("Return");
+  await clickText("Markdown files");
+  await clickText("exported");
+  type(old);
+  key("Return");
+  await waitFor("Saltmere");
+  grab("desktop-import");
+  assert(!existsSync(made), "it was written before Import was pressed");
+  await clickText("Import 1 note");
+  await sleep(1500);
+  assert(readFileSync(made, "utf8").includes("A quiet harbour."), "the note never came in");
+  key("ctrl+alt+z");
+  await sleep(1500);
+  assert(!existsSync(made), "undo left the note there");
+});
+
 await test("the History and Publish panels read git through the app", async () => {
   const file = join(vault, "docs", "Geography", "Greyvale.md");
   writeFileSync(file, readFileSync(file, "utf8") + "\nThe ferry sank.\n");

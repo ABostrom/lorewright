@@ -19,6 +19,11 @@ next: "[[Put your world on a map]]"
 On Kanka, open your campaign's **Export** page, choose **JSON** and download the zip when Kanka says it is
 ready. It is free, once a day. The Markdown export won't do: it leaves out how entries are linked.
 
+**Without the command line**: in the app, choose **Import from another program…** in the ☰ menu, then
+**Kanka**. It shows what will come in before it writes anything. The steps are in
+[[Import from Notion, LegendKeeper or Word]]. **Add the RPG world pack** there
+gives items, buildings and the like their traits.
+
 ## Steps
 
 1. Make a vault, and switch on the traits for a game's world, so that an item or a tavern has one:

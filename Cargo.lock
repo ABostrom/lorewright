@@ -4579,6 +4579,8 @@ dependencies = [
  "jiff 1.1.1",
  "log",
  "lorewright-core",
+ "lorewright-exchange",
+ "lorewright-import",
  "lorewright-panel",
  "lorewright-panel-view",
  "lorewright-pictures",

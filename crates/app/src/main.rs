@@ -11,6 +11,7 @@ mod dock_skin;
 mod editor;
 mod highlight;
 mod hover;
+mod import;
 mod look;
 mod new_note;
 mod note_actions;
@@ -62,6 +63,7 @@ actions!(
         NewVault,
         ExampleVault,
         SetUpVault,
+        ImportNotes,
         NewTab,
         CloseTab,
         QuickNewNote,
@@ -717,6 +719,7 @@ impl Workspace {
                         .menu("New vault…", Box::new(NewVault))
                         .menu("Example world", Box::new(ExampleVault))
                         .when(bare, |m| m.menu("Set up this vault…", Box::new(SetUpVault)))
+                        .menu("Import from another program…", Box::new(ImportNotes))
                         .separator()
                         .menu("Go to note…", Box::new(OpenSwitcher))
                         .menu("Search inside notes…", Box::new(SearchNotes))
@@ -874,8 +877,8 @@ impl Workspace {
         .detach();
     }
 
-    /// Pick a folder for a new vault, open it, and ask what it is for.
-    fn new_vault_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Pick a folder for a new vault, open it, and ask what it is for; then what is `next`.
+    fn new_vault_dialog(&mut self, next: setup::Next, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -888,13 +891,28 @@ impl Workspace {
             {
                 let _ = this.update_in(cx, |this, window, cx| {
                     this.lore.update(cx, |l, cx| l.open_vault(&root, cx));
-                    if !lorewright_starter::has_traits(&root) && this.lore.read(cx).error.is_none() {
-                        setup::open(this.lore.clone(), window, cx);
+                    if this.lore.read(cx).error.is_some() {
+                        return;
+                    }
+                    if !lorewright_starter::has_traits(&root) {
+                        setup::open(this.lore.clone(), next, window, cx);
+                    } else if next == setup::Next::Import {
+                        import::open(this.lore.clone(), window, cx);
                     }
                 });
             }
         })
         .detach();
+    }
+
+    /// Bring notes in from another program: into the open vault, or a new one.
+    fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lore.read(cx).vault.is_some() {
+            self.save_notes(cx);
+            import::open(self.lore.clone(), window, cx);
+        } else {
+            self.new_vault_dialog(setup::Next::Import, window, cx);
+        }
     }
 
     /// The command palette's list: every workspace action with its keys, then every view.
@@ -1158,13 +1176,15 @@ impl Render for Workspace {
                 .when_some(error, |d, e| d.child(div().text_sm().text_color(theme.danger).child(e)))
                 .child(
                     h_flex()
+                        .flex_wrap()
+                        .justify_center()
                         .gap_2()
                         .child(
                             Button::new("welcome-new")
                                 .primary()
                                 .icon(IconName::Plus)
                                 .label("New vault…")
-                                .on_click(cx.listener(|this, _, window, cx| this.new_vault_dialog(window, cx))),
+                                .on_click(cx.listener(|this, _, window, cx| this.new_vault_dialog(setup::Next::NewNote, window, cx))),
                         )
                         .child(
                             Button::new("welcome-open")
@@ -1172,6 +1192,13 @@ impl Render for Workspace {
                                 .icon(IconName::FolderOpen)
                                 .label("Open vault…")
                                 .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
+                        )
+                        .child(
+                            Button::new("welcome-import")
+                                .outline()
+                                .icon(IconName::ArrowDown)
+                                .label("Import from another program…")
+                                .on_click(cx.listener(|this, _, window, cx| this.import(window, cx))),
                         )
                         .child(
                             Button::new("welcome-example")
@@ -1276,13 +1303,16 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, _: &OpenVault, _, cx| this.open_vault_dialog(cx)))
-            .on_action(cx.listener(|this, _: &NewVault, window, cx| this.new_vault_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &NewVault, window, cx| {
+                this.new_vault_dialog(setup::Next::NewNote, window, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &ExampleVault, window, cx| setup::try_example(&this.lore, window, cx)),
             )
-            .on_action(
-                cx.listener(|this, _: &SetUpVault, window, cx| setup::open(this.lore.clone(), window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &SetUpVault, window, cx| {
+                setup::open(this.lore.clone(), setup::Next::NewNote, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ImportNotes, window, cx| this.import(window, cx)))
             .on_action(cx.listener(|this, _: &NewTab, window, cx| {
                 if let Some(i) = this.lore.read(cx).current {
                     this.open_tab(i, window, cx)
