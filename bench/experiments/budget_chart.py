@@ -17,5 +17,5 @@ for size in sorted({r["size"] for r in rows}):
     points[name] = [(b, stats.mean([r["f1"] for r in rows if r["size"] == size and r["budget"] == b]))
                     for b in sorted({r["budget"] for r in rows})]
 (src.parent / "budget.svg").write_text(svg.lines(
-    "Careful grep mean F1 on path questions against command budget", "Each point is the mean of the path questions at that size and budget. Log scale on the x axis.",
+    "Link-aware grep mean F1 on path questions against command budget", "Each point is the mean of the path questions at that size and budget. Log scale on the x axis.",
     list(points), points, "commands allowed (log scale)", "mean F1", logx=True, logy=False))

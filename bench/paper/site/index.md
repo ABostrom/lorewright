@@ -9,7 +9,7 @@ Aaron Bostrom
 
 ## Abstract
 
-Coding agents such as Claude Code work through a shell. To find something in a knowledge base kept as linked Markdown notes (a game world, an engineering wiki, a team handbook, research notes) they call the command-line tools that are installed: almost always `grep`, `find` and `cat`, and sometimes a vault tool added for the purpose. There is, however, no shared set of problems on which to compare such tools. We address this by introducing the Linked Notes Archive, 15 generated datasets drawn from five kinds of knowledge base at three sizes, each with three resamples, in which every question has an exact answer computed from the generating graph. The research question addressed is whether a tool built from the ground up for agents, one that reads the typed links in the notes, is more accurate and cheaper than the tools an agent has today. The methods are scripted: we measure what each tool returns and what that output costs to read, not how well a model uses it. We compare five command-line methods over 405 problems (360 that every method can attempt): two forms of text search, an existing agent-oriented vault tool (talon), and two output forms of Lorewright, the tool we built. Lorewright answered every question exactly. Careful text search reached a mean F1 of 0.953, hurried text search 0.898, and talon 0.846 on the 88% of questions it has commands for, because its link graph holds only the links in the prose and not those in typed fields. Ranked over problems, Lorewright is significantly cheaper than every other method (Friedman and Nemenyi tests, alpha 0.05): careful text search read a median of 3.8x as many tokens per question (95% CI 3.6x to 4.0x) and talon 3.4x. It is not significantly more accurate than careful text search, which is exact on most problems it can finish; its failures are concentrated in questions that follow links through large vaults, where the cost of finding the answer grows with the size of the vault. Running the archive also exposed two defects in Lorewright, both since fixed. On six public question sets asked in other words, where no answer is exact, Lorewright's search by meaning was about as accurate as ranked word search and below a neural embedding model with a reranker, while needing no index or model server; following the vault's links from the first notes found raised the share of two-note questions with both notes in the first ten from 73% to 96%. The archive, the code and all results are open.
+Coding agents such as Claude Code work through a shell. To find something in a knowledge base kept as linked Markdown notes (a game world, an engineering wiki, a team handbook, research notes) they call the command-line tools that are installed: almost always `grep`, `find` and `cat`, and sometimes a vault tool added for the purpose. There is, however, no shared set of problems on which to compare such tools. We address this by introducing the Linked Notes Archive, 15 generated datasets drawn from five kinds of knowledge base at three sizes, each with three resamples, in which every question has an exact answer computed from the generating graph. The research question addressed is whether a tool built from the ground up for agents, one that reads the typed links in the notes, is more accurate and cheaper than the tools an agent has today. The methods are scripted: we measure what each tool returns and what that output costs to read, not how well a model uses it. We compare five command-line methods over 405 problems (360 that every method can attempt): two scripted uses of `grep`, an existing agent-oriented vault tool (talon), and two output forms of Lorewright, the tool we built. Link-aware grep allows for the ways a link can be written; literal grep matches a note's name exactly as typed. Lorewright answered every question exactly. Link-aware grep reached a mean F1 of 0.953, literal grep 0.898, and talon 0.846 on the 88% of questions it has commands for, because its link graph holds only the links in the prose and not those in typed fields. Ranked over problems, Lorewright is significantly cheaper than every other method (Friedman and Nemenyi tests, alpha 0.05): link-aware grep read a median of 3.8x as many tokens per question (95% CI 3.6x to 4.0x) and talon 3.4x. It is not significantly more accurate than link-aware grep, which is exact on most problems it can finish; its failures are concentrated in questions that follow links through large vaults, where the cost of finding the answer grows with the size of the vault. Running the archive also exposed two defects in Lorewright, both since fixed. On six public question sets asked in other words, where no answer is exact, Lorewright's search by meaning was about as accurate as ranked word search and below a neural embedding model with a reranker, while needing no index or model server; following the vault's links from the first notes found raised the share of two-note questions with both notes in the first ten from 73% to 96%. The archive, the code and all results are open.
 
 ## 1. Introduction
 
@@ -23,7 +23,7 @@ The research question addressed is whether a search tool that reads the typed li
 
 - **The Linked Notes Archive.** We define 15 datasets of linked-note knowledge bases from five domains at three sizes, with three resamples each, in which every question has an exact, machine-checkable answer computed from the graph that generated the notes (Section 3). The datasets are rebuilt byte for byte from a seed and published with checksums.
 - **Problems.** We define nine task families at three levels of difficulty, from looking up a field to finding every unlinked mention of a note in the whole vault, and generate five instances of each on every dataset resample (Section 3.4).
-- **An experimental evaluation.** We compare five command-line methods, two forms of text search, an existing agent-oriented vault tool and two output forms of Lorewright, on accuracy and on cost, using average ranks over problems, the Friedman and Nemenyi tests, pairwise tests and bootstrap intervals (Sections 4 and 5).
+- **An experimental evaluation.** We compare five command-line methods, two uses of `grep` (link-aware and literal, defined in Section 4.1), an existing agent-oriented vault tool and two output forms of Lorewright, on accuracy and on cost, using average ranks over problems, the Friedman and Nemenyi tests, pairwise tests and bootstrap intervals (Sections 4 and 5).
 - **Questions in other words.** We turn six public question sets (five from BEIR, and HotpotQA with its links kept) into vaults and compare nine methods, including search by meaning and search combined with links (Section 6).
 - **An analysis of errors.** We classify every wrong answer by cause, and report the two defects in the tool that the archive exposed (Section 7).
 - **Open code and data.** The generator, the methods, the evaluation and all raw results are open source.
@@ -123,11 +123,34 @@ A task family is a kind of question defined on the graph alone, so every family 
 
 Each method answers from the output of real shell commands run in the vault, and every command and every byte it printed is kept. The answer is then extracted from that output by code, without error. This separates what each tool lets an agent find, and what it costs to read, from how well a particular model reasons with it.
 
-- **Careful grep.** `find`, `grep` and `cat` used as a skilled agent would use them: case-insensitive patterns where links are case-insensitive, `grep -l` when only file names are needed, links removed from a line before looking for plain mentions, and link targets and file names compared in lower case. Questions that follow links are answered by breadth-first search one note at a time, with a budget of 400 commands per question.
-- **Hurried grep.** The same, with the shortcuts of a quick first attempt: exact-case patterns, and a line that links a note and also names it treated as linked.
+- **Link-aware grep.** A script of `find`, `grep` and `cat` commands that allows for the ways a link can be written. It ignores case when it searches for links to a note, compares link targets and file names in lower case, and cuts the links out of a line before deciding whether the line also names the note in plain words.
+- **Literal grep.** The same script without those three allowances. It searches for links in the exact case of the note's name, compares link targets and file names as written, and discards any line that links the note, even if the line also names it in plain words.
 - **Lorewright (text).** One or two Lorewright commands per question (`get`, `refs`, `chains`, `around`, `query`, `missing`, `mentions`, `find`), costed on their plain-text output. The answer is parsed from the same command's JSON output, which is not counted.
 - **Lorewright (JSON).** The same commands costed on their JSON output, which is longer, as an upper bound on Lorewright's cost.
 - **talon.** An open-source vault command line built for agents (talon 0.4.6, MIT licence), used as its own agent guide says: `read` for a note's links and backlinks, `related` for the notes around one, `meta` for frontmatter queries, `inspect` for broken links and full-text `search` for phrases, all with its compact `--agent` output except `read`, whose link lists are only in its `--json` output. Path questions are answered by breadth-first search over `read`, with the same budget of 400 commands as grep. Each vault is indexed once before its questions, and the indexing is not counted. talon has no command for unlinked mentions, so it is scored only on the other eight families.
+
+**Link-aware and literal grep.** The names say whether a script allows for the ways a link can be written. The scripts differ in three of the nine task families, `refs`, `missing` and `unlinked`; in the other six they run the same commands and give the same answers. Both follow links in the same way, by breadth-first search one note at a time: find the note's file, read it, and search for the notes that link to it, with a budget of 400 commands per question. Appendix B lists what each runs for every family.
+
+As an example, one question on `CodeDocs200` asks which notes name `dyrn_core` in their text without linking to it. The answer is one note, `vound-api`, which holds the line "It was split out of [[dyrn_core]] last year. Even now dyrn_core comes up." Link-aware grep cuts the links out of each line and then looks for the name again, so it finds the second, plain mention:
+
+```
+$ grep -rnwF --include='*.md' dyrn_core docs | sed -E 's/\[\[[^]]*\]\]//g' | grep -wF dyrn_core
+docs/Modules/dyrn_core.md:14:# dyrn_core
+docs/Modules/dyrn_core.md:16:dyrn_core is one of the module notes.
+docs/Services/vound-api.md:19:It was split out of  last year. Even now dyrn_core comes up.
+```
+
+Literal grep throws away every line that holds a link to the note, and the mention goes with it:
+
+```
+$ grep -rnwF --include='*.md' dyrn_core docs | grep -vF '[[dyrn_core'
+docs/Modules/dyrn_core.md:14:# dyrn_core
+docs/Modules/dyrn_core.md:16:dyrn_core is one of the module notes.
+```
+
+The lines from the note itself are not counted, so link-aware grep answers `vound-api` and literal grep answers that there are none.
+
+We wrote both scripts, as well as Lorewright, and took three steps to make link-aware grep a fair opponent. A test requires it to answer every question exactly on a small vault of each profile. When the archive exposed a fault in it, we corrected the fault and ran every method again (Section 7). Because its remaining errors on `path` come from its budget, we also ran it with four times the budget (Section 5.6). It is not the best text search possible, and Section 8 discusses what it leaves out.
 
 **Scope.** We compare tools that an agent runs as commands on the notes as files, with nothing else running: no embedding model, model server or database service. This is how coding agents work on a desktop, and it is the setting Lorewright was built for. talon is therefore run in its lexical mode (`--fast`). Methods based on embeddings are outside the scope of this study.
 
@@ -143,11 +166,11 @@ We follow Demšar (2006). For each problem, a method's accuracy is its mean F1 a
 
 A method with no command for a task family (here, talon for `unlinked`) is left off that family's problems, as a classifier that cannot take a dataset's kind of data is left off that dataset, and the ranks are taken over the problems every method can attempt. Its coverage is reported beside its accuracy.
 
-Ranks discard the size of a difference, so we also compare Lorewright (text) and careful grep directly. Each question is a pair (same vault, same question, two methods). Cost ratios are taken per question and summarised by the median with a 95% percentile bootstrap interval (2,000 resamples) and the geometric mean, and tested with a two-sided Wilcoxon signed-rank test on log tokens. We report wins, draws and losses over problems and a pairwise scatter plot of cost.
+Ranks discard the size of a difference, so we also compare Lorewright (text) and link-aware grep directly. Each question is a pair (same vault, same question, two methods). Cost ratios are taken per question and summarised by the median with a 95% percentile bootstrap interval (2,000 resamples) and the geometric mean, and tested with a two-sided Wilcoxon signed-rank test on log tokens. We report wins, draws and losses over problems and a pairwise scatter plot of cost.
 
 ### 4.4 Further experiments
 
-Two further experiments examine particular findings. In the first, careful grep is re-run on the path questions of the 1,000- and 5,000-note datasets (resample 1) with budgets of 100, 400 and 1,600 commands, to measure how much of its error is a matter of budget. In the second, each Lorewright command is timed as a fresh process on vaults of 200 to 20,000 notes, five runs each, with peak memory recorded.
+Two further experiments examine particular findings. In the first, link-aware grep is re-run on the path questions of the 1,000- and 5,000-note datasets (resample 1) with budgets of 100, 400 and 1,600 commands, to measure how much of its error is a matter of budget. In the second, each Lorewright command is timed as a fresh process on vaults of 200 to 20,000 notes, five runs each, with peak memory recorded.
 
 All experiments were run on one machine (Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39) with Lorewright 0.1.0.
 
@@ -159,15 +182,15 @@ All experiments were run on one machine (Linux-6.18.44-fc-v4990-x86_64-with-glib
 |---|---|---|---|---|---|---|
 | Lorewright (text) | 100% | 1.000 (1.000 to 1.000) | 100.0% | 85 | 397,701 | 2,158 |
 | Lorewright (JSON) | 100% | 1.000 (1.000 to 1.000) | 100.0% | 134 | 790,990 | 2,158 |
-| careful grep | 100% | 0.953 (0.944 to 0.962) | 95.3% | 346 | 9,591,406 | 64,914 |
-| hurried grep | 100% | 0.898 (0.885 to 0.910) | 84.9% | 358 | 9,765,371 | 64,914 |
+| link-aware grep | 100% | 0.953 (0.944 to 0.962) | 95.3% | 346 | 9,591,406 | 64,914 |
+| literal grep | 100% | 0.898 (0.885 to 0.910) | 84.9% | 358 | 9,765,371 | 64,914 |
 | talon | 88% | 0.846 (0.831 to 0.861) | 72.9% | 323 | 33,663,382 | 37,343 |
 
 *Table 4. Accuracy and cost of each method over all 1,833 questions.*
 
-Lorewright answered every question exactly in both forms. Careful grep was exact on every question in seven of the nine families; its errors are in `path`, where every miss came from exhausting its command budget on the larger vaults, and in a handful of `unlinked` questions where a short note name occurs inside a longer one. Hurried grep also loses on `refs`, `missing` and `unlinked`, the families in which the spelling of a link matters.
+Lorewright answered every question exactly in both forms. Link-aware grep was exact on every question in seven of the nine families; its errors are in `path`, where every miss came from exhausting its command budget on the larger vaults, and in a handful of `unlinked` questions where a short note name occurs inside a longer one. Literal grep also loses on `refs`, `missing` and `unlinked`, the three families in which its commands differ from those of link-aware grep.
 
-Ranked over problems, however, Lorewright is not significantly more accurate than careful grep (Figure 1). Both are exact on most problems, so they tie and share the mean rank; Lorewright wins on 32 problems, draws on 373 and loses on 0. Both Lorewright forms and careful grep are significantly more accurate than hurried grep.
+Ranked over problems, however, Lorewright is not significantly more accurate than link-aware grep (Figure 1). Both are exact on most problems, so they tie and share the mean rank; Lorewright wins on 32 problems, draws on 373 and loses on 0. Both Lorewright forms and link-aware grep are significantly more accurate than literal grep.
 
 talon is exact on the questions that its `meta` command answers (field lookups, filters and ancestors), on phrases and on unwritten notes, but not on questions about links. Its link graph is built from the links in the prose; a typed link in a field (`leadership: "[[Name]]"`) is visible to `meta` but not to `read`, `related` or its backlinks. It therefore under-reports who links to a note and what lies around it. Against Lorewright it wins on 0 problems, draws on 237 and loses on 123.
 
@@ -177,28 +200,28 @@ talon is exact on the questions that its `meta` command answers (field lookups, 
 
 ### 5.2 Cost
 
-| measure | Lorewright (text) | Lorewright (JSON) | careful grep | hurried grep | talon | Friedman chi2 | F(F) | CD |
+| measure | Lorewright (text) | Lorewright (JSON) | link-aware grep | literal grep | talon | Friedman chi2 | F(F) | CD |
 |---|---|---|---|---|---|---|---|---|
 | accuracy (mean F1) | 2.64 | 2.64 | 2.84 | 3.37 | 3.52 | 99.0 | 26.5 | 0.321 |
 | cost (median tokens) | 1.56 | 2.63 | 3.21 | 3.43 | 4.17 | 546.9 | 219.9 | 0.321 |
 
 *Table 5. Average ranks over problems, with the Friedman statistic, the Iman-Davenport F statistic and the critical difference for the Nemenyi test.*
 
-On cost the methods separate clearly (Figure 2). Lorewright (text) is ranked first and is significantly cheaper than every other method. Even costed on its longer JSON output, Lorewright is significantly cheaper than both forms of grep, and the two forms of grep are not significantly different from each other.
+On cost the methods separate clearly (Figure 2). Lorewright (text) is ranked first and is significantly cheaper than every other method. Even costed on its longer JSON output, Lorewright is significantly cheaper than both link-aware and literal grep, and link-aware and literal grep are not significantly different from each other, although this last result depends on two redundant commands in the scripts we ran (Section 8).
 
 ![Figure 2](cd-cost.svg)
 
 *Figure 2. Critical difference diagram of cost (median tokens read) over 360 problems.*
 
-Per question, careful grep read a median of 3.8x the tokens Lorewright (text) read (95% CI 3.6x to 4.0x; geometric mean 6.6x; Wilcoxon p < 0.0001; n = 1,833). Over all questions careful grep read 9,591,406 tokens against 397,701, 24.1x as many, and ran 64,914 commands against 2,158. Over problems Lorewright wins on 286, draws on 1 and loses on 118. talon read a median of 3.4x the tokens Lorewright (text) read per question (95% CI 3.2x to 3.5x), and Lorewright was cheaper on 360 problems, drew on 0 and was dearer on 0. Much of talon's cost is in following links, where each step reads a whole note to get its link lists, and in `missing`, where its broken-link report comes with every other vault check. Figure 3 shows where the losses are: on simple and vault-wide problems the two methods are close, and grep is sometimes cheaper, while on multi-hop problems Lorewright reads one to three orders of magnitude less.
+Per question, link-aware grep read a median of 3.8x the tokens Lorewright (text) read (95% CI 3.6x to 4.0x; geometric mean 6.6x; Wilcoxon p < 0.0001; n = 1,833). Over all questions link-aware grep read 9,591,406 tokens against 397,701, 24.1x as many, and ran 64,914 commands against 2,158. Over problems Lorewright wins on 286, draws on 1 and loses on 118. talon read a median of 3.4x the tokens Lorewright (text) read per question (95% CI 3.2x to 3.5x), and Lorewright was cheaper on 360 problems, drew on 0 and was dearer on 0. Much of talon's cost is in following links, where each step reads a whole note to get its link lists, and in `missing`, where its broken-link report comes with every other vault check. Figure 3 shows where the losses are: on simple and vault-wide problems the two methods are close, and grep is sometimes cheaper, while on multi-hop problems Lorewright reads one to three orders of magnitude less.
 
 ![Figure 3](pairwise-cost.svg)
 
-*Figure 3. Median tokens read per problem by Lorewright (text) against careful grep. Points below the diagonal are problems on which Lorewright read less.*
+*Figure 3. Median tokens read per problem by Lorewright (text) against link-aware grep. Points below the diagonal are problems on which Lorewright read less.*
 
 ### 5.3 By level and task family
 
-| level | tokens, Lorewright (text) | tokens, Lorewright (JSON) | tokens, careful grep | tokens, hurried grep | tokens, talon | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, careful grep | F1, hurried grep | F1, talon | ratio, careful grep / Lorewright (text) (95% CI) |
+| level | tokens, Lorewright (text) | tokens, Lorewright (JSON) | tokens, link-aware grep | tokens, literal grep | tokens, talon | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, link-aware grep | F1, literal grep | F1, talon | ratio, link-aware grep / Lorewright (text) (95% CI) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | simple | 52 | 87 | 146 | 142 | 168 | 1.000 | 1.000 | 1.000 | 0.985 | 0.935 | 1.5x (1.3x to 2.7x) |
 | multi-hop | 101 | 176 | 5,585 | 5,585 | 9,308 | 1.000 | 1.000 | 0.874 | 0.874 | 0.717 | 17.3x (15.1x to 24.2x) |
@@ -206,7 +229,7 @@ Per question, careful grep read a median of 3.8x the tokens Lorewright (text) re
 
 *Table 6. Median tokens per question and mean F1 by level.*
 
-| family | Lorewright (text) | Lorewright (JSON) | careful grep | hurried grep | talon | ratio (95% CI) | Wilcoxon p |
+| family | Lorewright (text) | Lorewright (JSON) | link-aware grep | literal grep | talon | ratio (95% CI) | Wilcoxon p |
 |---|---|---|---|---|---|---|---|
 | `lookup` | 41 | 56 | 138 | 138 | 80 | 3.4x (3.3x to 3.4x) | < 0.0001 |
 | `refs` | 125 | 203 | 108 | 93 | 340 | 0.97x (0.92x to 0.99x) | 0.0070 |
@@ -218,7 +241,7 @@ Per question, careful grep read a median of 3.8x the tokens Lorewright (text) re
 | `unlinked` | 53 | 82 | 130 | 104 | n/a | 2.3x (2.2x to 2.4x) | < 0.0001 |
 | `phrase` | 216 | 443 | 107 | 107 | 894 | 0.49x (0.48x to 0.49x) | < 0.0001 |
 
-*Table 7. Median tokens per question by task family, with the per-question ratio of careful grep to Lorewright (text).*
+*Table 7. Median tokens per question by task family, with the per-question ratio of link-aware grep to Lorewright (text).*
 
 ![Figure 4](tokens-by-family.svg)
 
@@ -228,7 +251,7 @@ The difference in cost depends on the kind of question. It is about twofold for 
 
 ### 5.4 Effect of vault size
 
-| notes | ratio, simple | ratio, multi-hop | ratio, vault-wide | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, careful grep | F1, hurried grep | F1, talon |
+| notes | ratio, simple | ratio, multi-hop | ratio, vault-wide | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, link-aware grep | F1, literal grep | F1, talon |
 |---|---|---|---|---|---|---|---|---|
 | 200 | 1.5x | 15.6x | 2.2x | 1.000 | 1.000 | 0.998 | 0.939 | 0.890 |
 | 1,000 | 1.9x | 19.3x | 2.2x | 1.000 | 1.000 | 0.961 | 0.909 | 0.842 |
@@ -238,13 +261,13 @@ The difference in cost depends on the kind of question. It is about twofold for 
 
 ![Figure 5](ratio-by-size.svg)
 
-*Figure 5. Per-question cost ratio of careful grep to Lorewright (text) by vault size and level.*
+*Figure 5. Per-question cost ratio of link-aware grep to Lorewright (text) by vault size and level.*
 
-The cost ratio holds or grows with vault size, and careful grep's accuracy falls as vaults grow while Lorewright's does not. Lorewright's cost per question is flat across sizes for every family whose answer does not itself grow with the vault. For `path`, careful grep's median cost rises from 4,723 tokens at 200 notes to 38,631 at 5,000 (log-log slope 0.65), and its accuracy on `path` falls from 1.00 to 0.68 to 0.20.
+The cost ratio holds or grows with vault size, and link-aware grep's accuracy falls as vaults grow while Lorewright's does not. Lorewright's cost per question is flat across sizes for every family whose answer does not itself grow with the vault. For `path`, link-aware grep's median cost rises from 4,723 tokens at 200 notes to 38,631 at 5,000 (log-log slope 0.65), and its accuracy on `path` falls from 1.00 to 0.68 to 0.20.
 
 ### 5.5 Effect of domain
 
-| profile | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, careful grep | F1, hurried grep | F1, talon | ratio (95% CI) |
+| profile | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, link-aware grep | F1, literal grep | F1, talon | ratio (95% CI) |
 |---|---|---|---|---|---|---|
 | `fantasy-wiki` | 1.000 | 1.000 | 0.951 | 0.889 | 0.777 | 3.9x (3.5x to 4.3x) |
 | `code-docs` | 1.000 | 1.000 | 0.946 | 0.889 | 0.877 | 4.0x (3.2x to 4.7x) |
@@ -267,13 +290,13 @@ The results are consistent across the five kinds of knowledge base.
 | 5,000 | 400 | 0.28 | 7 of 25 | 401 | 28,165 |
 | 5,000 | 1,600 | 0.64 | 16 of 25 | 1,135 | 92,720 |
 
-*Table 10. Careful grep on path questions with budgets of 100, 400 and 1,600 commands (25 questions per row). Tokens are characters divided by four.*
+*Table 10. Link-aware grep on path questions with budgets of 100, 400 and 1,600 commands (25 questions per row). Tokens are characters divided by four.*
 
 ![Figure 6](budget.svg)
 
-*Figure 6. Careful grep's mean F1 on path questions against its command budget.*
+*Figure 6. Link-aware grep's mean F1 on path questions against its command budget.*
 
-Given enough commands, careful grep finds the path: at 1,000 notes every question is answered once the budget reaches 1,600. At 5,000 notes even 1,600 commands answer only 16 of 25. Lorewright answers every one of these questions with one command of about 100 tokens. The errors of careful grep on `path` are therefore errors of cost rather than of method, and recovering them costs two to three orders of magnitude more reading.
+Given enough commands, link-aware grep finds the path: at 1,000 notes every question is answered once the budget reaches 1,600. At 5,000 notes even 1,600 commands answer only 16 of 25. Lorewright answers every one of these questions with one command of about 100 tokens. The errors of link-aware grep on `path` are therefore errors of cost rather than of method, and recovering them costs two to three orders of magnitude more reading.
 
 ### 5.7 Runtime and memory
 
@@ -321,7 +344,7 @@ Each method returns its best ten notes, best first, for the question as typed.
 - **Ranked find** (`lorewright find`): word search ranked by BM25, without a model or a saved index. We ran it from its pull request (#272); the same ranking code shipped in build 2.0.7-pre.153 (through #274). Earlier releases' `find` returns only lines that hold every word, and so almost nothing for a whole question.
 - **Meaning + find**: both, combined by reciprocal rank fusion (k = 60).
 - **Meaning + links** and **find + links** (HotpotQA only): a search gives the starting notes and their scores; Lorewright's `context` command gives the links out of and into the best three; a linked note gains half the score of the best note that links it. For `find`, which gives ranks only, a note's score is one over its place.
-- **grep**: the question's content words (stop words removed), and the files that hold the most of them, in one pipeline.
+- **grep**: the question's content words (stop words removed), and the files that hold the most of them, in one pipeline. This is a third script, neither the link-aware nor the literal grep of Section 4.1, since these questions name no note to search for.
 - **talon (hybrid)**: talon's full mode, with BM25, embeddings (bge-small-en-v1.5), a cross-encoder reranker (ms-marco-MiniLM-L-6-v2) and its link-graph signal, served by a local model server we wrote to the routes talon expects. There is no chat model, so its LLM query expansion is off.
 - **talon (lexical)**: talon's BM25 and title search alone, as in the archive.
 - **bge-small (reference)**: the embedding model talon uses, on its own: nearest passages by cosine, over the passages talon embedded. It is not a command an agent runs (it needs the model server and an index built in advance), so it is a reference for accuracy and is left out of the cost comparison.
@@ -389,27 +412,29 @@ Table 12 lists every wrong answer by method and family. We classified them by ca
 
 | method | family | wrong | precision | recall | out of budget |
 |---|---|---|---|---|---|
-| careful grep | `path` | 84 of 225 | 0.00 | 0.00 | 84 |
-| careful grep | `unlinked` | 3 of 225 | 0.33 | 1.00 | 0 |
-| hurried grep | `refs` | 59 of 225 | 0.93 | 0.68 | 0 |
-| hurried grep | `path` | 84 of 225 | 0.00 | 0.00 | 84 |
-| hurried grep | `missing` | 45 of 45 | 0.18 | 1.00 | 0 |
-| hurried grep | `unlinked` | 89 of 225 | 0.49 | 0.28 | 0 |
+| link-aware grep | `path` | 84 of 225 | 0.00 | 0.00 | 84 |
+| link-aware grep | `unlinked` | 3 of 225 | 0.33 | 1.00 | 0 |
+| literal grep | `refs` | 59 of 225 | 0.93 | 0.68 | 0 |
+| literal grep | `path` | 84 of 225 | 0.00 | 0.00 | 84 |
+| literal grep | `missing` | 45 of 45 | 0.18 | 1.00 | 0 |
+| literal grep | `unlinked` | 89 of 225 | 0.49 | 0.28 | 0 |
 | talon | `refs` | 135 of 225 | 0.90 | 0.46 | 0 |
 | talon | `path` | 82 of 225 | 0.00 | 0.00 | 48 |
 | talon | `neighbourhood` | 219 of 219 | 0.47 | 0.63 | 0 |
 
 *Table 12. Wrong answers by method and family, with mean precision and recall of the wrong answers.*
 
-The errors fall into five causes. Careful and hurried grep exhaust their budget on `path` in the larger vaults. Hurried grep misses links spelt in another case or with other words, which costs it recall on `refs` and precision on `missing`, where `[[name]]` and `[[Name#Section]]` are listed as unwritten notes. Hurried grep also discards mentions on lines that also hold a link and counts a short name found inside a longer one, which costs it on `unlinked`. Careful grep's few errors outside `path` are on `unlinked` questions where the note's name is a word inside other notes' names. talon's errors are of one cause: typed links in fields are missing from its link graph, so its `refs` and `neighbourhood` answers have low recall, and the notes it finds around a note include prose neighbours that the question excludes. Its `path` answers are often wrong for the same reason: without the links in fields, the shortest route through the prose is longer than the true one, or the search runs out of budget, as it did on 48 of 225 questions, since each step reads a whole note. The errors of the hurried method are not random: they are the problems planted by the generator, and they match those found when the methods were first tried on a real vault.
+The errors fall into five causes. Link-aware and literal grep exhaust their budget on `path` in the larger vaults. Literal grep misses links written in another case, which costs it recall on `refs` and precision on `missing`, where `[[name]]` is listed as an unwritten note although `Name` exists. On `unlinked`, literal grep discards a mention when the same line also links the note. Both link-aware and literal grep count a short name found inside a longer one, which accounts for link-aware grep's few errors outside `path`. talon's errors are of one cause: typed links in fields are missing from its link graph, so its `refs` and `neighbourhood` answers have low recall, and the notes it finds around a note include prose neighbours that the question excludes. Its `path` answers are often wrong for the same reason: without the links in fields, the shortest route through the prose is longer than the true one, or the search runs out of budget, as it did on 48 of 225 questions, since each step reads a whole note. The errors of literal grep are not random: they are the problems planted by the generator, and they match those found when the methods were first tried on a real vault.
 
-The archive also exposed two defects in Lorewright. On the first run, its `mentions` command counted a name said inside a longer note's name (`Vel` inside `Vel Harrow`) as a mention. When the product-support profile was added, Lorewright failed to resolve links to notes whose names contain a dot (`[[v1.2.0]]`), treating the part after the last dot as a file extension. Both were fixed before the results reported here, and each now has a regression test. A defect in the careful grep method was found the same way: it located notes with a case-sensitive `find`, so a link written in lower case ended its search. This was corrected, and every result in this paper comes from the corrected method.
+The archive also exposed two defects in Lorewright. On the first run, its `mentions` command counted a name said inside a longer note's name (`Vel` inside `Vel Harrow`) as a mention. When the product-support profile was added, Lorewright failed to resolve links to notes whose names contain a dot (`[[v1.2.0]]`), treating the part after the last dot as a file extension. Both were fixed before the results reported here, and each now has a regression test. A defect in the link-aware grep method was found the same way: it located notes with a case-sensitive `find`, so a link written in lower case ended its search. This was corrected, and every result in this paper comes from the corrected method.
 
 ## 8. Threats to validity
 
 **No model in the loop.** The methods are scripted, and answers are extracted from tool output by code. The results measure what each tool lets an agent find and what it must read to find it, not what a particular LLM would do. A live agent may choose worse commands, read more than it needs, or misread long output.
 
-**The baselines are ours.** We wrote both text search methods, as well as Lorewright, and the scripts that drive every method. We have tried to make careful grep as good as a skilled agent would be, and corrected it when the archive showed a flaw, but a better text search method is possible: one could, for example, write an `awk` program that builds the link graph in one pass. Such a program would be a graph tool written in `awk`, which is in a sense the point. talon is not ours; we used it as its own agent guide directs, and a different use of its commands might do better on some families, though none can reach the typed links its graph leaves out.
+**The baselines are ours.** We wrote link-aware and literal grep, as well as Lorewright, and the scripts that drive every method. We corrected link-aware grep when the archive showed a flaw, but a better text search method is possible: one could, for example, write an `awk` program that builds the link graph in one pass. Such a program would be a graph tool written in `awk`, which is in a sense the point. talon is not ours; we used it as its own agent guide directs, and a different use of its commands might do better on some families, though none can reach the typed links its graph leaves out.
+
+**The grep scripts ran two commands they did not need.** On `refs`, link-aware grep first found the note's file, although its search needed only the name, and on `filter` both link-aware and literal grep ran their first search twice. Neither changed an answer, but both added to the cost of grep. We have since removed them from the scripts, and measured the effect by running those two families again (`bench/experiments/redundant_commands.py`). The median cost ratio of link-aware grep to Lorewright (text) stays at 3.8x over all questions, and falls from 0.97x to 0.74x on `refs` and from 72x to 69x on `filter`. Lorewright (text) is still ranked first on cost and significantly cheaper than every other method. One conclusion changes: link-aware grep becomes significantly cheaper than literal grep (average ranks 3.07 and 3.53, CD 0.32). The results reported in this paper were run before the change and include the redundant commands.
 
 **talon ran in its lexical mode on the archive.** On the archive, talon was run without its embedding search, reranking or query expansion, which need a model server. This would not change its scores on questions about links: its link graph, which embedding search does not alter, leaves out typed links. In Section 6 it ran in its hybrid mode, with an embedding model and reranker we chose (small models, to suit a CPU) and without query expansion; larger models would probably score higher.
 
@@ -425,7 +450,7 @@ The archive also exposed two defects in Lorewright. On the first run, its `menti
 
 ## 9. Conclusions and future work
 
-We have introduced the Linked Notes Archive, 15 datasets of generated linked-note knowledge bases with exact answers, and used it to compare five command-line methods an agent might use. Over 360 problems, Lorewright, a tool built from the ground up for agents, was significantly cheaper than text search and than an existing agent-oriented vault tool, and was exact on every question. The existing tool's weakness was structural rather than one of speed: by building its graph from prose links only, it cannot see the typed links that carry most of a vault's structure. It was not significantly more accurate than careful text search when ranked over problems, because careful text search is exact on most problems it can finish. The difference lies in what it costs to finish: on questions that follow links, careful text search reads one to three orders of magnitude more, and its cost grows with the size of the vault until it runs out of budget. Text search remains the cheaper choice when only a list of names is wanted. On questions asked in other words, search by meaning without a neural network matched ranked word search but not a neural model, and the largest gain came from combining search with the vault's links, which found both notes of a two-note question far more often than any search alone.
+We have introduced the Linked Notes Archive, 15 datasets of generated linked-note knowledge bases with exact answers, and used it to compare five command-line methods an agent might use. Over 360 problems, Lorewright, a tool built from the ground up for agents, was significantly cheaper than text search and than an existing agent-oriented vault tool, and was exact on every question. The existing tool's weakness was structural rather than one of speed: by building its graph from prose links only, it cannot see the typed links that carry most of a vault's structure. It was not significantly more accurate than link-aware grep when ranked over problems, because link-aware grep is exact on most problems it can finish. The difference lies in what it costs to finish: on questions that follow links, link-aware grep reads one to three orders of magnitude more, and its cost grows with the size of the vault until it runs out of budget. Text search remains the cheaper choice when only a list of names is wanted. On questions asked in other words, search by meaning without a neural network matched ranked word search but not a neural model, and the largest gain came from combining search with the vault's links, which found both notes of a two-note question far more often than any search alone.
 
 The most important piece of future work is to put an LLM in the loop: to give agents the same questions with and without the graph-aware tool, let them choose their own commands, and score their answers against the archive. The archive was built for this, and its questions are already worded in plain English. We also intend to add questions in other words to the archive's own linked vaults, scored against hand-checked answers, so that search by meaning and links can be compared on typed links and not only on prose links; to try search followed by links on more than two steps; to add further command-line tools as they appear; to add further profiles and larger sizes to the archive; to include real vaults with hand-checked answers; and to add question families about time and about what different notes claim. Finally, the results suggest two improvements to Lorewright itself: an output that lists only names, and a smaller link index.
 
@@ -448,6 +473,24 @@ python3 -m lwbench meaning report results/mine-meaning
 ```
 
 Each dataset resample holds the vault, `truth.json` and `questions.jsonl`, in which every line has the question's family, level, arguments, a plain-English wording and the answer. A new method needs only to answer the questions; its answers can then be scored and ranked with the others.
+
+## Appendix B. What link-aware and literal grep run
+
+Table B1 gives the commands in words. The code is in `bench/lwbench/arms.py`, and `examples.md` in the results folder shows a full transcript of one question per family.
+
+| family | link-aware grep | literal grep |
+|---|---|---|
+| `lookup` | find the note's file, then print the field and the 20 lines after it | the same |
+| `refs` | list the files that hold a link to the note, in any case | the same search in exact case, once for `[[Name]]` and once for `[[Name` followed by display text |
+| `filter` | list the files whose field A is x, then print their `components` and field B | the same |
+| `phrase` | list the files that hold the phrase, in any case | the same |
+| `path` | breadth-first search from one note until the other is reached: for each note, find its file, read it, and list the files that link to it | the same |
+| `neighbourhood` | the same search to two steps, following field links only, then keep the files of the kind asked for | the same |
+| `ancestors` | find and read the note, then find and read each note its field names | the same |
+| `missing` | list every link target and every file name in lower case, and print the targets with no file | the same lists as written, without lowering the case |
+| `unlinked` | print the lines that name the note, cut out every link, and keep the lines that still name it | print the lines that name the note, and drop those that link it |
+
+*Table B1. What link-aware and literal grep run for each task family. Searches for links and phrases ignore case unless stated; `filter` matches its field in the exact case, as typed fields are always written that way.*
 
 ## References
 
