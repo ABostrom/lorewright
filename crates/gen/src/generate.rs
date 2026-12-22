@@ -97,11 +97,15 @@ impl<'g, 'w> Generator<'g, 'w> {
             return Err(format!("generator '{}' makes nothing (set `makes`)", preset.id));
         }
         self.here = req.at.and_then(|at| {
-            let root = self.world.root()?;
-            let files = lorewright_map_data::Config::load(&root).ok()?.map_files(&root)?;
-            let map = lorewright_map_data::map::load(&files.data).ok()?;
-            let img = lorewright_map_data::trace::open(&files.image).ok();
-            Some(here::here_with(self.world, &map, img.as_ref(), at))
+            let map = self.world.world_map()?;
+            let img = (self.world.root()).and_then(|r| image::open(r.join(&map.image)).ok());
+            let img = img.map(|i| i.to_rgb8());
+            Some(here::here_with(
+                self.world,
+                &here::features(&map),
+                img.as_ref(),
+                at,
+            ))
         });
         let mut d = Draft {
             generator: preset.id.clone(),

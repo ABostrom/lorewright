@@ -4544,6 +4544,7 @@ dependencies = [
  "lorewright-registry",
  "serde",
  "serde_json",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -4704,7 +4705,9 @@ version = "0.1.0"
 dependencies = [
  "image",
  "lorewright-core",
+ "lorewright-map-api",
  "lorewright-map-data",
+ "lorewright-plugin",
  "regex",
  "serde",
  "serde_json",
@@ -4718,8 +4721,10 @@ dependencies = [
  "gpui-kit",
  "lorewright-core",
  "lorewright-gen",
+ "lorewright-map",
  "lorewright-map-api",
  "lorewright-map-data",
+ "lorewright-map-ink",
  "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
@@ -4886,6 +4891,23 @@ dependencies = [
  "lorewright-core",
  "serde",
  "serde_json",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-map-ink"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "lorewright-core",
+ "lorewright-map",
+ "lorewright-map-api",
+ "lorewright-map-data",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 

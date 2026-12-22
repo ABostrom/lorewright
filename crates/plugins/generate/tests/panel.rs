@@ -3,7 +3,7 @@
 use lorewright_core::{Schema, Vault};
 use lorewright_generate::GENERATE;
 use lorewright_panel::{Driver, Event, Request, Saved};
-use lorewright_plugin::{JobCx, Plugin, write::Disk};
+use lorewright_plugin::{JobCx, Plugin, Plugins, Settings, write::Disk};
 
 const FILES: &[(&str, &str)] = &[
     (
@@ -305,6 +305,12 @@ fn locking_in_writes_it_all_as_one_change() {
 
 #[test]
 fn a_run_can_be_made_at_a_point_on_the_world_map() {
+    let mut on = Settings::default();
+    on.set(&lorewright_map::MAP.info(), true);
+    (Plugins::new(vec![&lorewright_map::MAP]).installed(&on, None)).with(at_a_point);
+}
+
+fn at_a_point() {
     let w = World::new();
     let mut p = w.open("Odo");
     assert!(p.find("at-point").is_none());

@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 
 use lorewright_core::ops::Ops;
 use lorewright_core::types::Schema;
+use lorewright_map_api::places::{All, MAPS, Map, New, PUT, Put};
+use lorewright_plugin::contract::{Problem, Seat};
 use serde::{Deserialize, Serialize};
 
-use crate::Gens;
 use crate::pipeline::{self, Outcome, Request};
 use crate::rules::Registry;
+use crate::{Draft, Gens};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
@@ -99,65 +101,81 @@ impl Generators {
         pipeline::run(&self.registry()?, ops, req)
     }
 
-    /// After a run made at a point is locked in: put its first draft on the world map there (the
-    /// map's own file, outside the note transaction). Returns the name placed, if any.
+    /// Put what a run made on the maps, inside `ops`, so that it is undone, checked and synced with the
+    /// notes: the first draft of a run made at a point goes there on the world map, and a place made
+    /// inside a town goes on the town's own map. Whichever plugin keeps the maps says how
+    /// (`lorewright.places`). Gives the names placed.
     pub fn place(&self, ops: &mut Ops, req: &Request, out: &Outcome) -> Result<Vec<String>, String> {
-        use lorewright_map_data::map::Feature;
+        let named = || {
+            out.drafts
+                .iter()
+                .map(|m| &m.draft)
+                .filter(|d| !d.name.trim().is_empty())
+        };
+        let at = req
+            .at
+            .zip(named().next().filter(|d| d.name == out.drafts[0].draft.name));
+        let is_place = |d: &Draft| ops.schema().is_some_and(|s| s.is_place(&d.traits));
+        if at.is_none() && !named().any(is_place) {
+            return Ok(Vec::new());
+        }
+        let seat = Seat::new(ops.vault(), ops.schema());
+        let maps = match MAPS.ask(&seat, &All {}) {
+            Ok(maps) => maps,
+            // Made at no point, it does without a map.
+            Err(Problem::Unavailable) if at.is_none() => return Ok(Vec::new()),
+            Err(Problem::Unavailable) => {
+                return Err(
+                    "no map plugin is on, so it can't go at that point: turn one on, or make it at no point"
+                        .into(),
+                );
+            }
+            Err(why) => return Err(format!("putting it on the map: {why}")),
+        };
         let mut said = Vec::new();
-        // Made at a point on the world map: the first draft goes there.
-        if let Some(at) = req.at
-            && let Some(first) = out.drafts.first()
-            && !first.draft.name.trim().is_empty()
-        {
-            let files = lorewright_map_data::Config::load(&self.root)?
-                .map_files(&self.root)
-                .ok_or("this vault has no world map")?;
-            let name = first.draft.name.clone();
-            if put_on_map(ops, &files.data, |feats| {
-                feats.insert(name.clone(), Feature::Point { at }).is_none()
-            })? {
-                said.push(name);
+        let mut new = Vec::new();
+        if let Some((at, d)) = at {
+            let world = maps.first().ok_or("this vault has no world map")?;
+            // A name already on the map stays where it was put.
+            if !world.places.contains_key(&d.name) {
+                said.push(d.name.clone());
+                new.push(New {
+                    name: d.name.clone(),
+                    map: None,
+                    at: Some(at),
+                });
             }
         }
-        // A place made inside a town (a building, a district) goes on the town's own map: the
-        // first place it sits in that has one.
-        let atlas = lorewright_map_data::atlas::Atlas::load(&self.root);
-        for m in &out.drafts {
-            let d = &m.draft;
-            if d.name.is_empty()
-                || !ops.schema().is_some_and(|s| s.is_place(&d.traits))
-                || !atlas.holding(&d.name).is_empty()
-            {
+        // The first place it sits in that has a map of its own.
+        let fields = ops.schema().map(|s| s.place_fields()).unwrap_or_default();
+        for d in named().filter(|d| is_place(d)) {
+            let on_a_map = maps.iter().any(|m| m.places.contains_key(&d.name));
+            if on_a_map || new.iter().any(|n| n.name == d.name) {
                 continue;
             }
-            let parents: Vec<String> = ops
-                .schema()
-                .map(|s| s.place_fields())
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|f| d.get(f))
-                .flatten()
-                .flat_map(|v| lorewright_core::note::links(v))
-                .collect();
-            let Some((map_of, i)) = parents
-                .iter()
-                .find_map(|p| atlas.of_place(p).map(|i| (p.clone(), i)))
-            else {
-                continue;
-            };
-            let map = &atlas.maps[i];
-            let img = lorewright_map_data::trace::open(&map.image).ok();
-            let name = d.name.clone();
-            if put_on_map(ops, &map.data, |feats| {
-                if feats.contains_key(&name) {
-                    return false;
-                }
-                let at = lorewright_map_data::atlas::free_spot(feats, img.as_ref(), [0.5, 0.5], 0.04);
-                feats.insert(name.clone(), Feature::Point { at });
-                true
-            })? {
-                said.push(format!("{name} ({map_of})"));
+            let sits_in = fields.iter().filter_map(|f| d.get(f)).flatten();
+            let town = sits_in.flat_map(|v| lorewright_core::note::links(v)).find(|p| {
+                let of = |m: &Map| m.of.as_deref().is_some_and(|o| o.eq_ignore_ascii_case(p));
+                maps.iter().any(of)
+            });
+            if let Some(town) = town {
+                said.push(format!("{} ({town})", d.name));
+                new.push(New {
+                    name: d.name.clone(),
+                    map: Some(town),
+                    at: None,
+                });
             }
+        }
+        if new.is_empty() {
+            return Ok(said);
+        }
+        let change = PUT.ask(&seat, &Put { places: new }).map_err(|e| e.to_string())?;
+        // Transaction paths run from docs/; the maps sit beside it.
+        let v = ops.vault();
+        let up = if v.docs == v.root { "" } else { "../" };
+        for f in change.files {
+            ops.tx_mut().write(&format!("{up}{}", f.path), f.text);
         }
         Ok(said)
     }
@@ -214,28 +232,4 @@ impl Generators {
         }
         Ok(out)
     }
-}
-
-/// Change a map file inside the transaction (so it is undone, checked and synced with the notes it
-/// places) rather than on disk. `f` edits the places and says whether anything changed.
-fn put_on_map(
-    ops: &mut Ops,
-    data: &Path,
-    f: impl FnOnce(&mut std::collections::BTreeMap<String, lorewright_map_data::map::Feature>) -> bool,
-) -> Result<bool, String> {
-    let v = ops.vault();
-    let from_root = data
-        .strip_prefix(&v.root)
-        .map_err(|_| format!("{} is outside the vault", data.display()))?;
-    // Transaction paths run from docs/; the maps sit beside it.
-    let up = if v.docs == v.root { "" } else { "../" };
-    let rel = format!("{up}{}", from_root.to_string_lossy().replace('\\', "/"));
-    let text = ops.text(&rel)?;
-    let mut feats = lorewright_map_data::map::parse(&text)?;
-    if !f(&mut feats) {
-        return Ok(false);
-    }
-    let new = lorewright_map_data::map::render(&text, &feats)?;
-    ops.tx_mut().write(&rel, new);
-    Ok(true)
 }

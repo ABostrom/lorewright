@@ -439,7 +439,7 @@ let kin = KIN.ask(&seat, &Of { note });
 
 | Contract | Crate | Gives | Asked by |
 |---|---|---|---|
-| `lorewright.places` | `lorewright-map-api` | every map with what is on it, and a clean picture of part of the world map | the website, Handouts |
+| `lorewright.places` | `lorewright-map-api` | every map with its size and what is on it; a clean picture of part of the world map; and the map files as they would be with a place added or moved, for the asker to write in its own change | the website, Handouts, Generate |
 | `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | |
 | `lorewright.print` | `lorewright-print-api` | an HTML page as a PDF or a picture | Handouts |
 | `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
@@ -514,7 +514,7 @@ One at a time, each as its own change:
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Old Ashstead"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the same calendar file as the timeline, through `crates/calendar-model`. See [Calendar](Calendar.md) |
-| Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, old and 2.0, the `gen` command, and pinning made places on the maps, which it may write). The engine stays in `lorewright-gen` |
+| Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, old and 2.0, the `gen` command, and putting made places on the maps, which it asks of whichever plugin answers `lorewright.places`). The engine stays in `lorewright-gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | RPG template bundle | world | new, `crates/plugins/rpg-pack` (id `rpg`, off until a vault turns it on): 34 traits for a tabletop world, from Renascitur's with its names taken out. Turned on, it types a vault with no `.types` folder; a vault's own trait files still win |
@@ -525,4 +525,5 @@ One at a time, each as its own change:
 | Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
 | Publish and pull (git) | tool + view | moved: `crates/plugins/publish` has the panels and commands of Publish and Note history. The git and sync engine is Lorewright's own (`crates/sync`), offered to any plugin by `crates/plugins/sync` as the contracts `lorewright.sync` and `lorewright.history` |
 | Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode, and the `maps`, `here` and `trace` commands). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`; it brings the Map workspace too, which goes when it's off |
+| Ink map | view | new, `crates/plugins/map-ink`, package `packages/map-ink`; not built in. The same map files drawn as an ink chart, in place of the Map plugin: the same role, contract, and `maps list` and `find`. It has no editing and draws no place maps. It is there to show that a plugin can be swapped, and as a start for a map of your own |
 | Outliner, Details, Content Browser | view | moved: `crates/plugins/outliner`, `details` and `browser`, on by default. Only the panels moved; what they show is worked out in the core. Saved layouts find them by their old panel names (`Outliner`, `Details`, `ContentBrowser`), and the app still gives them the side docks, the head of the ☰ menu's Panels list (not the Views menu) and the F6 order. Switched off, a panel leaves the screen and its dock keeps its place |

@@ -60,8 +60,13 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Feature>, String> {
 pub fn save(path: &Path, features: &BTreeMap<String, Feature>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let body = render(&text, features).map_err(|e| format!("{}: {e}", path.display()))?;
+    write(path, &body)
+}
+
+/// Write a map file so that it is never seen half written.
+pub fn write(path: &Path, text: &str) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, body).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
 }
 

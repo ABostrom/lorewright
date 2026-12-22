@@ -1,0 +1,21 @@
+[package]
+name = "lorewright-map-ink"
+description = "Lorewright plugin: the vault's maps as an inked chart, an alternative to the Map plugin"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-panel = { path = "../../panel" }
+lorewright-map-api = { path = "../map/api" }
+lorewright-map-data = { path = "../map/data" }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+
+[dev-dependencies]
+lorewright-map = { path = "../map" }
+tempfile = "3"

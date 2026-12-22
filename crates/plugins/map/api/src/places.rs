@@ -37,6 +37,15 @@ pub const MAPS: Function<All, Vec<Map>> = Function::new(NAME, "1.0", "maps");
 /// else away. An error says why there is none.
 pub const PICTURE: Function<Around, Picture> = Function::new(NAME, "1.0", "picture");
 
+/// Put places on the maps, or move them. The answer is the change and not a deed: the files as they
+/// would be, for the asker to write in the same change as whatever it is making, so that one undo takes
+/// back both and a dry run shows both. Nothing is written until then. The map files name notes a
+/// reader may not know of, so only a reader with full trust is answered.
+///
+/// The files are in `maps`, which a plugin that asks this needs to say it writes
+/// ([`Needs::write`](lorewright_plugin::Needs)).
+pub const PUT: Function<Put, Change> = Function::new(NAME, "1.0", "put");
+
 /// What [`MAPS`] is asked: nothing yet.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct All {}
@@ -54,6 +63,12 @@ pub struct Map {
     pub parent: Option<usize>,
     /// Its picture: a file of the vault, from the vault's folder (`images/maps/world.jpg`).
     pub image: String,
+    /// How big the picture is, in pixels: positions are fractions of it, so this is the map's shape.
+    /// 0 when nobody could tell.
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
     /// What is on it, by the note's name. A name may have no note yet.
     #[serde(default)]
     pub places: BTreeMap<String, Place>,
@@ -93,6 +108,42 @@ pub struct Spot {
     #[serde(default)]
     pub map: Option<String>,
     pub at: [f64; 2],
+}
+
+/// What [`PUT`] is asked.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Put {
+    pub places: Vec<New>,
+}
+
+/// A place to put on a map, as a point.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct New {
+    /// The note's name. The note need not be there yet.
+    pub name: String,
+    /// The note whose map it goes on; None for the world map.
+    #[serde(default)]
+    pub map: Option<String>,
+    /// Where. None: somewhere free, or where it is when it is on that map already.
+    #[serde(default)]
+    pub at: Option<[f64; 2]>,
+}
+
+/// What [`PUT`] would change.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Change {
+    /// The files that change; none when everything is where it should be.
+    pub files: Vec<File>,
+    /// Where each place asked for goes, in the order they were asked.
+    pub spots: Vec<Spot>,
+}
+
+/// A file of the vault, as it would be.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct File {
+    /// From the vault's folder (`maps/renascita.json`).
+    pub path: String,
+    pub text: String,
 }
 
 /// What [`PICTURE`] is asked.
