@@ -19,6 +19,24 @@ const THEMES: &str = include_str!("../../../assets/themes/lorewright.json");
 const FONTS: &[&[u8]] = &[
     include_bytes!("../../../assets/fonts/Inter.ttf"),
     include_bytes!("../../../assets/fonts/Cinzel.ttf"),
+    // Those have every weight in one file, of which only the regular is used on Linux, and nothing
+    // is slanted there without a font for it (scripts/linux-fonts.py).
+    #[cfg(target_os = "linux")]
+    include_bytes!("../../../assets/fonts/linux/Inter-Medium.ttf"),
+    #[cfg(target_os = "linux")]
+    include_bytes!("../../../assets/fonts/linux/Inter-SemiBold.ttf"),
+    #[cfg(target_os = "linux")]
+    include_bytes!("../../../assets/fonts/linux/Inter-Bold.ttf"),
+    #[cfg(target_os = "linux")]
+    include_bytes!("../../../assets/fonts/linux/Inter-Italic.ttf"),
+    #[cfg(target_os = "linux")]
+    include_bytes!("../../../assets/fonts/linux/Inter-BoldItalic.ttf"),
+    #[cfg(target_os = "linux")]
+    include_bytes!("../../../assets/fonts/linux/Cinzel-Medium.ttf"),
+    #[cfg(target_os = "linux")]
+    include_bytes!("../../../assets/fonts/linux/Cinzel-SemiBold.ttf"),
+    #[cfg(target_os = "linux")]
+    include_bytes!("../../../assets/fonts/linux/Cinzel-Bold.ttf"),
 ];
 
 pub const DEFAULT_THEME: &str = "Ember Forge";
