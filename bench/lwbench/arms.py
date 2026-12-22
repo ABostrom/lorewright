@@ -102,7 +102,8 @@ class Grep:
         self._paths = None
 
     def find(self, sh: Shell, name: str) -> str | None:
-        out = sh(f"find docs -name {q(name + '.md')}").strip().split("\n")
+        # -iname: a link may spell the name in another case ([[ledger core]]).
+        out = sh(f"find docs -iname {q(name + '.md')}").strip().split("\n")
         return out[0] if out and out[0] else None
 
     def run(self, task) -> Run:

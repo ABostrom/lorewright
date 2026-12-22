@@ -56,10 +56,10 @@
 <circle cx='265.1' cy='148.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>path, lorewright-text: 93 (90 to 97)</title></circle>
 <line x1='308.0' x2='313.3' y1='155.5' y2='155.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
 <circle cx='311.2' cy='155.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>path, lorewright: 172 (165 to 177)</title></circle>
-<line x1='642.4' x2='696.6' y1='162.5' y2='162.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='668.3' cy='162.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>path, grep: 2.025e+04 (1.432e+04 to 2.956e+04)</title></circle>
-<line x1='642.4' x2='696.6' y1='169.5' y2='169.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='668.3' cy='169.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>path, naive-grep: 2.025e+04 (1.432e+04 to 2.956e+04)</title></circle>
+<line x1='641.9' x2='709.4' y1='162.5' y2='162.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='669.4' cy='162.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>path, grep: 2.056e+04 (1.423e+04 to 3.507e+04)</title></circle>
+<line x1='641.9' x2='709.4' y1='169.5' y2='169.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='669.4' cy='169.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>path, naive-grep: 2.056e+04 (1.423e+04 to 3.507e+04)</title></circle>
 <text x='140' y='193.0' font-size='12' fill='#191919' text-anchor='end'>neighbourhood</text>
 <line x1='360.2' x2='388.5' y1='178.5' y2='178.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
 <circle cx='376.2' cy='178.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>neighbourhood, lorewright-text: 410 (331 to 483)</title></circle>

@@ -29,8 +29,8 @@
 <circle cx='70.0' cy='300.1' r='4' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>simple: 200, 1.981</title></circle>
 <circle cx='340.0' cy='301.6' r='4' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>simple: 1k, 1.949</title></circle>
 <circle cx='610.0' cy='296.7' r='4' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>simple: 5k, 2.054</title></circle>
-<path d='M70.0,109.3 L340.0,104.9 L610.0,95.6' fill='none' stroke='#f47230' stroke-width='2'/>
-<circle cx='70.0' cy='109.3' r='4' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>multi-hop: 200, 15.26</title></circle>
+<path d='M70.0,108.8 L340.0,104.9 L610.0,95.6' fill='none' stroke='#f47230' stroke-width='2'/>
+<circle cx='70.0' cy='108.8' r='4' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>multi-hop: 200, 15.34</title></circle>
 <circle cx='340.0' cy='104.9' r='4' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>multi-hop: 1k, 16</title></circle>
 <circle cx='610.0' cy='95.6' r='4' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>multi-hop: 5k, 17.67</title></circle>
 <path d='M70.0,287.2 L340.0,288.7 L610.0,290.5' fill='none' stroke='#00b894' stroke-width='2'/>

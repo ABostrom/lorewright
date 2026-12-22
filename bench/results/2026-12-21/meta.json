@@ -1,6 +1,6 @@
 {
  "lorewright": "lorewright 0.1.0",
- "commit": "dd0c53c",
+ "commit": "6182860",
  "tokenizer": "o200k_base (gpt-tokenizer)",
  "profiles": [
   "fantasy-wiki",
@@ -25,7 +25,7 @@
   "lorewright-text"
  ],
  "python": "3.13.18",
- "machine": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
- "started": "2026-12-21 23:59:10",
- "finished": "2026-12-22 00:12:21"
+ "machine": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+ "started": "2026-12-22 10:31:30",
+ "finished": "2026-12-22 10:45:59"
 }

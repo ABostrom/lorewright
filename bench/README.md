@@ -22,13 +22,16 @@ Full report with charts and tables: [results/2026-12-21/REPORT.md](results/2026-
 27 generated vaults (3 kinds x 200, 1,000 and 5,000 notes x 3 seeds), 1,107 tasks per arm,
 tokens counted with o200k_base.
 
-- **Accuracy.** Lorewright answered all 1,107 tasks exactly. Careful grep: mean F1 0.953 (it
+- **Accuracy.** Lorewright answered all 1,107 tasks exactly. Careful grep: mean F1 0.955 (it
   runs out of its 400-command budget finding how two notes connect on bigger vaults). Hurried
-  grep: 0.895 (link case, a link and a plain mention on one line, unwritten-note lists).
+  grep: 0.897 (link case, a link and a plain mention on one line, unwritten-note lists).
 - **Cost.** Per task, careful grep read a median 3.8x the tokens (95% CI 3.5x to 4.1x, Wilcoxon
-  p < 0.0001) and, in total, 21x the tokens and 30x the commands. Multi-hop questions: 16x per
-  task; two-field filters 71x; paths between two notes 241x. The gap holds from 200 to 5,000 notes
+  p < 0.0001) and, in total, 22x the tokens and 31x the commands. Multi-hop questions: 16x per
+  task; two-field filters 71x; paths between two notes 221x. The gap holds from 200 to 5,000 notes
   and across all three kinds of knowledge base (3.7x to 4.0x).
+- **Budget (E5).** Given 1,600 commands, careful grep finds every path at 1,000 notes but only 9
+  of 15 at 5,000, after about 72k tokens; Lorewright answers each in one command of about 90
+  tokens (`experiments/budget.py`, results in `budget.jsonl`).
 - **Where grep is cheaper.** When only names are needed (`refs`, `find`, `missing`), `grep -l`
   prints less than Lorewright, which shows the sentence, line or sources with each hit (#192).
 - **Speed.** Most commands answer in under 0.1 s at 5,000 notes and about 0.3 s at 20,000, each a
