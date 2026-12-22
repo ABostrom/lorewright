@@ -55,7 +55,8 @@ def run(profiles, sizes, seeds, per_family, out: Path, exe: str, arm_names=None,
                     ts = tasks.make(t, per_family, seed)
                     made = {"naive-grep": lambda: arms.Naive(vault), "grep": lambda: arms.Grep(vault),
                             "lorewright": lambda: arms.Lorewright(vault, exe),
-                            "lorewright-text": lambda: arms.LorewrightText(vault, exe)}
+                            "lorewright-text": lambda: arms.LorewrightText(vault, exe),
+                            "talon": lambda: arms.Talon(vault, arms.talon_exe())}
                     batch = []
                     for name in arm_names:
                         arm = made[name]()

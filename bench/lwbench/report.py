@@ -12,9 +12,9 @@ from .tasks import FAMILIES
 
 LW = "lorewright-text"  # the Lorewright arm the ratios are taken against (set in build)
 LEVELS = ["simple", "multi-hop", "vault-wide"]
-ARMS = ["lorewright-text", "lorewright", "grep", "naive-grep"]
+ARMS = ["lorewright-text", "lorewright", "grep", "naive-grep", "talon"]
 LABELS = {"lorewright-text": "Lorewright (text)", "lorewright": "Lorewright (JSON)",
-          "grep": "careful grep", "naive-grep": "hurried grep"}
+          "grep": "careful grep", "naive-grep": "hurried grep", "talon": "talon"}
 
 
 def label(a):
@@ -76,7 +76,10 @@ def build(out: Path):
                f"Seeds: {', '.join(map(str, meta.get('seeds', [])))}. {meta.get('per_family')} tasks per family per vault. "
                f"Tokens: {meta.get('tokenizer')}. Machine: {meta.get('machine')}.", ""]
     if rows:
-        md += headline(rows, arms) + over_problems(rows, arms, out) + by_level(rows, arms) + by_family(rows, arms, out) + by_size(rows, arms, out) \
+        every = rows
+        # Questions a method has no command for count in its coverage and are left out elsewhere.
+        rows = [r for r in rows if not ranks.unsupported(r)]
+        md += headline(rows, arms, every) + over_problems(every, arms, out) + by_level(rows, arms) + by_family(rows, arms, out) + by_size(rows, arms, out) \
             + by_profile(rows, arms)
     if perf:
         md += perf_section(perf, out)
@@ -85,18 +88,19 @@ def build(out: Path):
     return out / "REPORT.md"
 
 
-def headline(rows, arms):
+def headline(rows, arms, every=None):
     md = ["## Headline", ""]
     body = []
     for a in arms:
         rs = [r for r in rows if r["arm"] == a]
         f1 = [r["f1"] for r in rs]
         lo, hi = stats.bootstrap(f1, stat=stats.mean)
-        body.append([a, len(rs), f"{stats.mean(f1):.3f} ({lo:.3f} to {hi:.3f})",
+        n_all = sum(1 for r in (every or rows) if r["arm"] == a)
+        body.append([a, f"{len(rs)} of {n_all}", f"{stats.mean(f1):.3f} ({lo:.3f} to {hi:.3f})",
                      f"{sum(1 for r in rs if r['f1'] == 1) / len(rs):.1%}",
                      f"{sum(r['tokens'] for r in rs):,}", f"{stats.median([r['tokens'] for r in rs]):,.0f}",
                      f"{sum(r['calls'] for r in rs):,}", f"{sum(r['secs'] for r in rs):.1f}"])
-    md += table(["arm", "tasks", "mean F1 (95% CI)", "exactly right", "tokens read, total", "median tokens per task",
+    md += table(["arm", "tasks it has commands for", "mean F1 (95% CI)", "exactly right", "tokens read, total", "median tokens per task",
                  "commands", "seconds"], body) + [""]
     s = ratio_summary(paired(rows, LW, "grep"))
     if s:
@@ -127,6 +131,12 @@ def over_problems(rows, arms, out):
           "share the mean rank) and the average ranks compared with the Friedman test and the Nemenyi post-hoc test "
           "(Demsar, 2006). Methods joined by a bar in a critical difference diagram are not significantly different "
           "at alpha 0.05.", ""]
+    gaps = {a: sorted({r["family"] for r in rows if r["arm"] == a and ranks.unsupported(r)}) for a in arms}
+    gaps = {a: f for a, f in gaps.items() if f}
+    if gaps:
+        md += ["Coverage: " + "; ".join(f"{label(a)} has no command for {', '.join(f)}" for a, f in gaps.items())
+               + ". Problems of those families are left out of the ranks below, as a classifier that cannot take "
+               "a dataset's kind of data is left off that dataset.", ""]
     body = []
     for metric, hb, name in [("f1", True, "accuracy"), ("tokens", False, "cost")]:
         table_ = list(ranks.problems(rows, arms, metric).values())
@@ -146,11 +156,13 @@ def over_problems(rows, arms, out):
         acc = ranks.problems(rows, [LW, "grep"], "f1")
         cost = ranks.problems(rows, [LW, "grep"], "tokens")
         wdl = []
-        for name, tab, hb in [("accuracy", acc, True), ("cost", cost, False)]:
-            w, d, l_ = ranks.win_draw_loss(list(tab.values()), LW, "grep", hb)
-            wdl.append([name, w, d, l_])
-        md += [f"Pairwise, {label(LW)} against careful grep, per problem:", ""]
-        md += table(["measure", "wins", "draws", "losses"], wdl) + [""]
+        for other in [o for o in ("grep", "naive-grep", "talon") if o in arms]:
+            for name, metric, hb in [("accuracy", "f1", True), ("cost", "tokens", False)]:
+                tab = ranks.problems(rows, [LW, other], metric)
+                w, d, l_ = ranks.win_draw_loss(list(tab.values()), LW, other, hb)
+                wdl.append([label(other), name, w, d, l_])
+        md += [f"Pairwise, {label(LW)} against each other method, per problem (wins are {label(LW)}'s):", ""]
+        md += table(["against", "measure", "wins", "draws", "losses"], wdl) + [""]
         # Accuracy per problem sits at 1 for Lorewright almost everywhere, so only cost is plotted.
         lv = {r["family"]: r["level"] for r in rows}
         pts = defaultdict(list)
@@ -193,6 +205,9 @@ def by_family(rows, arms, out):
         cells = [f]
         for a in arms:
             ts = [r["tokens"] for r in rows if r["arm"] == a and w(r)]
+            if not ts:  # no command for this family
+                cells.append("n/a")
+                continue
             lo, hi = stats.bootstrap(ts)
             vals[(f, a)] = (stats.median(ts), lo, hi)
             f1 = [r["f1"] for r in rows if r["arm"] == a and w(r)]

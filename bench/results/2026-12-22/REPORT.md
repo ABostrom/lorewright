@@ -4,12 +4,13 @@ Lorewright `lorewright 0.1.0` (commit `98bed5b + PR #247 (dotted note names)`), 
 
 ## Headline
 
-| arm | tasks | mean F1 (95% CI) | exactly right | tokens read, total | median tokens per task | commands | seconds |
+| arm | tasks it has commands for | mean F1 (95% CI) | exactly right | tokens read, total | median tokens per task | commands | seconds |
 |---|---|---|---|---|---|---|---|
-| lorewright-text | 1833 | 1.000 (1.000 to 1.000) | 100.0% | 397,701 | 85 | 2,158 | 98.9 |
-| lorewright | 1833 | 1.000 (1.000 to 1.000) | 100.0% | 790,990 | 134 | 2,158 | 97.2 |
-| grep | 1833 | 0.953 (0.944 to 0.962) | 95.3% | 9,591,406 | 346 | 64,914 | 531.8 |
-| naive-grep | 1833 | 0.898 (0.885 to 0.910) | 84.9% | 9,765,371 | 358 | 64,914 | 540.8 |
+| lorewright-text | 1833 of 1833 | 1.000 (1.000 to 1.000) | 100.0% | 397,701 | 85 | 2,158 | 98.9 |
+| lorewright | 1833 of 1833 | 1.000 (1.000 to 1.000) | 100.0% | 790,990 | 134 | 2,158 | 97.2 |
+| grep | 1833 of 1833 | 0.953 (0.944 to 0.962) | 95.3% | 9,591,406 | 346 | 64,914 | 531.8 |
+| naive-grep | 1833 of 1833 | 0.898 (0.885 to 0.910) | 84.9% | 9,765,371 | 358 | 64,914 | 540.8 |
+| talon | 1608 of 1833 | 0.846 (0.831 to 0.861) | 72.9% | 33,663,382 | 323 | 37,343 | 3586.4 |
 
 Per task, careful grep read a median **3.8x** the tokens Lorewright did (95% CI 3.6x to 4.0x; geometric mean 6.6x; Wilcoxon signed-rank p < 0.0001, n = 1833), reading Lorewright's text output. Lorewright read less on 1428 tasks, grep on 399.
 
@@ -21,21 +22,27 @@ Counting Lorewright's wordier `--json` output instead: **2.7x** (95% CI 2.6x to 
 
 A problem is one dataset (vault) and one task family. Each method's score on a problem is its mean F1, or its median tokens read, over that problem's tasks. Methods are ranked on each problem (1 is best; ties share the mean rank) and the average ranks compared with the Friedman test and the Nemenyi post-hoc test (Demsar, 2006). Methods joined by a bar in a critical difference diagram are not significantly different at alpha 0.05.
 
-| measure | problems | rank, Lorewright (text) | rank, Lorewright (JSON) | rank, careful grep | rank, hurried grep | Friedman chi2 | Iman-Davenport F | CD |
-|---|---|---|---|---|---|---|---|---|
-| accuracy | 405 | 2.27 | 2.27 | 2.43 | 3.02 | 92.6 | 33.3 | 0.233 |
-| cost | 405 | 1.50 | 2.58 | 2.93 | 2.99 | 348.2 | 162.3 | 0.233 |
+Coverage: talon has no command for unlinked. Problems of those families are left out of the ranks below, as a classifier that cannot take a dataset's kind of data is left off that dataset.
+
+| measure | problems | rank, Lorewright (text) | rank, Lorewright (JSON) | rank, careful grep | rank, hurried grep | rank, talon | Friedman chi2 | Iman-Davenport F | CD |
+|---|---|---|---|---|---|---|---|---|---|
+| accuracy | 360 | 2.64 | 2.64 | 2.84 | 3.37 | 3.52 | 99.0 | 26.5 | 0.321 |
+| cost | 360 | 1.56 | 2.63 | 3.21 | 3.43 | 4.17 | 546.9 | 219.9 | 0.321 |
 
 ![Critical difference diagram, accuracy](cd-accuracy.svg)
 
 ![Critical difference diagram, cost](cd-cost.svg)
 
-Pairwise, Lorewright (text) against careful grep, per problem:
+Pairwise, Lorewright (text) against each other method, per problem (wins are Lorewright (text)'s):
 
-| measure | wins | draws | losses |
-|---|---|---|---|
-| accuracy | 32 | 373 | 0 |
-| cost | 286 | 1 | 118 |
+| against | measure | wins | draws | losses |
+|---|---|---|---|---|
+| careful grep | accuracy | 32 | 373 | 0 |
+| careful grep | cost | 286 | 1 | 118 |
+| hurried grep | accuracy | 151 | 254 | 0 |
+| hurried grep | cost | 321 | 1 | 83 |
+| talon | accuracy | 123 | 237 | 0 |
+| talon | cost | 360 | 0 | 0 |
 
 ![Pairwise cost](pairwise-cost.svg)
 
@@ -43,11 +50,11 @@ Pairwise, Lorewright (text) against careful grep, per problem:
 
 Simple: one note or one search (lookup, who links here, a phrase, a two-field filter). Multi-hop: following links (a path between two notes, everything of a kind within two links, ancestors). Vault-wide: one answer about the whole vault (unwritten notes, unlinked mentions).
 
-| level | median tokens, lorewright-text | median tokens, lorewright | median tokens, grep | median tokens, naive-grep | F1, lorewright-text | F1, lorewright | F1, grep | F1, naive-grep | grep / Lorewright tokens (95% CI) | p |
-|---|---|---|---|---|---|---|---|---|---|---|
-| simple | 52 | 87 | 146 | 142 | 1.000 | 1.000 | 1.000 | 0.985 | 1.5x (1.3x to 2.7x) | < 0.0001 |
-| multi-hop | 101 | 176 | 5,585 | 5,585 | 1.000 | 1.000 | 0.874 | 0.874 | 17.3x (15.1x to 24.2x) | < 0.0001 |
-| vault-wide | 60 | 92 | 134 | 108 | 1.000 | 1.000 | 0.994 | 0.668 | 2.2x (2.2x to 2.3x) | < 0.0001 |
+| level | median tokens, lorewright-text | median tokens, lorewright | median tokens, grep | median tokens, naive-grep | median tokens, talon | F1, lorewright-text | F1, lorewright | F1, grep | F1, naive-grep | F1, talon | grep / Lorewright tokens (95% CI) | p |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| simple | 52 | 87 | 146 | 142 | 168 | 1.000 | 1.000 | 1.000 | 0.985 | 0.935 | 1.5x (1.3x to 2.7x) | < 0.0001 |
+| multi-hop | 101 | 176 | 5,585 | 5,585 | 9,308 | 1.000 | 1.000 | 0.874 | 0.874 | 0.717 | 17.3x (15.1x to 24.2x) | < 0.0001 |
+| vault-wide | 60 | 92 | 134 | 108 | 77,720 | 1.000 | 1.000 | 0.994 | 0.668 | 1.000 | 2.2x (2.2x to 2.3x) | < 0.0001 |
 
 ## By task family
 
@@ -55,37 +62,37 @@ Simple: one note or one search (lookup, who links here, a phrase, a two-field fi
 
 Each arm's cell: median tokens per task / median commands per task / mean F1.
 
-| family | lorewright-text | lorewright | grep | naive-grep | grep / Lorewright tokens (95% CI) | p |
-|---|---|---|---|---|---|---|
-| lookup | 41 / 1 / 1.000 | 56 / 1 / 1.000 | 138 / 2 / 1.000 | 138 / 2 / 1.000 | 3.4x (3.3x to 3.4x) | < 0.0001 |
-| refs | 125 / 1 / 1.000 | 203 / 1 / 1.000 | 108 / 2 / 1.000 | 93 / 2 / 0.939 | 0.97x (0.92x to 0.99x) | 0.0070 |
-| path | 90 / 1 / 1.000 | 165 / 1 / 1.000 | 16,464 / 162 / 0.627 | 16,464 / 162 / 0.627 | 178.3x (141.4x to 295.5x) | < 0.0001 |
-| neighbourhood | 331 / 1 / 1.000 | 1,027 / 1 / 1.000 | 7,451 / 56 / 1.000 | 7,451 / 56 / 1.000 | 20.4x (17.3x to 26.5x) | < 0.0001 |
-| filter | 41 / 1 / 1.000 | 62 / 1 / 1.000 | 3,123 / 3 / 1.000 | 3,123 / 3 / 1.000 | 72.5x (64.8x to 92.8x) | < 0.0001 |
-| ancestors | 87 / 2 / 1.000 | 118 / 2 / 1.000 | 377 / 4 / 1.000 | 377 / 4 / 1.000 | 4.4x (4.3x to 4.6x) | < 0.0001 |
-| missing | 1,131 / 1 / 1.000 | 1,407 / 1 / 1.000 | 479 / 1 / 1.000 | 2,658 / 1 / 0.307 | 0.43x (0.40x to 0.47x) | < 0.0001 |
-| unlinked | 53 / 1 / 1.000 | 82 / 1 / 1.000 | 130 / 1 / 0.993 | 104 / 1 / 0.741 | 2.3x (2.2x to 2.4x) | < 0.0001 |
-| phrase | 216 / 1 / 1.000 | 443 / 1 / 1.000 | 107 / 1 / 1.000 | 107 / 1 / 1.000 | 0.49x (0.48x to 0.49x) | < 0.0001 |
+| family | lorewright-text | lorewright | grep | naive-grep | talon | grep / Lorewright tokens (95% CI) | p |
+|---|---|---|---|---|---|---|---|
+| lookup | 41 / 1 / 1.000 | 56 / 1 / 1.000 | 138 / 2 / 1.000 | 138 / 2 / 1.000 | 80 / 1 / 1.000 | 3.4x (3.3x to 3.4x) | < 0.0001 |
+| refs | 125 / 1 / 1.000 | 203 / 1 / 1.000 | 108 / 2 / 1.000 | 93 / 2 / 0.939 | 340 / 1 / 0.741 | 0.97x (0.92x to 0.99x) | 0.0070 |
+| path | 90 / 1 / 1.000 | 165 / 1 / 1.000 | 16,464 / 162 / 0.627 | 16,464 / 162 / 0.627 | 29,495 / 79 / 0.636 | 178.3x (141.4x to 295.5x) | < 0.0001 |
+| neighbourhood | 331 / 1 / 1.000 | 1,027 / 1 / 1.000 | 7,451 / 56 / 1.000 | 7,451 / 56 / 1.000 | 22,486 / 3 / 0.511 | 20.4x (17.3x to 26.5x) | < 0.0001 |
+| filter | 41 / 1 / 1.000 | 62 / 1 / 1.000 | 3,123 / 3 / 1.000 | 3,123 / 3 / 1.000 | 120 / 1 / 1.000 | 72.5x (64.8x to 92.8x) | < 0.0001 |
+| ancestors | 87 / 2 / 1.000 | 118 / 2 / 1.000 | 377 / 4 / 1.000 | 377 / 4 / 1.000 | 165 / 2 / 1.000 | 4.4x (4.3x to 4.6x) | < 0.0001 |
+| missing | 1,131 / 1 / 1.000 | 1,407 / 1 / 1.000 | 479 / 1 / 1.000 | 2,658 / 1 / 0.307 | 77,720 / 1 / 1.000 | 0.43x (0.40x to 0.47x) | < 0.0001 |
+| unlinked | 53 / 1 / 1.000 | 82 / 1 / 1.000 | 130 / 1 / 0.993 | 104 / 1 / 0.741 | n/a | 2.3x (2.2x to 2.4x) | < 0.0001 |
+| phrase | 216 / 1 / 1.000 | 443 / 1 / 1.000 | 107 / 1 / 1.000 | 107 / 1 / 1.000 | 894 / 1 / 1.000 | 0.49x (0.48x to 0.49x) | < 0.0001 |
 
 ## By vault size
 
 ![Token ratio by size](ratio-by-size.svg)
 
-| notes | grep / Lorewright tokens, simple | grep / Lorewright tokens, multi-hop | grep / Lorewright tokens, vault-wide | F1, lorewright-text | F1, lorewright | F1, grep | F1, naive-grep |
-|---|---|---|---|---|---|---|---|
-| 200 | 1.5x (1.1x to 2.9x) | 15.6x (11.8x to 20.2x) | 2.2x (2.1x to 2.3x) | 1.000 | 1.000 | 0.998 | 0.939 |
-| 1,000 | 1.9x (1.1x to 3.0x) | 19.3x (13.3x to 33.2x) | 2.2x (2.1x to 2.3x) | 1.000 | 1.000 | 0.961 | 0.909 |
-| 5,000 | 2.0x (1.1x to 2.8x) | 24.5x (14.3x to 36.2x) | 2.2x (2.1x to 2.3x) | 1.000 | 1.000 | 0.902 | 0.846 |
+| notes | grep / Lorewright tokens, simple | grep / Lorewright tokens, multi-hop | grep / Lorewright tokens, vault-wide | F1, lorewright-text | F1, lorewright | F1, grep | F1, naive-grep | F1, talon |
+|---|---|---|---|---|---|---|---|---|
+| 200 | 1.5x (1.1x to 2.9x) | 15.6x (11.8x to 20.2x) | 2.2x (2.1x to 2.3x) | 1.000 | 1.000 | 0.998 | 0.939 | 0.890 |
+| 1,000 | 1.9x (1.1x to 3.0x) | 19.3x (13.3x to 33.2x) | 2.2x (2.1x to 2.3x) | 1.000 | 1.000 | 0.961 | 0.909 | 0.842 |
+| 5,000 | 2.0x (1.1x to 2.8x) | 24.5x (14.3x to 36.2x) | 2.2x (2.1x to 2.3x) | 1.000 | 1.000 | 0.902 | 0.846 | 0.808 |
 
 ## By kind of knowledge base
 
-| profile | F1, lorewright-text | F1, lorewright | F1, grep | F1, naive-grep | grep / Lorewright tokens (95% CI) | p |
-|---|---|---|---|---|---|---|
-| code-docs | 1.000 | 1.000 | 0.946 | 0.889 | 4.0x (3.2x to 4.7x) | < 0.0001 |
-| fantasy-wiki | 1.000 | 1.000 | 0.951 | 0.889 | 3.9x (3.5x to 4.3x) | < 0.0001 |
-| product-support | 1.000 | 1.000 | 0.964 | 0.911 | 4.2x (3.5x to 4.9x) | < 0.0001 |
-| research-notes | 1.000 | 1.000 | 0.954 | 0.903 | 3.6x (3.2x to 3.8x) | < 0.0001 |
-| team-wiki | 1.000 | 1.000 | 0.952 | 0.898 | 3.7x (3.2x to 4.1x) | < 0.0001 |
+| profile | F1, lorewright-text | F1, lorewright | F1, grep | F1, naive-grep | F1, talon | grep / Lorewright tokens (95% CI) | p |
+|---|---|---|---|---|---|---|---|
+| code-docs | 1.000 | 1.000 | 0.946 | 0.889 | 0.877 | 4.0x (3.2x to 4.7x) | < 0.0001 |
+| fantasy-wiki | 1.000 | 1.000 | 0.951 | 0.889 | 0.777 | 3.9x (3.5x to 4.3x) | < 0.0001 |
+| product-support | 1.000 | 1.000 | 0.964 | 0.911 | 0.860 | 4.2x (3.5x to 4.9x) | < 0.0001 |
+| research-notes | 1.000 | 1.000 | 0.954 | 0.903 | 0.857 | 3.6x (3.2x to 3.8x) | < 0.0001 |
+| team-wiki | 1.000 | 1.000 | 0.952 | 0.898 | 0.860 | 3.7x (3.2x to 4.1x) | < 0.0001 |
 
 ## Speed and memory
 

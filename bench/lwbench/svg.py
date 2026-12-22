@@ -73,7 +73,7 @@ def _legend(series, x, y):
 
 def dots(title, subtitle, rows, series, values, xlabel, log=True, lo=None, hi=None, width=760):
     """rows: category names top to bottom. values[(row, series)] = (value, low, high) or None."""
-    row_h, top, left, right = 30, 84, 150, 24
+    row_h, top, left, right = max(30, 9 * len(series) + 8), 84, 150, 24
     h = top + row_h * len(rows) + 46
     vals = [v for v in values.values() if v]
     lo = lo if lo is not None else min(min(v[0], v[1]) for v in vals)
@@ -94,7 +94,7 @@ def dots(title, subtitle, rows, series, values, xlabel, log=True, lo=None, hi=No
             v = values.get((r, s))
             if not v:
                 continue
-            y = yc + (j - (n - 1) / 2) * 7
+            y = yc + (j - (n - 1) / 2) * 8
             if v[1] != v[2]:
                 out.append(f"<line x1='{ax(v[1]):.1f}' x2='{ax(v[2]):.1f}' y1='{y:.1f}' y2='{y:.1f}' stroke='{SERIES[j]}' stroke-width='2' stroke-linecap='round' opacity='0.55'/>")
             out.append(f"<circle cx='{ax(v[0]):.1f}' cy='{y:.1f}' r='4.5' fill='{SERIES[j]}' stroke='{SURFACE}' stroke-width='2'><title>{escape(r)}, {escape(s)}: {v[0]:.4g} ({v[1]:.4g} to {v[2]:.4g})</title></circle>")

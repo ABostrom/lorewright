@@ -1,25 +1,30 @@
 <svg xmlns='http://www.w3.org/2000/svg' width='760' height='250' viewBox='0 0 760 250' font-family='-apple-system, Segoe UI, Helvetica, Arial, sans-serif'>
 <rect width='760' height='250' fill='#ffffff'/>
 <text x='16' y='26' font-size='16' font-weight='600' fill='#191919'>Critical difference diagram, mean F1</text>
-<text x='16' y='46' font-size='12' fill='#666666'>Average ranks over 405 problems; Nemenyi test, alpha 0.05.</text>
+<text x='16' y='46' font-size='12' fill='#666666'>Average ranks over 360 problems; Nemenyi test, alpha 0.05.</text>
 <line x1='230.0' y1='110' x2='530.0' y2='110' stroke='#191919'/>
 <line x1='230.0' y1='110' x2='230.0' y2='104' stroke='#191919'/>
 <text x='230.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>1</text>
-<line x1='330.0' y1='110' x2='330.0' y2='104' stroke='#191919'/>
-<text x='330.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>2</text>
-<line x1='430.0' y1='110' x2='430.0' y2='104' stroke='#191919'/>
-<text x='430.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>3</text>
+<line x1='305.0' y1='110' x2='305.0' y2='104' stroke='#191919'/>
+<text x='305.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>2</text>
+<line x1='380.0' y1='110' x2='380.0' y2='104' stroke='#191919'/>
+<text x='380.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>3</text>
+<line x1='455.0' y1='110' x2='455.0' y2='104' stroke='#191919'/>
+<text x='455.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>4</text>
 <line x1='530.0' y1='110' x2='530.0' y2='104' stroke='#191919'/>
-<text x='530.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>4</text>
-<line x1='230.0' y1='76' x2='253.3' y2='76' stroke='#191919' stroke-width='2'/>
-<text x='259.3' y='80' font-size='12' fill='#666666'>CD = 0.233</text>
-<polyline points='357.4,110 357.4,170 220,170' fill='none' stroke='#191919'/>
-<text x='216' y='174' font-size='13' text-anchor='end' fill='#191919'>Lorewright (text) (2.27)</text>
-<polyline points='357.4,110 357.4,198 220,198' fill='none' stroke='#191919'/>
-<text x='216' y='202' font-size='13' text-anchor='end' fill='#191919'>Lorewright (JSON) (2.27)</text>
-<polyline points='372.8,110 372.8,198 540,198' fill='none' stroke='#191919'/>
-<text x='544' y='202' font-size='13' fill='#191919'>careful grep (2.43)</text>
-<polyline points='432.3,110 432.3,170 540,170' fill='none' stroke='#191919'/>
-<text x='544' y='174' font-size='13' fill='#191919'>hurried grep (3.02)</text>
-<line x1='353.4' y1='128' x2='376.8' y2='128' stroke='#191919' stroke-width='4'/>
+<text x='530.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>5</text>
+<line x1='230.0' y1='76' x2='254.1' y2='76' stroke='#191919' stroke-width='2'/>
+<text x='260.1' y='80' font-size='12' fill='#666666'>CD = 0.321</text>
+<polyline points='352.8,110 352.8,170 220,170' fill='none' stroke='#191919'/>
+<text x='216' y='174' font-size='13' text-anchor='end' fill='#191919'>Lorewright (text) (2.64)</text>
+<polyline points='352.8,110 352.8,198 220,198' fill='none' stroke='#191919'/>
+<text x='216' y='202' font-size='13' text-anchor='end' fill='#191919'>Lorewright (JSON) (2.64)</text>
+<polyline points='368.2,110 368.2,226 220,226' fill='none' stroke='#191919'/>
+<text x='216' y='230' font-size='13' text-anchor='end' fill='#191919'>careful grep (2.84)</text>
+<polyline points='407.5,110 407.5,198 540,198' fill='none' stroke='#191919'/>
+<text x='544' y='202' font-size='13' fill='#191919'>hurried grep (3.37)</text>
+<polyline points='418.6,110 418.6,170 540,170' fill='none' stroke='#191919'/>
+<text x='544' y='174' font-size='13' fill='#191919'>talon (3.52)</text>
+<line x1='348.8' y1='128' x2='372.2' y2='128' stroke='#191919' stroke-width='4'/>
+<line x1='403.5' y1='138' x2='422.6' y2='138' stroke='#191919' stroke-width='4'/>
 </svg>

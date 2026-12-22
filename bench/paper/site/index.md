@@ -9,7 +9,7 @@ Aaron Bostrom
 
 ## Abstract
 
-Large language model (LLM) agents are increasingly asked to read and maintain knowledge kept as linked Markdown notes: game worlds, engineering wikis, team handbooks and research notes. The method almost every agent uses to find things in such a knowledge base is text search with `grep`, `find` and `cat`. There is, however, no shared set of problems on which to compare that method with the alternatives. We address this by introducing the Linked Notes Archive, 15 generated datasets drawn from five kinds of knowledge base at three sizes, each with three resamples, in which every question has an exact answer computed from the generating graph. The research question addressed is whether a search tool that reads the typed links in the notes is more accurate and cheaper than text search on these problems. We compare four methods over 405 problems (dataset resamples crossed with nine task families) and 1,833 questions. The graph-aware tool, Lorewright, answered every question exactly; careful text search reached a mean F1 of 0.953 and hurried text search 0.898. Ranked over problems, Lorewright is significantly cheaper than both text search methods (Friedman and Nemenyi tests, alpha 0.05): careful text search read a median of 3.8x as many tokens per question (95% CI 3.6x to 4.0x) and 24.1x as many in total. It is not significantly more accurate than careful text search when ranked over problems, because careful search is exact on most problems it can finish; its failures are concentrated in questions that follow links through large vaults, where the cost of finding the answer grows with the size of the vault. Running the archive also exposed two defects in the tool, both since fixed. The archive, the code and all results are open.
+Coding agents such as Claude Code work through a shell. To find something in a knowledge base kept as linked Markdown notes (a game world, an engineering wiki, a team handbook, research notes) they call the command-line tools that are installed: almost always `grep`, `find` and `cat`, and sometimes a vault tool added for the purpose. There is, however, no shared set of problems on which to compare such tools. We address this by introducing the Linked Notes Archive, 15 generated datasets drawn from five kinds of knowledge base at three sizes, each with three resamples, in which every question has an exact answer computed from the generating graph. The research question addressed is whether a tool built from the ground up for agents, one that reads the typed links in the notes, is more accurate and cheaper than the tools an agent has today. We compare five command-line methods over 405 problems (360 that every method can attempt): two forms of text search, an existing agent-oriented vault tool (talon), and two output forms of Lorewright, the tool we built. Lorewright answered every question exactly. Careful text search reached a mean F1 of 0.953, hurried text search 0.898, and talon 0.846 on the 88% of questions it has commands for, because its link graph holds only the links in the prose and not those in typed fields. Ranked over problems, Lorewright is significantly cheaper than every other method (Friedman and Nemenyi tests, alpha 0.05): careful text search read a median of 3.8x as many tokens per question (95% CI 3.6x to 4.0x) and talon 3.4x. It is not significantly more accurate than careful text search, which is exact on most problems it can finish; its failures are concentrated in questions that follow links through large vaults, where the cost of finding the answer grows with the size of the vault. Running the archive also exposed two defects in Lorewright, both since fixed. The archive, the code and all results are open.
 
 ## 1. Introduction
 
@@ -17,13 +17,13 @@ A linked-note knowledge base (often called an Obsidian-style vault) is a folder 
 
 LLM agents now read and maintain these knowledge bases, and almost all of them use the tools a programmer would: `grep` to find a string, `find` to list files and `cat` to read one. These tools see text, not links. Questions about a single note are easy for them, but questions about relationships are not: which notes link here, how two notes are connected, what lies within two links, or which notes match two fields at once. To answer these the agent has to rebuild the graph one file at a time, and it pays for every file it reads in tokens, time and opportunities to make a mistake.
 
-The obvious alternative is a tool that has already read the graph. Lorewright is an open-source tool for typed Markdown vaults whose command line answers graph questions directly. Whether such a tool is worth using is an empirical question, and it is one that cannot currently be answered well, because there is no shared set of problems on which to compare methods for finding things in linked notes. Existing evaluations of agent memory and retrieval use conversation logs judged by another model, or private note collections whose answers cannot be checked. In time series classification the UCR and UEA archives made it possible to compare many algorithms on the same problems, and to say with some confidence which differences were real. We believe the same approach is needed here.
+The alternative is a tool that has already read the graph. Two kinds exist. Some are added to an existing Obsidian vault for agents, such as talon, which indexes the notes for search and follows the links found in the prose. Lorewright, which we built, takes the other route: it is one package, a desktop application and a command line over the same core, designed from the start for performance and for use by agents, with typed links held in a schema and every graph question available as one command. Whether that design is worth it is an empirical question, and it is one that cannot currently be answered well, because there is no shared set of problems on which to compare methods for finding things in linked notes. Existing evaluations of agent memory and retrieval use conversation logs judged by another model, or private note collections whose answers cannot be checked. In time series classification the UCR and UEA archives made it possible to compare many algorithms on the same problems, and to say with some confidence which differences were real. We believe the same approach is needed here.
 
 The research question addressed is whether a search tool that reads the typed links of a knowledge base answers questions about it more accurately, and at lower cost, than text search. We make the following contributions.
 
 - **The Linked Notes Archive.** We define 15 datasets of linked-note knowledge bases from five domains at three sizes, with three resamples each, in which every question has an exact, machine-checkable answer computed from the graph that generated the notes (Section 3). The datasets are rebuilt byte for byte from a seed and published with checksums.
 - **Problems.** We define nine task families at three levels of difficulty, from looking up a field to finding every unlinked mention of a note in the whole vault, and generate five instances of each on every dataset resample (Section 3.4).
-- **An experimental evaluation.** We compare four methods, two forms of text search and two forms of the graph-aware tool, on accuracy and on cost, using average ranks over problems, the Friedman and Nemenyi tests, pairwise tests and bootstrap intervals (Sections 4 and 5).
+- **An experimental evaluation.** We compare five command-line methods, two forms of text search, an existing agent-oriented vault tool and two output forms of Lorewright, on accuracy and on cost, using average ranks over problems, the Friedman and Nemenyi tests, pairwise tests and bootstrap intervals (Sections 4 and 5).
 - **An analysis of errors.** We classify every wrong answer by cause, and report the two defects in the tool that the archive exposed (Section 6).
 - **Open code and data.** The generator, the methods, the evaluation and all raw results are open source.
 
@@ -49,6 +49,8 @@ Text search over a vault has four problems that matter for the questions studied
 The closest work measures how much context coding agents spend finding things in source code. A study of [936 agent runs](https://dev.to/neko1313_4/how-much-does-context-cost-an-ai-coding-agent-grep-vs-graph-vs-lsp-measured-across-936-runs-33m8) compares grep, a code graph and a language server, scoring answers by set F1. A [preliminary study on language servers](https://arxiv.org/pdf/2608.13568) proposes a way of measuring whether they save agents tokens, and practitioner reports range from [large savings](https://dev.to/daynablackwell/we-measured-it-lsp-saves-ai-agents-5-34x-tokens-vs-grep-427) to [savings in tool calls that do not carry through to cost](https://dev.to/harrisonsec/i-tested-codegraph-on-hono-the-tool-call-savings-reproduce-the-cost-savings-dont-389p). Source code has a graph defined by the language; in a vault the graph is written by hand, with the inconsistencies that implies.
 
 For agent memory over notes, the IWE project [compared grep with graph tools](https://iwe.md/blog/the-benchmark-that-built-the-tools/) on the LOCOMO conversations, with answers judged by an LLM. [Dziatkovskii (2026)](https://tonydzi.github.io/papers/graph-rag-benchmark.pdf) evaluated one-hop wikilink expansion for retrieval over a private vault of 176,000 files, with relevance judged by LLMs; the corpus is not released. A broader literature compares retrieval-augmented generation with and without graphs ([1](https://arxiv.org/abs/2502.11371), [2](https://arxiv.org/abs/2506.05690), [3](https://arxiv.org/abs/2604.09666)); those systems build their graph from text with a model, whereas here the graph is written by the vault's authors.
+
+Several command-line tools for Obsidian vaults are aimed at agents. talon indexes a vault for lexical and semantic search, reports links and backlinks, and queries frontmatter; obsidian-cli-inspector offers backlinks, forward links and unresolved links; obsidian-graph-query runs graph algorithms through Obsidian's own command line. Others, such as qmd, offer retrieval over Markdown with local embedding models. We know of no comparison of these tools on common problems.
 
 None of these provides a public set of linked-note knowledge bases with exact answers. The design of our evaluation follows the time series classification bake off (Bagnall et al., 2017) and the recommendations of Demšar (2006) for comparing methods over many datasets.
 
@@ -124,6 +126,11 @@ Each method answers from the output of real shell commands run in the vault, and
 - **Hurried grep.** The same, with the shortcuts of a quick first attempt: exact-case patterns, and a line that links a note and also names it treated as linked.
 - **Lorewright (text).** One or two Lorewright commands per question (`get`, `refs`, `chains`, `around`, `query`, `missing`, `mentions`, `find`), costed on their plain-text output. The answer is parsed from the same command's JSON output, which is not counted.
 - **Lorewright (JSON).** The same commands costed on their JSON output, which is longer, as an upper bound on Lorewright's cost.
+- **talon.** An open-source vault command line built for agents (talon 0.4.6, MIT licence), used as its own agent guide says: `read` for a note's links and backlinks, `related` for the notes around one, `meta` for frontmatter queries, `inspect` for broken links and full-text `search` for phrases, all with its compact `--agent` output except `read`, whose link lists are only in its `--json` output. Path questions are answered by breadth-first search over `read`, with the same budget of 400 commands as grep. Each vault is indexed once before its questions, and the indexing is not counted. talon has no command for unlinked mentions, so it is scored only on the other eight families.
+
+**Scope.** We compare tools that an agent runs as commands on the notes as files, with nothing else running: no embedding model, model server or database service. This is how coding agents work on a desktop, and it is the setting Lorewright was built for. talon is therefore run in its lexical mode (`--fast`). Methods based on embeddings are outside the scope of this study.
+
+We tried a second existing tool, obsidian-cli-inspector (version 1.0.3), but it resolved no links in any vault, including a three-note test vault, so it could not be compared fairly and is left out.
 
 ### 4.2 Measures
 
@@ -132,6 +139,8 @@ Accuracy is the precision, recall and F1 of the answer set against the true set,
 ### 4.3 Comparing methods over problems
 
 We follow Demšar (2006). For each problem, a method's accuracy is its mean F1 and its cost its median tokens over that problem's questions. Methods are ranked on each problem (rank 1 is best, and tied methods share the mean of their ranks), and the average ranks are compared with the Friedman test. Where the null hypothesis of equal ranks is rejected, the Nemenyi post-hoc test finds which pairs differ: two methods are significantly different at alpha 0.05 if their average ranks differ by more than the critical difference (CD). Results are shown as critical difference diagrams, in which methods joined by a bar are not significantly different.
+
+A method with no command for a task family (here, talon for `unlinked`) is left off that family's problems, as a classifier that cannot take a dataset's kind of data is left off that dataset, and the ranks are taken over the problems every method can attempt. Its coverage is reported beside its accuracy.
 
 Ranks discard the size of a difference, so we also compare Lorewright (text) and careful grep directly. Each question is a pair (same vault, same question, two methods). Cost ratios are taken per question and summarised by the median with a 95% percentile bootstrap interval (2,000 resamples) and the geometric mean, and tested with a two-sided Wilcoxon signed-rank test on log tokens. We report wins, draws and losses over problems and a pairwise scatter plot of cost.
 
@@ -145,12 +154,13 @@ All experiments were run on one machine (Linux-6.18.44-fc-v4990-x86_64-with-glib
 
 ### 5.1 Accuracy
 
-| method | mean F1 (95% CI) | exactly right | median tokens per question | tokens, total | commands, total |
-|---|---|---|---|---|---|
-| Lorewright (text) | 1.000 (1.000 to 1.000) | 100.0% | 85 | 397,701 | 2,158 |
-| Lorewright (JSON) | 1.000 (1.000 to 1.000) | 100.0% | 134 | 790,990 | 2,158 |
-| careful grep | 0.953 (0.944 to 0.962) | 95.3% | 346 | 9,591,406 | 64,914 |
-| hurried grep | 0.898 (0.885 to 0.910) | 84.9% | 358 | 9,765,371 | 64,914 |
+| method | questions it has commands for | mean F1 (95% CI) | exactly right | median tokens per question | tokens, total | commands, total |
+|---|---|---|---|---|---|---|
+| Lorewright (text) | 100% | 1.000 (1.000 to 1.000) | 100.0% | 85 | 397,701 | 2,158 |
+| Lorewright (JSON) | 100% | 1.000 (1.000 to 1.000) | 100.0% | 134 | 790,990 | 2,158 |
+| careful grep | 100% | 0.953 (0.944 to 0.962) | 95.3% | 346 | 9,591,406 | 64,914 |
+| hurried grep | 100% | 0.898 (0.885 to 0.910) | 84.9% | 358 | 9,765,371 | 64,914 |
+| talon | 88% | 0.846 (0.831 to 0.861) | 72.9% | 323 | 33,663,382 | 37,343 |
 
 *Table 4. Accuracy and cost of each method over all 1,833 questions.*
 
@@ -158,16 +168,18 @@ Lorewright answered every question exactly in both forms. Careful grep was exact
 
 Ranked over problems, however, Lorewright is not significantly more accurate than careful grep (Figure 1). Both are exact on most problems, so they tie and share the mean rank; Lorewright wins on 32 problems, draws on 373 and loses on 0. Both Lorewright forms and careful grep are significantly more accurate than hurried grep.
 
+talon is exact on the questions that its `meta` command answers (field lookups, filters and ancestors), on phrases and on unwritten notes, but not on questions about links. Its link graph is built from the links in the prose; a typed link in a field (`leadership: "[[Name]]"`) is visible to `meta` but not to `read`, `related` or its backlinks. It therefore under-reports who links to a note and what lies around it. Against Lorewright it wins on 0 problems, draws on 237 and loses on 123.
+
 ![Figure 1](cd-accuracy.svg)
 
-*Figure 1. Critical difference diagram of accuracy (mean F1) over 405 problems.*
+*Figure 1. Critical difference diagram of accuracy (mean F1) over 360 problems.*
 
 ### 5.2 Cost
 
-| measure | Lorewright (text) | Lorewright (JSON) | careful grep | hurried grep | Friedman chi2 | F(F) | CD |
-|---|---|---|---|---|---|---|---|
-| accuracy (mean F1) | 2.27 | 2.27 | 2.43 | 3.02 | 92.6 | 33.3 | 0.233 |
-| cost (median tokens) | 1.50 | 2.58 | 2.93 | 2.99 | 348.2 | 162.3 | 0.233 |
+| measure | Lorewright (text) | Lorewright (JSON) | careful grep | hurried grep | talon | Friedman chi2 | F(F) | CD |
+|---|---|---|---|---|---|---|---|---|
+| accuracy (mean F1) | 2.64 | 2.64 | 2.84 | 3.37 | 3.52 | 99.0 | 26.5 | 0.321 |
+| cost (median tokens) | 1.56 | 2.63 | 3.21 | 3.43 | 4.17 | 546.9 | 219.9 | 0.321 |
 
 *Table 5. Average ranks over problems, with the Friedman statistic, the Iman-Davenport F statistic and the critical difference for the Nemenyi test.*
 
@@ -175,9 +187,9 @@ On cost the methods separate clearly (Figure 2). Lorewright (text) is ranked fir
 
 ![Figure 2](cd-cost.svg)
 
-*Figure 2. Critical difference diagram of cost (median tokens read) over 405 problems.*
+*Figure 2. Critical difference diagram of cost (median tokens read) over 360 problems.*
 
-Per question, careful grep read a median of 3.8x the tokens Lorewright (text) read (95% CI 3.6x to 4.0x; geometric mean 6.6x; Wilcoxon p < 0.0001; n = 1,833). Over all questions careful grep read 9,591,406 tokens against 397,701, 24.1x as many, and ran 64,914 commands against 2,158. Over problems Lorewright wins on 286, draws on 1 and loses on 118. Figure 3 shows where the losses are: on simple and vault-wide problems the two methods are close, and grep is sometimes cheaper, while on multi-hop problems Lorewright reads one to three orders of magnitude less.
+Per question, careful grep read a median of 3.8x the tokens Lorewright (text) read (95% CI 3.6x to 4.0x; geometric mean 6.6x; Wilcoxon p < 0.0001; n = 1,833). Over all questions careful grep read 9,591,406 tokens against 397,701, 24.1x as many, and ran 64,914 commands against 2,158. Over problems Lorewright wins on 286, draws on 1 and loses on 118. talon read a median of 3.4x the tokens Lorewright (text) read per question (95% CI 3.2x to 3.5x), and Lorewright was cheaper on 360 problems, drew on 0 and was dearer on 0. Much of talon's cost is in following links, where each step reads a whole note to get its link lists, and in `missing`, where its broken-link report comes with every other vault check. Figure 3 shows where the losses are: on simple and vault-wide problems the two methods are close, and grep is sometimes cheaper, while on multi-hop problems Lorewright reads one to three orders of magnitude less.
 
 ![Figure 3](pairwise-cost.svg)
 
@@ -185,25 +197,25 @@ Per question, careful grep read a median of 3.8x the tokens Lorewright (text) re
 
 ### 5.3 By level and task family
 
-| level | tokens, Lorewright (text) | tokens, Lorewright (JSON) | tokens, careful grep | tokens, hurried grep | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, careful grep | F1, hurried grep | ratio, careful grep / Lorewright (text) (95% CI) |
-|---|---|---|---|---|---|---|---|---|---|
-| simple | 52 | 87 | 146 | 142 | 1.000 | 1.000 | 1.000 | 0.985 | 1.5x (1.3x to 2.7x) |
-| multi-hop | 101 | 176 | 5,585 | 5,585 | 1.000 | 1.000 | 0.874 | 0.874 | 17.3x (15.1x to 24.2x) |
-| vault-wide | 60 | 92 | 134 | 108 | 1.000 | 1.000 | 0.994 | 0.668 | 2.2x (2.2x to 2.3x) |
+| level | tokens, Lorewright (text) | tokens, Lorewright (JSON) | tokens, careful grep | tokens, hurried grep | tokens, talon | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, careful grep | F1, hurried grep | F1, talon | ratio, careful grep / Lorewright (text) (95% CI) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| simple | 52 | 87 | 146 | 142 | 168 | 1.000 | 1.000 | 1.000 | 0.985 | 0.935 | 1.5x (1.3x to 2.7x) |
+| multi-hop | 101 | 176 | 5,585 | 5,585 | 9,308 | 1.000 | 1.000 | 0.874 | 0.874 | 0.717 | 17.3x (15.1x to 24.2x) |
+| vault-wide | 60 | 92 | 134 | 108 | 77,720 | 1.000 | 1.000 | 0.994 | 0.668 | 1.000 | 2.2x (2.2x to 2.3x) |
 
 *Table 6. Median tokens per question and mean F1 by level.*
 
-| family | Lorewright (text) | Lorewright (JSON) | careful grep | hurried grep | ratio (95% CI) | Wilcoxon p |
-|---|---|---|---|---|---|---|
-| `lookup` | 41 | 56 | 138 | 138 | 3.4x (3.3x to 3.4x) | < 0.0001 |
-| `refs` | 125 | 203 | 108 | 93 | 0.97x (0.92x to 0.99x) | 0.0070 |
-| `path` | 90 | 165 | 16,464 | 16,464 | 178.3x (141.4x to 295.5x) | < 0.0001 |
-| `neighbourhood` | 331 | 1,027 | 7,451 | 7,451 | 20.4x (17.3x to 26.5x) | < 0.0001 |
-| `filter` | 41 | 62 | 3,123 | 3,123 | 72.5x (64.8x to 92.8x) | < 0.0001 |
-| `ancestors` | 87 | 118 | 377 | 377 | 4.4x (4.3x to 4.6x) | < 0.0001 |
-| `missing` | 1,131 | 1,407 | 479 | 2,658 | 0.43x (0.40x to 0.47x) | < 0.0001 |
-| `unlinked` | 53 | 82 | 130 | 104 | 2.3x (2.2x to 2.4x) | < 0.0001 |
-| `phrase` | 216 | 443 | 107 | 107 | 0.49x (0.48x to 0.49x) | < 0.0001 |
+| family | Lorewright (text) | Lorewright (JSON) | careful grep | hurried grep | talon | ratio (95% CI) | Wilcoxon p |
+|---|---|---|---|---|---|---|---|
+| `lookup` | 41 | 56 | 138 | 138 | 80 | 3.4x (3.3x to 3.4x) | < 0.0001 |
+| `refs` | 125 | 203 | 108 | 93 | 340 | 0.97x (0.92x to 0.99x) | 0.0070 |
+| `path` | 90 | 165 | 16,464 | 16,464 | 29,495 | 178.3x (141.4x to 295.5x) | < 0.0001 |
+| `neighbourhood` | 331 | 1,027 | 7,451 | 7,451 | 22,486 | 20.4x (17.3x to 26.5x) | < 0.0001 |
+| `filter` | 41 | 62 | 3,123 | 3,123 | 120 | 72.5x (64.8x to 92.8x) | < 0.0001 |
+| `ancestors` | 87 | 118 | 377 | 377 | 165 | 4.4x (4.3x to 4.6x) | < 0.0001 |
+| `missing` | 1,131 | 1,407 | 479 | 2,658 | 77,720 | 0.43x (0.40x to 0.47x) | < 0.0001 |
+| `unlinked` | 53 | 82 | 130 | 104 | n/a | 2.3x (2.2x to 2.4x) | < 0.0001 |
+| `phrase` | 216 | 443 | 107 | 107 | 894 | 0.49x (0.48x to 0.49x) | < 0.0001 |
 
 *Table 7. Median tokens per question by task family, with the per-question ratio of careful grep to Lorewright (text).*
 
@@ -215,11 +227,11 @@ The difference in cost depends on the kind of question. It is about twofold for 
 
 ### 5.4 Effect of vault size
 
-| notes | ratio, simple | ratio, multi-hop | ratio, vault-wide | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, careful grep | F1, hurried grep |
-|---|---|---|---|---|---|---|---|
-| 200 | 1.5x | 15.6x | 2.2x | 1.000 | 1.000 | 0.998 | 0.939 |
-| 1,000 | 1.9x | 19.3x | 2.2x | 1.000 | 1.000 | 0.961 | 0.909 |
-| 5,000 | 2.0x | 24.5x | 2.2x | 1.000 | 1.000 | 0.902 | 0.846 |
+| notes | ratio, simple | ratio, multi-hop | ratio, vault-wide | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, careful grep | F1, hurried grep | F1, talon |
+|---|---|---|---|---|---|---|---|---|
+| 200 | 1.5x | 15.6x | 2.2x | 1.000 | 1.000 | 0.998 | 0.939 | 0.890 |
+| 1,000 | 1.9x | 19.3x | 2.2x | 1.000 | 1.000 | 0.961 | 0.909 | 0.842 |
+| 5,000 | 2.0x | 24.5x | 2.2x | 1.000 | 1.000 | 0.902 | 0.846 | 0.808 |
 
 *Table 8. Per-question cost ratio by level, and mean F1, by vault size.*
 
@@ -231,13 +243,13 @@ The cost ratio holds or grows with vault size, and careful grep's accuracy falls
 
 ### 5.5 Effect of domain
 
-| profile | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, careful grep | F1, hurried grep | ratio (95% CI) |
-|---|---|---|---|---|---|
-| `fantasy-wiki` | 1.000 | 1.000 | 0.951 | 0.889 | 3.9x (3.5x to 4.3x) |
-| `code-docs` | 1.000 | 1.000 | 0.946 | 0.889 | 4.0x (3.2x to 4.7x) |
-| `team-wiki` | 1.000 | 1.000 | 0.952 | 0.898 | 3.7x (3.2x to 4.1x) |
-| `research-notes` | 1.000 | 1.000 | 0.954 | 0.903 | 3.6x (3.2x to 3.8x) |
-| `product-support` | 1.000 | 1.000 | 0.964 | 0.911 | 4.2x (3.5x to 4.9x) |
+| profile | F1, Lorewright (text) | F1, Lorewright (JSON) | F1, careful grep | F1, hurried grep | F1, talon | ratio (95% CI) |
+|---|---|---|---|---|---|---|
+| `fantasy-wiki` | 1.000 | 1.000 | 0.951 | 0.889 | 0.777 | 3.9x (3.5x to 4.3x) |
+| `code-docs` | 1.000 | 1.000 | 0.946 | 0.889 | 0.877 | 4.0x (3.2x to 4.7x) |
+| `team-wiki` | 1.000 | 1.000 | 0.952 | 0.898 | 0.860 | 3.7x (3.2x to 4.1x) |
+| `research-notes` | 1.000 | 1.000 | 0.954 | 0.903 | 0.857 | 3.6x (3.2x to 3.8x) |
+| `product-support` | 1.000 | 1.000 | 0.964 | 0.911 | 0.860 | 4.2x (3.5x to 4.9x) |
 
 *Table 9. Mean F1 and per-question cost ratio by profile.*
 
@@ -302,10 +314,13 @@ Table 12 lists every wrong answer by method and family. We classified them by ca
 | hurried grep | `path` | 84 of 225 | 0.00 | 0.00 | 84 |
 | hurried grep | `missing` | 45 of 45 | 0.18 | 1.00 | 0 |
 | hurried grep | `unlinked` | 89 of 225 | 0.49 | 0.28 | 0 |
+| talon | `refs` | 135 of 225 | 0.90 | 0.46 | 0 |
+| talon | `path` | 82 of 225 | 0.00 | 0.00 | 48 |
+| talon | `neighbourhood` | 219 of 219 | 0.47 | 0.63 | 0 |
 
 *Table 12. Wrong answers by method and family, with mean precision and recall of the wrong answers.*
 
-The errors fall into four causes. Careful and hurried grep exhaust their budget on `path` in the larger vaults. Hurried grep misses links spelt in another case or with other words, which costs it recall on `refs` and precision on `missing`, where `[[name]]` and `[[Name#Section]]` are listed as unwritten notes. Hurried grep also discards mentions on lines that also hold a link and counts a short name found inside a longer one, which costs it on `unlinked`. Careful grep's few errors outside `path` are on `unlinked` questions where the note's name is a word inside other notes' names. The errors of the hurried method are not random: they are the problems planted by the generator, and they match those found when the methods were first tried on a real vault.
+The errors fall into five causes. Careful and hurried grep exhaust their budget on `path` in the larger vaults. Hurried grep misses links spelt in another case or with other words, which costs it recall on `refs` and precision on `missing`, where `[[name]]` and `[[Name#Section]]` are listed as unwritten notes. Hurried grep also discards mentions on lines that also hold a link and counts a short name found inside a longer one, which costs it on `unlinked`. Careful grep's few errors outside `path` are on `unlinked` questions where the note's name is a word inside other notes' names. talon's errors are of one cause: typed links in fields are missing from its link graph, so its `refs` and `neighbourhood` answers have low recall, and the notes it finds around a note include prose neighbours that the question excludes. Its `path` answers are often wrong for the same reason: without the links in fields, the shortest route through the prose is longer than the true one, or the search runs out of budget, as it did on 48 of 225 questions, since each step reads a whole note. The errors of the hurried method are not random: they are the problems planted by the generator, and they match those found when the methods were first tried on a real vault.
 
 The archive also exposed two defects in Lorewright. On the first run, its `mentions` command counted a name said inside a longer note's name (`Vel` inside `Vel Harrow`) as a mention. When the product-support profile was added, Lorewright failed to resolve links to notes whose names contain a dot (`[[v1.2.0]]`), treating the part after the last dot as a file extension. Both were fixed before the results reported here, and each now has a regression test. A defect in the careful grep method was found the same way: it located notes with a case-sensitive `find`, so a link written in lower case ended its search. This was corrected, and every result in this paper comes from the corrected method.
 
@@ -313,7 +328,7 @@ The archive also exposed two defects in Lorewright. On the first run, its `menti
 
 **No model in the loop.** The methods are scripted, and answers are extracted from tool output by code. The results measure what each tool lets an agent find and what it must read to find it, not what a particular LLM would do. A live agent may choose worse commands, read more than it needs, or misread long output.
 
-**The baselines are ours.** We wrote both text search methods. We have tried to make careful grep as good as a skilled agent would be, and corrected it when the archive showed a flaw, but a better text search method is possible: one could, for example, write an `awk` program that builds the link graph in one pass. Such a program would be a graph tool written in `awk`, which is in a sense the point.
+**The baselines are ours.** We wrote both text search methods. We have tried to make careful grep as good as a skilled agent would be, and corrected it when the archive showed a flaw, but a better text search method is possible: one could, for example, write an `awk` program that builds the link graph in one pass. Such a program would be a graph tool written in `awk`, which is in a sense the point. talon is not ours; we used it as its own agent guide directs, and a different use of its commands might do better on some families, though none can reach the typed links its graph leaves out.
 
 **Generated data.** Generated notes are more regular than real ones, and the prose is plainer. This probably makes `unlinked` and `phrase` easier for text search than they would be in practice. The planted problems were chosen from those seen in a real vault, and the proportions were set by hand.
 
@@ -325,9 +340,9 @@ The archive also exposed two defects in Lorewright. On the first run, its `menti
 
 ## 8. Conclusions and future work
 
-We have introduced the Linked Notes Archive, 15 datasets of generated linked-note knowledge bases with exact answers, and used it to compare text search with a graph-aware tool. Over 405 problems, the graph-aware tool was significantly cheaper than both forms of text search and was exact on every question. It was not significantly more accurate than careful text search when ranked over problems, because careful text search is exact on most problems it can finish. The difference lies in what it costs to finish: on questions that follow links, careful text search reads one to three orders of magnitude more, and its cost grows with the size of the vault until it runs out of budget. Text search remains the cheaper choice when only a list of names is wanted.
+We have introduced the Linked Notes Archive, 15 datasets of generated linked-note knowledge bases with exact answers, and used it to compare five command-line methods an agent might use. Over 360 problems, Lorewright, a tool built from the ground up for agents, was significantly cheaper than text search and than an existing agent-oriented vault tool, and was exact on every question. The existing tool's weakness was structural rather than one of speed: by building its graph from prose links only, it cannot see the typed links that carry most of a vault's structure. It was not significantly more accurate than careful text search when ranked over problems, because careful text search is exact on most problems it can finish. The difference lies in what it costs to finish: on questions that follow links, careful text search reads one to three orders of magnitude more, and its cost grows with the size of the vault until it runs out of budget. Text search remains the cheaper choice when only a list of names is wanted.
 
-The most important piece of future work is to put an LLM in the loop: to give agents the same questions with and without the graph-aware tool, let them choose their own commands, and score their answers against the archive. The archive was built for this, and its questions are already worded in plain English. We also intend to add methods based on embeddings, to add further profiles and larger sizes to the archive, to include real vaults with hand-checked answers, and to add question families about time and about what different notes claim. Finally, the results suggest two improvements to Lorewright itself: an output that lists only names, and a smaller link index.
+The most important piece of future work is to put an LLM in the loop: to give agents the same questions with and without the graph-aware tool, let them choose their own commands, and score their answers against the archive. The archive was built for this, and its questions are already worded in plain English. We also intend to add further command-line tools as they appear, to add further profiles and larger sizes to the archive, to include real vaults with hand-checked answers, and to add question families about time and about what different notes claim. Finally, the results suggest two improvements to Lorewright itself: an output that lists only names, and a smaller link index.
 
 ## Appendix A. Using the archive and reproducing the results
 

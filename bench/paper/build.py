@@ -25,7 +25,7 @@ from lwbench.profiles import PROFILES  # noqa: E402
 from lwbench.report import LABELS, LEVELS, fmt_p, load, paired, ratio_summary  # noqa: E402
 from lwbench.tasks import FAMILIES, LEVEL  # noqa: E402
 
-LW, ARMS = "lorewright-text", ["lorewright-text", "lorewright", "grep", "naive-grep"]
+LW, ARMS = "lorewright-text", ["lorewright-text", "lorewright", "grep", "naive-grep", "talon"]
 QUESTION = {
     "lookup": "the notes one field of one note links to",
     "refs": "every note that links to a note",
@@ -61,7 +61,11 @@ def num(n):
 
 
 def build(res: Path, author: str):
-    rows = load(res / "results.jsonl")
+    every = load(res / "results.jsonl")
+    # A method with no command for a family is scored only on the families it has commands for;
+    # coverage says how many questions that is.
+    rows = [x for x in every if not ranks.unsupported(x)]
+    cover = {a: sum(1 for x in rows if x["arm"] == a) / max(1, sum(1 for x in every if x["arm"] == a)) for a in ARMS}
     perf = load(res / "perf.jsonl")
     budget = load(res / "budget.jsonl")
     meta = json.loads((res / "meta.json").read_text())
@@ -73,6 +77,13 @@ def build(res: Path, author: str):
     v["n_datasets"] = str(len(profiles) * len(sizes))
     v["n_vaults"] = str(len({(x["profile"], x["size"], x["seed"]) for x in rows}))
     v["n_questions"] = num(len(arm(LW)))
+    v["f1_talon"] = r(stats.mean([x["f1"] for x in arm("talon")]), 3)
+    v["talon_cover"] = f"{cover['talon']:.0%}"
+    st = ratio_summary(paired(rows, LW, "talon"))
+    v["ratio_talon"], v["ratio_talon_ci"] = ratio(st["median"]), ci(st)
+    v["tok_talon"] = num(sum(x["tokens"] for x in arm("talon")))
+    v["talon_unsupported"] = ", ".join(f"`{f}`" for f in sorted({x["family"] for x in every
+                                                                 if x["arm"] == "talon" and ranks.unsupported(x)}))
     v["machine"] = meta.get("machine", "")
     v["lw_version"] = meta.get("lorewright", "").replace("lorewright ", "")
     for a, k in [("grep", "f1_grep"), ("naive-grep", "f1_naive")]:
@@ -85,17 +96,20 @@ def build(res: Path, author: str):
     v["grep_multihop_calls"] = num(stats.median([x["calls"] for x in arm("grep", lambda x: x["level"] == "multi-hop")]))
 
     # Problems, ranks, win/draw/loss.
-    acc = ranks.problems(rows, ARMS, "f1")
-    cost = ranks.problems(rows, ARMS, "tokens")
+    acc = ranks.problems(every, ARMS, "f1")
+    cost = ranks.problems(every, ARMS, "tokens")
     v["n_problems"] = num(len(acc))
+    v["n_problems_all"] = num(len({(x["profile"], x["size"], x["seed"], x["family"]) for x in every}))
     body = []
     for name, tab, hb in [("accuracy (mean F1)", acc, True), ("cost (median tokens)", cost, False)]:
         avg, chi2, ff, cd, n = ranks.friedman(list(tab.values()), ARMS, hb)
         body.append([name] + [r(avg[a]) for a in ARMS] + [r(chi2, 1), r(ff, 1), r(cd, 3)])
     t["ranks"] = table(["measure"] + [LABELS[a] for a in ARMS] + ["Friedman chi2", "F(F)", "CD"], body)
-    for name, tab, hb in [("acc", acc, True), ("cost", cost, False)]:
-        w, d, l_ = ranks.win_draw_loss(list(tab.values()), LW, "grep", hb)
-        v[f"wdl_{name}_w"], v[f"wdl_{name}_d"], v[f"wdl_{name}_l"] = str(w), str(d), str(l_)
+    for other, pre in [("grep", "wdl"), ("talon", "wdlt")]:
+        for name, metric, hb in [("acc", "f1", True), ("cost", "tokens", False)]:
+            tab = ranks.problems(every, [LW, other], metric)
+            w, d, l_ = ranks.win_draw_loss(list(tab.values()), LW, other, hb)
+            v[f"{pre}_{name}_w"], v[f"{pre}_{name}_d"], v[f"{pre}_{name}_l"] = str(w), str(d), str(l_)
 
     # Headline.
     body = []
@@ -103,10 +117,10 @@ def build(res: Path, author: str):
         rs = arm(a)
         f1 = [x["f1"] for x in rs]
         lo, hi = stats.bootstrap(f1, stat=stats.mean)
-        body.append([LABELS[a], f"{stats.mean(f1):.3f} ({lo:.3f} to {hi:.3f})",
+        body.append([LABELS[a], f"{cover[a]:.0%}", f"{stats.mean(f1):.3f} ({lo:.3f} to {hi:.3f})",
                      f"{sum(x['f1'] == 1 for x in rs) / len(rs):.1%}", num(stats.median([x["tokens"] for x in rs])),
                      num(sum(x["tokens"] for x in rs)), num(sum(x["calls"] for x in rs))])
-    t["headline"] = table(["method", "mean F1 (95% CI)", "exactly right", "median tokens per question",
+    t["headline"] = table(["method", "questions it has commands for", "mean F1 (95% CI)", "exactly right", "median tokens per question",
                            "tokens, total", "commands, total"], body)
 
     # Profiles and datasets.
@@ -154,7 +168,8 @@ def build(res: Path, author: str):
     for f in FAMILIES:
         w = lambda x, f=f: x["family"] == f
         s = ratio_summary(paired(rows, LW, "grep", w))
-        body.append([f"`{f}`"] + [num(stats.median([x["tokens"] for x in arm(a, w)])) for a in ARMS] +
+        body.append([f"`{f}`"] + [num(stats.median([x["tokens"] for x in arm(a, w)])) if arm(a, w) else "n/a"
+                                  for a in ARMS] +
                     [f"{ratio(s['median'])} ({ratio(s['lo'])} to {ratio(s['hi'])})", fmt_p(s["p"])])
     t["family"] = table(["family"] + [LABELS[a] for a in ARMS] + ["ratio (95% CI)", "Wilcoxon p"], body)
 
@@ -217,7 +232,7 @@ def build(res: Path, author: str):
 
     # Errors.
     body = []
-    for a in ["grep", "naive-grep"]:
+    for a in ["grep", "naive-grep", "talon"]:
         for f in FAMILIES:
             bad = [x for x in arm(a, lambda x, f=f: x["family"] == f) if x["f1"] < 1]
             if bad:

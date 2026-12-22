@@ -58,3 +58,25 @@ class Arms(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(arms.talon_exe(), "talon not installed")
+class TalonArm(unittest.TestCase):
+    """The talon arm runs on every profile; on the field questions its `meta` command answers,
+    it is exact, so its misses elsewhere are talon's graph (body links only), not the arm."""
+
+    def test_talon_runs_and_answers_field_questions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for prof in PROFILES:
+                root = Path(tmp) / prof
+                t = worldgen.write(worldgen.build(prof, 11, 120), root)
+                arm = arms.Talon(root, arms.talon_exe())
+                for task in tasks.make(t, 2, 11):
+                    r = arm.run(task)
+                    with self.subTest(profile=prof, family=task.family, args=task.args):
+                        if task.family == "unlinked":
+                            self.assertTrue(r.failed.startswith("NotImplementedError"))
+                            continue
+                        self.assertIsNone(r.failed)
+                        if task.family in ("lookup", "filter", "ancestors"):
+                            self.assertEqual(score.prf(r.answer, task.answer)[2], 1.0)

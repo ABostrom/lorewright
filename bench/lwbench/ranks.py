@@ -15,13 +15,20 @@ Q05 = {2: 1.960, 3: 2.343, 4: 2.569, 5: 2.728, 6: 2.850, 7: 2.949, 8: 3.031}
 
 
 def problems(rows, arms, metric):
-    """{(profile, size, seed, family): {arm: score}} with score = mean F1 or median tokens."""
+    """{(profile, size, seed, family): {arm: score}} with score = mean F1 or median tokens.
+    A problem is left out when any method has no command for its family (as a classifier that
+    cannot take a dataset's kind of data is left off that dataset); coverage is reported apart."""
     cell = defaultdict(lambda: defaultdict(list))
     for r in rows:
         cell[(r["profile"], r["size"], r["seed"], r["family"])][r["arm"]].append(r)
     agg = statistics.mean if metric == "f1" else statistics.median
     return {k: {a: agg([x[metric] for x in c[a]]) for a in arms}
-            for k, c in cell.items() if all(c[a] for a in arms)}
+            for k, c in cell.items() if all(c[a] for a in arms)
+            and not any(unsupported(x) for a in arms for x in c[a])}
+
+
+def unsupported(row) -> bool:
+    return (row.get("failed") or "").startswith("NotImplementedError")
 
 
 def rank(values, higher_better):
