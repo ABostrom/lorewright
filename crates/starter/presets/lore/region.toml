@@ -1,0 +1,14 @@
+# A country, a province, any stretch of land.
+name = "region"
+body = ["Overview", "Geography", "History"]
+place = true
+colour = { dark = "#86CF86", light = "#2A692A" }
+
+[fields]
+part_of = { type = "link", to = ["region"], place = true }
+parts = { type = "list<link>", to = ["region"] }
+settlements = { type = "list<link>", to = ["settlement"] }
+controlled_by = { type = "link", to = ["faction"] }
+
+[relations]
+part_of = { inverse = "region.parts" }

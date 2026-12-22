@@ -1,7 +1,7 @@
 ---
 components: [panel]
 status: done
-summary: The note in the middle of the window, in Preview, Split or Markdown
+summary: The note in the middle of the window, in Preview, Live, Split or Markdown
 area: "[[Writing notes]]"
 opens_with: click a note anywhere; Ctrl E cycles the modes
 dock: centre
@@ -11,6 +11,8 @@ commands:
   - "[[lorewright write]]"
 covers:
   - crates/app/src/editor.rs
+  - crates/app/src/editor/live.rs
+  - crates/app/src/blocks.rs
   - crates/app/src/complete.rs
   - crates/app/src/wikilinks.rs
 verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
@@ -19,9 +21,11 @@ verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 
 ## What it shows
 
-The open note, in one of three modes (**Ctrl E** cycles them):
+The open note, in one of four modes (**Ctrl E** cycles them):
 
-- **Preview**: the note as it reads, links clickable, pictures in place, callouts drawn (a callout type a plugin gives meaning to, like `[!truth]`, in that plugin's colour).
+- **Preview**: the note as it reads, links clickable, pictures in place, `==highlights==` marked, footnotes (`[^1]` and `^[inline]`) numbered and listed at the end, callouts drawn and folding (a callout type a plugin gives meaning to, like `[!truth]`, in that plugin's colour).
+- **Live**: the preview, but you can type in it. The paragraph, heading, list item or table your
+  cursor is in shows its Markdown; everything else shows as it reads.
 - **Split**: Markdown on the left, preview on the right.
 - **Markdown**: the file's text, highlighted.
 
@@ -39,6 +43,9 @@ The open note, in one of three modes (**Ctrl E** cycles them):
 - **Right-click** on selected text lists what the switched-on plugins offer for it first (the
   experimental Claim tools plugin's "Make it a false claim", "Make it a secret truth", "Make it an open
   question"), then Cut, Copy and Paste. Each runs as one undoable change.
+- **Pictures**: paste one, or drop picture files on the note ([[Pictures and embeds]]).
+- **Spelling**: misspelled words are underlined in Markdown and Split; right-click one to correct it
+  ([[Spelling]]).
 - **Edits from elsewhere**: when the file changes on disk (Obsidian, git, the command line), the
   editor shows the new text and your cursor keeps its place.
 - **Edits from elsewhere while you type**: your typing stays, and a bar over the note asks which text
@@ -50,11 +57,29 @@ The open note, in one of three modes (**Ctrl E** cycles them):
 - **Text size**: **Ctrl =** and **Ctrl -** zoom, **Ctrl 0** goes back to the size set in
   [[Settings]].
 
+## Typing in Live mode
+
+- Click where you want to type. The piece you clicked opens as Markdown and closes again when the
+  cursor leaves it. The arrow keys walk from one piece to the next.
+- Saving, undo, completion and right-click work as they do in Markdown mode, and a selection can run
+  over several pieces.
+- The note's fields are folded into one line at the top ("5 fields"). Click it to edit them as text,
+  or use [[Details]].
+- A click on a link follows it. To change a link's text, click beside it, or walk into it with the
+  arrow keys.
+- The title of a callout that folds is a button, as in the preview: click its words below to type in it.
+- Footnotes show their numbers. Hover a number for its words, or click it to go to where they are
+  written.
+- While you search in the note (**Ctrl F**, with the cursor in the text) all of it shows as Markdown.
+- Misspelled words are underlined in the piece you are typing in, not in the ones drawn round it.
+- Task checkboxes can't be ticked with a click here; type the `x`.
+- Live is remembered: once you pick it, notes open in it until you pick another mode.
+
 ## Keys
 
 | Keys | Does |
 |---|---|
-| Ctrl E | Preview, Split, Markdown |
+| Ctrl E | Preview, Live, Split, Markdown |
 | Ctrl S | Save now |
 | Ctrl Shift O | Go to a heading |
 | Ctrl Shift N | Turn the selection into a note |

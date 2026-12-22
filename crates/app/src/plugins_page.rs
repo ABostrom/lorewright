@@ -659,7 +659,7 @@ impl PluginsPage {
     /// Where the catalogue is and how reading it went, with a button to read it again.
     fn catalogue_line(&self, cx: &mut Context<Self>) -> Div {
         // Until somebody shares a plugin there is no catalogue to read, and nothing is wrong.
-        let unpublished = |e: &String| self.index_src == catalogue::DEFAULT_INDEX && e.contains("404");
+        let unpublished = |e: &String| catalogue::unpublished(&self.index_src, e);
         let line = match &self.fetch_error {
             _ if self.fetching => small("Reading the catalogue of shared plugins…", cx),
             Some(e) if unpublished(e) => small(

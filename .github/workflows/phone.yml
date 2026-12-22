@@ -1,0 +1,83 @@
+# The Android app (mobile/): built as an APK, then tried in an emulator. Runs only when something it
+# is made of changes. Nothing is published: the APK and screenshots are kept with the run.
+name: phone
+on:
+  push:
+    branches: [main]
+    paths: &made_of
+      - "mobile/**"
+      - "crates/mobile/**"
+      - "crates/core/**"
+      - "crates/site/src/**"
+      - ".github/workflows/phone.yml"
+  pull_request:
+    paths: *made_of
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mobile/src-tauri
+      - name: Build the APK (phones, and the emulator below)
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npm ci
+          npm run tauri -- android init --ci --skip-targets-install
+          npm run tauri -- icon ../assets/logo-512.png --output /tmp/icons
+          cp -r /tmp/icons/android/* src-tauri/gen/android/app/src/main/res/
+          cp MainActivity.kt src-tauri/gen/android/app/src/main/java/io/github/abostrom/lorewright/
+          npm run tauri -- android build --ci --apk --target aarch64 x86_64
+      # A key made for this run. Android refuses an update signed with another key, so a newer build
+      # goes on only after the older one is removed. Proper releases will need a key that is kept.
+      - name: Sign it
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore /tmp/run.jks -storepass android -alias run -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Lorewright test build"
+          "$tools/zipalign" -p -f 4 $(find src-tauri/gen/android -name '*release-unsigned.apk') lorewright.apk
+          "$tools/apksigner" sign --ks /tmp/run.jks --ks-pass pass:android lorewright.apk
+          "$tools/apksigner" verify lorewright.apk
+          ls -l lorewright.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lorewright-android
+          path: mobile/lorewright.apk
+      - name: Let the emulator use the machine's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Try it in an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          working-directory: mobile
+          script: python3 try-apk.py lorewright.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-screenshots
+          path: mobile/shots
+          if-no-files-found: ignore
