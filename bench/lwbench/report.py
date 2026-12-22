@@ -7,12 +7,18 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
-from . import stats, svg
+from . import ranks, stats, svg
 from .tasks import FAMILIES
 
 LW = "lorewright-text"  # the Lorewright arm the ratios are taken against (set in build)
 LEVELS = ["simple", "multi-hop", "vault-wide"]
 ARMS = ["lorewright-text", "lorewright", "grep", "naive-grep"]
+LABELS = {"lorewright-text": "Lorewright (text)", "lorewright": "Lorewright (JSON)",
+          "grep": "careful grep", "naive-grep": "hurried grep"}
+
+
+def label(a):
+    return LABELS.get(a, a)
 
 
 def load(path: Path):
@@ -70,7 +76,7 @@ def build(out: Path):
                f"Seeds: {', '.join(map(str, meta.get('seeds', [])))}. {meta.get('per_family')} tasks per family per vault. "
                f"Tokens: {meta.get('tokenizer')}. Machine: {meta.get('machine')}.", ""]
     if rows:
-        md += headline(rows, arms) + by_level(rows, arms) + by_family(rows, arms, out) + by_size(rows, arms, out) \
+        md += headline(rows, arms) + over_problems(rows, arms, out) + by_level(rows, arms) + by_family(rows, arms, out) + by_size(rows, arms, out) \
             + by_profile(rows, arms)
     if perf:
         md += perf_section(perf, out)
@@ -111,6 +117,54 @@ def headline(rows, arms):
     return md
 
 
+def over_problems(rows, arms, out):
+    """Methods compared as classifiers are compared over datasets: one problem is one vault and one
+    task family; average ranks, Friedman and Nemenyi tests, critical difference diagrams, pairwise
+    scatter plots and win/draw/loss counts."""
+    md = ["## Ranks over problems", "",
+          "A problem is one dataset (vault) and one task family. Each method's score on a problem is its mean F1, "
+          "or its median tokens read, over that problem's tasks. Methods are ranked on each problem (1 is best; ties "
+          "share the mean rank) and the average ranks compared with the Friedman test and the Nemenyi post-hoc test "
+          "(Demsar, 2006). Methods joined by a bar in a critical difference diagram are not significantly different "
+          "at alpha 0.05.", ""]
+    body = []
+    for metric, hb, name in [("f1", True, "accuracy"), ("tokens", False, "cost")]:
+        table_ = list(ranks.problems(rows, arms, metric).values())
+        if len(table_) < 2 or len(arms) < 2:
+            return []
+        avg, chi2, ff, cd, n = ranks.friedman(table_, arms, hb)
+        what = "mean F1" if metric == "f1" else "median tokens read"
+        (out / f"cd-{name}.svg").write_text(svg.cd_diagram(
+            f"Critical difference diagram, {what}", f"Average ranks over {n} problems; Nemenyi test, alpha 0.05.",
+            avg, ranks.cliques(avg, cd), cd, LABELS))
+        body.append([name, str(n)] + [f"{avg[a]:.2f}" for a in arms] + [f"{chi2:.1f}", f"{ff:.1f}", f"{cd:.3f}"])
+    md += table(["measure", "problems"] + [f"rank, {label(a)}" for a in arms] +
+                ["Friedman chi2", "Iman-Davenport F", "CD"], body) + [""]
+    md += ["![Critical difference diagram, accuracy](cd-accuracy.svg)", "",
+           "![Critical difference diagram, cost](cd-cost.svg)", ""]
+    if LW in arms and "grep" in arms:
+        acc = ranks.problems(rows, [LW, "grep"], "f1")
+        cost = ranks.problems(rows, [LW, "grep"], "tokens")
+        wdl = []
+        for name, tab, hb in [("accuracy", acc, True), ("cost", cost, False)]:
+            w, d, l_ = ranks.win_draw_loss(list(tab.values()), LW, "grep", hb)
+            wdl.append([name, w, d, l_])
+        md += [f"Pairwise, {label(LW)} against careful grep, per problem:", ""]
+        md += table(["measure", "wins", "draws", "losses"], wdl) + [""]
+        # Accuracy per problem sits at 1 for Lorewright almost everywhere, so only cost is plotted.
+        lv = {r["family"]: r["level"] for r in rows}
+        pts = defaultdict(list)
+        for k, v in cost.items():
+            pts[lv[k[3]]].append((v["grep"], v[LW]))
+        (out / "pairwise-cost.svg").write_text(svg.scatter(
+            f"Median tokens read per problem, {label(LW)} against careful grep",
+            "Below the diagonal: Lorewright read fewer tokens. Log scales.",
+            [x_ for x_ in LEVELS if pts[x_]], pts, "careful grep, median tokens read",
+            f"{label(LW)}, median tokens read", log=True))
+        md += ["![Pairwise cost](pairwise-cost.svg)", ""]
+    return md
+
+
 def by_level(rows, arms):
     md = ["## By kind of question", "",
           "Simple: one note or one search (lookup, who links here, a phrase, a two-field filter). Multi-hop: "
@@ -130,8 +184,7 @@ def by_level(rows, arms):
 
 
 def by_family(rows, arms, out):
-    md = ["## By task family", "", "![Tokens per task by family](tokens-by-family.svg)", "",
-          "![F1 by family](f1-by-family.svg)", ""]
+    md = ["## By task family", "", "![Tokens per task by family](tokens-by-family.svg)", ""]
     body, vals, fvals = [], {}, {}
     fams = [f for f in FAMILIES if any(r["family"] == f for r in rows)]
     for f in fams:
@@ -152,11 +205,8 @@ def by_family(rows, arms, out):
     md += ["Each arm's cell: median tokens per task / median commands per task / mean F1.", ""]
     md += table(["family"] + arms + ["grep / Lorewright tokens (95% CI)", "p"], body) + [""]
     (out / "tokens-by-family.svg").write_text(svg.dots(
-        "Tokens read per task, by task family", "Median over every profile, size and seed; whiskers are 95% bootstrap CIs. Log scale.",
-        fams, arms, vals, "tokens read per task (log scale)"))
-    (out / "f1-by-family.svg").write_text(svg.dots(
-        "How right the answers were, by task family", "Mean F1 against the generated truth; whiskers are 95% bootstrap CIs.",
-        fams, arms, fvals, "mean F1", log=False, lo=0, hi=1))
+        "Median tokens read per task, by task family", "All datasets and resamples; whiskers are 95% bootstrap intervals. Log scale.",
+        fams, [label(a) for a in arms], {(f, label(a)): v for (f, a), v in vals.items()}, "tokens read per task (log scale)"))
     return md
 
 
@@ -177,7 +227,7 @@ def by_size(rows, arms, out):
     md += table(["notes"] + [f"grep / Lorewright tokens, {lv}" for lv in LEVELS] + [f"F1, {a}" for a in arms], body) + [""]
     if len(sizes) > 1:
         (out / "ratio-by-size.svg").write_text(svg.lines(
-            "How many times more tokens careful grep reads than Lorewright", "Median of the per-task ratio, by kind of question. Log scales.",
+            "Token ratio, careful grep / Lorewright (text), by vault size", "Median of the per-task ratio for each level of task. Log scales.",
             [lv for lv in LEVELS if pts[lv]], pts, "notes in the vault", "grep tokens / Lorewright tokens"))
     return md
 
@@ -226,13 +276,13 @@ def perf_section(perf, out):
     shown = [c for c in ["check", "query", "refs", "around", "find", "grep -r (floor)"] if c in cmds]
     pts = {c: [(sz, stats.median([r["median"] for r in by[(c, sz)]]) * 1000) for sz in nominal if by[(c, sz)]] for c in shown}
     (out / "latency.svg").write_text(svg.lines(
-        "Time per command as the vault grows", "Fresh process each run, so it includes loading the vault. Median over profiles. Log-log.",
+        "Lorewright command time against vault size", "Fresh process per run, including loading the vault. Median over datasets. Log scales.",
         shown, pts, "notes in the vault", "milliseconds"))
     if all(r["rss_kib"] for r in perf):
         mpts = {c: [(sz, stats.median([r["rss_kib"] for r in by[(c, sz)]]) / 1024) for sz in nominal if by[(c, sz)]]
                 for c in shown}
         (out / "memory.svg").write_text(svg.lines(
-            "Peak memory per command as the vault grows", "Max RSS of one run, median over profiles. Log-log.",
+            "Lorewright peak memory against vault size", "Maximum resident set size, median over datasets. Log scales.",
             shown, mpts, "notes in the vault", "MB"))
     return md
 

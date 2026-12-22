@@ -109,4 +109,73 @@ TEAM = {
                 "customer escalation", "design review", "postmortem", "release train", "offsite agenda"],
 }
 
-PROFILES = {p["name"]: p for p in (FANTASY, CODE, TEAM)}
+RESEARCH = {
+    "name": "research-notes",
+    "about": "a research group's notes: papers, authors, labs, venues, concepts and datasets",
+    "kinds": {
+        "lab": {"share": 0.02, "folder": "Labs", "names": "lab", "min": 2},
+        "venue": {"share": 0.01, "folder": "Venues", "names": "venue", "min": 2},
+        "author": {"share": 0.25, "folder": "People", "names": "person", "min": 6},
+        "paper": {"share": 0.55, "folder": "Papers", "names": "paper", "min": 8},
+        "concept": {"share": 0.12, "folder": "Concepts", "names": "concept", "min": 4},
+        "dataset": {"share": 0.05, "folder": "Datasets", "names": "dataset", "min": 2},
+    },
+    "links": [
+        ("author", "affiliation", "lab", (1, 1), 0.9, "members"),
+        ("author", "supervisor", "author", (1, 1), 0.5, "students"),
+        ("paper", "authors", "author", (1, 4), 1.0, None),
+        ("paper", "venue", "venue", (1, 1), 0.9, "papers"),
+        ("paper", "cites", "paper", (1, 5), 0.85, "cited_by"),
+        ("paper", "concepts", "concept", (1, 3), 0.9, None),
+        ("paper", "datasets", "dataset", (0, 2), 0.6, None),
+        ("concept", "broader", "concept", (1, 1), 0.6, "narrower"),
+        ("dataset", "introduced_in", "paper", (1, 1), 0.7, None),
+    ],
+    "leaders": ("lab", "head", "author", "affiliation"),
+    "tree": ("author", "supervisor"),
+    "filter": ("paper", "venue", "concepts"),
+    "sentences": ["This builds directly on {x}.", "The baseline here is {x}.", "We disagree with {x} on this point."],
+    "loose": ["Worth comparing with {x} later.", "Reviewer two asked about {x}.",
+              "The talk mentioned {x} briefly."],
+    "ghosts": ["Preprint", "Survey", "Draft", "Workshop"],
+    "phrases": ["open question", "negative result", "ablation study", "held out set", "error bars",
+                "reading group", "camera ready", "related work", "null hypothesis", "rebuttal deadline"],
+}
+
+SUPPORT = {
+    "name": "product-support",
+    "about": "a product and support knowledge base: products, features, releases, issues and customers",
+    "kinds": {
+        "product": {"share": 0.02, "folder": "Products", "names": "word2", "min": 2},
+        "feature": {"share": 0.15, "folder": "Features", "names": "feature", "min": 4},
+        "release": {"share": 0.06, "folder": "Releases", "names": "release", "min": 3},
+        "issue": {"share": 0.45, "folder": "Issues", "names": "issue", "min": 6},
+        "customer": {"share": 0.17, "folder": "Customers", "names": "customer", "min": 3},
+        "person": {"share": 0.15, "folder": "People", "names": "person", "min": 4},
+    },
+    "links": [
+        ("feature", "product", "product", (1, 1), 1.0, "features"),
+        ("feature", "requires", "feature", (1, 2), 0.6, "required_by"),
+        ("feature", "owner", "person", (1, 1), 0.9, None),
+        ("release", "product", "product", (1, 1), 1.0, "releases"),
+        ("release", "ships", "feature", (1, 4), 1.0, None),
+        ("issue", "affects", "feature", (1, 2), 1.0, None),
+        ("issue", "reported_by", "customer", (1, 1), 0.8, None),
+        ("issue", "fixed_in", "release", (1, 1), 0.6, None),
+        ("issue", "assignee", "person", (1, 1), 0.8, None),
+        ("person", "works_on", "product", (1, 1), 0.9, None),
+        ("person", "manager", "person", (1, 1), 0.6, "reports"),
+        ("customer", "uses", "product", (1, 2), 1.0, None),
+    ],
+    "leaders": ("product", "lead", "person", "works_on"),
+    "tree": ("feature", "requires"),
+    "filter": ("issue", "fixed_in", "affects"),
+    "sentences": ["Reproduced after {x}.", "Workaround documented in {x}.", "Escalated by {x}."],
+    "loose": ["Possibly related to {x}.", "Support thinks {x} changed this.",
+              "Check whether {x} is affected too."],
+    "ghosts": ["Hotfix", "Known Issue", "Playbook", "FAQ"],
+    "phrases": ["steps to reproduce", "expected behaviour", "data loss", "time out", "regression",
+                "known limitation", "root cause", "service credit", "changelog entry", "won't fix"],
+}
+
+PROFILES = {p["name"]: p for p in (FANTASY, CODE, TEAM, RESEARCH, SUPPORT)}

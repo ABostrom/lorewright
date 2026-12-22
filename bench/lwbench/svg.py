@@ -136,3 +136,66 @@ def lines(title, subtitle, series, points, xlabel, ylabel, logx=True, logy=True,
         out.append(f"<text x='{width - right + 10}' y='{y + 4:.1f}' font-size='12' fill='{TEXT}'>{escape(s)}</text>")
     out.append("</svg>")
     return "\n".join(out)
+
+
+def cd_diagram(title, subtitle, avg, cliques_, cd, labels, width=760):
+    """A critical difference diagram: methods on an axis of average rank (1 at the left is best),
+    thick bars joining methods that are not significantly different."""
+    k = len(avg)
+    s, cl = cliques_
+    h = 250
+    left, right, top = 230, width - 230, 110
+    x = lambda r: left + (r - 1) / (k - 1) * (right - left)
+    out = _head(width, h, title, subtitle)
+    out.append(f"<line x1='{x(1)}' y1='{top}' x2='{x(k)}' y2='{top}' stroke='{TEXT}'/>")
+    for r in range(1, k + 1):
+        out.append(f"<line x1='{x(r)}' y1='{top}' x2='{x(r)}' y2='{top - 6}' stroke='{TEXT}'/>")
+        out.append(f"<text x='{x(r)}' y='{top - 10}' font-size='12' text-anchor='middle' fill='{TEXT}'>{r}</text>")
+    cdx = (x(2) - x(1)) * cd
+    out.append(f"<line x1='{x(1)}' y1='76' x2='{x(1) + cdx:.1f}' y2='76' stroke='{TEXT}' stroke-width='2'/>")
+    out.append(f"<text x='{x(1) + cdx + 6:.1f}' y='80' font-size='12' fill='{MUTED}'>CD = {cd:.3f}</text>")
+    half = (k + 1) // 2
+    for i, a in enumerate(s):
+        ax = x(avg[a])
+        label = escape(f"{labels.get(a, a)} ({avg[a]:.2f})")
+        if i < half:
+            y = top + 60 + i * 28
+            out.append(f"<polyline points='{ax:.1f},{top} {ax:.1f},{y} {left - 10},{y}' fill='none' stroke='{TEXT}'/>")
+            out.append(f"<text x='{left - 14}' y='{y + 4}' font-size='13' text-anchor='end' fill='{TEXT}'>{label}</text>")
+        else:
+            y = top + 60 + (k - 1 - i) * 28
+            out.append(f"<polyline points='{ax:.1f},{top} {ax:.1f},{y} {right + 10},{y}' fill='none' stroke='{TEXT}'/>")
+            out.append(f"<text x='{right + 14}' y='{y + 4}' font-size='13' fill='{TEXT}'>{label}</text>")
+    for c, (i, j) in enumerate(cl):
+        y = top + 18 + c * 10
+        out.append(f"<line x1='{x(avg[s[i]]) - 4:.1f}' y1='{y}' x2='{x(avg[s[j]]) + 4:.1f}' y2='{y}' stroke='{TEXT}' stroke-width='4'/>")
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+def scatter(title, subtitle, groups, points, xlabel, ylabel, log=False, lo=None, hi=None, size=520):
+    """A pairwise scatter plot: points[group] = [(x, y), ...], same scale on both axes, with the
+    diagonal x = y drawn. Points above the diagonal are problems where the y method scored higher."""
+    top, left, pad = 84, 70, 24
+    w = left + size + 170
+    h = top + size + 56
+    vals = [v for ps in points.values() for p in ps for v in p]
+    lo = lo if lo is not None else min(vals)
+    hi = hi if hi is not None else max(vals)
+    ax = Axis(lo, hi, left, left + size, log)
+    ay = Axis(lo, hi, top + size, top, log)
+    out = _head(w, h, title, subtitle) + _legend(groups, left, 70)
+    for t in _ticks(ax.lo, ax.hi, log):
+        out.append(f"<line x1='{left}' x2='{left + size}' y1='{ay(t):.1f}' y2='{ay(t):.1f}' stroke='{GRID}'/>")
+        out.append(f"<line x1='{ax(t):.1f}' x2='{ax(t):.1f}' y1='{top}' y2='{top + size}' stroke='{GRID}'/>")
+        out.append(f"<text x='{left - 8}' y='{ay(t) + 4:.1f}' font-size='11' fill='{MUTED}' text-anchor='end'>{_fmt(t)}</text>")
+        out.append(f"<text x='{ax(t):.1f}' y='{top + size + 16}' font-size='11' fill='{MUTED}' text-anchor='middle'>{_fmt(t)}</text>")
+    out.append(f"<line x1='{ax(ax.lo):.1f}' y1='{ay(ay.lo):.1f}' x2='{ax(ax.hi):.1f}' y2='{ay(ay.hi):.1f}' stroke='{MUTED}' stroke-dasharray='4 4'/>")
+    out.append(f"<text x='{(left + left + size) / 2}' y='{h - 16}' font-size='12' fill='{MUTED}' text-anchor='middle'>{escape(xlabel)}</text>")
+    my = top + size / 2
+    out.append(f"<text x='16' y='{my}' font-size='12' fill='{MUTED}' transform='rotate(-90 16 {my})' text-anchor='middle'>{escape(ylabel)}</text>")
+    for j, g in enumerate(groups):
+        for x, y in points.get(g, []):
+            out.append(f"<circle cx='{ax(x):.1f}' cy='{ay(y):.1f}' r='4' fill='{SERIES[j]}' fill-opacity='0.75' stroke='{SURFACE}' stroke-width='1'><title>{escape(g)}: {x:.4g}, {y:.4g}</title></circle>")
+    out.append("</svg>")
+    return "\n".join(out)

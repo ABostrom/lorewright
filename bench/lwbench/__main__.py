@@ -4,6 +4,7 @@
   perf    speed and memory of Lorewright's commands as the vault grows
   report  REPORT.md and charts from a results folder
   all     run + perf + report into one folder (the full study; about an hour on a laptop)
+  archive the named datasets (vaults, questions, answers) and MANIFEST.tsv
   quick   a small run that fails if the Lorewright arm is not exactly right (used by CI)
 """
 from __future__ import annotations
@@ -12,7 +13,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import arms, perf, report, run
+from . import archive, arms, perf, report, run
+from .profiles import PROFILES
 
 
 def quick(argv):
@@ -24,7 +26,7 @@ def quick(argv):
     if not exe:
         raise SystemExit("no lorewright CLI: build it or set $LOREWRIGHT")
     out = Path(a.out or tempfile.mkdtemp(prefix="lwbench-quick-"))
-    rows = run.run(["fantasy-wiki", "code-docs", "team-wiki"], [150], [1], 3, out, exe,
+    rows = run.run(list(PROFILES), [150], [1], 3, out, exe,
                    ["grep", "lorewright"], work=out / "vaults")
     bad = [r for r in rows if r["arm"] == "lorewright" and r["f1"] < 1]
     for r in bad:
@@ -45,6 +47,8 @@ def main():
         perf.main(rest)
     elif cmd == "report":
         report.main(rest)
+    elif cmd == "archive":
+        archive.main(rest)
     elif cmd == "quick":
         return quick(rest)
     elif cmd == "all":

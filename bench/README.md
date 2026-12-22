@@ -11,34 +11,49 @@ two things for each way of answering:
 
 It is not about any one kind of knowledge. Vaults are generated from profiles: a game world
 (`fantasy-wiki`), an engineering wiki of areas, modules, services, APIs and decisions
-(`code-docs`), and a company wiki of people, teams, projects, meetings and documents
-(`team-wiki`). Tasks are defined on the link graph, so every task runs on every profile.
+(`code-docs`), a company wiki of people, teams, projects, meetings and documents
+(`team-wiki`), a research group's notes on papers, authors, venues, concepts and datasets
+(`research-notes`), and a product and support knowledge base of features, releases, issues and
+customers (`product-support`). Tasks are defined on the link graph, so every task runs on every
+profile.
+
+## The Linked Notes Archive
+
+The datasets are fixed and named, like the UCR/UEA time series archives, so any method can be
+compared on the same problems: 5 profiles x 3 sizes (200, 1,000 and 5,000 notes) = 15 datasets
+(`FantasyWiki200` ... `ProductSupport5000`), each with 3 resamples, 41 questions per resample.
+`python3 -m lwbench archive --out <dir>` builds them byte for byte; [archive/MANIFEST.tsv](archive/MANIFEST.tsv)
+holds each one's checksum. Each resample has the vault, `truth.json` and `questions.jsonl` (family,
+level, arguments, a plain-English question and the exact answer). Methods are compared over
+problems (a dataset resample x a task family) by average rank, the Friedman and Nemenyi tests and
+critical difference diagrams.
+
+The write-up is [paper/paper.md](paper/paper.md); `python3 paper/build.py results/<date>` fills its
+numbers from a results folder and writes the site in `paper/site/`.
 
 A second suite times Lorewright's commands and measures their peak memory as vaults grow.
 
-## Latest results (21 Dec 2026)
+## Latest results (22 Dec 2026)
 
-Full report with charts and tables: [results/2026-12-21/REPORT.md](results/2026-12-21/REPORT.md).
-27 generated vaults (3 kinds x 200, 1,000 and 5,000 notes x 3 seeds), 1,107 tasks per arm,
-tokens counted with o200k_base.
+Full report: [results/2026-12-22/REPORT.md](results/2026-12-22/REPORT.md); write-up:
+[paper/paper.md](paper/paper.md). 15 datasets x 3 resamples = 45 vaults, 405 problems, 1,833
+questions per method, tokens counted with o200k_base.
 
-- **Accuracy.** Lorewright answered all 1,107 tasks exactly. Careful grep: mean F1 0.955 (it
-  runs out of its 400-command budget finding how two notes connect on bigger vaults). Hurried
-  grep: 0.897 (link case, a link and a plain mention on one line, unwritten-note lists).
-- **Cost.** Per task, careful grep read a median 3.8x the tokens (95% CI 3.5x to 4.1x, Wilcoxon
-  p < 0.0001) and, in total, 22x the tokens and 31x the commands. Multi-hop questions: 16x per
-  task; two-field filters 71x; paths between two notes 221x. The gap holds from 200 to 5,000 notes
-  and across all three kinds of knowledge base (3.7x to 4.0x).
-- **Budget (E5).** Given 1,600 commands, careful grep finds every path at 1,000 notes but only 9
-  of 15 at 5,000, after about 72k tokens; Lorewright answers each in one command of about 90
-  tokens (`experiments/budget.py`, results in `budget.jsonl`).
-- **Where grep is cheaper.** When only names are needed (`refs`, `find`, `missing`), `grep -l`
-  prints less than Lorewright, which shows the sentence, line or sources with each hit (#192).
-- **Speed.** Most commands answer in under 0.1 s at 5,000 notes and about 0.3 s at 20,000, each a
-  fresh process that reads the whole vault. The graph commands (`refs`, `around`, `chains`) take
-  about 2.5x as long and 3.7x the memory at 20,000 notes (#193).
-- **Bug found and fixed:** `mentions` counted a short name inside a longer note's name ("Vel" in
-  "Vel Harrow"); fixed in #191 before the final run.
+- **Accuracy.** Lorewright answered every question exactly. Careful grep: mean F1 0.953, all of
+  its misses but three from running out of its 400-command budget on `path` in bigger vaults.
+  Hurried grep: 0.898 (link case, display text, names inside names, unwritten-note lists). Ranked
+  over problems, Lorewright and careful grep are not significantly different on accuracy; both
+  beat hurried grep (Friedman, Nemenyi, alpha 0.05).
+- **Cost.** Lorewright (text) ranks first, significantly cheaper than every other method. Per
+  question careful grep read a median 3.8x the tokens (95% CI 3.6x to 4.0x, Wilcoxon p < 0.0001),
+  24x in total, with 30x the commands. Multi-hop questions about 20x, paths 178x, two-field
+  filters 72x; grep is cheaper when only names are wanted (`refs`, `phrase`, `missing`, #192).
+- **Budget.** Given 1,600 commands careful grep finds every path at 1,000 notes but only 16 of 25
+  at 5,000, after about 93k tokens; Lorewright answers each in one command of about 90 tokens.
+- **Speed.** Every command grows more slowly than the vault; all but `chains` (1.1 s) answer in
+  under a second at 20,000 notes. Graph commands use about four times the memory (#193).
+- **Defects found by the archive:** `mentions` counted names inside longer names (#191), and links
+  to names with a dot (`[[v1.2.0]]`) did not resolve (#247).
 
 ## Running it
 
