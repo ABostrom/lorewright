@@ -570,11 +570,13 @@ impl PanelView {
             "switch" | "checkbox" => {
                 let on = matches!(self.controls.value(node, "on"), Some(Value::Flag(true)));
                 let (key, label, off) = (node.key.clone(), text("text"), p.flag("disabled"));
+                let stops = !p.flag("no-tab");
                 let set = cx.listener(move |v, on: &bool, _, cx| {
                     v.changed(&key, (*on).into(), true, cx);
                 });
                 Drawn::In(if node.kind == "switch" {
                     let s = Switch::new("on").small().checked(on).disabled(off).on_click(set);
+                    let s = s.tab_stop(stops);
                     let s = if label.is_empty() { s } else { s.label(label) };
                     s.into_any_element()
                 } else {
@@ -582,6 +584,7 @@ impl PanelView {
                         .small()
                         .checked(on)
                         .disabled(off)
+                        .tab_stop(stops)
                         .on_click(set);
                     let c = if label.is_empty() { c } else { c.label(label) };
                     c.into_any_element()
@@ -902,6 +905,7 @@ impl PanelView {
         b.when_some(hue, |b, c| b.text_color(c))
             .selected(p.flag("selected"))
             .disabled(p.flag("disabled"))
+            .tab_stop(!p.flag("no-tab"))
             .when(wide, |b| b.w_full())
     }
 

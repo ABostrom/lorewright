@@ -388,11 +388,20 @@ impl Driver {
         self.send(Event::changed(key, value, true));
     }
 
-    /// Type in a `live` input, still going on.
+    /// Type in a `live` input, still going on. Fails if the panel calls `cx.same()` on it, which would
+    /// wipe what the user is typing.
     pub fn typing(&mut self, key: &str, text: &str) {
         let n = self.node(key);
         assert!(n.props.flag("live"), "'{key}' doesn't send what is being typed");
-        self.send(Event::changed(key, text.into(), false));
+        let redraw = self.tell(Event::changed(key, text.into(), false));
+        if redraw {
+            return self.draw();
+        }
+        let said = self.node(key).props.text("value").unwrap_or_default();
+        assert!(
+            said == text,
+            "'{key}' would go back to {said:?}: the panel took {text:?} and called `cx.same()`"
+        );
     }
 
     /// Type in an input and press Enter, which presses the `enter` button beside it or in its

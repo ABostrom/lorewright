@@ -273,8 +273,8 @@ impl AddKin {
             AddKin::Parent => ("parents", "children"),
             AddKin::Child => ("children", "parents"),
             AddKin::Spouse => {
-                ops.set(me, "spouse", &link(them))?;
-                return ops.set(them, "spouse", &link(me));
+                ops.set(me, "spouse", link(them))?;
+                return ops.set(them, "spouse", link(me));
             }
             AddKin::Friend => ("friends", "friends"),
         };

@@ -58,12 +58,16 @@ fn small(t: impl Into<String>) -> Node {
 }
 
 fn section(title: &str) -> Node {
-    small(title.to_uppercase()).muted().prop("pad-y", 6)
+    small(title.to_uppercase()).muted().prop("pad-y", 8)
 }
 
-/// The small × beside something that can be taken off.
+/// The small × beside something that can be taken off. Tab passes over it, to go from field to field
+/// and never leave Enter on something that deletes.
 fn cross(key: String, what: &str) -> Node {
-    icon_button(key, "x", format!("Remove {what}")).small().muted()
+    icon_button(key, "x", format!("Remove {what}"))
+        .small()
+        .muted()
+        .no_tab()
 }
 
 impl Details {
@@ -258,7 +262,7 @@ impl Details {
                     options.extend([divider(), option("", "None")]);
                 }
                 // As wide as its words, not stretched across the column.
-                row([select(set, now, options).prop("placeholder", "Choose…")])
+                row([select(set, now, options).prop("placeholder", "Choose…").small()])
             }
             Control::Link(kinds) | Control::Links(kinds) => {
                 let many = matches!(line.control, Control::Links(_));
@@ -361,8 +365,8 @@ impl Panel for Details {
             )
             .prop("placeholder", "+ trait")
             .prop("search", true)
-            .width(110.)
-            .tip("Add a trait"),
+            .small()
+            .width(90.),
         );
         body.push(row(traits).prop("wrap", true).gap(4.).align("center"));
         body.push(row([button(key(&["new", rel]), "+ New note from here…")
@@ -384,7 +388,7 @@ impl Panel for Details {
             body.push(section("Problems"));
             body.extend(cx.findings().iter().map(|p| {
                 let colour = if p.warning { "warning" } else { "danger" };
-                column([small(&p.kind).colour(colour), text(&p.message)])
+                column([small(&p.kind).colour(colour), text(&p.message)]).gap(2.)
             }));
         }
 

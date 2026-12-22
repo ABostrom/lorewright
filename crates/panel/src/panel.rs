@@ -447,7 +447,8 @@ impl<'a> Cx<'a> {
         crate::node::note(note.rel.clone()).prop("text", note.stem.clone())
     }
 
-    /// Nothing on show changed, so don't ask for the tree again.
+    /// Nothing on show changed, so don't ask for the tree again. A control the user has just changed
+    /// goes back to what the last tree said, so never call it for a value you took.
     pub fn same(&mut self) {
         self.same = true;
     }

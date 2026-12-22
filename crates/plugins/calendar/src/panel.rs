@@ -243,7 +243,8 @@ impl Calendar {
                     .pad(8.)],
             )
             .grow(),
-        ]))
+        ])
+        .gap(0.))
     }
 
     /// Settle which month is on show, once there is a calendar to start from.

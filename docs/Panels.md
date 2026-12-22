@@ -77,7 +77,8 @@ Three rules:
   `value` a tree gives back replaces it only when it differs from what was last sent. So give back what was
   typed until the change is made (`Done`), or the box shows the old value for a moment. With `enter`
   it sends on Enter alone, for a box that adds to a list: leaving it doesn't add half a word. The
-  button beside it marked `enter` sends it too.
+  button beside it marked `enter` sends it too. Never answer typing you keep with `cx.same()`: the box goes back to the last tree, and the letter is
+  gone. `Driver::typing` fails on that.
 
 Dialogs and popovers are widgets too: put a `dialog` in the tree to open it, leave it out to shut it.
 `note` links open their note by themselves, and offer to make one that isn't written yet; `cx.link`
@@ -89,6 +90,10 @@ by opening another note sends its text after that note is open.
 
 An input is also done when the user leaves it, on the way to Cancel perhaps, so never act on that:
 give the button that acts `enter`, and Enter presses it.
+
+Tab goes from one control to the next. Mark a small button between text boxes, such as the × that takes
+an item off a list, with `no-tab` and Tab passes over it. Then only the mouse reaches it, so do that
+only where the keyboard has another way, or can do without.
 
 A panel can't know how wide it is. Say what should happen instead: a `row` that may `wrap`, or one
 with `stack-under`, whose children go one under another when there is less room than that.
