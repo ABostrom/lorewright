@@ -134,6 +134,11 @@ stops every older plugin from loading, so 2.x grows by these alone:
 | a widget, a shape, or a prop of one | its name, in `crates/panel`: older code passes it through |
 | a function or field of a contract | the contract's next minor version, the new field with `#[serde(default)]` |
 
+So that a contract can grow like that, ask and answer with structs from the start, an empty one where
+there is nothing to say yet: `()` is sent as `null`, which can't gain a field. What changes settings
+takes only the fields to change, or an asker built for an older version would reset the ones it doesn't
+know.
+
 A plugin that wants to know what it is running on reads the `lorewright` prop: the interface's version.
 A panel that uses a widget an older Lorewright doesn't know still opens: the widget's children are
 drawn in its place.
