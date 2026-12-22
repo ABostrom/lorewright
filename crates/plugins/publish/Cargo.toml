@@ -5,21 +5,14 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
-[features]
-# The old desktop panels, which run git themselves.
-ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui", "dep:lorewright-sync"]
-
 [dependencies]
 lorewright-plugin = { path = "../../plugin" }
 lorewright-core = { path = "../../core" }
 lorewright-panel = { path = "../../panel" }
 lorewright-sync-api = { path = "../../sync/api" }
-lorewright-sync = { path = "../../sync", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 similar.workspace = true
-lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
-gpui-kit = { version = "1", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

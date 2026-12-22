@@ -1,6 +1,6 @@
 //! Every plugin built into Lorewright, listed once. The CLI and the app both take their plugins
-//! from here, so a plugin added to [`list`] is a command, a check, a build step and (with the
-//! `ui` feature) a panel everywhere at once.
+//! from here, so a plugin added to [`list`] is a command, a check, a build step and a panel everywhere
+//! at once.
 
 pub mod packages;
 
@@ -9,17 +9,9 @@ pub use lorewright_plugin_host::take_log;
 
 use lorewright_plugin::{Plugin, Plugins, Settings};
 
-/// What a plugin with panels is listed as. Without the `ui` feature its panels aren't built, so it
-/// is a plugin like the rest.
-#[cfg(feature = "ui")]
-type WithPanels = dyn lorewright_plugin_ui::UiPlugin;
-#[cfg(not(feature = "ui"))]
-type WithPanels = dyn Plugin;
-
-/// One line of the list: a plugin, and whether it has panels.
+/// One line of the list.
 enum Entry {
     Plain(&'static dyn Plugin),
-    Panels(&'static WithPanels),
     /// Lorewright's own work rather than a plugin's, listed here so that it has a switch and its
     /// commands: no package runs in its place.
     Native(&'static dyn Plugin),
@@ -29,7 +21,6 @@ impl Entry {
     fn plugin(&self) -> &'static dyn Plugin {
         match *self {
             Entry::Plain(p) | Entry::Native(p) => p,
-            Entry::Panels(p) => p as &'static dyn Plugin,
         }
     }
 }
@@ -38,33 +29,33 @@ impl Entry {
 /// build steps, commands, and the panels' buttons. (A plugin's own `order` and `requires` can still
 /// move it, see [`lorewright_plugin::ordered`]; the buttons keep this order.)
 fn list() -> Vec<Entry> {
-    use Entry::{Native, Panels, Plain};
+    use Entry::{Native, Plain};
     vec![
         // The structural checks first, so their findings head the report.
         Plain(&lorewright_vault_rules::VAULT_RULES),
         // The core panels: plugins like the rest, so a vault can switch any of them off. Before the
         // other panels, as the ☰ menu's Panels list keeps them at its head, after the note.
-        Panels(&lorewright_outliner::OUTLINER),
-        Panels(&lorewright_details::DETAILS),
-        Panels(&lorewright_browser::BROWSER),
+        Plain(&lorewright_outliner::OUTLINER),
+        Plain(&lorewright_details::DETAILS),
+        Plain(&lorewright_browser::BROWSER),
         // Before the other build steps, so its map steps run first in `lorewright build`.
-        Panels(&lorewright_map::MAP),
+        Plain(&lorewright_map::MAP),
         Plain(&lorewright_lore_rules::LORE_RULES),
         Plain(&lorewright_gm_notes::GM_NOTES),
-        Panels(&lorewright_graph::GRAPH),
+        Plain(&lorewright_graph::GRAPH),
         Plain(&lorewright_ties::TIES),
-        Panels(&lorewright_lineage::LINEAGE),
+        Plain(&lorewright_lineage::LINEAGE),
         Plain(&lorewright_roles::ROLES),
-        Panels(&lorewright_knowledge::KNOWLEDGE),
+        Plain(&lorewright_knowledge::KNOWLEDGE),
         Plain(&lorewright_knowledge::CLAIM_TOOLS),
-        Panels(&lorewright_generate::GENERATE),
-        Panels(&lorewright_timeline::TIMELINE),
-        Panels(&lorewright_handout::HANDOUT),
+        Plain(&lorewright_generate::GENERATE),
+        Plain(&lorewright_timeline::TIMELINE),
+        Plain(&lorewright_handout::HANDOUT),
         Native(&lorewright_print::PRINT),
-        Panels(&lorewright_calendar::CALENDAR),
+        Plain(&lorewright_calendar::CALENDAR),
         Native(&lorewright_sync_plugin::SYNC),
-        Panels(&lorewright_publish::PUBLISH),
-        Panels(&lorewright_publish::HISTORY),
+        Plain(&lorewright_publish::PUBLISH),
+        Plain(&lorewright_publish::HISTORY),
         Native(&lorewright_exchange::EXCHANGE),
         Plain(&lorewright_export::EXPORT),
         Plain(&lorewright_import::IMPORT),
@@ -204,18 +195,6 @@ impl lorewright_core::visibility::Hider for OffHider {
     }
 }
 
-/// The plugins with panels, in the order their buttons appear.
-#[cfg(feature = "ui")]
-pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
-    list()
-        .into_iter()
-        .filter_map(|e| match e {
-            Entry::Plain(_) | Entry::Native(_) => None,
-            Entry::Panels(p) => Some(p),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,49 +229,11 @@ mod tests {
     }
 
     #[test]
-    fn view_plugins_are_listed_with_their_panels() {
-        for e in list() {
-            if let Entry::Plain(p) | Entry::Native(p) = e {
-                let info = p.info();
-                assert!(
-                    info.kind != Kind::View,
-                    "{} is a view, so list it as Panels",
-                    info.id
-                );
-            }
+    fn views_have_panels() {
+        for p in built_in() {
+            let info = p.info();
+            assert!(info.kind != Kind::View || !p.panels().is_empty(), "{}", info.id);
         }
-    }
-
-    #[cfg(feature = "ui")]
-    #[test]
-    fn every_panel_plugin_has_a_view() {
-        for p in with_views() {
-            assert!(
-                !p.views().is_empty(),
-                "{} is listed as Panels but has none",
-                p.info().id
-            );
-        }
-    }
-
-    /// A view that takes queries is offered while its plugin is on, and only then.
-    #[cfg(feature = "ui")]
-    #[test]
-    fn views_that_take_queries_follow_their_plugins() {
-        use lorewright_plugin_ui::takers;
-        let views = with_views();
-        let labels = |off: &str| -> Vec<String> {
-            takers(&views, |id| id != off)
-                .iter()
-                .map(|t| t.label(0))
-                .collect()
-        };
-        let mut all = labels("");
-        all.sort();
-        assert_eq!(all, ["Show in browser", "Show in graph", "Show on timeline"]);
-        assert!(!labels("timeline").contains(&"Show on timeline".to_string()));
-        let timeline = takers(&views, |id| id == "timeline")[0];
-        assert_eq!(timeline.label(3), "Show 3 on timeline");
     }
 
     /// Only this crate links the plugins. Every other crate (another plugin's, the website's, the

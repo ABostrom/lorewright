@@ -1,6 +1,5 @@
 //! The lineage plugin: families worked out from `parents`, `children` and `spouse` / `partners`.
-//! [`kin`] is the maths, with no UI; `panel` is the Family panel, as plain data, and `view`,
-//! behind the `ui` feature, the gpui one it takes over from. The family links come from the plugin
+//! [`kin`] is the maths, with no UI; `panel` is the Family panel. The family links come from the plugin
 //! that provides `lorewright.ties` ([`ties`]): the Ties plugin, which also has the CLI's `kin`,
 //! `relation`, `path`, `ties`, `sides` and `tensions` commands, unless the vault chose another.
 //! Other plugins ask this one who is whose kin by the contract `lorewright.families`
@@ -14,8 +13,6 @@ pub mod kin;
 mod panel;
 mod ties;
 mod tree;
-#[cfg(feature = "ui")]
-pub mod view;
 
 pub struct Lineage;
 
@@ -193,21 +190,6 @@ fn write_kin_back(ops: &mut lorewright_core::ops::Ops, only: Option<&str>) -> Re
         }
     }
     Ok(todo.len())
-}
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for Lineage {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: "FamilyTree",
-            label: "Family",
-            tooltip: "The current character's family tree",
-            home: lorewright_plugin_ui::DockPlacement::Center,
-            slots: &[],
-            takes: None,
-            make: view::make,
-        }]
-    }
 }
 
 #[cfg(test)]

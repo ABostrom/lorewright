@@ -4582,11 +4582,9 @@ dependencies = [
 name = "lorewright-browser"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "regex",
  "serde",
  "serde_json",
@@ -4596,12 +4594,10 @@ dependencies = [
 name = "lorewright-calendar"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-calendar-model",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "serde_json",
 ]
 
@@ -4634,11 +4630,9 @@ dependencies = [
 name = "lorewright-details"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
 ]
 
 [[package]]
@@ -4686,7 +4680,6 @@ dependencies = [
 name = "lorewright-generate"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-core",
  "lorewright-gen",
  "lorewright-map",
@@ -4695,7 +4688,6 @@ dependencies = [
  "lorewright-map-ink",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "serde",
  "serde_json",
  "tempfile",
@@ -4713,11 +4705,9 @@ dependencies = [
 name = "lorewright-graph"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "serde_json",
 ]
 
@@ -4725,7 +4715,6 @@ dependencies = [
 name = "lorewright-handout"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-core",
  "lorewright-gm-notes",
  "lorewright-handout-api",
@@ -4733,7 +4722,6 @@ dependencies = [
  "lorewright-map-api",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "lorewright-print-api",
  "lorewright-site",
  "regex",
@@ -4764,12 +4752,10 @@ dependencies = [
 name = "lorewright-knowledge"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-core",
  "lorewright-knowledge-api",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "serde_json",
 ]
 
@@ -4785,14 +4771,12 @@ dependencies = [
 name = "lorewright-lineage"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-core",
  "lorewright-knowledge",
  "lorewright-knowledge-api",
  "lorewright-lineage-api",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "lorewright-ties",
  "lorewright-ties-api",
  "lorewright-ties-graph",
@@ -4821,7 +4805,6 @@ name = "lorewright-map"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
- "gpui-kit",
  "image",
  "imageproc",
  "lorewright-core",
@@ -4829,9 +4812,7 @@ dependencies = [
  "lorewright-map-api",
  "lorewright-map-data",
  "lorewright-panel",
- "lorewright-pictures",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "regex",
  "serde",
  "serde_json",
@@ -4881,11 +4862,9 @@ dependencies = [
 name = "lorewright-outliner"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "serde_json",
 ]
 
@@ -5017,12 +4996,9 @@ dependencies = [
 name = "lorewright-publish"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
- "lorewright-sync",
  "lorewright-sync-api",
  "serde",
  "serde_json",
@@ -5053,7 +5029,6 @@ dependencies = [
  "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-host",
- "lorewright-plugin-ui",
  "lorewright-print",
  "lorewright-publish",
  "lorewright-roles",
@@ -5201,12 +5176,10 @@ dependencies = [
 name = "lorewright-timeline"
 version = "0.1.0"
 dependencies = [
- "gpui-kit",
  "lorewright-calendar-model",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
- "lorewright-plugin-ui",
  "serde",
  "serde_json",
  "tempfile",

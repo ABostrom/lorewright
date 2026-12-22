@@ -41,21 +41,6 @@ impl Plugin for CalendarPlugin {
     }
 }
 
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for CalendarPlugin {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: "CalendarView",
-            label: "Calendar",
-            tooltip: "The world's calendar: a month at a time, with festivals, moons and what happened each day",
-            home: lorewright_plugin_ui::DockPlacement::Center,
-            slots: &[],
-            takes: None,
-            make: crate::view::make,
-        }]
-    }
-}
-
 fn run(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let w = World::load(cx.vault)?;
     let words: Vec<&str> = args.iter().map(String::as_str).collect();

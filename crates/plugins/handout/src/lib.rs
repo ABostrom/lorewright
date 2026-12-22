@@ -1,8 +1,7 @@
 //! The handout plugin: a handout note (the `handout` component) laid out as a page to give the
 //! players, and written out as HTML, PDF or a picture. [`handout`] picks what goes on the paper
 //! and keeps the GM's parts off it, [`page`] lays it out, [`export`] writes it. The CLI gets
-//! `lorewright handout` and `lorewright handouts` (`cli`); the app gets the Handout panel (`panel`, as
-//! plain data; `view`, behind the `ui` feature, is the gpui one it takes over from).
+//! `lorewright handout` and `lorewright handouts` (`cli`); the app gets the Handout panel (`panel`).
 
 mod cli;
 pub mod export;
@@ -10,8 +9,6 @@ pub mod handout;
 mod jobs;
 pub mod page;
 mod panel;
-#[cfg(feature = "ui")]
-pub mod view;
 
 use lorewright_core::{Vault, vault::Target};
 use lorewright_handout_api as api;
@@ -66,21 +63,6 @@ impl Plugin for HandoutPlugin {
 
     fn jobs(&self) -> Vec<Job> {
         jobs::jobs()
-    }
-}
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for HandoutPlugin {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: "HandoutView",
-            label: "Handout",
-            tooltip: "The open handout as the players will get it: print it, or export a PDF or a picture",
-            home: lorewright_plugin_ui::DockPlacement::Center,
-            slots: &[],
-            takes: None,
-            make: view::make,
-        }]
     }
 }
 

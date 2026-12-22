@@ -4,7 +4,6 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -841,25 +840,6 @@ impl Render for SettingsView {
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::OpenPlugins), cx)),
         );
 
-        let new_panels = v_flex()
-            .gap_1()
-            .child(
-                Switch::new("new-panels")
-                    .small()
-                    .checked(crate::new_panels::on())
-                    .label("2.0 panels (experimental)")
-                    .on_click(cx.listener(|this, on: &bool, _, cx| {
-                        crate::new_panels::switch(*on);
-                        this.lore.update(cx, |l, cx| l.plugins_changed(cx));
-                        cx.notify();
-                    })),
-            )
-            .child(div().text_xs().text_color(theme.muted_foreground).child(
-                "Shows the new version of each panel that has one, and runs Lorewright's own \
-                         plugins as packages, each on its own. One that breaks stops alone, and you \
-                         can restart its panel. Switch this off to go back.",
-            ));
-
         let channel = {
             let ch = crate::config::channel();
             h_flex().gap_2().children(
@@ -948,7 +928,6 @@ impl Render for SettingsView {
                     "Type keys like Ctrl Shift K and press Enter. Several: Ctrl K or Ctrl P. Empty: none. Saved for this computer, in the app's config.",
                 ),
             ))
-            .child(section("Panels", heading.clone(), cx).child(new_panels))
             .child(section("Updates", heading, cx).child(channel))
     }
 }

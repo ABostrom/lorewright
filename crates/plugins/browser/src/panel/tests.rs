@@ -1,4 +1,4 @@
-//! The panel, driven: every control the gpui view has, one test for each thing a user does.
+//! The panel, driven: every control, one test for each thing a user does.
 
 use std::path::PathBuf;
 

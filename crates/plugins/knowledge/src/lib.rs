@@ -1,8 +1,7 @@
 //! The knowledge plugin: what is true, what each person or group claims, and whether they believe
 //! it. [`model`] reads claims and stances from the notes and works out the cases (lie, false
 //! belief, accidental truth...). The CLI gets `claims`, `lies`, `believes`, `who-knows` and
-//! `view-as`; the checker gets the knowledge rules; the app gets a Claims panel ([`panel`];
-//! the gpui one it replaces is `view`, behind the `ui` feature).
+//! `view-as`; the checker gets the knowledge rules; the app gets a Claims panel ([`panel`]).
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::vault::{Target, Vault};
@@ -15,8 +14,6 @@ use serde_json::{Value, json};
 pub mod model;
 pub mod panel;
 pub mod render;
-#[cfg(feature = "ui")]
-pub mod view;
 pub mod write;
 
 use model::{Case, Claim, Holder, Knowledge, Stance};
@@ -199,28 +196,6 @@ fn hidden(body: &str) -> Vec<Hidden> {
         }
     }
     out
-}
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for KnowledgePlugin {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: "ClaimsView",
-            label: "Claims",
-            tooltip: "The open note's claims: what is true, and who lies or is fooled",
-            home: lorewright_plugin_ui::DockPlacement::Right,
-            slots: const {
-                &[lorewright_plugin_ui::Slot::new(
-                    lorewright_plugin_ui::workspace::EVERYTHING,
-                    lorewright_plugin_ui::DockPlacement::Right,
-                )
-                .under(300.)
-                .order(2)]
-            },
-            takes: None,
-            make: view::make,
-        }]
-    }
 }
 
 /// The right-click actions' run: wrap the selection in the open note's body.

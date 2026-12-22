@@ -11,9 +11,6 @@ mod panel;
 #[cfg(test)]
 mod panel_tests;
 
-#[cfg(feature = "ui")]
-pub mod view;
-
 pub struct Outliner;
 
 pub static OUTLINER: Outliner = Outliner;
@@ -36,26 +33,5 @@ impl Plugin for Outliner {
                 .slots(vec![Slot::new("*", Dock::Left)])
                 .was(&["Outliner"]),
         ]
-    }
-}
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for Outliner {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            // Saved layouts find the panel by this name: never change it.
-            panel: "Outliner",
-            label: "Outliner",
-            tooltip: "The vault's folders and notes",
-            home: lorewright_plugin_ui::DockPlacement::Left,
-            slots: const {
-                &[lorewright_plugin_ui::Slot::new(
-                    lorewright_plugin_ui::workspace::ANY,
-                    lorewright_plugin_ui::DockPlacement::Left,
-                )]
-            },
-            takes: None,
-            make: view::make,
-        }]
     }
 }

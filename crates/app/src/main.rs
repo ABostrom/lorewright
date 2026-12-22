@@ -13,8 +13,8 @@ mod highlight;
 mod hover;
 mod look;
 mod new_note;
-mod new_panels;
 mod note_actions;
+mod panels;
 mod plugin_panels;
 mod plugins;
 mod plugins_page;
@@ -123,7 +123,7 @@ pub struct Workspace {
     check_waiting: bool,
     /// The top bar is hidden; its menu sits in the bottom bar.
     top_bar_hidden: bool,
-    /// Keeps the vault in step with git for the 2.0 panels.
+    /// Keeps the vault in step with git for the panels.
     _sync: Entity<sync::Keeper>,
     _subs: Vec<Subscription>,
 }
@@ -1134,7 +1134,6 @@ impl Render for Workspace {
             .plugin_panels
             .statuses(cx)
             .into_iter()
-            .filter_map(|(panel, button)| Some((panel, button?)))
             .map(|(panel, b)| {
                 Button::new(SharedString::from(format!("status-{panel}")))
                     .xsmall()
@@ -1287,7 +1286,6 @@ fn main() {
     // Must run first: Velopack's install/update hooks call the exe and expect it to exit quickly.
     velopack::VelopackApp::build().run();
     crashlog::init();
-    new_panels::use_packages();
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
         // All of them, since a plugin's panel names its icons in words.

@@ -1,5 +1,4 @@
-//! The Outliner as a 2.0 panel ([`lorewright_panel`]): the same folders, notes, filter box and saved
-//! views as [`crate::view`], as plain data.
+//! The Outliner panel: folders, notes, the filter box and saved views.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
