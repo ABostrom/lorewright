@@ -134,7 +134,8 @@ fn link_marks(
         .trim_end_matches(".md")
         .to_lowercase();
     if base.contains('.') {
-        // An attachment: an image or file, not a note.
+        // An attachment: an image or file, not a note, so it has no kind to colour it by.
+        out.push((m.range(), Mark::Link(String::new())));
         if !c[1].is_empty() {
             out.push((m.range(), Mark::Embed));
         }
@@ -297,6 +298,17 @@ mod tests {
         ];
         let got: Vec<_> = ms.iter().map(|(r, m)| (&text[r.clone()], m.clone())).collect();
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn a_file_link_is_one_colour_brackets_and_all() {
+        let text = "![[canal.webp|300]] and [[deed.pdf]]\n";
+        let ms = marks(text, None, &targets());
+        assert_eq!(
+            at(text, &ms, &Mark::Link(String::new())),
+            vec!["![[canal.webp|300]]", "[[deed.pdf]]"]
+        );
+        assert_eq!(at(text, &ms, &Mark::Embed), vec!["![[canal.webp|300]]"]);
     }
 
     #[test]
