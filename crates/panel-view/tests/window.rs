@@ -287,7 +287,11 @@ fn choosing_rows(cx: &mut TestAppContext) {
     b.keys("shift-end");
     b.heard("Selected 9996 in rows");
     b.at("row-9999");
-    b.keys(if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" });
+    b.keys(if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    });
     b.heard("Selected 10000 in rows");
 }
 
