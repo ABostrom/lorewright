@@ -101,9 +101,9 @@ fn it_shows_the_note_its_fields_and_its_links() {
         assert!(d.shows(words), "{words} in {:#?}", d.words());
     }
     assert!(!d.shows("PROBLEMS") && !d.shows("components"));
-    d.set_problems(vec![
-        Problem::new("one-way", "Mira doesn't list Edda", false),
-        Problem::new("unwritten", "Nobody Yet has no note", true),
+    d.set_findings(vec![
+        Found::new("one-way", "Mira doesn't list Edda", false),
+        Found::new("unwritten", "Nobody Yet has no note", true),
     ]);
     assert!(d.shows("PROBLEMS") && d.shows("one-way") && d.shows("Mira doesn't list Edda"));
     let colours: Vec<_> = d

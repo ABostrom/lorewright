@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::*;
-use lorewright_panel::{Around, Problem, Taker, Takes};
+use lorewright_panel::{Around, Found, Taker, Takes};
 use lorewright_plugin::Job;
 use lorewright_plugin_ui::{HostRef, ViewId};
 
@@ -44,13 +44,13 @@ impl Env {
     pub fn world(&self, cx: &App) -> Option<World> {
         let (vault, schema) = self.host.shared_vault(cx)?;
         let note = self.host.current(cx).filter(|i| *i < vault.notes.len());
-        let problems = note.map_or(Vec::new(), |i| self.problems(&vault.notes[i].rel, cx));
+        let findings = note.map_or(Vec::new(), |i| self.findings(&vault.notes[i].rel, cx));
         let shared = Topics::read(&vault.root, cx).cloned().unwrap_or_default();
         let views = self.host.saved_views(cx).cloned().unwrap_or_default();
         let mut around = Around::default();
         around.takers = self.takers(cx);
         around.shared = shared;
-        around.problems = problems;
+        around.findings = findings;
         around.views = views;
         Some(World {
             vault,
@@ -60,10 +60,10 @@ impl Env {
         })
     }
 
-    pub fn problems(&self, rel: &str, cx: &App) -> Vec<Problem> {
+    pub fn findings(&self, rel: &str, cx: &App) -> Vec<Found> {
         let found = self.host.findings(rel, cx).iter();
         found
-            .map(|(kind, message, warning)| Problem::new(*kind, message.clone(), *warning))
+            .map(|(kind, message, warning)| Found::new(*kind, message.clone(), *warning))
             .collect()
     }
 

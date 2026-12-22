@@ -135,14 +135,14 @@ pub struct Around {
     /// `browser/selection`.
     pub shared: BTreeMap<String, String>,
     /// What the checker finds in the open note.
-    pub problems: Vec<Problem>,
+    pub findings: Vec<Found>,
     pub views: views::Saved,
 }
 
 static ALONE: Around = Around {
     takers: Vec::new(),
     shared: BTreeMap::new(),
-    problems: Vec::new(),
+    findings: Vec::new(),
     views: views::Saved {
         list: Vec::new(),
         loaded: None,
@@ -294,7 +294,7 @@ impl Status {
 /// Something the checker found in the open note.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
-pub struct Problem {
+pub struct Found {
     /// The rule's name: `unknown-link`.
     pub kind: String,
     pub message: String,
@@ -302,9 +302,9 @@ pub struct Problem {
     pub warning: bool,
 }
 
-impl Problem {
-    pub fn new(kind: impl Into<String>, message: impl Into<String>, warning: bool) -> Problem {
-        Problem {
+impl Found {
+    pub fn new(kind: impl Into<String>, message: impl Into<String>, warning: bool) -> Found {
+        Found {
             kind: kind.into(),
             message: message.into(),
             warning,
@@ -427,8 +427,8 @@ impl<'a> Cx<'a> {
     }
 
     /// What the checker last found in the open note, by every rule that is on.
-    pub fn problems(&self) -> &'a [Problem] {
-        &self.around.problems
+    pub fn findings(&self) -> &'a [Found] {
+        &self.around.findings
     }
 
     /// The vault's saved views, which one is loaded, and the last one removed.

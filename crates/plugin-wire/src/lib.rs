@@ -294,6 +294,7 @@ macro_rules! conversions {
                 icon: s.icon,
                 tip: s.tip,
                 loud: s.loud,
+                more: Vec::new(),
             }
         }
 

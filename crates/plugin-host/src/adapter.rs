@@ -253,6 +253,7 @@ impl Package {
             dry_run: cx.dry_run,
             force: cx.force,
             quiet: cx.quiet,
+            more: Vec::new(),
         };
         let real = place.clone();
         let outside = |text: &str| real.outside(&lent.outside(text, cx.json), cx.json);
@@ -335,6 +336,7 @@ impl Package {
             steps: cx.steps.iter().map(|s| s.to_string()).collect(),
             notes: cx.notes.to_vec(),
             dry_run: cx.dry_run,
+            more: Vec::new(),
         };
         let call = Call {
             dry_run: cx.dry_run,
@@ -353,6 +355,7 @@ impl Package {
             notes: cx.notes.iter().map(|&i| cx.vault.notes[i].rel.clone()).collect(),
             bundle: cx.bundle.into(),
             options: cx.options.clone().into_iter().collect(),
+            more: Vec::new(),
         };
         let call = Call {
             reader: cx.reader,
@@ -391,6 +394,7 @@ impl Package {
             name: cx.importer.into(),
             source: inside,
             options: cx.options.clone().into_iter().collect(),
+            more: Vec::new(),
         };
         let notes = self
             .call_at(place, &call, |p, s| p.importers()?.call_run(s, &asked))
@@ -460,6 +464,7 @@ impl Package {
             files: cx.files.to_vec(),
             edits: cx.edits.iter().cloned().map(to_edit).collect(),
             text: text.map(str::to_string),
+            more: Vec::new(),
         };
         let saving = [hook::NOTE_BEFORE_SAVE, hook::NOTE_SAVING].contains(&cx.point);
         let limit = if saving { SAVE } else { QUICK };
@@ -638,6 +643,7 @@ fn spot(cx: &ActionCx, now: impl Fn(&str) -> String) -> out::actions::Place {
     out::actions::Place {
         note: cx.note.map(|i| now(&cx.vault.notes[i].rel)),
         selection: cx.selection.as_ref().map(|r| (r.start as u32, r.end as u32)),
+        more: Vec::new(),
     }
 }
 

@@ -337,6 +337,7 @@ impl wit::vault::Host for State {
             .map(|n| wit::vault::Row {
                 note: n.rel.clone(),
                 fields: fields.iter().map(|f| values(n, f)).collect(),
+                more: Vec::new(),
             })
             .collect())
     }
@@ -360,6 +361,7 @@ impl wit::vault::Host for State {
                 start: h.lines.start as u32,
                 end: h.lines.end as u32,
                 level: to_trust(h.from),
+                more: Vec::new(),
             })
             .collect()
     }
@@ -421,16 +423,18 @@ impl wit::desk::Host for State {
                     place: t.takes.place.clone(),
                     about: t.takes.about.clone(),
                     picked: t.takes.picked,
+                    more: Vec::new(),
                 })
                 .collect(),
             shared: now.shared.clone().into_iter().collect(),
-            problems: now
-                .problems
+            findings: now
+                .findings
                 .iter()
-                .map(|p| wit::desk::Problem {
+                .map(|p| wit::desk::Found {
                     kind: p.kind.clone(),
                     message: p.message.clone(),
                     warning: p.warning,
+                    more: Vec::new(),
                 })
                 .collect(),
             views: serde_json::to_string(&now.views).unwrap_or_default(),

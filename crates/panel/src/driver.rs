@@ -29,7 +29,7 @@ use lorewright_core::{Schema, Vault};
 use crate::canvas::{Point, Shape};
 use crate::event::{Answer, Click, Drag, Drop, Event, Mods, Request};
 use crate::node::Node;
-use crate::panel::{Around, Cx, Panel, Problem, Saved, Taker};
+use crate::panel::{Around, Cx, Found, Panel, Saved, Taker};
 use crate::value::Value;
 
 /// How many rows of a list the driver asks for: a screenful.
@@ -458,8 +458,8 @@ impl Driver {
     }
 
     /// What the checker now finds in the open note.
-    pub fn set_problems(&mut self, problems: Vec<Problem>) {
-        self.around.problems = problems;
+    pub fn set_findings(&mut self, findings: Vec<Found>) {
+        self.around.findings = findings;
         self.send(Event::Checked);
     }
 

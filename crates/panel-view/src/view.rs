@@ -299,7 +299,7 @@ impl PanelView {
         let (Some(now), Some(old)) = (self.env.world(cx), self.world.clone()) else {
             return;
         };
-        if now.around.problems != old.around.problems {
+        if now.around.findings != old.around.findings {
             self.tell(Event::Checked, cx);
         } else if now.around != old.around {
             let now = Arc::new(now);

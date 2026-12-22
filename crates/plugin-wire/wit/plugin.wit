@@ -9,12 +9,12 @@
 /// - What a plugin offers grows by new interfaces only, never by a function in one that is here: the
 ///   host looks an interface up when it first calls it, so an older plugin needn't have the new ones,
 ///   nor one in another language those it doesn't declare. New detail for a call into a plugin goes
-///   in the `props` of `context.call`.
+///   in the `props` of `context.call`, or in `more` where it is about that kind of call.
 ///
 /// `tests/additions.rs` compares this file with the ones kept from earlier versions.
 ///
 /// Notes are named by their path under the notes folder (`People/Edda Vey.md`), which is unique.
-package lorewright:plugin@2.0.0-alpha.2;
+package lorewright:plugin@2.0.0-alpha.3;
 
 /// Shapes shared by the rest.
 interface types {
@@ -48,7 +48,7 @@ interface types {
     record named { name: string, props: list<prop> }
 
     /// Lines of a body, the end left out, that `level` and those less trusted mustn't read.
-    record hidden { start: u32, end: u32, level: trust }
+    record hidden { start: u32, end: u32, level: trust, more: list<prop> }
 
     /// A file, by a `/`-separated path.
     record file { path: string, contents: list<u8> }
@@ -128,7 +128,7 @@ interface vault {
 
     /// Notes a query finds (empty: all), with some of their fields: for a plugin too small to keep
     /// a copy.
-    record row { note: string, fields: list<list<string>> }
+    record row { note: string, fields: list<list<string>>, more: list<prop> }
     rows: func(query: string, fields: list<string>) -> result<list<row>, string>;
 
     /// What the other plugins hide in a body: those that are on, or else one of `keepers-off`.
@@ -139,6 +139,7 @@ interface vault {
         dry-run: bool,
         /// Write even if the checker finds new errors.
         force: bool,
+        more: list<prop>,
     }
     enum outcome { unchanged, shown, written, refused }
     record applied {
@@ -161,14 +162,15 @@ interface vault {
 interface desk {
     use types.{prop};
     /// A panel that can be handed a query: "Show" and then `place`.
-    record taker { role: string, place: string, about: string, picked: bool }
-    record problem { kind: string, message: string, warning: bool }
+    record taker { role: string, place: string, about: string, picked: bool, more: list<prop> }
+    /// What a rule, `kind`, found.
+    record found { kind: string, message: string, warning: bool, more: list<prop> }
     record around {
         takers: list<taker>,
         /// Shared values as JSON, by `<plugin>/<topic>`.
         shared: list<tuple<string, string>>,
         /// What the checker finds in the open note.
-        problems: list<problem>,
+        findings: list<found>,
         /// The vault's saved views as JSON: `list`, `loaded`, `deleted`.
         views: string,
         more: list<prop>,
@@ -229,6 +231,7 @@ interface commands {
         dry-run: bool,
         force: bool,
         quiet: bool,
+        more: list<prop>,
     }
     record answer {
         text: string,
@@ -241,9 +244,9 @@ interface commands {
 }
 
 interface actions {
-    use types.{change};
-    /// Selected text in the open note's body, in bytes.
-    record place { note: option<string>, selection: option<tuple<u32, u32>> }
+    use types.{change, prop};
+    /// Where the user is: a note, and the text selected in its body, in bytes.
+    record place { note: option<string>, selection: option<tuple<u32, u32>>, more: list<prop> }
     /// The ids of the plugin's actions that make sense here.
     /// `finding`: the message of one it might mend.
     offered: func(place: place, finding: option<string>) -> list<string>;
@@ -261,14 +264,21 @@ interface jobs {
 }
 
 interface build-steps {
-    use types.{change};
-    record build { step: string, steps: list<string>, notes: list<string>, dry-run: bool }
+    use types.{change, prop};
+    record build {
+        step: string,
+        /// Its parts to run (none: all of them), and the notes to run it for (none: every one).
+        steps: list<string>,
+        notes: list<string>,
+        dry-run: bool,
+        more: list<prop>,
+    }
     run: func(build: build) -> result<tuple<list<string>, change>, string>;
 }
 
 /// Gates, pipelines and events at named points.
 interface hooks {
-    use types.{change, edit, named};
+    use types.{change, edit, named, prop};
     record moment {
         point: string,
         files: list<string>,
@@ -276,6 +286,7 @@ interface hooks {
         edits: list<edit>,
         /// The text, at a pipeline.
         text: option<string>,
+        more: list<prop>,
     }
     variant answer { pass, refuse(string), text(string), change(change), other(named) }
     run: func(moment: moment) -> result<answer, string>;
@@ -294,18 +305,20 @@ interface renderers {
 
 interface completions {
     use types.{prop};
+    /// `replace`: how many bytes before the cursor it takes the place of.
     record suggestion { label: string, insert: string, replace: u32, detail: string, more: list<prop> }
     run: func(name: string, line: string, frontmatter: bool) -> list<suggestion>;
 }
 
 interface exporters {
-    use types.{file};
+    use types.{file, prop};
     record request {
         name: string,
         notes: list<string>,
         /// The notes as JSON, hidden parts cut: see docs/Export.md.
         bundle: string,
         options: list<tuple<string, string>>,
+        more: list<prop>,
     }
     run: func(request: request) -> result<list<file>, string>;
 }
@@ -317,6 +330,7 @@ interface importers {
         /// Where the user's file or folder is, for reading, while the call lasts.
         source: string,
         options: list<tuple<string, string>>,
+        more: list<prop>,
     }
     record note {
         name: string,
@@ -420,6 +434,7 @@ interface panels {
         share(tuple<string, option<string>>),
         start(start-request),
         stop(string),
+        /// Send `tick` with this key in so many milliseconds.
         after(tuple<string, u64>),
         show(show-request),
         focus(string),
@@ -432,7 +447,7 @@ interface panels {
         other(named),
     }
 
-    record status { text: string, icon: string, tip: string, loud: bool }
+    record status { text: string, icon: string, tip: string, loud: bool, more: list<prop> }
     record saved { shared: list<prop>, %own: string }
     record shown { tree: list<node>, status: option<status>, unsaved: bool, more: list<prop> }
 

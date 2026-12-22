@@ -380,9 +380,9 @@ impl Panel for Details {
             body.extend(empty.iter().map(|r| self.field(cx.vault, rel, r)));
         }
 
-        if !cx.problems().is_empty() {
+        if !cx.findings().is_empty() {
             body.push(section("Problems"));
-            body.extend(cx.problems().iter().map(|p| {
+            body.extend(cx.findings().iter().map(|p| {
                 let colour = if p.warning { "warning" } else { "danger" };
                 column([small(&p.kind).colour(colour), text(&p.message)])
             }));

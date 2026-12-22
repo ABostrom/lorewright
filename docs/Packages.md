@@ -28,7 +28,7 @@ turns it into a package:
 crate-type = ["cdylib"]
 
 [dependencies]
-lorewright-plugin-kit = "2.0.0-alpha.2"
+lorewright-plugin-kit = "2.0.0-alpha.3"
 ```
 ```rust
 lorewright_plugin_kit::export!(my_plugin::MINE);
@@ -149,7 +149,7 @@ stops every older plugin from loading, so 2.x grows by these alone:
 |---|---|
 | something new to ask Lorewright for | a new function in `context`, `vault`, `desk` or `contracts`, or a new interface |
 | a new kind of plugin work | a new interface, which older plugins simply don't have; never a new function in one that plugins already provide |
-| detail in a call to a plugin | the `props` of `context.call` |
+| detail in a call to a plugin | its `more` props, or the `props` of `context.call` if it is about any call |
 | detail in an answer, a change, an event or a request | its `more` props |
 | a new event, request or hook answer | the `other` case |
 | a widget, a shape, or a prop of one | its name, in `crates/panel`: older code passes it through |

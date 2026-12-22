@@ -5,12 +5,12 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lorewright_core::check::{self, Finding, Memo};
+use lorewright_core::check::{self, Finding};
 use lorewright_core::hook::HookCx;
 use lorewright_core::ops::{self, Ops};
 use lorewright_core::visibility::{Hidden, Hider, Idle, set_idle};
 use lorewright_core::{Note, Schema, Vault, snapshot};
-use lorewright_panel::{Around, Cx, Panel, Problem as Found, Taker, Takes};
+use lorewright_panel::{Around, Cx, Found, Panel, Taker, Takes};
 use lorewright_plugin::contract::{self, Problem, Seat};
 use lorewright_plugin::manifest::{Manifest, leak};
 use lorewright_plugin::{
@@ -53,8 +53,6 @@ fn me() -> &'static dyn Plugin {
 struct Here {
     vault: Vault,
     schema: Option<Schema>,
-    /// What the checker's rules worked out from this vault, dropped when it changes.
-    memo: Memo,
     call: host::context::Call,
     /// What a panel is told of the rest of the window.
     around: Around,
@@ -66,7 +64,6 @@ thread_local! {
     static HERE: RefCell<Here> = RefCell::new(Here {
         vault: Vault::empty(),
         schema: None,
-        memo: Memo::default(),
         call: host::context::Call {
             note: None,
             reader: host::types::Trust::Public,
@@ -159,8 +156,8 @@ impl Here {
                 })
                 .collect();
             around.shared = a.shared.into_iter().collect();
-            around.problems = a
-                .problems
+            around.findings = a
+                .findings
                 .into_iter()
                 .map(|p| Found::new(p.kind, p.message, p.warning))
                 .collect();
@@ -177,7 +174,6 @@ impl Here {
         if !changed {
             return;
         }
-        self.memo = Memo::default();
         let notes = news
             .notes
             .into_iter()
@@ -273,8 +269,9 @@ impl Writer for HostWriter {
         let terms = host::vault::Terms {
             dry_run: terms.dry_run,
             force: terms.force,
+            more: Vec::new(),
         };
-        let a = host::vault::apply(&to_change(change), terms)?;
+        let a = host::vault::apply(&to_change(change), &terms)?;
         let mut applied = Applied::default();
         applied.outcome = match a.outcome {
             host::vault::Outcome::Unchanged => Outcome::Unchanged,
@@ -304,8 +301,7 @@ impl out::checks::Guest for Kit {
     fn run(rules: Vec<String>) -> Vec<(String, Result<Vec<out::checks::Finding>, String>)> {
         call(true, |here| {
             let nothing = Schema::default();
-            let mut cx = check::Cx::new(&here.vault, here.schema().unwrap_or(&nothing));
-            cx.memo = here.memo.clone();
+            let cx = check::Cx::new(&here.vault, here.schema().unwrap_or(&nothing));
             let mine = me().check_rules();
             let run = |kind: &str| {
                 let rule = mine.iter().find(|r| r.kind() == kind);
@@ -504,6 +500,7 @@ impl out::visibility::Guest for Kit {
                     start: h.lines.start as u32,
                     end: h.lines.end as u32,
                     level: to_trust(h.from),
+                    more: Vec::new(),
                 })
                 .collect())
         })

@@ -245,7 +245,7 @@ pub enum Event {
     /// Notes changed: `cx.vault` is the new vault. Keep notes by path; an index into the vault is
     /// only good for the call it was found in.
     VaultChanged,
-    /// The checker finished: [`crate::Cx::problems`] may be different.
+    /// The checker finished: [`crate::Cx::findings`] may be different.
     Checked,
     /// Another panel handed over a query to show ([`crate::PanelSpec::takes`]).
     Query(String),
