@@ -18,7 +18,7 @@ use lorewright_sync_api::{
 use crate::{answer, given, tell};
 
 pub fn spec() -> PanelSpec {
-    PanelSpec::new("sync", "Publish and Pull", Dock::Centre, &|cx, _: Saved| {
+    PanelSpec::new("sync", "Publish", Dock::Centre, &|cx, _: Saved| {
         Box::new(PublishPanel::new(cx))
     })
     .tip("Publish your changes to GitHub, or pull in changes made elsewhere")
@@ -237,7 +237,7 @@ impl PublishPanel {
                 .style("ghost")
                 .disabled(busy || self.looking),
         ];
-        [text(place).style("small").muted(), wrapped(buttons)]
+        [text(place).muted(), wrapped(buttons)]
     }
 
     fn syncing(&self, state: &State, s: &Status) -> Vec<Node> {
@@ -248,12 +248,12 @@ impl PublishPanel {
             None => "Off: publish and pull by hand below.".into(),
         };
         let off = self.busy().is_some() || s.remote.is_none();
-        let label = match auto {
-            true => "Syncing automatically",
-            false => "Sync automatically",
+        let automatic = match auto {
+            true => button("automatic", "Syncing automatically").style("primary"),
+            false => button("automatic", "Sync automatically"),
         };
         let mut out = vec![wrapped([
-            button("automatic", label).selected(auto).disabled(off),
+            automatic.disabled(off),
             button("sync", "Sync now").style("ghost").disabled(off),
             text(last).style("small").muted(),
         ])];
@@ -340,8 +340,11 @@ fn wrapped(children: impl IntoIterator<Item = Node>) -> Node {
     row(children).prop("wrap", true).gap(8.)
 }
 
+/// A box beside the button that uses it. The button needs what is typed even while the cursor is
+/// still in the box, so every change is sent.
 fn boxed(key: &str, value: &str, hint: &str) -> Node {
     input(key, value)
+        .prop("live", true)
         .prop("placeholder", hint)
         .grow()
         .prop("max-width", 420)
@@ -494,7 +497,7 @@ mod tests {
         // What the user ticked stays, though the file is one they'd most likely send.
         share(&mut d, &state());
         assert!(!d.node("tick:docs/New.md").props.flag("on"));
-        d.set("message", "  The old one goes ");
+        d.typing("message", "  The old one goes ");
         d.click("publish");
         let ask = Publish {
             files: vec!["docs/Old.md".into()],
