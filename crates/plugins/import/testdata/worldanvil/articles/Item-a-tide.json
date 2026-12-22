@@ -1,0 +1,78 @@
+{
+ "id": "a-tide",
+ "title": "Tide Lamp",
+ "slug": "tide lamp",
+ "state": "public",
+ "isWip": false,
+ "isDraft": true,
+ "entityClass": "Item",
+ "icon": null,
+ "url": "https://www.worldanvil.com/w/reach/a/x",
+ "subscribergroups": [],
+ "folderId": "-1",
+ "tags": null,
+ "creationDate": {
+  "date": "2024-03-01 08:15:00.000000",
+  "timezone_type": 3,
+  "timezone": "UTC"
+ },
+ "updateDate": {
+  "date": "2026-01-10 08:15:00.000000",
+  "timezone_type": 3,
+  "timezone": "UTC"
+ },
+ "publicationDate": {
+  "date": "2024-03-01 08:15:00.000000",
+  "timezone_type": 3,
+  "timezone": "UTC"
+ },
+ "templateType": "item",
+ "world": {
+  "id": "w-1",
+  "title": "The Reach",
+  "entityClass": "World",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "author": {
+  "id": "u-1",
+  "title": "someone",
+  "entityClass": "User",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "editURL": "https://x",
+ "wordcount": 12,
+ "likes": 3,
+ "views": 90,
+ "content": null,
+ "scrapbook": null,
+ "authornotes": null,
+ "seeded": null,
+ "displaySidebar": true,
+ "allowComments": true,
+ "success": true,
+ "coverSource": "cover",
+ "cover": null,
+ "portrait": null,
+ "category": null,
+ "creator": {
+  "id": "a-gone",
+  "title": "Someone Gone",
+  "entityClass": "Person",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "currentHolder": {
+  "id": "a-mara",
+  "title": "Mara Voss",
+  "entityClass": "Person",
+  "isDraft": false,
+  "folderId": "-1",
+  "icon": null
+ },
+ "weight": "2 lb"
+}

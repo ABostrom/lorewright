@@ -131,7 +131,9 @@ skipped, or with `--update` set over. The change is checked and journalled like 
 
 The importers of the `import` plugin (`crates/plugins/import`) are `markdown` (a folder of `.md` files, such as an Obsidian
 vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
-`components:`) and `json` (`lore.json` from `lorewright export json`, so an export comes back in).
+`components:`), `json` (`lore.json` from `lorewright export json`, so an export comes back in) and
+`worldanvil` (a World Anvil world export in JSON; what it reads is told at the top of
+`crates/plugins/import/src/worldanvil/mod.rs`).
 
 ```rust
 fn importers(&self) -> Vec<Importer> {
