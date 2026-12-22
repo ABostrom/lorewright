@@ -1384,8 +1384,7 @@ impl Render for Workspace {
 
 fn main() {
     let began = std::time::Instant::now();
-    // Must run first: Velopack's install/update hooks call the exe and expect it to exit quickly.
-    velopack::VelopackApp::build().run();
+    update::start();
     crashlog::init();
     // So that a Dataview query's `date(today)` is today here.
     lorewright_dataview::set_zone(jiff::ZonedDateTime::now().offset().seconds());
