@@ -246,13 +246,12 @@ fn pin_at(point: P, [w, h]: P, at: Option<&str>, view: &Rect) -> P {
 
 /// The images on screen: which picture each shows, and where it goes.
 fn pictures(board: &Board) -> Vec<(Spot, (SharedString, bool), Rect, f32)> {
-    let times = board.view.times();
     let view = whole(board.bounds);
     let mut out = Vec::new();
     for (l, layer, map) in board.shown() {
         for (i, item) in layer.items.iter().enumerate() {
             if let Kind::Image(name, blob) = &item.kind
-                && item.zooms.has(times)
+                && board.draws(item)
                 && let Some(Placed::Box(r)) = item.place(&map, board.shift(layer, item))
                 && r.touches(&view)
             {
@@ -303,7 +302,6 @@ fn labels(
     cx: &mut App,
     colour: impl Fn(&str, &App) -> Hsla,
 ) -> Vec<(Spot, Rect, Text)> {
-    let times = board.view.times();
     let view = whole(board.bounds);
     let near = view.grow(APRON);
     let font = window.text_style().font();
@@ -317,9 +315,17 @@ fn labels(
                 let Kind::Label(label) = &item.kind else {
                     continue;
                 };
-                if label.cull != culled || item.text.is_empty() || !item.zooms.has(times) {
+                if label.cull != culled || item.text.is_empty() || !board.draws(item) {
                     continue;
                 }
+                // What pointing at a shape brings out is over the rest: it needs no room, and
+                // leaves the others where they are.
+                let lit = board.is_lit(item);
+                let look = board.look(item);
+                let item = look.as_ref();
+                let Kind::Label(label) = &item.kind else {
+                    continue;
+                };
                 let height = item.text_px(&map);
                 if height < SMALLEST_TEXT {
                     continue;
@@ -336,7 +342,7 @@ fn labels(
                     continue;
                 };
                 let far = height * item.text.len() as f64;
-                if !r.grow(far).touches(&near) || (culled && !taken.free(&r)) {
+                if !r.grow(far).touches(&near) || (culled && !lit && !taken.free(&r)) {
                     continue;
                 }
                 let inks = inks.get_or_insert_with(|| layer.inks.iter().map(|c| colour(c, cx)).collect());
@@ -350,10 +356,12 @@ fn labels(
                 let Some(r) = label.place(&points, size, &view) else {
                     continue;
                 };
-                if !r.touches(&near) || (culled && !taken.free(&r)) {
+                if !r.touches(&near) || (culled && !lit && !taken.free(&r)) {
                     continue;
                 }
-                taken.take(r);
+                if !item.only_near && !(culled && lit && !taken.free(&r)) {
+                    taken.take(r);
+                }
                 if r.touches(&view) {
                     out.push(((l, i), r, text));
                 }
@@ -713,7 +721,6 @@ fn paint(
 ) {
     let colour = |name: &str, cx: &App| host.colour(name, cx);
     let (plain, accent, paper) = (colour("text", cx), colour("accent", cx), colour("background", cx));
-    let times = board.view.times();
     let view = whole(bounds);
     let Ready {
         labels,
@@ -760,18 +767,19 @@ fn paint(
                 continue;
             }
             let shift = board.shift(layer, item);
-            if !item.zooms.has(times) || !item.reach(&map, shift).touches(&view) {
+            let look = board.look(item);
+            if !board.draws(item) || !look.reach(&map, shift).touches(&view) {
                 continue;
             }
             let seen = seen(board, item);
             let ink = |c: Option<u16>| c.map(|c| inks[c as usize].opacity(seen));
             draw(
                 &mut to,
-                item,
+                &look,
                 &map,
                 shift,
-                ink(item.colour),
-                ink(item.fill),
+                ink(look.colour),
+                ink(look.fill),
                 plain.opacity(seen),
                 (accent.opacity(seen), paper),
                 cx,
@@ -907,6 +915,8 @@ fn mark(to: &mut Painter, board: &Board, target: Option<Spot>, accent: Hsla, cx:
         return;
     };
     let map = board.view.map(layer.space);
+    let look = board.look(item);
+    let item = look.as_ref();
     match item.place(&map, board.shift(layer, item)) {
         Some(Placed::Path(points, closed)) => {
             to.line(&points, closed, item.px(&map) + 3., accent, None, cx);
