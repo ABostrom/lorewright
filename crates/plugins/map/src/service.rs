@@ -1,42 +1,76 @@
-//! What the plugin offers others (`lorewright-map-api`): every map, and a clean crop of the world
-//! map for a map handout, naming only the places asked for.
-
-use std::path::Path;
+//! What the plugin offers others: the contract `lorewright.places` (`lorewright-map-api`). Every map,
+//! and a clean crop of the world map naming only the places asked for.
 
 use image::ImageEncoder as _;
 use lorewright_core::Vault;
-use lorewright_map_api::{Map, MapService};
+use lorewright_map_api::places::{self, Around, Picture, Place};
+use lorewright_plugin::Trust;
+use lorewright_plugin::contract::{Contract, Seat};
 
-pub static MAPS: MapService = MapService { all, excerpt };
+use crate::atlas::Atlas;
+use crate::map::Feature;
 
-fn all(root: &Path) -> Result<Vec<Map>, String> {
-    let atlas = crate::atlas::Atlas::load(root);
-    atlas
-        .maps
-        .into_iter()
-        .map(|m| {
-            let at = |e: &dyn std::fmt::Display| format!("{}: {e}", m.data.display());
-            let text = std::fs::read_to_string(&m.data).map_err(|e| at(&e))?;
-            let mut v: serde_json::Value = serde_json::from_str(&text).map_err(|e| at(&e))?;
-            Ok(Map {
-                name: m.name,
-                of: m.of,
-                parent: m.parent,
-                image: m.image,
-                features: v
-                    .get_mut("features")
-                    .map(serde_json::Value::take)
-                    .unwrap_or_default(),
-            })
-        })
-        .collect()
-}
-
-/// The picture's longer side, in pixels: enough for a printed page.
+/// The picture's longer side, in pixels, when nobody says: enough for a printed page.
 const SIZE: u32 = 1600;
 
+/// `lorewright.places`, as this plugin answers it.
+pub fn contract() -> Contract {
+    Contract::new(places::NAME, places::VERSION, places::ABOUT)
+        .answer(&places::MAPS, |seat, _| maps(seat))
+        .answer(&places::PICTURE, |seat, ask| picture(seat, &ask))
+}
+
+fn maps(seat: &Seat) -> Result<Vec<places::Map>, String> {
+    let root = &seat.vault.root;
+    let mut out = Vec::new();
+    for m in Atlas::load(root).maps {
+        let image = m.image.strip_prefix(root).unwrap_or(&m.image);
+        let mut map = places::Map {
+            name: m.name,
+            of: m.of,
+            parent: m.parent,
+            image: image.to_string_lossy().replace('\\', "/"),
+            places: crate::map::load(&m.data)?
+                .into_iter()
+                .map(|(name, f)| (name, place(f)))
+                .collect(),
+        };
+        if seat.reader != Trust::Full {
+            map.keep(|name| seat.vault.resolve(name).is_some());
+        }
+        out.push(map);
+    }
+    Ok(out)
+}
+
+fn place(f: Feature) -> Place {
+    let (kind, at, parts, label) = match f {
+        Feature::Point { at } => ("point", Some(at), Vec::new(), None),
+        Feature::Line { parts, label } => ("line", None, parts, label),
+        Feature::Area { parts, label } => ("area", None, parts, label),
+    };
+    Place {
+        kind: kind.into(),
+        at,
+        parts,
+        label,
+    }
+}
+
+fn picture(seat: &Seat, ask: &Around) -> Result<Picture, String> {
+    let size = if ask.size == 0 {
+        SIZE
+    } else {
+        ask.size.min(4 * SIZE)
+    };
+    // Whom it is for sees no name of a note they can't.
+    let mut names = ask.places.clone();
+    names.retain(|n| seat.reader == Trust::Full || seat.vault.resolve(n).is_some());
+    Ok(Picture::new("image/jpeg", &draw(seat.vault, &names, size)?))
+}
+
 /// A JPEG of the world map around `names`; an error says why there is none.
-fn excerpt(vault: &Vault, names: &[String]) -> Result<Vec<u8>, String> {
+fn draw(vault: &Vault, names: &[String], size: u32) -> Result<Vec<u8>, String> {
     let root = &vault.root;
     let files = crate::Config::load(root)?
         .map_files(root)
@@ -49,7 +83,7 @@ fn excerpt(vault: &Vault, names: &[String]) -> Result<Vec<u8>, String> {
     let base = image::open(&files.image)
         .map_err(|e| format!("{}: {e}", files.image.display()))?
         .to_rgba8();
-    let img = crate::render::excerpt(&names, &feats, &base, SIZE)
+    let img = crate::render::excerpt(&names, &feats, &base, size)
         .ok_or("none of the places in reveals: is on the map")?;
     let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
     let mut out = Vec::new();

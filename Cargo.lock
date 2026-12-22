@@ -4845,9 +4845,10 @@ dependencies = [
 name = "lorewright-map-api"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "lorewright-core",
  "lorewright-plugin",
- "serde_json",
+ "serde",
 ]
 
 [[package]]
