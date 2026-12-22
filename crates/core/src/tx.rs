@@ -854,9 +854,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn case_only_rename_keeps_the_note() {
-        // Stand-in for a case-insensitive disk: `b.md` is the same file as `B.md`.
+        // `b.md` is the same file as `B.md`, as on a Mac's disk, or by a stand-in for one.
         let (root, vault) = temp_vault("case");
-        std::os::unix::fs::symlink("B.md", root.join("docs/b.md")).unwrap();
+        if !root.join("docs/b.md").exists() {
+            std::os::unix::fs::symlink("B.md", root.join("docs/b.md")).unwrap();
+        }
         let journal = Journal::open(root.join("journal")).unwrap();
         let mut tx = Tx::new(&vault, "rename");
         tx.delete("B.md");
