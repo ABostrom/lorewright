@@ -57,8 +57,8 @@ $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage Dig
   -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1) `
   -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
 $cer = Join-Path ([IO.Path]::GetTempPath()) "Lorewright-test.cer"
-Export-Certificate $cert -FilePath $cer | Out-Null
-Import-Certificate $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 Sdk signtool.exe sign /fd SHA256 /sha1 $cert.Thumbprint $signed
 
 # Windows PowerShell has the Appx commands; newer PowerShell only borrows them.
