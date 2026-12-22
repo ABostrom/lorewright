@@ -12,11 +12,12 @@ ones to copy; what this page says of a `Plugin` holds for both.
 | Crate | What it holds |
 |---|---|
 | `crates/plugin` (`lorewright-plugin`) | `Plugin`, `Info`, `Kind`, the `Plugins` registry and a vault's `Settings`. No UI, so the CLI and the web build can use it. |
-| `crates/panel` (`lorewright-panel`) | What a 2.0 panel is made of: widgets, canvas, events and a test driver, as plain data. See [Panels](Panels.md). |
-| `crates/plugin-ui` (`lorewright-plugin-ui`) | How a plugin adds a panel: the `Host` a view talks to, `ViewSpec`, `MadeView`, `UiPlugin`. |
-| `crates/plugins/<name>` | One plugin each. Its headless part is always built; its panel sits behind a `ui` feature. |
+| `crates/panel` (`lorewright-panel`) | What a panel is made of: widgets, canvas, events and a test driver, as plain data. See [Panels](Panels.md). |
+| `crates/plugin-ui` (`lorewright-plugin-ui`) | Between the app and the panels it shows: the `Host`, workspaces and their slots, dialogs, background tasks. Plugins don't use it. |
+| `crates/panel-view` (`lorewright-panel-view`) | Draws panels in the app. |
+| `crates/plugins/<name>` | One plugin each, its panel included. None of them knows gpui. |
 | `crates/exchange` (`lorewright-exchange`) | The `export` and `import` commands, over the formats plugins bring. Listed as a plugin, so a vault can switch it off, but always built in: no package replaces it (`Native` in the registry's list). |
-| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain`, `Panels` or `Native` (never a package). `built_in()`, `all()` (with installed packages) and, under `ui`, `with_views()` all read it. |
+| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain` or `Native` (never a package). `built_in()` and `all()` (with installed packages) read it. |
 | `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
 ## Switching plugins per vault
@@ -36,35 +37,17 @@ the same tab, also after a restart or in a saved workspace. In the app, the Plug
 
 ## Writing a view plugin
 
-1. Make `crates/plugins/<name>` with a `ui` feature (copy `crates/plugins/graph/Cargo.toml`).
-2. Put the logic with no UI in `lib.rs`: it takes a `&Vault` (or notes) and returns data.
-3. Implement `Plugin` (its `Info`) and, under `ui`, `UiPlugin::views()` returning one `ViewSpec`
-   per panel. The panel name in a `ViewSpec` is how saved layouts find it: never rename it, and
-   give each panel to one plugin only, whose switch it follows.
-   Its `slots` place it in the built-in workspaces (`Slot::new(workspace::EVERYTHING, dock)`, or
-   `workspace::ANY`).
-4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
-   `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
-   saved, files reloaded), `trait_colour`, `heading_font`, `hand` / `take` (give another view a `Handoff`, such as a query
-   to show, to one of `takers`, the views on now whose `ViewSpec::takes` says they take queries), `shared_value` (values views share by type, through
-   `lorewright_plugin_ui::share` and `shared`: the map shares its last clicked point as a
-   `lorewright_map_data::MapPoint`, and Generate reads it), `run` (make a change as one checked, undoable transaction) and `run_warned` (the
-   same, for a change the user was warned about, like deleting a linked note), `open_in_tab`,
-   `shared_vault` (the vault and types to keep, for slow work in `cx.background_spawn`),
-   `findings` (the checker's findings for a note), `saved_views` / `edit_views` / `choose_view` (the
-   vault's saved views, shared by the Outliner and the content browser) and `ask` (the app's own new
-   note, rename, move and delete dialogs). `lorewright_plugin_ui::dialog` has the small dialogs any
-   view can open: a text box, a folder path, a note to link, an item from a list. `MadeView::with_status` gives a
-   view a bottom-bar status button instead of a Views menu entry (Publish (3) · 1 to pull). A view that
-   saves on Ctrl S answers `lorewright_plugin_ui::Save`, the same action the editor saves with.
-   Long jobs report to the bottom bar's background tasks with `lorewright_plugin_ui::tasks`:
-   `start(label, detail)`, `progress(id, detail, Some(0.0..=1.0))`, then `finish(id, Ok(line) or Err(why))`.
-   A panel can be made at any time, so it starts from what the `Host` has open, and holds only weak
-   handles on itself, so dropping it frees it. `MadeView::with_unsaved` says when it holds unsaved
-   work (map edits): then switching the plugin off keeps the panel, out of sight, until it is back on.
-5. Add the crate to the workspace and to `crates/registry`: its dependency (and its `ui` feature
-   in the registry's `ui` list) and one line in `list()`: `Panels(&X)` if it has panels, `Plain(&X)`
-   if not. The CLI and the app pick it up from there.
+1. Make `crates/plugins/<name>` (copy `crates/plugins/graph/Cargo.toml`), or start a package of your own
+   with `lorewright package new`. The two are written alike.
+2. Put the logic in `lib.rs`: it takes a `&Vault` (or notes) and returns data.
+3. Implement `Plugin`: its `Info`, and `panels()` with one `PanelSpec` per panel. The panel's `role` is how
+   layouts and other plugins find it, so never rename it. Its `slots` place it in the built-in workspaces.
+4. Write the panel as [Panels](Panels.md) says: plain data out, events in. It asks for whatever it wants
+   done (open a note, change one, run a job, hand a query to another panel), and Lorewright draws it,
+   runs it off the window's thread and keeps its state for next time.
+5. For one that comes with Lorewright, add the crate to the workspace and to `crates/registry` (its
+   dependency and one line in `list()`), and a crate in `packages/` that exports it. The CLI and the app
+   pick it up from there.
 
 ## Checker rules
 

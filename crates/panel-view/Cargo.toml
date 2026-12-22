@@ -1,6 +1,6 @@
 [package]
 name = "lorewright-panel-view"
-description = "Draws 2.0 panels: a widget tree on the window, with the panel itself on a thread of its own"
+description = "Draws plugins' panels: a widget tree on the window, with the panel itself on a thread of its own"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

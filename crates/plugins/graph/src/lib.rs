@@ -1,7 +1,6 @@
 //! The graph plugin: the notes around the current one, what it links to and what links to it.
 //!
-//! The link maths is here with no UI, so other front ends can use it. The panel is in `panel`, as
-//! plain data; `view`, behind the `ui` feature, is the gpui one it takes over from.
+//! The link maths is here with no UI, so other front ends can use it. The panel is in `panel`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,8 +9,6 @@ use lorewright_plugin::{Info, Kind, Plugin};
 
 mod cli;
 mod panel;
-#[cfg(feature = "ui")]
-pub mod view;
 pub mod walk;
 
 pub struct Graph;
@@ -42,31 +39,6 @@ impl Plugin for Graph {
 lorewright around "Greyvale" --depth 2 --where character
 lorewright chains "Aldric Vey" "Millford"    # how two notes are connected
 lorewright find "salt road"                  # every line with these words, and its heading"#
-    }
-}
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for Graph {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: view::PANEL,
-            label: "Graph",
-            tooltip: "What the current note links to, and what links to it",
-            home: lorewright_plugin_ui::DockPlacement::Center,
-            slots: const {
-                &[lorewright_plugin_ui::Slot::new(
-                    lorewright_plugin_ui::workspace::EVERYTHING,
-                    lorewright_plugin_ui::DockPlacement::Left,
-                )
-                .under(320.)]
-            },
-            takes: Some(lorewright_plugin_ui::Takes {
-                place: "in graph",
-                about: "Narrow the Graph to these notes: its rings, references and the notes chains pass through",
-                picked: false,
-            }),
-            make: view::make,
-        }]
     }
 }
 

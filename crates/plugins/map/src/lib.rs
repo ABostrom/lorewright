@@ -30,9 +30,6 @@ mod service;
 
 pub use draw::{Outcome, maps};
 
-#[cfg(feature = "ui")]
-pub mod view;
-
 pub struct MapPlugin;
 
 /// The plugin, for the app's and the CLI's lists.
@@ -103,27 +100,3 @@ fn maps_step(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<St
 
 /// The workspace built round the map.
 const WORKSPACE: &str = "Map";
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for MapPlugin {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: "MapView",
-            label: "Map",
-            tooltip: "The world map: every placed note, click to open",
-            home: lorewright_plugin_ui::DockPlacement::Center,
-            slots: const {
-                &[
-                    lorewright_plugin_ui::Slot::new(
-                        lorewright_plugin_ui::workspace::EVERYTHING,
-                        lorewright_plugin_ui::DockPlacement::Center,
-                    )
-                    .order(1),
-                    lorewright_plugin_ui::Slot::new(WORKSPACE, lorewright_plugin_ui::DockPlacement::Center),
-                ]
-            },
-            takes: None,
-            make: view::make,
-        }]
-    }
-}

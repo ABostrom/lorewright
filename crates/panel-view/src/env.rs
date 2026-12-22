@@ -12,12 +12,11 @@ use lorewright_plugin_ui::{HostRef, ViewId};
 
 use crate::runner::World;
 
-/// What the app knows of the panels that a [`lorewright_plugin_ui::Host`] doesn't say. Old views are
-/// found by the name they have in the dock, and 2.0 panels by their role.
+/// What the app knows of the panels that a [`lorewright_plugin_ui::Host`] doesn't say.
 pub trait Seats: 'static {
     /// The dock name of the panel in `role`.
     fn seat(&self, role: &str) -> Option<ViewId>;
-    /// The role of the panel at `seat`; its dock name when it is an old view, which has none.
+    /// The role of the panel at `seat`.
     fn role(&self, seat: ViewId) -> String;
     fn job(&self, plugin: &str, name: &str) -> Option<Job>;
 }
@@ -82,8 +81,7 @@ impl Env {
     }
 }
 
-/// The values panels share, as JSON by `<plugin>/<topic>`, for each vault that has been open. Only 2.0 panels
-/// see them; the old views share values of Rust types through the host.
+/// The values panels share, as JSON by `<plugin>/<topic>`, for each vault that has been open.
 #[derive(Default)]
 pub struct Topics(HashMap<PathBuf, BTreeMap<String, String>>);
 

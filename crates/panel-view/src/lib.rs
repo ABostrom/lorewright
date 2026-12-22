@@ -1,4 +1,4 @@
-//! Draws 2.0 panels (docs/Panels.md): a [`lorewright_panel::Node`] tree becomes widgets on the
+//! Draws plugins' panels (docs/Panels.md): a [`lorewright_panel::Node`] tree becomes widgets on the
 //! window, and what the user does becomes [`lorewright_panel::Event`]s.
 
 mod ask;

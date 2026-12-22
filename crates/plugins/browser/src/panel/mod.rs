@@ -1,5 +1,4 @@
-//! The Content Browser as a 2.0 panel ([`lorewright_panel`]): the same controls as [`crate::view`],
-//! as plain data. They all edit one filter state (`lorewright_core::browse::State`); the query bar
+//! The Content Browser panel. Its controls all edit one filter state (`lorewright_core::browse::State`); the query bar
 //! always shows that state as a query, and what is typed there is read back into the controls.
 //!
 //! This file holds the state and what each event does to it; the others draw it.

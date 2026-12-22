@@ -2,7 +2,6 @@
 //! the window tests and by the gallery example.
 #![allow(dead_code)]
 
-use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -118,10 +117,6 @@ impl Host for Desk {
     fn take(&self, _: ViewId, _: &mut App) -> Option<Handoff> {
         None
     }
-    fn shared_value(&self, _: TypeId, _: &App) -> Option<Rc<dyn Any>> {
-        None
-    }
-    fn set_shared_value(&self, _: TypeId, _: Option<Rc<dyn Any>>, _: &mut App) {}
     fn saved_views<'a>(&self, _: &'a App) -> Option<&'a Views> {
         None
     }

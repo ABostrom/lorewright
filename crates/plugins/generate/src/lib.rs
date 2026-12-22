@@ -1,4 +1,4 @@
-//! The generate plugin: the app's Generate panel ([`view`], behind the `ui` feature) over the
+//! The generate plugin: the app's Generate panel (`panel`) over the
 //! generator engine in `lorewright-gen`. Run a vault's generators and pipelines into a draft,
 //! change it (reroll a piece, name it by hand, switch stages off, apply a conflict's fixer), and
 //! lock it in as one change. The `gen` command
@@ -9,8 +9,6 @@ use lorewright_plugin::{Info, Kind, Plugin};
 pub mod cli;
 mod jobs;
 mod panel;
-#[cfg(feature = "ui")]
-pub mod view;
 
 pub struct Generate;
 
@@ -51,27 +49,5 @@ impl Plugin for Generate {
 
     fn jobs(&self) -> Vec<lorewright_plugin::Job> {
         jobs::jobs()
-    }
-}
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for Generate {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: "GenView",
-            label: "Generate",
-            tooltip: "Generate villages, people and buildings from the open note or a map point",
-            home: lorewright_plugin_ui::DockPlacement::Center,
-            slots: const {
-                &[lorewright_plugin_ui::Slot::new(
-                    lorewright_plugin_ui::workspace::EVERYTHING,
-                    lorewright_plugin_ui::DockPlacement::Right,
-                )
-                .under(300.)
-                .order(1)]
-            },
-            takes: None,
-            make: view::make,
-        }]
     }
 }

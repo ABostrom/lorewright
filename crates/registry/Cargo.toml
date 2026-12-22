@@ -5,29 +5,10 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
-[features]
-# The plugins' panels, for the desktop app. Without it the list is the same plugins, headless.
-ui = [
-    "dep:lorewright-plugin-ui",
-    "lorewright-outliner/ui",
-    "lorewright-details/ui",
-    "lorewright-browser/ui",
-    "lorewright-map/ui",
-    "lorewright-graph/ui",
-    "lorewright-lineage/ui",
-    "lorewright-knowledge/ui",
-    "lorewright-generate/ui",
-    "lorewright-timeline/ui",
-    "lorewright-handout/ui",
-    "lorewright-calendar/ui",
-    "lorewright-publish/ui",
-]
-
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-panel = { path = "../panel" }
 lorewright-plugin = { path = "../plugin" }
-lorewright-plugin-ui = { path = "../plugin-ui", optional = true }
 lorewright-exchange = { path = "../exchange" }
 lorewright-plugin-host = { path = "../plugin-host" }
 lorewright-outliner = { path = "../plugins/outliner" }

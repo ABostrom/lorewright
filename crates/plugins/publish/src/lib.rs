@@ -4,7 +4,6 @@
 //! [`Publish`] keeps the vault in step with its git remote: what changed, pick what to send, and
 //! bring in what changed elsewhere. [`History`], still experimental, has a note's saved versions:
 //! compare them, put one back, bring back a deleted note. [`commands`] has both plugins' commands.
-//! The panels before 2.0 (`view`, `history_view`, behind the `ui` feature) run git themselves.
 
 use lorewright_panel::{Answer, PanelSpec};
 use lorewright_plugin::contract::{Problem, Use};
@@ -16,11 +15,7 @@ use serde::de::DeserializeOwned;
 pub mod commands;
 pub mod history;
 mod history_panel;
-#[cfg(feature = "ui")]
-pub mod history_view;
 mod panel;
-#[cfg(feature = "ui")]
-pub mod view;
 
 pub struct Publish;
 
@@ -87,43 +82,6 @@ impl Plugin for History {
 
     fn uses(&self) -> Vec<Use> {
         vec![api::VERSIONS.used("read the saved versions of notes")]
-    }
-}
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for History {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: "HistoryView",
-            label: "History",
-            tooltip: "Every saved version of the open note, deleted notes, and what changed lately",
-            home: lorewright_plugin_ui::DockPlacement::Right,
-            slots: &[],
-            takes: None,
-            make: history_view::make,
-        }]
-    }
-}
-
-#[cfg(feature = "ui")]
-impl lorewright_plugin_ui::UiPlugin for Publish {
-    fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
-        vec![lorewright_plugin_ui::ViewSpec {
-            panel: "SyncView",
-            label: "Publish and Pull",
-            tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
-            home: lorewright_plugin_ui::DockPlacement::Center,
-            slots: const {
-                &[lorewright_plugin_ui::Slot::new(
-                    lorewright_plugin_ui::workspace::EVERYTHING,
-                    lorewright_plugin_ui::DockPlacement::Right,
-                )
-                .under(300.)
-                .order(3)]
-            },
-            takes: None,
-            make: view::make,
-        }]
     }
 }
 

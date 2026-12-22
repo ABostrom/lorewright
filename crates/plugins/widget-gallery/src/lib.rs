@@ -1,7 +1,7 @@
-//! The widget gallery: a panel that shows every widget a 2.0 panel can use, and says what each one
+//! The widget gallery: a panel that shows every widget a panel can use, and says what each one
 //! sends. For people writing panels, and for Lorewright's own tests of how panels are drawn.
 //!
-//! Experimental and off by default, and it only shows with "2.0 panels" on in Settings.
+//! Experimental and off by default.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -18,7 +18,7 @@ impl Plugin for WidgetGallery {
         Info::new(
             "widget-gallery",
             "Widget gallery",
-            "a panel with every widget 2.0 panels can use, for people writing panels",
+            "a panel with every widget a panel can use, for people writing panels",
             Kind::Tool,
         )
         .experimental()

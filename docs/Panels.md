@@ -1,6 +1,6 @@
 # Panels
 
-A 2.0 panel is plain data. It returns a tree of widgets, Lorewright draws it, and what the user does
+A panel is plain data. It returns a tree of widgets, Lorewright draws it, and what the user does
 comes back as events. The panel never touches the window, so it can't slow typing or take the app
 down, and anyone's panel can stand in for a bundled one.
 
@@ -145,9 +145,7 @@ the user chooses, and the panel hears the answer as `Done`.
 ## Seeing it
 
 `cargo run -p lorewright-panel-view --example gallery` opens the widget gallery, a panel with every
-widget in it, and `-- shots <folder>` writes pictures of it in both themes. In the app, switch on
-**Settings, 2.0 panels (experimental)**: each panel that has a 2.0 version takes the place of the old
-one named in its `was`, and switching it off brings the old ones back. The gallery is there too once
+widget in it, and `-- shots <folder>` writes pictures of it in both themes. The app has it too, once
 the `widget-gallery` plugin is on.
 
 `crates/panel-view/tests/window.rs` tests the drawing side, with a real window, mouse and keyboard.
@@ -188,15 +186,3 @@ A row is clicked by its key like anything else, and chosen as the app would choo
 `d.click_as` holds Ctrl or Shift. `d.right_click(row, "rename")` picks from its menu, `d.drag_onto`
 drags one widget to another, and `d.double_click`, `d.open_row`, `d.fold`, `d.choose` and
 `d.choose_all` do the rest. Each fails the test where the app would have done nothing.
-
-## Moving an old gpui panel across
-
-1. Keep the logic that takes a `&Vault`. Only the view changes.
-2. Copy the old view's state struct, without inputs, focus handles, scroll handles and
-   subscriptions. Lorewright owns those now.
-3. Turn `render` into `view`. Work out expensive things in `event` or once per vault change, not in
-   `view`.
-4. Turn each `on_click` into a key and an arm of `event`.
-5. Turn background tasks into plain calls, since the panel is already off the window's thread, or into
-   a job when they take seconds.
-6. Test every button and control of the old panel with the driver.

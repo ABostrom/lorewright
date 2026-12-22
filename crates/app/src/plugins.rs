@@ -1,23 +1,15 @@
 //! The plugins built into this app, and the host their views talk to.
 
-use std::any::{Any, TypeId};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{App, Entity, Hsla, Subscription, Window};
 use lorewright_core::{Schema, Vault};
-use lorewright_plugin_ui::{
-    Ask, Handoff, Host, HostEvent, HostRef, OnEvent, Plugins, Taker, UiPlugin, ViewId,
-};
+use lorewright_plugin_ui::{Ask, Handoff, Host, HostEvent, HostRef, OnEvent, Plugins, Taker, ViewId};
 
-use crate::new_panels::Seating;
+use crate::panels::Seating;
 use crate::state::{Lore, LoreEvent};
-
-/// Plugins with views, in the order their buttons appear.
-pub fn with_views() -> Vec<&'static dyn UiPlugin> {
-    lorewright_registry::with_views()
-}
 
 /// Every plugin compiled in, views or not, then those installed on this computer.
 pub fn all() -> Plugins {
@@ -43,7 +35,6 @@ pub fn seating(root: Option<&std::path::Path>) -> Seating {
     Seating {
         named: settings.panels.clone(),
         on: Box::new(move |id| all.runs(&settings, id)),
-        new: crate::new_panels::on(),
     }
 }
 
@@ -115,29 +106,13 @@ impl Host for LoreHost {
     }
 
     fn takers(&self, _: &App) -> Vec<Taker> {
-        let on = lorewright_plugin_ui::is_running;
-        let old = lorewright_plugin_ui::takers(&with_views(), on);
-        crate::new_panels::takers(old)
+        crate::panels::takers()
     }
 
     fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff> {
         self.lore
             .update(cx, |l, _| l.take_query(me.0))
             .map(Handoff::Query)
-    }
-
-    fn shared_value(&self, ty: TypeId, cx: &App) -> Option<Rc<dyn Any>> {
-        self.lore.read(cx).shared.get(&ty).cloned()
-    }
-
-    fn set_shared_value(&self, ty: TypeId, value: Option<Rc<dyn Any>>, cx: &mut App) {
-        self.lore.update(cx, |l, cx| {
-            match value {
-                Some(v) => l.shared.insert(ty, v),
-                None => l.shared.remove(&ty),
-            };
-            cx.notify();
-        });
     }
 
     fn take_written(&self, cx: &mut App) -> Vec<String> {
@@ -262,22 +237,5 @@ impl Host for LoreHost {
 
     fn trait_colour(&self, name: &str) -> Hsla {
         crate::look::trait_colour(name)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    /// Panels are found by name, and follow one plugin's switch.
-    #[test]
-    fn each_panel_has_one_plugin() {
-        let mut names: Vec<_> = super::with_views()
-            .iter()
-            .flat_map(|p| p.views())
-            .map(|v| v.panel)
-            .collect();
-        let n = names.len();
-        names.sort();
-        names.dedup();
-        assert_eq!(names.len(), n, "two plugins offer the same panel");
     }
 }
