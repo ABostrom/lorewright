@@ -49,7 +49,10 @@ impl Plugin for HandoutPlugin {
     }
 
     fn uses(&self) -> Vec<Use> {
-        vec![lorewright_print_api::PAGE.used("Handouts as PDFs and pictures")]
+        vec![
+            lorewright_print_api::PAGE.used("Handouts as PDFs and pictures"),
+            lorewright_map_api::places::PICTURE.used("The map on a map handout"),
+        ]
     }
 
     fn needs(&self) -> Needs {
