@@ -4581,9 +4581,12 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4867,8 +4870,10 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "serde_json",
 ]
 
 [[package]]
@@ -4964,6 +4969,7 @@ dependencies = [
  "lorewright-panel",
  "lorewright-plugin",
  "serde_json",
+ "wit-parser",
 ]
 
 [[package]]

@@ -18,7 +18,7 @@ use lorewright_plugin_ui::{self as ui, Handoff, ViewId, tasks};
 
 use crate::env::Topics;
 use crate::view::PanelView;
-use crate::write::write;
+use crate::write::{Then, write, write_warned};
 
 /// The jobs a panel has running, by the key it gave them, and the files its user picked.
 #[derive(Default)]
@@ -51,16 +51,21 @@ impl PanelView {
     pub(crate) fn carry_out(&mut self, r: Request, window: &mut Window, cx: &mut Context<Self>) {
         let host = self.env.host.clone();
         match r {
-            Request::Change { key, change } => {
+            Request::Change { key, change, warned } => {
                 let me = cx.entity().downgrade();
-                let then = Box::new(move |result: Result<_, _>, window: &mut Window, cx: &mut App| {
+                let then: Then = Box::new(move |result: Result<_, _>, window: &mut Window, cx: &mut App| {
                     // The panel may be the one that is asking just now.
                     window.defer(cx, move |_, cx| {
                         let result = result.map(line);
                         let _ = me.update(cx, |v, cx| v.send(Event::Done { key, result }, cx));
                     });
                 });
-                write(&host, self.env.plugin_name, change, then, window, cx);
+                if warned {
+                    let result = write_warned(&host, &change, cx);
+                    then(result, window, cx);
+                } else {
+                    write(&host, self.env.plugin_name, change, then, window, cx);
+                }
             }
             Request::Undo { key } => {
                 let result = host.undo(cx);
@@ -79,10 +84,13 @@ impl PanelView {
             Request::HandView { to, name, query } => self.hand(&to, Some(&name), query, window, cx),
             Request::EditViews(edit) => host.edit_views(Box::new(move |v| v.edit(edit)), cx),
             Request::Share { topic, json } => {
-                if let Some(root) = host.root(cx) {
-                    // Its own topics only: no plugin speaks for another.
-                    let topic = format!("{}/{topic}", self.env.plugin);
-                    Topics::set(root, topic, json, cx);
+                let name = lorewright_plugin::offers()
+                    .unwrap_or_default()
+                    .topic(self.env.plugin, &topic);
+                match (name, host.root(cx)) {
+                    (Ok(topic), Some(root)) => Topics::set(root, topic, json, cx),
+                    (Err(why), _) => say(why, true, window, cx),
+                    _ => {}
                 }
             }
             Request::Start {
@@ -90,8 +98,17 @@ impl PanelView {
                 job,
                 json,
                 picked,
+                quiet,
             } => match self.jobs.paths(&picked) {
-                Ok(picked) => self.start_job(key, &job, json, picked, window, cx),
+                Ok(picked) => {
+                    let start = Start {
+                        key,
+                        json,
+                        picked,
+                        quiet,
+                    };
+                    self.start_job(&job, start, window, cx)
+                }
                 Err(why) => self.done(key, Err(why), window, cx),
             },
             Request::After { key, ms } => {
@@ -296,15 +313,13 @@ impl PanelView {
         .detach();
     }
 
-    fn start_job(
-        &mut self,
-        key: String,
-        name: &str,
-        json: String,
-        picked: Vec<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn start_job(&mut self, name: &str, start: Start, window: &mut Window, cx: &mut Context<Self>) {
+        let Start {
+            key,
+            json,
+            picked,
+            quiet,
+        } = start;
         let (Some(job), Some((vault, schema))) = (
             self.env.seats.job(self.env.plugin, name),
             self.env.host.shared_vault(cx),
@@ -343,7 +358,10 @@ impl PanelView {
             let _ = tell.try_send(Told::Done(Err(e.to_string())));
         }
         // Not the panel's task: shut, it no longer hears of the job, which runs on to its end.
-        let (host, id) = (self.env.host.clone(), tasks::start(job.about, "", cx));
+        let (host, id) = (
+            self.env.host.clone(),
+            (!quiet).then(|| tasks::start(job.about, "", cx)),
+        );
         let (me, from) = (cx.entity().downgrade(), self.env.plugin_name);
         let window = window.window_handle();
         cx.to_async()
@@ -371,6 +389,14 @@ impl PanelView {
     }
 }
 
+/// A job as a panel asked for it.
+struct Start {
+    key: String,
+    json: String,
+    picked: Vec<PathBuf>,
+    quiet: bool,
+}
+
 /// What comes from a job's thread.
 enum Told {
     Progress(String, Option<f32>),
@@ -379,10 +405,12 @@ enum Told {
     Done(Result<Answer, String>),
 }
 
-fn hear_job(told: Told, key: &str, panel: &WeakEntity<PanelView>, id: tasks::TaskId, cx: &mut App) {
+fn hear_job(told: Told, key: &str, panel: &WeakEntity<PanelView>, id: Option<tasks::TaskId>, cx: &mut App) {
     let event = match told {
         Told::Progress(line, part) => {
-            tasks::progress(id, line.clone(), part, cx);
+            if let Some(id) = id {
+                tasks::progress(id, line.clone(), part, cx);
+            }
             Event::Progress {
                 key: key.into(),
                 line,
@@ -391,8 +419,10 @@ fn hear_job(told: Told, key: &str, panel: &WeakEntity<PanelView>, id: tasks::Tas
         }
         Told::Write(..) => return,
         Told::Done(result) => {
-            let said = result.as_ref().map(|a| a.line.clone()).map_err(Clone::clone);
-            tasks::finish(id, said, cx);
+            if let Some(id) = id {
+                let said = result.as_ref().map(|a| a.line.clone()).map_err(Clone::clone);
+                tasks::finish(id, said, cx);
+            }
             Event::Done {
                 key: key.into(),
                 result,

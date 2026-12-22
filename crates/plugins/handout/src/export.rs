@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 
 use lorewright_core::Vault;
-use lorewright_plugin::Trust;
 use lorewright_plugin::clap::{self, ValueEnum};
 use lorewright_plugin::contract::{Problem, Seat};
 use lorewright_print_api as print;
@@ -95,11 +94,7 @@ pub fn write(html: &str, out: &Path, kind: Kind, paper: crate::page::Paper) -> R
 fn printed(html: &str, kind: print::Kind, paper: crate::page::Paper) -> Result<Vec<u8>, String> {
     // The page holds everything it shows, so whoever prints it needs no vault.
     let nothing = Vault::empty();
-    let seat = Seat {
-        vault: &nothing,
-        schema: None,
-        reader: Trust::Full,
-    };
+    let seat = Seat::new(&nothing, None);
     let page = print::Page {
         html: html.into(),
         kind,
