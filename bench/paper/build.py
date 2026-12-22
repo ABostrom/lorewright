@@ -267,7 +267,7 @@ def main():
     body = "\n".join(text.splitlines()[1:])
     (site / "index.md").write_text(f"---\nlayout: default\ntitle: \"{title}\"\n---\n\n# {title}\n{body}")
     shutil.copy(here / "_config.yml", site / "_config.yml")
-    for svg in res.glob("*.svg"):
+    for svg in list(res.glob("*.svg")) + list(res.parent.glob(f"{res.name}-meaning/*.svg")):
         shutil.copy(svg, site / svg.name)
     print(site / "index.md")
 
