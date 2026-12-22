@@ -1,6 +1,6 @@
 [package]
 name = "lorewright-import"
-description = "Lorewright plugin: import formats (a folder of Markdown, a JSON export)"
+description = "Lorewright plugin: import formats (a folder of Markdown, a JSON export, a Kanka campaign)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -8,4 +8,6 @@ license.workspace = true
 [dependencies]
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
+lorewright-source = { path = "../../source" }
+regex.workspace = true
 serde_json.workspace = true

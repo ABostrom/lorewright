@@ -131,7 +131,9 @@ skipped, or with `--update` set over. The change is checked and journalled like 
 
 The importers of the `import` plugin (`crates/plugins/import`) are `markdown` (a folder of `.md` files, such as an Obsidian
 vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
-`components:`) and `json` (`lore.json` from `lorewright export json`, so an export comes back in).
+`components:`), `json` (`lore.json` from `lorewright export json`, so an export comes back in) and `kanka`
+(a campaign's JSON export: links go in the fields the vault's traits have for them, the rest is written
+out in the note, and what Kanka hides goes behind the screen).
 
 ```rust
 fn importers(&self) -> Vec<Importer> {
@@ -489,7 +491,7 @@ One at a time, each as its own change:
 
 | Feature | Kind | State |
 |---|---|---|
-| Import (new) | tool | `lorewright import` is native (`crates/exchange`); `crates/plugins/import` brings its sources (a folder of Markdown, a JSON export), see [Importers](#importers) |
+| Import (new) | tool | `lorewright import` is native (`crates/exchange`); `crates/plugins/import` brings its sources (a folder of Markdown, a JSON export, a Kanka campaign), see [Importers](#importers) |
 | Export (new) | tool | `lorewright export` is native (`crates/exchange`); `crates/plugins/export` brings its formats (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |

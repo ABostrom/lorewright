@@ -339,7 +339,7 @@ pub fn read(
 }
 
 pub(crate) fn command() -> Command {
-    Command::new("import", "<importer> <source> [--opt key=value] [--update]: bring notes in from a folder or file (markdown, json, or an importer a plugin adds)", &run_import).effect(Effect::Writes).args(Args::new(&ImportArgs::command))
+    Command::new("import", "<importer> <source> [--opt key=value] [--update]: bring notes in from a folder or file (markdown, json, kanka, or an importer a plugin adds)", &run_import).effect(Effect::Writes).args(Args::new(&ImportArgs::command))
 }
 
 /// Bring notes in from a folder or file. Everything goes in as one change: checked first, refused if
@@ -347,16 +347,18 @@ pub(crate) fn command() -> Command {
 #[derive(Parser)]
 #[command(
     name = "import",
-    after_help = "Examples:\n  lorewright import markdown ../old-notes --opt trait=character --dry-run\n  lorewright import json out/json/lore.json\n  lorewright import json out/json --update"
+    after_help = "Examples:\n  lorewright import markdown ../old-notes --opt trait=character --dry-run\n  lorewright import json out/json/lore.json\n  lorewright import json out/json --update\n  lorewright import kanka my-campaign.zip --dry-run"
 )]
 struct ImportArgs {
-    /// markdown, json, or one a plugin adds. Leave it out to list them.
+    /// markdown, json, kanka, or one a plugin adds. Leave it out to list them.
     importer: Option<String>,
     /// The file or folder to read from.
     source: Option<PathBuf>,
     /// A setting for the importer (repeatable): `trait=character` for markdown's notes with no
     /// `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's
-    /// folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note|text]]`.
+    /// folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note|text]]`;
+    /// `item=artifact` to choose the trait for a kind of Kanka entry; `unpublished=yes` to keep all of
+    /// a Kanka campaign off the public site.
     #[arg(long, value_name = "key=value")]
     opt: Vec<String>,
     /// Set the fields and replace the text of notes the vault already has (otherwise they are

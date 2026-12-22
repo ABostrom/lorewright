@@ -10,7 +10,7 @@ fn fixture() -> PathBuf {
 }
 
 /// A fresh temp folder; `files` are (path, text) under it.
-fn folder(tag: &str, files: &[(&str, &str)]) -> PathBuf {
+pub(crate) fn folder(tag: &str, files: &[(&str, &str)]) -> PathBuf {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let k = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("lw-import-{tag}-{}-{k}", std::process::id()));
@@ -41,11 +41,11 @@ fn typed_vault(files: &[(&str, &str)]) -> (PathBuf, Vault, Schema) {
     (root, v, s)
 }
 
-fn opts(kv: &[(&str, &str)]) -> BTreeMap<String, String> {
+pub(crate) fn opts(kv: &[(&str, &str)]) -> BTreeMap<String, String> {
     kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
-fn field<'a>(i: &'a Imported, k: &str) -> &'a [String] {
+pub(crate) fn field<'a>(i: &'a Imported, k: &str) -> &'a [String] {
     &i.fields.iter().find(|(f, _)| f == k).unwrap().1
 }
 

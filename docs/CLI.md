@@ -323,10 +323,12 @@ entries plus an `import.js` macro. `public` (the default) follows the wiki's hid
 `markdown` reads a folder of `.md` files (an Obsidian vault, a notes folder), keeping each file's
 frontmatter and folder (`--opt trait=<trait>` for files with no `components:`, `--opt flat=yes` to
 file them where their trait usually lives, `--opt wikilinks=yes` to write their `[text](Note.md)` links
-as `[[Note|text]]`; either way they count as links); `json` reads the `lore.json` that `export json` writes.
+as `[[Note|text]]`; either way they count as links); `json` reads the `lore.json` that `export json` writes;
+`kanka` reads a campaign exported from Kanka as JSON, the zip or its folder (`--opt <kind>=<trait>`, such as
+`item=artifact`, to choose a kind's trait, `--opt unpublished=yes` for `publish: false` on every note).
 Everything goes in as one change, checked and journalled like `set`: `--dry-run` shows the diff,
 `--force` writes despite new checker errors, and `undo` takes it back. A note the vault already
-has is skipped and reported; `--update` sets its fields and replaces its text instead. Both
+has is skipped and reported; `--update` sets its fields and replaces its text instead. These
 importers come from the `import` plugin; other plugins add theirs (see [Plugins.md](Plugins.md#importers)).
 
 ## Checker fixes
