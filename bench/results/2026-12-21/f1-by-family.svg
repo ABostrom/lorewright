@@ -37,10 +37,10 @@
 <text x='140' y='163.0' font-size='12' fill='#191919' text-anchor='end'>path</text>
 <circle cx='736.0' cy='148.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>path, lorewright-text: 1 (1 to 1)</title></circle>
 <circle cx='736.0' cy='155.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>path, lorewright: 1 (1 to 1)</title></circle>
-<line x1='466.9' x2='562.4' y1='162.5' y2='162.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='514.6' cy='162.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>path, grep: 0.6222 (0.5407 to 0.7037)</title></circle>
-<line x1='466.9' x2='562.4' y1='169.5' y2='169.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='514.6' cy='169.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>path, naive-grep: 0.6222 (0.5407 to 0.7037)</title></circle>
+<line x1='475.6' x2='571.1' y1='162.5' y2='162.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='523.3' cy='162.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>path, grep: 0.637 (0.5556 to 0.7185)</title></circle>
+<line x1='475.6' x2='571.1' y1='169.5' y2='169.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='523.3' cy='169.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>path, naive-grep: 0.637 (0.5556 to 0.7185)</title></circle>
 <text x='140' y='193.0' font-size='12' fill='#191919' text-anchor='end'>neighbourhood</text>
 <circle cx='736.0' cy='178.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>neighbourhood, lorewright-text: 1 (1 to 1)</title></circle>
 <circle cx='736.0' cy='185.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>neighbourhood, lorewright: 1 (1 to 1)</title></circle>

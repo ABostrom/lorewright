@@ -8,7 +8,7 @@ Task: `{"note": "Toundkom", "field": "leadership"}`. True answer: `["Woush Laems
 Arm's answer: `["Woush Laemsim"]`
 
 ```
-$ find docs -name Toundkom.md
+$ find docs -iname Toundkom.md
 docs/Societies/Toundkom.md
 ```
 
@@ -49,7 +49,7 @@ Task: `{"a": "Sualdoux Accord", "b": "Drourkgraend Driasyrn"}`. True answer: `4`
 Arm's answer: `4`
 
 ```
-$ find docs -name 'Sualdoux Accord.md'
+$ find docs -iname 'Sualdoux Accord.md'
 docs/History/Sualdoux Accord.md
 ```
 
@@ -86,7 +86,72 @@ docs/People/Lounzyrk Thiarklox.md
 ```
 
 ```
-$ find docs -name Dendvale.md
+$ find docs -iname 'Talos Riambril.md'
+docs/People/Talos Riambril.md
+```
+
+```
+$ cat 'docs/People/Talos Riambril.md'
+---
+components: [character]
+status: draft
+affiliation:
+  - "[[Thulgraem Order]]"
+  - "[[Yredourn Compact]]"
+location: "[[Griholt]]"
+children: []
+parents: []
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Talos Riambril
+
+Talos Riambril is one of the character notes.
+
+Few remember that [[Vun Ostypum]] once held sway here.
+```
+
+```
+$ grep -rliE --include='*.md' '\[\[Talos\ Riambril(\||#|\]\])' docs
+docs/History/Sualdoux Accord.md
+docs/Societies/Thulgraem Order.md
+docs/Geography/Places/Talunford.md
+```
+
+```
+$ find docs -iname 'Lounzyrk Thiarklox.md'
+docs/People/Lounzyrk Thiarklox.md
+```
+
+```
+$ cat 'docs/People/Lounzyrk Thiarklox.md'
+---
+components: [character]
+status: draft
+affiliation:
+  - "[[Thernkald Order]]"
+location: "[[Sialdford]]"
+children:
+  - "[[Kond Yroxgaer]]"
+parents: []
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Lounzyrk Thiarklox
+
+Lounzyrk Thiarklox is one of the character notes.
+
+Its fortunes were tied to [[sualdoux accord]] for a generation. Even now Sualdoux Accord comes up.
+```
+
+```
+$ grep -rliE --include='*.md' '\[\[Lounzyrk\ Thiarklox(\||#|\]\])' docs
+docs/People/Kond Yroxgaer.md
+docs/Geography/Places/Quenousmoor.md
+```
+
+```
+$ find docs -iname Dendvale.md
 docs/Geography/Places/Dendvale.md
 ```
 
@@ -119,81 +184,7 @@ docs/Societies/Yredourn Compact.md
 docs/Geography/Regions/Menshal.md
 ```
 
-```
-$ find docs -name 'Lounzyrk Thiarklox.md'
-docs/People/Lounzyrk Thiarklox.md
-```
-
-```
-$ cat 'docs/People/Lounzyrk Thiarklox.md'
----
-components: [character]
-status: draft
-affiliation:
-  - "[[Thernkald Order]]"
-location: "[[Sialdford]]"
-children:
-  - "[[Kond Yroxgaer]]"
-parents: []
-created: 2026-01-01
-updated: 2026-01-01
----
-# Lounzyrk Thiarklox
-
-Lounzyrk Thiarklox is one of the character notes.
-
-Its fortunes were tied to [[sualdoux accord]] for a generation. Even now Sualdoux Accord comes up.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[Lounzyrk\ Thiarklox(\||#|\]\])' docs
-docs/People/Kond Yroxgaer.md
-docs/Geography/Places/Quenousmoor.md
-```
-
-```
-$ find docs -name 'Aldaefil Doutaloum.md'
-docs/People/Aldaefil Doutaloum.md
-```
-
-```
-$ cat 'docs/People/Aldaefil Doutaloum.md'
----
-components: [character]
-status: draft
-affiliation:
-  - "[[Toundkom]]"
-location: "[[Draethmoor]]"
-children:
-  - "[[Bian Biarkbar]]"
-parents:
-  - "[[Yrirkziath Raeldyth]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Aldaefil Doutaloum
-
-Aldaefil Doutaloum is one of the character notes.
-
-Its fortunes were tied to [[Coush Ostorthian]] for a generation.
-
-Travellers from [[wox yroxgaer]] still speak of it.
-
-The road toward Saelddrynd Lyrntalias is long.
-
-Travellers from [[Woush Laemsim|woush]] still speak of it.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[Aldaefil\ Doutaloum(\||#|\]\])' docs
-docs/History/Khymkes Flood.md
-docs/History/Sualdoux Accord.md
-docs/People/Yrirkziath Raeldyth.md
-docs/People/Fundmorax Curtol.md
-docs/People/Bian Biarkbar.md
-```
-
-... and 110 more commands.
+... and 119 more commands.
 
 ## fantasy-wiki / neighbourhood / naive-grep
 
@@ -201,7 +192,7 @@ Task: `{"note": "Graeldshae", "kind": "character", "depth": 2}`. True answer: `[
 Arm's answer: `["Aldirn Verythvox", "Briagril Zennand", "Brush Gymvar", "Byldbresh Curtol", "Col Khuxshoun", "Dir Dryrkmoum", "Fildmorond Tiandaldy", "Kaezild Tiandaldy", "Khi Tilostul", "Kialdsiath Thiarklox", "Lus Wousshom", "Marnlin Tesbas", "Morysh Lethour", "Ostagrar Gymvar", "Putheth Cesresh", "Quenaerk Graendkhial", "Queneldkhum Doutaloum", "Quenushond Ostorthian", "Se Lyrntalias", "Taenmys Aldaerksym", "`
 
 ```
-$ find docs -name Graeldshae.md
+$ find docs -iname Graeldshae.md
 docs/Societies/Graeldshae.md
 ```
 
@@ -247,38 +238,82 @@ docs/Geography/Places/Briasvale.md
 ```
 
 ```
-$ find docs -name 'Dir Dryrkmoum.md'
-docs/People/Dir Dryrkmoum.md
+$ find docs -iname 'Verae Delem.md'
+docs/People/Verae Delem.md
 ```
 
 ```
-$ cat 'docs/People/Dir Dryrkmoum.md'
+$ cat 'docs/People/Verae Delem.md'
+---
+components: [character]
+status: draft
+affiliation:
+  - "[[Graeldshae]]"
+location: "[[Kandholt]]"
+children: []
+parents: []
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Verae Delem
+
+Verae Delem is one of the character notes.
+
+Travellers from [[Growick|growick]] still speak of it.
+
+Its fortunes were tied to [[Khuxmim Tuldiath|khuxmim]] for a generation. Even now Khuxmim Tuldiath comes up.
+
+Few remember that [[Quenushond Ostorthian]] once held sway here. Even now Quenushond Ostorthian comes up.
+```
+
+```
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Verae\ Delem(\||\]\])' docs
+
+```
+
+```
+$ find docs -iname 'Aldirn Verythvox.md'
+docs/People/Aldirn Verythvox.md
+```
+
+```
+$ cat 'docs/People/Aldirn Verythvox.md'
 ---
 components: [character]
 status: draft
 affiliation:
   - "[[Graeldshae]]"
   - "[[Ostuxaldos Compact]]"
-location: "[[Sarmere]]"
-children: []
+location: "[[Kandholt]]"
+children:
+  - "[[Khi Tilostul]]"
+  - "[[Morysh Lethour]]"
 parents: []
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# Dir Dryrkmoum
+# Aldirn Verythvox
 
-Dir Dryrkmoum is one of the character notes.
+Aldirn Verythvox is one of the character notes.
 
-Its fortunes were tied to [[Wer Driasyrn]] for a generation.
+Travellers from [[Ostirn Tesbas]] still speak of it.
+
+Its fortunes were tied to [[Talurklon Order]] for a generation.
+
+Old songs name Draethmoor among the lost.
+
+Some say Growick was never what it claimed.
 ```
 
 ```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Dir\ Dryrkmoum(\||\]\])' docs
-
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Aldirn\ Verythvox(\||\]\])' docs
+docs/People/Khi Tilostul.md
+docs/People/Morysh Lethour.md
+docs/Societies/Ostuxaldos Compact.md
 ```
 
 ```
-$ find docs -name 'Se Lyrntalias.md'
+$ find docs -iname 'Se Lyrntalias.md'
 docs/People/Se Lyrntalias.md
 ```
 
@@ -309,36 +344,6 @@ Travellers from [[ostagrar gymvar]] still speak of it.
 
 ```
 $ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Se\ Lyrntalias(\||\]\])' docs
-
-```
-
-```
-$ find docs -name 'Taenmys Aldaerksym.md'
-docs/People/Taenmys Aldaerksym.md
-```
-
-```
-$ cat 'docs/People/Taenmys Aldaerksym.md'
----
-components: [character]
-status: draft
-affiliation:
-  - "[[Graeldshae]]"
-location: "[[Sarmere]]"
-children: []
-parents: []
-created: 2026-01-01
-updated: 2026-01-01
----
-# Taenmys Aldaerksym
-
-Taenmys Aldaerksym is one of the character notes.
-
-Its fortunes were tied to [[aldouth curtol]] for a generation.
-```
-
-```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Taenmys\ Aldaerksym(\||\]\])' docs
 
 ```
 
@@ -414,7 +419,7 @@ Task: `{"note": "Nixfuld Biarkbar", "field": "parents", "depth": 2}`. True answe
 Arm's answer: `["Fundmorax Curtol", "Piamcen Cesresh", "Quenourverix Teste"]`
 
 ```
-$ find docs -name 'Nixfuld Biarkbar.md'
+$ find docs -iname 'Nixfuld Biarkbar.md'
 docs/People/Nixfuld Biarkbar.md
 ```
 
@@ -444,7 +449,7 @@ The road toward Targour Sisoum is long.
 ```
 
 ```
-$ find docs -name 'Fundmorax Curtol.md'
+$ find docs -iname 'Fundmorax Curtol.md'
 docs/People/Fundmorax Curtol.md
 ```
 
@@ -477,7 +482,7 @@ The road toward Brush Gymvar is long.
 ```
 
 ```
-$ find docs -name 'Quenourverix Teste.md'
+$ find docs -iname 'Quenourverix Teste.md'
 docs/People/Quenourverix Teste.md
 ```
 
@@ -618,7 +623,7 @@ Task: `{"note": "Toundkom", "field": "leadership"}`. True answer: `["Woush Laems
 Arm's answer: `["Woush Laemsim"]`
 
 ```
-$ find docs -name Toundkom.md
+$ find docs -iname Toundkom.md
 docs/Societies/Toundkom.md
 ```
 
@@ -644,7 +649,7 @@ Task: `{"note": "Morounshoul Crowning"}`. True answer: `["Quenaerk Graendkhial"]
 Arm's answer: `["Quenaerk Graendkhial"]`
 
 ```
-$ find docs -name 'Morounshoul Crowning.md'
+$ find docs -iname 'Morounshoul Crowning.md'
 docs/History/Morounshoul Crowning.md
 ```
 
@@ -659,7 +664,7 @@ Task: `{"a": "Sualdoux Accord", "b": "Drourkgraend Driasyrn"}`. True answer: `4`
 Arm's answer: `4`
 
 ```
-$ find docs -name 'Sualdoux Accord.md'
+$ find docs -iname 'Sualdoux Accord.md'
 docs/History/Sualdoux Accord.md
 ```
 
@@ -696,7 +701,72 @@ docs/People/Lounzyrk Thiarklox.md
 ```
 
 ```
-$ find docs -name Dendvale.md
+$ find docs -iname 'Talos Riambril.md'
+docs/People/Talos Riambril.md
+```
+
+```
+$ cat 'docs/People/Talos Riambril.md'
+---
+components: [character]
+status: draft
+affiliation:
+  - "[[Thulgraem Order]]"
+  - "[[Yredourn Compact]]"
+location: "[[Griholt]]"
+children: []
+parents: []
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Talos Riambril
+
+Talos Riambril is one of the character notes.
+
+Few remember that [[Vun Ostypum]] once held sway here.
+```
+
+```
+$ grep -rliE --include='*.md' '\[\[Talos\ Riambril(\||#|\]\])' docs
+docs/History/Sualdoux Accord.md
+docs/Societies/Thulgraem Order.md
+docs/Geography/Places/Talunford.md
+```
+
+```
+$ find docs -iname 'Lounzyrk Thiarklox.md'
+docs/People/Lounzyrk Thiarklox.md
+```
+
+```
+$ cat 'docs/People/Lounzyrk Thiarklox.md'
+---
+components: [character]
+status: draft
+affiliation:
+  - "[[Thernkald Order]]"
+location: "[[Sialdford]]"
+children:
+  - "[[Kond Yroxgaer]]"
+parents: []
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Lounzyrk Thiarklox
+
+Lounzyrk Thiarklox is one of the character notes.
+
+Its fortunes were tied to [[sualdoux accord]] for a generation. Even now Sualdoux Accord comes up.
+```
+
+```
+$ grep -rliE --include='*.md' '\[\[Lounzyrk\ Thiarklox(\||#|\]\])' docs
+docs/People/Kond Yroxgaer.md
+docs/Geography/Places/Quenousmoor.md
+```
+
+```
+$ find docs -iname Dendvale.md
 docs/Geography/Places/Dendvale.md
 ```
 
@@ -729,81 +799,7 @@ docs/Societies/Yredourn Compact.md
 docs/Geography/Regions/Menshal.md
 ```
 
-```
-$ find docs -name 'Lounzyrk Thiarklox.md'
-docs/People/Lounzyrk Thiarklox.md
-```
-
-```
-$ cat 'docs/People/Lounzyrk Thiarklox.md'
----
-components: [character]
-status: draft
-affiliation:
-  - "[[Thernkald Order]]"
-location: "[[Sialdford]]"
-children:
-  - "[[Kond Yroxgaer]]"
-parents: []
-created: 2026-01-01
-updated: 2026-01-01
----
-# Lounzyrk Thiarklox
-
-Lounzyrk Thiarklox is one of the character notes.
-
-Its fortunes were tied to [[sualdoux accord]] for a generation. Even now Sualdoux Accord comes up.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[Lounzyrk\ Thiarklox(\||#|\]\])' docs
-docs/People/Kond Yroxgaer.md
-docs/Geography/Places/Quenousmoor.md
-```
-
-```
-$ find docs -name 'Aldaefil Doutaloum.md'
-docs/People/Aldaefil Doutaloum.md
-```
-
-```
-$ cat 'docs/People/Aldaefil Doutaloum.md'
----
-components: [character]
-status: draft
-affiliation:
-  - "[[Toundkom]]"
-location: "[[Draethmoor]]"
-children:
-  - "[[Bian Biarkbar]]"
-parents:
-  - "[[Yrirkziath Raeldyth]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Aldaefil Doutaloum
-
-Aldaefil Doutaloum is one of the character notes.
-
-Its fortunes were tied to [[Coush Ostorthian]] for a generation.
-
-Travellers from [[wox yroxgaer]] still speak of it.
-
-The road toward Saelddrynd Lyrntalias is long.
-
-Travellers from [[Woush Laemsim|woush]] still speak of it.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[Aldaefil\ Doutaloum(\||#|\]\])' docs
-docs/History/Khymkes Flood.md
-docs/History/Sualdoux Accord.md
-docs/People/Yrirkziath Raeldyth.md
-docs/People/Fundmorax Curtol.md
-docs/People/Bian Biarkbar.md
-```
-
-... and 110 more commands.
+... and 119 more commands.
 
 ## fantasy-wiki / neighbourhood / grep
 
@@ -811,7 +807,7 @@ Task: `{"note": "Graeldshae", "kind": "character", "depth": 2}`. True answer: `[
 Arm's answer: `["Aldirn Verythvox", "Briagril Zennand", "Brush Gymvar", "Byldbresh Curtol", "Col Khuxshoun", "Dir Dryrkmoum", "Fildmorond Tiandaldy", "Kaezild Tiandaldy", "Khi Tilostul", "Kialdsiath Thiarklox", "Lus Wousshom", "Marnlin Tesbas", "Morysh Lethour", "Ostagrar Gymvar", "Putheth Cesresh", "Quenaerk Graendkhial", "Queneldkhum Doutaloum", "Quenushond Ostorthian", "Se Lyrntalias", "Taenmys Aldaerksym", "`
 
 ```
-$ find docs -name Graeldshae.md
+$ find docs -iname Graeldshae.md
 docs/Societies/Graeldshae.md
 ```
 
@@ -857,38 +853,82 @@ docs/Geography/Places/Briasvale.md
 ```
 
 ```
-$ find docs -name 'Dir Dryrkmoum.md'
-docs/People/Dir Dryrkmoum.md
+$ find docs -iname 'Verae Delem.md'
+docs/People/Verae Delem.md
 ```
 
 ```
-$ cat 'docs/People/Dir Dryrkmoum.md'
+$ cat 'docs/People/Verae Delem.md'
+---
+components: [character]
+status: draft
+affiliation:
+  - "[[Graeldshae]]"
+location: "[[Kandholt]]"
+children: []
+parents: []
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Verae Delem
+
+Verae Delem is one of the character notes.
+
+Travellers from [[Growick|growick]] still speak of it.
+
+Its fortunes were tied to [[Khuxmim Tuldiath|khuxmim]] for a generation. Even now Khuxmim Tuldiath comes up.
+
+Few remember that [[Quenushond Ostorthian]] once held sway here. Even now Quenushond Ostorthian comes up.
+```
+
+```
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Verae\ Delem(\||\]\])' docs
+
+```
+
+```
+$ find docs -iname 'Aldirn Verythvox.md'
+docs/People/Aldirn Verythvox.md
+```
+
+```
+$ cat 'docs/People/Aldirn Verythvox.md'
 ---
 components: [character]
 status: draft
 affiliation:
   - "[[Graeldshae]]"
   - "[[Ostuxaldos Compact]]"
-location: "[[Sarmere]]"
-children: []
+location: "[[Kandholt]]"
+children:
+  - "[[Khi Tilostul]]"
+  - "[[Morysh Lethour]]"
 parents: []
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# Dir Dryrkmoum
+# Aldirn Verythvox
 
-Dir Dryrkmoum is one of the character notes.
+Aldirn Verythvox is one of the character notes.
 
-Its fortunes were tied to [[Wer Driasyrn]] for a generation.
+Travellers from [[Ostirn Tesbas]] still speak of it.
+
+Its fortunes were tied to [[Talurklon Order]] for a generation.
+
+Old songs name Draethmoor among the lost.
+
+Some say Growick was never what it claimed.
 ```
 
 ```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Dir\ Dryrkmoum(\||\]\])' docs
-
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Aldirn\ Verythvox(\||\]\])' docs
+docs/People/Khi Tilostul.md
+docs/People/Morysh Lethour.md
+docs/Societies/Ostuxaldos Compact.md
 ```
 
 ```
-$ find docs -name 'Se Lyrntalias.md'
+$ find docs -iname 'Se Lyrntalias.md'
 docs/People/Se Lyrntalias.md
 ```
 
@@ -919,36 +959,6 @@ Travellers from [[ostagrar gymvar]] still speak of it.
 
 ```
 $ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Se\ Lyrntalias(\||\]\])' docs
-
-```
-
-```
-$ find docs -name 'Taenmys Aldaerksym.md'
-docs/People/Taenmys Aldaerksym.md
-```
-
-```
-$ cat 'docs/People/Taenmys Aldaerksym.md'
----
-components: [character]
-status: draft
-affiliation:
-  - "[[Graeldshae]]"
-location: "[[Sarmere]]"
-children: []
-parents: []
-created: 2026-01-01
-updated: 2026-01-01
----
-# Taenmys Aldaerksym
-
-Taenmys Aldaerksym is one of the character notes.
-
-Its fortunes were tied to [[aldouth curtol]] for a generation.
-```
-
-```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Taenmys\ Aldaerksym(\||\]\])' docs
 
 ```
 
@@ -1024,7 +1034,7 @@ Task: `{"note": "Nixfuld Biarkbar", "field": "parents", "depth": 2}`. True answe
 Arm's answer: `["Fundmorax Curtol", "Piamcen Cesresh", "Quenourverix Teste"]`
 
 ```
-$ find docs -name 'Nixfuld Biarkbar.md'
+$ find docs -iname 'Nixfuld Biarkbar.md'
 docs/People/Nixfuld Biarkbar.md
 ```
 
@@ -1054,7 +1064,7 @@ The road toward Targour Sisoum is long.
 ```
 
 ```
-$ find docs -name 'Fundmorax Curtol.md'
+$ find docs -iname 'Fundmorax Curtol.md'
 docs/People/Fundmorax Curtol.md
 ```
 
@@ -1087,7 +1097,7 @@ The road toward Brush Gymvar is long.
 ```
 
 ```
-$ find docs -name 'Quenourverix Teste.md'
+$ find docs -iname 'Quenourverix Teste.md'
 docs/People/Quenourverix Teste.md
 ```
 
@@ -1400,7 +1410,7 @@ Task: `{"note": "Team Quenashyrol", "field": "leads"}`. True answer: `["Kyl Moro
 Arm's answer: `["Kyl Moroldhax", "Tiax Moushnyth"]`
 
 ```
-$ find docs -name 'Team Quenashyrol.md'
+$ find docs -iname 'Team Quenashyrol.md'
 docs/Teams/Team Quenashyrol.md
 ```
 
@@ -1443,7 +1453,7 @@ Task: `{"a": "griam_client", "b": "aldold_io"}`. True answer: `2`
 Arm's answer: `2`
 
 ```
-$ find docs -name griam_client.md
+$ find docs -iname griam_client.md
 docs/Modules/griam_client.md
 ```
 
@@ -1483,143 +1493,51 @@ docs/Decisions/ADR 992 Yrohould.md
 ```
 
 ```
-$ find docs -name 'Team Herkketh.md'
-docs/Teams/Team Herkketh.md
-```
-
-```
-$ cat 'docs/Teams/Team Herkketh.md'
----
-components: [team]
-status: draft
-members:
-  - "[[Dourosty Fiaquener]]"
-  - "[[Veroum Moushnyth]]"
-  - "[[Queneshfaem Rysvem]]"
-  - "[[Fex Fiaquener]]"
-  - "[[Talish Cyrveraern]]"
-  - "[[Talaex Sythe]]"
-  - "[[Terk Shirkher]]"
-leads:
-  - "[[Talaex Sythe]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Team Herkketh
-
-Team Herkketh is one of the team notes.
-
-This calls into [[talu_io]] on every request.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[Team\ Herkketh(\||#|\]\])' docs
-docs/Modules/osta_store.md
-docs/Modules/du_client.md
-docs/Modules/thyrn_io.md
-docs/Modules/dras_core.md
-docs/Modules/war_model.md
-docs/Modules/shem_model.md
-docs/Modules/shaer_util.md
-docs/Modules/kou_io.md
-docs/Modules/drork_client.md
-docs/Modules/los_core.md
-docs/Modules/draern_core.md
+$ find docs -iname verae_store.md
 docs/Modules/verae_store.md
-docs/Modules/khuld_util.md
-docs/Modules/griam_client.md
-docs/Modules/broun_core.md
-docs/Modules/aldeth_core.md
-docs/Modules/hond_util.md
-docs/Modules/sian_io.md
-docs/People/Terk Shirkher.md
-docs/People/Dourosty Fiaquener.md
-docs/People/Talish Cyrveraern.md
-docs/People/Talaex Sythe.md
-docs/People/Queneshfaem Rysvem.md
-docs/People/Veroum Moushnyth.md
-docs/People/Fex Fiaquener.md
-docs/Services/vond-worker.md
-docs/Services/tias-gateway.md
-docs/Services/braem-gateway.md
-docs/Decisions/ADR 090 Kundgri.md
 ```
 
 ```
-$ find docs -name 'ADR 992 Yrohould.md'
-docs/Decisions/ADR 992 Yrohould.md
-```
-
-```
-$ cat 'docs/Decisions/ADR 992 Yrohould.md'
----
-components: [decision]
-status: draft
-affects:
-  - "[[za_store]]"
-  - "[[griam_client]]"
-decided_by:
-  - "[[Biald Fiaquener]]"
-  - "[[Kermorork Aldybrol]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# ADR 992 Yrohould
-
-ADR 992 Yrohould is one of the decision notes.
-
-This calls into [[wex_client]] on every request. Even now wex_client comes up.
-
-A comment in the code points at mark_core.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[ADR\ 992\ Yrohould(\||#|\]\])' docs
-docs/Modules/yra_client.md
-```
-
-```
-$ find docs -name ca_core.md
-docs/Modules/ca_core.md
-```
-
-```
-$ cat docs/Modules/ca_core.md
+$ cat docs/Modules/verae_store.md
 ---
 components: [module]
 status: draft
 area: "[[Lish Identity]]"
 used_by:
-  - "[[brund_model]]"
-  - "[[talaes_client]]"
-  - "[[kash_model]]"
-depends_on: []
-owner: "[[Team Bryxyrex]]"
+  - "[[griam_client]]"
+  - "[[quenim_model]]"
+  - "[[sian_io]]"
+depends_on:
+  - "[[vu_store]]"
+  - "[[aldeth_core]]"
+  - "[[aldold_io]]"
+owner: "[[Team Herkketh]]"
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# ca_core
+# verae_store
 
-ca_core is one of the module notes.
+verae_store is one of the module notes.
 
-This calls into [[talas_model]] on every request. Even now talas_model comes up.
+This calls into [[ADR 789 Khoxostond]] on every request.
 
-The details are in [[Grianbaeth Migration]], which nobody has written.
+A comment in the code points at brul_util.
+
+It was split out of [[Team Lialiax]] last year.
 ```
 
 ```
-$ grep -rliE --include='*.md' '\[\[ca_core(\||#|\]\])' docs
-docs/Modules/broun.md
-docs/Modules/los_core.md
-docs/Modules/brund_model.md
+$ grep -rliE --include='*.md' '\[\[verae_store(\||#|\]\])' docs
+docs/Modules/quenim_model.md
+docs/Modules/graeld_client.md
+docs/Modules/aldold_io.md
 docs/Modules/griam_client.md
-docs/Modules/talaes_client.md
-docs/Modules/kash_model.md
+docs/Modules/aldeth_core.md
+docs/Modules/sian_io.md
+docs/Modules/vu_store.md
+docs/Services/nash-worker.md
 docs/Areas/Lish Identity.md
-docs/Decisions/ADR 583 Moraemdax.md
 ```
-
-... and 15 more commands.
 
 ## code-docs / neighbourhood / naive-grep
 
@@ -1627,7 +1545,7 @@ Task: `{"note": "Team Lialiax", "kind": "person", "depth": 2}`. True answer: `["
 Arm's answer: `["Ben Shirkher", "Drernwian Shirkher", "Dum Khushtyrk", "Hon Sythe", "Hyth Talouldveror", "Liarnbae Rysvem", "Mush Musve", "Thil Gouthostus", "Tourk Shyrnzim", "Varnpash Morixquenath"]`
 
 ```
-$ find docs -name 'Team Lialiax.md'
+$ find docs -iname 'Team Lialiax.md'
 docs/Teams/Team Lialiax.md
 ```
 
@@ -1685,113 +1603,124 @@ docs/Services/lex-gateway.md
 ```
 
 ```
-$ find docs -name lex-gateway.md
-docs/Services/lex-gateway.md
+$ find docs -iname bal_model.md
+docs/Modules/bal_model.md
 ```
 
 ```
-$ cat docs/Services/lex-gateway.md
----
-components: [service]
-status: draft
-built_from:
-  - "[[pox_store]]"
-  - "[[talu_io]]"
-  - "[[bal_model]]"
-owner: "[[Team Lialiax]]"
-apis: []
-created: 2026-01-01
-updated: 2026-01-01
----
-# lex-gateway
-
-lex-gateway is one of the service notes.
-
-Nobody is sure griam_client is still used here.
-
-This touches the hot path as well.
-```
-
-```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[lex\-gateway(\||\]\])' docs
-
-```
-
-```
-$ find docs -name kash_model.md
-docs/Modules/kash_model.md
-```
-
-```
-$ cat docs/Modules/kash_model.md
+$ cat docs/Modules/bal_model.md
 ---
 components: [module]
 status: draft
-area: "[[Ostour Search]]"
-used_by:
-  - "[[nourn_store]]"
-  - "[[bal_model]]"
+area: "[[Lish Identity]]"
+used_by: []
 depends_on:
-  - "[[zyth_client]]"
-  - "[[ca_core]]"
-  - "[[drork_client]]"
+  - "[[kash_model]]"
 owner: "[[Team Lialiax]]"
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# kash_model
+# bal_model
 
-kash_model is one of the module notes.
+bal_model is one of the module notes.
 
-This calls into [[POST hiands]] on every request.
+This calls into [[griam_client]] on every request.
 
-It was split out of [[ADR 245 Shurnbrild|adr]] last year. Even now ADR 245 Shurnbrild comes up.
-
-See [[PUT yryrs]] for the details.
-
-The old notes still mention Team Quenashyrol.
+Nobody is sure Aldyrngrind Zindhould is still used here.
 ```
 
 ```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[kash_model(\||\]\])' docs
-docs/Modules/ca_core.md
-docs/Modules/drork_client.md
-docs/Modules/nourn_store.md
-docs/Modules/zyth_client.md
-docs/Modules/bal_model.md
-docs/Areas/Ostour Search.md
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[bal_model(\||\]\])' docs
+docs/Modules/kash_model.md
+docs/People/Drernwian Shirkher.md
+docs/People/Ben Shirkher.md
+docs/APIs/POST moms.md
+docs/Services/lex-gateway.md
+docs/Areas/Lish Identity.md
+docs/Decisions/ADR 852 Liamse.md
+docs/Decisions/ADR 637 Aldarksen.md
 ```
 
 ```
-$ find docs -name 'Dum Khushtyrk.md'
-docs/People/Dum Khushtyrk.md
+$ find docs -iname mark_core.md
+docs/Modules/mark_core.md
 ```
 
 ```
-$ cat 'docs/People/Dum Khushtyrk.md'
+$ cat docs/Modules/mark_core.md
 ---
-components: [person]
+components: [module]
 status: draft
-team: "[[Team Lialiax]]"
-reviews:
-  - "[[aldou_model]]"
-  - "[[talaes_client]]"
-  - "[[pox_store]]"
+area: "[[Draes Payments]]"
+used_by:
+  - "[[hond_util]]"
+  - "[[khuld_util]]"
+  - "[[taeth_client]]"
+  - "[[zush_model]]"
+  - "[[shuld_io]]"
+depends_on: []
+owner: "[[Team Lialiax]]"
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# Dum Khushtyrk
+# mark_core
 
-Dum Khushtyrk is one of the person notes.
+mark_core is one of the module notes.
 
-The old notes still mention morosh_model.
+A comment in the code points at wex_client.
 
-This touches the blue green deploy as well.
+It was split out of [[ADR 090 Kundgri|adr]] last year.
+
+It was split out of [[aldes_core]] last year.
+
+This calls into [[viath_util|viath_util]] on every request.
 ```
 
 ```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Dum\ Khushtyrk(\||\]\])' docs
-docs/Teams/Team Lialiax.md
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[mark_core(\||\]\])' docs
+docs/Modules/taeth_client.md
+docs/Modules/zush_model.md
+docs/Modules/khuld_util.md
+docs/Modules/shuld_io.md
+docs/Modules/hond_util.md
+docs/Areas/Draes Payments.md
+docs/Decisions/ADR 637 Aldarksen.md
+```
+
+```
+$ find docs -iname ce_store.md
+docs/Modules/ce_store.md
+```
+
+```
+$ cat docs/Modules/ce_store.md
+---
+components: [module]
+status: draft
+area: "[[Kem Search]]"
+used_by: []
+depends_on: []
+owner: "[[Team Lialiax]]"
+created: 2026-01-01
+updated: 2026-01-01
+---
+# ce_store
+
+ce_store is one of the module notes.
+
+It was split out of [[Tourk Shyrnzim]] last year.
+
+This calls into [[talo_model]] on every request.
+
+It was split out of [[GET valds]] last year.
+
+This touches the write amplification as well.
+```
+
+```
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[ce_store(\||\]\])' docs
+docs/APIs/PUT yryrs.md
+docs/Areas/Kem Search.md
 ```
 
 ... and 62 more commands.
@@ -1893,7 +1822,7 @@ Task: `{"note": "gould_store", "field": "depends_on", "depth": 2}`. True answer:
 Arm's answer: `["dras_core", "land_util", "zyth_client"]`
 
 ```
-$ find docs -name gould_store.md
+$ find docs -iname gould_store.md
 docs/Modules/gould_store.md
 ```
 
@@ -1924,7 +1853,7 @@ It was split out of [[braem-gateway]] last year.
 ```
 
 ```
-$ find docs -name dras_core.md
+$ find docs -iname dras_core.md
 docs/Modules/dras_core.md
 ```
 
@@ -1956,7 +1885,7 @@ Nobody is sure vend-worker is still used here.
 ```
 
 ```
-$ find docs -name land_util.md
+$ find docs -iname land_util.md
 docs/Modules/land_util.md
 ```
 
@@ -2068,7 +1997,7 @@ Task: `{"note": "Team Quenashyrol", "field": "leads"}`. True answer: `["Kyl Moro
 Arm's answer: `["Kyl Moroldhax", "Tiax Moushnyth"]`
 
 ```
-$ find docs -name 'Team Quenashyrol.md'
+$ find docs -iname 'Team Quenashyrol.md'
 docs/Teams/Team Quenashyrol.md
 ```
 
@@ -2095,7 +2024,7 @@ Task: `{"note": "POST moms"}`. True answer: `["Tamfoul Leshesh", "braem-gateway"
 Arm's answer: `["Tamfoul Leshesh", "braem-gateway"]`
 
 ```
-$ find docs -name 'POST moms.md'
+$ find docs -iname 'POST moms.md'
 docs/APIs/POST moms.md
 ```
 
@@ -2111,7 +2040,7 @@ Task: `{"a": "griam_client", "b": "aldold_io"}`. True answer: `2`
 Arm's answer: `2`
 
 ```
-$ find docs -name griam_client.md
+$ find docs -iname griam_client.md
 docs/Modules/griam_client.md
 ```
 
@@ -2151,143 +2080,51 @@ docs/Decisions/ADR 992 Yrohould.md
 ```
 
 ```
-$ find docs -name 'Team Herkketh.md'
-docs/Teams/Team Herkketh.md
-```
-
-```
-$ cat 'docs/Teams/Team Herkketh.md'
----
-components: [team]
-status: draft
-members:
-  - "[[Dourosty Fiaquener]]"
-  - "[[Veroum Moushnyth]]"
-  - "[[Queneshfaem Rysvem]]"
-  - "[[Fex Fiaquener]]"
-  - "[[Talish Cyrveraern]]"
-  - "[[Talaex Sythe]]"
-  - "[[Terk Shirkher]]"
-leads:
-  - "[[Talaex Sythe]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Team Herkketh
-
-Team Herkketh is one of the team notes.
-
-This calls into [[talu_io]] on every request.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[Team\ Herkketh(\||#|\]\])' docs
-docs/Modules/osta_store.md
-docs/Modules/du_client.md
-docs/Modules/thyrn_io.md
-docs/Modules/dras_core.md
-docs/Modules/war_model.md
-docs/Modules/shem_model.md
-docs/Modules/shaer_util.md
-docs/Modules/kou_io.md
-docs/Modules/drork_client.md
-docs/Modules/los_core.md
-docs/Modules/draern_core.md
+$ find docs -iname verae_store.md
 docs/Modules/verae_store.md
-docs/Modules/khuld_util.md
-docs/Modules/griam_client.md
-docs/Modules/broun_core.md
-docs/Modules/aldeth_core.md
-docs/Modules/hond_util.md
-docs/Modules/sian_io.md
-docs/People/Terk Shirkher.md
-docs/People/Dourosty Fiaquener.md
-docs/People/Talish Cyrveraern.md
-docs/People/Talaex Sythe.md
-docs/People/Queneshfaem Rysvem.md
-docs/People/Veroum Moushnyth.md
-docs/People/Fex Fiaquener.md
-docs/Services/vond-worker.md
-docs/Services/tias-gateway.md
-docs/Services/braem-gateway.md
-docs/Decisions/ADR 090 Kundgri.md
 ```
 
 ```
-$ find docs -name 'ADR 992 Yrohould.md'
-docs/Decisions/ADR 992 Yrohould.md
-```
-
-```
-$ cat 'docs/Decisions/ADR 992 Yrohould.md'
----
-components: [decision]
-status: draft
-affects:
-  - "[[za_store]]"
-  - "[[griam_client]]"
-decided_by:
-  - "[[Biald Fiaquener]]"
-  - "[[Kermorork Aldybrol]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# ADR 992 Yrohould
-
-ADR 992 Yrohould is one of the decision notes.
-
-This calls into [[wex_client]] on every request. Even now wex_client comes up.
-
-A comment in the code points at mark_core.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[ADR\ 992\ Yrohould(\||#|\]\])' docs
-docs/Modules/yra_client.md
-```
-
-```
-$ find docs -name ca_core.md
-docs/Modules/ca_core.md
-```
-
-```
-$ cat docs/Modules/ca_core.md
+$ cat docs/Modules/verae_store.md
 ---
 components: [module]
 status: draft
 area: "[[Lish Identity]]"
 used_by:
-  - "[[brund_model]]"
-  - "[[talaes_client]]"
-  - "[[kash_model]]"
-depends_on: []
-owner: "[[Team Bryxyrex]]"
+  - "[[griam_client]]"
+  - "[[quenim_model]]"
+  - "[[sian_io]]"
+depends_on:
+  - "[[vu_store]]"
+  - "[[aldeth_core]]"
+  - "[[aldold_io]]"
+owner: "[[Team Herkketh]]"
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# ca_core
+# verae_store
 
-ca_core is one of the module notes.
+verae_store is one of the module notes.
 
-This calls into [[talas_model]] on every request. Even now talas_model comes up.
+This calls into [[ADR 789 Khoxostond]] on every request.
 
-The details are in [[Grianbaeth Migration]], which nobody has written.
+A comment in the code points at brul_util.
+
+It was split out of [[Team Lialiax]] last year.
 ```
 
 ```
-$ grep -rliE --include='*.md' '\[\[ca_core(\||#|\]\])' docs
-docs/Modules/broun.md
-docs/Modules/los_core.md
-docs/Modules/brund_model.md
+$ grep -rliE --include='*.md' '\[\[verae_store(\||#|\]\])' docs
+docs/Modules/quenim_model.md
+docs/Modules/graeld_client.md
+docs/Modules/aldold_io.md
 docs/Modules/griam_client.md
-docs/Modules/talaes_client.md
-docs/Modules/kash_model.md
+docs/Modules/aldeth_core.md
+docs/Modules/sian_io.md
+docs/Modules/vu_store.md
+docs/Services/nash-worker.md
 docs/Areas/Lish Identity.md
-docs/Decisions/ADR 583 Moraemdax.md
 ```
-
-... and 15 more commands.
 
 ## code-docs / neighbourhood / grep
 
@@ -2295,7 +2132,7 @@ Task: `{"note": "Team Lialiax", "kind": "person", "depth": 2}`. True answer: `["
 Arm's answer: `["Ben Shirkher", "Drernwian Shirkher", "Dum Khushtyrk", "Hon Sythe", "Hyth Talouldveror", "Liarnbae Rysvem", "Mush Musve", "Thil Gouthostus", "Tourk Shyrnzim", "Varnpash Morixquenath"]`
 
 ```
-$ find docs -name 'Team Lialiax.md'
+$ find docs -iname 'Team Lialiax.md'
 docs/Teams/Team Lialiax.md
 ```
 
@@ -2353,113 +2190,124 @@ docs/Services/lex-gateway.md
 ```
 
 ```
-$ find docs -name lex-gateway.md
-docs/Services/lex-gateway.md
+$ find docs -iname bal_model.md
+docs/Modules/bal_model.md
 ```
 
 ```
-$ cat docs/Services/lex-gateway.md
----
-components: [service]
-status: draft
-built_from:
-  - "[[pox_store]]"
-  - "[[talu_io]]"
-  - "[[bal_model]]"
-owner: "[[Team Lialiax]]"
-apis: []
-created: 2026-01-01
-updated: 2026-01-01
----
-# lex-gateway
-
-lex-gateway is one of the service notes.
-
-Nobody is sure griam_client is still used here.
-
-This touches the hot path as well.
-```
-
-```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[lex\-gateway(\||\]\])' docs
-
-```
-
-```
-$ find docs -name kash_model.md
-docs/Modules/kash_model.md
-```
-
-```
-$ cat docs/Modules/kash_model.md
+$ cat docs/Modules/bal_model.md
 ---
 components: [module]
 status: draft
-area: "[[Ostour Search]]"
-used_by:
-  - "[[nourn_store]]"
-  - "[[bal_model]]"
+area: "[[Lish Identity]]"
+used_by: []
 depends_on:
-  - "[[zyth_client]]"
-  - "[[ca_core]]"
-  - "[[drork_client]]"
+  - "[[kash_model]]"
 owner: "[[Team Lialiax]]"
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# kash_model
+# bal_model
 
-kash_model is one of the module notes.
+bal_model is one of the module notes.
 
-This calls into [[POST hiands]] on every request.
+This calls into [[griam_client]] on every request.
 
-It was split out of [[ADR 245 Shurnbrild|adr]] last year. Even now ADR 245 Shurnbrild comes up.
-
-See [[PUT yryrs]] for the details.
-
-The old notes still mention Team Quenashyrol.
+Nobody is sure Aldyrngrind Zindhould is still used here.
 ```
 
 ```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[kash_model(\||\]\])' docs
-docs/Modules/ca_core.md
-docs/Modules/drork_client.md
-docs/Modules/nourn_store.md
-docs/Modules/zyth_client.md
-docs/Modules/bal_model.md
-docs/Areas/Ostour Search.md
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[bal_model(\||\]\])' docs
+docs/Modules/kash_model.md
+docs/People/Drernwian Shirkher.md
+docs/People/Ben Shirkher.md
+docs/APIs/POST moms.md
+docs/Services/lex-gateway.md
+docs/Areas/Lish Identity.md
+docs/Decisions/ADR 852 Liamse.md
+docs/Decisions/ADR 637 Aldarksen.md
 ```
 
 ```
-$ find docs -name 'Dum Khushtyrk.md'
-docs/People/Dum Khushtyrk.md
+$ find docs -iname mark_core.md
+docs/Modules/mark_core.md
 ```
 
 ```
-$ cat 'docs/People/Dum Khushtyrk.md'
+$ cat docs/Modules/mark_core.md
 ---
-components: [person]
+components: [module]
 status: draft
-team: "[[Team Lialiax]]"
-reviews:
-  - "[[aldou_model]]"
-  - "[[talaes_client]]"
-  - "[[pox_store]]"
+area: "[[Draes Payments]]"
+used_by:
+  - "[[hond_util]]"
+  - "[[khuld_util]]"
+  - "[[taeth_client]]"
+  - "[[zush_model]]"
+  - "[[shuld_io]]"
+depends_on: []
+owner: "[[Team Lialiax]]"
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# Dum Khushtyrk
+# mark_core
 
-Dum Khushtyrk is one of the person notes.
+mark_core is one of the module notes.
 
-The old notes still mention morosh_model.
+A comment in the code points at wex_client.
 
-This touches the blue green deploy as well.
+It was split out of [[ADR 090 Kundgri|adr]] last year.
+
+It was split out of [[aldes_core]] last year.
+
+This calls into [[viath_util|viath_util]] on every request.
 ```
 
 ```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Dum\ Khushtyrk(\||\]\])' docs
-docs/Teams/Team Lialiax.md
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[mark_core(\||\]\])' docs
+docs/Modules/taeth_client.md
+docs/Modules/zush_model.md
+docs/Modules/khuld_util.md
+docs/Modules/shuld_io.md
+docs/Modules/hond_util.md
+docs/Areas/Draes Payments.md
+docs/Decisions/ADR 637 Aldarksen.md
+```
+
+```
+$ find docs -iname ce_store.md
+docs/Modules/ce_store.md
+```
+
+```
+$ cat docs/Modules/ce_store.md
+---
+components: [module]
+status: draft
+area: "[[Kem Search]]"
+used_by: []
+depends_on: []
+owner: "[[Team Lialiax]]"
+created: 2026-01-01
+updated: 2026-01-01
+---
+# ce_store
+
+ce_store is one of the module notes.
+
+It was split out of [[Tourk Shyrnzim]] last year.
+
+This calls into [[talo_model]] on every request.
+
+It was split out of [[GET valds]] last year.
+
+This touches the write amplification as well.
+```
+
+```
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[ce_store(\||\]\])' docs
+docs/APIs/PUT yryrs.md
+docs/Areas/Kem Search.md
 ```
 
 ... and 62 more commands.
@@ -2561,7 +2409,7 @@ Task: `{"note": "gould_store", "field": "depends_on", "depth": 2}`. True answer:
 Arm's answer: `["dras_core", "land_util", "zyth_client"]`
 
 ```
-$ find docs -name gould_store.md
+$ find docs -iname gould_store.md
 docs/Modules/gould_store.md
 ```
 
@@ -2592,7 +2440,7 @@ It was split out of [[braem-gateway]] last year.
 ```
 
 ```
-$ find docs -name dras_core.md
+$ find docs -iname dras_core.md
 docs/Modules/dras_core.md
 ```
 
@@ -2624,7 +2472,7 @@ Nobody is sure vend-worker is still used here.
 ```
 
 ```
-$ find docs -name land_util.md
+$ find docs -iname land_util.md
 docs/Modules/land_util.md
 ```
 
@@ -2936,7 +2784,7 @@ Task: `{"note": "Team Duldbae", "field": "leads"}`. True answer: `["Gurn Talirng
 Arm's answer: `["Gurn Talirngrael"]`
 
 ```
-$ find docs -name 'Team Duldbae.md'
+$ find docs -iname 'Team Duldbae.md'
 docs/Teams/Team Duldbae.md
 ```
 
@@ -2979,7 +2827,7 @@ Task: `{"a": "2026-10-22 Bae sync", "b": "2026-07-22 Miash sync"}`. True answer:
 Arm's answer: `2`
 
 ```
-$ find docs -name '2026-10-22 Bae sync.md'
+$ find docs -iname '2026-10-22 Bae sync.md'
 docs/Meetings/2026-10-22 Bae sync.md
 ```
 
@@ -3013,7 +2861,7 @@ docs/People/Fi Tirax.md
 ```
 
 ```
-$ find docs -name 'Zaththiar Review.md'
+$ find docs -iname 'Zaththiar Review.md'
 docs/Docs/Zaththiar Review.md
 ```
 
@@ -3051,106 +2899,82 @@ docs/Meetings/2026-10-22 Bae sync.md
 ```
 
 ```
-$ find docs -name 'Project Kyshkhul.md'
-docs/Projects/Project Kyshkhul.md
+$ find docs -iname 'Thial Forgrosh.md'
+docs/People/Thial Forgrosh.md
 ```
 
 ```
-$ cat 'docs/Projects/Project Kyshkhul.md'
----
-components: [project]
-status: draft
-owner: "[[Team Drianpiark]]"
-contributors:
-  - "[[Wyld Gryshtaeth]]"
-  - "[[Zirouth Nournvero]]"
-  - "[[Mymyrysh Grarkmorurk]]"
-  - "[[Sheth Ralyrend]]"
-meetings:
-  - "[[2026-03-24 Kurk sync]]"
-  - "[[2026-08-12 Ha sync]]"
-  - "[[2026-01-20 Khael sync]]"
-  - "[[2026-10-22 Bae sync]]"
-  - "[[2026-04-08 Lith sync]]"
-  - "[[2026-12-16 Vurk sync]]"
-  - "[[2026-07-15 Bun sync]]"
-documents:
-  - "[[Sondquenes Notes]]"
-  - "[[Veriaxgrus Guide]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Project Kyshkhul
-
-Project Kyshkhul is one of the project notes.
-
-This follows on from [[2026-05-12 Cold sync]]. Even now 2026-05-12 Cold sync comes up.
-
-This follows on from [[Ceshveran Gromkhae]].
-
-Someone mentioned Sondquenes Notes in passing.
-
-Someone mentioned Ceshveran Gromkhae in passing.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[Project\ Kyshkhul(\||#|\]\])' docs
-docs/Docs/Vyrkcaerk Plan.md
-docs/Docs/Sondquenes Notes.md
-docs/Docs/Veriaxgrus Guide.md
-docs/People/Pourn Fesdosh.md
-docs/Teams/Team Drianpiark.md
-docs/Meetings/2026-03-24 Kurk sync.md
-docs/Meetings/2026-08-12 Ha sync.md
-docs/Meetings/2026-10-22 Bae sync.md
-docs/Meetings/2026-12-16 Vurk sync.md
-docs/Meetings/2026-04-08 Lith sync.md
-docs/Meetings/2026-01-20 Khael sync.md
-docs/Meetings/2026-04-17 Ran sync.md
-docs/Meetings/2026-07-15 Bun sync.md
-```
-
-```
-$ find docs -name 'Thythkael Cymorish.md'
-docs/People/Thythkael Cymorish.md
-```
-
-```
-$ cat 'docs/People/Thythkael Cymorish.md'
+$ cat 'docs/People/Thial Forgrosh.md'
 ---
 components: [person]
 status: draft
-team: "[[Team Duldbae]]"
+aliases:
+  - Talfesh
+team: "[[Team Paekarn]]"
 reports:
-  - "[[Bymhy Gryshtaeth]]"
-manager: "[[Khoundwun Cymorish]]"
+  - "[[Dindthirn Nournvero]]"
+manager: "[[Luthaldyx Draldcus]]"
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# Thythkael Cymorish
+# Thial Forgrosh
 
-Thythkael Cymorish is one of the person notes.
+Thial Forgrosh is one of the person notes.
 
-Action items went to [[2026-10-05 Sound sync]].
+Someone mentioned Shouldbrouth Review in passing.
 
-This follows on from [[Moruxwys Notes|moruxwys]]. Even now Moruxwys Notes comes up.
+This follows on from [[Braermyth Grarkmorurk]].
 ```
 
 ```
-$ grep -rliE --include='*.md' '\[\[Thythkael\ Cymorish(\||#|\]\])' docs
-docs/Docs/Ceshosturk Plan.md
-docs/Projects/Project Cuthtalael.md
-docs/People/Khoundwun Cymorish.md
-docs/People/Bymhy Gryshtaeth.md
-docs/Teams/Team Duldbae.md
+$ grep -rliE --include='*.md' '\[\[Thial\ Forgrosh(\||#|\]\])' docs
+docs/Docs/Quenotalyr Notes.md
+docs/Docs/Sharbria Plan.md
+docs/Projects/Project Aldexcou.md
+docs/People/Dindthirn Nournvero.md
+docs/People/Luthaldyx Draldcus.md
+docs/Teams/Team Paekarn.md
+docs/Meetings/2026-05-02 Grous sync.md
 docs/Meetings/2026-10-22 Bae sync.md
-docs/Meetings/2026-01-20 Khael sync.md
-docs/Meetings/2026-01-14 Li sync.md
-docs/Meetings/2026-06-26 To sync.md
-docs/Meetings/2026-03-13 Pash sync.md
+docs/Meetings/2026-10-05 Sound sync.md
+docs/Meetings/2026-06-02 Dys sync.md
+docs/Meetings/2026-12-08 Moriand sync.md
 ```
 
-... and 15 more commands.
+```
+$ find docs -iname 'Fi Tirax.md'
+docs/People/Fi Tirax.md
+```
+
+```
+$ cat 'docs/People/Fi Tirax.md'
+---
+components: [person]
+status: draft
+reports: []
+manager: "[[Morynyraeth Gromkhae]]"
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Fi Tirax
+
+Fi Tirax is one of the person notes.
+
+Raised first by [[2026-10-22 Bae sync]].
+
+Ask 2026-11-08 Rael sync if this is still true.
+```
+
+```
+$ grep -rliE --include='*.md' '\[\[Fi\ Tirax(\||#|\]\])' docs
+docs/Projects/Project Taloure.md
+docs/People/Morynyraeth Gromkhae.md
+docs/Meetings/2026-11-08 Rael sync.md
+docs/Meetings/2026-06-11 Morirk sync.md
+docs/Meetings/2026-09-23 Hond sync.md
+```
+
+... and 9 more commands.
 
 ## team-wiki / neighbourhood / naive-grep
 
@@ -3158,7 +2982,7 @@ Task: `{"note": "Team Paekarn", "kind": "person", "depth": 2}`. True answer: `["
 Arm's answer: `["Bam Biandgrem", "Dindthirn Nournvero", "Drounostiax Talirngrael", "Fiand Gromkhae", "Giald Shouldgrou", "Gresh Grarkmorurk", "Gryrnwial Gromkhae", "Kel Cymorish", "Khin Aldouldverys", "Laexmorur Nournvero", "Luthaldyx Draldcus", "Memoras Forgrosh", "Moreth Cymorish", "Morold Noundaldiarn", "Morynyraeth Gromkhae", "Nu Foulhyn", "Ostaex Foulhyn", "Pourn Cymorish", "Pourn Fesdosh", "Ryth Shounhosh"`
 
 ```
-$ find docs -name 'Team Paekarn.md'
+$ find docs -iname 'Team Paekarn.md'
 docs/Teams/Team Paekarn.md
 ```
 
@@ -3231,7 +3055,99 @@ docs/People/Zerkthaeld Drialharn.md
 ```
 
 ```
-$ find docs -name 'Kel Cymorish.md'
+$ find docs -iname 'Pourn Cymorish.md'
+docs/People/Pourn Cymorish.md
+```
+
+```
+$ cat 'docs/People/Pourn Cymorish.md'
+---
+components: [person]
+status: draft
+team: "[[Team Paekarn]]"
+reports:
+  - "[[Toth Baendtalild]]"
+manager: "[[Zerkthaeld Drialharn]]"
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Pourn Cymorish
+
+Pourn Cymorish is one of the person notes.
+
+The old plan relied on Morkkhourk Notes.
+
+This follows on from [[Gresh Grarkmorurk]].
+
+Raised first by [[Daealdath Plan]].
+
+The details are in [[Toustaend Proposal]], which nobody has written.
+```
+
+```
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Pourn\ Cymorish(\||\]\])' docs
+docs/Docs/Rusmu Plan.md
+docs/Projects/Project Nulcial.md
+docs/Projects/Project Aldaltalyl.md
+docs/Projects/Project Queniasshuld.md
+docs/People/Toth Baendtalild.md
+docs/People/Zerkthaeld Drialharn.md
+docs/Teams/Team Paekarn.md
+docs/Meetings/2026-03-24 Kurk sync.md
+docs/Meetings/2026-04-28 Shyx sync.md
+docs/Meetings/2026-06-10 Verian sync.md
+docs/Meetings/2026-09-27 Osty sync.md
+docs/Meetings/2026-09-07 Lirk sync.md
+```
+
+```
+$ find docs -iname 'Pourn Fesdosh.md'
+docs/People/Pourn Fesdosh.md
+```
+
+```
+$ cat 'docs/People/Pourn Fesdosh.md'
+---
+components: [person]
+status: draft
+team: "[[Team Paekarn]]"
+reports:
+  - "[[Ryth Shounhosh]]"
+manager: "[[Zerkthaeld Drialharn]]"
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Pourn Fesdosh
+
+Pourn Fesdosh is one of the person notes.
+
+Raised first by [[Project Kyshkhul]].
+
+Action items went to [[2026-07-22 Miash sync|2026-07-22]].
+```
+
+```
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Pourn\ Fesdosh(\||\]\])' docs
+docs/Docs/Ostiarkhiarn Notes.md
+docs/Docs/Fyldwal Notes.md
+docs/Docs/Shouldbrouth Review.md
+docs/Docs/Rialzith Notes.md
+docs/People/Ryth Shounhosh.md
+docs/People/Zerkthaeld Drialharn.md
+docs/Teams/Team Paekarn.md
+docs/Meetings/2026-10-18 Dirk sync.md
+docs/Meetings/2026-04-03 Sern sync.md
+docs/Meetings/2026-03-13 Pash sync.md
+docs/Meetings/2026-01-13 Raer sync.md
+docs/Meetings/2026-09-23 Hond sync.md
+docs/Meetings/2026-06-18 Quenynd sync.md
+docs/Meetings/2026-11-04 Mex sync.md
+docs/Meetings/2026-07-25 Pyl sync.md
+docs/Meetings/2026-09-13 Bri sync.md
+```
+
+```
+$ find docs -iname 'Kel Cymorish.md'
 docs/People/Kel Cymorish.md
 ```
 
@@ -3267,93 +3183,6 @@ docs/Meetings/2026-04-08 Lith sync.md
 docs/Meetings/2026-06-16 Ostim sync.md
 docs/Meetings/2026-06-12 Morould sync.md
 docs/Meetings/2026-07-15 Bun sync.md
-```
-
-```
-$ find docs -name 'Bam Biandgrem.md'
-docs/People/Bam Biandgrem.md
-```
-
-```
-$ cat 'docs/People/Bam Biandgrem.md'
----
-components: [person]
-status: draft
-team: "[[Team Paekarn]]"
-reports: []
-manager: "[[Morold Noundaldiarn]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Bam Biandgrem
-
-Bam Biandgrem is one of the person notes.
-
-Raised first by [[Ki Foulhyn]].
-
-Action items went to [[graex tirax]].
-
-This follows on from [[Thour Baendtalild]]. Even now Thour Baendtalild comes up.
-
-Action items went to [[2026-07-25 Pyl sync]].
-
-The details are in [[Shyldbol Retro]], which nobody has written.
-```
-
-```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Bam\ Biandgrem(\||\]\])' docs
-docs/Projects/Project Doveraex.md
-docs/People/Morold Noundaldiarn.md
-docs/Teams/Team Paekarn.md
-docs/Meetings/2026-06-26 To sync.md
-docs/Meetings/2026-12-28 Miax sync.md
-docs/Meetings/2026-10-23 Grund sync.md
-```
-
-```
-$ find docs -name 'Wyld Gryshtaeth.md'
-docs/People/Wyld Gryshtaeth.md
-```
-
-```
-$ cat 'docs/People/Wyld Gryshtaeth.md'
----
-components: [person]
-status: draft
-team: "[[Team Paekarn]]"
-reports:
-  - "[[Gresh Grarkmorurk]]"
-manager: "[[Zerkthaeld Drialharn]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Wyld Gryshtaeth
-
-Wyld Gryshtaeth is one of the person notes.
-
-Action items went to [[Graex Tirax|graex]].
-
-This follows on from [[Braermyth Grarkmorurk|braermyth]]. Even now Braermyth Grarkmorurk comes up.
-
-Raised first by [[weraldar plan]]. Even now Weraldar Plan comes up.
-```
-
-```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Wyld\ Gryshtaeth(\||\]\])' docs
-docs/Docs/Polran Plan.md
-docs/Docs/Drerkaldian Notes.md
-docs/Projects/Project Kyshkhul.md
-docs/People/Gresh Grarkmorurk.md
-docs/People/Zerkthaeld Drialharn.md
-docs/Teams/Team Paekarn.md
-docs/Meetings/2026-10-01 Talaern sync.md
-docs/Meetings/2026-05-02 Grous sync.md
-docs/Meetings/2026-04-08 Lith sync.md
-docs/Meetings/2026-09-12 Fyrk sync.md
-docs/Meetings/2026-03-22 Zyr sync.md
-docs/Meetings/2026-10-08 Zourn sync.md
-docs/Meetings/2026-07-15 Bun sync.md
-docs/Meetings/2026-12-13 Mun sync.md
 ```
 
 ... and 53 more commands.
@@ -3433,7 +3262,7 @@ Task: `{"note": "Hosh Shandvias", "field": "manager", "depth": 2}`. True answer:
 Arm's answer: `["Luthaldyx Draldcus"]`
 
 ```
-$ find docs -name 'Hosh Shandvias.md'
+$ find docs -iname 'Hosh Shandvias.md'
 docs/People/Hosh Shandvias.md
 ```
 
@@ -3458,7 +3287,7 @@ The details are in [[Moriarmoround Proposal]], which nobody has written.
 ```
 
 ```
-$ find docs -name 'Luthaldyx Draldcus.md'
+$ find docs -iname 'Luthaldyx Draldcus.md'
 docs/People/Luthaldyx Draldcus.md
 ```
 
@@ -3605,7 +3434,7 @@ Task: `{"note": "Team Duldbae", "field": "leads"}`. True answer: `["Gurn Talirng
 Arm's answer: `["Gurn Talirngrael"]`
 
 ```
-$ find docs -name 'Team Duldbae.md'
+$ find docs -iname 'Team Duldbae.md'
 docs/Teams/Team Duldbae.md
 ```
 
@@ -3629,7 +3458,7 @@ Task: `{"note": "Fi Tirax"}`. True answer: `["2026-06-11 Morirk sync", "2026-09-
 Arm's answer: `["2026-06-11 Morirk sync", "2026-09-23 Hond sync", "2026-11-08 Rael sync", "Morynyraeth Gromkhae", "Project Taloure"]`
 
 ```
-$ find docs -name 'Fi Tirax.md'
+$ find docs -iname 'Fi Tirax.md'
 docs/People/Fi Tirax.md
 ```
 
@@ -3648,7 +3477,7 @@ Task: `{"a": "2026-10-22 Bae sync", "b": "2026-07-22 Miash sync"}`. True answer:
 Arm's answer: `2`
 
 ```
-$ find docs -name '2026-10-22 Bae sync.md'
+$ find docs -iname '2026-10-22 Bae sync.md'
 docs/Meetings/2026-10-22 Bae sync.md
 ```
 
@@ -3682,7 +3511,7 @@ docs/People/Fi Tirax.md
 ```
 
 ```
-$ find docs -name 'Zaththiar Review.md'
+$ find docs -iname 'Zaththiar Review.md'
 docs/Docs/Zaththiar Review.md
 ```
 
@@ -3720,106 +3549,82 @@ docs/Meetings/2026-10-22 Bae sync.md
 ```
 
 ```
-$ find docs -name 'Project Kyshkhul.md'
-docs/Projects/Project Kyshkhul.md
+$ find docs -iname 'Thial Forgrosh.md'
+docs/People/Thial Forgrosh.md
 ```
 
 ```
-$ cat 'docs/Projects/Project Kyshkhul.md'
----
-components: [project]
-status: draft
-owner: "[[Team Drianpiark]]"
-contributors:
-  - "[[Wyld Gryshtaeth]]"
-  - "[[Zirouth Nournvero]]"
-  - "[[Mymyrysh Grarkmorurk]]"
-  - "[[Sheth Ralyrend]]"
-meetings:
-  - "[[2026-03-24 Kurk sync]]"
-  - "[[2026-08-12 Ha sync]]"
-  - "[[2026-01-20 Khael sync]]"
-  - "[[2026-10-22 Bae sync]]"
-  - "[[2026-04-08 Lith sync]]"
-  - "[[2026-12-16 Vurk sync]]"
-  - "[[2026-07-15 Bun sync]]"
-documents:
-  - "[[Sondquenes Notes]]"
-  - "[[Veriaxgrus Guide]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Project Kyshkhul
-
-Project Kyshkhul is one of the project notes.
-
-This follows on from [[2026-05-12 Cold sync]]. Even now 2026-05-12 Cold sync comes up.
-
-This follows on from [[Ceshveran Gromkhae]].
-
-Someone mentioned Sondquenes Notes in passing.
-
-Someone mentioned Ceshveran Gromkhae in passing.
-```
-
-```
-$ grep -rliE --include='*.md' '\[\[Project\ Kyshkhul(\||#|\]\])' docs
-docs/Docs/Vyrkcaerk Plan.md
-docs/Docs/Sondquenes Notes.md
-docs/Docs/Veriaxgrus Guide.md
-docs/People/Pourn Fesdosh.md
-docs/Teams/Team Drianpiark.md
-docs/Meetings/2026-03-24 Kurk sync.md
-docs/Meetings/2026-08-12 Ha sync.md
-docs/Meetings/2026-10-22 Bae sync.md
-docs/Meetings/2026-12-16 Vurk sync.md
-docs/Meetings/2026-04-08 Lith sync.md
-docs/Meetings/2026-01-20 Khael sync.md
-docs/Meetings/2026-04-17 Ran sync.md
-docs/Meetings/2026-07-15 Bun sync.md
-```
-
-```
-$ find docs -name 'Thythkael Cymorish.md'
-docs/People/Thythkael Cymorish.md
-```
-
-```
-$ cat 'docs/People/Thythkael Cymorish.md'
+$ cat 'docs/People/Thial Forgrosh.md'
 ---
 components: [person]
 status: draft
-team: "[[Team Duldbae]]"
+aliases:
+  - Talfesh
+team: "[[Team Paekarn]]"
 reports:
-  - "[[Bymhy Gryshtaeth]]"
-manager: "[[Khoundwun Cymorish]]"
+  - "[[Dindthirn Nournvero]]"
+manager: "[[Luthaldyx Draldcus]]"
 created: 2026-01-01
 updated: 2026-01-01
 ---
-# Thythkael Cymorish
+# Thial Forgrosh
 
-Thythkael Cymorish is one of the person notes.
+Thial Forgrosh is one of the person notes.
 
-Action items went to [[2026-10-05 Sound sync]].
+Someone mentioned Shouldbrouth Review in passing.
 
-This follows on from [[Moruxwys Notes|moruxwys]]. Even now Moruxwys Notes comes up.
+This follows on from [[Braermyth Grarkmorurk]].
 ```
 
 ```
-$ grep -rliE --include='*.md' '\[\[Thythkael\ Cymorish(\||#|\]\])' docs
-docs/Docs/Ceshosturk Plan.md
-docs/Projects/Project Cuthtalael.md
-docs/People/Khoundwun Cymorish.md
-docs/People/Bymhy Gryshtaeth.md
-docs/Teams/Team Duldbae.md
+$ grep -rliE --include='*.md' '\[\[Thial\ Forgrosh(\||#|\]\])' docs
+docs/Docs/Quenotalyr Notes.md
+docs/Docs/Sharbria Plan.md
+docs/Projects/Project Aldexcou.md
+docs/People/Dindthirn Nournvero.md
+docs/People/Luthaldyx Draldcus.md
+docs/Teams/Team Paekarn.md
+docs/Meetings/2026-05-02 Grous sync.md
 docs/Meetings/2026-10-22 Bae sync.md
-docs/Meetings/2026-01-20 Khael sync.md
-docs/Meetings/2026-01-14 Li sync.md
-docs/Meetings/2026-06-26 To sync.md
-docs/Meetings/2026-03-13 Pash sync.md
+docs/Meetings/2026-10-05 Sound sync.md
+docs/Meetings/2026-06-02 Dys sync.md
+docs/Meetings/2026-12-08 Moriand sync.md
 ```
 
-... and 15 more commands.
+```
+$ find docs -iname 'Fi Tirax.md'
+docs/People/Fi Tirax.md
+```
+
+```
+$ cat 'docs/People/Fi Tirax.md'
+---
+components: [person]
+status: draft
+reports: []
+manager: "[[Morynyraeth Gromkhae]]"
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Fi Tirax
+
+Fi Tirax is one of the person notes.
+
+Raised first by [[2026-10-22 Bae sync]].
+
+Ask 2026-11-08 Rael sync if this is still true.
+```
+
+```
+$ grep -rliE --include='*.md' '\[\[Fi\ Tirax(\||#|\]\])' docs
+docs/Projects/Project Taloure.md
+docs/People/Morynyraeth Gromkhae.md
+docs/Meetings/2026-11-08 Rael sync.md
+docs/Meetings/2026-06-11 Morirk sync.md
+docs/Meetings/2026-09-23 Hond sync.md
+```
+
+... and 9 more commands.
 
 ## team-wiki / neighbourhood / grep
 
@@ -3827,7 +3632,7 @@ Task: `{"note": "Team Paekarn", "kind": "person", "depth": 2}`. True answer: `["
 Arm's answer: `["Bam Biandgrem", "Dindthirn Nournvero", "Drounostiax Talirngrael", "Fiand Gromkhae", "Giald Shouldgrou", "Gresh Grarkmorurk", "Gryrnwial Gromkhae", "Kel Cymorish", "Khin Aldouldverys", "Laexmorur Nournvero", "Luthaldyx Draldcus", "Memoras Forgrosh", "Moreth Cymorish", "Morold Noundaldiarn", "Morynyraeth Gromkhae", "Nu Foulhyn", "Ostaex Foulhyn", "Pourn Cymorish", "Pourn Fesdosh", "Ryth Shounhosh"`
 
 ```
-$ find docs -name 'Team Paekarn.md'
+$ find docs -iname 'Team Paekarn.md'
 docs/Teams/Team Paekarn.md
 ```
 
@@ -3900,7 +3705,99 @@ docs/People/Zerkthaeld Drialharn.md
 ```
 
 ```
-$ find docs -name 'Kel Cymorish.md'
+$ find docs -iname 'Pourn Cymorish.md'
+docs/People/Pourn Cymorish.md
+```
+
+```
+$ cat 'docs/People/Pourn Cymorish.md'
+---
+components: [person]
+status: draft
+team: "[[Team Paekarn]]"
+reports:
+  - "[[Toth Baendtalild]]"
+manager: "[[Zerkthaeld Drialharn]]"
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Pourn Cymorish
+
+Pourn Cymorish is one of the person notes.
+
+The old plan relied on Morkkhourk Notes.
+
+This follows on from [[Gresh Grarkmorurk]].
+
+Raised first by [[Daealdath Plan]].
+
+The details are in [[Toustaend Proposal]], which nobody has written.
+```
+
+```
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Pourn\ Cymorish(\||\]\])' docs
+docs/Docs/Rusmu Plan.md
+docs/Projects/Project Nulcial.md
+docs/Projects/Project Aldaltalyl.md
+docs/Projects/Project Queniasshuld.md
+docs/People/Toth Baendtalild.md
+docs/People/Zerkthaeld Drialharn.md
+docs/Teams/Team Paekarn.md
+docs/Meetings/2026-03-24 Kurk sync.md
+docs/Meetings/2026-04-28 Shyx sync.md
+docs/Meetings/2026-06-10 Verian sync.md
+docs/Meetings/2026-09-27 Osty sync.md
+docs/Meetings/2026-09-07 Lirk sync.md
+```
+
+```
+$ find docs -iname 'Pourn Fesdosh.md'
+docs/People/Pourn Fesdosh.md
+```
+
+```
+$ cat 'docs/People/Pourn Fesdosh.md'
+---
+components: [person]
+status: draft
+team: "[[Team Paekarn]]"
+reports:
+  - "[[Ryth Shounhosh]]"
+manager: "[[Zerkthaeld Drialharn]]"
+created: 2026-01-01
+updated: 2026-01-01
+---
+# Pourn Fesdosh
+
+Pourn Fesdosh is one of the person notes.
+
+Raised first by [[Project Kyshkhul]].
+
+Action items went to [[2026-07-22 Miash sync|2026-07-22]].
+```
+
+```
+$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Pourn\ Fesdosh(\||\]\])' docs
+docs/Docs/Ostiarkhiarn Notes.md
+docs/Docs/Fyldwal Notes.md
+docs/Docs/Shouldbrouth Review.md
+docs/Docs/Rialzith Notes.md
+docs/People/Ryth Shounhosh.md
+docs/People/Zerkthaeld Drialharn.md
+docs/Teams/Team Paekarn.md
+docs/Meetings/2026-10-18 Dirk sync.md
+docs/Meetings/2026-04-03 Sern sync.md
+docs/Meetings/2026-03-13 Pash sync.md
+docs/Meetings/2026-01-13 Raer sync.md
+docs/Meetings/2026-09-23 Hond sync.md
+docs/Meetings/2026-06-18 Quenynd sync.md
+docs/Meetings/2026-11-04 Mex sync.md
+docs/Meetings/2026-07-25 Pyl sync.md
+docs/Meetings/2026-09-13 Bri sync.md
+```
+
+```
+$ find docs -iname 'Kel Cymorish.md'
 docs/People/Kel Cymorish.md
 ```
 
@@ -3936,93 +3833,6 @@ docs/Meetings/2026-04-08 Lith sync.md
 docs/Meetings/2026-06-16 Ostim sync.md
 docs/Meetings/2026-06-12 Morould sync.md
 docs/Meetings/2026-07-15 Bun sync.md
-```
-
-```
-$ find docs -name 'Bam Biandgrem.md'
-docs/People/Bam Biandgrem.md
-```
-
-```
-$ cat 'docs/People/Bam Biandgrem.md'
----
-components: [person]
-status: draft
-team: "[[Team Paekarn]]"
-reports: []
-manager: "[[Morold Noundaldiarn]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Bam Biandgrem
-
-Bam Biandgrem is one of the person notes.
-
-Raised first by [[Ki Foulhyn]].
-
-Action items went to [[graex tirax]].
-
-This follows on from [[Thour Baendtalild]]. Even now Thour Baendtalild comes up.
-
-Action items went to [[2026-07-25 Pyl sync]].
-
-The details are in [[Shyldbol Retro]], which nobody has written.
-```
-
-```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Bam\ Biandgrem(\||\]\])' docs
-docs/Projects/Project Doveraex.md
-docs/People/Morold Noundaldiarn.md
-docs/Teams/Team Paekarn.md
-docs/Meetings/2026-06-26 To sync.md
-docs/Meetings/2026-12-28 Miax sync.md
-docs/Meetings/2026-10-23 Grund sync.md
-```
-
-```
-$ find docs -name 'Wyld Gryshtaeth.md'
-docs/People/Wyld Gryshtaeth.md
-```
-
-```
-$ cat 'docs/People/Wyld Gryshtaeth.md'
----
-components: [person]
-status: draft
-team: "[[Team Paekarn]]"
-reports:
-  - "[[Gresh Grarkmorurk]]"
-manager: "[[Zerkthaeld Drialharn]]"
-created: 2026-01-01
-updated: 2026-01-01
----
-# Wyld Gryshtaeth
-
-Wyld Gryshtaeth is one of the person notes.
-
-Action items went to [[Graex Tirax|graex]].
-
-This follows on from [[Braermyth Grarkmorurk|braermyth]]. Even now Braermyth Grarkmorurk comes up.
-
-Raised first by [[weraldar plan]]. Even now Weraldar Plan comes up.
-```
-
-```
-$ grep -rliE --include='*.md' '^(\s+- |[a-z_]+: )"\[\[Wyld\ Gryshtaeth(\||\]\])' docs
-docs/Docs/Polran Plan.md
-docs/Docs/Drerkaldian Notes.md
-docs/Projects/Project Kyshkhul.md
-docs/People/Gresh Grarkmorurk.md
-docs/People/Zerkthaeld Drialharn.md
-docs/Teams/Team Paekarn.md
-docs/Meetings/2026-10-01 Talaern sync.md
-docs/Meetings/2026-05-02 Grous sync.md
-docs/Meetings/2026-04-08 Lith sync.md
-docs/Meetings/2026-09-12 Fyrk sync.md
-docs/Meetings/2026-03-22 Zyr sync.md
-docs/Meetings/2026-10-08 Zourn sync.md
-docs/Meetings/2026-07-15 Bun sync.md
-docs/Meetings/2026-12-13 Mun sync.md
 ```
 
 ... and 53 more commands.
@@ -4102,7 +3912,7 @@ Task: `{"note": "Hosh Shandvias", "field": "manager", "depth": 2}`. True answer:
 Arm's answer: `["Luthaldyx Draldcus"]`
 
 ```
-$ find docs -name 'Hosh Shandvias.md'
+$ find docs -iname 'Hosh Shandvias.md'
 docs/People/Hosh Shandvias.md
 ```
 
@@ -4127,7 +3937,7 @@ The details are in [[Moriarmoround Proposal]], which nobody has written.
 ```
 
 ```
-$ find docs -name 'Luthaldyx Draldcus.md'
+$ find docs -iname 'Luthaldyx Draldcus.md'
 docs/People/Luthaldyx Draldcus.md
 ```
 

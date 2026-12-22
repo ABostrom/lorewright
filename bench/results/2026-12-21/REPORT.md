@@ -1,19 +1,19 @@
 # Lorewright benchmark report
 
-Lorewright `lorewright 0.1.0` (commit `dd0c53c`), run 2026-12-21 23:59:10. Profiles: fantasy-wiki, code-docs, team-wiki. Sizes: 200, 1000, 5000 notes. Seeds: 1, 2, 3. 5 tasks per family per vault. Tokens: o200k_base (gpt-tokenizer). Machine: Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39.
+Lorewright `lorewright 0.1.0` (commit `6182860`), run 2026-12-22 10:31:30. Profiles: fantasy-wiki, code-docs, team-wiki. Sizes: 200, 1000, 5000 notes. Seeds: 1, 2, 3. 5 tasks per family per vault. Tokens: o200k_base (gpt-tokenizer). Machine: Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39.
 
 ## Headline
 
 | arm | tasks | mean F1 (95% CI) | exactly right | tokens read, total | median tokens per task | commands | seconds |
 |---|---|---|---|---|---|---|---|
-| lorewright-text | 1107 | 1.000 (1.000 to 1.000) | 100.0% | 248,577 | 86 | 1,320 | 55.1 |
-| lorewright | 1107 | 1.000 (1.000 to 1.000) | 100.0% | 504,254 | 137 | 1,320 | 54.8 |
-| grep | 1107 | 0.953 (0.941 to 0.965) | 95.3% | 5,324,916 | 364 | 40,111 | 302.8 |
-| naive-grep | 1107 | 0.895 (0.878 to 0.912) | 85.1% | 5,426,226 | 378 | 40,111 | 302.4 |
+| lorewright-text | 1107 | 1.000 (1.000 to 1.000) | 100.0% | 248,577 | 86 | 1,320 | 61.5 |
+| lorewright | 1107 | 1.000 (1.000 to 1.000) | 100.0% | 504,254 | 137 | 1,320 | 61.2 |
+| grep | 1107 | 0.955 (0.942 to 0.967) | 95.5% | 5,401,837 | 364 | 40,662 | 329.7 |
+| naive-grep | 1107 | 0.897 (0.881 to 0.913) | 85.3% | 5,503,147 | 378 | 40,662 | 328.3 |
 
 Per task, careful grep read a median **3.8x** the tokens Lorewright did (95% CI 3.5x to 4.1x; geometric mean 6.4x; Wilcoxon signed-rank p < 0.0001, n = 1107), reading Lorewright's text output. Lorewright read less on 863 tasks, grep on 241.
 
-In total over every task, careful grep read **21.4x** the tokens and ran 30.4x the commands. The total is driven by the multi-hop questions, where grep has to walk links one note at a time; the per-task median is the typical single question.
+In total over every task, careful grep read **21.7x** the tokens and ran 30.8x the commands. The total is driven by the multi-hop questions, where grep has to walk links one note at a time; the per-task median is the typical single question.
 
 Counting Lorewright's wordier `--json` output instead: **2.7x** (95% CI 2.5x to 2.9x; geometric mean 3.7x; p < 0.0001).
 
@@ -24,7 +24,7 @@ Simple: one note or one search (lookup, who links here, a phrase, a two-field fi
 | level | median tokens, lorewright-text | median tokens, lorewright | median tokens, grep | median tokens, naive-grep | F1, lorewright-text | F1, lorewright | F1, grep | F1, naive-grep | grep / Lorewright tokens (95% CI) | p |
 |---|---|---|---|---|---|---|---|---|---|---|
 | simple | 51 | 76 | 146 | 142 | 1.000 | 1.000 | 1.000 | 0.984 | 2.0x (1.3x to 2.8x) | < 0.0001 |
-| multi-hop | 112 | 190 | 6,022 | 6,022 | 1.000 | 1.000 | 0.874 | 0.874 | 16.0x (12.9x to 23.2x) | < 0.0001 |
+| multi-hop | 112 | 190 | 6,022 | 6,022 | 1.000 | 1.000 | 0.879 | 0.879 | 16.4x (13.1x to 24.7x) | < 0.0001 |
 | vault-wide | 60 | 92 | 136 | 110 | 1.000 | 1.000 | 0.995 | 0.652 | 2.2x (2.1x to 2.3x) | < 0.0001 |
 
 ## By task family
@@ -39,7 +39,7 @@ Each arm's cell: median tokens per task / median commands per task / mean F1.
 |---|---|---|---|---|---|---|
 | lookup | 42 / 1 / 1.000 | 58 / 1 / 1.000 | 141 / 2 / 1.000 | 141 / 2 / 1.000 | 3.3x (3.2x to 3.4x) | < 0.0001 |
 | refs | 111 / 1 / 1.000 | 176 / 1 / 1.000 | 99 / 2 / 1.000 | 87 / 2 / 0.937 | 0.97x (0.92x to 0.99x) | 0.0776 |
-| path | 93 / 1 / 1.000 | 172 / 1 / 1.000 | 20,250 / 226 / 0.622 | 20,250 / 226 / 0.622 | 241.2x (148.5x to 303.8x) | < 0.0001 |
+| path | 93 / 1 / 1.000 | 172 / 1 / 1.000 | 20,557 / 191 / 0.637 | 20,557 / 191 / 0.637 | 221.0x (171.1x to 324.1x) | < 0.0001 |
 | neighbourhood | 410 / 1 / 1.000 | 1,223 / 1 / 1.000 | 7,304 / 56 / 1.000 | 7,304 / 56 / 1.000 | 17.3x (15.3x to 23.2x) | < 0.0001 |
 | filter | 40 / 1 / 1.000 | 63 / 1 / 1.000 | 2,973 / 3 / 1.000 | 2,973 / 3 / 1.000 | 71.0x (63.6x to 82.8x) | < 0.0001 |
 | ancestors | 89 / 2 / 1.000 | 122 / 2 / 1.000 | 413 / 4 / 1.000 | 413 / 4 / 1.000 | 4.5x (4.3x to 4.7x) | < 0.0001 |
@@ -53,17 +53,17 @@ Each arm's cell: median tokens per task / median commands per task / mean F1.
 
 | notes | grep / Lorewright tokens, simple | grep / Lorewright tokens, multi-hop | grep / Lorewright tokens, vault-wide | F1, lorewright-text | F1, lorewright | F1, grep | F1, naive-grep |
 |---|---|---|---|---|---|---|---|
-| 200 | 2.0x (1.1x to 2.9x) | 15.3x (10.0x to 22.8x) | 2.3x (2.1x to 2.6x) | 1.000 | 1.000 | 0.995 | 0.937 |
-| 1,000 | 1.9x (1.1x to 3.1x) | 16.0x (9.5x to 35.0x) | 2.2x (2.1x to 2.3x) | 1.000 | 1.000 | 0.959 | 0.908 |
+| 200 | 2.0x (1.1x to 2.9x) | 15.3x (10.1x to 20.2x) | 2.3x (2.1x to 2.6x) | 1.000 | 1.000 | 0.998 | 0.939 |
+| 1,000 | 1.9x (1.1x to 3.1x) | 16.0x (9.5x to 35.0x) | 2.2x (2.1x to 2.3x) | 1.000 | 1.000 | 0.962 | 0.911 |
 | 5,000 | 2.1x (1.1x to 2.9x) | 17.7x (9.4x to 38.5x) | 2.2x (2.0x to 2.3x) | 1.000 | 1.000 | 0.905 | 0.841 |
 
 ## By kind of knowledge base
 
 | profile | F1, lorewright-text | F1, lorewright | F1, grep | F1, naive-grep | grep / Lorewright tokens (95% CI) | p |
 |---|---|---|---|---|---|---|
-| code-docs | 1.000 | 1.000 | 0.957 | 0.899 | 4.0x (3.2x to 4.7x) | < 0.0001 |
+| code-docs | 1.000 | 1.000 | 0.959 | 0.902 | 4.0x (3.2x to 4.7x) | < 0.0001 |
 | fantasy-wiki | 1.000 | 1.000 | 0.957 | 0.894 | 3.9x (3.5x to 4.3x) | < 0.0001 |
-| team-wiki | 1.000 | 1.000 | 0.946 | 0.893 | 3.7x (3.2x to 4.1x) | < 0.0001 |
+| team-wiki | 1.000 | 1.000 | 0.949 | 0.895 | 3.7x (3.2x to 4.1x) | < 0.0001 |
 
 ## Speed and memory
 
