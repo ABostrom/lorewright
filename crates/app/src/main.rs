@@ -22,6 +22,7 @@ mod search;
 mod settings_view;
 mod state;
 mod switcher;
+mod sync;
 mod tasks_bar;
 #[cfg(test)]
 mod typing_tests;
@@ -122,6 +123,8 @@ pub struct Workspace {
     check_waiting: bool,
     /// The top bar is hidden; its menu sits in the bottom bar.
     top_bar_hidden: bool,
+    /// Keeps the vault in step with git for the 2.0 panels.
+    _sync: Entity<sync::Keeper>,
     _subs: Vec<Subscription>,
 }
 
@@ -251,6 +254,8 @@ impl Workspace {
             }),
         ]);
 
+        let sync = cx.new(|cx| sync::Keeper::new(lore.clone(), cx));
+
         // However the app closes, what was typed goes in first.
         let closing = lore.clone();
         cx.on_app_quit(move |_, cx| {
@@ -331,6 +336,7 @@ impl Workspace {
             in_background: !window.is_window_active(),
             check_waiting: false,
             top_bar_hidden: config::top_bar_hidden(),
+            _sync: sync,
             _subs: subs,
         }
     }

@@ -1,20 +1,24 @@
-//! The publish plugin: keep a vault in step with its git remote. What changed, pick what to send,
-//! commit and push it; pull in what changed elsewhere. [`git`] and [`sync`] are plain git for any
-//! host, [`github`] is GitHub's own part, [`commands`] are the CLI's `status`, `pull`, `publish` and
-//! `sync`, and the desktop panel is in [`view`] behind the `ui` feature. [`History`] is a second,
-//! experimental plugin from the same crate: a note's versions from git ([`history`]; its panel is
-//! in `history_view`).
+//! Publish and Note history: two plugins over Lorewright's own git engine, which they ask through the
+//! contracts `lorewright.sync` and `lorewright.history` (`lorewright-sync-api`).
+//!
+//! [`Publish`] keeps the vault in step with its git remote: what changed, pick what to send, and
+//! bring in what changed elsewhere. [`History`], still experimental, has a note's saved versions:
+//! compare them, put one back, bring back a deleted note. [`commands`] has both plugins' commands.
+//! The panels before 2.0 (`view`, `history_view`, behind the `ui` feature) run git themselves.
 
-use lorewright_core::hook::Kind as HookKind;
-use lorewright_plugin::{Command, Info, Kind, Plugin, Point};
+use lorewright_panel::{Answer, PanelSpec};
+use lorewright_plugin::contract::{Problem, Use};
+use lorewright_plugin::{Command, Info, Job, Kind, Plugin};
+use lorewright_sync_api::{self as api, Done};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 pub mod commands;
-pub mod git;
-pub mod github;
 pub mod history;
+mod history_panel;
 #[cfg(feature = "ui")]
 pub mod history_view;
-pub mod sync;
+mod panel;
 #[cfg(feature = "ui")]
 pub mod view;
 
@@ -24,6 +28,10 @@ pub struct Publish;
 pub static PUBLISH: Publish = Publish;
 
 impl Plugin for Publish {
+    fn requires(&self) -> &'static [&'static str] {
+        &["sync"]
+    }
+
     fn info(&self) -> Info {
         Info {
             id: "publish",
@@ -39,33 +47,30 @@ impl Plugin for Publish {
         commands::all()
     }
 
-    fn points(&self) -> Vec<Point> {
-        vec![
-            // A wrong yes can't be taken back once pushed: a gate that breaks refuses.
-            Point::new(
-                PUBLISH_BEFORE,
-                HookKind::Gate,
-                "before publish or sync pushes: refuse with a reason",
-            )
-            .refusing(),
-            Point::new(PUBLISHED, HookKind::Event, "after publish or sync pushed"),
-        ]
+    fn panels(&self) -> Vec<PanelSpec> {
+        vec![panel::spec()]
+    }
+
+    fn jobs(&self) -> Vec<Job> {
+        panel::jobs()
+    }
+
+    fn uses(&self) -> Vec<Use> {
+        vec![api::LOOK.used("see what has changed, publish it, and bring in what changed elsewhere")]
     }
 }
 
-/// Gate before `publish` or a sync pushes.
-pub const PUBLISH_BEFORE: &str = "publish.before";
-/// Event after a publish or sync pushed.
-pub const PUBLISHED: &str = "publish.done";
-
 /// Note history: a note's versions from git, deleted notes, and what changed lately. Its own
-/// plugin while it is experimental (off until a vault switches it on); it shares this crate's git
-/// plumbing.
+/// plugin while it is experimental (off until a vault switches it on).
 pub struct History;
 
 pub static HISTORY: History = History;
 
 impl Plugin for History {
+    fn requires(&self) -> &'static [&'static str] {
+        &["sync"]
+    }
+
     fn info(&self) -> Info {
         Info {
             id: "history",
@@ -79,6 +84,18 @@ impl Plugin for History {
 
     fn commands(&self) -> Vec<Command> {
         commands::history()
+    }
+
+    fn panels(&self) -> Vec<PanelSpec> {
+        vec![history_panel::spec()]
+    }
+
+    fn jobs(&self) -> Vec<Job> {
+        history_panel::jobs()
+    }
+
+    fn uses(&self) -> Vec<Use> {
+        vec![api::VERSIONS.used("read the saved versions of notes")]
     }
 }
 
@@ -116,5 +133,33 @@ impl lorewright_plugin_ui::UiPlugin for Publish {
             takes: None,
             make: view::make,
         }]
+    }
+}
+
+/// What a panel gave its job.
+fn given<T: DeserializeOwned>(json: &str) -> Result<T, String> {
+    serde_json::from_str(json).map_err(|e| e.to_string())
+}
+
+/// A job's result, as data for its panel.
+fn answer(result: Result<impl Serialize, Problem>) -> Result<Answer, String> {
+    let json = serde_json::to_string(&result.map_err(why)?).map_err(|e| e.to_string())?;
+    Ok(Answer {
+        line: String::new(),
+        json: Some(json),
+    })
+}
+
+/// A job's result, as a line to show.
+fn tell(result: Result<Done, Problem>) -> Result<Answer, String> {
+    let Done { line } = result.map_err(why)?;
+    Ok(Answer { line, json: None })
+}
+
+/// Why Lorewright's git engine didn't do it.
+fn why(problem: Problem) -> String {
+    match problem {
+        Problem::Unavailable => "The \"Git and sync\" plugin is off. Switch it on in Plugins.".into(),
+        Problem::Failed(why) => why,
     }
 }

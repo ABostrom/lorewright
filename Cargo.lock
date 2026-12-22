@@ -4564,6 +4564,8 @@ dependencies = [
  "lorewright-plugin",
  "lorewright-plugin-ui",
  "lorewright-registry",
+ "lorewright-sync",
+ "lorewright-sync-api",
  "lsp-types",
  "notify",
  "regex",
@@ -4843,9 +4845,10 @@ dependencies = [
 name = "lorewright-map-api"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "lorewright-core",
  "lorewright-plugin",
- "serde_json",
+ "serde",
 ]
 
 [[package]]
@@ -4974,12 +4977,15 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "lorewright-core",
+ "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-ui",
+ "lorewright-sync",
+ "lorewright-sync-api",
  "serde",
  "serde_json",
  "similar",
- "toml 1.2.3+spec-1.1.0",
+ "tempfile",
 ]
 
 [[package]]
@@ -5012,11 +5018,14 @@ dependencies = [
  "lorewright-rpg-pack",
  "lorewright-site-plugin",
  "lorewright-stamp",
+ "lorewright-sync-api",
+ "lorewright-sync-plugin",
  "lorewright-ties",
  "lorewright-timeline",
  "lorewright-vault-rules",
  "lorewright-widget-gallery",
  "lorewright-writing-aids",
+ "serde_json",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -5080,6 +5089,35 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-sync"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-sync-api",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "lorewright-sync-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "serde",
+]
+
+[[package]]
+name = "lorewright-sync-plugin"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-sync",
+ "lorewright-sync-api",
  "tempfile",
 ]
 

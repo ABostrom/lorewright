@@ -2,10 +2,15 @@
 //! git: `versions`, `compare`, `restore`, `deleted` and `since`. Switch the plugin off and they are
 //! gone with it.
 
+use lorewright_core::vault::Target;
+use lorewright_plugin::contract::Function;
 use lorewright_plugin::{Command, CommandCx, Effect};
+use lorewright_sync_api::{self as api, All, At, Look, Of, Publish, Round, Since, Version, Which, file_of};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use crate::{git, history, sync};
+use crate::history;
 
 pub fn all() -> Vec<Command> {
     vec![
@@ -173,10 +178,19 @@ pub fn history() -> Vec<Command> {
     ]
 }
 
+/// Ask Lorewright's git engine, in words that make sense when it is off.
+fn ask<A: Serialize, R: DeserializeOwned>(
+    cx: &CommandCx,
+    what: &Function<A, R>,
+    with: A,
+) -> Result<R, String> {
+    what.ask(&cx.seat(), &with).map_err(crate::why)
+}
+
 /// The note a name means, as an index.
 fn note(cx: &CommandCx, name: &str) -> Result<usize, String> {
     match cx.vault.resolve(name) {
-        Some(lorewright_core::vault::Target::Note(i)) => Ok(i),
+        Some(Target::Note(i)) => Ok(i),
         _ => Err(match cx.vault.suggest(name) {
             Some(s) => format!("no note '{name}' (did you mean {s}?)"),
             None => format!("no note '{name}'"),
@@ -202,13 +216,35 @@ fn take_opt(args: &[String], name: &str) -> Result<(Option<String>, Vec<String>)
     Ok((val, rest))
 }
 
+fn of(cx: &CommandCx, i: usize) -> Of {
+    Of {
+        note: cx.vault.notes[i].rel.clone(),
+    }
+}
+
+fn version(cx: &CommandCx, i: usize, which: &str) -> Result<Version, String> {
+    let which = Which {
+        note: of(cx, i).note,
+        version: which.into(),
+    };
+    ask(cx, &api::FIND, which)
+}
+
+fn text_of(cx: &CommandCx, v: &Version) -> Result<String, String> {
+    let at = At {
+        commit: v.sha.clone(),
+        file: v.path.clone(),
+    };
+    ask(cx, &api::TEXT, at).map(|t| t.text)
+}
+
 fn run_versions(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let (limit, rest) = take_opt(args, "--limit")?;
     let [name] = rest.as_slice() else {
         return Err("versions wants one note".into());
     };
     let i = note(cx, name)?;
-    let mut list = history::versions(cx.root, &history::note_path(cx.vault, i))?;
+    let mut list = ask(cx, &api::VERSIONS, of(cx, i))?;
     if let Some(n) = limit {
         list.truncate(n.parse().map_err(|_| "--limit wants a number")?);
     }
@@ -238,8 +274,7 @@ fn run_compare(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         _ => return Err("compare wants a note and up to two versions".into()),
     };
     let i = note(cx, name)?;
-    let path = history::note_path(cx.vault, i);
-    let list = history::versions(cx.root, &path)?;
+    let path = file_of(cx.vault, &cx.vault.notes[i].rel);
     let text = |which: Option<&String>| -> Result<(String, String), String> {
         match which {
             None => Ok((
@@ -249,17 +284,17 @@ fn run_compare(cx: &CommandCx, args: &[String]) -> Result<String, String> {
                     .replace("\r\n", "\n"),
             )),
             Some(w) => {
-                let v = history::pick(&list, cx.root, w)?;
-                Ok((
-                    format!("{} ({}, {})", v.n, v.short, v.date),
-                    history::text_at(cx.root, &v.sha, &v.path)?,
-                ))
+                let v = version(cx, i, w)?;
+                Ok((format!("{} ({}, {})", v.n, v.short, v.date), text_of(cx, &v)?))
             }
         }
     };
     let older = match older {
         Some(o) => Some(o.clone()),
-        None => (!list.is_empty()).then(|| "1".to_string()),
+        None => {
+            let saved = ask(cx, &api::VERSIONS, of(cx, i))?;
+            (!saved.is_empty()).then(|| "1".to_string())
+        }
     };
     let (a_name, a) = match &older {
         Some(o) => text(Some(o))?,
@@ -300,13 +335,13 @@ fn run_restore(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         if !rest.is_empty() {
             return Err("restore --deleted takes only the note's name".into());
         }
-        let list = history::deleted(cx.root, cx.vault)?;
+        let list = ask(cx, &api::DELETED, All {})?;
         let want = name.trim_end_matches(".md");
         let d = list
             .iter()
             .find(|d| d.name.eq_ignore_ascii_case(want) || d.path == name)
             .ok_or_else(|| format!("no deleted note '{name}' (lorewright deleted)"))?;
-        let text = history::text_at(cx.root, &format!("{}^", d.sha), &d.path)?;
+        let text = ask(cx, &api::TEXT, history::before_it_went(d))?.text;
         let when = format!("before {}", d.date);
         return cx.change(&format!("Bring back {}", d.name), |ops| {
             history::restore(ops, &d.path, &text, &when)
@@ -316,10 +351,9 @@ fn run_restore(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         return Err("restore wants a note and a version (or --deleted <name>)".into());
     };
     let i = note(cx, name)?;
-    let path = history::note_path(cx.vault, i);
-    let list = history::versions(cx.root, &path)?;
-    let v = history::pick(&list, cx.root, which)?;
-    let text = history::text_at(cx.root, &v.sha, &v.path)?;
+    let path = file_of(cx.vault, &cx.vault.notes[i].rel);
+    let v = version(cx, i, which)?;
+    let text = text_of(cx, &v)?;
     let when = format!("in version {} ({})", v.n, v.date);
     let stem = cx.vault.notes[i].stem.clone();
     cx.change(&format!("Restore {stem}"), |ops| {
@@ -329,7 +363,7 @@ fn run_restore(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 
 fn run_deleted(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     words(args, &[])?;
-    let list = history::deleted(cx.root, cx.vault)?;
+    let list = ask(cx, &api::DELETED, All {})?;
     if cx.json {
         return serde_json::to_string(&list).map_err(|e| e.to_string());
     }
@@ -347,7 +381,7 @@ fn run_since(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         return Err("since wants a day or a commit".into());
     }
     let when = args.join(" ");
-    let list = history::since(cx.root, cx.vault, &when)?;
+    let list = ask(cx, &api::SINCE, Since { when: when.clone() })?;
     if cx.json {
         return serde_json::to_string(&list).map_err(|e| e.to_string());
     }
@@ -393,44 +427,49 @@ fn words(args: &[String], known_flags: &[&str]) -> Result<Words, String> {
 
 fn run_status(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     words(args, &[])?;
-    let s = git::status(cx.root)?;
+    let s = ask(cx, &api::LOOK, Look::default())?;
     if cx.json {
         let changes: Vec<_> = s
             .changes
             .iter()
-            .map(|c| json!({"path": c.path, "change": c.word()}))
+            .map(|c| json!({"path": c.file, "change": c.change}))
             .collect();
-        return Ok(json!({"branch": s.branch, "remote": s.remote.map(|r| r.0),
+        return Ok(json!({"branch": s.branch, "remote": s.remote.map(|r| r.name),
             "ahead": s.ahead, "behind": s.behind, "changes": changes})
         .to_string());
     }
-    let remote = s.remote.map(|r| r.0).unwrap_or_else(|| "no remote".into());
+    let remote = s.remote.map(|r| r.name).unwrap_or_else(|| "no remote".into());
     let mut out = format!(
         "{} -> {remote}: {} ahead, {} behind\n",
         s.branch, s.ahead, s.behind
     );
     for c in &s.changes {
-        out.push_str(&format!("{:8} {}\n", c.word(), c.path));
+        out.push_str(&format!("{:8} {}\n", c.change, c.file));
     }
     Ok(out)
 }
 
 fn run_pull(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     words(args, &[])?;
-    git::pull(cx.root)
+    ask(cx, &api::PULL, All {}).map(|done| done.line)
 }
 
 fn run_publish(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let w = words(args, &[])?;
     let message = w.message.unwrap_or_else(|| "Edits in Lorewright".into());
-    git::publish(cx.root, &w.files, &message)
+    let publish = Publish {
+        files: w.files,
+        message,
+    };
+    ask(cx, &api::PUBLISH, publish).map(|done| done.line)
 }
 
 fn run_sync(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let w = words(args, &["--no-push", "--refs"])?;
     if w.flags.iter().any(|f| f == "--refs") {
-        let r = sync::safety_refs(cx.root);
+        let r = ask(cx, &api::REFS, All {})?;
         if cx.json {
+            let r: Vec<_> = r.into_iter().map(|r| (r.name, r.commit, r.subject)).collect();
             return Ok(json!(r).to_string());
         }
         if r.is_empty() {
@@ -438,15 +477,16 @@ fn run_sync(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         }
         return Ok(r
             .into_iter()
-            .map(|(name, sha, subject)| format!("{name}  {sha}  {subject}\n"))
+            .map(|r| format!("{}  {}  {}\n", r.name, r.commit, r.subject))
             .collect());
     }
-    let round = sync::Round {
-        commit: w.files,
+    let round = Round {
+        files: w.files,
+        auto: false,
         message: w.message.unwrap_or_default(),
         push: !w.flags.iter().any(|f| f == "--no-push"),
     };
-    let rep = sync::sync_once(cx.root, &round, &sync::checker_errors)?;
+    let rep = ask(cx, &api::ROUND, round)?;
     if cx.json {
         return serde_json::to_string(&rep).map_err(|e| e.to_string());
     }
