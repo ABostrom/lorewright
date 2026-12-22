@@ -17,22 +17,38 @@ jobs:
       - run: gh run download 51186979607 -R "$GITHUB_REPOSITORY" -n releases-mac -D dist
       - name: Open it and look
         run: |
-          sudo installer -pkg dist/Lorewright-osx-Setup.pkg -target /
-          sleep 3; pkill -x Lorewright || true; sleep 1
           app=/Applications/Lorewright.app
           log="$HOME/Library/Application Support/Lorewright/lorewright.log"
           cache="$HOME/Library/Caches/lorewright"
-          rm -rf "$log" "$cache"
-          du -sh $app/Contents/* $app/Contents/Resources/packages/code-*; sysctl -n hw.ncpu hw.memsize
-          open "$app" --args "$PWD/manual"
-          for i in $(seq 120); do
-            sleep 5
-            echo "$((i*5))s cpu $(ps -A -o %cpu,comm | grep 'MacOS/Lorewright$') compiled $(find "$cache/plugins" -name '*.cwasm' -not -path '*/shipped/*' 2>/dev/null | wc -l) unpacked $(ls "$cache/plugins/shipped" 2>/dev/null)"
-            case $i in 4|16|40) sample Lorewright 2 -mayDie -file s$i.txt >/dev/null 2>&1 || true
-              echo "== sample $i"; sed -n '/Call graph/,/^Total number/p' s$i.txt | cut -c1-230 | head -90;; esac
-            grep -q "first drawn after" "$log" && break
+          cat > icon.swift <<'S'
+          import AppKit
+          let t = Date()
+          let i = NSWorkspace.shared.icon(forFile: CommandLine.arguments[1])
+          let a = Date().timeIntervalSince(t)
+          var r = NSRect(x: 0, y: 0, width: 128, height: 128)
+          let c = i.cgImage(forProposedRect: &r, context: nil, hints: nil)
+          print("ICON", CommandLine.arguments[1], "asked \(a)s, drawn \(Date().timeIntervalSince(t))s", c?.width ?? 0)
+          S
+          swiftc -o icon icon.swift
+          uptime; ps -A -o %cpu,etime,comm | sort -rn | head -12
+          ./icon /System/Applications/TextEdit.app
+          ./icon /System/Applications/Calculator.app
+          sudo installer -pkg dist/Lorewright-osx-Setup.pkg -target /
+          sleep 3; pkill -x Lorewright || true; sleep 1
+          ./icon $app
+          for turn in first second; do
+            rm -f "$log"; [ $turn = first ] && rm -rf "$cache"
+            open "$app" --args "$PWD/manual"
+            for i in $(seq 60); do
+              sleep 2
+              n=$(find "$cache/plugins" -name '*.cwasm' -not -path '*/shipped/*' 2>/dev/null | wc -l)
+              grep -q "first drawn after" "$log" 2>/dev/null && d=1 || d=0
+              echo "TURN $turn $((i*2))s drawn $d compiled $n cpu $(ps -A -o %cpu,comm | grep 'MacOS/Lorewright$' | awk '{print $1}')"
+              [ $turn = second ] && [ $i = 12 ] && break
+            done
+            cat "$log"
+            screencapture -x $turn.png
+            sips -Z 1600 -s format jpeg -s formatOptions 60 $turn.png --out $turn.jpg >/dev/null
+            base64 -i $turn.jpg | fold -w 4000 | sed "s/^/picture-$turn:/"
+            pkill -x Lorewright; sleep 2
           done
-          cat "$log"; sleep 10
-          screencapture -x screen.png
-          sips -Z 1600 -s format jpeg -s formatOptions 60 screen.png --out screen.jpg >/dev/null
-          base64 -i screen.jpg | fold -w 4000 | sed 's/^/picture:/'
