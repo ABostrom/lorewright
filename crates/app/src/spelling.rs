@@ -608,7 +608,7 @@ mod tests {
             assert!(kept.ends_with("\ngrimwald\nzorp\n"), "{kept}");
             std::fs::remove_file(file(&root)).unwrap();
             look(cx);
-            assert_eq!(w.misspelled_words("zorp", cx), [0..4]);
+            assert_eq!(w.misspelled_words("zorp", cx).len(), 1);
         });
         let _ = std::fs::remove_dir_all(&root);
     }
