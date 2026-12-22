@@ -1,0 +1,15 @@
+# Not in the app's workspace or in `packages`: it is built for the sandbox, and never shipped.
+[workspace]
+
+[package]
+name = "test-plugin"
+edition = "2024"
+version = "2.0.0-alpha.1"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+lorewright-plugin-kit = { path = "../../plugin-kit" }

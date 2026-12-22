@@ -118,6 +118,18 @@ impl<'a> Ops<'a> {
         self.schema
     }
 
+    /// The vault with what is staged so far, for a step that must see the ones before it.
+    pub fn so_far(&self) -> std::borrow::Cow<'a, Vault> {
+        let staged = self.tx.staged();
+        if staged.is_empty() {
+            return std::borrow::Cow::Borrowed(self.vault);
+        }
+        let mut next = self.vault.clone();
+        next.put_many(staged.iter().map(|(rel, t)| (rel.as_str(), t.as_deref())));
+        next.plan_files(staged.iter().map(|(rel, t)| (rel.as_str(), t.as_deref())));
+        std::borrow::Cow::Owned(next)
+    }
+
     /// The transaction underneath, for steps that write whole files (the build's map steps).
     pub fn tx_mut(&mut self) -> &mut Tx<'a> {
         &mut self.tx
@@ -683,6 +695,9 @@ impl<'a> Ops<'a> {
         };
         if new_rel == rel {
             return Ok(());
+        }
+        if self.text(&new_rel).is_ok() {
+            return Err(format!("{new_rel} is there already"));
         }
         let text = self.text(&rel)?;
         self.tx.delete(&rel);
@@ -1432,6 +1447,19 @@ mod tests {
         for bad in ["../outside", "Places/../..", ".obsidian", "a/.git", "Time: Lost"] {
             assert!(folder_arg(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_move_never_replaces_a_note() {
+        let root = fixture("move-onto");
+        let docs = root.join("docs");
+        std::fs::create_dir_all(docs.join("Old")).unwrap();
+        std::fs::write(docs.join("Old/Millford.md"), "Another Millford.\n").unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "move");
+        let e = ops.move_to("Old/Millford", "").unwrap_err();
+        assert_eq!(e, "Millford.md is there already");
+        assert!(ops.plan().is_empty());
     }
 
     #[test]

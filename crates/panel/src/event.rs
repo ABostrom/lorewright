@@ -26,6 +26,8 @@ pub struct Click {
     /// 1, or 2 for a double click (its first click is sent too).
     pub count: u8,
     pub right: bool,
+    /// The middle button: by custom, open it in a new tab.
+    pub middle: bool,
     pub mods: Mods,
 }
 
@@ -44,9 +46,10 @@ pub struct Drag {
 
 /// Something dropped on a widget or shape that accepts its kind.
 ///
-/// What is carried is `<kind>:<what>`: `note:Edda Vey`, `folder:People/Dwarves`, or a kind of the
+/// What is carried is `<kind>:<what>`: `note:People/Edda Vey.md`, `folder:People/Dwarves`, or a kind of the
 /// panel's own. `accept` lists kinds (`["note", "folder"]`). Notes dragged from other panels, and
-/// files from the desktop (`file:<path>`), come the same way; several come as several items.
+/// files from the desktop, come the same way; several come as several items. A file is `file:<name>`,
+/// a name Lorewright gives it for a job to use it by, as with [`Request::Pick`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drop {
     pub items: Vec<String>,
@@ -66,7 +69,9 @@ pub struct Camera {
     pub zoom_y: f32,
 }
 
+/// More kinds may come, so a `match` needs a last arm that ignores the rest.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Event {
     /// Buttons, menu options, `clicks` widgets, shapes, table headings.
     /// A menu option comes as `Changed` on the menu, with the option's value.
@@ -78,17 +83,21 @@ pub enum Event {
         value: Value,
         done: bool,
     },
-    /// The rows now chosen in a list, or the shapes in a box drawn on a canvas.
+    /// The rows now chosen in a list, or the shapes in a box drawn on a canvas. The row clicked or
+    /// moved to last comes last, where it is still chosen. A right click on a row that isn't chosen
+    /// chooses it alone first.
     Selected {
         key: String,
         keys: Vec<String>,
     },
-    /// A row was opened: double click, or Enter.
+    /// A row was opened: double click, Enter or Space. A row with `clicks` gets its double click as
+    /// `Clicked`, with a count of 2, and only the keys as this.
     Opened {
         key: String,
         row: String,
     },
-    /// A tree's row was folded (`open` false) or unfolded.
+    /// A tree's row was folded (`open` false) or unfolded, by its arrow or the arrow keys. It is
+    /// the panel that folds it, in its next rows.
     Folded {
         key: String,
         row: String,
@@ -110,15 +119,36 @@ pub enum Event {
     Dismissed {
         key: String,
     },
-    /// One of the panel's own keyboard commands ([`crate::PanelSpec::keys`]).
-    Command(String),
+    /// One of the panel's own keyboard commands ([`crate::PanelSpec::keys`]), and what had the
+    /// keyboard: the widget's key, and on a canvas the shape's.
+    Command {
+        name: String,
+        key: String,
+        shape: String,
+    },
+    /// The wait asked for with [`crate::Cx::after`] is over.
+    Tick {
+        key: String,
+    },
     /// Another note became the open one ([`crate::Cx::note`] already says which).
     NoteOpened,
-    /// Notes changed: `cx.vault` is the new vault, so indexes kept from before are no good.
+    /// Notes changed: `cx.vault` is the new vault. Keep notes by path; an index into the vault is
+    /// only good for the call it was found in.
     VaultChanged,
+    /// The checker finished: [`crate::Cx::problems`] may be different.
+    Checked,
     /// Another panel handed over a query to show ([`crate::PanelSpec::takes`]).
     Query(String),
-    /// A value other panels share changed: its topic, and it as JSON (None: cleared).
+    /// A saved view was chosen for this panel to show. `name` finds it, with its order and layout, in
+    /// [`crate::Cx::saved_views`]; a panel that only takes queries can go by `query`.
+    View {
+        name: String,
+        query: String,
+    },
+    /// The vault's saved views changed ([`crate::Cx::saved_views`]).
+    ViewsChanged,
+    /// A shared value ([`crate::Cx::shared`]) changed, whoever changed it, this panel included: its
+    /// topic (`<plugin>/<topic>`), and it as JSON (None: cleared).
     Shared {
         topic: String,
         json: Option<String>,
@@ -153,49 +183,42 @@ pub struct Answer {
 /// Something a panel asks of Lorewright, done after the event is answered. The [`crate::Cx`]
 /// methods make them.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Request {
     /// Check a change and write it, as one step the user can undo. `Done` with `key` says how it
-    /// went. `warned`: the user was told it breaks something, so new checker errors don't stop it.
-    Change {
-        key: String,
-        change: Change,
-        warned: bool,
-    },
+    /// went. If the checker would find new errors, Lorewright asks the user first.
+    Change { key: String, change: Change },
     /// Take back the last change.
-    Undo {
-        key: String,
-    },
+    Undo { key: String },
     /// Make a note the open one. `tab`: in a new tab; `front`: bring the note panel forward.
-    OpenNote {
-        note: String,
-        tab: bool,
-        front: bool,
-    },
-    /// Open one of Lorewright's own dialogs: `new-note`, `rename`, `move`, `move-folder`, `delete`.
-    Ask {
-        what: String,
-        props: Props,
-    },
+    OpenNote { note: String, tab: bool, front: bool },
+    /// Open one of Lorewright's own dialogs, with these props:
+    ///
+    /// - `new-note`: `like` (the path of a note to start like), or `name` (typed in already), with
+    ///   `trait` and `folder` if they are known;
+    /// - `rename`, `move`, `delete`: `note`, by path;
+    /// - `move-folder`: `folder`.
+    Ask { what: String, props: Props },
     /// Give a query to another panel that takes them, and bring it forward.
-    Hand {
-        to: String,
-        query: String,
-    },
-    /// Share a value with the other panels, or clear it.
-    Share {
-        topic: String,
-        json: Option<String>,
-    },
+    Hand { to: String, query: String },
+    /// Have another panel show a saved view, and bring it forward.
+    HandView { to: String, name: String, query: String },
+    /// Change the vault's saved views.
+    EditViews(lorewright_core::views::Edit),
+    /// Share a value with the other panels, or clear it. The topic is the plugin's own name for it.
+    Share { topic: String, json: Option<String> },
     /// Start one of the plugin's jobs in the background; `Progress` and `Done` come with `key`.
+    /// `picked`: files from [`Request::Pick`] or a drop that it may use.
     Start {
         key: String,
         job: String,
         json: String,
+        picked: Vec<String>,
     },
+    /// Send [`Event::Tick`] once, after this many milliseconds.
+    After { key: String, ms: u64 },
     /// Stop the job started with `key`.
-    Stop {
-        key: String,
-    },
+    Stop { key: String },
     /// Move a canvas: show the points given, or go to `camera`.
     Show {
         canvas: String,
@@ -203,18 +226,15 @@ pub enum Request {
         camera: Option<Camera>,
     },
     /// Put the keyboard in a widget.
-    Focus {
-        key: String,
-    },
-    /// Scroll a list to a row.
-    Reveal {
-        key: String,
-        row: usize,
-    },
+    Focus { key: String },
+    /// Scroll a list just far enough to show a row, once the tree that follows this event is up.
+    Reveal { key: String, row: usize },
     /// Put text on the clipboard.
     Copy(String),
-    /// Open a web page, or a file of the vault in its own program.
+    /// Open a web page in the browser: `https:`, `http:` and `mailto:` only.
     OpenUrl(String),
+    /// Open a file of the vault in its own program, by its path from the vault's folder. Documents
+    /// and pictures only ([`crate::may_open`]); anything else is shown in its folder.
     OpenFile(String),
     /// Let the user pick a file or folder outside the vault. `Done` gives a name for it that a job
     /// may read or write through, and nothing else about their disk.
@@ -225,13 +245,31 @@ pub enum Request {
         name: String,
     },
     /// Say something for a moment. `error` shows it as one.
-    Say {
-        line: String,
-        error: bool,
-    },
+    Say { line: String, error: bool },
     /// Something a later version adds.
-    Other {
-        name: String,
-        props: Props,
-    },
+    Other { name: String, props: Props },
+}
+
+/// Whether a panel may have a web address opened.
+pub fn may_visit(url: &str) -> bool {
+    ["https://", "http://", "mailto:"]
+        .iter()
+        .any(|p| url.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p)))
+}
+
+/// Whether a panel may have a file of the vault opened in its own program: a plain path inside it,
+/// to a kind of file that is only read, never run.
+pub fn may_open(path: &str) -> bool {
+    const KINDS: &[&str] = &[
+        "md", "txt", "csv", "json", "toml", "yaml", "yml", "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp",
+        "mp3", "ogg", "wav", "mp4", "webm",
+    ];
+    let inside = !path.contains(['\\', ':'])
+        && path
+            .split('/')
+            .all(|p| !p.is_empty() && !p.starts_with('.') && !p.ends_with(['.', ' ']));
+    inside
+        && path
+            .rsplit_once('.')
+            .is_some_and(|(_, k)| KINDS.contains(&k.to_ascii_lowercase().as_str()))
 }

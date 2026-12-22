@@ -11,6 +11,8 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use regex::Regex;
 
+use crate::vault::Vault;
+
 /// How far a reader is trusted, least first. What is hidden from one level is hidden from every
 /// level before it too. Who they are is the vault's business: in a game, `Shared` is the players and
 /// `Full` the GM.
@@ -51,6 +53,47 @@ pub trait Hider: Send + Sync {
 pub fn hidden(body: &str) -> Vec<Hidden> {
     let now = crate::snapshot::current();
     now.hiders.iter().flat_map(|h| h.hidden(body)).collect()
+}
+
+/// The vault as a reader trusted this far may see it: every note's body cut. The same value for the
+/// same vault and plugins, so what is worked out from it can be kept.
+pub fn for_reader(vault: &Vault, trust: Trust) -> std::borrow::Cow<'_, Vault> {
+    use std::borrow::Cow;
+    use std::sync::{Arc, Mutex};
+    type Cut = (u64, Trust, Arc<crate::snapshot::Snapshot>, Arc<Vault>);
+    static LAST: Mutex<Vec<Cut>> = Mutex::new(Vec::new());
+    if trust == Trust::Full {
+        return Cow::Borrowed(vault);
+    }
+    let now = crate::snapshot::current();
+    let known = LAST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find_map(|(stamp, t, s, v)| {
+            (*stamp == vault.stamp() && *t == trust && Arc::ptr_eq(s, &now)).then(|| v.clone())
+        });
+    if let Some(v) = known {
+        return Cow::Owned((*v).clone());
+    }
+    let changed: Vec<_> = vault
+        .notes
+        .iter()
+        .filter_map(|n| {
+            let body = cut(&n.body, trust);
+            (body != n.body).then(|| crate::Note { body, ..n.clone() })
+        })
+        .collect();
+    let mut out = vault.clone();
+    out.sync(changed, &[]);
+    // The text of files a planned change holds is uncut, so none of it goes along.
+    out.set_planned([]);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.len() >= 4 {
+        last.remove(0);
+    }
+    last.push((vault.stamp(), trust, now, Arc::new(out.clone())));
+    Cow::Owned(out)
 }
 
 /// The body without the lines hidden from readers trusted this far.

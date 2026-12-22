@@ -209,6 +209,11 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
+    /// The contracts it asks other plugins for. In the sandbox it can ask for no others.
+    fn uses(&self) -> Vec<contract::Use> {
+        Vec::new()
+    }
+
     /// Handlers at named hook points (the core's, [`lorewright_core::hook::POINTS`], or another
     /// plugin's from [`Plugin::points`]): change a note's text as it is saved, refuse a publish,
     /// answer a save with more edits...
@@ -241,7 +246,8 @@ pub mod write;
 /// Folders of the vault a plugin uses besides the notes, by path from the vault's root (`maps`,
 /// `images`). In its sandbox it sees these, `docs`, `.types` and `.lorewright`, and nothing else on
 /// the computer; and it may write files itself only in `write`. Changes to notes are never written
-/// by the plugin: they go through `Ops`.
+/// by the plugin: they go through `Ops`. `read: &["*"]` is every folder of the vault but the hidden
+/// ones, for a plugin that shows pictures, which can be anywhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Needs {
     pub read: &'static [&'static str],
@@ -255,6 +261,9 @@ pub struct JobCx<'a> {
     /// Which job, so that one `run` can serve several.
     pub job: &'a str,
     pub writer: &'a dyn Writer,
+    /// The files and folders the user picked for it, or dropped, in the order the panel gave them. A
+    /// job may read these, write them, and nothing else outside the vault.
+    pub picked: &'a [PathBuf],
     /// Says how far it has got; false once the user has cancelled. See [`JobCx::progress`].
     pub tell: &'a dyn Fn(&str, Option<f32>) -> bool,
 }
@@ -802,6 +811,17 @@ impl<'a> CommandCx<'a> {
         }
     }
 
+    /// What writing `ops` would come to, with every plugin's rules run over it, and nothing written.
+    /// (`Ops::plan` in a sandbox knows only the plugin's own rules.)
+    pub fn try_out(&self, ops: lorewright_core::ops::Ops) -> Result<Applied, String> {
+        let terms = Terms {
+            dry_run: true,
+            force: self.force,
+        };
+        self.writer
+            .apply(self.vault, self.schema, ops.into_change(), terms)
+    }
+
     /// Check what was planned on [`Ops`] and write it, as the flags say.
     ///
     /// [`Ops`]: lorewright_core::ops::Ops
@@ -986,6 +1006,14 @@ pub fn settings_path(root: &Path) -> PathBuf {
 pub struct Settings {
     #[serde(default)]
     pub plugins: BTreeMap<String, bool>,
+    /// Which plugin provides a contract, where more than one could: `"lorewright.kin" = "lineage"`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub contracts: BTreeMap<String, String>,
+    /// Installed plugins that have kept secrets in this vault. While one of them is off or missing,
+    /// nothing goes out to the public without a warning. Lorewright adds them as they are switched on;
+    /// take one out to let its secrets go.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub keepers: std::collections::BTreeSet<String>,
 }
 
 impl Settings {
@@ -1054,6 +1082,8 @@ impl std::fmt::Display for Clash {
 /// The plugins compiled into this build, in the order they were listed.
 pub struct Plugins {
     all: Vec<&'static dyn Plugin>,
+    /// Whether what a plugin requires is seen to elsewhere.
+    alone: bool,
     loops: Vec<String>,
 }
 
@@ -1118,7 +1148,21 @@ impl Plugins {
             .collect();
         let (all, mut loops) = ordered(all);
         loops.extend(dropped);
-        Plugins { all, loops }
+        Plugins {
+            all,
+            alone: false,
+            loops,
+        }
+    }
+
+    /// One plugin by itself, taking what it requires as there: in its sandbox, where Lorewright
+    /// outside has already seen to that.
+    pub fn alone(plugin: &'static dyn Plugin) -> Self {
+        Plugins {
+            all: vec![plugin],
+            alone: true,
+            loops: Vec::new(),
+        }
     }
 
     /// What went wrong putting the plugins in order (after/before loops); empty when nothing did.
@@ -1154,7 +1198,7 @@ impl Plugins {
     }
 
     fn missing_from(&self, settings: &Settings, id: &str, seen: &mut Vec<String>) -> Vec<&'static str> {
-        if seen.iter().any(|s| s == id) {
+        if self.alone || seen.iter().any(|s| s == id) {
             return Vec::new();
         }
         seen.push(id.to_string());
@@ -1195,6 +1239,9 @@ impl Plugins {
         let mut todo = vec![id];
         while let Some(x) = todo.pop() {
             let Some(p) = self.get(x) else { continue };
+            if p.is_extension() && p.hides().is_some() {
+                settings.keepers.insert(x.to_string());
+            }
             if !settings.is_on(&p.info()) {
                 settings.set(&p.info(), true);
                 if x != id {
@@ -1344,7 +1391,12 @@ impl Plugins {
             importers: things(importers),
             callouts: things(callouts),
             services: owned(&on, |p| p.services()),
-            contracts: owned(&on, |p| p.contracts()),
+            contracts: {
+                let mut all = owned(&on, |p| p.contracts());
+                // The vault's choice of each goes first; the rest stay in plugin order.
+                all.sort_by_key(|(id, c)| settings.contracts.get(c.name).is_none_or(|chosen| chosen != id));
+                all
+            },
             commands,
             build_steps,
             settings: on

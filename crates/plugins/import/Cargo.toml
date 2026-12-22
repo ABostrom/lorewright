@@ -9,7 +9,6 @@ license.workspace = true
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 serde_json.workspace = true
-walkdir.workspace = true
 
 [dev-dependencies]
 lorewright-export = { path = "../export" }

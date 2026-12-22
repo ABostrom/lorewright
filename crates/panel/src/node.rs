@@ -31,16 +31,20 @@ pub struct WidgetSpec {
 
 /// Props every widget takes.
 ///
-/// Size and place, in logical pixels: `width`, `height`, `min-width`, `max-width`, `max-height`,
-/// `grow` (share of the spare room), `pad`, `pad-x`, `pad-y`, `gap`, `align` and `justify`
-/// (`start`, `center`, `end`, `between`, `stretch`). Look: `colour`, `background`, `border`,
-/// `rounded`, `opacity`; a colour is one of [`COLOURS`] or as [`is_colour`] says. `tip`: a tooltip. `drag`: what it carries when dragged; `accept`: the
+/// Size and place, in logical pixels: `width`, `height`, `min-width`, `min-height`, `max-width`,
+/// `max-height`, `grow` (share of the spare room; children that all grow by 1 are equally wide,
+/// whatever is in them), `pad`, `pad-x`, `pad-y`, `gap`, `align` and `justify` (`start`, `center`,
+/// `end`, `between`, `stretch`). Look: `colour`, `background`, `border` (a line round it),
+/// `rounded`, `opacity`; a colour is one of [`COLOURS`] or as [`is_colour`] says. `tip`: a tooltip,
+/// and what a screen reader says for a button with only an icon, which must have one. `drag`: what it
+/// carries when dragged; `accept`: the
 /// kinds of thing that may be dropped on it (see [`crate::Drop`]). `clicks`: clicking it sends
 /// [`crate::Event::Clicked`], for widgets that don't by themselves.
 pub const COMMON: &[&str] = &[
     "width",
     "height",
     "min-width",
+    "min-height",
     "max-width",
     "max-height",
     "grow",
@@ -114,8 +118,8 @@ widgets! {
     "space": "Empty room" [];
     // Text and pictures
     "text": "Plain text; `style`: body, small, strong, mono, heading1, heading2, heading3; `lines` before it is cut" ["text", "style", "lines", "italic", "strike", "select"];
-    "markdown": "Markdown, with working note links" ["text"];
-    "note": "A link that opens a note (Ctrl click: in a tab); `text` when it isn't the note's name" ["note", "text", "strong", "strike"];
+    "markdown": "Markdown, with working note links; raw HTML shows as text" ["text"];
+    "note": "A link that opens a note, given by its path (Ctrl click: in a tab); `text` when it isn't the note's name. One not written yet is in italics, and clicking it offers to make it, with the trait `make` if given; `style` and `lines` as for text" ["note", "text", "strong", "strike", "make", "style", "lines"];
     "url": "A link to a web page, opened in the browser" ["url", "text"];
     "icon": "A Lucide icon by name" ["name", "size"];
     "badge": "A short word in a pill" ["text"];
@@ -123,27 +127,28 @@ widgets! {
     "image": "A picture: a file of the vault's (`path`), or one the panel sent (`blob`); `fit`: contain, cover, none" ["path", "blob", "fit"];
     "progress": "How far along something is, 0 to 1; without `part`, that it is busy" ["part"];
     // Controls
-    "button" (keyed): "`style`: plain, primary, ghost, danger, link" ["text", "icon", "style", "small", "disabled", "selected", "keys"];
+    "button" (keyed): "`style`: plain, primary, ghost, danger, link; `enter`: Enter presses it, from an input beside it or anywhere in its dialog" ["text", "icon", "style", "small", "disabled", "selected", "keys", "enter"];
     "switch" (keyed): "On or off" ["on", "text", "disabled"];
     "checkbox" (keyed): "On or off, in a list" ["on", "text", "disabled"];
     "choice" (keyed): "Buttons in a row, one of them on; children are options" ["value", "small", "disabled"];
     "select" (keyed): "A drop-down; children are options" ["value", "placeholder", "disabled", "search"];
-    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; children are suggestions, shown as given: Enter sends the `value` of the one lit up (the first to start with), leaving the box sends what was typed" ["value", "placeholder", "mode", "live", "error", "disabled", "small", "focus"];
+    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; `enter`: send on Enter alone, for a box that adds something; `clear`: a × that empties it; `mono`: fixed-width text; children are suggestions, shown as given: Enter sends the `value` of the one lit up (the first to start with), leaving the box sends what was typed" ["value", "placeholder", "mode", "live", "enter", "error", "disabled", "small", "focus", "clear", "mono"];
+    "pick-note" (keyed): "A button that opens the note picker, searched as the user types, and sends the chosen note's path; `traits` offers only notes with one of them; `title` heads the picker" ["text", "icon", "style", "small", "disabled", "title", "traits"];
     "slider" (keyed): "A number between two ends" ["value", "min", "max", "step", "disabled"];
     "colour" (keyed): "A colour picker" ["value", "disabled"];
     "option": "One entry of a choice, select, menu or suggestion list; `value` is what is sent" ["value", "text", "icon", "about", "disabled", "checked", "keys", "danger"];
     "menu" (keyed): "A button that opens a menu; children are options, dividers and more menus" ["text", "icon", "style", "small", "disabled"];
-    "context-menu" (keyed): "The menu a right click on its parent opens; children as in a menu. In a list or table it is every row's, and the row clicked is chosen first" [];
+    "context-menu" (keyed): "The menu a right click on its parent opens; children as in a menu. In a list or table it is every row's, and the row clicked is chosen first; a row may hold its own instead" [];
     "tabs" (keyed): "Tabs across the top; children are tabs" ["value"];
     "tab": "One tab of tabs: its contents are its children, needed only while it is on" ["value", "text", "icon"];
     // Lists: Lorewright asks for the rows on screen, see `Panel::rows`
     "list" (keyed): "`count` rows of `row-height`, or tiles side by side with `tile-width`; `select`: none, one or many; `selected`: the rows' keys. Dragging a chosen row carries every chosen one" ["count", "row-height", "tile-width", "select", "selected", "reveal", "rev", "columns"];
     "table" (keyed): "A list with headings; children are columns" ["count", "row-height", "select", "selected", "reveal", "rev", "sort", "descending"];
-    "column-head": "One column of a table" ["value", "text", "sortable", "resizable", "end"];
-    "item" (keyed): "One row; in a table it has a child per column. `depth` and `open` make a tree (`open` only on rows that fold)" ["depth", "open", "strong"];
+    "column-head": "One column of a table; children, such as a filter box, go under its heading. A sortable one needs a key, and a click on it is `Clicked` with that" ["value", "text", "sortable", "resizable", "end"];
+    "item" (keyed): "One row; in a table it has a child per column, and may end with a context-menu. `depth` and `open` make a tree (`open` only on rows that fold)" ["depth", "open", "strong"];
     // Drawing
     "canvas" (keyed): "Shapes the user pans and zooms; children are layers. See `canvas`" [
-        "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside", "max-scale"];
+        "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside", "max-scale", "focus-hover"];
     "layer" (keyed): "One layer of a canvas; its shapes are asked for again when `rev` changes" ["rev", "space", "min-zoom", "max-zoom", "hidden"];
     "pin": "Widgets held at a point of a canvas: a card beside a place" ["x", "y", "at"];
     // Over everything
@@ -275,16 +280,28 @@ impl Node {
                 format!("{} '{}'", n.kind, n.key)
             };
             if n.key.is_empty() {
-                let answers = n.props.flag("clicks") || n.props.get("accept").is_some();
+                let answers =
+                    ["clicks", "sortable"].iter().any(|p| n.props.flag(p)) || n.props.get("accept").is_some();
                 if spec.keyed || answers {
                     out.push(format!("{at} needs a key"));
                 }
             } else if !keys.insert(n.key.as_str()) {
                 out.push(format!("two widgets have the key '{}'", n.key));
             }
-            for (p, _) in n.props.iter() {
+            if n.kind == "button"
+                && [n.props.text("text"), n.props.text("tip")]
+                    .iter()
+                    .all(|t| t.is_none_or(str::is_empty))
+            {
+                out.push(format!("{at} needs a `text` or a `tip`"));
+            }
+            for (p, v) in n.props.iter() {
+                if matches!(v, Value::Number(x) if !x.is_finite()) {
+                    out.push(format!("{at}: '{p}' isn't a number"));
+                }
                 // `at` places a child in a stack, whatever it is.
-                if ["colour", "background"].contains(&p) && !n.props.text(p).is_some_and(is_colour) {
+                if ["colour", "background", "border"].contains(&p) && !n.props.text(p).is_some_and(is_colour)
+                {
                     out.push(format!("{at}: '{p}' isn't a colour the interface has"));
                 }
                 if !COMMON.contains(&p) && !spec.props.contains(&p) && p != "at" {
@@ -365,6 +382,13 @@ pub fn switch(key: impl Into<String>, label: impl Into<String>, on: bool) -> Nod
 }
 pub fn input(key: impl Into<String>, value: impl Into<String>) -> Node {
     Node::new("input").key(key).prop("value", value.into())
+}
+/// A button that lets the user choose one of the vault's notes: its path comes as `Changed`.
+pub fn pick_note(key: impl Into<String>, label: impl Into<String>, title: impl Into<String>) -> Node {
+    Node::new("pick-note")
+        .key(key)
+        .prop("text", label.into())
+        .prop("title", title.into())
 }
 pub fn option(value: impl Into<String>, label: impl Into<String>) -> Node {
     Node::new("option")

@@ -1,0 +1,16 @@
+[package]
+name = "lorewright-plugin-kit"
+description = "Builds a Lorewright plugin as a package: the same Plugin, run in a sandbox"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-panel = { path = "../panel" }
+lorewright-plugin = { path = "../plugin" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+lorewright-plugin-wire = { path = "../plugin-wire" }
+serde_json.workspace = true
+wit-bindgen = "0.64"

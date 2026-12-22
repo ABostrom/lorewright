@@ -122,7 +122,7 @@ impl FamilyPanel {
     /// Bring the whole tree back into view.
     fn fit(&mut self, cx: &mut Cx) {
         self.refresh(cx.vault);
-        if let Some(c) = cx.note
+        if let Some(c) = here(cx)
             && self.tab == Tab::Tree
             && self.family.has_kin(c)
         {
@@ -139,12 +139,12 @@ impl FamilyPanel {
                     && !click.right
                     && click.count < 2
                 {
-                    cx.open_as(i, click.mods.ctrl, false);
+                    cx.open_as(&cx.vault.notes[i].rel, click.mods.ctrl, false);
                 }
                 return false;
             }
             "copy-mermaid" => {
-                if let Some(c) = cx.note {
+                if let Some(c) = here(cx) {
                     self.refresh(cx.vault);
                     let chart = crate::kin::mermaid(&self.family, cx.vault, c, MERMAID_STEPS);
                     cx.copy(format!("```mermaid\n{chart}```\n"));
@@ -187,7 +187,7 @@ impl FamilyPanel {
             "kin-name" => {
                 // Only a name picked from the list is added: one typed in full may not be meant yet.
                 let picked = cx.vault.index_of(&value);
-                match (picked, self.adding, cx.note) {
+                match (picked, self.adding, here(cx)) {
                     (Some(other), Some(kind), Some(c)) => self.add_kin(kind, c, other, cx),
                     _ => self.typed = value,
                 }
@@ -222,7 +222,7 @@ impl FamilyPanel {
 
 impl Panel for FamilyPanel {
     fn view(&mut self, cx: &Cx) -> Node {
-        let Some(c) = cx.note else {
+        let Some(c) = here(cx) else {
             return nothing("Open a character to see their family.");
         };
         let v = cx.vault;
@@ -253,7 +253,7 @@ impl Panel for FamilyPanel {
     }
 
     fn layer(&mut self, _canvas: &str, layer: &str, cx: &Cx) -> Vec<Shape> {
-        let Some(c) = cx.note else {
+        let Some(c) = here(cx) else {
             return Vec::new();
         };
         self.refresh(cx.vault);
@@ -703,4 +703,9 @@ impl FamilyPanel {
             write(w, 31., 12., if rival { "danger" } else { "muted" }, false);
         }
     }
+}
+
+/// Where the open note is in the vault.
+fn here(cx: &Cx) -> Option<usize> {
+    cx.vault.index_of(&cx.note?.rel)
 }

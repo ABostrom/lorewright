@@ -2,6 +2,12 @@
 //! from here, so a plugin added to [`list`] is a command, a check, a build step and (with the
 //! `ui` feature) a panel everywhere at once.
 
+/// What packaged plugins have printed since this was last asked, for whoever is writing one.
+pub use lorewright_plugin_host::take_log;
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
 use lorewright_plugin::{Plugin, Plugins, Settings};
 
 /// What a plugin with panels is listed as. Without the `ui` feature its panels aren't built, so it
@@ -68,9 +74,53 @@ pub fn built_in() -> Vec<&'static dyn Plugin> {
         .collect()
 }
 
-/// Every plugin: the built-in ones, then each extension installed on this computer.
+/// Where Lorewright's own plugins are as packages: `$LOREWRIGHT_PACKAGES`, or `packages` beside the
+/// program.
+fn packages_dir() -> Option<std::path::PathBuf> {
+    if let Some(dir) = std::env::var_os("LOREWRIGHT_PACKAGES") {
+        return (!dir.is_empty()).then(|| dir.into());
+    }
+    let dir = std::env::current_exe().ok()?.with_file_name("packages");
+    dir.is_dir().then_some(dir)
+}
+
+/// Lorewright's own plugins that are packages, by id; the same ones for as long as it runs.
+fn packages() -> &'static BTreeMap<&'static str, &'static dyn Plugin> {
+    static ALL: OnceLock<BTreeMap<&'static str, &'static dyn Plugin>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut out = BTreeMap::new();
+        for e in packages_dir()
+            .and_then(|d| std::fs::read_dir(d).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if !e.path().join("plugin.toml").is_file() {
+                continue;
+            }
+            match lorewright_plugin_host::Package::load(&e.path(), true) {
+                Ok(p) => {
+                    out.insert(p.info().id, p as &'static dyn Plugin);
+                }
+                Err(why) => eprintln!("package not loaded: {why}"),
+            }
+        }
+        out
+    })
+}
+
+/// Lorewright's own plugins as they run: the package of each that has one, or else the one built in.
+pub fn bundled() -> Vec<&'static dyn Plugin> {
+    let packages = packages();
+    built_in()
+        .into_iter()
+        .map(|p| packages.get(p.info().id).copied().unwrap_or(p))
+        .collect()
+}
+
+/// Every plugin: Lorewright's own, then each extension installed on this computer.
 pub fn all() -> Plugins {
-    let mut list = built_in();
+    let mut list = bundled();
     for e in lorewright_extension_host::all() {
         let id = e.info().id;
         // A built-in plugin's id is taken: such an extension is left out, never run in its name.
@@ -93,13 +143,19 @@ pub fn install(all: &Plugins, settings: &Settings, root: Option<&std::path::Path
     trouble
 }
 
-/// Record the built-in plugins that are off in `settings`, with their hiders. Only built-in ones:
-/// a switched-off extension's code is never run.
+/// Lorewright's own plugins that keep secrets, known even when their packages are missing.
+const KEEPERS: &[&str] = &["gm-notes", "knowledge"];
+
+/// Record who would keep secrets and isn't running: Lorewright's own plugins that are off in
+/// `settings`, with their hiders, and any keeper that is off or not installed. An extension that is
+/// off is never run, so one of those counts as hiding everything it might.
 pub fn keep_watch(all: &Plugins, settings: &Settings) {
     use lorewright_core::visibility::{Idle, set_idle};
-    let idle = built_in()
-        .into_iter()
-        .filter(|p| !all.runs(settings, p.info().id))
+    let mine = bundled();
+    let off = |id: &str| !all.runs(settings, id);
+    let mut idle: Vec<Idle> = mine
+        .iter()
+        .filter(|p| off(p.info().id))
         .filter_map(|p| {
             let info = p.info();
             Some(Idle {
@@ -109,7 +165,38 @@ pub fn keep_watch(all: &Plugins, settings: &Settings) {
             })
         })
         .collect();
+    let known = |id: &str| mine.iter().any(|p| p.info().id == id);
+    let keepers = KEEPERS
+        .iter()
+        .copied()
+        .chain(settings.keepers.iter().map(String::as_str));
+    for id in keepers {
+        if off(id) && !known(id) && !idle.iter().any(|p| p.id == id) {
+            // Leaked once for each such name: they are few, and kept in the vault's settings.
+            let id = lorewright_plugin::manifest::leak(id);
+            idle.push(Idle {
+                id,
+                name: all.get(id).map_or(id, |p| p.info().name),
+                hider: std::sync::Arc::new(AllHider),
+            });
+        }
+    }
     set_idle(idle);
+}
+
+/// Stands for a keeper that can't be asked.
+struct AllHider;
+
+impl lorewright_core::visibility::Hider for AllHider {
+    fn hidden(&self, body: &str) -> Vec<lorewright_core::visibility::Hidden> {
+        if body.trim().is_empty() {
+            return Vec::new();
+        }
+        vec![lorewright_core::visibility::Hidden {
+            lines: 0..body.split('\n').count(),
+            from: lorewright_core::visibility::Trust::Shared,
+        }]
+    }
 }
 
 /// A switched-off plugin's [`Plugin::hides`], asked only to see what would go out. If it crashes, it
@@ -301,6 +388,32 @@ mod tests {
         let mut out = vec![c.render_help().to_string(), c.render_long_help().to_string()];
         out.extend(c.get_subcommands().flat_map(helps));
         out
+    }
+
+    /// Every panel in one of Lorewright's roles, in each of the role's modes, keeps only what another
+    /// panel in that role can start from.
+    #[test]
+    fn panels_keep_what_their_role_promises() {
+        use lorewright_panel::{Driver, Props, Saved, roles};
+        for spec in built_in().into_iter().flat_map(|p| p.panels()) {
+            let role = roles::known(spec.role).unwrap();
+            for mode in role.modes {
+                let shared = Props::new().with("mode", *mode);
+                let shared = if role.query {
+                    shared.with("query", "character")
+                } else {
+                    shared
+                };
+                let saved = Saved {
+                    shared: shared.clone(),
+                    own: "what another plugin wrote".into(),
+                };
+                let d = Driver::reopen(spec.make, saved, lorewright_core::Vault::empty(), None);
+                let kept = d.panel().save();
+                assert_eq!(role.problems(&kept), [""; 0]);
+                assert_eq!(kept.shared, shared, "{}", spec.role);
+            }
+        }
     }
 
     #[test]

@@ -95,13 +95,7 @@ pub struct Tx<'a> {
 }
 
 fn read_disk(docs: &Path, rel: &str) -> Option<String> {
-    // `..` is taken off here rather than by the system: a plugin's sandbox opens docs/ and the
-    // folders beside it one by one, and a path may not climb out of one.
-    let path = match (rel.strip_prefix("../"), docs.parent()) {
-        (Some(beside), Some(up)) => up.join(beside),
-        _ => docs.join(rel),
-    };
-    std::fs::read(path)
+    std::fs::read(docs.join(rel))
         .ok()
         .map(|b| String::from_utf8_lossy(&b).into_owned())
 }
@@ -130,7 +124,7 @@ impl<'a> Tx<'a> {
         self.seen
             .borrow_mut()
             .entry(rel.to_string())
-            .or_insert_with(|| read_disk(&self.vault.docs, rel))
+            .or_insert_with(|| self.vault.read_file(rel))
             .clone()
     }
 
@@ -138,7 +132,8 @@ impl<'a> Tx<'a> {
         &self.label
     }
 
-    /// Current text of a note: staged if changed, else from disk.
+    /// Current text of a note: staged if changed, else from disk (or as a change planned around
+    /// this one leaves it: see [`Vault::read_file`]).
     pub fn read(&self, rel: &str) -> Option<String> {
         match self.staged.get(rel) {
             Some(t) => t.clone(),
@@ -227,6 +222,17 @@ pub struct Plan {
     pub errors_after: usize,
     /// Write exactly this text: an undo puts back what was there, so no plugin rewrites it.
     exact: bool,
+}
+
+/// Whether every part of a path is an ordinary name, and none is the git repository.
+fn plain_path(rel: &str) -> bool {
+    !rel.is_empty()
+        && !rel.contains(['\\', ':', '\0'])
+        && rel.split('/').all(|p| {
+            // Windows drops dots and spaces at the end, and knows `.git` as `git~1` too.
+            let name = p.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+            !name.is_empty() && name != ".git" && !name.starts_with("git~")
+        })
 }
 
 /// Write `text` to `path` so a crash never leaves half a file.
@@ -351,12 +357,14 @@ impl Plan {
         }
         for e in &self.edits {
             // Notes live under docs/; vault files such as maps/*.json are reached as `../maps/…`.
-            // Nothing may go further out than the vault, or be written by an absolute path.
-            let rest = e.rel.strip_prefix("../").unwrap_or(&e.rel);
-            if !Path::new(rest)
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)))
-            {
+            // Nothing may go further out than the vault, be written by an absolute path, or touch
+            // the git repository, whose hooks run as programs.
+            let beside = if self.docs == hook::vault_root(&self.docs) {
+                None
+            } else {
+                e.rel.strip_prefix("../")
+            };
+            if !plain_path(beside.unwrap_or(&e.rel)) {
                 return Err(TxError::Outside(e.rel.clone()));
             }
         }
@@ -815,6 +823,36 @@ mod tests {
         );
         assert_eq!(journal.undo(&vault).unwrap().label, "first");
         assert!(!root.join("docs/C.md").exists());
+    }
+
+    #[test]
+    fn only_ordinary_paths_in_the_vault_are_written() {
+        for good in [
+            "A.md",
+            "People/Edda Vey.md",
+            "maps/world.json",
+            ".lorewright/look.toml",
+            "a.git/x.md",
+        ] {
+            assert!(plain_path(good), "{good}");
+        }
+        for bad in [
+            "",
+            "/etc/x",
+            "a//b",
+            "..",
+            "../x",
+            "a/../../x",
+            "./x",
+            "C:/x",
+            "a\\b",
+            ".git/hooks/pre-commit",
+            "docs/.GIT/config",
+            ".git./config",
+            "GIT~1/config",
+        ] {
+            assert!(!plain_path(bad), "{bad}");
+        }
     }
 
     #[test]

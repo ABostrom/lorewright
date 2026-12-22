@@ -480,6 +480,7 @@ impl Board {
             at: self.units(at),
             count,
             right,
+            middle: false,
             mods,
         })
     }

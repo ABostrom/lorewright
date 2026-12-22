@@ -248,7 +248,7 @@ fn lock_in(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<Strin
 fn preview(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<String> {
     let mut ops = Ops::new(cx.vault, cx.schema, "gen preview");
     let out = g.run(&mut ops, req)?;
-    let plan = ops.plan();
+    let plan = cx.try_out(ops)?;
     if cx.json {
         let o = json!({"request": req, "drafts": out.drafts, "conflicts": out.conflicts,
                        "errors_before": plan.errors_before, "errors_after": plan.errors_after});

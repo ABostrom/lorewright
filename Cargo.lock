@@ -4686,7 +4686,6 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
- "walkdir 3.1.1",
 ]
 
 [[package]]
@@ -4757,7 +4756,6 @@ dependencies = [
  "lorewright-export",
  "lorewright-plugin",
  "serde_json",
- "walkdir 3.1.1",
 ]
 
 [[package]]
@@ -4849,6 +4847,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "indexmap",
+ "lorewright-core",
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
@@ -4902,12 +4901,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-plugin-host"
+version = "0.1.0"
+dependencies = [
+ "dirs 6.0.0",
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-plugin-wire",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "wasmtime",
+ "wasmtime-wasi",
+]
+
+[[package]]
+name = "lorewright-plugin-kit"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-plugin-wire",
+ "serde_json",
+ "wit-bindgen 0.64.1",
+]
+
+[[package]]
 name = "lorewright-plugin-ui"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "lorewright-core",
  "lorewright-plugin",
+]
+
+[[package]]
+name = "lorewright-plugin-wire"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "serde_json",
 ]
 
 [[package]]
@@ -4945,7 +4983,9 @@ dependencies = [
  "lorewright-lore-rules",
  "lorewright-map",
  "lorewright-outliner",
+ "lorewright-panel",
  "lorewright-plugin",
+ "lorewright-plugin-host",
  "lorewright-plugin-ui",
  "lorewright-publish",
  "lorewright-roles",

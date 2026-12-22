@@ -26,9 +26,11 @@ ui = [
 
 [dependencies]
 lorewright-core = { path = "../core" }
+lorewright-panel = { path = "../panel" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-plugin-ui = { path = "../plugin-ui", optional = true }
 lorewright-extension-host = { path = "../extension-host" }
+lorewright-plugin-host = { path = "../plugin-host" }
 lorewright-outliner = { path = "../plugins/outliner" }
 lorewright-details = { path = "../plugins/details" }
 lorewright-browser = { path = "../plugins/browser" }

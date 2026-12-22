@@ -9,10 +9,10 @@
 //! #[derive(serde::Serialize, serde::Deserialize)]
 //! pub struct Greeting { pub note: String }
 //!
-//! pub const GREET: Function<Greeting, String> = Function::new("hello", "greet");
+//! pub const GREET: Function<Greeting, String> = Function::new("greeter.hello", "1.0", "greet");
 //!
 //! // One plugin provides it (`Plugin::contracts`):
-//! let mine = Contract::new("hello", "1.0", "Says hello to a note")
+//! let mine = Contract::new("greeter.hello", "1.0", "Says hello to a note")
 //!     .answer(&GREET, |_, g| Ok(format!("Hello {}", g.note)));
 //!
 //! // Another asks, and carries on without when nobody does:
@@ -20,7 +20,7 @@
 //! let seat = Seat { vault: &vault, schema: None, reader: Trust::Full };
 //! let ask = Greeting { note: "Edda".into() };
 //! assert_eq!(GREET.ask(&seat, &ask), Err(Problem::Unavailable));
-//! # assert_eq!(mine.name, "hello");
+//! # assert_eq!(mine.name, "greeter.hello");
 //! ```
 //!
 //! What crosses is JSON, so the two plugins may be built apart, by different people, in different
@@ -28,8 +28,9 @@
 //! new fields `#[serde(default)]`, and never change what one means. A provider works from the vault
 //! as the asker sees it: cut to the same reader.
 //!
-//! By convention a contract has one provider, the first that is on; [`Function::ask_all`] asks every
-//! provider instead, for contracts such as "what have you to add to this page?".
+//! By convention a contract has one provider: the one the vault chooses (`[contracts]` in
+//! `.lorewright/plugins.toml`), or else the first that is on. [`Function::ask_all`] asks every provider
+//! instead, for contracts such as "what have you to add to this page?".
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
@@ -121,6 +122,20 @@ impl Contract {
         self
     }
 
+    /// Whether it is `contract` in a version that will do where `version` is wanted: the same major
+    /// one, and no older.
+    fn serves(&self, contract: &str, version: &str) -> bool {
+        fn parts(v: &str) -> Option<(u32, u32)> {
+            let (major, minor) = v.split_once('.').unwrap_or((v, "0"));
+            Some((major.parse().ok()?, minor.parse().ok()?))
+        }
+        self.name == contract
+            && match (parts(self.version), parts(version)) {
+                (Some(have), Some(want)) => have.0 == want.0 && have.1 >= want.1,
+                _ => false,
+            }
+    }
+
     /// Answer in JSON. A function this provider doesn't have is unavailable; one that crashes
     /// has failed.
     pub fn run(&self, seat: &Seat, function: &str, json: &str) -> Result<String, Problem> {
@@ -136,26 +151,49 @@ impl Contract {
     }
 }
 
+/// A contract a plugin asks others for, and what for: shown to the user, and in the sandbox the only
+/// ones it may ask. It must do without when there is no provider ([`Problem::Unavailable`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Use {
+    pub contract: &'static str,
+    /// The oldest version that has what it needs.
+    pub version: &'static str,
+    pub about: &'static str,
+}
+
 /// One function of a contract: its name, with the types it takes and gives.
 pub struct Function<A, R> {
     contract: &'static str,
+    version: &'static str,
     name: &'static str,
     types: PhantomData<fn(A) -> R>,
 }
 
 impl<A: Serialize, R: DeserializeOwned> Function<A, R> {
-    pub const fn new(contract: &'static str, name: &'static str) -> Self {
+    /// `version`: the contract's (`1.2`) that has this function as it is described here. A provider of
+    /// another major version, or an older minor one, isn't asked.
+    pub const fn new(contract: &'static str, version: &'static str, name: &'static str) -> Self {
         Function {
             contract,
+            version,
             name,
             types: PhantomData,
+        }
+    }
+
+    /// What [`crate::Plugin::uses`] says of it: `about` is what the plugin does with the answer.
+    pub const fn used(&self, about: &'static str) -> Use {
+        Use {
+            contract: self.contract,
+            version: self.version,
+            about,
         }
     }
 
     /// Ask the vault's provider.
     pub fn ask(&self, seat: &Seat, args: &A) -> Result<R, Problem> {
         let json = self.words(args)?;
-        self.read(&ask(seat, self.contract, self.name, &json)?)
+        self.read(&ask(seat, self.contract, self.version, self.name, &json)?)
     }
 
     /// Ask every provider: each one's plugin and answer, in plugin order. One that fails is left out
@@ -164,7 +202,7 @@ impl<A: Serialize, R: DeserializeOwned> Function<A, R> {
         let Ok(json) = self.words(args) else {
             return Vec::new();
         };
-        ask_all(seat, self.contract, self.name, &json)
+        ask_all(seat, self.contract, self.version, self.name, &json)
             .into_iter()
             .filter_map(|(plugin, json)| match self.read(&json) {
                 Ok(r) => Some((plugin, r)),
@@ -193,8 +231,8 @@ impl<A: Serialize, R: DeserializeOwned> Function<A, R> {
 /// Where questions go that no plugin here answers: set by the kit inside the sandbox, to reach the
 /// plugins outside it.
 pub trait Outside: Send + Sync {
-    fn ask(&self, contract: &str, function: &str, json: &str) -> Result<String, Problem>;
-    fn ask_all(&self, contract: &str, function: &str, json: &str) -> Vec<(String, String)>;
+    fn ask(&self, contract: &str, version: &str, function: &str, json: &str) -> Result<String, Problem>;
+    fn ask_all(&self, contract: &str, version: &str, function: &str, json: &str) -> Vec<(String, String)>;
 }
 
 static OUTSIDE: OnceLock<Box<dyn Outside>> = OnceLock::new();
@@ -237,33 +275,55 @@ fn once(
 }
 
 /// [`Function::ask`] in JSON, for a host passing it on.
-pub fn ask(seat: &Seat, contract: &str, function: &str, json: &str) -> Result<String, Problem> {
+pub fn ask(
+    seat: &Seat,
+    contract: &str,
+    version: &str,
+    function: &str,
+    json: &str,
+) -> Result<String, Problem> {
     if let Some(offers) = crate::offers()
-        && let Some((plugin, c)) = offers.contracts.iter().find(|(_, c)| c.name == contract)
+        && let Some((plugin, c)) = offers.contracts.iter().find(|(_, c)| c.serves(contract, version))
     {
-        return once(plugin, c, seat, function, json);
+        let vault = lorewright_core::visibility::for_reader(seat.vault, seat.reader);
+        let seat = Seat {
+            vault: &vault,
+            ..*seat
+        };
+        return once(plugin, c, &seat, function, json);
     }
     match OUTSIDE.get() {
-        Some(o) => o.ask(contract, function, json),
+        Some(o) => o.ask(contract, version, function, json),
         None => Err(Problem::Unavailable),
     }
 }
 
 /// [`Function::ask_all`] in JSON.
-pub fn ask_all(seat: &Seat, contract: &str, function: &str, json: &str) -> Vec<(String, String)> {
+pub fn ask_all(
+    seat: &Seat,
+    contract: &str,
+    version: &str,
+    function: &str,
+    json: &str,
+) -> Vec<(String, String)> {
     let mut out = Vec::new();
+    let vault = lorewright_core::visibility::for_reader(seat.vault, seat.reader);
+    let cut = Seat {
+        vault: &vault,
+        ..*seat
+    };
     for (plugin, c) in crate::offers().iter().flat_map(|o| &o.contracts) {
-        if c.name != contract {
+        if !c.serves(contract, version) {
             continue;
         }
-        match once(plugin, c, seat, function, json) {
+        match once(plugin, c, &cut, function, json) {
             Ok(answer) => out.push((plugin.to_string(), answer)),
             Err(Problem::Unavailable) => {}
             Err(Problem::Failed(why)) => lorewright_core::hook::note_trouble(contract, plugin, why),
         }
     }
     if let Some(o) = OUTSIDE.get() {
-        out.extend(o.ask_all(contract, function, json));
+        out.extend(o.ask_all(contract, version, function, json));
     }
     out
 }
@@ -279,10 +339,10 @@ mod tests {
         #[serde(default)]
         depth: u32,
     }
-    const KIN: Function<Of, Vec<String>> = Function::new("test.kin", "of");
-    const LATER: Function<Of, Vec<String>> = Function::new("test.kin", "later");
+    const KIN: Function<Of, Vec<String>> = Function::new("test.kin", "1.0", "of");
+    const LATER: Function<Of, Vec<String>> = Function::new("test.kin", "1.0", "later");
     /// The same function, as a plugin that expects another answer has it.
-    const MISREAD: Function<Of, u32> = Function::new("test.kin", "of");
+    const MISREAD: Function<Of, u32> = Function::new("test.kin", "1.0", "of");
 
     struct Provider(&'static str);
     impl Plugin for Provider {
@@ -336,7 +396,7 @@ mod tests {
                 ["one", "two"]
             );
             // Data from before a field was added is still read.
-            let old = super::ask(&seat, "test.kin", "of", r#"{"note":"Edda"}"#);
+            let old = super::ask(&seat, "test.kin", "1.0", "of", r#"{"note":"Edda"}"#);
             assert_eq!(old.unwrap(), r#"["one: Edda at 0"]"#);
             // Asking for what a provider hasn't got, or misreading its answer, is no crash.
             assert_eq!(LATER.ask(&seat, &of("Edda")), Err(Problem::Unavailable));
@@ -346,6 +406,41 @@ mod tests {
         assert_eq!(ask(&s, "Edda").unwrap(), ["two: Edda at 2"]);
         s.set(&TWO.info(), false);
         assert_eq!(ask(&s, "Edda"), Err(Problem::Unavailable));
+    }
+
+    #[test]
+    fn a_provider_must_be_new_enough_and_of_the_same_major() {
+        let c = Contract::new("test.kin", "2.3", "");
+        for (want, will_do) in [
+            ("2.0", true),
+            ("2.3", true),
+            ("2.4", false),
+            ("1.0", false),
+            ("3.0", false),
+        ] {
+            assert_eq!(c.serves("test.kin", want), will_do, "{want}");
+        }
+        assert!(!c.serves("test.other", "2.3"));
+    }
+
+    #[test]
+    fn the_vault_chooses_its_provider() {
+        let vault = Vault::empty();
+        let seat = Seat {
+            vault: &vault,
+            schema: None,
+            reader: Trust::Full,
+        };
+        let mut s = Settings::default();
+        s.contracts.insert("test.kin".into(), "two".into());
+        let ask = |s: &Settings| {
+            let p = Plugins::new(vec![&ONE, &TWO]);
+            p.installed(s, None).with(|| KIN.ask(&seat, &of("Edda")).unwrap())
+        };
+        assert_eq!(ask(&s), ["two: Edda at 2"]);
+        // One that is off, or was never there, leaves it to the others.
+        s.set(&TWO.info(), false);
+        assert_eq!(ask(&s), ["one: Edda at 2"]);
     }
 
     #[test]

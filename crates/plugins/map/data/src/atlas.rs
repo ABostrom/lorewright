@@ -118,7 +118,7 @@ impl Atlas {
             // Only maps of a place count; any other features file stays out of the way.
             let Some(of) = of else { continue };
             let Some(image) = image else { continue };
-            let image = data.parent().unwrap_or(root).join(image);
+            let image = lorewright_core::walk::beside(data.parent().unwrap_or(root), &image);
             maps.push(MapInfo {
                 name: of.clone(),
                 of: Some(of),

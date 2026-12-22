@@ -1,7 +1,56 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/calendar-model", "crates/gen", "crates/cli", "crates/app", "crates/site", "crates/web", "crates/plugin", "crates/panel", "crates/panel-view", "crates/plugin-ui", "crates/registry", "crates/extension-api", "crates/extension-host", "crates/plugins/graph", "crates/plugins/lore-rules", "crates/plugins/vault-rules", "crates/plugins/publish", "crates/plugins/lineage", "crates/plugins/knowledge", "crates/plugins/generate", "crates/plugins/timeline", "crates/plugins/handout", "crates/plugins/calendar", "crates/plugins/export", "crates/plugins/import", "crates/plugins/site", "crates/plugins/map", "crates/plugins/map/data", "crates/plugins/map/api", "crates/plugins/ties/graph", "crates/plugins/lineage/api", "crates/plugins/knowledge/api", "crates/plugins/handout/api", "crates/pictures", "crates/plugins/rpg-pack", "crates/plugins/ties", "crates/plugins/roles", "crates/plugins/gm-notes", "crates/plugins/outliner", "crates/plugins/details", "crates/plugins/browser", "crates/plugins/stamp", "crates/plugins/writing-aids", "crates/plugins/ext-panels"]
-exclude = ["extensions"]
+members = [
+    "crates/app",
+    "crates/calendar-model",
+    "crates/cli",
+    "crates/core",
+    "crates/extension-api",
+    "crates/extension-host",
+    "crates/gen",
+    "crates/panel",
+    "crates/panel-view",
+    "crates/pictures",
+    "crates/plugin",
+    "crates/plugin-host",
+    "crates/plugin-kit",
+    "crates/plugin-ui",
+    "crates/plugin-wire",
+    "crates/plugins/browser",
+    "crates/plugins/calendar",
+    "crates/plugins/details",
+    "crates/plugins/export",
+    "crates/plugins/ext-panels",
+    "crates/plugins/generate",
+    "crates/plugins/gm-notes",
+    "crates/plugins/graph",
+    "crates/plugins/handout",
+    "crates/plugins/handout/api",
+    "crates/plugins/import",
+    "crates/plugins/knowledge",
+    "crates/plugins/knowledge/api",
+    "crates/plugins/lineage",
+    "crates/plugins/lineage/api",
+    "crates/plugins/lore-rules",
+    "crates/plugins/map",
+    "crates/plugins/map/api",
+    "crates/plugins/map/data",
+    "crates/plugins/outliner",
+    "crates/plugins/publish",
+    "crates/plugins/roles",
+    "crates/plugins/rpg-pack",
+    "crates/plugins/site",
+    "crates/plugins/stamp",
+    "crates/plugins/ties",
+    "crates/plugins/ties/graph",
+    "crates/plugins/timeline",
+    "crates/plugins/vault-rules",
+    "crates/plugins/writing-aids",
+    "crates/registry",
+    "crates/site",
+    "crates/web",
+]
+exclude = ["extensions", "packages"]
 
 [workspace.package]
 edition = "2024"
