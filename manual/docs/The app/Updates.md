@@ -16,7 +16,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 An installed copy (from `Lorewright-win-Setup.exe`, or `Lorewright-osx-Setup.pkg` on a Mac) checks GitHub for updates when it starts and
 every four hours, downloads one in the background, and shows **Restart to update** in the top bar.
-A portable copy on Windows never updates itself.
+A portable copy on Windows never updates itself. A copy from the Microsoft Store is updated by the Store, and
+never asks GitHub.
 
 ## Details
 

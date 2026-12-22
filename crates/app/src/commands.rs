@@ -8,9 +8,10 @@ use gpui_kit::{Action, App, KeyBinding, NoAction};
 
 use crate::editor::{GoToHeading, NoteFromSelection};
 use crate::{
-    Back, CheckForUpdates, CloseTab, CommandPalette, CycleMode, DeleteNote, Forward, NewNote, NewTab,
-    NextPanel, OpenPlugins, OpenSettings, OpenSwitcher, OpenVault, PreviousPanel, QuickNewNote, Quit,
-    RenameNote, Save, SearchNotes, ToggleTopBar, UndoChange, ZoomIn, ZoomOut, ZoomReset,
+    Back, CheckForUpdates, CloseTab, CommandPalette, CycleMode, DeleteNote, ExampleVault, Forward,
+    ImportNotes, NewNote, NewTab, NewVault, NextPanel, OpenPlugins, OpenSettings, OpenSwitcher, OpenVault,
+    PreviousPanel, QuickNewNote, Quit, RenameNote, Save, SearchNotes, SetUpVault, ToggleTopBar, UndoChange,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 
 pub struct Cmd {
@@ -60,7 +61,7 @@ pub const COMMANDS: &[Cmd] = &[
     cmd!("note.save", "Save", ["secondary-s"], Save),
     cmd!(
         "note.mode",
-        "Preview, Split or Markdown",
+        "Preview, Live, Split or Markdown",
         ["secondary-e"],
         CycleMode
     ),
@@ -112,6 +113,10 @@ pub const COMMANDS: &[Cmd] = &[
     ),
     cmd!("app.check_updates", "Check for updates", [], CheckForUpdates),
     cmd!("vault.open", "Open vault", ["secondary-o"], OpenVault),
+    cmd!("vault.new", "New vault", [], NewVault),
+    cmd!("vault.example", "Try the example world", [], ExampleVault),
+    cmd!("vault.setup", "Set up this vault", [], SetUpVault),
+    cmd!("vault.import", "Import from another program", [], ImportNotes),
     cmd!("app.quit", "Quit", ["secondary-q"], Quit),
 ];
 

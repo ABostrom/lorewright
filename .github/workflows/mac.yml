@@ -24,7 +24,6 @@ concurrency:
 jobs:
   test:
     if: github.event_name == 'pull_request'
-    # Intel, so that both kinds of Mac are tried: the app below is opened on one with Apple's chip.
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
@@ -43,8 +42,12 @@ jobs:
     # Only after a release that went out: a push to main or a v* tag.
     if: >-
       github.event_name == 'pull_request' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
-    runs-on: macos-latest
+      (github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.event == 'push')
+    # GitHub has few machines with Apple's chip, and gives up on a job that has waited a quarter of
+    # an hour for one, so the long part is on Intel, which builds for both.
+    runs-on: macos-26-intel
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_RUN: ${{ github.event.workflow_run.id }}
@@ -53,6 +56,7 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Version (the release's)
+        id: version
         run: |
           v="0.0.1-try.$GITHUB_RUN_NUMBER"
           if [ -n "$RELEASE_RUN" ]; then
@@ -60,6 +64,7 @@ jobs:
             v=$(cat version.txt)
           fi
           echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
           # Stamp it into the build, so the app's log matches the installer.
           perl -pi -e 's/^version = ".*"/version = "'"$v"'"/ and $done = 1 unless $done' Cargo.toml
           grep -m1 '^version' Cargo.toml
@@ -78,6 +83,27 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: scripts/package-mac.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: releases-mac
+          path: dist/releases-mac
+
+  open:
+    needs: app
+    # Every Mac must open it that comes when asked; one that doesn't come stops nothing.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: releases-mac
+          path: dist/releases-mac
       - name: Install it and open it on the manual
         run: |
           sudo installer -pkg dist/releases-mac/Lorewright-osx-Setup.pkg -target /
@@ -93,12 +119,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Lorewright-mac
-          path: |
-            dist/releases-mac/*.pkg
-            screen.png
+          name: screen-${{ matrix.mac }}
+          path: screen.png
+
+  publish:
+    needs: [app, open]
+    if: always() && github.event_name == 'workflow_run' && needs.app.result == 'success' && needs.open.result != 'failure'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.app.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: releases-mac
+          path: dist/releases-mac
       - name: Add it to the release (installed copies pick it up)
-        if: github.event_name == 'workflow_run'
         run: |
           # releases.osx.json last: it is what installed copies look for.
           cd dist/releases-mac

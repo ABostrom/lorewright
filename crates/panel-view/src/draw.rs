@@ -755,24 +755,56 @@ impl PanelView {
             Some(Target::Note(i)) => Some((vault.notes[i].stem.clone(), vault.notes[i].body.clone())),
             _ => None,
         };
-        let shown = wikilinks::to_markdown_with(source, &file, &note, &|name| vault.resolve(name).is_some());
+        let folds = self.folds.get(&at.at).cloned().unwrap_or_default();
+        let exists = |name: &str| vault.resolve(name).is_some();
+        let shown = wikilinks::shown(source, &folds, &file, &note, &exists);
         let me = cx.entity().downgrade();
+        let turn: crate::callouts::Turn = {
+            let me = me.clone();
+            Arc::new(move |key, _, cx| {
+                let _ = me.update(cx, |v, cx| {
+                    v.folds.entry(at.at).or_default().turn(key);
+                    cx.notify();
+                });
+            })
+        };
         let root = vault.root.clone();
-        let view = TextView::markdown(("markdown", at.at), crate::safe::no_html(&shown).into_owned())
-            .selectable(true)
-            .image_source(move |uri| {
+        let fold = turn.clone();
+        // The text's links and pictures, which a callout's title has too.
+        let links = move |view: TextView| {
+            let (me, root, fold) = (me.clone(), root.clone(), fold.clone());
+            view.image_source(move |uri| {
                 // Only the vault's own. A picture from the web would say who is reading.
                 let path = wikilinks::image_path(uri.as_ref());
                 let ours = path.and_then(|p| crate::ask::inside(&root, &p.to_string_lossy()));
                 ImageSource::from(ours.unwrap_or_default())
             })
-            .on_link_click(move |url, ev, window, cx| match wikilinks::target_of(url) {
-                Some(target) => {
-                    let tab = ev.modifiers().secondary(cx);
-                    let _ = me.update(cx, |v, cx| v.follow(&target, "", tab, window, cx));
+            .on_link_click(move |url, ev, window, cx| {
+                cx.stop_propagation();
+                if let Some(key) = wikilinks::fold_of(url) {
+                    return fold(&key, window, cx);
                 }
-                None => crate::ask::open_url(url, window, cx),
-            });
+                match wikilinks::target_of(url) {
+                    Some(target) => {
+                        let tab = ev.modifiers().secondary(cx);
+                        let _ = me.update(cx, |v, cx| v.follow(&target, "", tab, window, cx));
+                    }
+                    None => crate::ask::open_url(url, window, cx),
+                }
+            })
+        };
+        let text = crate::safe::no_html(&shown.text).into_owned();
+        let view = links(TextView::markdown(("markdown", at.at), text).selectable(true));
+        let mut callouts = shown.callouts;
+        for c in &mut callouts {
+            c.title = crate::safe::no_html(&c.title).into_owned();
+        }
+        let how = crate::callouts::Dress {
+            title: Arc::new(links),
+            turn,
+            other: cx.theme().link,
+        };
+        let view = crate::callouts::dress(view, &callouts, how);
         Drawn::of(div().text_sm().min_w_0().child(view))
     }
 

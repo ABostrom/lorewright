@@ -2,6 +2,7 @@
 //! window, and what the user does becomes [`lorewright_panel::Event`]s.
 
 mod ask;
+pub mod callouts;
 pub mod canvas;
 mod control;
 mod draw;

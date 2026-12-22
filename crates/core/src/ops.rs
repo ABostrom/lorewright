@@ -767,8 +767,12 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
-    /// The empty frontmatter and body for a trait, from its template (keys in template order).
+    /// The empty frontmatter and body for a trait, from its template (keys in template order). With
+    /// no trait it is a plain note, which any folder can have, whether or not it has `.types/`.
     fn skeleton(&self, traits: &[String], title: &str) -> Result<String, String> {
+        if traits.is_empty() {
+            return Ok(format!("# {title}\n"));
+        }
         let schema = self.schema.ok_or("no .types/ schema loaded")?;
         let mut keys: Vec<(String, bool)> = Vec::new();
         let mut body: Vec<String> = Vec::new();

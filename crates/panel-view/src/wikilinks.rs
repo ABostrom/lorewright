@@ -2,21 +2,31 @@
 
 use std::sync::LazyLock;
 
+use lorewright_core::{footnotes, note};
 use regex::Regex;
+
+use crate::callouts::{self, Callout, Folds};
 
 const SCHEME: &str = "lorewright:";
 /// A link to a note that isn't written yet: drawn in italics, and still handed back on click.
 const NEW_SCHEME: &str = "lorewright-new:";
 const IMAGE: &str = "lorewright-file:";
+/// The small arrow that folds a callout inside another; the callout's key follows.
+const FOLD: &str = "lorewright-fold:";
+
+/// Around highlighted words: Obsidian's yellow, clear enough to read the theme's own text through.
+pub(crate) const MARK: &str = r##"<mark color="#ffd00066">"##;
+pub(crate) const MARK_END: &str = "</mark>";
 
 static EMBED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"!\[\[([^\[\]|]*)(?:\|([^\[\]]*))?\]\]").unwrap());
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\[\]|]*)(?:\|([^\[\]]*))?\]\]").unwrap());
-static CALLOUT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^(\s*>\s*)\[!(\w+)\][+-]?[ \t]*(.*)$").unwrap());
+/// A block id (`^flood`) at a line's end or alone on it: a link target, not something to read.
+static BLOCK_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)(?:^|[ \t]+)\^[A-Za-z0-9-]+[ \t]*$").unwrap());
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
 
-fn encode(target: &str) -> String {
+pub(crate) fn encode(target: &str) -> String {
     let mut out = String::new();
     for c in target.chars() {
         match c {
@@ -51,7 +61,7 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn title_case(s: &str) -> String {
+pub(crate) fn title_case(s: &str) -> String {
     let mut c = s.chars();
     c.next()
         .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
@@ -60,40 +70,65 @@ fn title_case(s: &str) -> String {
 
 const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"];
 
-/// `[[Target|Shown]]` becomes a link the preview hands back to us; `%% comments %%` vanish;
-/// `![[image.png]]` becomes an image when `find` knows where the file is; callouts get a bold title.
-pub fn to_markdown(body: &str, find: impl Fn(&str) -> Option<String>) -> String {
-    to_markdown_with(body, &find, &|_| None, &|_| true)
-}
-
 /// The opening of a note (or of one of its sections), for showing it embedded in another.
 pub fn excerpt(body: &str, heading: Option<&str>) -> String {
     lorewright_core::note::opening(body, heading)
 }
 
-/// [`to_markdown`], with `![[Note]]` shown as a quote of the note's opening: `note` gives a
-/// note's name and body for an embed target.
-pub fn to_markdown_with(
+/// A body as Markdown the preview can draw, and the callouts [`callouts::dress`] draws round parts
+/// of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shown {
+    pub text: String,
+    pub callouts: Vec<Callout>,
+}
+
+/// `[[Target|Shown]]` becomes a link the preview hands back to us; `![[image.png]]` an image when
+/// `find` knows where the file is, and `![[Note]]` a quote of the note's opening, by the name and
+/// body `note` gives for it. `==Words==` are highlighted, `^[a footnote]` joins the numbered ones,
+/// and `%% comments %%` and block ids vanish. `folds` are the callouts folded or opened by hand.
+pub fn shown(
     body: &str,
+    folds: &Folds,
     find: &dyn Fn(&str) -> Option<String>,
     note: &dyn Fn(&str) -> Option<(String, String)>,
     exists: &dyn Fn(&str) -> bool,
-) -> String {
+) -> Shown {
     let s = COMMENT.replace_all(body, "");
-    let s = CALLOUT.replace_all(&s, |c: &regex::Captures| {
-        let kind = title_case(&c[2]);
-        let title = c[3].trim();
-        if title.is_empty() {
-            format!("{}**{kind}**", &c[1])
-        } else {
-            format!("{}**{kind}: {title}**\n{}", &c[1], &c[1])
-        }
-    });
+    let s = note::map_outside_code(&s, |p| BLOCK_ID.replace_all(p, "").into_owned(), str::to_string);
+    let (s, mut callouts) = callouts::split(&footnotes::gather(&s), folds);
     // Links and embeds inside code are examples: they stay as written.
-    lorewright_core::note::map_outside_code(&s, |prose| links_in(prose, find, note, exists), str::to_string)
+    let words = |s: &str| {
+        let s = note::map_outside_code(s, |prose| links_in(prose, find, note, exists), str::to_string);
+        highlighted(&s)
+    };
+    let mut text = words(&s);
+    for c in &mut callouts {
+        c.title = words(&c.title);
+    }
+    // The footnotes are drawn after the text; a line sets them off, as in Obsidian.
+    if !footnotes::Footnotes::of(&text).is_empty() {
+        text.push_str("\n\n---\n");
+    }
+    Shown { text, callouts }
 }
 
-/// [`to_markdown_with`]'s links and embeds, for a piece of text with no code in it.
+/// Markdown with its `==highlights==` marked.
+pub fn highlighted(md: &str) -> String {
+    note::highlights(md, MARK, MARK_END)
+}
+
+/// The callout a fold arrow's link turns, if it is one.
+pub fn fold_of(url: &str) -> Option<String> {
+    url.strip_prefix(FOLD).map(decode)
+}
+
+/// The arrow that folds the callout `key`, as a link.
+pub(crate) fn fold_link(key: &str, open: bool) -> String {
+    format!("[{}]({FOLD}{})", if open { "▾" } else { "▸" }, encode(key))
+}
+
+/// [`shown`]'s links and embeds, for a piece of text with no code in it.
 fn links_in(
     s: &str,
     find: &dyn Fn(&str) -> Option<String>,
@@ -114,7 +149,9 @@ fn links_in(
         };
         if let Some((title, text)) = note(name) {
             let quote = excerpt(&text, heading);
-            let inner = to_markdown(&quote, |_| None);
+            // Its footnotes are the other note's, and stay there.
+            let quote = footnotes::without(&quote);
+            let inner = links_in(&quote, &|_| None, &|_| None, &|_| true);
             let shown = match heading {
                 Some(h) => format!("{title} › {}", h.trim()),
                 None => title.clone(),
@@ -172,6 +209,40 @@ mod tests {
 
     use super::*;
 
+    fn to_markdown_with(
+        body: &str,
+        find: &dyn Fn(&str) -> Option<String>,
+        note: &dyn Fn(&str) -> Option<(String, String)>,
+        exists: &dyn Fn(&str) -> bool,
+    ) -> String {
+        shown(body, &Folds::default(), find, note, exists).text
+    }
+
+    fn to_markdown(body: &str) -> String {
+        to_markdown_with(body, &|_| None, &|_| None, &|_| true)
+    }
+
+    #[test]
+    fn highlights_footnotes_and_block_ids() {
+        assert_eq!(
+            to_markdown("==The [[Ash]]== fell. ^fall\n^alone\n\n`==x== ^y`"),
+            format!("{MARK}The [Ash](lorewright:Ash){MARK_END} fell.\n\n\n`==x== ^y`")
+        );
+        assert_eq!(to_markdown("a[^1]\n\n[^1]: b"), "a[^1]\n\n[^1]: b\n\n---\n");
+        // One that is never referred to isn't drawn, so there is nothing to set off.
+        assert_eq!(to_markdown("a\n\n[^1]: b"), "a\n\n[^1]: b");
+    }
+
+    #[test]
+    fn an_embeds_footnotes_stay_in_its_own_note() {
+        let note = |_: &str| Some(("Ash".to_string(), "It ==fell==[^1].\n\n[^1]: Once.".to_string()));
+        let md = to_markdown_with("![[Ash]]", &|_| None, &note, &|_| true);
+        assert_eq!(
+            md,
+            format!("> **[Ash](lorewright:Ash)**\n>\n> It {MARK}fell{MARK_END}.")
+        );
+    }
+
     #[test]
     fn note_embeds_quote_the_opening() {
         let body = "# Port Ardere\n- [[Ashen Plains]]\n\nA harbour of [[Ash]] and salt.\nMore of it.\n\n## Trade\nFish.\n";
@@ -201,10 +272,7 @@ mod tests {
 
     #[test]
     fn links_round_trip() {
-        let md = to_markdown(
-            "See [[Lion's Rest|the Rest]] and [[Ember Peaks (range)]] %%hidden%%.",
-            |_| None,
-        );
+        let md = to_markdown("See [[Lion's Rest|the Rest]] and [[Ember Peaks (range)]] %%hidden%%.");
         assert_eq!(
             md,
             "See [the Rest](lorewright:Lion's%20Rest) and [Ember Peaks (range)](lorewright:Ember%20Peaks%20%28range%29) ."

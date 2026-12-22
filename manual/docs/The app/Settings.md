@@ -21,8 +21,9 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 | Text font, Heading font | System, Inter, Georgia..., or any installed font |
 | Text size | the size Ctrl 0 goes back to |
 | Accent colour | the theme's own, Ember, Gold, Sea glass, Oxblood, Violet, Moss |
-| Editor font | the Markdown text in Markdown and Split modes |
+| Editor font | the Markdown text in Markdown and Split modes, and tables and code while you type in them in Live |
 | Highlighting colours | the Markdown highlighting, and the colour of each kind of note its [[Types folder|types]] give one |
+| Spelling | British English, American English, a dictionary of your own, or Off ([[Spelling]]) |
 | Plugins | opens the [[Plugins page]], where each plugin's switch for this vault is |
 | Keyboard shortcuts | every action's keys, as text you can change ([[Change a key]]) |
 | Updates | Every new build, or Tagged releases only ([[Updates]]) |

@@ -1,7 +1,7 @@
 ---
 components: [concept]
 status: done
-summary: A git repository of plugins, packed into release assets; no server
+summary: The plugins folder of Lorewright's repository, packed into release assets; no server
 area: "[[Writing and using plugins]]"
 see_also:
   - "[[Plugins page]]"
@@ -14,10 +14,11 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 ## In short
 
-As in Zed: a git repository of plugins (`lorewright-plugins`, one folder or submodule each, added by
-pull request) whose CI packs each one and publishes the archives and an `index.json` as release assets.
+The `plugins` folder of Lorewright's own repository: optional extras, one folder each, added by pull
+request. Every build of `main` packs each one and publishes the archives and an `index.json` in the
+`latest` release. The first is [[search-by-meaning]].
 There is no server. The app reads
-`https://github.com/ABostrom/lorewright-plugins/releases/latest/download/index.json`.
+`https://github.com/ABostrom/lorewright/releases/download/latest/index.json`.
 
 ## Details
 

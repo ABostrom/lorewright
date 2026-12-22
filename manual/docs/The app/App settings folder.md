@@ -16,9 +16,10 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 Everything that is yours rather than the vault's:
 
-- `config.toml`: theme, fonts, accent, update channel, hidden top bar, keys (`[keys]`), the last
+- `config.toml`: theme, fonts, accent, update channel, spelling dictionary, hidden top bar, keys (`[keys]`), the last
   vault and the last note open in each vault;
 - `layout.json`: the window layout and saved workspaces;
+- `dictionaries/`: Hunspell dictionaries you added ([[Spelling]]);
 - the undo journal ([[Undo and the journal]]);
 - plugins you installed, under `%LOCALAPPDATA%\Lorewright\plugins` ([[Packages]]);
 - crash logs.

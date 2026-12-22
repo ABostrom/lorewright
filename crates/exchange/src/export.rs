@@ -192,6 +192,7 @@ fn fields(sel: &Selection, i: usize) -> (serde_json::Map<String, Value>, serde_j
 /// The `json` format: one document a game engine or script can load.
 pub fn to_json(sel: &Selection) -> Value {
     let mut traits = BTreeSet::new();
+    let queries = lorewright_dataview::Reader::new(sel.vault, sel.audience);
     let notes: Vec<Value> = sel
         .notes
         .iter()
@@ -199,13 +200,17 @@ pub fn to_json(sel: &Selection) -> Value {
             let n = &sel.vault.notes[i];
             traits.extend(n.traits.iter().cloned());
             let (fields, links) = fields(sel, i);
-            let text = rewrite_links(&clean_body(&n.body, sel.audience), sel, &|_, name, shown| {
-                if name == shown {
-                    format!("[[{name}]]")
-                } else {
-                    format!("[[{name}|{shown}]]")
-                }
-            });
+            let text = rewrite_links(
+                &queries.draw(&clean_body(&n.body, sel.audience), Some(i)),
+                sel,
+                &|_, name, shown| {
+                    if name == shown {
+                        format!("[[{name}]]")
+                    } else {
+                        format!("[[{name}|{shown}]]")
+                    }
+                },
+            );
             json!({
                 "name": n.stem,
                 "path": n.rel,

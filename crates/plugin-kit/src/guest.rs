@@ -592,7 +592,18 @@ impl out::importers::Guest for Kit {
                     folder: n.folder,
                     fields: n.fields,
                     body: n.body,
-                    more: Vec::new(),
+                    more: lorewright_plugin_wire::PICTURES
+                        .iter()
+                        .zip([
+                            n.pictures.iter().map(|p| p.from.clone()).collect(),
+                            n.pictures.iter().map(|p| p.name.clone()).collect(),
+                        ])
+                        .filter(|_| !n.pictures.is_empty())
+                        .map(|(name, texts)| host::types::Prop {
+                            name: name.to_string(),
+                            value: host::types::Value::Texts(texts),
+                        })
+                        .collect(),
                 })
                 .collect())
         })

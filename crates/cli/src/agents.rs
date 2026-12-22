@@ -906,7 +906,7 @@ mod tests {
     #[test]
     fn a_vault_of_other_kinds_of_note_has_examples_of_its_own() {
         let d = tempfile::tempdir().unwrap();
-        crate::init::write(d.path(), "wiki", false).unwrap();
+        lorewright_starter::write(d.path(), "wiki", false, false).unwrap();
         let note = |name: &str, text: &str| std::fs::write(d.path().join(name), text).unwrap();
         note(
             "Netcode.md",

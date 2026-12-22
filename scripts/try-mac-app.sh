@@ -7,9 +7,12 @@ log="$HOME/Library/Application Support/Lorewright/lorewright.log"
 rm -f "$log"
 
 codesign --verify --deep --strict --verbose=2 "$app"
-"$app/Contents/MacOS/lorewright-cli" plugins --check
-# Through a link, as from a folder on the PATH.
-ln -sf "$app/Contents/MacOS/lorewright-cli" /tmp/lorewright-link && /tmp/lorewright-link plugins --check
+# Through a link, as from a folder on the PATH. The plugins come compiled for Apple's chips only, which
+# is what --check asks about.
+check=--check; [ "$(uname -m)" = arm64 ] || check=
+ln -sf "$app/Contents/MacOS/lorewright-cli" /tmp/lorewright-link
+"$app/Contents/MacOS/lorewright-cli" plugins $check
+/tmp/lorewright-link plugins $check
 
 open "$app" --args "$vault"
 drawn=0

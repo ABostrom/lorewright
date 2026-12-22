@@ -65,6 +65,7 @@ fn all() -> Vec<Menu> {
         ]),
         Menu::new("File").items([
             item("note.new"),
+            item("vault.new"),
             item("vault.open"),
             line(),
             item("tab.new"),

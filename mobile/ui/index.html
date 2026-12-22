@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Lorewright</title>
+<link rel="stylesheet" href="style.css">
+<style id="look"></style>
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<header id="top" hidden>
+  <button id="back" class="icon" aria-label="Back" hidden><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <input id="search" type="search" placeholder="Search your world" aria-label="Search your world" autocomplete="off" autocapitalize="off" enterkeyhint="search">
+  <button id="home" class="icon" aria-label="Home" hidden><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></button>
+</header>
+<main id="page" tabindex="-1"></main>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

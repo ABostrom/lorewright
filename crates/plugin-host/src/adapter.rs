@@ -17,7 +17,7 @@ use lorewright_plugin::manifest::{CommandSpec, Manifest, leak, leak_list};
 use lorewright_plugin::{
     Action, ActionCx, BuildCx, BuildStep, Callout, CheckRule, Command, CommandCx, Effect, ExportCx, Exporter,
     Handler, Hidden, Hides, Hook, HookCx, ImportCx, Imported, Importer, Info, Job, JobCx, Kind, Needs, Order,
-    OutFile, Plugin, Point, Setting, Terms, Trust,
+    OutFile, Picture, Plugin, Point, Setting, Terms, Trust,
 };
 
 use crate::instance::{Broken, Call, Ctx, Exports, Instance, Place, rename};
@@ -429,6 +429,18 @@ impl Package {
                 note.folder = n.folder;
                 note.fields = n.fields;
                 note.body = n.body;
+                let texts = |name: &str| {
+                    n.more.iter().find_map(|p| match &p.value {
+                        wt::Value::Texts(t) if p.name == name => Some(t.clone()),
+                        _ => None,
+                    })
+                };
+                let [from, names] = lorewright_plugin_wire::PICTURES.map(|p| texts(p).unwrap_or_default());
+                note.pictures = from
+                    .into_iter()
+                    .zip(names)
+                    .map(|(f, n)| Picture::new(f, n))
+                    .collect();
                 note
             })
             .collect())

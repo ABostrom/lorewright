@@ -1168,6 +1168,13 @@ async function main() {
   narrow.addEventListener("change", hint); hint();
   setupFind();
   setupPeek();
+  // A footnote's number goes down to it, and its arrow back up, rather than to a page of that name.
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest?.(".footnote-reference a, .footnote-back");
+    if (!a) return;
+    e.preventDefault();
+    document.getElementById(a.getAttribute("href").slice(1))?.scrollIntoView({ block: "center", behavior: "smooth" });
+  });
   window.addEventListener("hashchange", route);
   route();
 }

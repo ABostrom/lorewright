@@ -7,7 +7,9 @@ license.workspace = true
 
 [dependencies]
 lorewright-core = { path = "../core" }
+lorewright-dataview = { path = "../dataview" }
 lorewright-plugin = { path = "../plugin" }
+lorewright-source = { path = "../source" }
 lorewright-site = { path = "../site" }
 regex.workspace = true
 serde_json.workspace = true
@@ -17,3 +19,4 @@ lorewright-export = { path = "../plugins/export" }
 lorewright-gm-notes = { path = "../plugins/gm-notes" }
 lorewright-import = { path = "../plugins/import" }
 lorewright-knowledge = { path = "../plugins/knowledge" }
+lorewright-vault-rules = { path = "../plugins/vault-rules" }
