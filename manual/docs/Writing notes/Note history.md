@@ -15,8 +15,8 @@ commands:
   - "[[lorewright since]]"
 covers:
   - crates/plugins/publish/src/history.rs
-  - crates/plugins/publish/src/history_view.rs
-verified_at: 6c265fa4124c05eaa4d08a590be5035834c894cc
+  - crates/plugins/publish/src/history_panel.rs
+verified_at: 1694191a79cb27494d0d8fdced85312450487024
 ---
 # Note history
 

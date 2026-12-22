@@ -99,7 +99,7 @@ struct Held(Entity<Topics>);
 impl Global for Held {}
 
 impl Topics {
-    pub fn entity(cx: &mut App) -> Entity<Topics> {
+    pub(crate) fn entity(cx: &mut App) -> Entity<Topics> {
         if !cx.has_global::<Held>() {
             let topics = cx.new(|_| Topics::default());
             cx.set_global(Held(topics));
@@ -107,10 +107,11 @@ impl Topics {
         cx.global::<Held>().0.clone()
     }
 
-    fn read<'a>(root: &std::path::Path, cx: &'a App) -> Option<&'a BTreeMap<String, String>> {
+    pub fn read<'a>(root: &std::path::Path, cx: &'a App) -> Option<&'a BTreeMap<String, String>> {
         cx.try_global::<Held>()?.0.read(cx).0.get(root)
     }
 
+    /// Share a value, or with None take it back. The panels hear of it.
     pub fn set(root: PathBuf, topic: String, json: Option<String>, cx: &mut App) {
         Self::entity(cx).update(cx, |t, cx| {
             let here = t.0.entry(root).or_default();
