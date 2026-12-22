@@ -195,3 +195,17 @@ jobs:
           # Whichever job gets here first makes the release; the other just adds to it.
           gh release view latest -R "$PUBLISH_REPO" >/dev/null 2>&1 || gh release create latest -R "$PUBLISH_REPO" --prerelease --title "Latest build" --notes "Built from the newest commit on main. Download the zip, unzip it anywhere and run Lorewright.exe." || true
           for i in 1 2 3 4 5; do gh release upload latest -R "$PUBLISH_REPO" lorewright-linux-x64.tar.gz --clobber && break; sleep 20; done
+      # Last, so that a plugin that can't be built never holds back Lorewright itself.
+      - name: The optional extras (plugins/), packed for the Browse tab
+        run: |
+          for plugin in plugins/*/; do
+            if [ -f "$plugin/fetch.py" ]; then python3 "$plugin/fetch.py"; fi
+            dist/lorewright package pack "$plugin" --out dist/extras
+          done
+      - name: Add them to the "latest" pre-release, the index after what it names
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload latest -R "$PUBLISH_REPO" dist/extras/*.tar.gz --clobber
+          gh release upload latest -R "$PUBLISH_REPO" dist/extras/index.json --clobber
