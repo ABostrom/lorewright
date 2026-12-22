@@ -292,3 +292,44 @@ fn a_world_anvil_export_comes_in_sound_and_keeps_its_secrets() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_folder_gives_its_trait_to_the_folders_in_it() {
+    let source = folder(
+        "folders",
+        &[
+            ("World/People/Edda.md", "She waits.\n"),
+            ("World/People/Old/Brann.md", "He waited.\n"),
+            ("World/Oldtown.md", "A town.\n"),
+            ("World/Sworn.md", "---\ncomponents: [faction]\n---\nA band.\n"),
+        ],
+    );
+    let (_, v, s) = typed_vault(&[]);
+    let on_offer = lorewright_plugin::Plugin::importers(&lorewright_import::IMPORT);
+    let ask = Ask {
+        importer: on_offer.into_iter().find(|i| i.name == "markdown").unwrap(),
+        source,
+        options: BTreeMap::new(),
+        update: false,
+    };
+    let mut incoming = Incoming::read(&ask, &v, Some(&s)).unwrap();
+    let untyped: Vec<_> = incoming.untyped().into_iter().collect();
+    let expected = [("World", 1), ("World/People", 1), ("World/People/Old", 1)];
+    assert_eq!(untyped, expected.map(|(f, n)| (f.to_string(), n)));
+
+    let chosen = [("", "settlement"), ("World/People", "character")];
+    incoming.give_traits(&chosen.map(|(f, t)| (f.to_string(), t.to_string())).into());
+    let mut got: Vec<_> = incoming
+        .items
+        .iter()
+        .map(|i| (i.name.as_str(), i.traits.join(",")))
+        .collect();
+    got.sort();
+    let expected = [
+        ("Brann", "character"),
+        ("Edda", "character"),
+        ("Oldtown", "settlement"),
+        ("Sworn", "faction"),
+    ];
+    assert_eq!(got, expected.map(|(n, t)| (n, t.to_string())));
+}

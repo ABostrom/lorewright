@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-dataview = { path = "../dataview" }
+lorewright-exchange = { path = "../exchange" }
 lorewright-plugin-host = { path = "../plugin-host" }
 lorewright-plugin-ui = { path = "../plugin-ui" }
 lorewright-plugin = { path = "../plugin" }
@@ -40,6 +41,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 futures = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+lorewright-import = { path = "../plugins/import" }
 gpui-kit = { version = "1", features = ["test-support"] }
 
 # Also when cross-compiling for Windows from Linux (scripts/release-local.sh), with MinGW's windres.

@@ -54,6 +54,7 @@ def wait(what, match, seconds=60):
         time.sleep(1)
     shot("failed")
     print("on screen:", [w for w, *_ in screen() if w])
+    print("how it ended:", adb("shell", "dumpsys", "activity", "exit-info", APP, check=False).decode(errors="replace"))
     print("crashes:", adb("logcat", "-d", "-b", "crash").decode(errors="replace"))
     log = adb("logcat", "-d").decode(errors="replace").splitlines()
     print(*[line for line in log if APP in line][-60:], *log[-200:], sep="\n")

@@ -54,8 +54,18 @@ pub fn try_example(lore: &Entity<Lore>, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// What to open once the vault is set up.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Next {
+    /// The New note dialog, in a vault with no notes.
+    #[default]
+    NewNote,
+    Import,
+}
+
 pub struct Setup {
     lore: Entity<Lore>,
+    next: Next,
     preset: &'static str,
     /// The folders the preset's traits fit, and whether each is to get them.
     found: Vec<(Suggestion, bool)>,
@@ -65,7 +75,7 @@ pub struct Setup {
 }
 
 impl Setup {
-    fn new(lore: Entity<Lore>, cx: &App) -> Self {
+    fn new(lore: Entity<Lore>, next: Next, cx: &App) -> Self {
         let plain = lore
             .read(cx)
             .vault
@@ -73,6 +83,7 @@ impl Setup {
             .map_or(0, |v| v.notes.iter().filter(|n| n.traits.is_empty()).count());
         let mut this = Setup {
             lore,
+            next,
             preset: KINDS[0].0,
             found: Vec::new(),
             plain,
@@ -111,14 +122,21 @@ impl Setup {
         let lore = self.lore.clone();
         lore.update(cx, |l, cx| l.open_vault(&root, cx));
         window.close_dialog(cx);
-        if lore.read(cx).vault.as_ref().is_some_and(|v| v.notes.is_empty()) {
-            // The dialog on its way out takes the focus with it.
+        let empty = lore.read(cx).vault.as_ref().is_some_and(|v| v.notes.is_empty());
+        // The dialog on its way out takes the focus with it.
+        if self.next == Next::Import {
+            let lore = lore.clone();
+            window.defer(cx, move |window, cx| crate::import::open(lore, window, cx));
+        } else if empty {
             window.defer(cx, move |window, cx| {
                 crate::new_note::open(lore, None, window, cx)
             });
             return;
         }
         if chosen.is_empty() {
+            if self.next == Next::Import {
+                return;
+            }
             window.push_notification("The vault is set up. Your notes are as they were.", cx);
             return;
         }
@@ -246,7 +264,7 @@ impl Render for Setup {
 }
 
 /// Offer the open vault its traits.
-pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
+pub fn open(lore: Entity<Lore>, next: Next, window: &mut Window, cx: &mut App) {
     let Some(root) = lore.read(cx).root() else {
         return;
     };
@@ -257,7 +275,7 @@ pub fn open(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
         );
         return;
     }
-    let view = cx.new(|cx| Setup::new(lore, cx));
+    let view = cx.new(|cx| Setup::new(lore, next, cx));
     window.open_dialog(cx, move |dialog, _, _| {
         let view = view.clone();
         dialog
@@ -297,7 +315,7 @@ pub fn bar(lore: &Entity<Lore>, cx: &App) -> Option<impl IntoElement + use<>> {
                     .primary()
                     .xsmall()
                     .label("Set up…")
-                    .on_click(move |_, window, cx| open(go.clone(), window, cx)),
+                    .on_click(move |_, window, cx| open(go.clone(), Next::NewNote, window, cx)),
             )
             .child(
                 Button::new("setup-away")
