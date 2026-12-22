@@ -636,6 +636,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-dataview"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "regex",
+]
+
+[[package]]
 name = "lorewright-details"
 version = "0.1.0"
 dependencies = [
@@ -707,6 +715,7 @@ name = "lorewright-handout"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-dataview",
  "lorewright-handout-api",
  "lorewright-map-api",
  "lorewright-panel",
@@ -940,6 +949,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-dataview",
  "pulldown-cmark",
  "regex",
  "serde",
