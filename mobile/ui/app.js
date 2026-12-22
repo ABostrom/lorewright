@@ -269,6 +269,12 @@ document.addEventListener("click", (e) => {
 });
 
 $("back").onclick = () => history.back();
+// The phone's own Back. Left to itself, Tauri asks the web view whether it can go back only when its
+// history changes, and an answer that comes too early closes the app from the middle of a note.
+tauri?.app.onBackButtonPress(() => {
+  if (/^(#\/?)?$/.test(location.hash)) tauri.core.invoke("leave");
+  else history.back();
+});
 $("home").onclick = () => (location.hash = "#/");
 let typing;
 $("search").oninput = (e) => {
