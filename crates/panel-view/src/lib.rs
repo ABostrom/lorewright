@@ -10,6 +10,7 @@ mod env;
 mod keys;
 mod list;
 mod look;
+pub mod maths;
 mod over;
 pub mod runner;
 mod safe;

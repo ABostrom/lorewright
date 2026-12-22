@@ -1,0 +1,19 @@
+[package]
+name = "lorewright-maths"
+description = "Maths in notes ($x^2$, $$...$$), drawn as pictures without a browser"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+default = ["draw"]
+# Without it formulas are found but not drawn: the pictures' fonts would double the size of the
+# website's WebAssembly.
+draw = ["dep:ratex-layout", "dep:ratex-parser", "dep:ratex-svg", "dep:ratex-types"]
+
+[dependencies]
+lorewright-core = { path = "../core" }
+ratex-layout = { version = "0.1.16", optional = true }
+ratex-parser = { version = "0.1.16", optional = true }
+ratex-svg = { version = "0.1.16", features = ["embed-fonts"], optional = true }
+ratex-types = { version = "0.1.16", optional = true }

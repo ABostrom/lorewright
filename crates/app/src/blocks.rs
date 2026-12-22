@@ -92,7 +92,7 @@ fn block_at(lines: &[&str], i: usize, levels: &mut Vec<usize>) -> (Kind, usize) 
         return (Kind::Text, i + 1);
     }
     let quoted = is_quote(line);
-    let mut end = comment_end(lines, i);
+    let mut end = formula_end(lines, i).unwrap_or_else(|| comment_end(lines, i));
     while end < lines.len() && !lines[end].trim().is_empty() {
         let l = lines[end];
         // `---` under a paragraph makes it a heading, so it stays with it.
@@ -105,9 +105,19 @@ fn block_at(lines: &[&str], i: usize, levels: &mut Vec<usize>) -> (Kind, usize) 
         if starts_another {
             break;
         }
-        end = comment_end(lines, end);
+        end = formula_end(lines, end).unwrap_or_else(|| comment_end(lines, end));
     }
     (Kind::Text, end)
+}
+
+/// The line after the `$$` formula left open on line `i`, whose lines may look like list items
+/// (`- b`).
+fn formula_end(lines: &[&str], i: usize) -> Option<usize> {
+    let odd = |l: &str| !l.matches("$$").count().is_multiple_of(2);
+    let mut rest = lines[i + 1..].iter().take_while(|l| !l.trim().is_empty());
+    odd(lines[i])
+        .then(|| rest.position(|l| odd(l)))?
+        .map(|n| i + n + 2)
 }
 
 /// The line after `i`, or after the end of the `%%` comment left open on it.
@@ -123,8 +133,8 @@ fn comment_end(lines: &[&str], i: usize) -> usize {
 
 /// Where the list item on line `i` ends: before the next item, or text that isn't indented past it.
 fn item_end(lines: &[&str], i: usize, indent: usize) -> usize {
-    let mut end = i + 1;
-    let mut j = i + 1;
+    let mut end = formula_end(lines, i).unwrap_or(i + 1);
+    let mut j = end;
     let mut after_blank = false;
     while j < lines.len() {
         let l = lines[j];
@@ -143,7 +153,7 @@ fn item_end(lines: &[&str], i: usize, indent: usize) -> usize {
         j = if fence(l).is_some() {
             fence_end(lines, j)
         } else {
-            j + 1
+            formula_end(lines, j).unwrap_or(j + 1)
         };
         end = j;
         after_blank = false;
@@ -449,6 +459,20 @@ mod tests {
         let nested = "  - a\n    b";
         assert_eq!(indented(nested, dedent(nested).find('b').unwrap()), 10);
         assert_eq!(indented(nested, 0), 2);
+    }
+
+    #[test]
+    fn a_formula_is_one_block() {
+        assert_eq!(
+            cut("so\n$$\na\n- b\n# c\n$$\n- x $$\n  - y\n  $$\n- z\n\n$$ open\n- item"),
+            vec![
+                (Kind::Text, "so\n$$\na\n- b\n# c\n$$"),
+                (Kind::Item(0), "- x $$\n  - y\n  $$"),
+                (Kind::Item(0), "- z"),
+                (Kind::Text, "$$ open"),
+                (Kind::Item(0), "- item"),
+            ]
+        );
     }
 
     #[test]

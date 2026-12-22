@@ -11,6 +11,7 @@ gpui-kit = "1"
 async-channel = "2"
 log = "0.4"
 lorewright-core = { path = "../core" }
+lorewright-maths = { path = "../maths" }
 lorewright-pictures = { path = "../pictures" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-plugin-ui = { path = "../plugin-ui" }
