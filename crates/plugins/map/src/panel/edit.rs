@@ -394,9 +394,7 @@ impl MapPanel {
         };
         let args = jobs::Save {
             data: crate::draw::beside_notes(cx.vault, &s.data).unwrap_or_default(),
-            places: self.sheet.places().clone(),
-            known: self.sheet.known.clone(),
-            names: self.sheet.changed.iter().cloned().collect(),
+            changes: self.sheet.changes(),
         };
         self.saving = std::mem::take(&mut self.sheet.changed);
         self.said.clear();
@@ -413,8 +411,7 @@ impl MapPanel {
             ("save", Ok(a)) => {
                 self.busy = None;
                 self.said = a.line;
-                let saved = std::mem::take(&mut self.saving);
-                self.sheet.known.extend(saved);
+                self.saving.clear();
                 self.read(cx, None);
             }
             ("save", Err(why)) => {

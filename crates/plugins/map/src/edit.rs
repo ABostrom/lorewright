@@ -142,6 +142,9 @@ pub fn round_all(f: &mut Feature) {
 
 type Places = BTreeMap<String, Feature>;
 
+/// Places changed on a map, by name; None for one taken off it.
+pub type Changes = BTreeMap<String, Option<Feature>>;
+
 /// What is on a map while it is edited.
 #[derive(Clone, Debug, Default)]
 pub struct Sheet {
@@ -150,15 +153,11 @@ pub struct Sheet {
     redo: Vec<Places>,
     /// The places changed since the last save.
     pub changed: BTreeSet<String>,
-    /// The names in the file when it was read. One in the file now that isn't here was added since (by
-    /// a generator, the CLI), and saving keeps it.
-    pub known: BTreeSet<String>,
 }
 
 impl Sheet {
     pub fn new(places: Places) -> Self {
         Sheet {
-            known: places.keys().cloned().collect(),
             places,
             ..Default::default()
         }
@@ -167,12 +166,17 @@ impl Sheet {
     /// The map file was read again: what it holds now, with undo as it was. Only for a sheet with
     /// nothing unsaved.
     pub fn read_again(&mut self, places: Places) {
-        self.known = places.keys().cloned().collect();
         self.places = places;
     }
 
     pub fn places(&self) -> &Places {
         &self.places
+    }
+
+    /// What to save: the places changed since the last time, None for one taken off the map.
+    pub fn changes(&self) -> Changes {
+        let now = |name: &String| (name.clone(), self.get(name).cloned());
+        self.changed.iter().map(now).collect()
     }
 
     pub fn get(&self, name: &str) -> Option<&Feature> {
@@ -289,15 +293,15 @@ impl Sheet {
     }
 }
 
-/// What to write over a map file: `places`, and those added to the file (`disk`) since it was read,
-/// when it held `known`.
-pub fn merge(mut places: Places, known: &BTreeSet<String>, disk: Places) -> Places {
-    for (name, f) in disk {
-        if !known.contains(&name) {
-            places.entry(name).or_insert(f);
-        }
+/// Lay these over what a map file holds now. Only they are written, so that whatever else came into the
+/// file while they were being made (from a sync, a generator, a text editor) stays as it is.
+pub fn lay(changes: Changes, places: &mut Places) {
+    for (name, f) in changes {
+        match f {
+            Some(f) => places.insert(name, f),
+            None => places.remove(&name),
+        };
     }
-    places
 }
 
 /// A shape being drawn, corner by corner.
@@ -522,13 +526,16 @@ mod tests {
     }
 
     #[test]
-    fn saving_keeps_what_was_added_to_the_file_meanwhile() {
-        let mut s = river();
-        s.change("River", |_| None);
+    fn saving_changes_nothing_but_what_was_edited() {
         let point = |x| Feature::Point { at: [x, 0.5] };
-        let river = river().get("River").unwrap().clone();
-        let disk = [("River".to_string(), river), ("Inn".to_string(), point(0.3))].into();
-        let out = merge(s.places().clone(), &s.known, disk);
-        assert_eq!(out.keys().collect::<Vec<_>>(), ["Inn"]);
+        let on =
+            |all: &[(&str, f64)]| -> Places { all.iter().map(|(n, x)| (n.to_string(), point(*x))).collect() };
+        let mut s = Sheet::new(on(&[("Town", 0.1), ("Inn", 0.2), ("Mill", 0.3)]));
+        s.change("Town", |_| Some(point(0.5)));
+        s.change("Inn", |_| None);
+        // Meanwhile the mill was moved, the inn too, and a well was added.
+        let mut disk = on(&[("Town", 0.1), ("Inn", 0.25), ("Mill", 0.9), ("Well", 0.4)]);
+        lay(s.changes(), &mut disk);
+        assert_eq!(disk, on(&[("Town", 0.5), ("Mill", 0.9), ("Well", 0.4)]));
     }
 }
