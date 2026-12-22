@@ -80,7 +80,21 @@ pub struct Entry {
 impl Entry {
     /// A package's entry, but for who made it and where its archive is.
     pub fn of(m: &Manifest) -> Entry {
-        let writes = m.needs.write.join(", ");
+        let folders = |what: &str, list: &[String]| match list {
+            [] => None,
+            [all] if all == "*" => Some(format!("{what} files in any of the vault's folders")),
+            _ => Some(format!("{what} files in {}", list.join(", "))),
+        };
+        let reads = folders("reads", &m.needs.read);
+        let writes = folders("writes", &m.needs.write);
+        // What Lorewright does for it with git, which no plugin can run itself.
+        let git = [
+            ("lorewright.repo", "reads the code repository, through git"),
+            ("lorewright.history", "reads the vault's git history"),
+            ("lorewright.sync", "uses the vault's git repository"),
+        ];
+        let used = |(name, _): &(&str, &str)| m.uses.iter().any(|u| u.name == *name);
+        let git = git.into_iter().filter(used).map(|(_, does)| does.to_string());
         Entry {
             id: m.id.clone(),
             name: m.name.clone(),
@@ -91,10 +105,7 @@ impl Entry {
             kind: Some(m.kind.clone()),
             api_version: m.api.clone(),
             provides: provides(m),
-            capabilities: match writes.is_empty() {
-                true => Vec::new(),
-                false => vec![format!("writes files in {writes}")],
-            },
+            capabilities: reads.into_iter().chain(writes).chain(git).collect(),
             archive: String::new(),
             sha256: String::new(),
         }

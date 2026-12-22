@@ -11,17 +11,22 @@ commands:
   - "[[lorewright package]]"
 covers:
   - crates/app/src/plugins_page.rs
+  - crates/app/src/plugins_page/list.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Plugins page
 
 ## What it shows
 
-- **Installed**: every plugin, with its switch for this vault. One you installed also shows its
-  version, what it brings, **Update** when the catalogue has a newer one (**Update all** at the top) and
-  **Remove**.
-- **Browse**: the [[Plugin catalogue]], searchable, with **Install**. One built for an interface this
-  Lorewright doesn't run says so.
+- **Browse**: every plugin as a card, those here and those in the [[Plugin catalogue]], with what could
+  be installed first.
+- **Installed**: the ones here, with what each brings and its switch for this vault.
+- **Updates**: the ones the catalogue has a newer version of, and whether the new one asks for more.
+  **Update all** installs those that ask for nothing new.
+- **Search and kinds**: on Browse and Installed, by words or by kind: views, rules, world packs, tools,
+  exporters.
+- **The side**: click a plugin to see what it adds and what it asks to do, with **Install**, **Update**,
+  **Turn off**, **Remove** and **Source**. In a narrow window it is under the list.
 - **Install from folder…**: a package's folder (`plugin.toml` and `plugin.wasm`), or its Rust crate's,
   which is built first ([[Packages]]). Install it again after a change.
 
@@ -29,5 +34,5 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 Installing, updating, removing and switching take effect at once: the checker, commands, traits and
 export formats follow without a restart. Installs and updates show in the bottom bar's tasks.
-Anything one asks for beyond the notes (reading the code repository, writing files in a folder) is
-shown before you install.
+Before a plugin is installed, a window lists what it asks to do (reading the code repository, writing
+files in a folder) for you to allow. An update asks again only if it wants more than before.
