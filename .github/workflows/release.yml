@@ -5,7 +5,8 @@
 name: release
 on:
   push:
-    branches: [main]
+    # v2 is built to try out and never published: see the `if` on each step that publishes.
+    branches: [main, v2]
     tags: ["v*"]
   workflow_dispatch:
 permissions:
