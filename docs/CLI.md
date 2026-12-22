@@ -82,6 +82,14 @@ walk itself goes through anything); `--json` for agents.
 | `around <note> [--depth n] [--where q \| --view v] [--fields a,b] [--no-text] [--through-hubs]` | every note within n links either way, by distance and trait, with the field of each first step; `--fields` walks only those fields (`text` for links in the text) |
 | `chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]` | the ways a and b are linked: every shortest chain first (fewest text-only steps leading), then longer ones through other notes; quotes the sentence behind each text step unless `--short` |
 
+| `find <words> [--where q \| --view v] [--limit n] [--body]` | every line holding all the words, the best matching note first, each line under its heading; a phrase in quotes must be there as written |
+
+When no line has every word, `find` says so and lists up to ten notes that come nearest, each with
+the line that says most of what was asked. Those are ranked by the words they share with the
+question: rare words count for most, a word in a note's name for more than one in its text, and word
+endings and small typos don't matter, so `find who betrayed the reeve` works. In `--json` they are
+in `close`; `lines`, `notes` and `hits` only ever count and hold lines with every word.
+
 `-province->` is a link a note makes through its `province` field, `<-settlements-` one made to it,
 `-text->` a link in the text. Notes linked to by more than an eighth of the vault (the realm, a
 continent) join everything to everything, so walks go round them unless `--through-hubs`.
