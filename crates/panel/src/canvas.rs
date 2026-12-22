@@ -11,12 +11,15 @@ use crate::value::{Props, Value};
 /// A point in a canvas's own units.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Point {
-    pub x: f32,
-    pub y: f32,
+    pub x: f64,
+    pub y: f64,
 }
 
-pub fn at(x: f32, y: f32) -> Point {
-    Point { x, y }
+pub fn at(x: impl Into<f64>, y: impl Into<f64>) -> Point {
+    Point {
+        x: x.into(),
+        y: y.into(),
+    }
 }
 
 /// One thing on a canvas.
@@ -45,20 +48,25 @@ pub const SHAPES: &[(&str, &[&str])] = &[
     // or a number for that many of each.
     ("line", &["dash", "curve", "arrow"]),
     // Closed, filled with `fill`; `size` and `colour` are the outline's. Without a `fill` only the
-    // outline can be clicked.
-    ("area", &["fill", "dash", "curve"]),
+    // outline can be clicked. `hatch`: `fill` as slanting lines rather than a flat colour.
+    ("area", &["fill", "dash", "curve", "hatch"]),
     // `fill` fills it and `colour` outlines it, `outline` pixels wide (1 without it). Either will do;
     // with only a `colour` it is a hollow ring.
     ("circle", &["fill", "outline"]),
     // Two opposite corners, or one point with `width` and `height` in pixels; `fill`, `colour` and
     // `size` as for an area. `fade`: the fill fades out towards its start, end or both.
-    ("rect", &["fill", "width", "height", "rounded", "dash", "fade"]),
+    (
+        "rect",
+        &["fill", "width", "height", "rounded", "dash", "fade", "hatch"],
+    ),
     // `anchor`: the part of the label that sits on its point, named as `at` is for a stack; `left`
     // runs on from the point, `center` (without one) lies over it. `dx` and `dy` move it by pixels.
     // `halo`: true for the panel's background behind the text, or a colour for that one. `cull`: left
-    // out where it would lie on a label before it. `width`: cut short with an ellipsis
-    // to fit it, or with `wrap` run onto more lines; measured as `size` is. With two points it
-    // lies in the middle of the part of that span on screen (a long bar's name).
+    // out where it would lie on a label before it, or, with `dots`, on another shape's circle too (one
+    // with its own key is its own). `width`: cut short with an ellipsis to fit it, or with `wrap` run
+    // onto more lines; measured as `size` is. With two points it lies along the part of that
+    // span on screen (a long bar's name), `width` or not, and `anchor` says where in it: `left` at its
+    // start, `center` in its middle, `right` at its end.
     (
         "label",
         &[
@@ -77,9 +85,28 @@ pub const SHAPES: &[(&str, &[&str])] = &[
 /// may be dropped on it. `min-zoom` and `max-zoom`: drawn only between them, as times the first view.
 /// `scales`, `opacity`.
 ///
+/// Pointing at a shape, or reaching it with Tab, can change the drawing without asking the panel. That
+/// shape is lit, and so is one that names it in `near` or that it names in its own (a dot's
+/// neighbours; a line's two ends). A lit shape is drawn with its `hover-colour`, `hover-fill` and
+/// `hover-size` where it has them, and one with `only-near` is drawn only while lit. With
+/// `focus-hover` on the canvas, the ones not lit fade.
+///
 /// A shape sent again while it is dragged goes where the panel puts it, so a panel can snap it.
 pub const SHAPE_COMMON: &[&str] = &[
-    "drag", "with", "tip", "accept", "min-zoom", "max-zoom", "scales", "opacity", "cursor",
+    "drag",
+    "with",
+    "tip",
+    "accept",
+    "min-zoom",
+    "max-zoom",
+    "scales",
+    "opacity",
+    "cursor",
+    "near",
+    "only-near",
+    "hover-colour",
+    "hover-fill",
+    "hover-size",
 ];
 
 impl Shape {
@@ -180,11 +207,14 @@ pub fn handle(at: Point) -> Shape {
 ///
 /// Its props: `zoom` says which axes the wheel zooms (`both`, `x`, `y`, `none`); with one, the other
 /// is in pixels and scrolls, and otherwise one scale serves both. `min-zoom` and `max-zoom` are times the first view. `pan`: `both`, `x`, `y`, `none`.
-/// `keep-inside`: never scroll past the edges. `pick`: what dragging bare canvas does, `pan` (as
+/// `keep-inside`: never scroll past the edges. `inset-left`, `inset-top`, `inset-right` and
+/// `inset-bottom`: pixels at that side which rulers cover, so the first view, `keep-inside`,
+/// [`crate::Cx::show`], Tab and the names of long bars keep clear of them. `pick`: what dragging bare canvas does, `pan` (as
 /// without it), `box` (choose shapes) or `draw` (sends [`crate::Event::Dragged`] with no key).
+/// `focus-hover`: while the user points at a shape, those not lit fade ([`SHAPE_COMMON`]).
 /// `hover`: send [`crate::Event::Hovered`], for `shapes` as the pointer comes to one, or for `points`
 /// as it moves at all (tracing a line to the pointer). `watch-camera`: send [`crate::Event::Camera`] when it
-/// comes to rest.
+/// comes to rest and when the canvas has another size.
 pub fn canvas(key: &str, from: Point, to: Point, layers: impl IntoIterator<Item = Node>) -> Node {
     Node::new("canvas")
         .key(key)

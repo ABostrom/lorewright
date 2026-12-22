@@ -12,19 +12,18 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_core::note::scalar;
 use lorewright_core::vault::Vault;
 use lorewright_plugin_ui::{HostRef, MadeView};
 
 use crate::kin::Family;
-
-/// How far out a copied Mermaid chart reaches: parents, partners and children, three links deep.
-const MERMAID_STEPS: usize = 3;
+use crate::tree::{
+    AddKin, KIN_STEPS, MAX_STEPS, MERMAID_STEPS, born_or_wed, candidates, dead, either_way, generations,
+    house_key, house_of, lay_out,
+};
 
 const CARD_W: f32 = 132.;
 const CARD_H: f32 = 44.;
 const ROW_GAP: f32 = 46.;
-const MAX_STEPS: usize = 5;
 
 /// Makes the panel for the app.
 pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
@@ -50,26 +49,6 @@ pub struct FamilyTree {
     _subs: Vec<Subscription>,
 }
 
-/// What the person picked will be to the open one.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum AddKin {
-    Parent,
-    Child,
-    Spouse,
-    Friend,
-}
-
-impl AddKin {
-    fn word(self) -> &'static str {
-        match self {
-            AddKin::Parent => "parent",
-            AddKin::Child => "child",
-            AddKin::Spouse => "spouse",
-            AddKin::Friend => "friend",
-        }
-    }
-}
-
 /// What the panel shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -85,9 +64,6 @@ enum Tab {
     /// what they were to the one before.
     Succession,
 }
-
-/// How far the Kin list reaches, in parent, child and partner steps.
-const KIN_STEPS: usize = 5;
 
 impl FamilyTree {
     pub fn new(host: HostRef, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -110,7 +86,10 @@ impl FamilyTree {
                 cx.notify()
             }
         }));
-        let family = host.vault(cx).map(crate::kin::family).unwrap_or_default();
+        let family = host
+            .vault(cx)
+            .map(|v| crate::kin::family(&crate::full(v)))
+            .unwrap_or_default();
         FamilyTree {
             focus_handle: cx.focus_handle(),
             host,
@@ -151,132 +130,6 @@ impl Panel for FamilyTree {
 /// From, to, and whether it joins partners (else a parent to a child).
 type Line = ((f32, f32), (f32, f32), bool);
 
-/// The people on screen, row by row (generation offset from the person in the middle).
-struct Layout {
-    rows: BTreeMap<i32, Vec<usize>>,
-}
-
-/// Mean position of some people in a row already laid out, for ordering the next row.
-fn mean_pos(row: &[usize], people: impl Iterator<Item = usize>) -> f32 {
-    let (mut sum, mut n) = (0., 0.);
-    for p in people {
-        if let Some(x) = row.iter().position(|&q| q == p) {
-            sum += x as f32;
-            n += 1.;
-        }
-    }
-    if n > 0. { sum / n } else { f32::MAX }
-}
-
-fn lay_out(f: &Family, v: &Vault, focus: usize, up: usize, down: usize) -> Layout {
-    let name = |i: usize| v.notes[i].stem.to_lowercase();
-    let mut placed: BTreeSet<usize> = BTreeSet::new();
-    let mut rows: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
-
-    // The middle: siblings, then the person, then their partners.
-    let (full, half) = f.siblings(focus);
-    let mut sibs: Vec<usize> = full.into_iter().chain(half).collect();
-    sibs.sort_by_key(|&i| name(i));
-    let mut partners: Vec<usize> = f.partners(focus).iter().copied().collect();
-    partners.sort_by_key(|&i| name(i));
-    let middle: Vec<usize> = sibs.into_iter().chain([focus]).chain(partners).collect();
-    placed.extend(&middle);
-    rows.insert(0, middle);
-
-    // Up: the parents of the blood relatives in the row below, ordered over their children.
-    for g in 1..=up as i32 {
-        let below = &rows[&(1 - g)];
-        // Partners' parents come too: in-laws sit above the partner they belong to.
-        let mut row: Vec<usize> = below
-            .iter()
-            .flat_map(|&i| f.parents(i).iter().copied())
-            .filter(|p| placed.insert(*p))
-            .collect();
-        if row.is_empty() {
-            break;
-        }
-        row.sort_by(|&a, &b| {
-            let pa = mean_pos(below, f.children(a).iter().copied());
-            let pb = mean_pos(below, f.children(b).iter().copied());
-            pa.total_cmp(&pb).then(name(a).cmp(&name(b)))
-        });
-        rows.insert(-g, row);
-    }
-
-    // Down: the children of the row above (the person and their partners first), each followed
-    // by their own partners.
-    for g in 1..=down as i32 {
-        let above = rows[&(g - 1)].clone();
-        let parents: Vec<usize> = if g == 1 {
-            above
-                .iter()
-                .copied()
-                .filter(|&i| i == focus || f.partners(focus).contains(&i))
-                .collect()
-        } else {
-            above.clone()
-        };
-        let mut kids: Vec<usize> = parents
-            .iter()
-            .flat_map(|&i| f.children(i).iter().copied())
-            .filter(|c| placed.insert(*c))
-            .collect();
-        if kids.is_empty() {
-            break;
-        }
-        kids.sort_by(|&a, &b| {
-            let pa = mean_pos(&above, f.parents(a).iter().copied());
-            let pb = mean_pos(&above, f.parents(b).iter().copied());
-            pa.total_cmp(&pb).then(name(a).cmp(&name(b)))
-        });
-        let mut row = Vec::new();
-        for k in kids {
-            row.push(k);
-            let mut ps: Vec<usize> = f
-                .partners(k)
-                .iter()
-                .copied()
-                .filter(|p| placed.insert(*p))
-                .collect();
-            ps.sort_by_key(|&i| name(i));
-            row.extend(ps);
-        }
-        rows.insert(g, row);
-    }
-    Layout { rows }
-}
-
-/// Dead by `living_status`, or because a death date is written.
-fn dead(v: &Vault, i: usize) -> bool {
-    let n = &v.notes[i];
-    n.field("living_status")
-        .is_some_and(|s| matches!(scalar(s).trim(), "deceased" | "dead"))
-        || ["died", "death"]
-            .iter()
-            .any(|f| n.field(f).is_some_and(|s| !matches!(scalar(s).trim(), "" | "''")))
-}
-
-/// The colour a person's card is edged with: their house, else the first side in their
-/// `affiliation`, so marriages across houses and factions stand out.
-fn house_key(v: &Vault, i: usize) -> String {
-    let n = &v.notes[i];
-    n.field("house")
-        .map(|h| {
-            scalar(h)
-                .trim()
-                .trim_start_matches("[[")
-                .trim_end_matches("]]")
-                .to_string()
-        })
-        .filter(|h| !h.is_empty() && h != "''")
-        .or_else(|| {
-            v.linked(i, "affiliation")
-                .first()
-                .map(|&a| v.notes[a].stem.clone())
-        })
-        .unwrap_or_else(|| "character".into())
-}
-
 impl FamilyTree {
     fn tabs(&self, cx: &Context<Self>) -> Div {
         let mut row = h_flex().gap_1();
@@ -310,7 +163,12 @@ impl FamilyTree {
                     .on_click(cx.listener(|this, _, _, cx| {
                         let host = this.host.clone();
                         if let (Some(v), Some(n)) = (host.vault(cx), host.current(cx)) {
-                            let chart = crate::kin::mermaid(&crate::kin::family(v), v, n, MERMAID_STEPS);
+                            let chart = crate::kin::mermaid(
+                                &crate::kin::family(&crate::full(v)),
+                                v,
+                                n,
+                                MERMAID_STEPS,
+                            );
                             cx.write_to_clipboard(ClipboardItem::new_string(format!(
                                 "```mermaid\n{chart}```\n"
                             )));
@@ -431,7 +289,7 @@ impl FamilyTree {
                 .mr_1()
                 .child("ADD A"),
         );
-        for kind in [AddKin::Parent, AddKin::Child, AddKin::Spouse, AddKin::Friend] {
+        for kind in AddKin::ALL {
             let on = self.adding == Some(kind);
             row = row.child(
                 Button::new(("add-kin", kind as usize))
@@ -472,25 +330,7 @@ impl FamilyTree {
         if q.trim().is_empty() {
             return col;
         }
-        // People only, where the vault says who is a person.
-        let typed = v
-            .notes
-            .iter()
-            .any(|n| n.components.iter().any(|t| t == "character"));
-        let already: BTreeSet<usize> = self
-            .family
-            .parents(c)
-            .iter()
-            .chain(self.family.children(c))
-            .chain(self.family.partners(c))
-            .copied()
-            .collect();
-        let matches: Vec<usize> = (0..v.notes.len())
-            .filter(|&i| i != c && !already.contains(&i))
-            .filter(|&i| !typed || v.notes[i].components.iter().any(|t| t == "character"))
-            .filter(|&i| v.notes[i].stem.to_lowercase().contains(q.trim()))
-            .take(8)
-            .collect();
+        let matches = candidates(&self.family, v, c, &q);
         if matches.is_empty() {
             return col.child(
                 div()
@@ -525,48 +365,14 @@ impl FamilyTree {
         let host = self.host.clone();
         let Some(v) = host.vault(cx) else { return };
         let (me, them) = (v.notes[c].stem.clone(), v.notes[other].stem.clone());
-        if kind == AddKin::Spouse {
-            // Either side already married (by their own field or the other's): leave it to a person.
-            let taken = |i: usize| {
-                !self.family.partners(i).is_empty()
-                    || v.notes[i]
-                        .field("spouse")
-                        .is_some_and(|s| !matches!(scalar(s.trim()), "" | "''" | "[]"))
-            };
-            if let Some(i) = [c, other].into_iter().find(|&i| taken(i)) {
-                self.added = format!(
-                    "{} already has a spouse or partner: change it in their fields if it's meant to change.",
-                    v.notes[i].stem
-                );
-                cx.notify();
-                return;
-            }
+        if let Some(why) = kind.refused(&self.family, v, c, other) {
+            self.added = why;
+            cx.notify();
+            return;
         }
-        let link = |s: &str| vec![format!("[[{s}]]")];
         let label = format!("family: {them} as {me}'s {}", kind.word());
         let (a, b) = (me.clone(), them.clone());
-        let done = host.run(
-            &label,
-            Box::new(move |ops: &mut lorewright_core::ops::Ops| match kind {
-                AddKin::Parent => {
-                    ops.add(&a, "parents", &link(&b))?;
-                    ops.add(&b, "children", &link(&a))
-                }
-                AddKin::Child => {
-                    ops.add(&a, "children", &link(&b))?;
-                    ops.add(&b, "parents", &link(&a))
-                }
-                AddKin::Spouse => {
-                    ops.set(&a, "spouse", &link(&b))?;
-                    ops.set(&b, "spouse", &link(&a))
-                }
-                AddKin::Friend => {
-                    ops.add(&a, "friends", &link(&b))?;
-                    ops.add(&b, "friends", &link(&a))
-                }
-            }),
-            cx,
-        );
+        let done = host.run(&label, Box::new(move |ops| kind.write(ops, &a, &b)), cx);
         self.added = match done {
             Ok(_) => format!("Added {them} as {me}'s {} (Undo takes it back).", kind.word()),
             Err(e) => format!("Not added: {e}"),
@@ -615,16 +421,10 @@ impl FamilyTree {
             }
         }
         for (field, title) in [("friends", "Friends"), ("rivals", "Rivals")] {
-            let mut people: Vec<usize> = v.linked(c, field);
-            for i in 0..v.notes.len() {
-                if i != c && !people.contains(&i) && v.linked(i, field).contains(&c) {
-                    people.push(i);
-                }
-            }
+            let people = either_way(v, c, field);
             if people.is_empty() {
                 continue;
             }
-            people.sort_by_key(|&i| v.notes[i].stem.to_lowercase());
             col = col.child(Self::heading(title, cx));
             let id = if field == "friends" { "friend" } else { "rival" };
             for i in people {
@@ -634,25 +434,12 @@ impl FamilyTree {
         col.into_any_element()
     }
 
-    /// The house a note is about: itself when it is a house, else its `house`, else the first
-    /// house among its affiliations.
-    fn house_of(v: &Vault, c: usize) -> Option<usize> {
-        let is_house = |i: usize| v.notes[i].components.iter().any(|t| t == "house");
-        if is_house(c) {
-            return Some(c);
-        }
-        v.linked(c, "house")
-            .into_iter()
-            .chain(v.linked(c, "affiliation"))
-            .find(|&h| is_house(h))
-    }
-
     /// A house's members, generation by generation: founders (no parent in the house) first,
     /// each child a row below its lowest parent, and those who married in beside their partner.
     fn house(&self, v: &Vault, c: usize, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let mut col = v_flex().gap_2().p_3();
-        let Some(h) = Self::house_of(v, c) else {
+        let Some(h) = house_of(v, c) else {
             return col
                 .child(
                     div()
@@ -662,48 +449,17 @@ impl FamilyTree {
                 )
                 .into_any_element();
         };
-        let members: Vec<usize> = crate::ties_graph(v).members(h);
-        let inside: BTreeSet<usize> = members.iter().copied().collect();
+        let inside = crate::ties::members(&crate::full(v), h);
         let f = &self.family;
-        // Generation numbers, worked out by passes (a family is a few dozen people, not thousands).
-        let mut generation: BTreeMap<usize, usize> = BTreeMap::new();
-        for _ in 0..inside.len().max(1) {
-            let mut changed = false;
-            for &i in &inside {
-                let from_parents = f
-                    .parents(i)
-                    .iter()
-                    .filter(|p| inside.contains(p))
-                    .filter_map(|p| generation.get(p).map(|g| g + 1))
-                    .max();
-                let from_partner = f
-                    .partners(i)
-                    .iter()
-                    .filter_map(|p| generation.get(p).copied())
-                    .min();
-                let has_parent_inside = f.parents(i).iter().any(|p| inside.contains(p));
-                let g = match (from_parents, has_parent_inside) {
-                    (Some(g), _) => g,
-                    (None, true) => continue,
-                    (None, false) => from_partner.unwrap_or(0),
-                };
-                if generation.insert(i, g) != Some(g) {
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
         col = col.child(
             h_flex().gap_2().child(self.person(v, h, ("house", h), cx)).child(
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(format!("{} members", members.len())),
+                    .child(format!("{} members", inside.len())),
             ),
         );
-        if members.is_empty() {
+        if inside.is_empty() {
             return col
                 .child(
                     div()
@@ -713,30 +469,10 @@ impl FamilyTree {
                 )
                 .into_any_element();
         }
-        let mut rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for (&i, &g) in &generation {
-            rows.entry(g).or_default().push(i);
-        }
-        for list in rows.values_mut() {
-            list.sort_by_key(|&i| v.notes[i].stem.to_lowercase());
-        }
-        for (g, list) in rows {
+        for (g, list) in generations(f, v, &inside) {
             col = col.child(Self::heading(&format!("Generation {}", g + 1), cx));
             for i in list {
-                let parents: Vec<&str> = f
-                    .parents(i)
-                    .iter()
-                    .filter(|p| inside.contains(p))
-                    .map(|&p| v.notes[p].stem.as_str())
-                    .collect();
-                let note = if !parents.is_empty() {
-                    format!("child of {}", parents.join(" and "))
-                } else if f.partners(i).iter().any(|p| inside.contains(p)) {
-                    let p = f.partners(i).iter().find(|p| inside.contains(p)).unwrap();
-                    format!("married to {}", v.notes[*p].stem)
-                } else {
-                    String::new()
-                };
+                let note = born_or_wed(f, v, i, &inside);
                 col = col.child(
                     h_flex()
                         .gap_2()
@@ -752,21 +488,20 @@ impl FamilyTree {
     /// Ties that pull against the sides people stand on: this person's first, then the vault's.
     fn tensions(&self, v: &Vault, c: usize, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let all = crate::ties_graph(v).tensions();
+        let all = crate::ties::tensions(&crate::full(v));
         let me = &v.notes[c].stem;
-        let (mine, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| &t.a == me || &t.b == me);
+        let (mine, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| t.a == c || t.b == c);
         // Then ties that pull on anyone in this person's family.
-        let family: BTreeSet<&str> = self
+        let family: BTreeSet<usize> = self
             .family
             .kin_list(v, c, KIN_STEPS)
             .into_iter()
-            .map(|(k, _)| v.notes[k].stem.as_str())
+            .map(|(k, _)| k)
             .collect();
         let (kin, rest): (Vec<_>, Vec<_>) = rest
             .into_iter()
-            .partition(|t| family.contains(t.a.as_str()) || family.contains(t.b.as_str()));
+            .partition(|t| family.contains(&t.a) || family.contains(&t.b));
         let mut col = v_flex().gap_2().p_3();
-        let index = |name: &str| v.notes.iter().position(|n| n.stem == name);
         let mut n = 0;
         for (title, list) in [
             (format!("{me}'s"), mine),
@@ -780,7 +515,7 @@ impl FamilyTree {
             for t in list {
                 n += 1;
                 let mut row = h_flex().gap_2().items_center();
-                for (k, name) in [(0, &t.a), (1, &t.b)] {
+                for (k, i) in [(0, t.a), (1, t.b)] {
                     if k == 1 {
                         row = row.child(
                             div()
@@ -789,10 +524,7 @@ impl FamilyTree {
                                 .child(format!("({})", t.tie)),
                         );
                     }
-                    row = match index(name) {
-                        Some(i) => row.child(self.person(v, i, ("tension", n * 2 + k), cx)),
-                        None => row.child(div().text_sm().child(name.clone())),
-                    };
+                    row = row.child(self.person(v, i, ("tension", n * 2 + k), cx));
                 }
                 col = col.child(
                     v_flex().child(row).child(
@@ -832,7 +564,7 @@ impl Render for FamilyTree {
         };
         if self.stale || self.family.len() != v.notes.len() {
             self.stale = false;
-            self.family = crate::kin::family(v);
+            self.family = crate::kin::family(&crate::full(v));
         }
         let tabs = self.tabs(cx);
         if self.tab != Tab::Tree {
@@ -954,10 +686,9 @@ impl Render for FamilyTree {
         let card_w = (step - 10.).min(CARD_W);
         // People on the tree tied to someone else on it across rival sides (the Tensions tab
         // says why): their card says so.
-        let on_tree: BTreeSet<&str> = pos.keys().map(|&i| v.notes[i].stem.as_str()).collect();
-        let mut torn: BTreeSet<String> = BTreeSet::new();
-        for t in crate::ties_graph(v).tensions() {
-            if on_tree.contains(t.a.as_str()) && on_tree.contains(t.b.as_str()) {
+        let mut torn: BTreeSet<usize> = BTreeSet::new();
+        for t in crate::ties::tensions(&crate::full(v)) {
+            if pos.contains_key(&t.a) && pos.contains_key(&t.b) {
                 torn.insert(t.a);
                 torn.insert(t.b);
             }
@@ -967,7 +698,7 @@ impl Render for FamilyTree {
         for (&i, &(x, y)) in &pos {
             let n = &v.notes[i];
             let is_focus = i == c;
-            let rival = torn.contains(&n.stem);
+            let rival = torn.contains(&i);
             let word = if is_focus {
                 rival.then(|| "rival side".to_string())
             } else {

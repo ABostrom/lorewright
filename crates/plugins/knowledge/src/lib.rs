@@ -1,19 +1,19 @@
 //! The knowledge plugin: what is true, what each person or group claims, and whether they believe
 //! it. [`model`] reads claims and stances from the notes and works out the cases (lie, false
 //! belief, accidental truth...). The CLI gets `claims`, `lies`, `believes`, `who-knows` and
-//! `view-as`; the checker gets the knowledge rules; the app gets a Claims panel ([`view`], behind
-//! the `ui` feature).
+//! `view-as`; the checker gets the knowledge rules; the app gets a Claims panel ([`panel`];
+//! the gpui one it replaces is `view`, behind the `ui` feature).
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::vault::{Target, Vault};
 use lorewright_core::visibility::{Hidden, Trust, blocks};
-use lorewright_knowledge_api::{Claims, ClaimsService, SecretLink};
-use lorewright_plugin::{
-    Action, ActionCx, Callout, CheckRule, Command, CommandCx, Effect, Info, Kind, Plugin,
-};
+use lorewright_knowledge_api as api;
+use lorewright_plugin::contract::{Contract, Seat};
+use lorewright_plugin::{Action, ActionCx, Callout, CheckRule, Command, CommandCx, Info, Kind, Plugin};
 use serde_json::{Value, json};
 
 pub mod model;
+pub mod panel;
 pub mod render;
 #[cfg(feature = "ui")]
 pub mod view;
@@ -34,24 +34,20 @@ pub static CLAIM_TOOLS: ClaimTools = ClaimTools;
 
 impl Plugin for ClaimTools {
     fn info(&self) -> Info {
-        Info {
-            id: "claim-tools",
-            name: "Claim tools (experimental)",
-            about: "Right-click selected words to make them a false claim, a secret truth or an open question",
-            kind: Kind::Tool,
-            on_by_default: false,
-            experimental: true,
-        }
+        Info::new(
+            "claim-tools",
+            "Claim tools (experimental)",
+            "Right-click selected words to make them a false claim, a secret truth or an open question",
+            Kind::Tool,
+        )
+        .experimental()
     }
 
     /// Right-click on selected text: make it a false claim, a secret truth or an open question.
     fn actions(&self) -> Vec<Action> {
-        let one = |id, label: &str, about| Action {
-            id,
-            label: label.to_string(),
-            about,
-            when: &lorewright_core::action::with_selection,
-            run: &claim_from_selection,
+        let one = |id, label: &str, about| {
+            Action::new(id, label, about, &claim_from_selection)
+                .when(&lorewright_core::action::with_selection)
         };
         vec![
             one(
@@ -75,18 +71,20 @@ impl Plugin for ClaimTools {
 
 impl Plugin for KnowledgePlugin {
     fn info(&self) -> Info {
-        Info {
-            id: "knowledge",
-            name: "Knowledge",
-            about: "Claims, truth and who believes what: lies and false beliefs worked out",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "knowledge",
+            "Knowledge",
+            "Claims, truth and who believes what: lies and false beliefs worked out",
+            Kind::Tool,
+        )
     }
 
-    fn services(&self) -> Vec<lorewright_plugin::Service> {
-        vec![lorewright_knowledge_api::CLAIMS.offer(&CLAIMS)]
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        vec![panel::spec()]
+    }
+
+    fn contracts(&self) -> Vec<Contract> {
+        vec![contract()]
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
@@ -102,40 +100,21 @@ impl Plugin for KnowledgePlugin {
 
     fn commands(&self) -> Vec<Command> {
         vec![
-            Command {
-                name: "claims",
-                about: "<note>: its claims, their truth, and who tells, believes or doubts them",
-                help: concat!(
+            Command::new("claims", "<note>: its claims, their truth, and who tells, believes or doubts them", &cmd_claims).help(concat!(
                     "Arguments:\n",
                     "  <note>      a note holding claims, or a person or group who holds some\n",
                     "The claims written in the note ([!truth], [!claim], [!account] callouts), whether each is true,\n",
                     "and each holder's stance (tells, believes, doubts, lie...). Format: docs/Knowledge.md.\n",
                     "Example:\n",
                     "  lorewright claims \"Fall of Ashford\" --json"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_claims,
-            },
-            Command {
-                name: "lies",
-                about: "[--by <holder>]: lies, who tells them and who believes them",
-                help: concat!(
+                )),
+            Command::new("lies", "[--by <holder>]: lies, who tells them and who believes them", &cmd_lies).help(concat!(
                     "Options:\n",
                     "  --by <holder>   only lies this person or group tells\n",
                     "Example:\n",
                     "  lorewright lies --by \"Lord Ashen\""
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_lies,
-            },
-            Command {
-                name: "believes",
-                about: "<holder> [--false]: what a holder believes, with their groups' common beliefs",
-                help: concat!(
+                )),
+            Command::new("believes", "<holder> [--false]: what a holder believes, with their groups' common beliefs", &cmd_believes).help(concat!(
                     "Arguments:\n",
                     "  <holder>    a person or group\n",
                     "Options:\n",
@@ -143,31 +122,15 @@ impl Plugin for KnowledgePlugin {
                     "Includes what their faction, race or culture teaches them.\n",
                     "Example:\n",
                     "  lorewright believes \"Aldric Vey\" --false"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_believes,
-            },
-            Command {
-                name: "who-knows",
-                about: "<Note#^id>: every holder's stance on one claim",
-                help: concat!(
+                )),
+            Command::new("who-knows", "<Note#^id>: every holder's stance on one claim", &cmd_who_knows).help(concat!(
                     "Arguments:\n",
                     "  <Note#^id>  one claim, by its note and block id\n",
                     "Every stance on the claim, then who holds it through their groups.\n",
                     "Example:\n",
                     "  lorewright who-knows \"Fall of Ashford#^fall\" --json"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_who_knows,
-            },
-            Command {
-                name: "view-as",
-                about: "<holder> <note>: the note as that holder would read it",
-                help: concat!(
+                )),
+            Command::new("view-as", "<holder> <note>: the note as that holder would read it", &cmd_view_as).help(concat!(
                     "Arguments:\n",
                     "  <holder>    a person or group\n",
                     "  <note>      the note to read\n",
@@ -175,38 +138,33 @@ impl Plugin for KnowledgePlugin {
                     "never heard left out, accounts they believe told their way.\n",
                     "Example:\n",
                     "  lorewright view-as \"Aldric Vey\" \"Fall of Ashford\""
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &cmd_view_as,
-            },
+                )),
         ]
     }
 
     fn callouts(&self) -> Vec<Callout> {
         vec![
-            Callout {
-                name: "truth",
-                label: "Secret truth",
-                about: "What really happened; kept from the players unless it says secret:: false",
-                colour: "#3F8F5A",
-                icon: "eye-off",
-            },
-            Callout {
-                name: "claim",
-                label: "Claim",
-                about: "Something said about the world, with its truth and who tells or believes it",
-                colour: "#C98A1B",
-                icon: "message-circle-question",
-            },
-            Callout {
-                name: "account",
-                label: "Account",
-                about: "Another telling of the note, by someone who tells it differently",
-                colour: "#7A6FB0",
-                icon: "scroll-text",
-            },
+            Callout::new(
+                "truth",
+                "Secret truth",
+                "What really happened; kept from the players unless it says secret:: false",
+            )
+            .colour("#3F8F5A")
+            .icon("eye-off"),
+            Callout::new(
+                "claim",
+                "Claim",
+                "Something said about the world, with its truth and who tells or believes it",
+            )
+            .colour("#C98A1B")
+            .icon("message-circle-question-mark"),
+            Callout::new(
+                "account",
+                "Account",
+                "Another telling of the note, by someone who tells it differently",
+            )
+            .colour("#7A6FB0")
+            .icon("scroll-text"),
         ]
     }
 
@@ -231,15 +189,13 @@ fn hidden(body: &str) -> Vec<Hidden> {
             None => kind == "truth",
         };
         if secret {
-            out.push(Hidden {
-                lines: b.lines,
-                from: Trust::Shared,
-            });
+            out.push(Hidden::new(b.lines, Trust::Shared));
         } else {
-            out.extend(fields.into_iter().map(|(i, _, _)| Hidden {
-                lines: i..i + 1,
-                from: Trust::Shared,
-            }));
+            out.extend(
+                fields
+                    .into_iter()
+                    .map(|(i, _, _)| Hidden::new(i..i + 1, Trust::Shared)),
+            );
         }
     }
     out
@@ -324,52 +280,76 @@ fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
     had
 }
 
-/// The service other plugins read (`knowledge.claims`).
-static CLAIMS: ClaimsService = ClaimsService {
-    of: |v| Box::new(Knowledge::of(v)),
-};
-
-impl Claims for Knowledge {
-    fn on(&self, v: &Vault, note: usize) -> Vec<Value> {
-        Knowledge::on(self, note)
+/// What `lorewright.claims` answers. Claims say what is true and who lies, so only a reader of the whole
+/// vault is told any: from a cut one, what was left would read as the truth.
+fn contract() -> Contract {
+    let open = |seat: &Seat| seat.reader == Trust::Full;
+    Contract::new(
+        api::NAME,
+        api::VERSION,
+        "What is true, what is only claimed, and who tells or believes it",
+    )
+    .answer(&api::CLAIMS, move |seat, of| {
+        if !open(seat) {
+            return Ok(Vec::new());
+        }
+        let v = seat.vault;
+        let only = match &of.note {
+            Some(rel) => Some(v.index_of(rel).ok_or_else(|| format!("no note at '{rel}'"))?),
+            None => None,
+        };
+        let k = Knowledge::of(v);
+        Ok((0..v.notes.len())
+            .filter(|n| only.is_none_or(|o| o == *n))
+            .flat_map(|n| k.on(n))
+            .map(|c| claim_of(v, &k, c))
+            .collect())
+    })
+    .answer(&api::SECRET_LINKS, move |seat, ask| {
+        if !open(seat) {
+            return Ok(Vec::new());
+        }
+        let v = seat.vault;
+        let fields: Vec<&str> = ask.fields.iter().map(String::as_str).collect();
+        let path = |i: usize| v.notes[i].rel.clone();
+        Ok(Knowledge::of(v)
+            .secret_links(v, &fields)
             .into_iter()
-            .map(|c| claim_json(v, self, c))
-            .collect()
-    }
+            .map(|(note, field, to)| api::SecretLink {
+                note: path(note),
+                field,
+                to: path(to),
+            })
+            .collect())
+    })
+}
 
-    fn secret_links(&self, v: &Vault, fields: &[&str]) -> Vec<SecretLink> {
-        Knowledge::secret_links(self, v, fields)
-            .into_iter()
-            .map(|(note, field, to)| SecretLink { note, field, to })
-            .collect()
+/// One claim, with every written stance and the case it makes.
+fn claim_of(v: &Vault, k: &Knowledge, ci: usize) -> api::Claim {
+    let c = &k.claims[ci];
+    let (stances, clashes) = k.stances(ci);
+    api::Claim {
+        claim: c.key(v),
+        title: c.title.clone(),
+        truth: c.truth.word().into(),
+        holders: stances
+            .iter()
+            .map(|(h, s)| api::Holding {
+                holder: h.name(v),
+                stance: s.words(),
+                case: Case::of(c.truth, *s).word().into(),
+            })
+            .collect(),
+        note: v.notes[c.note].rel.clone(),
+        secret: c.secret(),
+        text: c.text.clone(),
+        mixed: clashes.iter().map(|h| h.name(v)).collect(),
     }
 }
 
-/// One claim as JSON, with every written stance and the case it makes (the CLI and the GM site).
-pub fn claim_json(v: &Vault, k: &Knowledge, ci: usize) -> Value {
-    let c = &k.claims[ci];
-    let (stances, clashes) = k.stances(ci);
-    let holders: Vec<Value> = stances
-        .iter()
-        .map(|(h, s)| json!({"holder": h.name(v), "stance": s.words(), "case": Case::of(c.truth, *s).word()}))
-        .collect();
-    let mut o = json!({
-        "claim": c.key(v),
-        "title": c.title,
-        "truth": c.truth.word(),
-        "holders": holders,
-        "note": v.notes[c.note].rel,
-    });
-    if c.secret() {
-        o["secret"] = json!(true);
-    }
-    if !c.text.is_empty() {
-        o["text"] = json!(c.text);
-    }
-    if !clashes.is_empty() {
-        o["mixed"] = json!(clashes.iter().map(|h| h.name(v)).collect::<Vec<_>>());
-    }
-    o
+/// [`claim_of`] as JSON, for the CLI.
+fn claim_json(v: &Vault, k: &Knowledge, ci: usize) -> Value {
+    json!(claim_of(v, k, ci))
 }
 
 /// One claim as a few lines of text.

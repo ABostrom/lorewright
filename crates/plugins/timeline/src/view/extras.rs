@@ -3,7 +3,8 @@ use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::*;
 
 use super::{Drag, TimelineView};
-use lorewright_calendar_model::{How, Timeline};
+use crate::strip;
+use lorewright_calendar_model::Timeline;
 
 impl TimelineView {
     /// The tray: events with no date yet.
@@ -82,32 +83,7 @@ impl TimelineView {
         self.hover.filter(|_| self.drag.is_none()).and_then(|(note, at)| {
             let m = tl.mark_of(note)?;
             let origin = self.view.get().origin;
-            let mut lines = vec![m.start.text.clone()];
-            if let Some(e) = &m.end {
-                lines[0] = format!("{} – {}", m.start.text, e.text);
-            }
-            let how = match &m.start.how {
-                How::Exact => None,
-                How::Around => Some("roughly".to_string()),
-                How::Age => Some("somewhere in the age".to_string()),
-                How::Order => Some("order only: this age keeps no years".to_string()),
-                How::Relative { .. } => Some("placed from another note".to_string()),
-            };
-            if let Some(h) = how {
-                lines.push(h);
-            }
-            if let Some(k) = m.start.age {
-                lines.push(tl.ages[k].name.clone());
-            }
-            if let Some(p) = &m.place {
-                lines.push(format!("at {p}"));
-            }
-            for a in &m.accounts {
-                lines.push(format!("{} tells it: {}", a.teller, a.start.text));
-            }
-            if !m.tags.is_empty() {
-                lines.push(m.tags.join(", "));
-            }
+            let lines = strip::about(tl, m);
             Some(
                 v_flex()
                     .absolute()

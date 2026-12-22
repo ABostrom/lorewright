@@ -10,8 +10,8 @@ body:
     validations:
       required: true
   - type: checkboxes
-    id: extension
+    id: plugin
     attributes:
-      label: Could it be an extension?
+      label: Could it be a plugin of your own?
       options:
-        - label: I've looked at docs/Extensions.md, and this needs a change to Lorewright itself.
+        - label: I've looked at docs/Packages.md, and this needs a change to Lorewright itself.

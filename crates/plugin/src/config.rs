@@ -82,6 +82,7 @@ impl SettingKind {
 
 /// One thing a plugin lets the user tweak.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Setting {
     /// Stable key in the plugin's file: lowercase, `-` or `_`.
     pub key: &'static str,
@@ -92,6 +93,29 @@ pub struct Setting {
     pub kind: SettingKind,
     /// The value when the vault says nothing, as text (`"true"`, `"12"`, `"updated"`).
     pub default: &'static str,
+}
+
+impl Setting {
+    pub const fn new(
+        key: &'static str,
+        label: &'static str,
+        kind: SettingKind,
+        default: &'static str,
+    ) -> Setting {
+        Setting {
+            key,
+            label,
+            help: "",
+            kind,
+            default,
+        }
+    }
+
+    /// One line under it.
+    pub const fn help(mut self, line: &'static str) -> Self {
+        self.help = line;
+        self
+    }
 }
 
 /// One plugin's values as its file holds them: only those set away from the default.
@@ -258,37 +282,18 @@ mod tests {
     use super::*;
 
     const SCHEMA: &[Setting] = &[
-        Setting {
-            key: "field",
-            label: "Field",
-            help: "",
-            kind: SettingKind::Text,
-            default: "updated",
-        },
-        Setting {
-            key: "loud",
-            label: "Loud",
-            help: "",
-            kind: SettingKind::Flag,
-            default: "false",
-        },
-        Setting {
-            key: "size",
-            label: "Size",
-            help: "",
-            kind: SettingKind::Number {
+        Setting::new("field", "Field", SettingKind::Text, "updated"),
+        Setting::new("loud", "Loud", SettingKind::Flag, "false"),
+        Setting::new(
+            "size",
+            "Size",
+            SettingKind::Number {
                 min: Some(1.0),
                 max: Some(10.0),
             },
-            default: "3",
-        },
-        Setting {
-            key: "mode",
-            label: "Mode",
-            help: "",
-            kind: SettingKind::Choice(&["day", "night"]),
-            default: "day",
-        },
+            "3",
+        ),
+        Setting::new("mode", "Mode", SettingKind::Choice(&["day", "night"]), "day"),
     ];
 
     #[test]

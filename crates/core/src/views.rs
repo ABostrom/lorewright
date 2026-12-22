@@ -60,7 +60,8 @@ pub fn free_name(views: &[View], name: &str) -> String {
 /// A vault's saved views as an app keeps them while it runs: the list, the one the content browser
 /// has loaded (by name, so a rename or reload keeps it), and the last one deleted, so it can be put
 /// back. The Outliner lists them and the content browser changes them; both share this one copy.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Saved {
     pub list: Vec<View>,
     /// The view last loaded or saved in the content browser, by name.
@@ -69,7 +70,61 @@ pub struct Saved {
     pub deleted: Option<(usize, View)>,
 }
 
+/// One change to the saved views. Each says what it changes by name, so that it can be made to the
+/// list as it is by then, whoever else has changed it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum Edit {
+    /// Add a view under a free name near its own, below the one called `after` or at the end. It
+    /// becomes the loaded one.
+    Add {
+        view: View,
+        after: Option<String>,
+    },
+    /// Make the view called `name` this one, its new name included.
+    Set {
+        name: String,
+        view: View,
+    },
+    Remove {
+        name: String,
+    },
+    /// Put back the one last removed.
+    PutBack,
+    /// Say which one the content browser is on.
+    Load {
+        name: Option<String>,
+    },
+}
+
 impl Saved {
+    /// Make one change. One about a view that has gone does nothing.
+    pub fn edit(&mut self, edit: Edit) {
+        match edit {
+            Edit::Add { mut view, after } => {
+                let below = after.and_then(|a| self.index(&a)).map(|k| k + 1);
+                view.name = free_name(&self.list, view.name.trim());
+                self.loaded = Some(view.name.clone());
+                self.list.insert(below.unwrap_or(self.list.len()), view);
+            }
+            Edit::Set { name, view } => {
+                if let Some(k) = self.index(&name) {
+                    self.rename(k, &view.name);
+                    self.list[k].query = view.query;
+                    self.list[k].state = view.state;
+                }
+            }
+            Edit::Remove { name } => {
+                if let Some(k) = self.index(&name) {
+                    self.delete(k);
+                }
+            }
+            Edit::PutBack => self.undo_delete(),
+            Edit::Load { name } => self.loaded = name.filter(|n| self.index(n).is_some()),
+        }
+    }
+
     /// Fresh from the vault's file: nothing loaded, nothing to undo.
     pub fn new(list: Vec<View>) -> Self {
         Saved {

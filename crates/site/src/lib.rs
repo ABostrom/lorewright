@@ -12,7 +12,8 @@ use lorewright_core::note::Note;
 use lorewright_core::vault::{Target, Vault};
 use serde::Serialize;
 
-pub use render::{Resolver, encode, is_public, strip_secrets, to_html};
+pub use lorewright_core::visibility::is_published as is_public;
+pub use render::{Resolver, encode, strip_secrets, to_html};
 
 /// The browser app's files, built in.
 const SHELL: &[(&str, &str)] = &[
@@ -243,7 +244,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         notes.push(NoteOut {
             n: n.stem.clone(),
             p: n.rel.clone(),
-            t: n.components.clone(),
+            t: n.traits.clone(),
             fm: frontmatter(n),
             h,
             o,

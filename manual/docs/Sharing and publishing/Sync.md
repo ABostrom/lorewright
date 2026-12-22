@@ -7,8 +7,8 @@ see_also:
   - "[[Sync settings]]"
   - "[[lorewright sync]]"
 covers:
-  - crates/plugins/publish/src/sync.rs
-verified_at: 8fefad3c6b648c83060ff1f8e357ae5cf212b3c7
+  - crates/sync/src/round.rs
+verified_at: 1694191a79cb27494d0d8fdced85312450487024
 ---
 # Sync
 

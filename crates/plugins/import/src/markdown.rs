@@ -4,6 +4,7 @@
 
 use lorewright_core::fm::list_items;
 use lorewright_core::note::{Note, scalar};
+use lorewright_core::walk;
 use lorewright_plugin::{ImportCx, Imported};
 
 use crate::yes;
@@ -27,22 +28,20 @@ pub fn import_markdown(cx: &ImportCx) -> Result<Vec<Imported>, String> {
             .unwrap_or_default();
         files.push((name, cx.source.to_path_buf()));
     } else {
-        let walker = walkdir::WalkDir::new(cx.source).into_iter().filter_entry(|e| {
-            let n = e.file_name().to_string_lossy();
-            e.depth() == 0 || !(n.starts_with('.') || (e.file_type().is_dir() && SKIP.contains(&n.as_ref())))
+        let found = walk::files(cx.source, |p, folder| {
+            let n = p.file_name().unwrap_or_default().to_string_lossy();
+            !(n.starts_with('.') || (folder && SKIP.contains(&n.as_ref())))
         });
-        for entry in walker {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let p = entry.path();
-            if entry.file_type().is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("md")) {
+        for p in found.map_err(|e| format!("{}: {e}", cx.source.display()))? {
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("md")) {
                 let rel = p
                     .strip_prefix(cx.source)
-                    .unwrap_or(p)
+                    .unwrap_or(&p)
                     .components()
                     .map(|c| c.as_os_str().to_string_lossy().into_owned())
                     .collect::<Vec<_>>()
                     .join("/");
-                files.push((rel, p.to_path_buf()));
+                files.push((rel, p));
             }
         }
     }
@@ -58,10 +57,10 @@ pub fn import_markdown(cx: &ImportCx) -> Result<Vec<Imported>, String> {
                 .unwrap_or(&rel)
         );
         let note = Note::parse(rel.clone(), &text);
-        let traits = if note.components.is_empty() {
+        let traits = if note.traits.is_empty() {
             trait_.iter().cloned().collect()
         } else {
-            note.components.clone()
+            note.traits.clone()
         };
         let folder = match rel.rsplit_once('/') {
             Some((dir, _)) if !flat => dir.to_string(),
@@ -73,14 +72,13 @@ pub fn import_markdown(cx: &ImportCx) -> Result<Vec<Imported>, String> {
             .filter(|(k, _)| k != "components")
             .map(|(k, raw)| (k.clone(), values(raw)))
             .collect();
-        out.push(Imported {
-            name: note.stem,
-            traits,
-            folder,
-            fields,
-            // What follows the frontmatter's closing line.
-            body: note.body.strip_prefix('\n').unwrap_or(&note.body).to_string(),
-        });
+        let mut read = Imported::new(note.stem);
+        read.traits = traits;
+        read.folder = folder;
+        read.fields = fields;
+        // What follows the frontmatter's closing line.
+        read.body = note.body.strip_prefix('\n').unwrap_or(&note.body).to_string();
+        out.push(read);
     }
     Ok(out)
 }

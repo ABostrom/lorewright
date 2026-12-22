@@ -1,0 +1,18 @@
+[package]
+name = "lorewright-sync-plugin"
+description = "Lorewright plugin: offers the git and sync engine to the other plugins"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-sync = { path = "../../sync" }
+lorewright-sync-api = { path = "../../sync/api" }
+
+[dev-dependencies]
+tempfile = "3"
+lorewright-panel = { path = "../../panel" }
+lorewright-plugin-host = { path = "../../plugin-host" }
+serde_json.workspace = true

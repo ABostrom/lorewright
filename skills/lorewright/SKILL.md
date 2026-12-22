@@ -18,7 +18,7 @@ one go and records it so `lorewright undo` takes it back.
 
 - Run it from the vault's root (the folder holding `docs/` and `.types/`), or pass `--root <path>`.
   On Windows the program may be `lorewright-cli.exe` (in `%LOCALAPPDATA%\Lorewright\current\`).
-- `lorewright commands` lists every command this vault has, plugins' and extensions' included.
+- `lorewright commands` lists every command this vault has, plugins' included.
   `lorewright <command> --help` explains one with examples. `lorewright commands --json` gives
   every command's usage, arguments, defaults, examples and what it changes, in one call.
 - The vault may have its own instructions (CLAUDE.md, AGENTS.md, a README): they win over this.
@@ -118,7 +118,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Start here
 
-- `lorewright commands [<name>...]`: Every command this vault has (built-in, plugins', extensions'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes
+- `lorewright commands [<name>...]`: Every command this vault has (built-in and plugins'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes
 - `lorewright agents [--write] [--for <claude,codex,gemini>] [--out <path>] [--generic]`: The agent skill for this vault: a SKILL.md (the Agent Skills format Claude Code, Codex, Gemini CLI, Cursor and others read) and a reference.md listing every command in full *(changes with a flag)*
 
 ### Read and find
@@ -156,7 +156,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 ### Check and mend
 
 - `lorewright check [--summary] [--only <path>] [--profile]`: Check notes against the trait schemas
-- `lorewright plugins [--on <ids>] [--off <ids>]`: The plugins built into this CLI that the vault has on (.lorewright/plugins.toml) *(changes with a flag)*
+- `lorewright plugins [--on <ids>] [--off <ids>] [--check]`: The plugins built into this CLI that the vault has on (.lorewright/plugins.toml) *(changes with a flag)*
 - `lorewright rules`: Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml)
 - `lorewright callouts [--css]`: The callout types the switched-on plugins give meaning to (`[!truth]`...)
 - `lorewright settings [<plugin>] [--set <set>] [--reset]`: Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset *(changes with a flag)*
@@ -168,17 +168,17 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 - `lorewright build [--steps <a,b>] [--note <notes>]`: Bring generated parts up to date: runs each switched-on plugin's build steps (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one checked change *(changes notes)*
 
-### Extensions
+### Packages
 
-- `lorewright extension list`: The extensions installed on this computer, and where from
-- `lorewright extension build <dir>`: Build an extension folder's Rust code for wasm32-wasip2 into its extension.wasm *(installs)*
-- `lorewright extension install-dev <dir>`: Build an extension folder and load it from there from now on, while you write it *(installs)*
-- `lorewright extension install <dir>`: Install a built extension folder (extension.toml, extension.wasm, types/) for this user *(installs)*
-- `lorewright extension uninstall <id>`: Remove an extension by id (a dev extension is only forgotten, never deleted) *(installs)*
-- `lorewright extension catalogue`: The catalogue's extensions, and which are installed or have an update
-- `lorewright extension get <id>`: Install (or update) an extension from the catalogue by id *(installs)*
-- `lorewright extension update`: Install every catalogue update for the extensions installed here *(installs)*
-- `lorewright extension pack <dir> --out <path>`: Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs) *(installs)*
+- `lorewright package new <dir> [--lorewright <folder>]`: Start a plugin: a small Rust crate that builds, runs and has a test *(writes files)*
+- `lorewright package build <dir> [--out <folder>]`: Build a plugin's crate, or a workspace of them, into packages: a folder each, with plugin.toml and plugin.wasm *(writes files)*
+- `lorewright package pack <dir> --out <folder>`: Pack a plugin as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs) *(writes files)*
+- `lorewright package install <dir>`: Install a plugin from its folder, for every vault on this computer *(installs)*
+- `lorewright package uninstall <id>`: Remove an installed plugin *(installs)*
+- `lorewright package list`: The packages installed on this computer, and any this Lorewright can't run
+- `lorewright package catalogue`: The packages in the catalogue, and which are installed or have an update
+- `lorewright package get <id>`: Install a package from the catalogue, or update it *(installs)*
+- `lorewright package update`: Install every update the catalogue has for the packages installed here *(installs)*
 
 ### Maps
 
@@ -237,8 +237,8 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Handouts (plugin)
 
-- `lorewright handout <note> [--style S] [--paper A4|Letter] [--title|--no-title] [--out FILE.pdf|.png|.html] [--pdf|--png|--html] [--check] [--allow-unhidden]`: write a handout for the players *(writes files)*
-- `lorewright handouts [--campaign C] [--from NOTE] [--export pdf|png|html]`: the vault's handout notes (or a campaign's, or the ones a session links to), and write them all *(changes with a flag)*
+- `lorewright handout <note> [--style <s>] [--paper <size>] [--title] [--no-title] [--out <file>] [--pdf] [--png] [--html] [--check] [--allow-unhidden]`: Write a handout for the players *(writes files)*
+- `lorewright handouts [--campaign <c>] [--from <note>] [--export <kind>]`: List the vault's handout notes, and with --export write each one *(changes with a flag)*
 
 ### Calendar (plugin)
 
@@ -251,14 +251,11 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright publish [-m <message>] [<files>...]`: commit the given files and push them to the remote *(git)*
 - `lorewright sync [-m <message>] [--no-push] [--refs] [<files>...]`: one safe round of pull, commit and push *(git)*
 
-### Export (plugin)
+### Export and import (plugin)
 
-- `lorewright export <format> --out <dir> [--where <query>] [--view <name>] [--audience public|gm] [--opt key=value]`: write the notes for another tool (json, foundry, or a format an extension adds) *(writes files)*
-
-### Import (plugin)
-
-- `lorewright import <importer> <source> [--opt key=value] [--update]`: bring notes in from a folder or file (markdown, json, or an importer an extension adds) *(changes notes)*
+- `lorewright export [<format>] [--out <dir>] [--where <query>] [--view <name>] [--audience <public|gm>] [--allow-unhidden] [--opt <key=value>]`: Write the notes for another tool *(writes files)*
+- `lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]`: Bring notes in from a folder or file *(changes notes)*
 
 ### Website (plugin)
 
-- `lorewright site [--out <dir>] [--public [--allow-unhidden]] [--title <t>] [--repo <owner/name>] [--branch <b>]`: write the vault as a website (the browser app, every note as HTML, the map and pictures) *(writes files)*
+- `lorewright site [--out <dir>] [--public] [--allow-unhidden] [--title <t>] [--repo <owner/name>] [--branch <b>]`: Write the vault as a website: the browser app, every note as HTML, the maps and pictures *(writes files)*

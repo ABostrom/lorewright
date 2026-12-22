@@ -19,6 +19,7 @@ pub mod types;
 pub mod vault;
 pub mod views;
 pub mod visibility;
+pub mod walk;
 
 pub use action::{Action, ActionCx};
 pub use check::{Finding, Findings, check};

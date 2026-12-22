@@ -14,7 +14,7 @@ use gpui_kit::component::dock::{
     BasePanelView, DockArea, DockAreaState, DockLayout, DockPlacement, Panel, panel_handle,
 };
 use gpui_kit::*;
-use lorewright_plugin_ui::{Slot, UiPlugin, WorkspaceSpec, workspace};
+use lorewright_plugin_ui::{Slot, WorkspaceSpec, workspace};
 use serde::{Deserialize, Serialize};
 
 type Remover = Rc<dyn Fn(&mut DockArea, &mut Window, &mut Context<DockArea>)>;
@@ -150,7 +150,7 @@ impl Panels {
     }
 }
 
-/// The app's own workspaces.
+/// In menu order.
 const OWN: &[WorkspaceSpec] = &[
     WorkspaceSpec {
         name: workspace::WRITING,
@@ -167,6 +167,13 @@ const OWN: &[WorkspaceSpec] = &[
         sizes: SIZES,
     },
     WorkspaceSpec {
+        name: workspace::MAP,
+        about: "The map in the middle, with the note and its details beside it",
+        note: DockPlacement::Right,
+        open: [false, true, false],
+        sizes: [240., 440., 220.],
+    },
+    WorkspaceSpec {
         name: workspace::FOCUS,
         about: "Only the note",
         note: DockPlacement::Center,
@@ -174,24 +181,22 @@ const OWN: &[WorkspaceSpec] = &[
         sizes: SIZES,
     },
 ];
-const SIZES: [f32; 3] = [280., 320., 240.];
+const SIZES: [f32; 3] = [280., 320., 280.];
 
-/// The app's workspaces and the given plugins', in menu order: Focus stays last.
-fn specs(plugins: impl Iterator<Item = &'static dyn UiPlugin>) -> Vec<WorkspaceSpec> {
-    let mut all = OWN.to_vec();
-    let last = all.pop();
-    all.extend(plugins.flat_map(|p| p.workspaces()));
-    all.extend(last);
-    all
+/// The built-in workspaces for these panels' places. The one built round the map is there while a panel
+/// is in the middle of it, whichever plugin that is of.
+fn specs(places: &[(&str, Vec<Slot>)]) -> Vec<WorkspaceSpec> {
+    let map = (places.iter().flat_map(|(_, slots)| slots))
+        .any(|s| s.workspace == workspace::MAP && s.dock == DockPlacement::Center);
+    let on = |w: &&WorkspaceSpec| map || w.name != workspace::MAP;
+    OWN.iter().filter(on).copied().collect()
 }
 
-/// The built-in workspaces on offer: the app's own, and those of plugins with a panel on.
+/// The built-in workspaces on offer.
 pub fn built_in(p: &Panels) -> Vec<WorkspaceSpec> {
-    specs(
-        crate::plugins::with_views()
-            .into_iter()
-            .filter(|u| u.views().iter().any(|v| p.plugin(v.panel).is_some())),
-    )
+    let mut places = crate::new_panels::places(crate::new_panels::on());
+    places.retain(|(panel, _)| p.plugin(panel).is_some());
+    specs(&places)
 }
 
 /// The view's place in `workspace`: its slot there, else the one it has in any.
@@ -236,10 +241,9 @@ pub fn apply_built_in(
     let Some(spec) = built_in(p).into_iter().find(|w| w.name == name) else {
         return false;
     };
-    let views: Vec<(Slot, &PanelSlot)> = crate::plugins::with_views()
+    let views: Vec<(Slot, &PanelSlot)> = crate::new_panels::places(crate::new_panels::on())
         .into_iter()
-        .flat_map(|u| u.views())
-        .filter_map(|v| Some((slot_in(v.slots, name)?, p.plugin(v.panel)?)))
+        .filter_map(|(panel, slots)| Some((slot_in(&slots, name)?, p.plugin(panel)?)))
         .collect();
     let layout = |dock: DockPlacement, cx: &App| {
         let note = (spec.note == dock).then_some(&p.editor);
@@ -309,7 +313,7 @@ fn fresh_name_among(taken: impl Fn(&str) -> bool) -> String {
 pub fn clean_name(typed: &str) -> Option<String> {
     let n = typed.trim();
     // A plugin's workspace keeps its name while the plugin is off, so it can come back.
-    let taken = specs(crate::plugins::with_views().into_iter());
+    let taken = specs(&crate::new_panels::places(false));
     if n.is_empty() || taken.iter().any(|w| w.name.eq_ignore_ascii_case(n)) {
         return None;
     }
@@ -323,7 +327,7 @@ mod tests {
 
     /// The panels in one dock of a workspace, with every plugin on: `Note` and panel names.
     fn dock(name: &str, dock: DockPlacement) -> Vec<(Vec<&'static str>, Option<f32>)> {
-        let spec = specs(crate::plugins::with_views().into_iter())
+        let spec = specs(&crate::new_panels::places(false))
             .into_iter()
             .find(|w| w.name == name)
             .unwrap();
@@ -337,7 +341,7 @@ mod tests {
 
     #[test]
     fn workspaces_hold_what_the_plugins_say() {
-        let names: Vec<_> = specs(crate::plugins::with_views().into_iter())
+        let names: Vec<_> = specs(&crate::new_panels::places(false))
             .iter()
             .map(|w| w.name)
             .collect();
@@ -372,10 +376,9 @@ mod tests {
 
     #[test]
     fn a_workspace_without_a_plugin_goes_with_it() {
-        let without_map = crate::plugins::with_views()
-            .into_iter()
-            .filter(|p| p.info().id != "map");
-        let names: Vec<_> = specs(without_map).iter().map(|w| w.name).collect();
+        let mut without_map = crate::new_panels::places(false);
+        without_map.retain(|(panel, _)| *panel != "MapView");
+        let names: Vec<_> = specs(&without_map).iter().map(|w| w.name).collect();
         assert_eq!(names, ["Writing", "Everything", "Focus"]);
         // Its dock keeps an empty top stack for the next panel.
         let graph = Slot::new(workspace::EVERYTHING, Left).under(320.);

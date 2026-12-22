@@ -20,7 +20,6 @@ pages:
   - "[[lorewright date]]"
   - "[[lorewright dates]]"
   - "[[lorewright export]]"
-  - "[[lorewright extension]]"
   - "[[lorewright family]]"
   - "[[lorewright fix]]"
   - "[[lorewright gen]]"
@@ -83,8 +82,8 @@ pages:
   - "[[lorewright import]]"
   - "[[lorewright find]]"
   - "[[lorewright hooks]]"
-  - "[[lorewright panel]]"
   - "[[lorewright settings]]"
+  - "[[lorewright package]]"
 ---
 # The command line
 

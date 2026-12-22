@@ -6,15 +6,13 @@
 
 use std::collections::BTreeMap;
 
-use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
+use lorewright_core::Vault;
+use lorewright_plugin::contract::Contract;
+use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
 use serde_json::{Value as Json, json};
 
+use lorewright_ties_api::{self as api, KIN, MEMBERS, TENSIONS};
 use lorewright_ties_graph::graph::{self, Graph};
-use lorewright_ties_graph::{GRAPH, GraphService};
-
-static GRAPHS: GraphService = GraphService {
-    build: |v| Graph::build(v),
-};
 
 pub struct Ties;
 
@@ -25,26 +23,27 @@ type Res = Result<String, String>;
 
 impl Plugin for Ties {
     fn info(&self) -> Info {
-        Info {
-            id: "ties",
-            name: "Ties",
-            about: "Trace ties between notes: kin, relations, chains of links, sides and tensions",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "ties",
+            "Ties",
+            "Trace ties between notes: kin, relations, chains of links, sides and tensions",
+            Kind::Tool,
+        )
     }
 
-    fn services(&self) -> Vec<lorewright_plugin::Service> {
-        vec![GRAPH.offer(&GRAPHS)]
+    fn contracts(&self) -> Vec<Contract> {
+        let about = "Who is whose parent, child or partner, who stands with whom, and which ties pull";
+        vec![
+            Contract::new(api::NAME, api::VERSION, about)
+                .answer(&KIN, |seat, _| Ok(kin(seat.vault)))
+                .answer(&MEMBERS, |seat, of| members(seat.vault, &of.note))
+                .answer(&TENSIONS, |seat, _| Ok(tensions(seat.vault))),
+        ]
     }
 
     fn commands(&self) -> Vec<Command> {
         vec![
-            Command {
-                name: "kin",
-                about: "<note> [--up n] [--down n]: parents, children and partners as a tree; siblings worked out",
-                help: concat!(
+            Command::new("kin", "<note> [--up n] [--down n]: parents, children and partners as a tree; siblings worked out", &run_kin).help(concat!(
                     "Arguments:\n",
                     "  <note>      a person\n",
                     "Options:\n",
@@ -54,32 +53,16 @@ impl Plugin for Ties {
                     "Examples:\n",
                     "  lorewright kin \"Aldric Vey\"\n",
                     "  lorewright kin \"Aldric Vey\" --up 4 --down 0 --json"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &run_kin,
-            },
-            Command {
-                name: "relation",
-                about: "<a> <b>: what a is to b (\"first cousin once removed\") and the chain of links",
-                help: concat!(
+                )),
+            Command::new("relation", "<a> <b>: what a is to b (\"first cousin once removed\") and the chain of links", &run_relation).help(concat!(
                     "Arguments:\n",
                     "  <a> <b>     two people\n",
                     "Prints what a is to b in words and the chain of kin links behind it.\n",
                     "Examples:\n",
                     "  lorewright relation \"Aldric Vey\" \"Mira Vey\"\n",
                     "  lorewright relation \"Aldric Vey\" \"Mira Vey\" --json"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &run_relation,
-            },
-            Command {
-                name: "path",
-                about: "<a> <b> [--via f,g]: the shortest chain of links either way",
-                help: concat!(
+                )),
+            Command::new("path", "<a> <b> [--via f,g]: the shortest chain of links either way", &run_path).help(concat!(
                     "Arguments:\n",
                     "  <a> <b>     any two notes\n",
                     "Options:\n",
@@ -88,16 +71,8 @@ impl Plugin for Ties {
                     "Examples:\n",
                     "  lorewright path \"Lord Ashen\" \"Millford\"\n",
                     "  lorewright path \"Mira Vey\" \"House Vey\" --via affiliation,house"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &run_path,
-            },
-            Command {
-                name: "ties",
-                about: "<note>: every link out, every link in (by field), and worked-out kin",
-                help: concat!(
+                )),
+            Command::new("ties", "<note>: every link out, every link in (by field), and worked-out kin", &run_ties).help(concat!(
                     "Arguments:\n",
                     "  <note>      any note\n",
                     "Every link out and in, grouped by field, plus kin worked out from parents/children/spouse.\n",
@@ -105,43 +80,59 @@ impl Plugin for Ties {
                     "Examples:\n",
                     "  lorewright ties \"Millford\"\n",
                     "  lorewright ties \"Millford\" --json"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &run_ties,
-            },
-            Command {
-                name: "sides",
-                about: "<faction> [<faction>]: who stands with it; with two, who stands with both and kin across",
-                help: concat!(
+                )),
+            Command::new("sides", "<faction> [<faction>]: who stands with it; with two, who stands with both and kin across", &run_sides).help(concat!(
                     "Arguments:\n",
                     "  <faction>             who stands with it (affiliation, house, parent factions)\n",
                     "  <faction> <faction>   who stands with both, and kin across the two\n",
                     "Examples:\n",
                     "  lorewright sides \"House Vey\"\n",
                     "  lorewright sides \"House Vey\" \"House Orien\" --json"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &run_sides,
-            },
-            Command {
-                name: "tensions",
-                about: "partners, kin and friends on rival sides, with the rivalry",
-                help: concat!(
+                )),
+            Command::new("tensions", "partners, kin and friends on rival sides, with the rivalry", &run_tensions).help(concat!(
                     "No arguments. Partners, kin and friends on rival sides (rival_factions), with the rivalry.\n",
                     "Example:\n",
                     "  lorewright tensions --json"
-                ),
-                effect: Effect::Reads,
-                group: "",
-                args: None,
-                run: &run_tensions,
-            },
+                )),
         ]
     }
+}
+
+/// The `kin` of [`api`].
+fn kin(v: &Vault) -> api::Kin {
+    let g = Graph::build(v);
+    let rel = |i: usize| v.notes[i].rel.clone();
+    let mut out = api::Kin::default();
+    for i in 0..v.notes.len() {
+        out.parents.extend(g.parents(i).into_iter().map(|p| api::Parent {
+            parent: rel(p),
+            child: rel(i),
+        }));
+        let partners = g.partners(i).into_iter().filter(|&j| i < j);
+        out.partners
+            .extend(partners.map(|j| api::Partners { a: rel(i), b: rel(j) }));
+    }
+    out
+}
+
+/// The `members` of [`api`].
+fn members(v: &Vault, of: &str) -> Result<Vec<String>, String> {
+    let i = v.index_of(of).ok_or_else(|| format!("there is no note '{of}'"))?;
+    let all = Graph::build(v).members(i);
+    Ok(all.into_iter().map(|i| v.notes[i].rel.clone()).collect())
+}
+
+/// The `tensions` of [`api`].
+fn tensions(v: &Vault) -> Vec<api::Tension> {
+    let rel = |i: usize| v.notes[i].rel.clone();
+    let torn = Graph::build(v).torn().into_iter();
+    torn.map(|t| api::Tension {
+        a: rel(t.a),
+        b: rel(t.b),
+        tie: t.tie.into(),
+        why: t.why,
+    })
+    .collect()
 }
 
 /// Split a command's words into its plain arguments and its `--flag value` options.

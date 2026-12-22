@@ -1,31 +1,29 @@
 ---
 components: [command]
 status: done
-summary: "Bring notes in from a folder or file (markdown, json, or an importer an extension adds)"
+summary: "Bring notes in from a folder or file"
 area: "[[The command line]]"
-usage: "lorewright import <importer> <source> [--opt key=value] [--update]"
+usage: "lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]"
 group: other
 writes: "yes"
 ---
 # lorewright import
 
-Bring notes in from a folder or file (markdown, json, or an importer an extension adds).
+Bring notes in from a folder or file (markdown, json, or an importer another plugin adds).
 
 ## Usage
 
 %% help: start %%
-`lorewright import <importer> <source> [--opt key=value] [--update]`
+`lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]`
 
 | Argument | What |
 |---|---|
-| `<importer>` | markdown, json, or one an extension adds (`lorewright plugins` lists them) |
-| `<source>` | the file or folder to read from |
-| `--opt <key=value>` | a setting for the importer (repeatable) |
-| `--update` | set the fields and replace the text of notes the vault already has (otherwise they are skipped) |
-| `--dry-run` | show the change as a diff and write nothing |
-| `--force` | write even if the import adds checker errors |
+| `<importer>` | markdown, json, or one a plugin adds. Leave it out to list them |
+| `<source>` | The file or folder to read from |
+| `--opt <key=value>` | A setting for the importer (repeatable): `trait=character` for markdown's notes with no `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's folders |
+| `--update` | Set the fields and replace the text of notes the vault already has (otherwise they are skipped) |
 
-Settings: markdown takes trait=<trait> (the trait for notes with no components:) and flat=yes (put notes where their trait usually lives, not in the source's folders); json takes flat=yes. Everything goes in as one change: checked first, refused if it adds checker errors, and `lorewright undo` takes it back.
+Everything goes in as one change: checked first, refused if it adds checker errors (unless --force), and `lorewright undo` takes it back
 
 *It changes the vault.*
 %% help: end %%

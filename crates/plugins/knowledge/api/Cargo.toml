@@ -1,11 +1,10 @@
 [package]
 name = "lorewright-knowledge-api"
-description = "The Knowledge plugin's service: a note's claims, and links known only from secrets"
+description = "The contract lorewright.claims: a vault's claims, and links known only from secrets"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [dependencies]
-lorewright-core = { path = "../../../core" }
 lorewright-plugin = { path = "../../../plugin" }
-serde_json.workspace = true
+serde.workspace = true

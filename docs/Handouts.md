@@ -51,14 +51,21 @@ changes. Its own styles show in the panel and are accepted by `--style`.
 ## Export
 
 The page is one self-contained HTML file (the Cinzel font and pictures inside). PDF and PNG are
-made by a browser already on the machine, run headless, so Lorewright carries no PDF library:
+made by the **Print** plugin (`crates/plugins/print`, the contract `lorewright.print`) with a browser
+already on the machine, run headless, so Lorewright carries no PDF library and the handout plugin
+runs no program of its own:
 `LOREWRIGHT_BROWSER`, else Chrome, Chromium or Edge on the PATH, else their usual install folders
 (Edge is always there on Windows). The PNG is the first A4 page at twice screen size, for a screen
-or a VTT; the PDF has every page. With no browser, HTML still works: open it and print.
+or a VTT; the PDF has every page. With no browser, or with Print switched off, HTML
+still works: open it and print.
 
 Exports go to `exports/handouts/<Note>.<ext>` in the vault unless `--out` names a file. They are
 made only when asked, and stay out of git: the first export writes `exports/.gitignore` (which
 ignores everything under `exports/`).
+
+Writing several at once (`handouts --export`, **Export them all**) leaves out a handout whose GM parts
+would print because the plugin that hides them is switched off, and says so; `handout` refuses it too,
+unless `--allow-unhidden` is given.
 
 ## CLI
 
@@ -81,7 +88,7 @@ the report, the style picker and title switch, and **Export PDF**, **Export imag
 browser** (the exact page, to print from). On any other note it offers **Make a handout for
 <campaign>**: a new handout note in `Story/<Campaign>/Handouts/` whose For the players callout
 holds what the website shows of that note, with `reveals:` set to it, for the GM to trim. It is one
-change, so Undo takes it back. On a note that links to handouts (a session plan), **Export them all
+change, so Undo takes it back. Exports run in the background and can be stopped. On a note that links to handouts (a session plan), **Export them all
 as PDFs** writes each in its own style, ready to print for the session.
 
 ## Later

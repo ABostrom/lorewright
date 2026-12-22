@@ -8,7 +8,7 @@ use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
 use gpui_kit::*;
-use lorewright_core::Vault;
+use lorewright_core::{Note, Vault};
 
 use crate::HostRef;
 
@@ -109,7 +109,7 @@ pub fn candidates(vault: &Vault, kinds: &[String], query: &str) -> Vec<usize> {
         .notes
         .iter()
         .enumerate()
-        .filter(|(_, n)| kinds.is_empty() || n.components.iter().any(|c| kinds.contains(c)))
+        .filter(|(_, n)| kinds.is_empty() || n.traits.iter().any(|c| kinds.contains(c)))
         .filter_map(|(i, n)| {
             let name = n.stem.to_lowercase();
             let s = if q.is_empty() || name == q {
@@ -141,6 +141,30 @@ pub fn pick_note(
     host: HostRef,
     title: &str,
     kinds: Vec<String>,
+    on_pick: OnPick,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    pick(host, title, kinds, |n| n.stem.clone(), on_pick, window, cx);
+}
+
+/// [`pick_note`], giving the note's path, which is right even when two notes share a name.
+pub fn pick_note_path(
+    host: HostRef,
+    title: &str,
+    kinds: Vec<String>,
+    on_pick: OnPick,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    pick(host, title, kinds, |n| n.rel.clone(), on_pick, window, cx);
+}
+
+fn pick(
+    host: HostRef,
+    title: &str,
+    kinds: Vec<String>,
+    gives: fn(&Note) -> String,
     on_pick: OnPick,
     window: &mut Window,
     cx: &mut App,
@@ -178,7 +202,7 @@ pub fn pick_note(
                     .iter()
                     .filter_map(|&i| vault?.notes.get(i))
                     .map(|n| {
-                        let (stem, traits) = (n.stem.clone(), n.components.join(", "));
+                        let (stem, traits) = (n.stem.clone(), n.traits.join(", "));
                         CommandItem::new().label(stem.clone()).child(move |_, cx| {
                             h_flex()
                                 .w_full()
@@ -217,7 +241,7 @@ pub fn pick_note(
                                 let p = pc.read(cx);
                                 p.results
                                     .get(ix.row)
-                                    .and_then(|&i| p.host.vault(cx)?.notes.get(i).map(|n| n.stem.clone()))
+                                    .and_then(|&i| p.host.vault(cx)?.notes.get(i).map(gives))
                             };
                             window.close_dialog(cx);
                             if let Some(name) = name {

@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Args, Callout, Command, Effect, Handler, Kind, Needs, Plugin, Setting, SettingKind, clap};
 
-/// The version of the plugin interface this build speaks.
-pub const API: &str = "2.0.0-alpha.1";
+/// The version of the plugin interface this build speaks. It runs plugins built for the same major
+/// version and a minor one no newer than its own; while there is a `-` in it, the interface is still
+/// changing and only the very same one will do.
+pub const API: &str = "2.0.0-rc.1";
 
 fn yes() -> bool {
     true
@@ -85,6 +87,9 @@ pub struct Manifest {
     pub hooks: Vec<HookSpec>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contracts: Vec<ContractSpec>,
+    /// The contracts it asks for: `about` is what for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub uses: Vec<ContractSpec>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub panels: Vec<PanelEntry>,
 }
@@ -212,6 +217,10 @@ pub struct ArgSpec {
     pub rest: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// It names a file or folder on the user's computer (its type is a `PathBuf`, or its value hint
+    /// says so). The sandbox lends the plugin just that one for the call.
+    #[serde(skip_serializing_if = "is_false")]
+    pub path: bool,
     /// Arguments it can't be given with, by id.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_with: Vec<String>,
@@ -396,6 +405,15 @@ impl Manifest {
                     about: c.about.into(),
                 })
                 .collect(),
+            uses: p
+                .uses()
+                .into_iter()
+                .map(|u| ContractSpec {
+                    name: u.contract.into(),
+                    version: u.version.into(),
+                    about: u.about.into(),
+                })
+                .collect(),
             panels: p
                 .panels()
                 .into_iter()
@@ -424,7 +442,7 @@ impl Manifest {
 
     /// Read a `plugin.toml`, or say what is wrong with it.
     pub fn read(text: &str) -> Result<Manifest, String> {
-        let m: Manifest = toml::from_str(text).map_err(|e| format!("plugin.toml: {e}"))?;
+        let m = Manifest::parse(text)?;
         let problems = m.problems();
         if problems.is_empty() {
             Ok(m)
@@ -433,14 +451,16 @@ impl Manifest {
         }
     }
 
+    /// Read one that may be for another Lorewright, to say what it is; [`Manifest::problems`] says
+    /// whether it can be used.
+    pub fn parse(text: &str) -> Result<Manifest, String> {
+        toml::from_str(text).map_err(|e| format!("plugin.toml: {e}"))
+    }
+
     /// What would stop Lorewright from using it.
     pub fn problems(&self) -> Vec<String> {
         let mut out = Vec::new();
-        let plain = |s: &str| {
-            !s.is_empty()
-                && s.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        };
+        let plain = is_id;
         if !plain(&self.id) {
             out.push(format!(
                 "the id '{}' should be lowercase letters, digits and dashes",
@@ -450,7 +470,7 @@ impl Manifest {
         if self.version.is_empty() {
             out.push("it has no version".into());
         }
-        if self.api != API {
+        if !runs_here(&self.api) {
             out.push(format!(
                 "it was built for version {} of the plugin interface, and this Lorewright has {API}",
                 if self.api.is_empty() { "?" } else { &self.api }
@@ -496,14 +516,70 @@ impl Manifest {
             }
         }
         for f in self.needs.read.iter().chain(&self.needs.write) {
-            if !folder_ok(f) {
+            // Hidden folders hold settings and other programs' files: to be read at most.
+            let hidden = self.needs.write.contains(f) && f.split('/').any(|p| p.starts_with('.'));
+            if hidden || !folder_ok(f) {
                 out.push(format!("'{f}' isn't a folder of the vault it may ask for"));
+            }
+        }
+        // A name has one owner, so that two plugins never mean different things by it.
+        let own = format!("{}.", self.id);
+        for c in &self.contracts {
+            if !(c.name.starts_with(&own) || c.name.starts_with("lorewright.")) {
+                out.push(format!(
+                    "the contract '{}' should be named {own}<name>, or be one of Lorewright's (lorewright.<name>)",
+                    c.name
+                ));
+            }
+        }
+        for c in self.contracts.iter().chain(&self.uses) {
+            let number =
+                |v: &str| v.split('.').count() == 2 && v.split('.').all(|n| n.parse::<u32>().is_ok());
+            if !number(&c.version) {
+                out.push(format!(
+                    "the contract '{}' needs a version such as 1.0, not '{}'",
+                    c.name, c.version
+                ));
+            }
+        }
+        for p in &self.panels {
+            if !(p.role.starts_with(&own) || lorewright_panel::roles::known(&p.role).is_some()) {
+                out.push(format!(
+                    "the panel '{}' has the role '{}', which isn't one of Lorewright's: name it {own}<name>",
+                    p.title, p.role
+                ));
             }
         }
         if let Err(e) = Schema::from_texts(self.types.iter().map(String::as_str)) {
             out.push(e);
         }
         out
+    }
+}
+
+/// Whether `s` can be a plugin's id: lowercase letters, digits and dashes.
+pub fn is_id(s: &str) -> bool {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    !s.is_empty() && s.chars().all(plain)
+}
+
+/// Whether this Lorewright runs a plugin built for version `api` of the interface.
+pub fn runs_here(api: &str) -> bool {
+    runs(API, api)
+}
+
+/// Whether a Lorewright that speaks `mine` runs a plugin built for `theirs`.
+fn runs(mine: &str, theirs: &str) -> bool {
+    fn parts(v: &str) -> Option<(u32, u32)> {
+        let mut p = v.split('.');
+        Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+    }
+    if mine.contains('-') || theirs.contains('-') {
+        return mine == theirs;
+    }
+    match (parts(mine), parts(theirs)) {
+        (Some(m), Some(t)) => m.0 == t.0 && t.1 <= m.1,
+        _ => false,
     }
 }
 
@@ -566,13 +642,13 @@ impl SettingSpec {
 
     /// The setting, leaking its words: for a plugin being loaded.
     pub fn setting(&self) -> Setting {
-        Setting {
-            key: leak(&self.key),
-            label: leak(&self.label),
-            help: leak(&self.help),
-            kind: self.setting_kind().unwrap_or(SettingKind::Text),
-            default: leak(&self.default),
-        }
+        Setting::new(
+            leak(&self.key),
+            leak(&self.label),
+            self.setting_kind().unwrap_or(SettingKind::Text),
+            leak(&self.default),
+        )
+        .help(leak(&self.help))
     }
 }
 
@@ -636,10 +712,7 @@ impl CommandSpec {
                     )
                 })
                 .collect();
-            Args {
-                clap: Box::leak(Box::new(move || spec.clap())),
-                effects: Box::leak(effects.into_boxed_slice()),
-            }
+            Args::new(Box::leak(Box::new(move || spec.clap()))).effects(Box::leak(effects.into_boxed_slice()))
         });
         Command {
             name: leak(&self.name),
@@ -689,6 +762,69 @@ impl ArgsSpec {
             c = c.after_long_help(t.clone());
         }
         c
+    }
+}
+
+impl ArgsSpec {
+    /// Where among the words typed after the command its paths are ([`ArgSpec::path`]): which word,
+    /// and where in it the path starts.
+    pub fn paths(&self, words: &[String]) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut spec = self;
+        let mut place = 0;
+        let mut options = true;
+        // An option still waiting for its values: whether they are paths, and how many it takes.
+        let mut open: Option<(bool, usize)> = None;
+        for (i, word) in words.iter().enumerate() {
+            let dashed = options && word.starts_with('-') && word.len() > 1;
+            if let Some((path, left)) = open.filter(|_| !dashed) {
+                if path {
+                    out.push((i, 0));
+                }
+                open = Some((path, left - 1)).filter(|(_, left)| *left > 0);
+                continue;
+            }
+            open = None;
+            if dashed && word == "--" {
+                options = false;
+            } else if dashed {
+                let (name, value) = match word.split_once('=') {
+                    Some((name, _)) => (name, Some(name.len() + 1)),
+                    None => (word.as_str(), None),
+                };
+                let short = |a: &&ArgSpec| a.short.is_some_and(|s| name[1..].starts_with(s));
+                let long = |a: &&ArgSpec| a.long.as_deref() == name.strip_prefix("--");
+                let is_long = name.starts_with("--");
+                let arg = if is_long {
+                    spec.args.iter().filter(|a| a.long.is_some()).find(long)
+                } else {
+                    spec.args.iter().find(short)
+                };
+                let Some(a) = arg.filter(|a| matches!(a.action.as_str(), "set" | "append")) else {
+                    continue;
+                };
+                // `-o=x` and `-ox`: the value is in the word itself.
+                let glued = (!is_long && name.len() > 1 + a.short.map_or(0, char::len_utf8))
+                    .then(|| 1 + a.short.map_or(0, char::len_utf8));
+                match value.or(glued) {
+                    Some(at) if a.path => out.push((i, at)),
+                    Some(_) => {}
+                    None => open = Some((a.path, a.most.unwrap_or(usize::MAX).max(1))),
+                }
+            } else if let Some(sub) = spec.subs.iter().find(|s| place == 0 && s.name == *word) {
+                spec = sub;
+            } else {
+                let mut placed = spec.args.iter().filter(|a| a.long.is_none() && a.short.is_none());
+                // The last one can take every word that is left.
+                let a = placed.clone().nth(place).or_else(|| placed.next_back());
+                if a.is_some_and(|a| a.path) {
+                    out.push((i, 0));
+                }
+                place += 1;
+            }
+        }
+        out.retain(|&(i, at)| words[i].len() > at);
+        out
     }
 }
 
@@ -744,6 +880,10 @@ impl ArgSpec {
             hyphens: a.is_allow_hyphen_values_set() || a.is_allow_negative_numbers_set(),
             rest: a.is_trailing_var_arg_set(),
             hidden: a.is_hide_set(),
+            path: takes && {
+                use clap::ValueHint::*;
+                matches!(a.get_value_hint(), AnyPath | FilePath | DirPath)
+            },
             not_with: c
                 .get_arg_conflicts_with(a)
                 .iter()
@@ -766,6 +906,9 @@ impl ArgSpec {
             .allow_hyphen_values(self.hyphens)
             .trailing_var_arg(self.rest)
             .hide(self.hidden);
+        if self.path {
+            a = a.value_hint(clap::ValueHint::AnyPath);
+        }
         if let Some(l) = &self.long {
             a = a.long(leak(l));
         }
@@ -812,38 +955,71 @@ impl ArgSpec {
 
 impl CalloutSpec {
     pub fn callout(&self) -> Callout {
-        Callout {
-            name: leak(&self.name),
-            label: leak(&self.label),
-            about: leak(&self.about),
-            colour: leak(&self.colour),
-            icon: leak(&self.icon),
-        }
+        Callout::new(leak(&self.name), leak(&self.label), leak(&self.about))
+            .colour(leak(&self.colour))
+            .icon(leak(&self.icon))
     }
 }
 
 impl PointSpec {
     pub fn point(&self) -> Point {
-        Point {
-            on_failure: if self.refuse {
-                OnFailure::Refuse
-            } else {
-                OnFailure::Allow
-            },
-            ..Point::new(
-                leak(&self.name),
-                point_kind(&self.kind).unwrap_or(HookKind::Event),
-                leak(&self.about),
-            )
-        }
+        let kind = point_kind(&self.kind).unwrap_or(HookKind::Event);
+        let point = Point::new(leak(&self.name), kind, leak(&self.about));
+        if self.refuse { point.refusing() } else { point }
     }
 }
 
 impl NeedsSpec {
     pub fn needs(&self) -> Needs {
-        Needs {
-            read: leak_list(&self.read),
-            write: leak_list(&self.write),
+        Needs::NONE
+            .read(leak_list(&self.read))
+            .write(leak_list(&self.write))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(clap::Parser)]
+    #[command(name = "bake")]
+    #[allow(dead_code)]
+    struct Bake {
+        what: String,
+        from: Option<std::path::PathBuf>,
+        #[arg(long, short)]
+        out: Option<std::path::PathBuf>,
+        #[arg(long)]
+        style: Option<String>,
+        #[arg(long)]
+        loud: bool,
+    }
+
+    #[test]
+    fn the_paths_among_a_commands_words_are_found_however_they_are_typed() {
+        let spec = ArgsSpec::of(&<Bake as clap::CommandFactory>::command());
+        assert_eq!(ArgsSpec::of(&spec.clap()), spec);
+        let paths = |line: &str| {
+            let words: Vec<String> = line.split(' ').map(String::from).collect();
+            let found = spec.paths(&words);
+            found
+                .into_iter()
+                .map(|(i, at)| words[i][at..].to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        for (line, want) in [
+            ("bread", ""),
+            ("bread oven", "oven"),
+            ("--loud bread oven", "oven"),
+            ("bread --out x --style y", "x"),
+            ("--style bread --out=x bread oven", "x oven"),
+            ("bread -o x oven", "x oven"),
+            ("bread -ox", "x"),
+            ("bread -- --odd", "--odd"),
+            ("bread --out", ""),
+        ] {
+            assert_eq!(paths(line), want, "{line}");
         }
     }
 }

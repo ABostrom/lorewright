@@ -2,9 +2,10 @@
 
 Lorewright is a small core with features plugged into it. The core keeps notes, types,
 transactions, the editor and the plugin host. Views, rule packs, world packs and tools are
-plugins: Rust crates compiled and linked into Lorewright. Plugins other people write are
-extensions: WebAssembly components loaded at run time, sandboxed, and registered as plugins like
-these (see [Extensions](Extensions.md)).
+plugins: Rust crates compiled and linked into Lorewright. The same crate can also be built as a
+**package**, which runs in a sandbox and is installed at run time: that is how to write a plugin of
+your own. [Packages](Packages.md#making-one) has the first steps and [`examples/`](../examples) two whole
+ones to copy; what this page says of a `Plugin` holds for both.
 
 ## The pieces
 
@@ -14,7 +15,8 @@ these (see [Extensions](Extensions.md)).
 | `crates/panel` (`lorewright-panel`) | What a 2.0 panel is made of: widgets, canvas, events and a test driver, as plain data. See [Panels](Panels.md). |
 | `crates/plugin-ui` (`lorewright-plugin-ui`) | How a plugin adds a panel: the `Host` a view talks to, `ViewSpec`, `MadeView`, `UiPlugin`. |
 | `crates/plugins/<name>` | One plugin each. Its headless part is always built; its panel sits behind a `ui` feature. |
-| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain` or `Panels`. `built_in()`, `all()` (with installed extensions) and, under `ui`, `with_views()` all read it. |
+| `crates/exchange` (`lorewright-exchange`) | The `export` and `import` commands, over the formats plugins bring. Listed as a plugin, so a vault can switch it off, but always built in: no package replaces it (`Native` in the registry's list). |
+| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain`, `Panels` or `Native` (never a package). `built_in()`, `all()` (with installed packages) and, under `ui`, `with_views()` all read it. |
 | `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
 ## Switching plugins per vault
@@ -40,7 +42,7 @@ the same tab, also after a restart or in a saved workspace. In the app, the Plug
    per panel. The panel name in a `ViewSpec` is how saved layouts find it: never rename it, and
    give each panel to one plugin only, whose switch it follows.
    Its `slots` place it in the built-in workspaces (`Slot::new(workspace::EVERYTHING, dock)`, or
-   `workspace::ANY`), and `UiPlugin::workspaces()` brings workspaces of the plugin's own.
+   `workspace::ANY`).
 4. The panel itself is an ordinary gpui panel that only uses the `Host`: `vault`, `root`,
    `schema`, `current`, `open_note`, `reload_from_disk`, `subscribe` (vault opened, note opened or
    saved, files reloaded), `trait_colour`, `heading_font`, `hand` / `take` (give another view a `Handoff`, such as a query
@@ -83,6 +85,10 @@ rules` lists them. Rule packs other than vault-rules start as warnings, so switc
 another note's alias (`alias-clash`), and a frontmatter field that links a note to itself
 (`self-link`).
 
+A rule goes through `cx.vault.notes` and adds a `Finding::new(&note.rel, message)` for each one it finds
+wrong. To offer a button that mends it, name one of the plugin's [actions](#actions) by id in
+`finding.actions`: the action gets that note as `cx.note`. `examples/status-checks` has both.
+
 ## CLI commands
 
 `Plugin::commands` adds `lorewright <name> ...` commands without touching the CLI's own code:
@@ -93,7 +99,7 @@ them. Its `effect` says what it changes (`Effect::Reads`, `Writes`, `Files`, `Gi
 listed under (empty: the plugin's own name); `lorewright commands` and the agent skill read both.
 
 A command with more than a word or two of arguments can declare them instead of reading its words
-itself: `args: Some(Args { clap: &WhenArgs::command, effects: &[] })`, where `WhenArgs` derives
+itself: `.args(Args::new(&WhenArgs::command))`, where `WhenArgs` derives
 `clap::Parser` (from `lorewright_plugin::clap`). The CLI then checks the words and writes `--help`
 as it does for a built-in command, and `run` reads them with `CommandCx::parse`. `effects` names the
 sub-commands that change something else than the command's own `effect` says. The Timeline plugin's
@@ -119,19 +125,19 @@ factions, history and play to fill in.
 
 ## Exporters
 
-`Plugin::exporters` adds formats to `lorewright export`. The export plugin picks the notes and
+`Plugin::exporters` adds formats to `lorewright export`, which is Lorewright's own command
+(`crates/exchange`, built in, never a package). It picks the notes and
 cuts what the audience mustn't see, then hands each `Exporter` an `ExportCx` (the vault, schema,
 chosen notes, audience, `--opt` settings and the shared JSON bundle); the exporter returns
-`OutFile`s, which are written inside `--out`. JSON and Foundry are the export plugin's own
-exporters; extensions can add more. See [Export.md](Export.md).
+`OutFile`s, which are written inside `--out`. JSON and Foundry are the
+exporters of the `export` plugin; others can add more. See [Export.md](Export.md).
 
 ## Importers
 
-`Plugin::importers` adds sources to `lorewright import`, the import plugin's command
-(`crates/plugins/import`, id `import`). An `Importer` (`name`, `about`, `run`) is handed an
+`Plugin::importers` adds sources to `lorewright import`, Lorewright's own command as well. An `Importer` (`name`, `about`, `run`) is handed an
 `ImportCx` (the vault, schema, `source` path the user gave, `--opt` settings and its own name) and
 only reads: it returns `Imported` notes as data (`name`, `traits`, `folder`, empty for where the
-first trait's notes usually live, `fields` as `(field, values)`, and `body`). The import plugin
+first trait's notes usually live, `fields` as `(field, values)`, and `body`). Lorewright
 makes them one transaction: a new name is created from its traits' templates (`Ops::create`, or
 by hand when the vault doesn't know a trait), then its fields are set as given, links shaped by
 the schema, and its body written (`Ops::set_body`). Fields are taken as the source has them, with
@@ -139,13 +145,13 @@ no two-way links added, so a sound source comes back sound. A name the vault has
 skipped, or with `--update` set over. The change is checked and journalled like any other:
 `--dry-run` shows the diff, and `lorewright undo` takes the whole import back.
 
-The import plugin's own importers are `markdown` (a folder of `.md` files, such as an Obsidian
+The importers of the `import` plugin (`crates/plugins/import`) are `markdown` (a folder of `.md` files, such as an Obsidian
 vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
 `components:`) and `json` (`lore.json` from `lorewright export json`, so an export comes back in).
 
 ```rust
 fn importers(&self) -> Vec<Importer> {
-    vec![Importer { name: "csv", about: "one note per row", run: &csv }]
+    vec![Importer::new("csv", "one note per row", &csv)]
 }
 
 fn csv(cx: &ImportCx) -> Result<Vec<Imported>, String> {
@@ -230,11 +236,11 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 | `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small); not asked by undo |
 | `note.saved` | event | after a save (in the app: in the background); edits made into the `Ops` are one more checked, undoable change |
 | `render.body` | pipeline | a body's Markdown before it becomes HTML (site, exports, handouts) |
-| `publish.before` | gate | before `publish` or a sync pushes (Publish's own point) |
-| `publish.done` | event | after `publish` or a sync pushed (Publish's own point) |
+| `publish.before` | gate | before `publish` or a sync pushes (Git and sync's own point) |
+| `publish.done` | event | after `publish` or a sync pushed (Git and sync's own point) |
 
 The first five are the core's (`hook::POINTS`). The others belong to the plugin that owns the
-run: a plugin declares them with `points()` and fires them itself, and any plugin or extension
+run: a plugin declares them with `points()` and fires them itself, and any plugin
 hooks in by name. A gate's point says what a breaking handler counts as (`.refusing()` for one
 where a wrong yes can't be taken back):
 
@@ -258,10 +264,10 @@ The trait's list methods (`check_rules`, `callouts`, `actions`, `build_steps`...
 
 ```rust
 fn hooks(&self) -> Vec<Hook> {
-    vec![Hook { point: hook::NOTE_SAVING, run: Handler::Pipeline(&stamp) }]
+    vec![Hook::new(hook::NOTE_SAVING, Handler::Pipeline(&stamp))]
 }
 fn order(&self) -> Order {
-    Order { after: &["vault-rules"], before: &[] }   // ids not installed are ignored
+    Order::ANY.after(&["vault-rules"])   // ids not installed are ignored
 }
 ```
 
@@ -275,7 +281,7 @@ refuse where the point was declared `.refusing()`, as `publish.before` is; allow
 The stricter of the hook's and the point's answers counts, so a hook can't weaken a refusing
 point; and a refusing gate asked again from inside one of its own hooks refuses. A pipeline or event that
 fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is reported under
-`lorewright hooks`. Extensions set `after`, `before` and `experimental` in `extension.toml`.
+`lorewright hooks`.
 
 `crates/plugins/stamp` (Updated dates, experimental, off by default) is the example: it keeps a
 note's `updated:` date current at `note.saving`.
@@ -303,7 +309,7 @@ renderer fails stays as it was and is reported under `lorewright hooks`.
 
 ```rust
 fn renderers(&self) -> Vec<Renderer> {
-    vec![Renderer { lang: "dice", about: "a roll table", run: &dice }]   // fn(lang, code) -> Result<Markdown, String>
+    vec![Renderer::new("dice", "a roll table", &dice)]   // fn(lang, code) -> Result<Markdown, String>
 }
 ```
 
@@ -313,7 +319,7 @@ its end:
 
 ```rust
 fn completions(&self) -> Vec<Completer> {
-    vec![Completer { name: "callout types", run: &callout_types }]   // fn(&CompleteCx) -> Vec<Completion>
+    vec![Completer::new("callout types", &callout_types)]   // fn(&CompleteCx) -> Vec<Completion>
 }
 ```
 
@@ -330,26 +336,24 @@ same from the CLI.
 
 ```rust
 fn settings(&self) -> Vec<Setting> {
-    vec![Setting {
-        key: "field",
-        label: "Date field",
-        help: "the frontmatter field to keep current",
-        kind: SettingKind::Text,        // Flag, Number { min, max }, Text, Choice(&[..]), Note, Colour
-        default: "updated",
-    }]
+    // Flag, Number { min, max }, Text, Choice(&[..]), Note, Colour
+    vec![
+        Setting::new("field", "Date field", SettingKind::Text, "updated")
+            .help("the frontmatter field to keep current"),
+    ]
 }
 // anywhere in the plugin, for the open vault, through its own id:
 let field = lorewright_plugin::config::of("stamp").text("field");   // flag(), number(), get::<T>()
 ```
 
 A plugin reads only its own settings. Another plugin's are that plugin's business: if others
-need a value, it offers it as a service.
+need a value, it answers it in a contract.
 
 ## Everything a plugin adds, as one value
 
 `Plugins::installed(&settings, root)` builds an `Installed` value with everything the switched-on
 plugins add (rules, traits, exporters, importers, callouts, hiders, actions, hook points, hooks,
-services, renderers, completers, commands, build steps, and the vault's plugin settings) without
+contracts, renderers, completers, commands, build steps, and the vault's plugin settings) without
 installing any of it. `Plugins::install` builds it and swaps it in as one
 `lorewright_core::snapshot::Snapshot`, an `Arc` behind one lock. Everything that asks what is
 installed (`check::rules()`, `hook::at()`, `lorewright_plugin::exporters()`, `config::value()`...)
@@ -362,7 +366,7 @@ makes it what is installed on this thread only. The background check does that, 
 plugins.installed(&settings, None).with(|| { /* these plugins are on, here only */ });
 ```
 
-The registry's tests ask those getters for everything each plugin adds, built-in or extension:
+The registry's tests ask those getters for everything each plugin adds, built in or not:
 all of it is there while the plugin is on and none of it once it is off.
 
 ## Names
@@ -370,7 +374,7 @@ all of it is there while the plugin is on and none of it once it is off.
 Commands, actions, exporters, importers, renderers, callouts and build steps (with their parts) go
 by name, in any case, and each name has one owner:
 
-- A built-in plugin's name is never an extension's, whatever order they run in and even while the
+- A built-in plugin's name is never an installed one's, whatever order they run in and even while the
   built-in plugin is off.
 - Otherwise the plugin that runs first keeps it.
 
@@ -378,75 +382,84 @@ The other plugin's one is left out and the rest of that plugin works as usual. `
 prints a note for each clash (`clashes` with `--json`), including a command named like one of the
 CLI's own, and the Plugins page says it on the row of the plugin that lost the name; in code they are `Installed::clashes`.
 
-## Dependencies and services
+## Dependencies and contracts
 
 `fn requires(&self) -> &'static [&'static str]` names the plugins one can't work without. It
 runs after them, and stays off while any is off or missing: `lorewright plugins` and the Plugins
 page say what it is waiting for, and switching it on switches them on too (`plugins --off ties`
 says which plugins go quiet with it).
 
-### Services: using what another plugin does
+### Contracts: using what another plugin does
 
 No plugin links another plugin's crate, and neither does the website: only `lorewright-registry`
-does, and a test there (`nothing_else_links_a_plugin_crate`) fails the build otherwise. A plugin
-offers what others may use as a **service**, declared in a small **contract crate** beside it: a
-`ServiceKey` (the name and its type together), the service's type, and plain data.
+does, and a test there (`nothing_else_links_a_plugin_crate`) fails the build otherwise. What a plugin
+does for others is a **contract** ([`contract`](../crates/plugin/src/contract.rs)): a name, a version and
+some functions that take and give JSON, so the two may run in sandboxes, be built apart and be replaced
+one at a time. It is declared once, in a small **contract crate** beside the plugin with no plugin code
+in it:
 
 ```rust
-// crates/plugins/map/api (lorewright-map-api): the contract, with no Map code in it
-pub const MAPS: ServiceKey<MapService> = ServiceKey::new("map.maps");
-pub struct MapService { pub all: fn(&Path) -> Result<Vec<Map>, String>, /* ... */ }
-
-// the Map plugin offers it
-fn services(&self) -> Vec<Service> { vec![MAPS.offer(&service::MAPS)] }
-
-// anyone reads it: None while the Map is off or missing
-let Some(maps) = lorewright_map_api::MAPS.get() else { return Ok(Vec::new()) };
-```
-
-| Service | Contract crate | Gives | Read by |
-|---|---|---|---|
-| `ties.graph` | `lorewright-ties-graph` | the tie graph (the crate also holds the kinship maths) | Lineage |
-| `lineage.families` | `lorewright-lineage-api` | a note's kin in words, with or without secret ties | the website |
-| `knowledge.claims` | `lorewright-knowledge-api` | a note's claims, and links known only from secrets | the website (GM only), Lineage |
-| `handout.pages` | `lorewright-handout-api` | a handout note as its page | the website (GM only) |
-| `map.maps` | `lorewright-map-api` | every map, and a clean crop of the world map | the website, Handouts |
-
-So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
-needs the Map on; secret kin ties need Knowledge on. A service that can tell secrets makes the
-caller say whether it wants them (`lineage.families` takes `secrets`): pass false for anything
-players or the public will read.
-
-Code with no plugin in it goes in a model crate anyone may depend on: `lorewright-calendar-model`
-(dates and calendars), the Map's `lorewright-map-data`, `lorewright-pictures`. Dev-dependencies
-don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
-none were installed; reading a service needs no such check.
-
-### Contracts: the same, as plain data (2.0)
-
-A service hands over Rust functions, so both plugins must be built into one program. A **contract**
-([`contract`](../crates/plugin/src/contract.rs)) carries JSON instead, so the two may run in
-sandboxes, be built apart and be replaced one at a time. It is a name, a version and some functions,
-declared once in a contract crate:
-
-```rust
-pub const KIN: Function<Of, Vec<Relative>> = Function::new("lorewright.kin", "of");
+pub const KIN: Function<Of, Vec<Relative>> = Function::new("lorewright.kin", "1.0", "of");
 
 // a provider
 fn contracts(&self) -> Vec<Contract> {
     vec![Contract::new("lorewright.kin", "1.0", "Who is related to whom").answer(&KIN, |seat, of| ..)]
 }
 
-// anyone asks; `Problem::Unavailable` is an ordinary answer, to carry on without
+// anyone who says so asks
+fn uses(&self) -> Vec<Use> { vec![KIN.used("Family trees")] }
+// `Problem::Unavailable` is an ordinary answer: nobody provides it, so carry on without
 let kin = KIN.ask(&seat, &Of { note });
 ```
 
-`ask` goes to the first provider that is on, `ask_all` to every one. The `Seat` holds the vault,
+So a vault with Lineage off gets a site without family lists, not no site; a map handout's picture
+needs a map plugin on; secret kin ties need Knowledge on.
+
+Code with no plugin in it goes in a model crate anyone may depend on: `lorewright-calendar-model`
+(dates and calendars), `lorewright-ties-graph` (the tie graph and the kinship maths), the Map's
+`lorewright-map-data`, `lorewright-pictures`. Dev-dependencies don't count. `lorewright_plugin::is_running("<id>")` says whether a plugin runs, and is false when
+none were installed; asking a contract needs no such check.
+
+| Contract | Crate | Gives | Asked by |
+|---|---|---|---|
+| `lorewright.places` | `lorewright-map-api` | every map with its size and what is on it; a clean picture of part of the world map; and the map files as they would be with a place added or moved, for the asker to write in its own change | the website, Handouts, Generate |
+| `lorewright.handouts` | `lorewright-handout-api` | every handout note as its page | the website (GM only) |
+| `lorewright.print` | `lorewright-print-api` | an HTML page as a PDF or a picture | Handouts |
+| `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
+| `lorewright.ties` | `lorewright-ties-api` | every parent, child and partner tie; who stands with a house or faction; ties across rival sides | Lineage, which reads the fields itself while nobody provides it |
+| `lorewright.families` | `lorewright-lineage-api` | the kin of some notes, or of all, in words | the website |
+
+**Names.** `lorewright.<thing>` is one of ours: its crate is in this repository, and any plugin may
+provide it. Any other contract is `<plugin id>.<thing>`. The manifest check refuses the rest.
+
+**Versions.** The version in a `Function` is the oldest contract that has it. Only a provider of the
+same major version and at least that minor one is asked. Adding a function or a field raises the
+minor version; changing what one means takes a new major one, and a provider can offer both.
+
+`ask` goes to the vault's provider: the one named in `.lorewright/plugins.toml` under `[contracts]`
+(`"lorewright.kin" = "lineage"`), or the first that is on. `ask_all` goes to every one. The `Seat` holds the vault,
 the schema and who will read the answer (`Trust`), so there is no flag to forget: a provider
 works from what that reader may see. Give new fields `#[serde(default)]` and never change what one
 means, and plugins built before the change keep working. A provider that crashes, or ends up asking
-itself the same thing, is a failed answer and nothing worse. New work should use contracts; the
-services above move over as their plugins do.
+itself the same thing, is a failed answer and nothing worse. New work should use contracts.
+
+Lorewright's git engine is one such provider. It runs `git`, which nothing in a sandbox can, so Publish
+and Note history are plugins that ask it ([`lorewright-sync-api`](../crates/sync/api/src/lib.rs)):
+
+| Contract | What it does |
+|---|---|
+| `lorewright.sync` | what has changed in the vault; publish it; bring in what changed elsewhere; how it syncs |
+| `lorewright.history` | every saved version of a note, deleted notes, what changed since a day. It only reads |
+| `lorewright.repo` | the code repository a vault documents: which files it has, and which changed since a commit. Names only, never what is in a file |
+
+`lorewright.repo` reads the repository that holds the vault, or the one that `root` in the vault's
+`.lorewright/repo.toml` names. A path can't leave it, and one holding the home folder is refused.
+[`examples/code-wiki`](../examples/code-wiki) is a plugin over it: pages say which code they cover, and
+the checker, three commands and a panel say when that code has moved on.
+
+They wait for git and the network, so a panel asks them from a job. How things stand it needn't ask:
+the app shares that as `lorewright.sync/state`, and syncs in the background while a panel in the role
+`sync` is on.
 
 ## The manifest, jobs and folders (2.0)
 
@@ -456,7 +469,8 @@ hand. A test in `lorewright-registry` takes every built-in plugin through it and
 
 `Plugin::jobs()` are long work its panels start (`Job`): each says how far it has got with
 `JobCx::progress`, and can be stopped. `Plugin::needs()` names the folders of the vault it uses
-besides the notes (`maps`, `images`), to read or to write.
+besides the notes (`maps`, `images`), to read or to write. [Packages.md](Packages.md) says what a
+packaged plugin sees and may do.
 
 ## Experimental plugins
 
@@ -464,9 +478,7 @@ besides the notes (`maps`, `images`), to read or to write.
 plugins` say so. Ship these off by default, for the user to switch on and test.
 
 Today: `stamp` (Updated dates), `writing-aids` (dice tables, callout completions), `history`
-(note history from git), `claim-tools` (right-click claims) and `ext-panels` (Extension panels:
-one Extensions panel with a tab for each panel an extension declares, see
-[Extensions.md](Extensions.md#panels-experimental); `lorewright panel` prints one as text).
+(note history from git) and `claim-tools` (right-click claims).
 
 ## Moving features out of the core
 
@@ -479,23 +491,25 @@ One at a time, each as its own change:
 
 | Feature | Kind | State |
 |---|---|---|
-| Import (new) | tool | `crates/plugins/import`: `lorewright import` (a folder of Markdown, a JSON export), see [Importers](#importers) |
-| Export (new) | tool | `crates/plugins/export`: `lorewright export` (JSON, Foundry VTT), see [Export.md](Export.md) |
+| Import (new) | tool | `lorewright import` is native (`crates/exchange`); `crates/plugins/import` brings its sources (a folder of Markdown, a JSON export), see [Importers](#importers) |
+| Export (new) | tool | `lorewright export` is native (`crates/exchange`); `crates/plugins/export` brings its formats (JSON, Foundry VTT), see [Export.md](Export.md) |
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |
-| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions from the Ties plugin's graph, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
-| Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage builds its families on the same graph; switching Ties off removes only the commands |
+| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
+| Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage asks for the ties by the contract `lorewright.ties`, so another plugin can say who is whose kin; with Ties off it reads them itself |
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Old Ashstead"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the same calendar file as the timeline, through `crates/calendar-model`. See [Calendar](Calendar.md) |
-| Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, the `gen` command, and pinning made places on town maps). The engine stays in `lorewright-gen` |
+| Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, old and 2.0, the `gen` command, and putting made places on the maps, which it asks of whichever plugin answers `lorewright.places`). The engine stays in `lorewright-gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
 | Naming rules, map rules | rules | with the generator pack and the map plugin |
 | RPG template bundle | world | new, `crates/plugins/rpg-pack` (id `rpg`, off until a vault turns it on): 34 traits for a tabletop world, from Renascitur's with its names taken out. Turned on, it types a vault with no `.types` folder; a vault's own trait files still win |
 | Qualities, professions, class and ranks | world | the types hook is ready; these belong in a world's own pack (Renascitur's), not the engine |
-| Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (PDF, picture, HTML through a headless browser), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
+| Handouts | tool + view | new, `crates/plugins/handout`: a handout note as a page for the players (HTML, and PDF or picture through Print), `handout` and `handouts` commands, the Handout panel. See [Handouts](Handouts.md) |
+| Print | tool | new, `crates/plugins/print`: answers `lorewright.print` with a headless Chrome or Edge. Built in and never a package, since a package can't run programs; packaged plugins ask it like any other contract |
 | Build/cook | tool | done: `lorewright build` only runs plugins' steps (the map plugin's `maps`, lineage's `kin-pairs`), then the vault's own `scripts` |
-| Site export | tool | moved: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, "Website", on by default). Its `site` command has the old flags (a small parser of its own) and writes the same files; it wraps `crates/site`, which the web build shares, and adds the maps (from the Map plugin's files) and what lineage, knowledge and handouts put on a note's page. With `-q` it prints nothing (`CommandCx::quiet`) |
-| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` (git plumbing for the CLI, panel and bottom-bar button for the app; Sync rounds in `sync.rs`, `lorewright sync`) |
-| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode, and the `maps`, `here` and `trace` commands). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`; it brings the Map workspace too, which goes when it's off |
+| Website | tool | native: `crates/plugins/site` (`lorewright-site-plugin`, id `site`, on by default) is listed as a plugin but never a package, as it hides for every plugin at once. Its `site` command wraps `crates/site`, which the web build shares, and asks for the maps, families, claims and handout pages through contracts, once each for the whole vault. With `-q` it prints nothing (`CommandCx::quiet`) |
+| Publish and pull (git) | tool + view | moved: `crates/plugins/publish` has the panels and commands of Publish and Note history. The git and sync engine is Lorewright's own (`crates/sync`), offered to any plugin by `crates/plugins/sync` as the contracts `lorewright.sync` and `lorewright.history` |
+| Map | view | moved: `crates/plugins/map` (the map view, nested maps of places, edit mode, and the `maps`, `here` and `trace` commands). It owns the build's `maps` step, the drawing behind it and the map files (`lorewright-map-data`, inside the plugin's folder); `lorewright-build` is gone. Saved layouts find it by its old panel name, `MapView`. The app's Map workspace is there while a panel of any plugin has its place in the middle of it |
+| Ink map | view | new, `crates/plugins/map-ink`, package `packages/map-ink`; not built in. The same map files drawn as an ink chart, in place of the Map plugin: the same role, contract, and `maps list` and `find`. It has no editing and draws no place maps. It is there to show that a plugin can be swapped, and as a start for a map of your own |
 | Outliner, Details, Content Browser | view | moved: `crates/plugins/outliner`, `details` and `browser`, on by default. Only the panels moved; what they show is worked out in the core. Saved layouts find them by their old panel names (`Outliner`, `Details`, `ContentBrowser`), and the app still gives them the side docks, the head of the ☰ menu's Panels list (not the Views menu) and the F6 order. Switched off, a panel leaves the screen and its dock keeps its place |

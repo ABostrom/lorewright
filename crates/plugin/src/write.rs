@@ -7,11 +7,18 @@ use lorewright_core::{Gate, Journal, Schema, Vault};
 
 /// What the user asked for on the command line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Terms {
     /// Show what would change and write nothing.
     pub dry_run: bool,
     /// Write even if the checker finds new errors.
     pub force: bool,
+}
+
+impl Terms {
+    pub const fn new(dry_run: bool, force: bool) -> Terms {
+        Terms { dry_run, force }
+    }
 }
 
 /// How writing a change went.
@@ -39,6 +46,7 @@ impl Outcome {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Applied {
     pub outcome: Outcome,
     /// Why it was refused.

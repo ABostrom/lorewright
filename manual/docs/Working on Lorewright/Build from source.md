@@ -13,7 +13,7 @@ next: "[[Run the tests]]"
 - Rust stable, recent (GPUI needs a new compiler: `rustup update stable`).
 - On Linux, for the app: `libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev`
   (and `mesa-vulkan-drivers` with no GPU).
-- For extensions: `rustup target add wasm32-wasip2`. For the website's WebAssembly:
+- For building plugins as packages: `rustup target add wasm32-wasip2`. For the website's WebAssembly:
   `wasm-bindgen-cli`.
 
 ## Steps

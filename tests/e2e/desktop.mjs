@@ -12,9 +12,11 @@ const app = process.env.LOREWRIGHT_APP || join(repo, "target", "debug", "lorewri
 const W = 1600, H = 1000;
 const display = `:${90 + (process.pid % 9)}`;
 const vault = freshVault("desktop-vault");
-// Experimental plugins under test: the claim tools (right-click test) and note history.
+// Experimental plugins under test: the claim tools (right-click test), note history, and the gallery
+// of widgets (which shows only with 2.0 panels on).
 execFileSync(cli, ["--root", vault, "plugins", "--on", "claim-tools"], { stdio: "ignore" });
 execFileSync(cli, ["--root", vault, "plugins", "--on", "history"], { stdio: "ignore" });
+execFileSync(cli, ["--root", vault, "plugins", "--on", "widget-gallery"], { stdio: "ignore" });
 // A fresh home each run: the app restores the last session's tabs and layout from it.
 const home = join(out, "desktop-home");
 rmSync(home, { recursive: true, force: true });
@@ -177,7 +179,8 @@ await test("shows the map", async () => {
   shot(grab("desktop-map"), "desktop-map");
 });
 
-await test("moves a place on the map and saves it", async () => {
+/// Drag Millford down and right on the map that is showing, and save.
+async function moveMillford(picture) {
   const data = join(vault, "maps", "world.json");
   const before = JSON.parse(readFileSync(data, "utf8")).features.Millford.at;
   await clickText("Fit");
@@ -195,7 +198,7 @@ await test("moves a place on the map and saves it", async () => {
   for (let i = 1; i <= 8; i++) { x("mousemove", String(px + i * 8), String(py + i * 4)); await sleep(30); }
   x("mouseup", "1");
   await sleep(600);
-  grab("desktop-map-moved");
+  grab(picture);
   await clickText("Save");
   const end = Date.now() + 6000;
   let after = before;
@@ -206,7 +209,9 @@ await test("moves a place on the map and saves it", async () => {
   }
   assert(after[0] > before[0] && after[1] > before[1], `Millford did not move right and down (${before} -> ${after})`);
   await clickText("Editing");
-});
+}
+
+await test("moves a place on the map and saves it", () => moveMillford("desktop-map-moved"));
 
 await test("generates two villagers and locks them in", async () => {
   const before = readdirSync(join(vault, "docs", "Societies")).length;
@@ -400,6 +405,63 @@ await test("a plugin's panel goes when it is switched off and comes back in its 
   click(after.x, after.y + 30);
   await waitFor("Succession");
   grab("desktop-family-on");
+});
+
+await test("2.0 panels take the old ones' places when they are switched on", async () => {
+  await openView("Graph");
+  key("ctrl+comma");
+  const top = await waitFor("Theme", 15000, { right: 340 });
+  // Down to the switch, which is near the end.
+  x("mousemove", String(top.x + 300), String(top.y + 300));
+  x("click", "--repeat", "60", "--delay", "10", "5");
+  await sleep(800);
+  await clickText("2.0 panels");
+  const config = join(home, ".config", "Lorewright", "config.toml");
+  const end = Date.now() + 5000;
+  while (Date.now() < end && !/new_panels = true/.test(readFileSync(config, "utf8"))) await sleep(200);
+  assert(/new_panels = true/.test(readFileSync(config, "utf8")), "the switch wasn't saved");
+
+  await openView("Widget gallery");
+  await clickText("Controls", { right: 340, below: 80 });
+  await waitFor("Heard", 15000, { right: 340 });
+  await sleep(500);
+  // The panel alone: the Outliner has the villagers' names, which are new each run.
+  const panel = grab("desktop-new-panels");
+  execFileSync("convert", [panel, "-crop", "890x570+340+85", "+repage", panel]);
+  shot(panel, "desktop-new-panels");
+  // A real panel: Graph, still where it was, drawn by its new version. Its picture opens notes.
+  await openView("Graph");
+  await waitFor("mentioned in the text", 15000, { right: 340 });
+  await waitFor("Two steps out", 15000, { right: 340 });
+  grab("desktop-new-graph");
+});
+
+await test("the 2.0 map moves a place and saves it, like the old one", async () => {
+  // With another note open, so that the tools don't say Millford too.
+  await clickText("Greyvale", { before: 330 });
+  await openView("Map");
+  await sleep(1500);
+  await moveMillford("desktop-new-map");
+});
+
+await test("the 2.0 History and Publish panels read git through the app", async () => {
+  const file = join(vault, "docs", "Geography", "Greyvale.md");
+  writeFileSync(file, readFileSync(file, "utf8") + "\nThe ferry sank.\n");
+  await sleep(1500);
+  await clickText("Greyvale", { before: 330 });
+  await openView("History");
+  await clickText("First draft", { right: 340 });
+  await waitFor("Put back", 15000, { right: 340 });
+  await sleep(500);
+  grab("desktop-new-history");
+  await clickText("Put back", { right: 340 });
+  const end = Date.now() + 5000;
+  while (Date.now() < end && readFileSync(file, "utf8").includes("sank")) await sleep(200);
+  assert(!readFileSync(file, "utf8").includes("sank"), "the old version was never put back");
+  // The app looks at git by itself, and the button in the bottom bar opens the panel.
+  await clickText("Publish", { right: 1180, below: 900 });
+  await waitFor("ticked to publish", 15000, { right: 340 });
+  grab("desktop-new-publish");
 });
 
 await test("the app logged no errors", async () => {

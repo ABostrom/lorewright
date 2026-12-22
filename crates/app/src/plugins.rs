@@ -11,6 +11,7 @@ use lorewright_plugin_ui::{
     Ask, Handoff, Host, HostEvent, HostRef, OnEvent, Plugins, Taker, UiPlugin, ViewId,
 };
 
+use crate::new_panels::Seating;
 use crate::state::{Lore, LoreEvent};
 
 /// Plugins with views, in the order their buttons appear.
@@ -18,7 +19,7 @@ pub fn with_views() -> Vec<&'static dyn UiPlugin> {
     lorewright_registry::with_views()
 }
 
-/// Every plugin compiled in, views or not, then the extensions installed on this computer.
+/// Every plugin compiled in, views or not, then those installed on this computer.
 pub fn all() -> Plugins {
     lorewright_registry::all()
 }
@@ -32,13 +33,18 @@ pub fn settings(root: &std::path::Path) -> lorewright_plugin_ui::Settings {
     })
 }
 
-/// Which plugins run in the vault at `root`, by id; every plugin at its default with no vault.
-pub fn running(root: Option<&std::path::Path>) -> impl Fn(&str) -> bool + use<> {
+/// Which plugins run in the vault at `root` and whose panels it shows; every plugin at its default
+/// with no vault.
+pub fn seating(root: Option<&std::path::Path>) -> Seating {
     let (all, settings) = (all(), root.map(settings).unwrap_or_default());
     for id in all.unknown(&settings) {
         log::warn!("plugins.toml switches '{id}', but no plugin has that name");
     }
-    move |id| all.runs(&settings, id)
+    Seating {
+        named: settings.panels.clone(),
+        on: Box::new(move |id| all.runs(&settings, id)),
+        new: crate::new_panels::on(),
+    }
 }
 
 /// Install everything the plugins this vault has on add, and their settings. Call before loading the
@@ -109,7 +115,9 @@ impl Host for LoreHost {
     }
 
     fn takers(&self, _: &App) -> Vec<Taker> {
-        lorewright_plugin_ui::takers(&with_views(), lorewright_plugin_ui::is_running)
+        let on = lorewright_plugin_ui::is_running;
+        let old = lorewright_plugin_ui::takers(&with_views(), on);
+        crate::new_panels::takers(old)
     }
 
     fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff> {
@@ -172,8 +180,9 @@ impl Host for LoreHost {
                     LoreEvent::QueryHandedTo(_) => HostEvent::QueryHandedOver,
                     LoreEvent::QueryChosen(k) => HostEvent::ViewChosen(*k),
                     LoreEvent::QueriesChanged => HostEvent::ViewsChanged,
+                    LoreEvent::PluginSettings => HostEvent::SettingsChanged,
+                    LoreEvent::Checked { .. } => HostEvent::Checked,
                     LoreEvent::PluginsChanged
-                    | LoreEvent::Checked { .. }
                     | LoreEvent::NotSaved(_)
                     | LoreEvent::ShowDraft(_)
                     | LoreEvent::Said(_)

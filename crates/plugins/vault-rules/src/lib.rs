@@ -34,14 +34,12 @@ pub static RULES: &[&dyn Rule] = &[
 
 impl Plugin for VaultRules {
     fn info(&self) -> Info {
-        Info {
-            id: "vault-rules",
-            name: "Vault rules",
-            about: "The structural checks: note names, components, link targets, broken links and two-way links",
-            kind: Kind::Rules,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "vault-rules",
+            "Vault rules",
+            "The structural checks: note names, components, link targets, broken links and two-way links",
+            Kind::Rules,
+        )
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
@@ -62,7 +60,7 @@ impl Rule for FileName {
             if CURLY.is_match(&n.stem) {
                 out.push(Finding::new(
                     &n.rel,
-                    "use straight apostrophes and quotes in note names".into(),
+                    "use straight apostrophes and quotes in note names",
                 ));
             }
         }
@@ -77,13 +75,13 @@ impl Rule for NoComponents {
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         for n in &cx.vault.notes {
-            if n.components.is_empty() {
+            if n.traits.is_empty() {
                 let why = if n.has_frontmatter {
                     "frontmatter has no components:"
                 } else {
                     "no frontmatter"
                 };
-                out.push(Finding::new(&n.rel, why.into()));
+                out.push(Finding::new(&n.rel, why));
             }
         }
     }
@@ -98,7 +96,7 @@ impl Rule for UnknownComponent {
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         let known = cx.schema.known();
         for n in &cx.vault.notes {
-            for c in &n.components {
+            for c in &n.traits {
                 if !known.contains(c) {
                     out.push(Finding::new(&n.rel, c.clone()));
                 }
@@ -149,7 +147,7 @@ impl Rule for WrongTarget {
                 };
                 for t in links(raw) {
                     if let Some(Target::Note(j)) = vault.resolve(&t) {
-                        let tc = &vault.notes[j].components;
+                        let tc = &vault.notes[j].traits;
                         if !tc.is_empty() && !tc.iter().any(|c| allowed.contains(c)) {
                             let want: Vec<&str> = allowed.iter().map(String::as_str).collect();
                             out.push(Finding::new(
@@ -229,18 +227,18 @@ impl Rule for OneWayLink {
                         l.field, other.stem, other.stem, l.back
                     ),
                 );
-                f.fixes.push(Fix {
-                    name: "list-it",
-                    rel: other.rel.clone(),
-                    op: "add",
-                    field: l.back,
-                    value: format!("[[{}]]", n.stem),
-                });
+                f.fixes.push(Fix::new(
+                    "list-it",
+                    other.rel.clone(),
+                    "add",
+                    l.back,
+                    format!("[[{}]]", n.stem),
+                ));
                 out.push(f);
                 continue;
             }
             let list = schema
-                .field(&other.components, &l.back)
+                .field(&other.traits, &l.back)
                 .is_some_and(|f| f.kind.starts_with("list"));
             let empty = other.field(&l.back).is_none_or(|v| {
                 let v = v.trim();
@@ -255,21 +253,21 @@ impl Rule for OneWayLink {
             );
             // Linking back only where it can't overwrite another value.
             if list || empty {
-                f.fixes.push(Fix {
-                    name: "link-back",
-                    rel: other.rel.clone(),
-                    op: if list { "add" } else { "set" },
-                    field: l.back,
-                    value: format!("[[{}]]", n.stem),
-                });
+                f.fixes.push(Fix::new(
+                    "link-back",
+                    other.rel.clone(),
+                    if list { "add" } else { "set" },
+                    l.back,
+                    format!("[[{}]]", n.stem),
+                ));
             }
-            f.fixes.push(Fix {
-                name: "unlist",
-                rel: n.rel.clone(),
-                op: "remove",
-                field: l.field,
-                value: format!("[[{}]]", other.stem),
-            });
+            f.fixes.push(Fix::new(
+                "unlist",
+                n.rel.clone(),
+                "remove",
+                l.field,
+                format!("[[{}]]", other.stem),
+            ));
             out.push(f);
         }
     }

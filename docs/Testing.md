@@ -61,6 +61,7 @@ tests don't hard-code where anything is:
 - shortcuts still work after a view covers the note being typed in;
 - switching Lineage off on the Plugins page takes the Family panel away, and switching it on puts it
   back in the same tab;
+- switching "2.0 panels (experimental)" on in Settings shows the widget gallery and the new Graph;
 - the app logs no errors.
 
 Each suite prints `ok` or `FAIL` per flow and exits non-zero if any failed. Pictures and diffs go to

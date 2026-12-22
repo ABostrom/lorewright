@@ -114,7 +114,8 @@ The names above are examples only. Weekdays and moons go in the same file: see
   opens the note.
 - **Drag** a mark to change its date (it snaps to the zoom's unit); drag a bar's right end to change
   when it ended; drag a chip from the tray onto the strip to date it. **Ctrl Z** takes it back.
-  Rough, age-only, relative and ordered dates aren't draggable: change those in the note.
+  A rough date becomes the year it is dropped on. Age-only, relative and ordered dates aren't
+  draggable: change those in the note.
 - **Double-click** empty space in a lane for a new event there: it gets the date (or the age, in an
   age without years), the lane's tag, place (`location`) or group (`participants`), and is filed
   beside the nearest event in time.

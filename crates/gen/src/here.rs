@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 
+use lorewright_map_api::places::{Map, Place};
 use lorewright_map_data::map::{Feature, Pt};
 
 use crate::World;
@@ -35,6 +36,22 @@ impl Here {
     pub fn get(&self, key: &str) -> Vec<String> {
         self.facts.get(key).cloned().unwrap_or_default()
     }
+}
+
+/// The places of a map, as shapes that can be measured.
+pub fn features(map: &Map) -> BTreeMap<String, Feature> {
+    let shape = |p: &Place| {
+        let (parts, label) = (p.parts.clone(), p.label);
+        match p.kind.as_str() {
+            "point" => p.at.map(|at| Feature::Point { at }),
+            "line" => Some(Feature::Line { parts, label }),
+            "area" => Some(Feature::Area { parts, label }),
+            _ => None,
+        }
+    };
+    (map.places.iter())
+        .filter_map(|(name, p)| Some((name.clone(), shape(p)?)))
+        .collect()
 }
 
 fn dist_seg(p: Pt, a: Pt, b: Pt) -> f64 {
@@ -138,7 +155,7 @@ pub fn here_with(
                 lorewright_core::note::links(&v).first().cloned().unwrap_or(v)
             })
             .filter(|v| !v.trim().is_empty());
-        placed.push((name, f, n.components.clone(), kinds, province, distance(f, at)));
+        placed.push((name, f, n.traits.clone(), kinds, province, distance(f, at)));
     }
     let has = |c: &[String], t: &str| c.iter().any(|x| x == t);
     let mut kinds: Vec<String> = Vec::new();

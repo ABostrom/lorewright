@@ -40,8 +40,8 @@ pub struct Atlas {
     pub maps: Vec<MapInfo>,
 }
 
-fn read_head(path: &Path) -> Option<(Option<String>, Option<String>, Vec<String>)> {
-    let text = std::fs::read_to_string(path).ok()?;
+fn read_head(text: Option<String>) -> Option<(Option<String>, Option<String>, Vec<String>)> {
+    let text = text?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let feats = v.get("features")?.as_object()?;
     Some((
@@ -69,11 +69,17 @@ pub fn file_for(root: &Path, name: &str) -> PathBuf {
 impl Atlas {
     /// Find the vault's maps: the world map, then every other `maps/**/*.json` holding `features`.
     pub fn load(root: &Path) -> Atlas {
+        Self::load_with(root, |p| std::fs::read_to_string(p).ok())
+    }
+
+    /// [`Atlas::load`], getting the text of each map file from `read`: for a change to one that isn't
+    /// written yet.
+    pub fn load_with(root: &Path, read: impl Fn(&Path) -> Option<String>) -> Atlas {
         let cfg = crate::Config::load(root).unwrap_or_default();
         let mut maps = Vec::new();
         let world = cfg.map_files(root);
         if let Some(w) = &world
-            && let Some((of, _, names)) = read_head(&w.data)
+            && let Some((of, _, names)) = read_head(read(&w.data))
         {
             maps.push(MapInfo {
                 name: of.clone().unwrap_or_else(|| {
@@ -112,13 +118,13 @@ impl Atlas {
         }
         files.sort();
         for data in files {
-            let Some((of, image, names)) = read_head(&data) else {
+            let Some((of, image, names)) = read_head(read(&data)) else {
                 continue;
             };
             // Only maps of a place count; any other features file stays out of the way.
             let Some(of) = of else { continue };
             let Some(image) = image else { continue };
-            let image = data.parent().unwrap_or(root).join(image);
+            let image = lorewright_core::walk::beside(data.parent().unwrap_or(root), &image);
             maps.push(MapInfo {
                 name: of.clone(),
                 of: Some(of),
@@ -225,7 +231,9 @@ pub fn create(root: &Path, of: &str, picture: &Path) -> Result<PathBuf, String> 
     let stem = data.file_stem().unwrap_or_default().to_string_lossy().to_string();
     let img_rel = format!("images/maps/{stem}.{ext}");
     let img = root.join(&img_rel);
-    if picture.canonicalize().ok() != img.canonicalize().ok() {
+    // The sandbox can't tell the full path of a file, but there a picked one is never the vault's.
+    let same = matches!((picture.canonicalize(), img.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if !same {
         if img.exists() {
             return Err(format!(
                 "{} is already there: pick it, or rename the picture",
@@ -353,23 +361,103 @@ pub fn free_spot(feats: &BTreeMap<String, Feature>, img: Option<&image::RgbImage
     near
 }
 
+/// A place to put on a map, as a point.
+pub struct Put<'a> {
+    pub name: &'a str,
+    /// The place whose map it goes on; None for the world map.
+    pub map_of: Option<&'a str>,
+    pub at: Spot,
+}
+
+/// Where a place is to go.
+#[derive(Clone, Copy)]
+pub enum Spot {
+    At(Pt),
+    /// On dry land, clear of the other places, as near this as can be; or where it is already.
+    Near(Pt),
+}
+
+/// What [`put`] would change.
+#[derive(Debug)]
+pub struct Change {
+    /// Each map file that changes, and its new text.
+    pub files: BTreeMap<PathBuf, String>,
+    /// Where each place goes, in the order asked.
+    pub spots: Vec<Pt>,
+}
+
+/// Work out putting places on their maps, or moving them there. Writes nothing.
+pub fn put(root: &Path, places: &[Put]) -> Result<Change, String> {
+    struct Open {
+        text: String,
+        feats: BTreeMap<String, Feature>,
+        changed: bool,
+        picture: Option<image::RgbImage>,
+    }
+    let atlas = Atlas::load(root);
+    let mut open: BTreeMap<usize, Open> = BTreeMap::new();
+    let mut spots = Vec::new();
+    for p in places {
+        let i = match p.map_of {
+            None => (atlas.maps.first().map(|_| 0)).ok_or("this vault has no world map")?,
+            Some(of) => atlas
+                .of_place(of)
+                .ok_or_else(|| format!("{of} has no map of its own"))?,
+        };
+        let m = &atlas.maps[i];
+        if let std::collections::btree_map::Entry::Vacant(e) = open.entry(i) {
+            let text = std::fs::read_to_string(&m.data).map_err(|e| format!("{}: {e}", m.data.display()))?;
+            e.insert(Open {
+                feats: map::parse(&text).map_err(|e| format!("{}: {e}", m.data.display()))?,
+                text,
+                changed: false,
+                picture: None,
+            });
+        }
+        let Some(o) = open.get_mut(&i) else { continue };
+        let at = match (p.at, o.feats.get(p.name)) {
+            (Spot::At(at), _) => at,
+            (Spot::Near(_), Some(f)) => {
+                spots.push(f.label_at());
+                continue;
+            }
+            (Spot::Near(near), None) => {
+                // Looked at only here: opening a big picture takes a while.
+                if o.picture.is_none() {
+                    o.picture = crate::trace::open(&m.image).ok();
+                }
+                free_spot(&o.feats, o.picture.as_ref(), near, 0.04)
+            }
+        };
+        let new = Feature::Point { at };
+        if o.feats.get(p.name) != Some(&new) {
+            o.feats.insert(p.name.to_string(), new);
+            o.changed = true;
+        }
+        spots.push(at);
+    }
+    let mut files = BTreeMap::new();
+    for (i, o) in open.into_iter().filter(|(_, o)| o.changed) {
+        files.insert(atlas.maps[i].data.clone(), map::render(&o.text, &o.feats)?);
+    }
+    Ok(Change { files, spots })
+}
+
 /// Put `name` on the map of `map_of` as a point near `near` (the map's middle if None), on dry land
 /// and clear of other places. Leaves a place that is already there where it is. Gives where it went.
 pub fn place_new(root: &Path, map_of: &str, name: &str, near: Option<Pt>) -> Result<Pt, String> {
-    let atlas = Atlas::load(root);
-    let i = atlas
-        .of_place(map_of)
-        .ok_or_else(|| format!("{map_of} has no map of its own"))?;
-    let m = &atlas.maps[i];
-    let mut feats = map::load(&m.data)?;
-    if let Some(f) = feats.get(name) {
-        return Ok(f.label_at());
+    let change = put(
+        root,
+        &[Put {
+            name,
+            map_of: Some(map_of),
+            at: Spot::Near(near.unwrap_or([0.5, 0.5])),
+        }],
+    )?;
+    for (file, text) in &change.files {
+        map::write(file, text)?;
     }
-    let img = crate::trace::open(&m.image).ok();
-    let at = free_spot(&feats, img.as_ref(), near.unwrap_or([0.5, 0.5]), 0.04);
-    feats.insert(name.to_string(), Feature::Point { at });
-    map::save(&m.data, &feats)?;
-    Ok(at)
+    Ok(change.spots[0])
 }
 
 #[cfg(test)]

@@ -1,0 +1,631 @@
+//! Keeping a vault in step with its git remote: what changed, pull, and publish (commit + push).
+//! Plain git, for any host; GitHub's own parts are in [`crate::github`]. Runs the user's own
+//! `git`, so their usual sign-in (credential manager, gh) is used.
+
+use std::io::Write as _;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use lorewright_sync_api as api;
+
+/// One changed file, as `git status` reports it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    /// Two-letter status: index then worktree (`" M"`, `"??"`, `" D"`, `"R "`...).
+    pub code: String,
+    pub path: String,
+}
+
+impl Status {
+    /// As the contract has it. `fresh` says whether a file's change was made in Lorewright lately.
+    pub fn told(&self, mut fresh: impl FnMut(&str) -> bool) -> api::Status {
+        api::Status {
+            branch: self.branch.clone(),
+            remote: self.remote.clone().map(|(name, url)| api::Remote {
+                service: crate::github::is_github(&url).then(|| "GitHub".into()),
+                name,
+                url,
+            }),
+            ahead: self.ahead,
+            behind: self.behind,
+            changes: (self.changes.iter())
+                .map(|c| api::Change {
+                    file: c.path.clone(),
+                    change: c.word().into(),
+                    fresh: fresh(&c.path),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl Change {
+    pub fn deleted(&self) -> bool {
+        self.code.contains('D')
+    }
+    pub fn untracked(&self) -> bool {
+        self.code == "??"
+    }
+    /// A plain word for the change.
+    pub fn word(&self) -> &'static str {
+        if self.untracked() || self.code.contains('A') {
+            "new"
+        } else if self.deleted() {
+            "deleted"
+        } else if self.code.contains('R') {
+            "renamed"
+        } else {
+            "changed"
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Status {
+    pub branch: String,
+    /// The remote publishing goes to, and its URL.
+    pub remote: Option<(String, String)>,
+    /// Commits here and not on the remote, and there and not here (as of the last fetch).
+    pub ahead: usize,
+    pub behind: usize,
+    pub changes: Vec<Change>,
+}
+
+fn git(root: &Path) -> Command {
+    let mut c = Command::new("git");
+    // Names as they are, not `"caf\\303\\251.md"`.
+    c.args(["-c", "core.quotepath=off", "-C"]).arg(root);
+    c.env("GIT_TERMINAL_PROMPT", "0");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        c.creation_flags(0x0800_0000); // no console window
+    }
+    c
+}
+
+pub(crate) fn run(root: &Path, args: &[&str]) -> Result<String, String> {
+    run_with(root, args, None)
+}
+
+fn run_with(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<String, String> {
+    finish(git(root), args, input)
+}
+
+fn finish(mut cmd: Command, args: &[&str], input: Option<&[u8]>) -> Result<String, String> {
+    cmd.args(args)
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("git: {e}"))?;
+    if let (Some(data), Some(mut stdin)) = (input, child.stdin.take()) {
+        stdin.write_all(data).map_err(|e| format!("git: {e}"))?;
+    }
+    let out = child.wait_with_output().map_err(|e| format!("git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let msg = err.trim();
+        Err(format!(
+            "git {}: {}",
+            args.first().unwrap_or(&""),
+            if msg.is_empty() { "failed" } else { msg }
+        ))
+    }
+}
+
+/// Files that are never published: backups and leftovers that tools (a sync, a merge tool, an
+/// editor, the operating system) leave in a vault. Each is a name pattern (`*` for any run of
+/// characters) matched against every part of a path, so a folder that matches hides everything in
+/// it. Lorewright keeps these in the repository's `.git/info/exclude` (never committed, so no vault
+/// needs a `.gitignore` for them), and leaves them out of [`status`] even where it can't write that.
+pub const NEVER_PUBLISHED: &[&str] = &[
+    // Copies kept by a sync or a by-hand pull before it changed anything.
+    ".sync-backup*",
+    "*.sync-backup",
+    // Left by merges and merge tools.
+    "*.orig",
+    "*.rej",
+    "*_BACKUP_*",
+    "*_BASE_*",
+    "*_LOCAL_*",
+    "*_REMOTE_*",
+    // Half-written files (Lorewright's own `*.json.tmp` included) and editor leftovers.
+    "*.tmp",
+    "*~",
+    "*.swp",
+    "~$*",
+    ".~lock.*",
+    // Operating-system clutter.
+    "Thumbs.db",
+    "ehthumbs.db",
+    "desktop.ini",
+    ".DS_Store",
+];
+
+const EXCLUDE_START: &str = "# lorewright: never published (kept up to date by Lorewright)";
+const EXCLUDE_END: &str = "# lorewright: end";
+
+/// Whether `name` matches `pattern`, where `*` stands for any run of characters. Case is ignored,
+/// as on Windows and macOS.
+fn name_matches(pattern: &str, name: &str) -> bool {
+    let (p, n) = (pattern.to_lowercase(), name.to_lowercase());
+    let parts: Vec<&str> = p.split('*').collect();
+    if parts.len() == 1 {
+        return p == n;
+    }
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if !n.starts_with(first) || n.len() < first.len() + last.len() || !n.ends_with(last) {
+        return false;
+    }
+    let mut rest = &n[first.len()..n.len() - last.len()];
+    for mid in &parts[1..parts.len() - 1] {
+        match rest.find(mid) {
+            Some(i) => rest = &rest[i + mid.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
+/// Whether a path (from the vault's root, `/` between parts) is one that is never published.
+pub fn never_published(path: &str) -> bool {
+    path.trim_end_matches('/')
+        .split(['/', '\\'])
+        .any(|part| NEVER_PUBLISHED.iter().any(|p| name_matches(p, part)))
+}
+
+/// Keep Lorewright's block of [`NEVER_PUBLISHED`] in the repository's `.git/info/exclude`, so
+/// `git status` (here, in GitHub Desktop, anywhere) passes over them. Writes only when the block is
+/// missing or out of date; whatever else the file holds stays as it is.
+pub fn keep_excludes(root: &Path) -> Result<(), String> {
+    let rel = run(root, &["rev-parse", "--git-path", "info/exclude"])?;
+    let path = root.join(rel.trim());
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let block = std::iter::once(EXCLUDE_START)
+        .chain(NEVER_PUBLISHED.iter().copied())
+        .chain(std::iter::once(EXCLUDE_END))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut kept: Vec<&str> = Vec::new();
+    let mut inside = false;
+    for line in old.lines() {
+        if line == EXCLUDE_START {
+            inside = true;
+        } else if inside && line == EXCLUDE_END {
+            inside = false;
+        } else if !inside {
+            kept.push(line);
+        }
+    }
+    while kept.last().is_some_and(|l| l.trim().is_empty()) {
+        kept.pop();
+    }
+    let mut new = kept.join("\n");
+    if !new.is_empty() {
+        new.push_str("\n\n");
+    }
+    new.push_str(&block);
+    new.push('\n');
+    if new == old {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&path, new).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Whether the folder is in a git repository.
+pub fn is_repo(root: &Path) -> bool {
+    run(root, &["rev-parse", "--is-inside-work-tree"]).is_ok_and(|s| s.trim() == "true")
+}
+
+/// The repository's remotes, as (name, push address).
+pub fn remotes(root: &Path) -> Vec<(String, String)> {
+    let Ok(list) = run(root, &["remote", "-v"]) else {
+        return Vec::new();
+    };
+    list.lines()
+        .filter(|l| l.ends_with("(push)"))
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            Some((it.next()?.to_string(), it.next()?.to_string()))
+        })
+        .collect()
+}
+
+/// The remote to publish to: the one `.lorewright/sync.toml` names (`remote = "x"`), else the
+/// GitHub one ([`crate::github::pick`]), else the branch's upstream remote, else `origin`, else
+/// the first.
+pub fn publish_remote(root: &Path) -> Option<(String, String)> {
+    let remotes = remotes(root);
+    let named = crate::settings::load(root).remote;
+    let upstream = run(root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
+        .ok()
+        .and_then(|s| s.trim().split('/').next().map(str::to_string));
+    let by_name = |want: &str| remotes.iter().find(|(n, _)| n == want);
+    named
+        .as_deref()
+        .and_then(by_name)
+        .or_else(|| crate::github::pick(&remotes))
+        .or_else(|| upstream.as_deref().and_then(by_name))
+        .or_else(|| by_name("origin"))
+        .or(remotes.first())
+        .cloned()
+}
+
+/// Add a remote, or repoint it if it exists.
+pub fn set_remote(root: &Path, name: &str, url: &str) -> Result<(), String> {
+    if run(root, &["remote", "get-url", name]).is_ok() {
+        run(root, &["remote", "set-url", name, url]).map(|_| ())
+    } else {
+        run(root, &["remote", "add", name, url]).map(|_| ())
+    }
+}
+
+/// Parse `git status --porcelain=v1 -z` output.
+pub fn parse_changes(z: &str) -> Vec<Change> {
+    let mut out = Vec::new();
+    let mut it = z.split('\0').filter(|s| !s.is_empty());
+    while let Some(entry) = it.next() {
+        if entry.len() < 4 {
+            continue;
+        }
+        let code = entry[..2].to_string();
+        let path = entry[3..].to_string();
+        if code.contains('R') || code.contains('C') {
+            it.next(); // the old name
+        }
+        out.push(Change { code, path });
+    }
+    out
+}
+
+/// [`run`] without taking git's lock to tidy its index, so that looking at the vault never makes a
+/// commit running beside it fail.
+fn quietly(root: &Path, args: &[&str]) -> Result<String, String> {
+    let mut cmd = git(root);
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
+    finish(cmd, args, None)
+}
+
+/// What has changed, and how far this branch is from the remote's (without fetching).
+pub fn status(root: &Path) -> Result<Status, String> {
+    // A repository with no commits yet still has a branch name (rev-parse can't name it).
+    let branch = run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .or_else(|_| run(root, &["symbolic-ref", "--short", "HEAD"]))?
+        .trim()
+        .to_string();
+    // Porcelain paths run from the repository's top; a vault in a sub-folder of one wants them
+    // from its own root (they go back to git as pathspecs, which run from there), and only its own.
+    let prefix = run(root, &["rev-parse", "--show-prefix"])?.trim().to_string();
+    // Backups and leftovers stay out of the list: through git's own exclude file where it can be
+    // written, and by name here either way (a file git already tracks still shows when it changes).
+    let _ = keep_excludes(root);
+    let changes = parse_changes(&quietly(
+        root,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--",
+            ".",
+        ],
+    )?)
+    .into_iter()
+    .filter_map(|c| {
+        Some(Change {
+            path: c.path.strip_prefix(prefix.as_str())?.to_string(),
+            ..c
+        })
+    })
+    .filter(|c| !(c.untracked() && never_published(&c.path)))
+    .collect();
+    let remote = publish_remote(root);
+    let (mut ahead, mut behind) = (0, 0);
+    if let Some((name, _)) = &remote {
+        let range = format!("HEAD...{name}/{branch}");
+        if let Ok(s) = run(root, &["rev-list", "--left-right", "--count", &range]) {
+            let mut n = s.split_whitespace().map(|x| x.parse().unwrap_or(0));
+            ahead = n.next().unwrap_or(0);
+            behind = n.next().unwrap_or(0);
+        } else if run(root, &["rev-parse", "HEAD"]).is_ok() {
+            // The remote has no such branch yet: everything here is new to it.
+            ahead = run(root, &["rev-list", "--count", "HEAD"])
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+        }
+    }
+    Ok(Status {
+        branch,
+        remote,
+        ahead,
+        behind,
+        changes,
+    })
+}
+
+/// Fetch the remote's copy of this branch.
+pub fn fetch(root: &Path) -> Result<(), String> {
+    let s = status(root)?;
+    let (name, _) = s.remote.ok_or("this vault has no remote to fetch from")?;
+    run(root, &["fetch", &name, &s.branch]).map(|_| ())
+}
+
+/// What came in, and a line that says so.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pulled {
+    pub commits: usize,
+    pub line: String,
+}
+
+/// Bring in what the remote has: fast-forward when possible, otherwise merge. Local edits that
+/// aren't committed stay as they are; git refuses (and nothing changes) if the merge would touch them.
+pub fn pull(root: &Path) -> Result<Pulled, String> {
+    fetch(root)?;
+    let s = status(root)?;
+    let (name, _) = s.remote.clone().ok_or("no remote")?;
+    if s.behind == 0 {
+        return Ok(Pulled {
+            commits: 0,
+            line: "Already up to date.".into(),
+        });
+    }
+    let theirs = format!("{name}/{}", s.branch);
+    if run(root, &["merge", "--ff-only", &theirs]).is_ok() {
+        return Ok(Pulled {
+            commits: s.behind,
+            line: format!("Brought in {} change(s).", s.behind),
+        });
+    }
+    match run(root, &["merge", "--no-edit", &theirs]) {
+        Ok(_) => Ok(Pulled {
+            commits: s.behind,
+            line: format!("Merged {} change(s) from {name}.", s.behind),
+        }),
+        Err(e) => {
+            // Name the files both sides changed, before the merge is undone.
+            let both: Vec<String> = run(root, &["diff", "--name-only", "--diff-filter=U"])
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_string)
+                .collect();
+            let _ = run(root, &["merge", "--abort"]);
+            if both.is_empty() {
+                Err(format!("Couldn't merge cleanly, so nothing was changed. {e}"))
+            } else {
+                Err(format!(
+                    "{} changed both here and on {name}, so nothing was changed. Settle {} in git \
+                     (or GitHub Desktop) and sync again.",
+                    both.join(", "),
+                    if both.len() == 1 { "it" } else { "them" }
+                ))
+            }
+        }
+    }
+}
+
+/// Commit exactly `paths` (new, changed or deleted files), and nothing else that has changed.
+pub fn commit(root: &Path, paths: &[String], message: &str) -> Result<(), String> {
+    let list = paths.iter().map(|p| format!("{p}\0")).collect::<String>();
+    run_with(
+        root,
+        &["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"],
+        Some(list.as_bytes()),
+    )?;
+    run_with(
+        root,
+        &[
+            "commit",
+            "--quiet",
+            "-m",
+            message,
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+        ],
+        Some(list.as_bytes()),
+    )?;
+    Ok(())
+}
+
+/// Commit exactly `paths` (new, changed or deleted files; nothing else that has changed), then
+/// bring in the remote's changes and push. With no paths, pushes what is already committed. Answers
+/// with what was done, in a line, and how many commits came in on the way.
+pub fn publish(root: &Path, paths: &[String], message: &str) -> Result<Pulled, String> {
+    before_push(root, paths)?;
+    let (mut said, mut commits) = (Vec::new(), 0);
+    if !paths.is_empty() {
+        commit(root, paths, message)?;
+        said.push(format!("Committed {} file(s).", paths.len()));
+    }
+    let s = status(root)?;
+    let (name, _) = s.remote.clone().ok_or("this vault has no remote to publish to")?;
+    // The remote may have moved on (another computer, a cloud edit): take that in first.
+    if fetch(root).is_ok() && status(root)?.behind > 0 {
+        let came = pull(root)?;
+        commits = came.commits;
+        said.push(came.line);
+    }
+    run(root, &["push", &name, &format!("HEAD:refs/heads/{}", s.branch)])?;
+    said.push(format!("Published to {name}."));
+    after_push(root, paths);
+    Ok(Pulled {
+        commits,
+        line: said.join(" "),
+    })
+}
+
+/// Ask the plugins' `publish.before` gates; a refusal stops the push.
+pub fn before_push(root: &Path, paths: &[String]) -> Result<(), String> {
+    use lorewright_core::hook::{self, HookCx};
+    let mut cx = HookCx::new(crate::BEFORE);
+    cx.root = Some(root);
+    cx.files = paths;
+    hook::gate(&cx).map_err(|r| format!("not published: {r}"))
+}
+
+/// Tell the plugins' `publish.done` hooks; their edits are one undoable change (not pushed).
+pub fn after_push(root: &Path, paths: &[String]) {
+    use lorewright_core::hook::{self, HookCx};
+    if !hook::listening(crate::DONE) {
+        return;
+    }
+    let Ok(vault) = lorewright_core::Vault::open(root) else {
+        return;
+    };
+    let schema = lorewright_core::Schema::load(&root.join(".types")).ok();
+    let mut ops = lorewright_core::ops::Ops::new(&vault, schema.as_ref(), "after publishing");
+    let mut cx = HookCx::new(crate::DONE);
+    cx.root = Some(root);
+    cx.vault = Some(&vault);
+    cx.schema = schema.as_ref();
+    cx.files = paths;
+    if hook::event(&cx, &mut ops) {
+        let plan = ops.plan();
+        if !plan.is_empty() {
+            let _ = plan.commit(lorewright_core::Gate::Block, None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sh(dir: &Path, args: &[&str]) {
+        assert!(git(dir).args(args).output().unwrap().status.success(), "{args:?}");
+    }
+
+    #[test]
+    fn parses_status() {
+        let z = " M a.md\0?? new file.md\0R  new.md\0old.md\0 D gone.md\0";
+        let c = parse_changes(z);
+        assert_eq!(c.len(), 4);
+        assert_eq!(c[1].path, "new file.md");
+        assert_eq!(c[2].path, "new.md");
+        assert_eq!(c[3].word(), "deleted");
+    }
+
+    #[test]
+    fn publishes_only_what_is_picked() {
+        let tmp = std::env::temp_dir().join(format!("lw-git-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let (hub, a) = (tmp.join("hub.git"), tmp.join("a"));
+        std::fs::create_dir_all(&a).unwrap();
+        sh(
+            &tmp,
+            &["init", "-q", "--bare", "-b", "main", hub.to_str().unwrap()],
+        );
+        sh(&a, &["init", "-q", "-b", "main"]);
+        for (k, v) in [("user.name", "t"), ("user.email", "t@example.com")] {
+            sh(&a, &["config", k, v]);
+        }
+        sh(&a, &["remote", "add", "origin", hub.to_str().unwrap()]);
+        std::fs::write(a.join("keep.md"), "x").unwrap();
+        std::fs::write(a.join("old.md"), "x").unwrap();
+        sh(&a, &["add", "."]);
+        sh(&a, &["commit", "-qm", "start"]);
+        sh(&a, &["push", "-q", "origin", "main"]);
+
+        // A picked edit and deletion, and an unpicked deletion that must stay uncommitted.
+        std::fs::write(a.join("keep.md"), "y").unwrap();
+        std::fs::write(a.join("new.md"), "n").unwrap();
+        std::fs::remove_file(a.join("old.md")).unwrap();
+        let s = status(&a).unwrap();
+        assert_eq!(s.changes.len(), 3);
+        publish(&a, &["keep.md".into(), "new.md".into()], "edits").unwrap();
+        let s = status(&a).unwrap();
+        assert_eq!(s.ahead, 0);
+        assert_eq!(
+            s.changes,
+            vec![Change {
+                code: " D".into(),
+                path: "old.md".into()
+            }]
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn names_that_are_never_published() {
+        for p in [
+            ".sync-backup-2026-12-21/renascitur.bundle",
+            "docs/.sync-backup/A.md",
+            "docs/A.md.orig",
+            "docs/A_BACKUP_1234.md",
+            "maps/renascita.json.tmp",
+            "docs/Thumbs.db",
+            "docs/sub/DESKTOP.INI",
+            "docs/~$Notes.docx",
+        ] {
+            assert!(never_published(p), "{p}");
+        }
+        for p in [
+            "docs/A.md",
+            "docs/Backup plans.md",
+            "docs/Original.md",
+            ".lorewright/sync.toml",
+        ] {
+            assert!(!never_published(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn backups_never_show_and_the_exclude_block_is_kept_once() {
+        let tmp = std::env::temp_dir().join(format!("lw-git-ex-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".sync-backup-2026-12-21")).unwrap();
+        sh(&tmp, &["init", "-q", "-b", "main"]);
+        let exclude = tmp.join(".git/info/exclude");
+        std::fs::write(&exclude, "# mine\nscratch/\n").unwrap();
+        std::fs::write(tmp.join(".sync-backup-2026-12-21/x.bundle"), "b").unwrap();
+        std::fs::write(tmp.join("Thumbs.db"), "t").unwrap();
+        std::fs::write(tmp.join("A.md"), "a").unwrap();
+        let s = status(&tmp).unwrap();
+        assert_eq!(s.changes.len(), 1);
+        assert_eq!(s.changes[0].path, "A.md");
+        // git itself now passes over them too.
+        let plain = run(&tmp, &["status", "--porcelain", "--untracked-files=all"]).unwrap();
+        assert!(
+            !plain.contains("sync-backup") && !plain.contains("Thumbs"),
+            "{plain}"
+        );
+        let once = std::fs::read_to_string(&exclude).unwrap();
+        assert!(once.starts_with("# mine\nscratch/\n"));
+        status(&tmp).unwrap();
+        assert_eq!(std::fs::read_to_string(&exclude).unwrap(), once);
+        assert_eq!(once.matches(EXCLUDE_START).count(), 1);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_vault_in_a_sub_folder_sees_and_commits_its_own_files() {
+        let tmp = std::env::temp_dir().join(format!("lw-git-sub-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let (repo, vault) = (tmp.join("repo"), tmp.join("repo").join("lore"));
+        std::fs::create_dir_all(vault.join("docs")).unwrap();
+        sh(&repo, &["init", "-q", "-b", "main"]);
+        for (k, v) in [("user.name", "t"), ("user.email", "t@example.com")] {
+            sh(&repo, &["config", k, v]);
+        }
+        std::fs::write(repo.join("outside.txt"), "o").unwrap();
+        std::fs::write(vault.join("docs").join("A b.md"), "a").unwrap();
+        let s = status(&vault).unwrap();
+        // Paths from the vault's root, and nothing from outside it.
+        assert_eq!(s.changes.len(), 1);
+        assert_eq!(s.changes[0].path, "docs/A b.md");
+        commit(&vault, &["docs/A b.md".into()], "add").unwrap();
+        assert!(status(&vault).unwrap().changes.is_empty());
+        let top = status(&repo).unwrap();
+        assert_eq!(top.changes.len(), 1, "outside.txt stays uncommitted");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

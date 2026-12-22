@@ -37,7 +37,7 @@ impl ContentBrowser {
             }
             d = d.child(div().text_lg().child(n.stem.clone())).child(
                 div().text_xs().text_color(theme.primary).child(
-                    n.components
+                    n.traits
                         .iter()
                         .map(|c| browse::label(c))
                         .collect::<Vec<_>>()
@@ -71,7 +71,7 @@ impl ContentBrowser {
                 }
                 d = d.child(line);
             }
-            let open = opening(&n.body);
+            let open = crate::notes::opening(&n.body);
             if !open.is_empty() {
                 d = d.child(div().text_sm().text_color(theme.foreground).child(open));
             }
@@ -124,7 +124,7 @@ impl ContentBrowser {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             // Narrow to the selected note's trait and its link and enum values.
                             let mut s = State {
-                                traits: me.components.first().cloned().into_iter().collect(),
+                                traits: me.traits.first().cloned().into_iter().collect(),
                                 mode: this.state.mode,
                                 ..State::default()
                             };
@@ -148,51 +148,5 @@ impl ContentBrowser {
             }
             d
         })
-    }
-}
-
-/// The note's opening lines: the first paragraph of plain text, skipping headings, callouts
-/// (where secrets live), pictures and generated blocks.
-fn opening(body: &str) -> String {
-    let mut out = Vec::new();
-    let mut in_block = false;
-    for line in body.lines() {
-        let t = line.trim();
-        if t.starts_with("%%") {
-            in_block = !(t.len() > 2 && t.ends_with("%%") && t != "%%") && !in_block;
-            continue;
-        }
-        if in_block {
-            continue;
-        }
-        if t.is_empty() {
-            if !out.is_empty() {
-                break;
-            }
-            continue;
-        }
-        if t.starts_with('#')
-            || t.starts_with('>')
-            || t.starts_with("![[")
-            || t.starts_with('|')
-            || t.starts_with("---")
-        {
-            if !out.is_empty() {
-                break;
-            }
-            continue;
-        }
-        out.push(t.to_string());
-    }
-    let text = out.join(" ");
-    let text = regex::Regex::new(r"\[\[([^\]|]*\|)?([^\]]*)\]\]")
-        .unwrap()
-        .replace_all(&text, "$2")
-        .replace("**", "")
-        .replace('*', "");
-    if text.chars().count() > 360 {
-        format!("{}…", text.chars().take(360).collect::<String>())
-    } else {
-        text
     }
 }

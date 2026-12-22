@@ -9,8 +9,8 @@
 //! behind the `maps` step of `lorewright build` (the place maps, the World Map note, the map
 //! report: [`draw`], [`render`]), filling an area from the painted map ([`fill`]), carrying places over
 //! when their note is renamed and finding the ones left behind ([`rename`]), the `maps`, `here` and
-//! `trace` commands ([`cli`]), and the view. Other plugins read the maps through its service
-//! (`lorewright-map-api`).
+//! `trace` commands ([`cli`]), and the view. Other plugins read the maps through the contract
+//! `lorewright.places` (`lorewright-map-api`).
 
 use lorewright_core::hook::{self, Handler, Hook};
 use lorewright_plugin::{Action, BuildCx, BuildStep, CheckRule, Info, Kind, Plugin};
@@ -19,9 +19,13 @@ pub use lorewright_map_data::{Config, MapConfig, MapFiles, atlas, map, trace};
 
 pub mod cli;
 pub mod draw;
+pub mod edit;
 pub mod fill;
+pub mod kinds;
+mod panel;
 pub mod rename;
 pub mod render;
+mod scale;
 mod service;
 
 pub use draw::{Outcome, maps};
@@ -36,31 +40,38 @@ pub static MAP: MapPlugin = MapPlugin;
 
 impl Plugin for MapPlugin {
     fn info(&self) -> Info {
-        Info {
-            id: "map",
-            name: "Map",
-            about: "The world map and maps of places, with every placed note on them; light map editing",
-            kind: Kind::View,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "map",
+            "Map",
+            "The world map and maps of places, with every placed note on them; light map editing",
+            Kind::View,
+        )
+    }
+
+    fn needs(&self) -> lorewright_plugin::Needs {
+        lorewright_plugin::Needs::NONE
+            .read(&["*"])
+            .write(&["maps", "images"])
     }
 
     fn commands(&self) -> Vec<lorewright_plugin::Command> {
         cli::commands()
     }
 
-    fn services(&self) -> Vec<lorewright_plugin::Service> {
-        vec![lorewright_map_api::MAPS.offer(&service::MAPS)]
+    fn contracts(&self) -> Vec<lorewright_plugin::contract::Contract> {
+        vec![service::contract()]
+    }
+
+    fn panels(&self) -> Vec<lorewright_panel::PanelSpec> {
+        vec![panel::spec()]
+    }
+
+    fn jobs(&self) -> Vec<lorewright_plugin::Job> {
+        panel::jobs::all()
     }
 
     fn build_steps(&self) -> Vec<BuildStep> {
-        vec![BuildStep {
-            name: "maps",
-            parts: &["place-maps", "world-map", "map-report"],
-            about: "the map at the top of each placed note, the World Map note, and where map and notes disagree",
-            run: &maps_step,
-        }]
+        vec![BuildStep::new("maps", "the map at the top of each placed note, the World Map note, and where map and notes disagree", &maps_step).parts(&["place-maps", "world-map", "map-report"])]
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
@@ -72,10 +83,7 @@ impl Plugin for MapPlugin {
     }
 
     fn hooks(&self) -> Vec<Hook> {
-        vec![Hook {
-            point: hook::NOTE_RENAMED,
-            run: Handler::Event(&rename::follow),
-        }]
+        vec![Hook::new(hook::NOTE_RENAMED, Handler::Event(&rename::follow))]
     }
 }
 
@@ -94,21 +102,10 @@ fn maps_step(cx: &BuildCx, ops: &mut lorewright_core::ops::Ops) -> Result<Vec<St
 }
 
 /// The workspace built round the map.
-#[cfg(feature = "ui")]
 const WORKSPACE: &str = "Map";
 
 #[cfg(feature = "ui")]
 impl lorewright_plugin_ui::UiPlugin for MapPlugin {
-    fn workspaces(&self) -> Vec<lorewright_plugin_ui::WorkspaceSpec> {
-        vec![lorewright_plugin_ui::WorkspaceSpec {
-            name: WORKSPACE,
-            about: "The map in the middle, with the note and its details beside it",
-            note: lorewright_plugin_ui::DockPlacement::Right,
-            open: [false, true, false],
-            sizes: [240., 440., 220.],
-        }]
-    }
-
     fn views(&self) -> Vec<lorewright_plugin_ui::ViewSpec> {
         vec![lorewright_plugin_ui::ViewSpec {
             panel: "MapView",

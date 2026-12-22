@@ -35,6 +35,8 @@ pub enum LoreEvent {
     QueryChosen(usize),
     /// The saved queries changed.
     QueriesChanged,
+    /// A plugin's settings changed, for this vault.
+    PluginSettings,
     /// A plugin was switched on or off for this vault.
     PluginsChanged,
     /// The user asked to see the current note (Ctrl K, search): bring the note panel to the front,
@@ -220,14 +222,8 @@ impl Lore {
         Ok(())
     }
 
-    /// After an extension was installed, updated or removed: load the extensions folder again,
-    /// then let types, rules and panels follow, as a switch does.
-    pub fn extensions_changed(&mut self, cx: &mut Context<Self>) {
-        lorewright_extension_host::reload();
-        self.plugins_changed(cx);
-    }
-
-    fn plugins_changed(&mut self, cx: &mut Context<Self>) {
+    /// After a plugin was switched, installed, updated or removed: let types, rules and panels follow.
+    pub fn plugins_changed(&mut self, cx: &mut Context<Self>) {
         if let Some(root) = self.root() {
             crate::plugins::install(&root);
             self.schema = Schema::load(&root.join(".types")).ok().map(Arc::new);
@@ -690,7 +686,7 @@ mod check_tests {
                     return;
                 }
                 for _ in n.body.matches("bad") {
-                    out.push(Finding::new(&n.rel, "bad".into()));
+                    out.push(Finding::new(&n.rel, "bad"));
                 }
             }
         }

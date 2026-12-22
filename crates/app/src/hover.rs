@@ -37,7 +37,7 @@ impl Peek {
             Some(Target::Note(i)) => {
                 let n = &vault.notes[i];
                 let folder = n.rel.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
-                let about = [n.components.join(", "), folder.replace('/', " › ")]
+                let about = [n.traits.join(", "), folder.replace('/', " › ")]
                     .into_iter()
                     .filter(|s| !s.is_empty())
                     .collect::<Vec<_>>()

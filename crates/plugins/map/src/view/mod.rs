@@ -12,7 +12,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::atlas::Atlas;
@@ -30,14 +30,12 @@ mod edit;
 mod nav;
 mod panels;
 
-use edit::round;
+use crate::edit::{Shape, round};
+use crate::kinds::KINDS;
 
 /// The card by a clicked place: its width, and about its tallest.
 const PEEK_W: f32 = 280.;
 const PEEK_H: f32 = 250.;
-
-/// Largest side of the picture the view draws. The full map can be bigger than a GPU texture allows.
-const PREVIEW: u32 = 4096;
 
 struct Place {
     name: String,
@@ -54,9 +52,6 @@ struct Loaded {
     image: PathBuf,
     size: (f32, f32),
     places: Vec<Place>,
-    /// The names in the file when it was read: a name in the file now that isn't here was added
-    /// since (by a generator, the CLI), and saving keeps it.
-    known: BTreeSet<String>,
 }
 
 pub struct MapView {
@@ -119,32 +114,6 @@ pub struct MapView {
     _subs: Vec<Subscription>,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Shape {
-    Point,
-    Line,
-    Area,
-}
-
-impl Shape {
-    /// What a note of these traits is usually drawn as.
-    fn for_traits(traits: &[String]) -> Shape {
-        match traits.first().map(String::as_str) {
-            Some("waterway" | "range") => Shape::Line,
-            Some("region" | "continent" | "feature" | "realm") => Shape::Area,
-            _ => Shape::Point,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Shape::Point => "a point",
-            Shape::Line => "a line",
-            Shape::Area => "an area",
-        }
-    }
-}
-
 struct Grab {
     place: usize,
     /// (part, corner), or None to move the whole place.
@@ -172,29 +141,12 @@ struct Drawing {
     stops: Vec<usize>,
 }
 
-/// The legend's kinds, in order: (trait, label). Places whose note has none of these are "other";
-/// places with no note yet are "unwritten".
-const KINDS: &[(&str, &str)] = &[
-    ("settlement", "Settlements"),
-    ("landmark", "Landmarks"),
-    ("region", "Regions"),
-    ("continent", "Continents"),
-    ("feature", "Forests, deserts…"),
-    ("range", "Mountains"),
-    ("waterway", "Rivers and seas"),
-    ("other", "Other"),
-    ("unwritten", "No note yet"),
-];
-
 /// Which legend kind a place belongs to.
 fn kind_of(p: &Place) -> &'static str {
     if p.note.is_none() {
         return "unwritten";
     }
-    p.traits
-        .iter()
-        .find_map(|t| KINDS.iter().find(|(k, _)| k == t).map(|(k, _)| *k))
-        .unwrap_or("other")
+    crate::kinds::of(&p.traits)
 }
 
 /// Makes the panel for the app.
@@ -308,9 +260,7 @@ impl MapView {
                     Some(Target::Note(i)) => Some(i),
                     _ => None,
                 };
-                let traits = note
-                    .map(|i| vault.notes[i].components.clone())
-                    .unwrap_or_default();
+                let traits = note.map(|i| vault.notes[i].traits.clone()).unwrap_or_default();
                 Place {
                     name,
                     feature,
@@ -320,22 +270,22 @@ impl MapView {
             })
             .collect();
         self.status = format!("{} places", places.len());
-        let known: BTreeSet<String> = places.iter().map(|p| p.name.clone()).collect();
         let image = files.image.clone();
         let full = files.image.clone();
         let data = files.data.clone();
         cx.spawn(async move |this, cx| {
-            let made = cx.background_spawn(async move { preview(&image) }).await;
+            let made = cx
+                .background_spawn(async move { lorewright_pictures::for_screen(&image) })
+                .await;
             let _ = this.update(cx, |v: &mut MapView, cx| {
                 match made {
-                    Ok((picture, size)) => {
+                    Ok((picture, (w, h))) => {
                         v.map = Some(Loaded {
                             data,
                             picture,
                             image: full,
-                            size,
+                            size: (w as f32, h as f32),
                             places,
-                            known,
                         });
                         if v.zoom == 0. {
                             v.zoom = 0.25;
@@ -465,33 +415,6 @@ impl MapView {
             (f32::from(l.y) / h).clamp(0., 1.) as f64,
         ]))
     }
-}
-
-/// A smaller copy of the map image, kept in the user's cache folder, and its size.
-fn preview(image: &Path) -> Result<(PathBuf, (f32, f32)), String> {
-    let meta = std::fs::metadata(image).map_err(|e| format!("{}: {e}", image.display()))?;
-    let stamp = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let key = image
-        .to_string_lossy()
-        .bytes()
-        .fold(1469598103934665603u64, |h, b| {
-            (h ^ b as u64).wrapping_mul(1099511628211)
-        });
-    let dir = dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Lorewright")
-        .join("maps");
-    let out = dir.join(format!("{key:x}-{stamp}.jpg"));
-    if let Ok((w, h)) = image::image_dimensions(&out) {
-        return Ok((out, (w as f32, h as f32)));
-    }
-    let (w, h) = lorewright_pictures::shrink(image, &out, PREVIEW)?;
-    Ok((out, (w as f32, h as f32)))
 }
 
 impl EventEmitter<PanelEvent> for MapView {}

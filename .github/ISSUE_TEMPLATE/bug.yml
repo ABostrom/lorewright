@@ -23,4 +23,4 @@ body:
     id: where
     attributes:
       label: Where
-      options: [Desktop app (Windows), Desktop app (Linux), Command line, Website (lorewright site), Extension]
+      options: [Desktop app (Windows), Desktop app (Linux), Command line, Website (lorewright site), Somebody else's plugin]

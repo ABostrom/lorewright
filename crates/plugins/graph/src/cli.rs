@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use lorewright_core::Vault;
 use lorewright_core::query;
-use lorewright_plugin::{Command, CommandCx, Effect};
+use lorewright_plugin::{Command, CommandCx};
 use serde_json::{Value as Json, json};
 
 use crate::walk::{self, Hop, Reach, Walk};
@@ -16,10 +16,7 @@ type Res = Result<String, String>;
 
 pub fn commands() -> Vec<Command> {
     vec![
-        Command {
-            name: "refs",
-            about: "<note> [--depth n] [--where q | --view v] [--limit n]: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those",
-            help: concat!(
+        Command::new("refs", "<note> [--depth n] [--where q | --view v] [--limit n]: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those", &run_refs).help(concat!(
                 "Arguments:\n",
                 "  <note>        the note being referred to\n",
                 "Options:\n",
@@ -32,16 +29,8 @@ pub fn commands() -> Vec<Command> {
                 "Examples:\n",
                 "  lorewright refs Greyvale\n",
                 "  lorewright refs Greyvale --depth 2 --where character --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_refs,
-        },
-        Command {
-            name: "around",
-            about: "<note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]: every note within n steps, by distance and trait",
-            help: concat!(
+            )),
+        Command::new("around", "<note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]: every note within n steps, by distance and trait", &run_around).help(concat!(
                 "Arguments:\n",
                 "  <note>            where to start\n",
                 "Options:\n",
@@ -57,16 +46,8 @@ pub fn commands() -> Vec<Command> {
                 "Examples:\n",
                 "  lorewright around \"Lord Ashen\" --depth 2 --where character\n",
                 "  lorewright around \"Millford\" --fields province,inside --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_around,
-        },
-        Command {
-            name: "chains",
-            about: "<a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]: the ways a and b are linked, shortest first, quoting text links",
-            help: concat!(
+            )),
+        Command::new("chains", "<a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]: the ways a and b are linked, shortest first, quoting text links", &run_chains).help(concat!(
                 "Arguments:\n",
                 "  <a> <b>           two notes\n",
                 "Options:\n",
@@ -82,16 +63,8 @@ pub fn commands() -> Vec<Command> {
                 "Examples:\n",
                 "  lorewright chains \"Lord Ashen\" \"Millford\"\n",
                 "  lorewright chains \"Lord Ashen\" \"Millford\" --no-text --max 3 --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_chains,
-        },
-        Command {
-            name: "find",
-            about: "<words> [--where q | --view v] [--limit n] [--body]: every line holding all the words, with its note and heading; \"two words\" in quotes must appear together",
-            help: concat!(
+            )),
+        Command::new("find", "<words> [--where q | --view v] [--limit n] [--body]: every line holding all the words, with its note and heading; \"two words\" in quotes must appear together", &run_find).help(concat!(
                 "Arguments:\n",
                 "  <words>       words to find in a line, case ignored (\"salt road\" in quotes: a whole phrase)\n",
                 "Options:\n",
@@ -106,12 +79,7 @@ pub fn commands() -> Vec<Command> {
                 "  lorewright find \"salt road\"\n",
                 "  lorewright find toll bridge --where settlement\n",
                 "  lorewright find ferry --body --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &run_find,
-        },
+            )),
     ]
 }
 

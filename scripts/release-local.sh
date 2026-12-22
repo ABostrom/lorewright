@@ -17,7 +17,7 @@
 #
 # What it publishes, the same as release.yml did on main:
 #   - a Velopack release v<version> (Setup.exe, Portable.zip, the update package) that installed
-#     copies update to; pre-releases are v<a>.<b>.<c+1>-pre.<n>, just above the newest v* tag
+#     copies update to; pre-releases are v<a>.<b>.<c+1>-pre.<n>, just above the newest v* tag (2.0.0-pre.<n> until v2.0.0)
 #   - Lorewright-windows-x64.zip and lorewright-linux-x64.tar.gz on the "latest" pre-release
 #
 # Where: $RELEASES_REPO (default ABostrom/lorewright, where the app looks for updates).
@@ -55,7 +55,7 @@ if [ "$setup" = 1 ]; then
     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev \
     libfontconfig-dev libfreetype-dev
   rustup toolchain install stable
-  rustup target add "$TARGET" wasm32-unknown-unknown
+  rustup target add "$TARGET" wasm32-unknown-unknown wasm32-wasip2
   cargo install --locked wasm-bindgen-cli --version "$WASM_BINDGEN"
   dotnet tool install -g vpk || dotnet tool update -g vpk
   echo "Done. Add ~/.dotnet/tools to PATH if vpk is not found."
@@ -74,7 +74,9 @@ for t in cargo rustup x86_64-w64-mingw32-gcc wasm-bindgen vpk zip unzip curl; do
   command -v "$t" >/dev/null || die "$t is missing: run scripts/release-local.sh --setup"
 done
 [ -x /usr/lib/wine/wine64 ] || command -v wine64 >/dev/null || die "wine64 is missing: run --setup"
-rustup target list --installed | grep -q "$TARGET" || die "rustup target $TARGET is missing: run --setup"
+for t in "$TARGET" wasm32-wasip2; do
+  rustup target list --installed | grep -q "$t" || die "rustup target $t is missing: run --setup"
+done
 if [ "$publish" = 1 ]; then command -v gh >/dev/null || die "gh is missing (needed to publish)"; fi
 
 # ---------------------------------------------------------------------------------------------
@@ -134,7 +136,10 @@ else
          gh api "repos/$OLD_REPO/releases?per_page=100" --jq '.[].tag_name' 2>/dev/null || true; } \
     | sed -n 's/.*-pre\.\([0-9]*\)$/\1/p' | sort -n | tail -1)
   n=$(( ${n:-0} + 1 ))
-  if [ -z "$last" ]; then
+  coming=2.0.0 # as COMING in release.yml: until it is tagged, builds are its pre-releases
+  if [ -z "$(git tag -l "v$coming")" ]; then
+    v="$coming-pre.$n"
+  elif [ -z "$last" ]; then
     v="0.1.$n"
   else
     IFS=. read -r a b c <<< "${last#v}"; c="${c%%-*}"
@@ -171,8 +176,15 @@ rm -rf dist && mkdir -p dist/Lorewright
 cp "target/$TARGET/release/lorewright-app.exe" dist/Lorewright/Lorewright.exe
 cp "target/$TARGET/release/lorewright.exe" dist/Lorewright/lorewright-cli.exe
 cp README.md LICENSE dist/Lorewright/
+# Lorewright's own plugins as packages, compiled for each system, beside its programs. The Linux CLI
+# starts every one of them; the Windows ones are the same code.
+mkdir dist/linux && cp target/release/lorewright dist/linux/
+pack() { cargo run --release -p lorewright-plugin-host --example pack -- packages "$1" --compile "$2"; }
+pack dist/linux/packages x86_64-unknown-linux-gnu
+dist/linux/lorewright plugins --check
+pack dist/Lorewright/packages "$TARGET"
 (cd dist && zip -qr Lorewright-windows-x64.zip Lorewright)
-tar -czf dist/lorewright-linux-x64.tar.gz -C target/release lorewright
+tar -czf dist/lorewright-linux-x64.tar.gz -C dist/linux lorewright packages
 vpk '[win]' pack --packId Lorewright --packVersion "$v" --packDir dist/Lorewright --mainExe Lorewright.exe \
   --packTitle Lorewright --packAuthors "Aaron Bostrom" --icon assets/lorewright.ico --outputDir dist/releases
 ls -l dist dist/releases

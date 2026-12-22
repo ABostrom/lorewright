@@ -1,0 +1,24 @@
+[package]
+name = "lorewright-plugin-host"
+description = "Runs packaged plugins: WebAssembly components in a sandbox, each an ordinary Plugin to the rest of Lorewright"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-panel = { path = "../panel" }
+lorewright-plugin = { path = "../plugin" }
+lorewright-plugin-wire = { path = "../plugin-wire" }
+dirs.workspace = true
+flate2 = "1"
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tar = "0.4"
+tempfile = "3"
+tokio = { version = "1", default-features = false }
+ureq = "3"
+wasmtime = { version = "52", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "52", default-features = false, features = ["p2"] }

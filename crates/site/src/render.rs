@@ -21,12 +21,6 @@ pub trait Resolver {
     fn file(&self, target: &str) -> Option<String>;
 }
 
-/// Whether a note goes on the public site: not under `Story/`, and not `publish: false`.
-pub fn is_public(rel: &str, publish: Option<&str>) -> bool {
-    let p = publish.map(|v| v.trim().trim_matches(['\'', '"']).to_lowercase());
-    !rel.starts_with("Story/") && !matches!(p.as_deref(), Some("false" | "no"))
-}
-
 /// Cut what the players mustn't read, as the switched-on plugins say (the core's visibility
 /// hook): "Behind the screen" sections and callouts (GM notes), secret `[!truth]` callouts and the
 /// stance lines of claims (knowledge)... The site knows none of that markup itself.
@@ -272,9 +266,11 @@ mod tests {
             lorewright_core::visibility::blocks(body)
                 .into_iter()
                 .filter(|b| b.title().eq_ignore_ascii_case("behind the screen"))
-                .map(|b| lorewright_core::visibility::Hidden {
-                    lines: b.lines,
-                    from: lorewright_core::visibility::Trust::Public,
+                .map(|b| {
+                    lorewright_core::visibility::Hidden::new(
+                        b.lines,
+                        lorewright_core::visibility::Trust::Public,
+                    )
                 })
                 .collect()
         }
@@ -291,8 +287,8 @@ mod tests {
         let s = strip_secrets(md);
         assert!(!s.contains("Secret"));
         assert!(s.contains("More."));
-        assert!(!is_public("Story/Ashes/Session 1.md", None));
-        assert!(!is_public("Cosmology/X.md", Some("false")));
-        assert!(is_public("Cosmology/X.md", None));
+        assert!(!crate::is_public("Story/Ashes/Session 1.md", None));
+        assert!(!crate::is_public("Cosmology/X.md", Some("false")));
+        assert!(crate::is_public("Cosmology/X.md", None));
     }
 }

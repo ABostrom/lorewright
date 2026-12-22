@@ -11,26 +11,13 @@ struct Adds(&'static str);
 
 impl Plugin for Adds {
     fn info(&self) -> Info {
-        Info {
-            id: self.0,
-            name: self.0,
-            about: "",
-            kind: Kind::Tool,
-            on_by_default: false,
-            experimental: false,
-        }
+        Info::new(self.0, self.0, "", Kind::Tool).off()
     }
     fn types(&self) -> Vec<&'static str> {
         vec![self.0]
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting {
-            key: "word",
-            label: "Word",
-            help: "",
-            kind: SettingKind::Text,
-            default: "default",
-        }]
+        vec![Setting::new("word", "Word", SettingKind::Text, "default")]
     }
 }
 

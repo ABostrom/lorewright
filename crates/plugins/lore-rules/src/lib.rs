@@ -18,14 +18,12 @@ pub static LORE_RULES: LoreRules = LoreRules;
 
 impl Plugin for LoreRules {
     fn info(&self) -> Info {
-        Info {
-            id: "lore-rules",
-            name: "Lore rules",
-            about: "Checks beyond the structural ones: names given twice as aliases, notes that link to themselves",
-            kind: Kind::Rules,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "lore-rules",
+            "Lore rules",
+            "Checks beyond the structural ones: names given twice as aliases, notes that link to themselves",
+            Kind::Rules,
+        )
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {

@@ -54,6 +54,7 @@ impl Kind {
 /// points of the runs it owns (`Plugin::points`: Publish has `publish.before` and
 /// `publish.done`), and other plugins hook into them the same way.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Point {
     pub name: &'static str,
     pub kind: Kind,
@@ -228,7 +229,7 @@ pub fn point(name: &str) -> Option<Point> {
     find(&snapshot::current().points, name)
 }
 
-/// What a gate that breaks (a panic, an error in an extension) counts as.
+/// What a gate that breaks (a panic, an error in a package) counts as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnFailure {
     /// Stop: for a gate that keeps secrets in, where a wrong yes can't be taken back.
@@ -244,7 +245,7 @@ impl OnFailure {
     }
 }
 
-/// What a gate at this point should declare unless it knows better, and what an extension's
+/// What a gate at this point should declare unless it knows better, and what a package's
 /// gate gets: the point's own answer ([`Point::on_failure`]), or Allow for an unknown point.
 pub fn on_failure(point: &str) -> OnFailure {
     self::point(point).map_or(OnFailure::Allow, |p| p.on_failure)
@@ -252,10 +253,11 @@ pub fn on_failure(point: &str) -> OnFailure {
 
 /// What a handler is given.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct HookCx<'a> {
     /// The point firing.
     pub point: &'a str,
-    /// The plugin whose handler this is (one fn can serve several, as an extension's does).
+    /// The plugin whose handler this is (one fn can serve several, as a package's does).
     pub plugin: &'a str,
     /// The vault folder, when there is one (not on the website).
     pub root: Option<&'a Path>,
@@ -333,9 +335,16 @@ impl Handler {
 
 /// One handler at one point.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Hook {
     pub point: &'static str,
     pub run: Handler,
+}
+
+impl Hook {
+    pub const fn new(point: &'static str, run: Handler) -> Hook {
+        Hook { point, run }
+    }
 }
 
 /// A hook as installed: whose it is.
@@ -380,7 +389,7 @@ pub fn troubles() -> Vec<Trouble> {
     TROUBLE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Record trouble at a point (for hooks that swallow their own failure, as an extension's gate
+/// Record trouble at a point (for hooks that swallow their own failure, as a package's gate
 /// does), shown by `lorewright hooks`.
 pub fn note_trouble(point: &str, plugin: &str, what: String) {
     report(point, plugin, what)
@@ -438,7 +447,7 @@ pub fn within<T: Send + 'static>(
     limit: std::time::Duration,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
-    // The web build has no threads, and no extensions to wait for.
+    // The web build has no threads, and no packages to wait for.
     #[cfg(target_arch = "wasm32")]
     {
         let _ = limit;
@@ -478,10 +487,10 @@ fn call<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Opti
 
 /// Run one handler, timing it: a panic is `Err` with its message, for the caller to report.
 fn timed<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Result<R, String> {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     let start = std::time::Instant::now();
     let out = crate::crash::catch(f);
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     {
         let ms = start.elapsed().as_millis();
         if ms > budget_ms(kind) {
@@ -492,7 +501,7 @@ fn timed<R>(point: &str, plugin: &str, kind: Kind, f: impl FnOnce() -> R) -> Res
             );
         }
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     let _ = kind;
     out
 }
@@ -773,7 +782,7 @@ mod tests {
         let v = Vault::open(d.path()).unwrap();
         let mk = |plugin, point, run| Installed {
             plugin,
-            hook: Hook { point, run },
+            hook: Hook::new(point, run),
         };
         // A plugin's own point, as Publish brings `publish.before`; one that takes a core
         // point's name is refused.
@@ -921,10 +930,7 @@ mod tests {
         declared: OnFailure,
     ) -> bool {
         let p = Point::new(point, Kind::Gate, "");
-        let hook = Hook {
-            point,
-            run: Handler::Gate(run, declared),
-        };
+        let hook = Hook::new(point, Handler::Gate(run, declared));
         let installed = Snapshot {
             points: vec![("owner", if point == STRICT { p.refusing() } else { p })],
             hooks: vec![Installed { plugin: "p", hook }],
@@ -973,10 +979,7 @@ mod tests {
         std::fs::write(&file, "old").unwrap();
         let v = Vault::open(d.path()).unwrap();
         let journal = crate::tx::Journal::open(d.path().join("journal")).unwrap();
-        let hook = Hook {
-            point: NOTE_SAVING,
-            run: Handler::Pipeline(&stall),
-        };
+        let hook = Hook::new(NOTE_SAVING, Handler::Pipeline(&stall));
         let installed = Snapshot {
             hooks: vec![Installed { plugin: "slow", hook }],
             ..Default::default()

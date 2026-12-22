@@ -12,6 +12,7 @@ mod highlight;
 mod hover;
 mod look;
 mod new_note;
+mod new_panels;
 mod note_actions;
 mod plugin_panels;
 mod plugins;
@@ -21,14 +22,15 @@ mod search;
 mod settings_view;
 mod state;
 mod switcher;
+mod sync;
 mod tasks_bar;
 #[cfg(test)]
 mod typing_tests;
 mod update;
 mod watch;
-mod wikilinks;
 mod workspaces;
 
+use lorewright_panel_view::wikilinks;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -121,6 +123,8 @@ pub struct Workspace {
     check_waiting: bool,
     /// The top bar is hidden; its menu sits in the bottom bar.
     top_bar_hidden: bool,
+    /// Keeps the vault in step with git for the 2.0 panels.
+    _sync: Entity<sync::Keeper>,
     _subs: Vec<Subscription>,
 }
 
@@ -151,8 +155,8 @@ impl Workspace {
         let mut plugin_panels = plugin_panels::PluginPanels::new(host, redraw, cx);
         // The panels of the plugins on in the vault about to open; with none, the defaults.
         let root = start.or_else(config::last_vault);
-        let on = plugins::running(root.as_deref());
-        plugin_panels.follow(on, false, &dock_area, window, cx);
+        let seating = plugins::seating(root.as_deref());
+        plugin_panels.follow(&seating, false, &dock_area, window, cx);
         let panels = workspaces::Panels {
             editor: PanelSlot::new(editor.clone(), "Note", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
@@ -184,6 +188,7 @@ impl Workspace {
         });
         // Then the arrangement the user left last time, if there is one.
         if let Some(state) = config::load_layout() {
+            plugin_panels.keep_places(&state, cx);
             dock_area.update(cx, |area, cx| {
                 if let Err(e) = area.load(state, window, cx) {
                     log::warn!("saved layout not used: {e}");
@@ -249,6 +254,8 @@ impl Workspace {
                 cx.notify()
             }),
         ]);
+
+        let sync = cx.new(|cx| sync::Keeper::new(lore.clone(), cx));
 
         // However the app closes, what was typed goes in first.
         let closing = lore.clone();
@@ -330,6 +337,7 @@ impl Workspace {
             in_background: !window.is_window_active(),
             check_waiting: false,
             top_bar_hidden: config::top_bar_hidden(),
+            _sync: sync,
             _subs: subs,
         }
     }
@@ -550,10 +558,11 @@ impl Workspace {
     /// Read the open vault's `.lorewright/plugins.toml`: make the panels of plugins it has on, and
     /// drop any switched-off plugin's. `opened` says the vault was just opened.
     fn use_plugin_settings(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let on = plugins::running(self.lore.read(cx).root().as_deref());
+        let seating = plugins::seating(self.lore.read(cx).root().as_deref());
         // Let go of the panels listed now, so a dropped one is really gone.
         self.panels.plugins.clear();
-        self.plugin_panels.follow(on, opened, &self.dock_area, window, cx);
+        self.plugin_panels
+            .follow(&seating, opened, &self.dock_area, window, cx);
         self.panels.plugins = self.plugin_panels.on();
         cx.notify();
     }
@@ -567,8 +576,11 @@ impl Workspace {
 
     /// Switch to a workspace: a built-in one, or one saved by name.
     fn use_workspace(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let panels = &self.plugin_panels.for_layout(&self.panels);
         let state = self.saved.saved.get(name).cloned();
+        if let Some(state) = &state {
+            self.plugin_panels.keep_places(state, cx);
+        }
+        let panels = &self.plugin_panels.for_layout(&self.panels);
         let ok = self.dock_area.update(cx, |area, cx| match state {
             Some(state) => area
                 .load(state, window, cx)
@@ -804,6 +816,7 @@ impl Workspace {
     /// button where each used to have its own.
     fn views_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity().downgrade();
+        let statuses = self.plugin_panels.statuses(cx);
         let views: Vec<(&'static str, &'static str)> = self
             .panels
             .plugins
@@ -811,8 +824,7 @@ impl Workspace {
             .filter(|(panel, _)| {
                 // The core panels are in the Panels list instead, and views with a status button
                 // (Publish) open from the bottom bar.
-                !workspaces::CORE_PANELS.contains(panel)
-                    && !self.plugin_panels.statuses().any(|(p, _)| p == *panel)
+                !workspaces::CORE_PANELS.contains(panel) && !statuses.iter().any(|(p, _)| p == panel)
             })
             .map(|(panel, slot)| (*panel, slot.title))
             .collect();
@@ -1141,8 +1153,9 @@ impl Render for Workspace {
         // Plugin views' status buttons (Publish (3) · 1 to pull), for plugins that are on.
         let plugin_status: Vec<_> = self
             .plugin_panels
-            .statuses()
-            .filter_map(|(panel, status)| Some((panel, status(cx)?)))
+            .statuses(cx)
+            .into_iter()
+            .filter_map(|(panel, button)| Some((panel, button?)))
             .map(|(panel, b)| {
                 Button::new(SharedString::from(format!("status-{panel}")))
                     .xsmall()
@@ -1317,12 +1330,15 @@ impl Render for Workspace {
 }
 
 fn main() {
+    let began = std::time::Instant::now();
     // Must run first: Velopack's install/update hooks call the exe and expect it to exit quickly.
     velopack::VelopackApp::build().run();
     crashlog::init();
+    new_panels::use_packages();
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        // All of them, since a plugin's panel names its icons in words.
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             look::init(cx);
@@ -1348,6 +1364,12 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
+                // The second frame starts once the first is drawn.
+                window.on_next_frame(move |window, _| {
+                    window.on_next_frame(move |_, _| {
+                        log::info!("first drawn after {} ms", began.elapsed().as_millis());
+                    });
+                });
                 cx.new(|cx| Workspace::new(start, window, cx))
             })
             .detach_and_log_err(cx);

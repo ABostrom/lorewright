@@ -16,14 +16,13 @@ pub static RPG_PACK: RpgPack = RpgPack;
 
 impl Plugin for RpgPack {
     fn info(&self) -> Info {
-        Info {
-            id: "rpg",
-            name: "RPG world pack",
-            about: "Traits for a tabletop world: places, people, factions, history and play",
-            kind: Kind::World,
-            on_by_default: false,
-            experimental: false,
-        }
+        Info::new(
+            "rpg",
+            "RPG world pack",
+            "Traits for a tabletop world: places, people, factions, history and play",
+            Kind::World,
+        )
+        .off()
     }
 
     fn types(&self) -> Vec<&'static str> {

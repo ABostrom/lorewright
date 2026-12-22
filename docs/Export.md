@@ -1,8 +1,9 @@
 # Export: taking the lore out
 
 Writers and designers want the world somewhere else: in a game engine, on a virtual tabletop, in a
-story bible beside a manuscript. Export is a plugin (`crates/plugins/export`, id `export`) that
-writes a chosen set of notes in a format another tool reads. It never changes the vault.
+story bible beside a manuscript. `lorewright export` writes a chosen set of notes in a format another
+tool reads. It never changes the vault. The command is Lorewright's own (`crates/exchange`); the
+formats are plugins', two of them from the Export formats plugin (`crates/plugins/export`).
 
 ## The three questions every export answers
 
@@ -31,8 +32,8 @@ Links between exported notes stay links in the target's own form. Links to notes
 | `json` | game engines, scripts, other apps | `lore.json`: every note with its name, path, traits, fields (lists as arrays, links as names), `links` by field, and its markdown text. Plus `schema` (the traits in use). Stable and diff-friendly: notes sorted by name. |
 | `foundry` | Foundry VTT (v11 and later) | `foundry/<Name>.json`: one JournalEntry per note with one text page (HTML), in a folder per first trait. Links become `@UUID[JournalEntry.<id>]{text}`; ids are fixed per note name, so a re-import replaces rather than duplicates. `import.js` is a script macro that creates the folders and entries. |
 
-`lorewright export` with no format lists every format on offer, including those extensions add
-(`csv`, from the example extension in `extensions/csv-export`).
+`lorewright export` with no format lists every format on offer, including those other plugins
+add (`csv`, from the example in `examples/csv-export`).
 
 Later formats, in order of likely use:
 
@@ -56,11 +57,11 @@ path, and run it as the GM. Running it again updates the same entries.
 
 ## Adding a format: exporters
 
-Every format is an **exporter**. The export plugin does the shared part once: picks the notes,
-cuts what the audience mustn't see, and builds a **bundle**. An exporter only turns that bundle
-into files. JSON and Foundry are the built-in exporters; other plugins add theirs with
-`Plugin::exporters()`, and extensions add theirs with `[exporters.<name>]` in `extension.toml`
-(see [Extensions.md](Extensions.md)). Either way `lorewright export <name>` runs it.
+Every format is an **exporter**. Lorewright does the shared part once: picks the notes, cuts what the
+audience mustn't see, and builds a **bundle**. It stays built in, so no plugin decides what readers
+may see. An exporter only turns that bundle into files. JSON and Foundry come from the Export formats
+plugin, and go when it is switched off; other plugins add theirs with
+`Plugin::exporters()` (see [Packages.md](Packages.md)). `lorewright export <name>` runs it.
 
 The bundle is `lore.json`'s shape, plus each note's text as HTML:
 
@@ -91,13 +92,14 @@ A native exporter (in a crate of this repo or a plugin) is a plain function:
 
 ```rust
 fn exporters(&self) -> Vec<Exporter> {
-    vec![Exporter { name: "bible", about: "one book for a view", run: &bible }]
+    vec![Exporter::new("bible", "one book for a view", &bible)]
 }
 
 fn bible(cx: &ExportCx) -> Result<Vec<OutFile>, String> {
     let bundle: serde_json::Value = serde_json::from_str(cx.bundle).map_err(|e| e.to_string())?;
     // cx.vault, cx.schema and cx.notes are there too, for exporters that need more than the bundle.
-    Ok(vec![OutFile { path: "bible.md".into(), contents: b"...".to_vec() }])
+    // In a package cx.vault holds only what the audience may see; built in it is the whole vault.
+    Ok(vec![OutFile::new("bible.md", "...")])
 }
 ```
 

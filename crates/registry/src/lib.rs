@@ -2,6 +2,11 @@
 //! from here, so a plugin added to [`list`] is a command, a check, a build step and (with the
 //! `ui` feature) a panel everywhere at once.
 
+pub mod packages;
+
+/// What packaged plugins have printed since this was last asked, for whoever is writing one.
+pub use lorewright_plugin_host::take_log;
+
 use lorewright_plugin::{Plugin, Plugins, Settings};
 
 /// What a plugin with panels is listed as. Without the `ui` feature its panels aren't built, so it
@@ -15,13 +20,25 @@ type WithPanels = dyn Plugin;
 enum Entry {
     Plain(&'static dyn Plugin),
     Panels(&'static WithPanels),
+    /// Lorewright's own work rather than a plugin's, listed here so that it has a switch and its
+    /// commands: no package runs in its place.
+    Native(&'static dyn Plugin),
+}
+
+impl Entry {
+    fn plugin(&self) -> &'static dyn Plugin {
+        match *self {
+            Entry::Plain(p) | Entry::Native(p) => p,
+            Entry::Panels(p) => p as &'static dyn Plugin,
+        }
+    }
 }
 
 /// The one list of built-in plugins. Its order is the order everything runs and is shown in: checks,
 /// build steps, commands, and the panels' buttons. (A plugin's own `order` and `requires` can still
 /// move it, see [`lorewright_plugin::ordered`]; the buttons keep this order.)
 fn list() -> Vec<Entry> {
-    use Entry::{Panels, Plain};
+    use Entry::{Native, Panels, Plain};
     vec![
         // The structural checks first, so their findings head the report.
         Plain(&lorewright_vault_rules::VAULT_RULES),
@@ -43,44 +60,67 @@ fn list() -> Vec<Entry> {
         Panels(&lorewright_generate::GENERATE),
         Panels(&lorewright_timeline::TIMELINE),
         Panels(&lorewright_handout::HANDOUT),
+        Native(&lorewright_print::PRINT),
         Panels(&lorewright_calendar::CALENDAR),
+        Native(&lorewright_sync_plugin::SYNC),
         Panels(&lorewright_publish::PUBLISH),
         Panels(&lorewright_publish::HISTORY),
+        Native(&lorewright_exchange::EXCHANGE),
         Plain(&lorewright_export::EXPORT),
         Plain(&lorewright_import::IMPORT),
-        Plain(&lorewright_site_plugin::SITE),
+        Native(&lorewright_site_plugin::SITE),
         Plain(&lorewright_rpg_pack::RPG_PACK),
         // Experimental, off by default.
         Plain(&lorewright_stamp::STAMP),
         Plain(&lorewright_writing_aids::WRITING_AIDS),
-        Panels(&lorewright_ext_panels::EXT_PANELS),
+        Plain(&lorewright_widget_gallery::WIDGET_GALLERY),
     ]
 }
 
 /// The built-in plugins, in the list's order.
 pub fn built_in() -> Vec<&'static dyn Plugin> {
-    list()
-        .into_iter()
-        .map(|e| match e {
-            Entry::Plain(p) => p,
-            Entry::Panels(p) => p as &'static dyn Plugin,
-        })
-        .collect()
+    list().iter().map(Entry::plugin).collect()
 }
 
-/// Every plugin: the built-in ones, then each extension installed on this computer.
-pub fn all() -> Plugins {
-    let mut list = built_in();
-    for e in lorewright_extension_host::all() {
-        let id = e.info().id;
-        // A built-in plugin's id is taken: such an extension is left out, never run in its name.
+/// The plugins that came with Lorewright, as they run: the package of each built-in one that has one
+/// (unless [`packages::run_instead`] is off), or else the one built in, then the packages of plugins
+/// that aren't built in.
+pub fn bundled() -> Vec<&'static dyn Plugin> {
+    let mut packages = packages::bundled().clone();
+    let mut all: Vec<_> = list()
+        .iter()
+        .map(|e| {
+            let p = e.plugin();
+            match (e, packages.remove(p.info().id)) {
+                (Entry::Native(_), _) => p,
+                (_, Some(package)) if packages::instead() => package,
+                _ => p,
+            }
+        })
+        .collect();
+    all.extend(packages.into_values().map(|p| p as &dyn Plugin));
+    all
+}
+
+/// Every plugin, in the list's order: those that came with Lorewright, then each package
+/// installed on this computer.
+pub fn every() -> Vec<&'static dyn Plugin> {
+    let mut list = bundled();
+    for p in packages::installed() {
+        let id = p.info().id;
+        // A plugin is never run in another's name, least of all a built-in one's.
         if list.iter().any(|p| p.info().id == id) {
-            eprintln!("extension not loaded: '{id}' is a built-in plugin's name");
+            eprintln!("plugin not loaded: another one is named '{id}'");
             continue;
         }
-        list.push(e);
+        list.push(p);
     }
-    Plugins::new(list)
+    list
+}
+
+/// [`every`] plugin, ready to install.
+pub fn all() -> Plugins {
+    Plugins::new(every())
 }
 
 /// Install what the vault's switched-on plugins add ([`Plugins::install`]), and record the
@@ -93,13 +133,19 @@ pub fn install(all: &Plugins, settings: &Settings, root: Option<&std::path::Path
     trouble
 }
 
-/// Record the built-in plugins that are off in `settings`, with their hiders. Only built-in ones:
-/// a switched-off extension's code is never run.
+/// Lorewright's own plugins that keep secrets, known even when their packages are missing.
+const KEEPERS: &[&str] = &["gm-notes", "knowledge"];
+
+/// Record who would keep secrets and isn't running: Lorewright's own plugins that are off in
+/// `settings`, with their hiders, and any keeper that is off or not installed. A package
+/// that is off is never run, so one of those counts as hiding everything it might.
 pub fn keep_watch(all: &Plugins, settings: &Settings) {
     use lorewright_core::visibility::{Idle, set_idle};
-    let idle = built_in()
-        .into_iter()
-        .filter(|p| !all.runs(settings, p.info().id))
+    let mine = bundled();
+    let off = |id: &str| !all.runs(settings, id);
+    let mut idle: Vec<Idle> = mine
+        .iter()
+        .filter(|p| off(p.info().id))
         .filter_map(|p| {
             let info = p.info();
             Some(Idle {
@@ -109,7 +155,38 @@ pub fn keep_watch(all: &Plugins, settings: &Settings) {
             })
         })
         .collect();
+    let known = |id: &str| mine.iter().any(|p| p.info().id == id);
+    let keepers = KEEPERS
+        .iter()
+        .copied()
+        .chain(settings.keepers.iter().map(String::as_str));
+    for id in keepers {
+        if off(id) && !known(id) && !idle.iter().any(|p| p.id == id) {
+            // Leaked once for each such name: they are few, and kept in the vault's settings.
+            let id = lorewright_plugin::manifest::leak(id);
+            idle.push(Idle {
+                id,
+                name: all.get(id).map_or(id, |p| p.info().name),
+                hider: std::sync::Arc::new(AllHider),
+            });
+        }
+    }
     set_idle(idle);
+}
+
+/// Stands for a keeper that can't be asked.
+struct AllHider;
+
+impl lorewright_core::visibility::Hider for AllHider {
+    fn hidden(&self, body: &str) -> Vec<lorewright_core::visibility::Hidden> {
+        if body.trim().is_empty() {
+            return Vec::new();
+        }
+        vec![lorewright_core::visibility::Hidden::new(
+            0..body.split('\n').count(),
+            lorewright_core::visibility::Trust::Shared,
+        )]
+    }
 }
 
 /// A switched-off plugin's [`Plugin::hides`], asked only to see what would go out. If it crashes, it
@@ -119,10 +196,10 @@ struct OffHider(lorewright_plugin::Hides);
 impl lorewright_core::visibility::Hider for OffHider {
     fn hidden(&self, body: &str) -> Vec<lorewright_core::visibility::Hidden> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.0)(body))).unwrap_or_else(|_| {
-            vec![lorewright_core::visibility::Hidden {
-                lines: 0..body.split('\n').count(),
-                from: lorewright_core::visibility::Trust::Full,
-            }]
+            vec![lorewright_core::visibility::Hidden::new(
+                0..body.split('\n').count(),
+                lorewright_core::visibility::Trust::Full,
+            )]
         })
     }
 }
@@ -133,7 +210,7 @@ pub fn with_views() -> Vec<&'static dyn lorewright_plugin_ui::UiPlugin> {
     list()
         .into_iter()
         .filter_map(|e| match e {
-            Entry::Plain(_) => None,
+            Entry::Plain(_) | Entry::Native(_) => None,
             Entry::Panels(p) => Some(p),
         })
         .collect()
@@ -175,7 +252,7 @@ mod tests {
     #[test]
     fn view_plugins_are_listed_with_their_panels() {
         for e in list() {
-            if let Entry::Plain(p) = e {
+            if let Entry::Plain(p) | Entry::Native(p) = e {
                 let info = p.info();
                 assert!(
                     info.kind != Kind::View,
@@ -303,6 +380,33 @@ mod tests {
         out
     }
 
+    /// Every panel in one of Lorewright's roles, in each of the role's modes, keeps only what another
+    /// panel in that role can start from.
+    #[test]
+    fn panels_keep_what_their_role_promises() {
+        use lorewright_panel::{Driver, Props, Saved, roles};
+        for spec in built_in().into_iter().flat_map(|p| p.panels()) {
+            // A role of a plugin's own (`plugin.name`) promises nothing to others.
+            let Some(role) = roles::known(spec.role) else {
+                assert!(spec.role.contains('.'), "{}", spec.role);
+                continue;
+            };
+            for mode in role.modes {
+                let shared = Props::new().with("mode", *mode);
+                let shared = if role.query {
+                    shared.with("query", "character")
+                } else {
+                    shared
+                };
+                let saved = Saved::own("what another plugin wrote").with(shared.clone());
+                let d = Driver::reopen(spec.make, saved, lorewright_core::Vault::empty(), None);
+                let kept = d.panel().save();
+                assert_eq!(role.problems(&kept), [""; 0]);
+                assert_eq!(kept.shared, shared, "{}", spec.role);
+            }
+        }
+    }
+
     #[test]
     fn built_in_plugins_do_not_clash() {
         let plugins = Plugins::new(built_in());
@@ -314,18 +418,22 @@ mod tests {
         assert!(clashes.is_empty(), "{clashes:?}");
     }
 
-    /// The in-tree extensions that between them add every kind of thing an extension can, or none
-    /// where wasm32-wasip2 isn't installed.
-    fn extensions() -> Vec<&'static dyn Plugin> {
-        use lorewright_extension_host::{Extension, ExtensionPlugin, Source, store};
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions");
+    /// Packages that between them add every kind of thing a package can, or none where wasm32-wasip2
+    /// isn't installed.
+    fn outside() -> Vec<&'static dyn Plugin> {
+        use lorewright_plugin_host::{Package, pack};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let to = root.join("target/test-packages");
         let mut out: Vec<&'static dyn Plugin> = Vec::new();
-        for name in ["test-extension", "status-checks", "csv-export"] {
-            match store::build(&dir.join(name)) {
-                Ok(_) => out.push(ExtensionPlugin::new(
-                    Extension::load(&dir.join(name), Source::Dev).unwrap(),
-                )),
-                Err(e) if e.contains("rustup target add") || e.contains("can't run cargo") => {
+        for krate in [
+            "crates/plugin-host/test-plugin",
+            "examples/status-checks",
+            "examples/csv-export",
+            "examples/code-wiki",
+        ] {
+            match pack::build(&root.join(krate), &to) {
+                Ok(made) => out.push(Package::load(&to.join(&made[0].id), true).unwrap()),
+                Err(e) if e.contains("rustup target add") && std::env::var_os("CI").is_none() => {
                     eprintln!("skipped: {e}");
                     return Vec::new();
                 }
@@ -377,10 +485,6 @@ mod tests {
             let there = hook::at(h.point).iter().any(|x| x.plugin == id);
             look("hook", h.point, there);
         }
-        for s in p.services() {
-            let owner = lorewright_plugin::service_owner(s.name);
-            look("service", s.name, owner == Some(id));
-        }
         for c in p.contracts() {
             let offers = lorewright_plugin::offers().unwrap();
             let there = offers
@@ -423,7 +527,6 @@ mod tests {
             + p.actions().len()
             + p.points().len()
             + p.hooks().len()
-            + p.services().len()
             + p.contracts().len()
             + p.renderers().len()
             + p.completions().len()
@@ -434,14 +537,14 @@ mod tests {
 
     /// Everything a plugin adds can be got at while it is on, and none of it once it is off:
     /// its commands, build steps, rules, traits, exporters, importers, callouts, actions, hook
-    /// points, hooks, services, renderers, completers, settings and what it hides. Asked through
-    /// the getters everything else uses, for every built-in plugin and for extensions. (Its
+    /// points, hooks, contracts, renderers, completers, settings and what it hides. Asked through
+    /// the getters everything else uses, for every built-in plugin and for packages. (Its
     /// panels go too: the app makes them from the same switches, and the desktop e2e flow checks
     /// that.)
     #[test]
     fn a_plugin_switched_off_leaves_nothing_behind() {
         let mut list = built_in();
-        list.extend(extensions());
+        list.extend(outside());
         let plugins = Plugins::new(list);
         let mut all_on = lorewright_plugin::Settings::default();
         for p in plugins.all() {

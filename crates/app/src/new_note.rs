@@ -60,7 +60,7 @@ fn usage(lore: &Lore) -> std::collections::HashMap<String, usize> {
     let mut used = std::collections::HashMap::new();
     if let Some(v) = lore.vault.as_ref() {
         for n in &v.notes {
-            if let Some(c) = n.components.first() {
+            if let Some(c) = n.traits.first() {
                 *used.entry(c.clone()).or_default() += 1;
             }
         }
@@ -83,7 +83,7 @@ impl NewNote {
             let from_traits = from
                 .as_ref()
                 .and_then(|r| l.vault.as_ref()?.notes.iter().find(|n| &n.rel == r))
-                .map(|n| n.components.clone())
+                .map(|n| n.traits.clone())
                 .unwrap_or_default();
             let fit = fitting(l, &from_traits);
             let used = usage(l);

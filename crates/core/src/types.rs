@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Field {
     // `type`: text, link, list<link>, list, enum, number, date...
     #[serde(rename = "type")]
@@ -27,13 +27,13 @@ pub struct Field {
     pub place: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Relation {
     /// `component.field` on the other side, e.g. `region.settlements`.
     pub inverse: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Trait {
     pub name: String,
     /// The Obsidian template the trait came from, relative to the repo root.
@@ -55,7 +55,7 @@ pub struct Trait {
 
 /// A trait's colour, as `#rrggbb`: `colour = "#86CF86"`, or one for dark themes and one for light
 /// (`colour = { dark = "#86CF86", light = "#2A692A" }`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Colour {
     One(String),
@@ -71,7 +71,7 @@ pub struct TwoWay {
     pub parent_field: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Schema {
     pub traits: BTreeMap<String, Trait>,
     /// Fields every note may have, whatever its traits (`_common.toml`: status, tags, aliases...).
@@ -240,13 +240,11 @@ impl Schema {
             for ((here, field), (there, back), from_child) in [(child, parent, true), (parent, child, false)]
             {
                 for (note, n) in vault.notes.iter().enumerate() {
-                    if !n.components.contains(here) {
+                    if !n.traits.contains(here) {
                         continue;
                     }
                     for to in vault.linked(note, field) {
-                        if vault.notes[to].components.contains(there)
-                            && !vault.linked(to, back).contains(&note)
-                        {
+                        if vault.notes[to].traits.contains(there) && !vault.linked(to, back).contains(&note) {
                             out.push(OneSided {
                                 note,
                                 field: field.clone(),

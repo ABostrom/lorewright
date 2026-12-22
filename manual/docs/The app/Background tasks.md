@@ -16,7 +16,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ## What it shows
 
 While something runs: a spinner, what it is, and a progress bar ("Checking for updates", "Redrawing
-place maps", a sync round, writing handout PDFs, installing an extension). When it's done, the
+place maps", a sync round, writing handout PDFs, installing a plugin). When it's done, the
 outcome for a few seconds; when idle, the last outcome and when.
 
 ## Using it

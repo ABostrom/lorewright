@@ -25,10 +25,22 @@ use crate::vault::Vault;
 
 /// One file's change. `None` before means a new file; `None` after means a delete.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Edit {
     pub rel: String,
     pub before: Option<String>,
     pub after: Option<String>,
+}
+
+impl Edit {
+    /// `before` or `after` is None where there is no such file then.
+    pub fn new(rel: impl Into<String>, before: Option<String>, after: Option<String>) -> Edit {
+        Edit {
+            rel: rel.into(),
+            before,
+            after,
+        }
+    }
 }
 
 /// How strictly a commit treats new checker errors.
@@ -95,13 +107,7 @@ pub struct Tx<'a> {
 }
 
 fn read_disk(docs: &Path, rel: &str) -> Option<String> {
-    // `..` is taken off here rather than by the system: a plugin's sandbox opens docs/ and the
-    // folders beside it one by one, and a path may not climb out of one.
-    let path = match (rel.strip_prefix("../"), docs.parent()) {
-        (Some(beside), Some(up)) => up.join(beside),
-        _ => docs.join(rel),
-    };
-    std::fs::read(path)
+    std::fs::read(docs.join(rel))
         .ok()
         .map(|b| String::from_utf8_lossy(&b).into_owned())
 }
@@ -130,7 +136,7 @@ impl<'a> Tx<'a> {
         self.seen
             .borrow_mut()
             .entry(rel.to_string())
-            .or_insert_with(|| read_disk(&self.vault.docs, rel))
+            .or_insert_with(|| self.vault.read_file(rel))
             .clone()
     }
 
@@ -138,7 +144,8 @@ impl<'a> Tx<'a> {
         &self.label
     }
 
-    /// Current text of a note: staged if changed, else from disk.
+    /// Current text of a note: staged if changed, else from disk (or as a change planned around
+    /// this one leaves it: see [`Vault::read_file`]).
     pub fn read(&self, rel: &str) -> Option<String> {
         match self.staged.get(rel) {
             Some(t) => t.clone(),
@@ -183,7 +190,7 @@ impl<'a> Tx<'a> {
             };
             let after = after.map(|a| match_line_ends(before.as_deref(), &a));
             if before != after {
-                edits.push(Edit { rel, before, after });
+                edits.push(Edit::new(rel, before, after));
             }
         }
         let (errors_before, errors_after) = match schema {
@@ -229,18 +236,42 @@ pub struct Plan {
     exact: bool,
 }
 
-/// Write `text` to `path` so a crash never leaves half a file.
+/// Whether every part of a path is an ordinary name, and none is the git repository.
+fn plain_path(rel: &str) -> bool {
+    !rel.is_empty()
+        && !rel.contains(['\\', ':', '\0'])
+        && rel.split('/').all(|p| {
+            // Windows drops dots and spaces at the end, and knows `.git` as `git~1` too.
+            let name = p.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+            !name.is_empty() && name != ".git" && !name.starts_with("git~")
+        })
+}
+
+/// Write `text` to `path` so a crash never leaves half a file, and so that a link never leads the
+/// text elsewhere: the file beside it is always a new one, and the rename replaces a link at `path`.
 fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::hash::BuildHasher;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("md.lorewright-tmp");
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
+    let mut tries = 0;
+    let (tmp, mut f) = loop {
+        // A new random number each time: nobody can put something in its place beforehand.
+        let n = std::hash::RandomState::new().hash_one(tries);
+        let tmp = path.with_extension(format!("{n:016x}.lorewright-tmp"));
+        match std::fs::File::create_new(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
+            Err(e) => return Err(e),
+        }
+    };
+    let done = (f.write_all(text.as_bytes()))
+        .and_then(|()| f.sync_all())
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    std::fs::rename(&tmp, path)
+    done
 }
 
 impl Plan {
@@ -351,12 +382,14 @@ impl Plan {
         }
         for e in &self.edits {
             // Notes live under docs/; vault files such as maps/*.json are reached as `../maps/…`.
-            // Nothing may go further out than the vault, or be written by an absolute path.
-            let rest = e.rel.strip_prefix("../").unwrap_or(&e.rel);
-            if !Path::new(rest)
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)))
-            {
+            // Nothing may go further out than the vault, be written by an absolute path, or touch
+            // the git repository, whose hooks run as programs.
+            let beside = if self.docs == hook::vault_root(&self.docs) {
+                None
+            } else {
+                e.rel.strip_prefix("../")
+            };
+            if !plain_path(beside.unwrap_or(&e.rel)) {
                 return Err(TxError::Outside(e.rel.clone()));
             }
         }
@@ -736,11 +769,7 @@ impl Journal {
                 .edits
                 .iter()
                 .rev()
-                .map(|e| Edit {
-                    rel: e.rel.clone(),
-                    before: e.after.clone(),
-                    after: e.before.clone(),
-                })
+                .map(|e| Edit::new(e.rel.clone(), e.after.clone(), e.before.clone()))
                 .collect(),
             moved: Vec::new(),
             errors_before: 0,
@@ -759,6 +788,25 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn writing_a_file_never_goes_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, secret) = (dir.path().join("a.md"), dir.path().join("secret"));
+        std::fs::write(&secret, "mine").unwrap();
+        std::os::unix::fs::symlink(&secret, &file).unwrap();
+        std::os::unix::fs::symlink(&secret, dir.path().join("a.md.lorewright-tmp")).unwrap();
+        write_atomic(&file, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&secret).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert!(!file.is_symlink());
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            3,
+            "nothing is left over"
+        );
+    }
 
     fn temp_vault(name: &str) -> (PathBuf, Vault) {
         let root = std::env::temp_dir().join(format!("lw-tx-{name}-{}", std::process::id()));
@@ -815,6 +863,36 @@ mod tests {
         );
         assert_eq!(journal.undo(&vault).unwrap().label, "first");
         assert!(!root.join("docs/C.md").exists());
+    }
+
+    #[test]
+    fn only_ordinary_paths_in_the_vault_are_written() {
+        for good in [
+            "A.md",
+            "People/Edda Vey.md",
+            "maps/world.json",
+            ".lorewright/look.toml",
+            "a.git/x.md",
+        ] {
+            assert!(plain_path(good), "{good}");
+        }
+        for bad in [
+            "",
+            "/etc/x",
+            "a//b",
+            "..",
+            "../x",
+            "a/../../x",
+            "./x",
+            "C:/x",
+            "a\\b",
+            ".git/hooks/pre-commit",
+            "docs/.GIT/config",
+            ".git./config",
+            "GIT~1/config",
+        ] {
+            assert!(!plain_path(bad), "{bad}");
+        }
     }
 
     #[test]

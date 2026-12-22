@@ -2,7 +2,7 @@
 //! worded for who they are and what the role is of by the vault's `.lorewright/roles.toml`
 //! ("Reeve of Old Ashstead"). [`wording`] is the maths; the plugin adds the CLI's `titles`.
 
-use lorewright_plugin::{Command, CommandCx, Effect, Info, Kind, Plugin};
+use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
 
 pub mod wording;
 
@@ -15,21 +15,16 @@ pub static ROLES: RolesPlugin = RolesPlugin;
 
 impl Plugin for RolesPlugin {
     fn info(&self) -> Info {
-        Info {
-            id: "roles",
-            name: "Roles",
-            about: "Characters' titles, worded from their role, what it's of and .lorewright/roles.toml",
-            kind: Kind::Tool,
-            on_by_default: true,
-            experimental: false,
-        }
+        Info::new(
+            "roles",
+            "Roles",
+            "Characters' titles, worded from their role, what it's of and .lorewright/roles.toml",
+            Kind::Tool,
+        )
     }
 
     fn commands(&self) -> Vec<Command> {
-        vec![Command {
-            name: "titles",
-            about: "[note]: characters' titles (\"Reeve of Old Ashstead\"); without a note, every character with a role",
-            help: concat!(
+        vec![Command::new("titles", "[note]: characters' titles (\"Reeve of Old Ashstead\"); without a note, every character with a role", &cmd_titles).help(concat!(
                 "Arguments:\n",
                 "  [note]      a character; leave it out for every character with a role\n",
                 "How each role reads in its culture (\"Reeve of Old Ashstead\"), from role, role_of and the\n",
@@ -37,12 +32,7 @@ impl Plugin for RolesPlugin {
                 "Examples:\n",
                 "  lorewright titles\n",
                 "  lorewright titles \"Aldric Vey\" --json"
-            ),
-            effect: Effect::Reads,
-            group: "",
-            args: None,
-            run: &cmd_titles,
-        }]
+            ))]
     }
 }
 

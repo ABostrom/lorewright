@@ -14,18 +14,7 @@ use serde_json::json;
 type Res<T> = Result<T, String>;
 
 pub fn commands() -> Vec<Command> {
-    vec![Command {
-        name: "gen",
-        about: "<run> [--from note] [--at x,y] [--seed n] [--lock]: make notes with the vault's generators; nothing is written until --lock",
-        help: "",
-        effect: Effect::WritesWith("--lock"),
-        group: "Generators",
-        args: Some(Args {
-            clap: &GenArgs::command,
-            effects: &[],
-        }),
-        run: &run_gen,
-    }]
+    vec![Command::new("gen", "<run> [--from note] [--at x,y] [--seed n] [--lock]: make notes with the vault's generators; nothing is written until --lock", &run_gen).effect(Effect::WritesWith("--lock")).group("Generators").args(Args::new(&GenArgs::command))]
 }
 
 /// Make notes with the vault's generators and pipelines (the generators plugin). Shows the draft
@@ -187,7 +176,7 @@ fn gaps(cx: &CommandCx, g: &Generators, req: &pipeline::Request, t: &str) -> Res
         .vault
         .notes
         .iter()
-        .filter(|n| n.components.iter().any(|c| c == t))
+        .filter(|n| n.traits.iter().any(|c| c == t))
         .map(|n| n.stem.clone())
         .collect();
     for s in &starts {
@@ -248,7 +237,7 @@ fn lock_in(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<Strin
 fn preview(cx: &CommandCx, g: &Generators, req: &pipeline::Request) -> Res<String> {
     let mut ops = Ops::new(cx.vault, cx.schema, "gen preview");
     let out = g.run(&mut ops, req)?;
-    let plan = ops.plan();
+    let plan = cx.try_out(ops)?;
     if cx.json {
         let o = json!({"request": req, "drafts": out.drafts, "conflicts": out.conflicts,
                        "errors_before": plan.errors_before, "errors_after": plan.errors_after});

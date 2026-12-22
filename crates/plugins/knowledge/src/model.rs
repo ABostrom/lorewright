@@ -636,10 +636,10 @@ impl Knowledge {
     pub fn of(v: &Vault) -> Self {
         let mut claims = Vec::new();
         for (i, n) in v.notes.iter().enumerate() {
-            if n.components.iter().any(|c| c == "claim" || c == "account") {
+            if n.traits.iter().any(|c| c == "claim" || c == "account") {
                 let form = Form::Note;
                 let mut c = make_claim(v, i, None, n.stem.clone(), form, note_fields(n), String::new(), 0);
-                if n.components.iter().all(|c| c != "claim") && n.field("truth").is_none() {
+                if n.traits.iter().all(|c| c != "claim") && n.field("truth").is_none() {
                     c.truth = Truth::False;
                 }
                 claims.push(c);

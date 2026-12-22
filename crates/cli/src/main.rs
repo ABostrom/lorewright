@@ -7,10 +7,11 @@
 
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod agents;
+mod package;
 
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
@@ -48,52 +49,8 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
-enum ExtCmd {
-    /// The extensions installed on this computer, and where from.
-    List,
-    /// Build an extension folder's Rust code for wasm32-wasip2 into its extension.wasm.
-    Build {
-        /// The extension's folder (holds extension.toml).
-        dir: PathBuf,
-    },
-    /// Build an extension folder and load it from there from now on, while you write it.
-    InstallDev {
-        /// The extension's folder.
-        dir: PathBuf,
-    },
-    /// Install a built extension folder (extension.toml, extension.wasm, types/) for this user.
-    Install {
-        /// The built extension's folder.
-        dir: PathBuf,
-    },
-    /// Remove an extension by id (a dev extension is only forgotten, never deleted).
-    Uninstall {
-        /// The extension's id.
-        id: String,
-    },
-    /// The catalogue's extensions, and which are installed or have an update.
-    Catalogue,
-    /// Install (or update) an extension from the catalogue by id.
-    Get {
-        /// The extension's id in the catalogue.
-        id: String,
-    },
-    /// Install every catalogue update for the extensions installed here.
-    Update,
-    /// Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to
-    /// that folder's index.json (what the catalogue's CI runs).
-    Pack {
-        /// The built extension's folder.
-        dir: PathBuf,
-        /// The catalogue folder.
-        #[arg(long, value_name = "path")]
-        out: PathBuf,
-    },
-}
-
-#[derive(Subcommand)]
 enum Cmd {
-    /// Every command this vault has (built-in, plugins', extensions'), one line each; with --json,
+    /// Every command this vault has (built-in and plugins'), one line each; with --json,
     /// each one's usage, arguments, defaults, examples and what it changes. The place for an AI
     /// agent (or a script) to start.
     #[command(
@@ -121,7 +78,7 @@ enum Cmd {
         /// Instead, write SKILL.md and reference.md into this folder.
         #[arg(long, value_name = "path")]
         out: Option<PathBuf>,
-        /// Leave out what this vault's plugins and extensions add: only the built-in commands and
+        /// Leave out what this vault's plugins add: only the built-in commands and
         /// the plugins switched on by default (for a skill that ships with Lorewright).
         #[arg(long)]
         generic: bool,
@@ -387,6 +344,9 @@ enum Cmd {
         /// Switch these off.
         #[arg(long, value_delimiter = ',', value_name = "ids")]
         off: Vec<String>,
+        /// Start each one that runs from its package, to see that this Lorewright is whole.
+        #[arg(long, conflicts_with_all = ["on", "off"])]
+        check: bool,
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
     #[command(after_help = "Examples:\n  lorewright rules --json")]
@@ -419,9 +379,10 @@ enum Cmd {
     /// they run; then any trouble (a hook that crashed, failed or ran slow).
     #[command(after_help = "Examples:\n  lorewright hooks\n  lorewright hooks --json")]
     Hooks,
-    /// Extensions: plugins other people write, run sandboxed (docs/Extensions.md).
+    /// Packages: plugins of the 2.0 interface, run in a sandbox. Start one, build it, share it and
+    /// install it (docs/Packages.md).
     #[command(subcommand)]
-    Extension(ExtCmd),
+    Package(package::PackageCmd),
     /// A command a plugin adds (`lorewright plugins` lists them).
     #[command(external_subcommand)]
     Plugin(Vec<String>),
@@ -550,13 +511,11 @@ struct Ctx {
 impl Ctx {
     /// The same, as a plugin's command `name` gets it.
     fn plugin<'a>(&'a self, name: &'a str) -> lorewright_plugin::CommandCx<'a> {
-        lorewright_plugin::CommandCx {
-            json: self.json,
-            dry_run: self.dry_run,
-            force: self.force,
-            quiet: self.quiet,
-            ..lorewright_plugin::CommandCx::new(&self.root, &self.vault, self.schema.as_ref(), name)
-        }
+        lorewright_plugin::CommandCx::new(&self.root, &self.vault, self.schema.as_ref(), name)
+            .json(self.json)
+            .dry_run(self.dry_run)
+            .force(self.force)
+            .quiet(self.quiet)
     }
 }
 
@@ -570,7 +529,7 @@ fn main() -> ExitCode {
     let all = plugins();
     let mut command = Cli::command();
     let mut declared = Vec::new();
-    for (_, c) in all.all_commands() {
+    for (_, c) in agents::plugin_commands(&all, &switches_here(std::env::args().collect())) {
         if command.find_subcommand(c.name).is_some() {
             continue; // that name is taken: `lorewright plugins` says by whom
         }
@@ -612,6 +571,17 @@ fn main() -> ExitCode {
     }
 }
 
+/// Which plugins are on in the vault these arguments are about, before they are checked: how to check
+/// them hangs on it. A file that can't be read is complained of later, by the command.
+fn switches_here(words: Vec<String>) -> lorewright_plugin::Settings {
+    let after = |(i, w): (usize, &String)| match w.strip_prefix("--root")? {
+        "" => words.get(i + 1).cloned(),
+        rest => rest.strip_prefix('=').map(String::from),
+    };
+    let root = words.iter().enumerate().find_map(after);
+    lorewright_plugin::Settings::load(Path::new(root.as_deref().unwrap_or("."))).unwrap_or_default()
+}
+
 /// A plugin's command reaches us as raw words, so the global options written after its name
 /// (`lorewright kin Esk --json`) are still among them: take those out and set them, as clap does
 /// for a built-in command.
@@ -644,148 +614,14 @@ fn lift_globals(cli: &mut Cli) {
     *words = kept;
 }
 
-/// Every plugin: the built-in ones (one list, shared with the app) and installed extensions.
+/// Every plugin: the built-in ones (one list, shared with the app) and those installed.
 fn plugins() -> lorewright_plugin::Plugins {
     lorewright_registry::all()
 }
 
-fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
-    use lorewright_extension_host::{Extension, store};
-    match e {
-        ExtCmd::List => {
-            let rows: Vec<_> = store::installed()
-                .into_iter()
-                .map(|i| (Extension::load(&i.dir, i.source), i))
-                .collect();
-            if json {
-                let o: Vec<Json> = rows
-                    .iter()
-                    .map(|(m, i)| match m {
-                        Ok(x) => json!({"id": i.id, "name": x.manifest.name, "version": x.manifest.version, "source": i.source.name(), "dir": i.dir, "code": x.wasm_path().is_some()}),
-                        Err(err) => json!({"id": i.id, "source": i.source.name(), "dir": i.dir, "error": err}),
-                    })
-                    .collect();
-                println!("{}", json!({"extensions": o, "folder": store::extensions_dir()}));
-            } else if rows.is_empty() {
-                println!("No extensions installed ({}).", store::extensions_dir().display());
-            } else {
-                for (m, i) in &rows {
-                    match m {
-                        Ok(x) => println!(
-                            "{:<20} {:<8} {:<9} {}",
-                            i.id,
-                            x.manifest.version,
-                            i.source.name(),
-                            x.manifest.description
-                        ),
-                        Err(err) => {
-                            println!("{:<20} {:<8} {:<9} not loaded: {err}", i.id, "?", i.source.name())
-                        }
-                    }
-                }
-            }
-        }
-        ExtCmd::Build { dir } => match store::build(dir)? {
-            Some(p) => println!("Built {}", p.display()),
-            None => println!("Data only: nothing to build."),
-        },
-        ExtCmd::InstallDev { dir } => {
-            let m = store::dev_install(dir)?;
-            println!(
-                "Installed dev extension {} {} from {}",
-                m.id,
-                m.version,
-                dir.display()
-            );
-        }
-        ExtCmd::Install { dir } => {
-            let m = store::install_built(dir)?;
-            println!(
-                "Installed {} {} into {}",
-                m.id,
-                m.version,
-                store::install_dir(&m.id).display()
-            );
-        }
-        ExtCmd::Uninstall { id } => {
-            let from = store::uninstall(id)?;
-            println!("Removed {id} ({})", from.name());
-        }
-        ExtCmd::Catalogue => {
-            use lorewright_extension_host::catalogue::{self, Status};
-            let src = catalogue::index_source();
-            let index = catalogue::fetch(&src)?;
-            let rows: Vec<_> = index
-                .extensions
-                .iter()
-                .map(|e| (e, catalogue::status(e)))
-                .collect();
-            let word = |s: &Status| match s {
-                Status::NotInstalled => "-".to_string(),
-                Status::Installed => "installed".to_string(),
-                Status::UpdateAvailable { installed } => format!("update from {installed}"),
-                Status::Dev => "dev".to_string(),
-            };
-            if json {
-                let o: Vec<Json> = rows
-                    .iter()
-                    .map(|(e, s)| json!({"id": e.id, "name": e.name, "version": e.version, "description": e.description, "provides": e.provides, "status": word(s), "runs_here": e.runs_here()}))
-                    .collect();
-                println!("{}", json!({"extensions": o, "index": src}));
-            } else if rows.is_empty() {
-                println!("The catalogue is empty ({src}).");
-            } else {
-                for (e, s) in &rows {
-                    println!("{:<20} {:<8} {:<18} {}", e.id, e.version, word(s), e.description);
-                }
-            }
-        }
-        ExtCmd::Get { id } => {
-            use lorewright_extension_host::catalogue;
-            let src = catalogue::index_source();
-            let index = catalogue::fetch(&src)?;
-            let e = index
-                .extensions
-                .iter()
-                .find(|e| &e.id == id)
-                .ok_or_else(|| format!("the catalogue has no extension called '{id}'"))?;
-            let m = catalogue::install(e, &src)?;
-            println!("Installed {} {}", m.id, m.version);
-        }
-        ExtCmd::Update => {
-            use lorewright_extension_host::catalogue::{self, Status};
-            let src = catalogue::index_source();
-            let index = catalogue::fetch(&src)?;
-            let mut n = 0;
-            for e in &index.extensions {
-                if let Status::UpdateAvailable { installed } = catalogue::status(e) {
-                    let m = catalogue::install(e, &src)?;
-                    println!("Updated {} {installed} -> {}", m.id, m.version);
-                    n += 1;
-                }
-            }
-            if n == 0 {
-                println!("Every installed extension is up to date.");
-            }
-        }
-        ExtCmd::Pack { dir, out } => {
-            let e = lorewright_extension_host::catalogue::pack(dir, out)?;
-            println!(
-                "Packed {} {} as {} (sha256 {}); index: {}",
-                e.id,
-                e.version,
-                out.join(&e.archive).display(),
-                e.sha256,
-                out.join("index.json").display()
-            );
-        }
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
 fn run(cli: Cli) -> Res<ExitCode> {
-    if let Cmd::Extension(e) = &cli.cmd {
-        return cmd_extension(e, cli.json);
+    if let Cmd::Package(p) = &cli.cmd {
+        return package::run(p, cli.json);
     }
     // These need no vault: they describe the CLI (and read plugin switches if there is one).
     match &cli.cmd {
@@ -796,6 +632,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             out,
             generic,
         } => return cmd_agents(&cli, *write, for_, out.as_deref(), *generic),
+        Cmd::Plugins { check: true, .. } => return check_packages(cli.json),
         Cmd::Plugin(words) if words.iter().skip(1).any(|a| a == "--help" || a == "-h") => {
             return cmd_commands(&cli, &words[..1]);
         }
@@ -991,12 +828,12 @@ fn run(cli: Cli) -> Res<ExitCode> {
             ..
         } => cmd_mentions(&cx, note.as_deref().unwrap_or_default(), link, first, limit),
         Cmd::Stats => cmd_stats(&cx),
-        Cmd::Plugins { on, off } => cmd_plugins(&cx, &on, &off),
+        Cmd::Plugins { on, off, .. } => cmd_plugins(&cx, &on, &off),
         Cmd::Callouts { css } => cmd_callouts(&cx, css),
         Cmd::Hooks => cmd_hooks(&cx),
         Cmd::Settings { plugin, set, reset } => cmd_settings(&cx, plugin.as_deref(), &set, reset),
         Cmd::Rules => cmd_rules(&cx),
-        Cmd::Extension(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
+        Cmd::Package(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
             unreachable!("handled before the vault opens")
         }
         Cmd::Plugin(words) => {
@@ -1018,6 +855,11 @@ fn run(cli: Cli) -> Res<ExitCode> {
             let out = command.call(&pcx, args);
             for line in pcx.warnings.take() {
                 eprintln!("{line}");
+            }
+            if std::env::var_os("LOREWRIGHT_LOG").is_some() {
+                for (plugin, line) in lorewright_registry::take_log() {
+                    eprintln!("[{plugin}] {line}");
+                }
             }
             let out = out?;
             if !out.is_empty() {
@@ -1300,7 +1142,7 @@ fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
                 "set" => {
                     let f = st.s("field").map_err(at)?;
                     for n in names.map_err(at)? {
-                        ops.set(&n, &f, &st.list("values")).map_err(at)?;
+                        ops.set(&n, &f, st.list("values")).map_err(at)?;
                     }
                 }
                 "add" | "remove" => {
@@ -1460,7 +1302,7 @@ fn cmd_get(cx: &Ctx, name: &str, fields: &[String], sec: Option<&str>, body: boo
         note_fields(n, fields)
     };
     if cx.json {
-        let mut o = json!({"name": n.stem, "path": n.rel, "traits": n.components});
+        let mut o = json!({"name": n.stem, "path": n.rel, "traits": n.traits});
         let mut m = serde_json::Map::new();
         for (k, v) in &fs {
             m.insert(k.clone(), field_json(v));
@@ -1544,11 +1386,11 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
         }
         println!(
             "{}",
-            json!({"name": n.stem, "path": n.rel, "traits": n.components, "fields": m, "headings": heads,
+            json!({"name": n.stem, "path": n.rel, "traits": n.traits, "fields": m, "headings": heads,
                    "links_out": out_links, "unwritten": missing, "linked_from": back})
         );
     } else {
-        println!("{} ({}) [{}]", n.stem, n.rel, n.components.join(", "));
+        println!("{} ({}) [{}]", n.stem, n.rel, n.traits.join(", "));
         for (k, v) in &fields {
             println!("{k}: {}", field_text(v));
         }
@@ -1828,10 +1670,10 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
     let mut status: BTreeMap<String, usize> = BTreeMap::new();
     let mut folders: BTreeMap<String, usize> = BTreeMap::new();
     for n in &cx.vault.notes {
-        for c in &n.components {
+        for c in &n.traits {
             *traits.entry(c.clone()).or_default() += 1;
         }
-        if n.components.is_empty() {
+        if n.traits.is_empty() {
             *traits.entry("(none)".into()).or_default() += 1;
         }
         let s = n.field("status").map(field_text).unwrap_or_default();
@@ -1881,12 +1723,7 @@ fn cmd_build(cx: &Ctx, steps: &[String], notes: &[String]) -> Res<ExitCode> {
     let mut ops = Ops::new(&cx.vault, cx.schema.as_ref(), "build");
     // Every step is a plugin's (the map plugin draws the maps), in one transaction. One that fails
     // is left out, and said at the end.
-    let bcx = lorewright_plugin::BuildCx {
-        step: "",
-        steps: &want,
-        notes,
-        dry_run: cx.dry_run,
-    };
+    let bcx = lorewright_plugin::BuildCx::new("", &want, notes, cx.dry_run);
     let steps = lorewright_plugin::build_steps();
     let (lines, failed) = lorewright_plugin::run_build_steps(&steps, &bcx, &mut ops);
     for l in lines {
@@ -2083,6 +1920,40 @@ fn cmd_callouts(cx: &Ctx, css: bool) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// `plugins --check`: start every package that came with Lorewright, and name the ones it lacks.
+fn check_packages(json: bool) -> Res<ExitCode> {
+    use lorewright_registry::packages;
+    let packages: Vec<_> = lorewright_registry::bundled()
+        .iter()
+        .filter_map(|p| packages::running(p.info().id))
+        .collect();
+    let missing = packages::missing();
+    let tried: Vec<_> = packages.iter().map(|p| (p, p.try_out())).collect();
+    let whole = missing.is_empty() && tried.iter().all(|(_, r)| r.is_ok());
+    if json {
+        let rows: Vec<Json> = tried
+            .iter()
+            .map(|(p, r)| json!({"id": p.manifest.id, "version": p.manifest.version, "error": r.as_ref().err()}))
+            .collect();
+        println!("{}", json!({"packages": rows, "missing": missing}));
+    } else {
+        for (p, r) in &tried {
+            let how = r.as_ref().err().map_or("starts", |why| why);
+            println!("{:<14} {:<14} {how}", p.manifest.id, p.manifest.version);
+        }
+        if !missing.is_empty() {
+            println!(
+                "No package here, so the built-in copy runs: {}",
+                missing.join(", ")
+            );
+        }
+    }
+    Ok(match whole {
+        true => ExitCode::SUCCESS,
+        false => ExitCode::FAILURE,
+    })
+}
+
 fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
     let all = plugins();
     let mut settings = lorewright_plugin::Settings::load(&cx.root)?;
@@ -2135,6 +2006,7 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         let o: Vec<Json> = rows
             .iter()
             .map(|(i, on)| json!({"id": i.id, "name": i.name, "kind": i.kind.name(), "on": on, "experimental": i.experimental,
+                "package": lorewright_registry::packages::running(i.id).map(|p| &p.manifest.version),
                 "requires": all.get(i.id).map(|p| p.requires().to_vec()).unwrap_or_default(),
                 "waiting_for": all.needs_missing(&settings, i.id), "about": i.about}))
             .collect();
@@ -2166,6 +2038,11 @@ fn cmd_plugins(cx: &Ctx, on: &[String], off: &[String]) -> Res<ExitCode> {
         }
         for l in &said {
             println!("note: {l}");
+        }
+        let packed = |i: &&str| lorewright_registry::packages::running(i).is_some();
+        let packed = rows.iter().map(|(i, _)| i.id).filter(packed).count();
+        if packed > 0 {
+            println!("note: {packed} run as packages, not as built in (`--check` starts each)");
         }
         for l in all.order_problems() {
             println!("note: {l}");
@@ -2331,7 +2208,7 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
     if cx.json {
         println!("{}", json!({"total": total, "findings": out}));
     } else {
-        let typed = cx.vault.notes.iter().filter(|n| !n.components.is_empty()).count();
+        let typed = cx.vault.notes.iter().filter(|n| !n.traits.is_empty()).count();
         println!(
             "\n{} notes, {typed} with components, {total} findings",
             cx.vault.notes.len()
@@ -2604,7 +2481,7 @@ fn cmd_commands(cli: &Cli, name: &[String]) -> Res<ExitCode> {
                     "write": "changes notes in the vault: checked first, refused (exit 1) if it adds checker errors, journalled so `lorewright undo` takes it back; --dry-run prints the diff instead",
                     "files": "writes files outside the notes (an export, a website, a handout)",
                     "git": "commits, pulls or pushes the vault's git repository",
-                    "computer": "installs or removes extensions on this computer",
+                    "computer": "makes, installs or removes plugins on this computer",
                 },
                 "exit_codes": {"0": "done", "1": "a change was refused, or check found errors", "2": "the command failed: the message is on stderr (as {\"error\": ...} with --json)"},
                 "commands": list.iter().map(agents::to_json).collect::<Vec<_>>(),
@@ -2723,10 +2600,8 @@ mod agent_tests {
                         missing.push(format!("{}: {} has no help", e.name, a.name));
                     }
                 }
-                let trivial = e.args.is_empty()
-                    || e.name.starts_with("extension ")
-                    || e.name.starts_with("maps ")
-                    || e.name.starts_with("views ");
+                let trivial =
+                    e.args.is_empty() || e.name.starts_with("maps ") || e.name.starts_with("views ");
                 if e.examples.is_empty() && !trivial {
                     missing.push(format!("{}: no examples", e.name));
                 }
@@ -2756,6 +2631,60 @@ mod agent_tests {
                 }
                 clap.debug_assert();
             }
+        }
+    }
+
+    /// Where two plugins have a command of one name, it is the one that is on that is explained, and
+    /// that the words after it are checked by.
+    #[test]
+    fn a_command_is_the_plugins_that_is_on() {
+        static INK: Named = Named("map-ink");
+        static MAP: Named = Named("map");
+        struct Named(&'static str);
+        impl lorewright_plugin::Plugin for Named {
+            fn info(&self) -> lorewright_plugin::Info {
+                {
+                    let mut new_info =
+                        lorewright_plugin::Info::new(self.0, self.0, "", lorewright_plugin::Kind::View);
+                    new_info.on_by_default = true;
+                    new_info.experimental = false;
+                    new_info
+                }
+            }
+            fn commands(&self) -> Vec<lorewright_plugin::Command> {
+                vec![{
+                    let mut new_command =
+                        lorewright_plugin::Command::new("maps", "", &|_, _| Ok(String::new()));
+                    new_command.help = "";
+                    new_command.effect = lorewright_plugin::Effect::Reads;
+                    new_command.group = "";
+                    new_command
+                }]
+            }
+        }
+        let all = lorewright_plugin::Plugins::new(vec![&MAP, &INK]);
+        let whose = |on: &str| -> Vec<&str> {
+            let on: lorewright_plugin::Settings = toml::from_str(on).unwrap();
+            let all = agents::plugin_commands(&all, &on);
+            all.iter().map(|(p, _)| p.info().id).collect()
+        };
+        assert_eq!(whose(""), ["map"], "the first, as when it is run");
+        assert_eq!(whose("[plugins]\nmap = false"), ["map-ink"]);
+        assert_eq!(whose("[plugins]\nmap = false\nmap-ink = false"), ["map"]);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".lorewright")).unwrap();
+        std::fs::write(
+            dir.path().join(".lorewright/plugins.toml"),
+            "[plugins]\nmap = false\n",
+        )
+        .unwrap();
+        let root = dir.path().to_str().unwrap();
+        for words in [
+            vec!["maps", "--root", root],
+            vec![&format!("--root={root}"), "maps", "--help"],
+        ] {
+            let on = switches_here(words.iter().map(|w| w.to_string()).collect());
+            assert!(!on.is_on(&lorewright_plugin::Plugin::info(&MAP)));
         }
     }
 

@@ -1,7 +1,9 @@
-use super::*;
-use lorewright_core::fm::list_items;
+use std::path::{Path, PathBuf};
+
 use lorewright_core::{Schema, Vault};
-use std::path::PathBuf;
+use lorewright_plugin::{ImportCx, Imported};
+
+use super::*;
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests-fixture")
@@ -63,13 +65,7 @@ fn markdown_reads_a_folder_with_its_frontmatter() {
     );
     let (_root, v, s) = typed_vault(&[]);
     let options = opts(&[("trait", "settlement")]);
-    let cx = ImportCx {
-        vault: &v,
-        schema: Some(&s),
-        source: &src,
-        options: &options,
-        importer: "markdown",
-    };
+    let cx = ImportCx::new(&v, Some(&s), &src, &options, "markdown");
     let got = import_markdown(&cx).unwrap();
     let names: Vec<&str> = got.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(names, ["Loose thought", "Aldric Vey"]);
@@ -90,13 +86,7 @@ fn markdown_reads_a_folder_with_its_frontmatter() {
     // flat: no folders; one file as the source.
     let options = opts(&[("flat", "yes")]);
     let one = src.join("People/Aldric Vey.md");
-    let cx = ImportCx {
-        vault: &v,
-        schema: Some(&s),
-        source: &one,
-        options: &options,
-        importer: "markdown",
-    };
+    let cx = ImportCx::new(&v, Some(&s), &one, &options, "markdown");
     let got = import_markdown(&cx).unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].folder, "");
@@ -133,150 +123,7 @@ fn json_reads_an_export_and_makes_links_again() {
     let dir = folder("json", &[("lore.json", &doc.to_string())]);
     let (_root, v, s) = typed_vault(&[]);
     let options = BTreeMap::new();
-    let cx = ImportCx {
-        vault: &v,
-        schema: Some(&s),
-        source: &dir,
-        options: &options,
-        importer: "json",
-    };
+    let cx = ImportCx::new(&v, Some(&s), &dir, &options, "json");
     assert_eq!(import_json(&cx).unwrap(), got);
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-fn item(name: &str, traits: &[&str], fields: &[(&str, &[&str])], body: &str) -> Imported {
-    Imported {
-        name: name.into(),
-        traits: traits.iter().map(|t| t.to_string()).collect(),
-        folder: String::new(),
-        fields: fields
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.iter().map(|x| x.to_string()).collect()))
-            .collect(),
-        body: body.into(),
-    }
-}
-
-#[test]
-fn stage_creates_skips_and_updates() {
-    let (root, v, s) = typed_vault(&[(
-        "Places/Oldtown.md",
-        "---\ncomponents: [settlement]\nsize: village\nupdated: '2020-01-01'\n---\nOld text.\n",
-    )]);
-    let items = vec![
-        item(
-            "Newport",
-            &["settlement"],
-            &[("size", &["town"]), ("province", &["Vale"])],
-            "A port.\n",
-        ),
-        item("Vale", &["region"], &[("settlements", &["[[Newport]]"])], ""),
-        item("Oldtown", &["settlement"], &[("size", &["town"])], "New text.\n"),
-        item("Newport", &["settlement"], &[], "again"),
-        item("Odd", &["no-such-trait"], &[("colour", &["red"])], "Untyped.\n"),
-        item("Bad/Name", &[], &[], ""),
-    ];
-
-    let mut ops = Ops::new(&v, Some(&s), "import");
-    let r = stage(&mut ops, &items, false);
-    assert_eq!(r.created, ["Newport", "Vale", "Odd"]);
-    assert!(r.updated.is_empty());
-    let skipped: Vec<&str> = r.skipped.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(skipped, ["Oldtown", "Newport", "Bad/Name"]);
-    let plan = ops.plan();
-    let text = |rel: &str| {
-        plan.edits
-            .iter()
-            .find(|e| e.rel == rel)
-            .and_then(|e| e.after.clone())
-            .unwrap_or_else(|| panic!("no edit for {rel}"))
-    };
-    // A new settlement goes where settlements live; fields as given, links made links.
-    let n = text("Places/Newport.md");
-    assert!(n.contains("components: [settlement]"), "{n}");
-    assert!(n.contains("size: town"), "{n}");
-    assert!(n.contains("province: \"[[Vale]]\""), "{n}");
-    assert!(n.ends_with("---\nA port.\n"), "{n}");
-    // The region's list as the source has it, and no second copy from a two-way cascade.
-    let vale = text("Vale.md");
-    assert_eq!(vale.matches("[[Newport]]").count(), 1, "{vale}");
-    assert!(
-        vale.contains("## Overview"),
-        "an empty body keeps the template: {vale}"
-    );
-    // A trait the vault doesn't know: written by hand.
-    assert_eq!(
-        text("Odd.md"),
-        "---\ncomponents: [no-such-trait]\ncolour: red\n---\nUntyped.\n"
-    );
-    assert!(plan.edits.iter().all(|e| e.rel != "Places/Oldtown.md"));
-
-    // --update sets the fields and body over the note the vault has, and dates it today.
-    let mut ops = Ops::new(&v, Some(&s), "import");
-    let r = stage(&mut ops, &items[2..3], true);
-    assert_eq!(r.updated, ["Oldtown"]);
-    let plan = ops.plan();
-    let after = plan.edits[0].after.clone().unwrap();
-    assert!(after.contains("size: town"), "{after}");
-    assert!(after.ends_with("---\nNew text.\n"), "{after}");
-    assert!(after.contains(&lorewright_core::ops::today()), "{after}");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn dry_run_writes_nothing() {
-    let src = folder(
-        "dry",
-        &[("Hollow.md", "---\ncomponents: [settlement]\n---\nA hollow.\n")],
-    );
-    let (root, v, s) = typed_vault(&[]);
-    let cx = CommandCx {
-        dry_run: true,
-        ..CommandCx::new(&root, &v, Some(&s), "import")
-    };
-    let args = vec!["markdown".to_string(), src.display().to_string()];
-    let out = cmd_import(&cx, &args).unwrap();
-    assert!(out.contains("+A hollow."), "{out}");
-    assert!(out.contains("dry-run: 1 file(s)"), "{out}");
-    assert!(!root.join("docs/Hollow.md").exists());
-    assert!(cmd_import(&cx, &["nope".into(), src.display().to_string()]).is_err());
-    assert!(cmd_import(&cx, &["markdown".into()]).is_err());
-    let _ = std::fs::remove_dir_all(&src);
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn an_export_comes_back_with_its_fields() {
-    use lorewright_export::{Selection, Trust, to_json};
-    let src = Vault::open(&fixture()).unwrap();
-    let sel = Selection::new(&src, None, Trust::Full, None).unwrap();
-    let doc = to_json(&sel);
-
-    let (root, v, s) = typed_vault(&[]);
-    let items = json::from_export(&doc, false).unwrap();
-    let mut ops = Ops::new(&v, Some(&s), "import json");
-    let r = stage(&mut ops, &items, false);
-    assert_eq!(r.created.len(), src.notes.len());
-    assert!(r.skipped.is_empty(), "{:?}", r.skipped);
-    ops.plan().commit(lorewright_core::Gate::Warn, None).unwrap();
-
-    let back = Vault::open(&root).unwrap();
-    assert_eq!(back.notes.len(), src.notes.len());
-    for n in &src.notes {
-        let b = back
-            .notes
-            .iter()
-            .find(|b| b.stem == n.stem)
-            .unwrap_or_else(|| panic!("{} didn't come back", n.stem));
-        assert_eq!(b.rel, n.rel);
-        assert_eq!(b.components, n.components);
-        for (k, raw) in &n.meta {
-            let got = b.field(k).unwrap_or_else(|| panic!("{}.{k} is gone", n.stem));
-            assert_eq!(list_items(got), list_items(raw), "{}.{k}", n.stem);
-        }
-    }
-    let millford = back.notes.iter().find(|n| n.stem == "Millford").unwrap();
-    // The export turned the link to a missing note into its words.
-    assert_eq!(millford.body.trim(), "Near [[Greyvale]] and Nowhere.");
-    let _ = std::fs::remove_dir_all(&root);
 }

@@ -12,11 +12,16 @@ ui = ["dep:gpui-kit", "dep:lorewright-plugin-ui"]
 [dependencies]
 lorewright-core = { path = "../../core" }
 lorewright-gen = { path = "../../gen" }
+lorewright-map-api = { path = "../map/api" }
 lorewright-map-data = { path = "../map/data" }
+lorewright-panel = { path = "../../panel" }
 lorewright-plugin = { path = "../../plugin" }
 lorewright-plugin-ui = { path = "../../plugin-ui", optional = true }
+serde.workspace = true
 serde_json.workspace = true
 gpui-kit = { version = "1", optional = true }
 
 [dev-dependencies]
+lorewright-map = { path = "../map" }
+lorewright-map-ink = { path = "../map-ink" }
 tempfile = "3"

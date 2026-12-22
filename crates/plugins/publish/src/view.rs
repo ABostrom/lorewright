@@ -15,8 +15,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_plugin_ui::{HostEvent, HostRef, IconName, MadeView, StatusButton};
 
-use crate::git::{self, Status};
-use crate::sync::{self, Report, Round, Settings};
+use lorewright_sync::git::{self, Status};
+use lorewright_sync::live::still_as_written;
+use lorewright_sync::round::{self as sync, Round};
+use lorewright_sync::settings;
+use lorewright_sync_api::{Report, Settings};
 
 /// Makes the panel for the app, with its Publish button for the title bar.
 pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
@@ -35,8 +38,8 @@ pub fn make(host: HostRef, window: &mut Window, cx: &mut App) -> MadeView {
         }
         Some(StatusButton {
             label: label.into(),
-            icon: Some(IconName::Github),
-            tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere",
+            icon: Some(IconName::Github.into()),
+            tooltip: "Publish your changes to GitHub, or pull in changes made elsewhere".into(),
             loud: behind > 0,
         })
     })
@@ -85,7 +88,7 @@ impl SyncView {
                         // Writes from before this vault opened aren't this vault's.
                         let _ = this.host.take_written(cx);
                         this.last = None;
-                        this.settings = this.root(cx).map(|r| Settings::load(&r)).unwrap_or_default();
+                        this.settings = this.root(cx).map(|r| settings::load(&r)).unwrap_or_default();
                         // Pull on open: bring in what changed elsewhere before anything is edited.
                         if this.settings.auto {
                             this.sync_round(cx);
@@ -131,7 +134,7 @@ impl SyncView {
                 }
             }
         });
-        let settings = host.root(cx).map(|r| Settings::load(&r)).unwrap_or_default();
+        let settings = host.root(cx).map(|r| settings::load(&r)).unwrap_or_default();
         let mut v = SyncView {
             focus_handle: cx.focus_handle(),
             host,
@@ -195,7 +198,7 @@ impl SyncView {
                 tasks::finish(
                     task,
                     match &out {
-                        Ok(rep) => Ok(sync_line(rep.committed, rep.pulled)),
+                        Ok(rep) => Ok(rep.moved()),
                         Err(e) => Err(e.clone()),
                     },
                     cx,
@@ -234,7 +237,7 @@ impl SyncView {
     fn set_auto(&mut self, on: bool, cx: &mut Context<Self>) {
         self.settings.auto = on;
         if let Some(root) = self.root(cx)
-            && let Err(e) = self.settings.save(&root)
+            && let Err(e) = settings::save(&root, &self.settings)
         {
             self.note = e;
         }
@@ -270,7 +273,6 @@ impl SyncView {
     fn take_status(&mut self, s: Result<Status, String>, root: &std::path::Path, cx: &mut Context<Self>) {
         if let Ok(s) = &s {
             let now: BTreeSet<String> = s.changes.iter().map(|c| c.path.clone()).collect();
-            let docs = self.host.vault(cx).map(|v| v.docs.clone());
             let mut lorewright_wrote: Option<BTreeSet<String>> = None;
             for c in &s.changes {
                 if self.seen.insert(c.path.clone()) {
@@ -283,7 +285,7 @@ impl SyncView {
                         // Changed through Lorewright before the app opened (the CLI, say), and
                         // still as Lorewright left it.
                         || lorewright_wrote
-                            .get_or_insert_with(|| still_as_written(root, docs.as_deref()))
+                            .get_or_insert_with(|| still_as_written(root))
                             .contains(&c.path);
                     if recent {
                         self.picked.insert(c.path.clone());
@@ -350,7 +352,7 @@ impl SyncView {
         self.message.update(cx, |s, cx| s.set_value("", window, cx));
         self.run(
             "Publishing…",
-            move |root| git::publish(&root, &paths, &message),
+            move |root| git::publish(&root, &paths, &message).map(|done| done.line),
             cx,
         );
     }
@@ -362,7 +364,7 @@ impl SyncView {
         }
         self.run(
             "Connecting…",
-            move |root| crate::github::connect(&root, &url).map(|_| "Will publish there.".into()),
+            move |root| lorewright_sync::github::connect(&root, &url).map(|_| "Will publish there.".into()),
             cx,
         );
     }
@@ -423,7 +425,7 @@ impl Render for SyncView {
         let on_github = s
             .remote
             .as_ref()
-            .is_some_and(|(_, u)| crate::github::is_github(u));
+            .is_some_and(|(_, u)| lorewright_sync::github::is_github(u));
         let where_to = match &s.remote {
             Some((n, u)) => format!("Branch {} → {n} ({u})", s.branch),
             None => format!("Branch {}: no remote yet", s.branch),
@@ -451,9 +453,9 @@ impl Render for SyncView {
                                 "Pull".into()
                             })
                             .disabled(busy.is_some() || s.remote.is_none())
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.run("Pulling…", |r| git::pull(&r), cx)),
-                            ),
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.run("Pulling…", |r| git::pull(&r).map(|came| came.line), cx)
+                            })),
                     )
                     .child(
                         Button::new("refresh")
@@ -634,50 +636,5 @@ impl Render for SyncView {
                 .child("Files changed since opening the vault, or by Lorewright from anywhere (its command line too), start ticked. Unticked files stay as they are, uncommitted."),
         )
         .child(v_flex().gap_px().children(rows))
-    }
-}
-
-/// Files (paths from the repo root, `/`-separated) whose newest change in Lorewright's undo journal
-/// is still what is on disk: changes Lorewright made, wherever they were made from.
-fn still_as_written(root: &std::path::Path, docs: Option<&std::path::Path>) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    let (Some(docs), Ok(journal)) = (docs, lorewright_core::Journal::for_vault(root)) else {
-        return out;
-    };
-    let mut newest: std::collections::BTreeMap<String, Option<String>> = Default::default();
-    for e in journal.entries() {
-        for ed in e.edits {
-            newest.insert(ed.rel, ed.after);
-        }
-    }
-    for (rel, after) in newest {
-        let abs = docs.join(&rel);
-        let now = std::fs::read_to_string(&abs).ok();
-        if now != after {
-            continue;
-        }
-        let Ok(full) = abs.canonicalize().or_else(|_| {
-            abs.parent()
-                .and_then(|p| p.canonicalize().ok())
-                .map(|p| p.join(abs.file_name().unwrap_or_default()))
-                .ok_or(())
-        }) else {
-            continue;
-        };
-        let base = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        if let Ok(r) = full.strip_prefix(&base) {
-            out.insert(r.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    out
-}
-
-/// How a sync round went, in a line for the background tasks.
-fn sync_line(committed: usize, pulled: usize) -> String {
-    match (committed, pulled) {
-        (0, 0) => "Nothing to send or bring in".to_string(),
-        (c, 0) => format!("Sent {c} file(s)"),
-        (0, p) => format!("Brought in {p} file(s)"),
-        (c, p) => format!("Sent {c} file(s), brought in {p}"),
     }
 }

@@ -13,17 +13,17 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use gpui_kit::component::IconName;
 pub use gpui_kit::component::dock::DockPlacement;
 use gpui_kit::component::dock::{BasePanelView, DockArea, Panel, panel_handle};
+pub use gpui_kit::component::{Icon, IconName};
 use gpui_kit::{App, Context, Entity, Hsla, SharedString, Subscription, Window, actions};
 
 // The app's own actions that a view may also answer, so a key press reaches whichever has focus.
 actions!(lorewright, [Save]);
 use lorewright_core::{Schema, Vault};
 pub use lorewright_plugin::{
-    Audience, Callout, Hidden, Info, Kind, Plugin, Plugins, Setting, SettingKind, Settings, callout,
-    callouts, config, is_running,
+    Callout, Hidden, Info, Kind, Plugin, Plugins, Setting, SettingKind, Settings, Trust, callout, callouts,
+    config, is_running,
 };
 
 /// What happened in the app, as a view needs to know it.
@@ -41,6 +41,10 @@ pub enum HostEvent {
     QueryHandedOver,
     /// The saved views changed (see [`Host::saved_views`]).
     ViewsChanged,
+    /// A plugin's settings changed.
+    SettingsChanged,
+    /// The checker went over the vault: [`Host::findings`] may be different.
+    Checked,
     /// Saved view `k` was chosen to be shown (the Outliner's list): the content browser loads it.
     ViewChosen(usize),
     /// Something a view is unlikely to care about (saved queries and the like).
@@ -99,7 +103,7 @@ pub trait Host: 'static {
     fn take(&self, me: ViewId, cx: &mut App) -> Option<Handoff>;
     /// A value one view shares with the others, by its type (see [`share`] and [`shared`]):
     /// the map's last clicked point is a `lorewright_map_data::MapPoint`. The type is agreed
-    /// between the plugins, as with services, so the host knows nothing of maps or points.
+    /// between the plugins, so the host knows nothing of maps or points.
     fn shared_value(&self, ty: TypeId, cx: &App) -> Option<Rc<dyn Any>>;
     /// Set or clear (None) the shared value of type `ty`. Views that read it are redrawn.
     fn set_shared_value(&self, ty: TypeId, value: Option<Rc<dyn Any>>, cx: &mut App);
@@ -172,8 +176,8 @@ pub type Observer = Rc<dyn Fn(&mut App, Box<dyn Fn(&mut App)>) -> Subscription>;
 #[derive(Clone)]
 pub struct StatusButton {
     pub label: SharedString,
-    pub icon: Option<IconName>,
-    pub tooltip: &'static str,
+    pub icon: Option<Icon>,
+    pub tooltip: SharedString,
     /// Draw it outlined, to ask for attention.
     pub loud: bool,
 }
@@ -364,6 +368,8 @@ pub fn shared<T: Any + Clone>(host: &dyn Host, cx: &App) -> Option<T> {
 pub mod workspace {
     pub const WRITING: &str = "Writing";
     pub const EVERYTHING: &str = "Everything";
+    /// There while a panel that is on has its place in the middle of it.
+    pub const MAP: &str = "Map";
     pub const FOCUS: &str = "Focus";
     /// Every workspace (see [`super::Slot::workspace`]).
     pub const ANY: &str = "*";
@@ -387,9 +393,4 @@ pub struct WorkspaceSpec {
 /// A plugin with views. Plugins without views only implement [`Plugin`].
 pub trait UiPlugin: Plugin {
     fn views(&self) -> Vec<ViewSpec>;
-
-    /// Workspaces the plugin brings, offered while one of its views is on.
-    fn workspaces(&self) -> Vec<WorkspaceSpec> {
-        Vec::new()
-    }
 }

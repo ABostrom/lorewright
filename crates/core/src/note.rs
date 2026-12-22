@@ -82,7 +82,11 @@ pub struct Note {
     pub has_frontmatter: bool,
     /// Frontmatter keys in file order, each with its raw value text (scalars and lists alike).
     pub meta: Vec<(String, String)>,
-    pub components: Vec<String>,
+    /// What it is, from the `components` field: `settlement`, `character`.
+    pub traits: Vec<String>,
+    /// The line of the file, from 1, that `body` starts on: with frontmatter, its closing `---`,
+    /// whose line break is the body's first character.
+    pub body_line: usize,
     pub body: String,
 }
 
@@ -96,18 +100,26 @@ impl Note {
     pub fn parse(rel: String, text: &str) -> Self {
         let (fm, body) = split_frontmatter(text);
         let meta = fm.map(parse_meta).unwrap_or_default();
-        Self::from_parts(rel, fm.is_some(), meta, body.to_string())
+        let before = &text[..text.len() - body.len()];
+        let line = before.matches('\n').count() + 1;
+        Self::from_parts(rel, fm.is_some(), meta, line, body.to_string())
     }
 
     /// A note from what [`Note::parse`] finds in its text: how a plugin's sandbox is sent one.
-    pub fn from_parts(rel: String, has_frontmatter: bool, meta: Vec<(String, String)>, body: String) -> Self {
+    pub fn from_parts(
+        rel: String,
+        has_frontmatter: bool,
+        meta: Vec<(String, String)>,
+        body_line: usize,
+        body: String,
+    ) -> Self {
         let stem = rel
             .rsplit('/')
             .next()
             .unwrap_or(&rel)
             .trim_end_matches(".md")
             .to_string();
-        let components = meta
+        let traits = meta
             .iter()
             .find(|(k, _)| k == "components")
             .map(|(_, v)| parse_components(v))
@@ -117,13 +129,30 @@ impl Note {
             stem,
             has_frontmatter,
             meta,
-            components,
+            traits,
+            body_line,
             body,
         }
     }
 
+    /// A field as it is written: `"[[Edda]]"`, `[a, b]`.
     pub fn field(&self, key: &str) -> Option<&str> {
         self.meta.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+
+    /// A field's one value, without its quotes; None when it is missing or empty.
+    pub fn value(&self, key: &str) -> Option<&str> {
+        self.field(key).map(scalar).filter(|v| !v.is_empty())
+    }
+
+    /// A field's values: a list's items, or its one value.
+    pub fn values(&self, key: &str) -> Vec<String> {
+        self.field(key).map(crate::fm::list_items).unwrap_or_default()
+    }
+
+    /// Whether it has this trait, in any case.
+    pub fn is_a(&self, kind: &str) -> bool {
+        self.traits.iter().any(|t| t.eq_ignore_ascii_case(kind))
     }
 
     /// The note's tags, as Obsidian reads them: the `tags:` field (a list, or one value with
@@ -427,6 +456,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn values_come_without_quotes() {
+        let n = Note::parse(
+            "Millford.md".into(),
+            "---\ncomponents: [Settlement]\nprovince: \"[[Southmarch]]\"\ntags:\n  - old\n  - \"dry\"\nmood: ''\nseats: []\n---\n",
+        );
+        assert_eq!(n.value("province"), Some("[[Southmarch]]"));
+        assert_eq!(n.values("province"), ["[[Southmarch]]"]);
+        assert_eq!(n.values("tags"), ["old", "dry"]);
+        assert_eq!(n.value("mood"), None);
+        assert!(n.values("seats").is_empty() && n.values("nowhere").is_empty());
+        assert!(n.is_a("settlement") && !n.is_a("region"));
+    }
+
+    #[test]
     fn code_pieces_join_back() {
         let t = "a `b` c\n```\nx `y`\n```\nd `` e`f `` g ` h\n~~~\nunclosed";
         let p = code_pieces(t);
@@ -470,7 +513,7 @@ mod tests {
             "---\ncomponents: [settlement]\nprovince: \"[[Vasir]]\"\nleadership:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\n---\nBody [[Vasir#Borders]] ![[map.jpg]]\n",
         );
         assert_eq!(n.stem, "Zahirah");
-        assert_eq!(n.components, vec!["settlement"]);
+        assert_eq!(n.traits, vec!["settlement"]);
         assert_eq!(links(n.field("leadership").unwrap()), vec!["A", "B"]);
         assert_eq!(links(&n.body), vec!["Vasir", "map.jpg"]);
         assert_eq!(links("| [[Unimus\\|Old Lion]] |"), vec!["Unimus"]);

@@ -56,6 +56,7 @@ pub struct Ops<'a> {
 /// A change worked out but not yet checked or written, as plain data: what a plugin in its sandbox
 /// hands back ([`Ops::into_change`]) for Lorewright to stage ([`Ops::stage`]), check and write.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct Change {
     pub label: String,
     /// Each file's text before and after: `before` is how a change that has gone stale is told.
@@ -116,6 +117,18 @@ impl<'a> Ops<'a> {
 
     pub fn schema(&self) -> Option<&'a Schema> {
         self.schema
+    }
+
+    /// The vault with what is staged so far, for a step that must see the ones before it.
+    pub fn so_far(&self) -> std::borrow::Cow<'a, Vault> {
+        let staged = self.tx.staged();
+        if staged.is_empty() {
+            return std::borrow::Cow::Borrowed(self.vault);
+        }
+        let mut next = self.vault.clone();
+        next.put_many(staged.iter().map(|(rel, t)| (rel.as_str(), t.as_deref())));
+        next.plan_files(staged.iter().map(|(rel, t)| (rel.as_str(), t.as_deref())));
+        std::borrow::Cow::Owned(next)
     }
 
     /// The transaction underneath, for steps that write whole files (the build's map steps).
@@ -263,15 +276,26 @@ impl<'a> Ops<'a> {
     /// (`_common.toml`), so `set <note> tags x` writes a list as the schema says.
     fn field_kind(&self, note: &Note, field: &str) -> String {
         self.schema
-            .and_then(|s| s.field_or_common(&note.components, field))
+            .and_then(|s| s.field_or_common(&note.traits, field))
             .map(|f| f.kind.clone())
             .unwrap_or_default()
     }
 
     /// Set a field. Lists take several values; link fields get `[[...]]` added. Keeps two-way
     /// links in step: the old parent loses this note from its list, the new one gains it.
-    pub fn set(&mut self, name: &str, field: &str, values: &[String]) -> Result<(), String> {
-        self.set_inner(name, field, values, true)
+    pub fn set(
+        &mut self,
+        name: &str,
+        field: &str,
+        values: impl IntoIterator<Item: AsRef<str>>,
+    ) -> Result<(), String> {
+        let values: Vec<String> = values.into_iter().map(|v| v.as_ref().to_string()).collect();
+        self.set_inner(name, field, &values, true)
+    }
+
+    /// Empty a field.
+    pub fn clear(&mut self, name: &str, field: &str) -> Result<(), String> {
+        self.set_inner(name, field, &[], true)
     }
 
     fn set_inner(&mut self, name: &str, field: &str, values: &[String], cascade: bool) -> Result<(), String> {
@@ -300,7 +324,7 @@ impl<'a> Ops<'a> {
             .collect();
         if let Some(allowed) = self
             .schema
-            .and_then(|s| s.field(&note.components, field))
+            .and_then(|s| s.field(&note.traits, field))
             .map(|f| &f.values)
             && !allowed.is_empty()
             && let Some(bad) = items
@@ -352,14 +376,11 @@ impl<'a> Ops<'a> {
         };
         let mut out = Vec::new();
         for r in schema.two_way() {
-            if note.components.contains(&r.child)
-                && r.child_field == field
-                && target.components.contains(&r.parent)
-            {
+            if note.traits.contains(&r.child) && r.child_field == field && target.traits.contains(&r.parent) {
                 out.push(r.parent_field.clone());
-            } else if note.components.contains(&r.parent)
+            } else if note.traits.contains(&r.parent)
                 && r.parent_field == field
-                && target.components.contains(&r.child)
+                && target.traits.contains(&r.child)
             {
                 out.push(r.child_field.clone());
             }
@@ -615,7 +636,7 @@ impl<'a> Ops<'a> {
         {
             return Ok(());
         }
-        let skeleton = self.skeleton(&note.components, "x").unwrap_or_default();
+        let skeleton = self.skeleton(&note.traits, "x").unwrap_or_default();
         let known: Vec<String> = split_frontmatter(&skeleton)
             .0
             .unwrap_or("")
@@ -632,7 +653,7 @@ impl<'a> Ops<'a> {
         Err(format!(
             "{}'s traits ({}) have no field '{field}'.{hint} (--force adds it anyway)",
             note.stem,
-            note.components.join(", ")
+            note.traits.join(", ")
         ))
     }
 
@@ -885,7 +906,7 @@ impl<'a> Ops<'a> {
     pub fn retype(&mut self, name: &str, add: &[String], drop: &[String]) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let note = self.note(&rel)?;
-        let mut comps = note.components.clone();
+        let mut comps = note.traits.clone();
         for a in add {
             if !comps.contains(a) {
                 comps.push(a.clone());
@@ -952,7 +973,7 @@ impl<'a> Ops<'a> {
             .vault
             .notes
             .iter()
-            .filter(|n| n.components.first().is_some_and(|c| c == trait_))
+            .filter(|n| n.traits.first().is_some_and(|c| c == trait_))
         {
             *counts.entry(self.kind_folder(&n.rel)).or_default() += 1;
         }
@@ -986,10 +1007,10 @@ impl<'a> Ops<'a> {
         let link = format!("[[{}]]", src.stem);
         let mut fields: Vec<(String, Vec<String>)> = Vec::new();
         if let Some((schema, t)) = self.schema.and_then(|s| Some((s, s.traits.get(trait_)?))) {
-            let from_place = schema.is_place(&src.components);
+            let from_place = schema.is_place(&src.traits);
             for (name, f) in &t.fields {
-                let points_here = f.kind.contains("link") && f.to.iter().any(|k| src.components.contains(k));
-                let named_after = !f.kind.contains("link") && src.components.iter().any(|c| c == name);
+                let points_here = f.kind.contains("link") && f.to.iter().any(|k| src.traits.contains(k));
+                let named_after = !f.kind.contains("link") && src.traits.iter().any(|c| c == name);
                 let place = f.place && from_place && !f.kind.contains("link");
                 if points_here || named_after || place {
                     fields.push((name.clone(), vec![link.clone()]));
@@ -1014,7 +1035,7 @@ impl<'a> Ops<'a> {
             .vault
             .notes
             .iter()
-            .filter(|n| n.components.first().is_some_and(|c| c == trait_))
+            .filter(|n| n.traits.first().is_some_and(|c| c == trait_))
             .collect();
         let stem = src.stem.to_lowercase();
         let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
@@ -1186,7 +1207,7 @@ mod change_tests {
         let (root, v) = vault("same");
         let make = || {
             let mut ops = Ops::new(&v, None, "rename");
-            ops.set("Edda", "race", &["human".into()]).unwrap();
+            ops.set("Edda", "race", &["human"]).unwrap();
             ops.rename("Edda", "Edda Vey", false).unwrap();
             ops
         };
@@ -1205,8 +1226,8 @@ mod change_tests {
     fn a_change_gone_stale_is_refused_whole() {
         let (root, v) = vault("stale");
         let mut ops = Ops::new(&v, None, "set");
-        ops.set("Edda", "race", &["human".into()]).unwrap();
-        ops.set("Kin", "of", &["Edda".into()]).unwrap();
+        ops.set("Edda", "race", &["human"]).unwrap();
+        ops.set("Kin", "of", &["Edda"]).unwrap();
         let change = ops.into_change();
         std::fs::write(root.join("docs/Edda.md"), "typed since\n").unwrap();
         let mut ops = Ops::new(&v, None, "set");
@@ -1333,7 +1354,7 @@ mod tests {
         // A common field is known to every note, so it needs no --force; a typo still does.
         ops.check_field("Greyvale", "covers").unwrap();
         assert!(ops.check_field("Greyvale", "cvers").is_err());
-        ops.set("Greyvale", "covers", &["src/**".into()]).unwrap();
+        ops.set("Greyvale", "covers", &["src/**"]).unwrap();
         let text = ops.text("Greyvale.md").unwrap();
         assert!(text.contains("covers:\n  - src/**\n"), "{text}");
     }
@@ -1377,7 +1398,7 @@ mod tests {
             &[("continent".into(), vec!["Northreach".into()])],
         )
         .unwrap();
-        ops.set("Millford", "province", &["Southmarch".into()]).unwrap();
+        ops.set("Millford", "province", &["Southmarch"]).unwrap();
         let plan = ops.plan();
         assert!(plan.errors_after <= plan.errors_before, "{}", plan.diff());
         plan.commit(Gate::Block, None).unwrap();
@@ -1402,7 +1423,7 @@ mod tests {
         let text = ops.text(&rel).unwrap();
         let old = &vault.notes[vault.index_of(&rel).unwrap()];
         assert!(text.ends_with("---\n# Greyvale\n\nNew words.\n"), "{text}");
-        assert_eq!(crate::Note::parse(rel.clone(), &text).components, old.components);
+        assert_eq!(crate::Note::parse(rel.clone(), &text).traits, old.traits);
     }
 
     #[test]

@@ -33,7 +33,7 @@ PLUGIN_NOTE = {
     "graph": "Graph", "timeline": "Timeline plugin", "calendar": "Calendar plugin",
     "lineage": "Lineage", "ties": "Ties", "knowledge": "Knowledge", "roles": "Roles",
     "map": "Map plugin", "generate": "Generate plugin", "handout": "Handout plugin",
-    "export": "Export plugin", "publish": "Publish plugin", "lore-rules": "Lore rules",
+    "publish": "Publish plugin", "lore-rules": "Lore rules",
     "rpg": "RPG world pack", "vault-rules": "Vault rules", "gm-notes": "GM notes",
     "history": "History plugin",
 }
@@ -57,13 +57,13 @@ GROUP = {
     "site": "share", "export": "share", "handout": "share", "handouts": "share",
     "status": "share", "pull": "share", "publish": "share", "sync": "share",
     "gen": "generate",
-    "plugins": "extensions", "extension": "extensions",
+    "plugins": "plugins", "package": "plugins",
     "agents": "other", "commands": "other",
 }
 WRITES = {
     "set", "add", "remove", "rename", "move", "move-folder", "new", "write", "retype", "apply",
     "undo", "fix", "act", "build", "gen", "maps", "date", "dates", "publish", "pull", "sync", "plugins",
-    "extension", "views", "mentions", "site", "export", "handout", "handouts", "types-rust",
+    "package", "views", "mentions", "site", "export", "handout", "handouts", "types-rust",
     "restore",
 }
 PANEL = {
@@ -83,7 +83,7 @@ PANEL = {
     "maps": "Map panel", "trace": "Map panel", "here": "Map panel",
     "gen": "Generate panel", "handout": "Handout panel", "handouts": "Handout panel",
     "status": "Publish and Pull", "pull": "Publish and Pull", "publish": "Publish and Pull",
-    "sync": "Publish and Pull", "plugins": "Plugins page", "extension": "Plugins page",
+    "sync": "Publish and Pull", "plugins": "Plugins page", "package": "Plugins page",
     "versions": "Note history", "compare": "Note history", "restore": "Note history",
     "deleted": "Note history", "since": "Note history",
 }
@@ -114,7 +114,8 @@ SEE = {
     "gen": ["Generators", "Generator files"], "site": ["Website", "Hiding from the public"],
     "export": ["Exports"], "handout": ["Handouts"], "handouts": ["Print handouts for a session"],
     "status": ["Sync"], "pull": ["Sync"], "publish": ["Sync"], "sync": ["Sync", "Sync settings"],
-    "plugins": ["Plugins", "Plugins file"], "extension": ["Extensions", "Extension catalogue"],
+    "plugins": ["Plugins", "Plugins file"],
+    "package": ["Packages", "Write a package", "Plugin catalogue"],
     "types-rust": ["Field types"], "stats": ["Command line basics"],
     "agents": ["Use Lorewright from scripts and agents"],
     "commands": ["Use Lorewright from scripts and agents", "Keep this manual up to date"],
@@ -158,7 +159,7 @@ EXAMPLES = {
     "plugins": ["lorewright plugins", "lorewright plugins --on rpg", "lorewright plugins --off graph,timeline"],
     "rules": ["lorewright rules"],
     "callouts": ["lorewright callouts", "lorewright callouts --css > .obsidian/snippets/lorewright.css"],
-    "extension": ["lorewright extension list", "lorewright extension install-dev extensions/status-checks", "lorewright extension catalogue", "lorewright extension update"],
+    "package": ["lorewright package new word-count", "lorewright package install word-count", "lorewright package list", "lorewright package pack word-count --out catalogue", "lorewright package update"],
     "build": ["lorewright build", "lorewright build --steps place-maps,world-map", "lorewright build --note \"Lion's Rest\"", "lorewright build --dry-run"],
     "site": ["lorewright site --out site", "lorewright site --out site --public --repo you/your-world"],
     "views": ["lorewright views list", "lorewright views run \"Towns\" --select province,size", "lorewright views save \"Towns\" 'settlement && size >= town'", "lorewright views rm \"Towns\""],
@@ -232,7 +233,7 @@ def from_json(cli):
     tops, subs = {}, {}
     for c in items:
         name = c["name"]
-        if name == "help" or c.get("source", "").startswith("extension"):
+        if name == "help":
             continue
         top, _, sub = name.partition(" ")
         (subs.setdefault(top, []) if sub else tops.setdefault(top, [])).append(c)

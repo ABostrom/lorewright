@@ -70,7 +70,7 @@ pub fn create_options(lore: &Lore, query: &str) -> Vec<(Vec<String>, String)> {
     }
     let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
     for n in &vault.notes {
-        if let Some(c) = n.components.first()
+        if let Some(c) = n.traits.first()
             && schema.traits.contains_key(c)
         {
             *counts.entry(c.as_str()).or_default() += 1;
@@ -127,11 +127,10 @@ pub fn rank(lore: &Lore, query: &str) -> Vec<usize> {
     let q = words.join(" ");
     let mut hits: Vec<(u32, usize, usize)> = Vec::new();
     for (i, n) in vault.notes.iter().enumerate() {
-        if !traits.iter().all(|t| {
-            n.components
-                .iter()
-                .any(|c| c.to_lowercase().starts_with(t.as_str()))
-        }) {
+        if !traits
+            .iter()
+            .all(|t| n.traits.iter().any(|c| c.to_lowercase().starts_with(t.as_str())))
+        {
             continue;
         }
         let best = if q.is_empty() {
@@ -405,7 +404,7 @@ fn open_full(
                                     .rsplit_once('/')
                                     .map(|(d, _)| d.to_string())
                                     .unwrap_or_default();
-                                (n.stem.clone(), n.components.join(", "), folder)
+                                (n.stem.clone(), n.traits.join(", "), folder)
                             })
                             .unwrap_or_default();
                         CommandItem::new().label(stem.clone()).child(move |_, cx| {

@@ -31,6 +31,7 @@ pub enum Level {
 }
 
 /// What a rule gets to look at.
+#[non_exhaustive]
 pub struct Cx<'a> {
     pub vault: &'a Vault,
     pub schema: &'a Schema,
@@ -67,10 +68,12 @@ impl<'a> Cx<'a> {
 }
 
 /// Values built once per check, by type.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Memo(
-    std::sync::Mutex<
-        std::collections::HashMap<std::any::TypeId, std::sync::Arc<dyn std::any::Any + Send + Sync>>,
+    std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<std::any::TypeId, std::sync::Arc<dyn std::any::Any + Send + Sync>>,
+        >,
     >,
 );
 
@@ -102,6 +105,7 @@ pub fn slug(kind: &str) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
 pub struct Finding {
     pub rel: String,
     pub message: String,
@@ -123,6 +127,7 @@ pub struct Finding {
 
 /// One way to mend a finding: a single field edit on one note.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
 pub struct Fix {
     /// What the user picks: `list-it`, `link-back`, `unlist`.
     pub name: &'static str,
@@ -134,11 +139,29 @@ pub struct Fix {
     pub value: String,
 }
 
+impl Fix {
+    pub fn new(
+        name: &'static str,
+        rel: impl Into<String>,
+        op: &'static str,
+        field: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Fix {
+        Fix {
+            name,
+            rel: rel.into(),
+            op,
+            field: field.into(),
+            value: value.into(),
+        }
+    }
+}
+
 impl Finding {
-    pub fn new(rel: &str, message: String) -> Self {
+    pub fn new(rel: &str, message: impl Into<String>) -> Self {
         Finding {
             rel: rel.to_string(),
-            message,
+            message: message.into(),
             fixes: Vec::new(),
             actions: Vec::new(),
             guess: false,
@@ -393,7 +416,7 @@ mod tests {
         }
         fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
             for n in &cx.vault.notes {
-                out.push(Finding::new(&n.rel, "here".into()));
+                out.push(Finding::new(&n.rel, "here"));
             }
         }
     }
@@ -409,7 +432,7 @@ mod tests {
         }
         fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
             for n in &cx.vault.notes {
-                out.push(Finding::new(&n.rel, "later".into()));
+                out.push(Finding::new(&n.rel, "later"));
             }
         }
     }
@@ -455,7 +478,7 @@ mod tests {
         }
         fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
             for n in &cx.vault.notes {
-                out.push(Finding::new(&n.rel, "seen".into()));
+                out.push(Finding::new(&n.rel, "seen"));
                 assert!(n.stem != "Bad", "can't read {}", n.stem);
             }
         }

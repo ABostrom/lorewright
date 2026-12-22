@@ -60,10 +60,7 @@ fn world(tag: &str) -> (Vault, PathBuf) {
 }
 
 fn cx<'a>(v: &'a Vault, root: &'a std::path::Path, json: bool) -> CommandCx<'a> {
-    CommandCx {
-        json,
-        ..CommandCx::new(root, v, None, "")
-    }
+    CommandCx::new(root, v, None, "").json(json)
 }
 
 fn h(v: &Vault, name: &str) -> Holder {
@@ -214,4 +211,75 @@ fn secrets_and_stances_are_hidden_from_the_public() {
     assert!(!s.contains("Nobody says it"), "{s}");
     assert!(s.contains("A.") && s.contains("C."), "{s}");
     assert_eq!(cut_with(md, Trust::Full, &hidden(md)), md);
+}
+
+#[test]
+fn the_contract_tells_only_who_may_know() {
+    use lorewright_knowledge_api::{CLAIMS, Fields, Of, SECRET_LINKS, SecretLink};
+    use lorewright_plugin::contract::{Problem, Seat};
+    use lorewright_plugin::{Plugins, Trust};
+
+    let mut v = Vault::empty();
+    v.put_many([
+        ("People/Cato.md", Some("Plain.\n")),
+        (
+            "People/Kai.md",
+            Some(
+                "> [!truth] His real father ^father\n> parents:: [[Cato]]\n> told_by:: [[Cato]]\n\n\
+                 > [!claim] Kai is a king\n> truth:: false\n> parents:: [[Cato]]\n> Or so he says.\n",
+            ),
+        ),
+        ("Town.md", Some("> [!claim] It never rains\n> truth:: open\n")),
+    ]);
+    let seat = |reader| Seat::new(&v, None).reader(reader);
+    let kin = Fields {
+        fields: vec!["parents".into()],
+    };
+    let every = Of::default();
+    assert_eq!(CLAIMS.ask(&seat(Trust::Full), &every), Err(Problem::Unavailable));
+
+    let installed = Plugins::new(vec![&KNOWLEDGE])
+        .installed(&Default::default(), None)
+        .into_snapshot();
+    let _pinned = lorewright_core::snapshot::pin(installed.settled());
+    let full = seat(Trust::Full);
+    let all = CLAIMS.ask(&full, &every).unwrap();
+    let said: Vec<_> = all
+        .iter()
+        .map(|c| (c.title.as_str(), c.truth.as_str(), c.secret))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("His real father", "true", true),
+            ("Kai is a king", "false", false),
+            ("It never rains", "open", false),
+        ]
+    );
+    assert_eq!(
+        (all[0].note.as_str(), all[0].holders[0].holder.as_str()),
+        ("People/Kai.md", "Cato")
+    );
+    assert_eq!(all[1].text, "Or so he says.");
+    let of = |rel: &str| Of {
+        note: Some(rel.into()),
+    };
+    assert_eq!(CLAIMS.ask(&full, &of("Town.md")).unwrap(), all[2..]);
+    assert!(CLAIMS.ask(&full, &of("People/Cato.md")).unwrap().is_empty());
+    assert!(matches!(
+        CLAIMS.ask(&full, &of("Gone.md")),
+        Err(Problem::Failed(_))
+    ));
+    assert_eq!(
+        SECRET_LINKS.ask(&full, &kin).unwrap(),
+        [SecretLink {
+            note: "People/Kai.md".into(),
+            field: "parents".into(),
+            to: "People/Cato.md".into(),
+        }]
+    );
+    for reader in [Trust::Shared, Trust::Public] {
+        assert!(CLAIMS.ask(&seat(reader), &every).unwrap().is_empty());
+        assert!(SECRET_LINKS.ask(&seat(reader), &kin).unwrap().is_empty());
+    }
 }

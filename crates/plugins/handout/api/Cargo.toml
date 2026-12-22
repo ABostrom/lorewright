@@ -1,10 +1,10 @@
 [package]
 name = "lorewright-handout-api"
-description = "The Handouts plugin's service: handout notes as pages"
+description = "The Handouts plugin's contract: handout notes as pages"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [dependencies]
-lorewright-core = { path = "../../../core" }
 lorewright-plugin = { path = "../../../plugin" }
+serde.workspace = true

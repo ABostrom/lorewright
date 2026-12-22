@@ -23,7 +23,7 @@ The agent skill for this vault: a SKILL.md (the Agent Skills format Claude Code,
 | `--write` | Write the files into the vault (see --for) |
 | `--for <claude,codex,gemini>` | Which agents to write for: claude, codex, gemini (default: all three) |
 | `--out <path>` | Instead, write SKILL.md and reference.md into this folder |
-| `--generic` | Leave out what this vault's plugins and extensions add: only the built-in commands and the plugins switched on by default (for a skill that ships with Lorewright) |
+| `--generic` | Leave out what this vault's plugins add: only the built-in commands and the plugins switched on by default (for a skill that ships with Lorewright) |
 
 Prints the SKILL.md; --write puts the files into the vault: .claude/skills/lorewright/ for Claude, .agents/skills/lorewright/ for Codex and Gemini, and a short pointer block in AGENTS.md and GEMINI.md (a rerun replaces it and leaves the rest of the file alone)
 

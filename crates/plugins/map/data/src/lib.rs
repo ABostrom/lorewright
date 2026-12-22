@@ -84,7 +84,7 @@ impl Config {
             None => {
                 let text = std::fs::read_to_string(&data).ok()?;
                 let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-                data.parent()?.join(v.get("image")?.as_str()?)
+                lorewright_core::walk::beside(data.parent()?, v.get("image")?.as_str()?)
             }
         };
         Some(MapFiles {

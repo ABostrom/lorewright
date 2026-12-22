@@ -9,6 +9,7 @@ see_also:
 covers:
   - crates/site/src/**
   - crates/plugins/export/src/**
+  - crates/exchange/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Hiding from the public
@@ -46,5 +47,5 @@ players is hidden from the public too.
 | [[GM notes]] | "Behind the screen" sections and callouts, from the players |
 | [[Knowledge]] | secret `[!truth]` callouts whole, and the stance lines of claims and accounts |
 
-Switch a plugin off and its parts are printed. A new plugin or extension can hide its own markup
+Switch a plugin off and its parts are printed. A new plugin can hide its own markup
 the same way ([[Write a plugin in Rust]]).

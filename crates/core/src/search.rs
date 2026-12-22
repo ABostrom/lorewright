@@ -316,21 +316,11 @@ pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usiz
     let longer = any_of(&all.longer(i));
     let mut out = Vec::new();
     for (j, n) in vault.notes.iter().enumerate() {
-        // Most notes never say the name: skip them without reading the file.
+        // Most notes never say the name: skip them without going line by line.
         if j == i || !re.is_match(&n.body) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(vault.docs.join(&n.rel)) else {
-            continue;
-        };
-        let mut in_fm = text.starts_with("---");
-        for (k, line) in text.lines().enumerate() {
-            if in_fm {
-                if k > 0 && line.trim() == "---" {
-                    in_fm = false;
-                }
-                continue;
-            }
+        for (k, line) in n.body.lines().enumerate() {
             if line.trim_start().starts_with('#') {
                 continue;
             }
@@ -342,7 +332,7 @@ pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usiz
                 out.push(Mention {
                     hit: Hit {
                         note: j,
-                        line: k + 1,
+                        line: n.body_line + k,
                         text: snippet(line, m.start()),
                     },
                     said: line[m.start()..m.end()].to_string(),
@@ -402,6 +392,26 @@ mod tests {
             Some("| [[Unimus\\|Old Lion]] | x |")
         );
         assert_eq!(link_in_line("[[Vialux]] only", "Vialux", "Vialux"), None);
+    }
+
+    #[test]
+    fn mentions_give_the_line_of_the_file() {
+        // In memory alone: nothing is read from the disk.
+        let mut v = Vault::empty();
+        let with = "---\ntitle: Edda\n---\n# Edda\n\n[[Edda]] and Edda left.\n";
+        v.put_many([
+            ("Edda.md", Some("Text.\n")),
+            ("With.md", Some(with)),
+            ("Without.md", Some("Saw Edda.\n")),
+            ("Empty.md", Some("---\n---\nEdda.\n")),
+        ]);
+        let said = unlinked_mentions(&v, v.index_of("Edda.md").unwrap(), 10);
+        let at: Vec<_> = said
+            .iter()
+            .map(|m| (v.notes[m.hit.note].stem.as_str(), m.hit.line))
+            .collect();
+        assert_eq!(at, [("With", 6), ("Without", 1), ("Empty", 3)]);
+        assert_eq!(with.lines().nth(5), Some("[[Edda]] and Edda left."));
     }
 
     #[test]

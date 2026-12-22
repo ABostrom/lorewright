@@ -1,6 +1,6 @@
 # Security
 
-Lorewright opens people's own writing, runs extensions in a WebAssembly sandbox and updates itself
+Lorewright opens people's own writing, runs plugins in a WebAssembly sandbox and updates itself
 from this repository's releases, so security problems matter.
 
 Please don't report a security problem in a public issue. Use GitHub's private reporting instead:

@@ -1,6 +1,6 @@
 //! What each reader may read of a note, by how far they are trusted. Plugins say which lines of a
 //! body are hidden from whom, as data; the core cuts them. The site, handouts and exports all ask
-//! here, so a secret is kept the same way everywhere, and a plugin (or an extension) can add a kind
+//! here, so a secret is kept the same way everywhere, and a plugin can add a kind
 //! of secret without any of them knowing its markup.
 //!
 //! [`blocks`] finds a body's callouts and sections the way Obsidian reads them (inside quotes, not
@@ -10,6 +10,8 @@ use std::ops::Range;
 use std::sync::{Arc, LazyLock, RwLock};
 
 use regex::Regex;
+
+use crate::vault::Vault;
 
 /// How far a reader is trusted, least first. What is hidden from one level is hidden from every
 /// level before it too. Who they are is the vault's business: in a game, `Shared` is the players and
@@ -24,33 +26,112 @@ pub enum Trust {
     Full,
 }
 
-/// The levels' old name, with the game table's words for two of them, for the plugin host and the
-/// extension API 0.1. The 2.0 plugin API drops these.
-pub type Audience = Trust;
-
-#[allow(non_upper_case_globals)]
-impl Trust {
-    pub const Players: Trust = Trust::Shared;
-    pub const Gm: Trust = Trust::Full;
-}
-
 /// Lines of a body (0-based, `split('\n')`, end excluded) readers at a level of trust, and every
 /// level below it, mustn't read.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Hidden {
     pub lines: Range<usize>,
     pub from: Trust,
 }
 
+impl Hidden {
+    /// These lines are for readers trusted more than `from`.
+    pub const fn new(lines: Range<usize>, from: Trust) -> Hidden {
+        Hidden { lines, from }
+    }
+}
+
 /// A plugin's say on what to hide. Data only: it never edits the text.
 pub trait Hider: Send + Sync {
     fn hidden(&self, body: &str) -> Vec<Hidden>;
+
+    /// The plugin it speaks for, if any.
+    fn plugin(&self) -> &str {
+        ""
+    }
 }
 
 /// Every installed hider's ranges for one body, in the order the hiders gave them.
 pub fn hidden(body: &str) -> Vec<Hidden> {
     let now = crate::snapshot::current();
     now.hiders.iter().flat_map(|h| h.hidden(body)).collect()
+}
+
+/// Whether a note is for anyone but the vault's keeper: not under `Story/`, and not `publish: false`.
+pub fn is_published(rel: &str, publish: Option<&str>) -> bool {
+    let p = publish.map(|v| v.trim().trim_matches(['\'', '"']).to_lowercase());
+    !rel.starts_with("Story/") && !matches!(p.as_deref(), Some("false" | "no"))
+}
+
+/// The names of the files the notes link or show, lowercase.
+fn files_named(notes: &[crate::Note]) -> std::collections::HashSet<String> {
+    let name = |target: &str| {
+        let path = target.split(['#', '|']).next().unwrap_or(target);
+        path.rsplit('/').next().unwrap_or(path).trim().to_lowercase()
+    };
+    let mut out = std::collections::HashSet::new();
+    for n in notes {
+        for text in n.meta.iter().map(|(_, v)| v.as_str()).chain([n.body.as_str()]) {
+            out.extend(crate::note::links(text).iter().map(|t| name(t)));
+            // `![](images/a.png)`, and a field that is just a path.
+            for (_, rest) in text.match_indices("](").map(|(i, m)| text.split_at(i + m.len())) {
+                if let Some((path, _)) = rest.split_once([')', '\n']) {
+                    out.insert(name(&path.replace("%20", " ")));
+                }
+            }
+        }
+        out.extend(n.meta.iter().map(|(_, v)| name(v.trim_matches(['\'', '"']))));
+    }
+    out
+}
+
+/// The vault as a reader trusted this far may see it: the notes that are published
+/// ([`is_published`]), every body cut, and of the other files' names only those the notes left
+/// mention. The same value for the same vault and plugins, so what is worked out from it can be kept.
+pub fn for_reader(vault: &Vault, trust: Trust) -> std::borrow::Cow<'_, Vault> {
+    use std::borrow::Cow;
+    use std::sync::{Arc, Mutex};
+    type Cut = (u64, Trust, Arc<crate::snapshot::Snapshot>, Arc<Vault>);
+    static LAST: Mutex<Vec<Cut>> = Mutex::new(Vec::new());
+    if trust == Trust::Full {
+        return Cow::Borrowed(vault);
+    }
+    let now = crate::snapshot::current();
+    let known = LAST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find_map(|(stamp, t, s, v)| {
+            (*stamp == vault.stamp() && *t == trust && Arc::ptr_eq(s, &now)).then(|| v.clone())
+        });
+    if let Some(v) = known {
+        return Cow::Owned((*v).clone());
+    }
+    let (seen, kept_back): (Vec<_>, Vec<_>) =
+        (vault.notes.iter()).partition(|n| is_published(&n.rel, n.field("publish")));
+    let kept_back: Vec<String> = kept_back.iter().map(|n| n.rel.clone()).collect();
+    let changed: Vec<_> = seen
+        .into_iter()
+        .filter_map(|n| {
+            let body = cut(&n.body, trust);
+            (body != n.body).then(|| crate::Note { body, ..n.clone() })
+        })
+        .collect();
+    let mut out = vault.clone();
+    out.sync(changed, &kept_back);
+    let named = files_named(&out.notes);
+    let mut files = out.files();
+    files.retain(|f| named.contains(&f.rsplit('/').next().unwrap_or(f).to_lowercase()));
+    out.set_files(files);
+    // The text of files a planned change holds is uncut, so none of it goes along.
+    out.set_planned([]);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.len() >= 4 {
+        last.remove(0);
+    }
+    last.push((vault.stamp(), trust, now, Arc::new(out.clone())));
+    Cow::Owned(out)
 }
 
 /// The body without the lines hidden from readers trusted this far.
@@ -328,10 +409,7 @@ mod tests {
             blocks(body)
                 .into_iter()
                 .filter(|b| b.callout() == Some("secret"))
-                .map(|b| Hidden {
-                    lines: b.lines,
-                    from: Trust::Shared,
-                })
+                .map(|b| Hidden::new(b.lines, Trust::Shared))
                 .collect()
         }
     }
@@ -398,16 +476,7 @@ mod tests {
 
     #[test]
     fn cut_drops_only_the_lines_kept_from_that_level() {
-        let h = vec![
-            Hidden {
-                lines: 1..2,
-                from: Trust::Public,
-            },
-            Hidden {
-                lines: 2..3,
-                from: Trust::Shared,
-            },
-        ];
+        let h = vec![Hidden::new(1..2, Trust::Public), Hidden::new(2..3, Trust::Shared)];
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Public, &h), "a\nd");
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Shared, &h), "a\nb\nd");
         assert_eq!(cut_with("a\nb\nc\nd", Trust::Full, &h), "a\nb\nc\nd");
