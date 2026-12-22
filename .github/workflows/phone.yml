@@ -91,16 +91,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ["51115607366 a", "51115607366 b", "new a", "new b"]
+        apk: ["51115607366", new]
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - run: |
-          set -- ${{ matrix.run }}
-          [ "$1" = new ] && id=${{ github.run_id }} || id=$1
-          gh run download $id -n lorewright-android -D mobile/$1
-          mv mobile/$1/lorewright.apk mobile/stress.apk
+          id=${{ matrix.apk }}; [ $id = new ] && id=${{ github.run_id }}
+          gh run download $id -n lorewright-android -D mobile
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -111,4 +110,4 @@ jobs:
           profile: pixel_7
           disable-animations: true
           working-directory: mobile
-          script: python3 stress.py stress.apk
+          script: python3 try-apk.py lorewright.apk
