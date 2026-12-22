@@ -6,11 +6,13 @@
 //! `.lorewright/rules.toml` (`broken-link-body = "off"`), or switch the whole pack off in
 //! `.lorewright/plugins.toml` (`vault-rules = false`) and bring rules of its own instead.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use lorewright_core::check::{Cx, Finding, Fix, Level, Rule};
-use lorewright_core::note::links;
+use lorewright_core::mdlink::{is_heading, md_links};
+use lorewright_core::note::{links, wikilinks_whole};
+use lorewright_core::ops::headings;
 use lorewright_core::vault::Target;
 use lorewright_plugin::{CheckRule, Info, Kind, Plugin};
 use regex::Regex;
@@ -30,6 +32,7 @@ pub static RULES: &[&dyn Rule] = &[
     &OneWayLink,
     &BrokenFrontmatter,
     &BrokenBody,
+    &BrokenHeading,
 ];
 
 impl Plugin for VaultRules {
@@ -196,17 +199,87 @@ impl Rule for BrokenBody {
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         for n in &cx.vault.notes {
-            let mut seen = HashSet::new();
-            for t in links(&n.body) {
-                if !seen.insert(t.to_lowercase()) {
-                    continue;
-                }
-                if cx.vault.resolve(&t).is_none() {
-                    out.push(Finding::new(&n.rel, format!("[[{t}]]")));
-                }
+            for t in cx.vault.unwritten(n) {
+                out.push(Finding::new(&n.rel, format!("[[{t}]]")));
             }
         }
     }
+}
+
+/// A link in the text to a heading its note doesn't have: the heading was renamed, or mistyped.
+pub struct BrokenHeading;
+impl Rule for BrokenHeading {
+    fn kind(&self) -> &'static str {
+        "broken link (heading)"
+    }
+    fn default_level(&self) -> Level {
+        Level::Warning
+    }
+    fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let vault = cx.vault;
+        let mut known: HashMap<usize, Vec<String>> = HashMap::new();
+        for (i, n) in vault.notes.iter().enumerate() {
+            let mut seen = HashSet::new();
+            let wiki = wikilinks_whole(&n.body);
+            let wiki = wiki.iter().filter_map(|w| {
+                let target = w.split('|').next()?.trim().trim_end_matches('\\');
+                let (name, heading) = target.split_once('#')?;
+                // `[[Note#One#Two]]` is Two, under One. `[[Note#^id]]` is a block, not a heading.
+                let heading = heading.rsplit('#').next()?.trim();
+                (!heading.is_empty() && !heading.starts_with('^'))
+                    .then(|| (name.trim().to_string(), heading.to_string()))
+            });
+            let md = md_links(&n.body).into_iter();
+            for (name, heading) in wiki.chain(md.filter_map(|l| Some((l.name, l.anchor?)))) {
+                let to = match vault.resolve(&name) {
+                    _ if name.is_empty() => i,
+                    Some(Target::Note(j)) => j,
+                    // An attachment, or a note not written: another rule's to tell.
+                    _ => continue,
+                };
+                if !seen.insert((to, heading.to_lowercase())) {
+                    continue;
+                }
+                let there = known
+                    .entry(to)
+                    .or_insert_with(|| headings_of(&vault.notes[to].body));
+                if there.iter().any(|h| is_heading(&heading, h))
+                    || has_anchor(&vault.notes[to].body, &heading)
+                {
+                    continue;
+                }
+                let shown = if name.is_empty() { "this note" } else { &name };
+                let hint = lorewright_core::vault::closest(&heading, there.iter().map(String::as_str))
+                    .map(|h| format!(" (did you mean '{h}'?)"))
+                    .unwrap_or_default();
+                out.push(Finding::new(
+                    &n.rel,
+                    format!("[[{name}#{heading}]]: {shown} has no such heading{hint}"),
+                ));
+            }
+        }
+    }
+}
+
+/// A body's headings: `## Trade`, and a line of text underlined with `===` or `---`.
+fn headings_of(body: &str) -> Vec<String> {
+    let mut out: Vec<String> = headings(body).into_iter().map(|h| h.1).collect();
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    for pair in lines.windows(2) {
+        let (text, under) = (pair[0], pair[1]);
+        let line = under.len() > 1 && (under.bytes().all(|b| b == b'=') || under.bytes().all(|b| b == b'-'));
+        if line && !text.is_empty() {
+            out.push(text.to_string());
+        }
+    }
+    out
+}
+
+/// Whether the text marks a place of this name in HTML: `<a id="part">`, `<a name="part">`.
+fn has_anchor(body: &str, name: &str) -> bool {
+    [format!("id=\"{name}\""), format!("name=\"{name}\"")]
+        .iter()
+        .any(|a| body.contains(a.as_str()))
 }
 
 /// A child that names its parent the parent doesn't list, or the other way round.

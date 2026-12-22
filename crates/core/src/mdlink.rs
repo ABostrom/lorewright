@@ -1,0 +1,352 @@
+//! Markdown links between notes: `[beta](Beta.md)`, `[part](../Guides/Beta.md#second-part)`. Vaults
+//! that began as a folder of docs on GitHub are full of them.
+//!
+//! Like `[[Beta]]`, one names its note by file name: the folders in its path are for whoever reads
+//! the files elsewhere. Links to anything but a relative `.md` path are not between notes.
+
+use std::ops::Range;
+
+use crate::note::code_pieces;
+
+/// A Markdown link to a note, as it stands in a text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MdLink {
+    /// The whole link, from its `[` (or the `!` before it) to its `)`.
+    pub range: Range<usize>,
+    /// The words shown.
+    pub text: Range<usize>,
+    /// The path as written, without its anchor.
+    pub dest: Range<usize>,
+    /// The path, with `%20` and the like read.
+    pub path: String,
+    /// The note's name.
+    pub name: String,
+    /// What follows the `#`: a heading as GitHub writes it (`second-part`).
+    pub anchor: Option<String>,
+}
+
+/// The Markdown links to notes in `text`, outside code.
+pub fn md_links(text: &str) -> Vec<MdLink> {
+    if !text.contains("](") {
+        return Vec::new();
+    }
+    if !text.contains('`') && !text.contains("~~~") {
+        return scan(text, 0);
+    }
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (piece, is_code) in code_pieces(text) {
+        if !is_code {
+            out.extend(scan(piece, at));
+        }
+        at += piece.len();
+    }
+    out
+}
+
+/// The links in a piece of text with no code in it, which starts at `base`.
+fn scan(text: &str, base: usize) -> Vec<MdLink> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(off) = text[from..].find("](") {
+        let close = from + off;
+        from = close + 2;
+        let (Some((dest, end)), Some(open)) = (destination(text, close + 2), opening(text, close)) else {
+            continue;
+        };
+        let written = &text[dest.clone()];
+        let (path, anchor) = match written.split_once('#') {
+            Some((p, a)) => (p, Some(decode(a)).filter(|a| !a.is_empty())),
+            None => (written, None),
+        };
+        let dest = dest.start..dest.start + path.len();
+        let path = decode(path);
+        let Some(name) = note_name(&path) else { continue };
+        let start = open - usize::from(text[..open].ends_with('!'));
+        let shift = |r: Range<usize>| r.start + base..r.end + base;
+        out.push(MdLink {
+            range: shift(start..end),
+            text: shift(open + 1..close),
+            dest: shift(dest),
+            name: name.to_string(),
+            path,
+            anchor,
+        });
+        from = end;
+    }
+    out
+}
+
+/// The `[` that the `]` at `close` ends, within its paragraph.
+fn opening(text: &str, close: usize) -> Option<usize> {
+    let b = text.as_bytes();
+    let mut depth = 0;
+    for i in (0..close).rev() {
+        match b[i] {
+            b']' => depth += 1,
+            b'[' if depth > 0 => depth -= 1,
+            b'[' => return (i == 0 || b[i - 1] != b'\\').then_some(i),
+            b'\n' if i > 0 && b[i - 1] == b'\n' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Where the address after `](` stands, and the end of the link past its `)`. It may be in `<...>`
+/// and have a `"title"` after it.
+fn destination(text: &str, at: usize) -> Option<(Range<usize>, usize)> {
+    let line = &text[at..at + text[at..].find('\n').unwrap_or(text.len() - at)];
+    let start = line.len() - line.trim_start().len();
+    let (dest, mut rest) = if line[start..].starts_with('<') {
+        let end = start + line[start..].find('>')?;
+        (start + 1..end, end + 1)
+    } else {
+        let mut depth = 0;
+        let end = line[start..]
+            .char_indices()
+            .find(|&(_, c)| match c {
+                '(' => {
+                    depth += 1;
+                    false
+                }
+                ')' if depth > 0 => {
+                    depth -= 1;
+                    false
+                }
+                c => c == ')' || c.is_whitespace(),
+            })
+            .map(|(i, _)| start + i)?;
+        (start..end, end)
+    };
+    let after = line[rest..].trim_start();
+    if let Some(q @ ('"' | '\'')) = after.chars().next() {
+        let title = line.len() - after.len() + 1;
+        rest = title + line[title..].find(q)? + 1;
+    }
+    let after = line[rest..].trim_start();
+    after
+        .starts_with(')')
+        .then(|| (at + dest.start..at + dest.end, at + line.len() - after.len() + 1))
+}
+
+/// The name of the note a path leads to, if it is a path to one: not a web address.
+fn note_name(path: &str) -> Option<&str> {
+    let stem = path.len().checked_sub(3).filter(|&i| path.is_char_boundary(i))?;
+    if !path[stem..].eq_ignore_ascii_case(".md") || path.contains(':') || path.starts_with("//") {
+        return None;
+    }
+    let name = path[..stem].rsplit(['/', '\\']).next()?.trim();
+    (!name.is_empty()).then_some(name)
+}
+
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |k: usize| b.get(k).and_then(|&c| (c as char).to_digit(16));
+        if b[i] == b'%'
+            && let (Some(hi), Some(lo)) = (hex(i + 1), hex(i + 2))
+        {
+            out.push((hi * 16 + lo) as u8);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A name as part of an address, which spaces and brackets would end.
+fn encode(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            ' ' | '(' | ')' | '<' | '>' | '%' | '#' | '?' => out.push_str(&format!("%{:02X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Whether the path of a link in the note at `rel` leads out of the notes' folder (`../README.md`
+/// at its top). One from the root of a site or repository (`/docs/Beta.md`) may, so it counts.
+pub fn leads_out(rel: &str, path: &str) -> bool {
+    if path.starts_with('/') {
+        return true;
+    }
+    let mut depth = rel.matches('/').count();
+    for part in path.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." if depth == 0 => return true,
+            ".." => depth -= 1,
+            _ => depth += 1,
+        }
+    }
+    false
+}
+
+/// `text` with its links to the note `old` leading to `new`, a note in the same folder. None when
+/// it has no such link.
+pub fn renamed(text: &str, old: &str, new: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut at = 0;
+    for l in md_links(text) {
+        if !l.name.eq_ignore_ascii_case(old) {
+            continue;
+        }
+        let dest = &text[l.dest.clone()];
+        let folder = dest.rfind(['/', '\\']).map_or(0, |i| i + 1);
+        let angled = text[..l.dest.start].ends_with('<');
+        out.push_str(&text[at..l.dest.start + folder]);
+        out.push_str(&if angled { new.to_string() } else { encode(new) });
+        at = l.dest.end - 3; // its own `.md`
+    }
+    (at > 0).then(|| out + &text[at..])
+}
+
+/// `text` with its Markdown links to notes written as `[[wikilinks]]`. `heading` gives the heading
+/// a link's anchor stands for, by note name and anchor; without one the anchor stays as it is.
+/// A link around an image, or with brackets in its words, can't be written that way and stays.
+pub fn to_wikilinks(text: &str, heading: impl Fn(&str, &str) -> Option<String>) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for l in md_links(text) {
+        let shown = text[l.text.clone()].replace("\\|", "|");
+        let shown = shown.trim();
+        if shown.contains(['[', ']', '|', '\n']) {
+            continue;
+        }
+        let mut target = l.name.clone();
+        if let Some(a) = &l.anchor {
+            target = format!("{target}#{}", heading(&l.name, a).unwrap_or_else(|| a.clone()));
+        }
+        out.push_str(&text[at..l.range.start]);
+        // An embed isn't a link: `![x](Beta.md)` shows nothing on GitHub, so its `!` goes.
+        let row = in_table(text, &l.range);
+        out.push_str(&match shown {
+            s if s.is_empty() || s == target => format!("[[{target}]]"),
+            s if row => format!("[[{target}\\|{s}]]"),
+            s => format!("[[{target}|{s}]]"),
+        });
+        at = l.range.end;
+    }
+    out + &text[at..]
+}
+
+/// Whether the rest of the link's line has a `|`: in a table row, the link's own must be escaped.
+/// Escaping it elsewhere does no harm.
+fn in_table(text: &str, link: &Range<usize>) -> bool {
+    let start = text[..link.start].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[link.end..].find('\n').map_or(text.len(), |i| link.end + i);
+    text[start..link.start].contains('|') || text[link.end..end].contains('|')
+}
+
+/// Whether a link's `#anchor` stands for this heading. Obsidian writes the heading's words and
+/// GitHub a slug of them (`second-part`, with `-1` for a second one alike), so only letters and
+/// digits are compared.
+pub fn is_heading(anchor: &str, heading: &str) -> bool {
+    let fold = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let (want, plain) = (fold(anchor), crate::note::plain_links(heading));
+    let is = |want: &str| want == fold(heading) || want == fold(&plain);
+    if want.is_empty() {
+        return anchor.trim() == heading.trim();
+    }
+    is(&want)
+        || anchor
+            .rsplit_once('-')
+            .is_some_and(|(a, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && is(&fold(a)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(text: &str) -> Vec<String> {
+        md_links(text).into_iter().map(|l| l.name).collect()
+    }
+
+    #[test]
+    fn finds_links_to_notes_only() {
+        assert_eq!(
+            names("[a](Beta.md) [b](../x/My%20Note.md#top \"Title\") [c](<Big One.md>) [d](A(1).MD)"),
+            ["Beta", "My Note", "Big One", "A(1)"]
+        );
+        assert_eq!(
+            names("[a](https://x.org/B.md) [b](pic.png) [c](#top) [d](B.md"),
+            [""; 0]
+        );
+        assert_eq!(
+            names("`[a](B.md)`\n```\n[a](B.md)\n```\n[a](C.md) \\[a](D.md)"),
+            ["C"]
+        );
+        let l = &md_links("see `x` ![b [c]](d/Beta.md#second-part)")[0];
+        assert_eq!((l.range.start, l.path.as_str()), (8, "d/Beta.md"));
+        assert_eq!(l.anchor.as_deref(), Some("second-part"));
+    }
+
+    #[test]
+    fn renames_keep_the_rest_of_the_link() {
+        let t = "[a](../x/Beta.md#p) `[a](Beta.md)` [b](<Beta.md> \"t\") [c](Other.md)";
+        assert_eq!(
+            renamed(t, "beta", "New (1)").unwrap(),
+            "[a](../x/New%20%281%29.md#p) `[a](Beta.md)` [b](<New (1).md> \"t\") [c](Other.md)"
+        );
+        assert_eq!(renamed("[c](Other.md)", "Beta", "B"), None);
+    }
+
+    #[test]
+    fn writes_wikilinks() {
+        let heading = |n: &str, a: &str| (n == "Beta" && a == "second-part").then(|| "Second part".into());
+        let to = |t: &str| to_wikilinks(t, heading);
+        assert_eq!(
+            to("[beta](Beta.md), [Beta](x/Beta.md)"),
+            "[[Beta|beta]], [[Beta]]"
+        );
+        assert_eq!(to("[p](Beta.md#second-part)"), "[[Beta#Second part|p]]");
+        assert_eq!(to("[p](Beta.md#other)"), "[[Beta#other|p]]");
+        assert_eq!(to("| [p](Beta.md) | x |"), "| [[Beta\\|p]] | x |");
+        for same in [
+            "`[p](Beta.md)`",
+            "[![x](a.png)](Beta.md)",
+            "[p](https://x.org/a.md)",
+        ] {
+            assert_eq!(to(same), same);
+        }
+    }
+
+    #[test]
+    fn anchors_match_headings_either_way() {
+        for a in [
+            "Second part: why?",
+            "second part why",
+            "second-part-why",
+            "second-part-why-1",
+        ] {
+            assert!(is_heading(a, "Second part: why?"), "{a}");
+        }
+        assert!(is_heading(
+            "the-peaks-at-dawn",
+            "The [[Ember Peaks|Peaks]] at dawn"
+        ));
+        assert!(is_heading("step-2", "Step 2"));
+        assert!(!is_heading("second", "Second part"));
+    }
+
+    #[test]
+    fn knows_when_a_path_leaves_the_notes() {
+        assert!(leads_out("A.md", "../README.md"));
+        assert!(leads_out("x/A.md", "../../README.md"));
+        assert!(!leads_out("x/A.md", "../y/B.md"));
+        assert!(!leads_out("A.md", "x/../B.md"));
+    }
+}

@@ -365,6 +365,25 @@ impl Vault {
         hits.iter().copied().find(|&i| self.notes[i].rel == rel)
     }
 
+    /// What a note's text links to that isn't written, each once: its `[[links]]`, then its Markdown
+    /// links, but not ones to files outside the notes' folder.
+    pub fn unwritten(&self, note: &Note) -> Vec<String> {
+        let ours = |l: &crate::mdlink::MdLink| !crate::mdlink::leads_out(&note.rel, &l.path);
+        let md = crate::mdlink::md_links(&note.body);
+        let mut out: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let named = crate::note::wikilinks(&note.body);
+        for t in named
+            .into_iter()
+            .chain(md.into_iter().filter(ours).map(|l| l.name))
+        {
+            if seen.insert(t.to_lowercase()) && self.resolve(&t).is_none() {
+                out.push(t);
+            }
+        }
+        out
+    }
+
     /// Notes whose frontmatter or body links to note `i`.
     pub fn backlinks(&self, i: usize) -> Vec<usize> {
         let mut out = Vec::new();

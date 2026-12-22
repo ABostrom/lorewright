@@ -179,7 +179,7 @@ pub fn quote(v: &Vault, from: usize, to: usize) -> Option<String> {
     None
 }
 
-/// Byte offsets of the `[[` of each link in `line` that leads to `to`.
+/// Byte offsets of the start of each link in `line` that leads to `to`.
 fn hits(v: &Vault, line: &str, to: usize) -> Vec<usize> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -193,6 +193,13 @@ fn hits(v: &Vault, line: &str, to: usize) -> Vec<usize> {
         }
         i = at + 2;
     }
+    let md = lorewright_core::mdlink::md_links(line);
+    out.extend(
+        md.iter()
+            .filter(|l| v.resolve(&l.name) == Some(Target::Note(to)))
+            .map(|l| l.range.start),
+    );
+    out.sort_unstable();
     out
 }
 
@@ -210,7 +217,8 @@ pub(crate) fn sentence(line: &str, at: usize) -> String {
         .rev()
         .find_map(|(k, c)| stop(k, c))
         .unwrap_or(0);
-    let close = line[at..].find("]]").map(|e| at + e + 2).unwrap_or(at);
+    let ends = if line[at..].starts_with("[[") { "]]" } else { ")" };
+    let close = line[at..].find(ends).map_or(at, |e| at + e + ends.len());
     let end = line[close..]
         .char_indices()
         .find_map(|(k, c)| stop(close + k, c))

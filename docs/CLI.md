@@ -317,7 +317,8 @@ entries plus an `import.js` macro. `public` (the default) follows the wiki's hid
 `import <importer> <source> [--opt key=value] [--update]` brings notes in from a file or folder:
 `markdown` reads a folder of `.md` files (an Obsidian vault, a notes folder), keeping each file's
 frontmatter and folder (`--opt trait=<trait>` for files with no `components:`, `--opt flat=yes` to
-file them where their trait usually lives); `json` reads the `lore.json` that `export json` writes.
+file them where their trait usually lives, `--opt wikilinks=yes` to write their `[text](Note.md)` links
+as `[[Note|text]]`; either way they count as links); `json` reads the `lore.json` that `export json` writes.
 Everything goes in as one change, checked and journalled like `set`: `--dry-run` shows the diff,
 `--force` writes despite new checker errors, and `undo` takes it back. A note the vault already
 has is skipped and reported; `--update` sets its fields and replaces its text instead. Both

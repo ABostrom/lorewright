@@ -14,9 +14,9 @@ plugin: "[[Vault rules]]"
 
 ## What it finds
 
-A `[[link]]` in a note's text to a note not written yet, or an embed whose file can't be found.
+A `[[link]]` or `[link](Note.md)` in a note's text to a note not written yet, or an embed whose file can't be found.
 A warning, not an error: unwritten links are the vault's to-do list. Links inside code (inline
-`` `code` `` or fenced blocks) are examples and never count.
+`` `code` `` or fenced blocks) are examples and never count, and nor does a Markdown link to a file outside the notes' folder.
 
 ## Fixing it
 

@@ -349,7 +349,9 @@ enum Cmd {
         check: bool,
     },
     /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
-    #[command(after_help = "Examples:\n  lorewright rules --json")]
+    #[command(
+        after_help = "Set levels in .lorewright/rules.toml, by id, as off, warning or error:\n  [rules]\n  broken-link-body = \"off\"\n\nExamples:\n  lorewright rules --json"
+    )]
     Rules,
     /// The callout types the switched-on plugins give meaning to (`[!truth]`...).
     #[command(
@@ -1498,7 +1500,7 @@ fn cmd_missing(cx: &Ctx, limit: usize) -> Res<ExitCode> {
             .collect::<Vec<_>>()
             .join("\n");
         let mut seen = Vec::new();
-        for t in links(&n.body).into_iter().chain(links(&fm)) {
+        for t in cx.vault.unwritten(n).into_iter().chain(links(&fm)) {
             if cx.vault.resolve(&t).is_some() || seen.contains(&t.to_lowercase()) {
                 continue;
             }
@@ -2133,7 +2135,8 @@ fn cmd_hooks(cx: &Ctx) -> Res<ExitCode> {
 
 fn cmd_rules(cx: &Ctx) -> Res<ExitCode> {
     use lorewright_core::check::{Level, levels, rules, slug};
-    let set = levels(&cx.root)?;
+    let trouble = lorewright_core::check::levels_trouble(&cx.root);
+    let set = levels(&cx.root).unwrap_or_default();
     let rows: Vec<_> = rules()
         .iter()
         .map(|r| {
@@ -2152,8 +2155,9 @@ fn cmd_rules(cx: &Ctx) -> Res<ExitCode> {
             .iter()
             .map(|(id, kind, l, set)| json!({"id": id, "kind": kind, "level": name(*l), "set_by_vault": set}))
             .collect();
-        println!("{}", json!({"rules": o}));
+        println!("{}", json!({"rules": o, "trouble": trouble}));
     } else {
+        trouble.iter().for_each(|t| eprintln!("{t}"));
         for (id, _, l, set) in &rows {
             println!(
                 "{:<26} {}{}",
@@ -2172,6 +2176,9 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
         .as_ref()
         .ok_or("no .types/ folder: nothing to check against")?;
     let findings = check(&cx.vault, schema);
+    for t in lorewright_core::check::levels_trouble(&cx.root) {
+        eprintln!("{t}");
+    }
     let mut total = 0;
     let mut out = serde_json::Map::new();
     for kind in lorewright_core::check::order() {

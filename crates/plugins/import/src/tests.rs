@@ -127,3 +127,26 @@ fn json_reads_an_export_and_makes_links_again() {
     assert_eq!(import_json(&cx).unwrap(), got);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn markdown_links_become_wikilinks_when_asked() {
+    let src = folder(
+        "links",
+        &[
+            ("Alpha.md", "[beta](Beta.md), [part](Beta.md#second-part-why)\n"),
+            ("Beta.md", "# Beta\n\n## Second part: why?\n"),
+        ],
+    );
+    let read = |o: &[(&str, &str)]| {
+        let vault = Vault::empty();
+        let options = opts(o);
+        import_markdown(&ImportCx::new(&vault, None, &src, &options, "markdown")).unwrap()[0]
+            .body
+            .clone()
+    };
+    assert_eq!(read(&[]), "[beta](Beta.md), [part](Beta.md#second-part-why)\n");
+    assert_eq!(
+        read(&[("wikilinks", "yes")]),
+        "[[Beta|beta]], [[Beta#Second part: why?|part]]\n"
+    );
+}

@@ -251,7 +251,7 @@ struct ImportArgs {
     source: Option<PathBuf>,
     /// A setting for the importer (repeatable): `trait=character` for markdown's notes with no
     /// `components:`; `flat=yes` to file notes where their trait usually lives, not in the source's
-    /// folders.
+    /// folders; `wikilinks=yes` to write markdown's `[text](Note.md)` links as `[[Note|text]]`.
     #[arg(long, value_name = "key=value")]
     opt: Vec<String>,
     /// Set the fields and replace the text of notes the vault already has (otherwise they are

@@ -62,9 +62,25 @@ pub fn shorten(text: &str, max: usize) -> String {
     out
 }
 
+/// `[shown](Note.md)` -> `shown`.
+fn plain_md_links(text: &str) -> std::borrow::Cow<'_, str> {
+    let found = crate::mdlink::md_links(text);
+    if found.is_empty() {
+        return text.into();
+    }
+    let (mut out, mut at) = (String::new(), 0);
+    for l in found {
+        out.push_str(&text[at..l.range.start]);
+        out.push_str(&text[l.text]);
+        at = l.range.end;
+    }
+    (out + &text[at..]).into()
+}
+
 /// `[[Note|shown]]` -> `shown`, `[[Note]]` -> `Note`: links as plain words.
 pub fn plain_links(text: &str) -> String {
-    LINK.replace_all(text, |c: &regex::Captures| match c.get(2) {
+    let text = plain_md_links(text);
+    LINK.replace_all(&text, |c: &regex::Captures| match c.get(2) {
         Some(shown) => shown.as_str().to_string(),
         None => c[1].split('#').next().unwrap_or("").to_string(),
     })
@@ -306,7 +322,8 @@ pub fn parse_components(raw: &str) -> Vec<String> {
         .collect()
 }
 
-/// Link targets in a piece of text: `[[Target]]`, `[[Target|text]]`, `[[Target#h]]`, `![[embed]]`.
+/// Link targets in a piece of text: `[[Target]]`, `[[Target|text]]`, `[[Target#h]]`, `![[embed]]`,
+/// then the notes its Markdown links lead to (`[text](Target.md)`, see [`crate::mdlink`]).
 ///
 /// A plain scan rather than a regex: every checker rule reads links, often on several threads
 /// at once, and a shared regex makes them queue for its cache.
@@ -314,6 +331,24 @@ pub fn parse_components(raw: &str) -> Vec<String> {
 /// Links inside code are examples, not links: fenced blocks (```` ``` ```` or `~~~`) and inline
 /// code spans are skipped, as Obsidian does.
 pub fn links(text: &str) -> Vec<String> {
+    let mut out = wikilinks(text);
+    out.extend(crate::mdlink::md_links(text).into_iter().map(|l| l.name));
+    out
+}
+
+/// The targets of the `[[wikilinks]]` alone.
+pub fn wikilinks(text: &str) -> Vec<String> {
+    let inner = wikilinks_whole(text);
+    let targets = inner.iter().map(|inner| {
+        let target = inner.split(['|', '#', '^']).next().unwrap_or("");
+        // `[[Name\|shown]]` is how a link with display text is written inside a table row.
+        target.trim().trim_end_matches('\\').trim()
+    });
+    targets.filter(|t| !t.is_empty()).map(str::to_string).collect()
+}
+
+/// What stands inside each `[[...]]`, outside code: `Name#Heading|shown`.
+pub fn wikilinks_whole(text: &str) -> Vec<String> {
     if text.contains('`') || text.contains("~~~") {
         return scan_links(&without_code(text));
     }
@@ -438,13 +473,7 @@ fn scan_links(text: &str) -> Vec<String> {
         // The link runs to the first bracket; it must be `]]` with no `[` or `]` inside.
         match b[start..].iter().position(|&c| c == b'[' || c == b']') {
             Some(p) if b[start + p] == b']' && b.get(start + p + 1) == Some(&b']') => {
-                let inner = &text[start..start + p];
-                let target = inner.split(['|', '#', '^']).next().unwrap_or("");
-                // `[[Name\|shown]]` is how a link with display text is written inside a table row.
-                let t = target.trim().trim_end_matches('\\').trim();
-                if !t.is_empty() {
-                    out.push(t.to_string());
-                }
+                out.push(text[start..start + p].to_string());
                 i = start + p + 2;
             }
             Some(_) => i = i + off + 1,
