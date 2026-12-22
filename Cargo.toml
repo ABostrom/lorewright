@@ -8,6 +8,7 @@ members = [
     "crates/dataview",
     "crates/exchange",
     "crates/gen",
+    "crates/maths",
     "crates/mobile",
     "crates/panel",
     "crates/panel-view",

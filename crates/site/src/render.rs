@@ -4,6 +4,7 @@
 use std::sync::LazyLock;
 
 use lorewright_core::footnotes::{self, Footnotes};
+use lorewright_maths::Formula;
 use pulldown_cmark::{Options, Parser, html};
 use regex::Regex;
 
@@ -13,6 +14,11 @@ static BLOCK_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)[ \t]+\^[A-
 static EMBED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[\[([^\[\]]+?)\]\]").unwrap());
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\[\]]+?)\]\]").unwrap());
 static CALLOUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*>\s*\[!(\w+)\]([-+]?)\s*(.*)$").unwrap());
+
+static MATHS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new("<code>(lorewright-maths-[0-9a-z]+)</code>").unwrap());
+/// How a formula's picture says black.
+const BLACK: &str = "rgba(0,0,0,1)";
 
 /// How links and embeds are written into the page.
 pub trait Resolver {
@@ -141,7 +147,8 @@ pub fn without_title(md: &str, name: &str) -> String {
 pub fn to_html(md: &str, r: &dyn Resolver) -> String {
     // Plugins may change the Markdown first (`render.body`) and draw their code blocks.
     let prepared = lorewright_core::render::prepare(md);
-    let md = COMMENT.replace_all(&prepared, "");
+    let md = lorewright_maths::mark(&prepared);
+    let md = COMMENT.replace_all(&md, "");
     let md = BLOCK_ID.replace_all(&md, "");
     let md = lorewright_core::note::highlights(&links(&md, r), "<mark>", "</mark>");
     // Numbered before the callouts are taken out, so that the numbers run through them too.
@@ -220,7 +227,31 @@ pub fn to_html(md: &str, r: &dyn Resolver) -> String {
         }
         out.push_str("</ol>\n");
     }
-    out
+    maths(&out)
+}
+
+/// The formulas set aside, as pictures in the colour and size of the text round them.
+fn maths(html: &str) -> String {
+    MATHS
+        .replace_all(html, |c: &regex::Captures| {
+            let Some(f) = Formula::of_code(&c[1]) else {
+                return c[0].to_string();
+            };
+            let written = escape(&f.written());
+            let Some(p) = lorewright_maths::draw(&f) else {
+                let class = if lorewright_maths::DRAWS { "maths-wrong" } else { "maths-tex" };
+                return format!("<code class=\"{class}\">{written}</code>");
+            };
+            let kind = if f.display { "maths maths-display" } else { "maths" };
+            format!(
+                "<span class=\"{kind}\" role=\"img\" aria-label=\"{written}\" style=\"width:{:.3}em;height:{:.3}em;vertical-align:{:.3}em\">{}</span>",
+                p.width,
+                p.height,
+                p.baseline - p.height,
+                p.svg.replace(BLACK, "currentColor"),
+            )
+        })
+        .into_owned()
 }
 
 /// A callout's inside: links are already HTML, but it may hold callouts of its own.
@@ -299,6 +330,24 @@ mod tests {
         let at = |what: &str| h.find(what).unwrap_or_else(|| panic!("no {what} in {h}"));
         assert!(at("lie") < at("<details") && at("</details>") < at("End"), "{h}");
         assert!(h.contains("<code>&gt; [!note] ==x==\n</code>"), "{h}");
+    }
+
+    #[test]
+    fn maths_is_drawn_in_the_texts_colour() {
+        let h = to_html(
+            "So $x_1$ and:\n\n> [!note] $y$\n> $$\n> \\frac{1}{2}\n> $$\n\nIt is $5, $\\oops$ `$z$`.",
+            &R,
+        );
+        assert_eq!(h.matches("<svg").count(), 3, "{h}");
+        assert!(
+            h.contains("aria-label=\"$x_1$\"") && h.contains("maths-display"),
+            "{h}"
+        );
+        assert!(h.contains("currentColor") && !h.contains("rgba("), "{h}");
+        assert!(
+            h.contains("<code class=\"maths-wrong\">$\\oops$</code> <code>$z$</code>"),
+            "{h}"
+        );
     }
 
     /// The site asks the core's hiders; here one stands in for the GM notes plugin.

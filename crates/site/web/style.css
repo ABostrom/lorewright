@@ -51,6 +51,10 @@ h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: 0.02em; }
 .wl-missing { color: var(--missing); font-style: italic; border-bottom: 1px dotted currentColor; }
 .missing-page h1 { margin-bottom: 4px; }
 .callout { border: 1px solid var(--line); border-left: 4px solid var(--link); border-radius: 6px; padding: 8px 12px; margin: 12px 0; background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.maths { display: inline-block; }
+.maths svg { display: block; width: 100%; height: 100%; }
+p > .maths-display:only-child { display: block; margin: 0 auto; max-width: 100%; }
+.maths-wrong { color: var(--missing); }
 mark { background: rgb(255 208 0 / 40%); color: inherit; border-radius: 2px; }
 .footnote-reference { line-height: 0; }
 .footnotes { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 12px; font-size: .9em; }
