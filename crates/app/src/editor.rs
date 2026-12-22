@@ -1222,7 +1222,10 @@ impl Render for NoteEditor {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Menu)
-                    .tooltip("Go to a heading (Ctrl+Shift+O)")
+                    .tooltip(format!(
+                        "Go to a heading ({})",
+                        crate::commands::usual("note.heading")
+                    ))
                     .on_click(cx.listener(|this, _, window, cx| this.go_to_heading(window, cx))),
             )
             .child(

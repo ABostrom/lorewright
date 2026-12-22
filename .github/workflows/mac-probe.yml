@@ -2,6 +2,9 @@ name: mac-probe
 on:
   push:
     branches: [claude/project-thread-7vbwmp]
+concurrency:
+  group: mac-probe
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: macos-latest
@@ -12,7 +15,22 @@ jobs:
           components: clippy
           targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
-      - run: sw_vers; uname -m; nproc || sysctl -n hw.ncpu; ls /Applications | head -40
+      - run: sw_vers; uname -m; sysctl -n hw.ncpu; ls /Applications | head -40
       - run: cargo clippy --workspace --all-targets -- -D warnings
         continue-on-error: true
       - run: cargo test --workspace --no-fail-fast
+  package:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip2 && sh scripts/build-web.sh
+      - run: scripts/package-mac.sh 2.0.2-pre.1
+      - run: sudo installer -verbose -pkg dist/releases-mac/*.pkg -target / && sleep 5; pkill -x Lorewright; ls -la /Applications/Lorewright.app/Contents/*; codesign -dv --entitlements - /Applications/Lorewright.app; spctl -a -vv /Applications/Lorewright.app || true
+      - run: scripts/try-mac-app.sh /Applications/Lorewright.app manual shot.png
+      - if: always()
+        run: sips -Z 1600 -s format jpeg -s formatOptions 60 shot.png --out shot.jpg && echo "SHOT $(base64 -i shot.jpg | tr -d '\n' | fold -w 4000 | sed 's/^/B64:/')"

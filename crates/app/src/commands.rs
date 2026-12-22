@@ -22,14 +22,31 @@ pub struct Cmd {
     pub action: fn() -> Box<dyn Action>,
 }
 
+/// Option and an arrow move by a word on a Mac, where Back and Forward are Cmd [ and Cmd ].
+const BACK: &str = if cfg!(target_os = "macos") {
+    "secondary-["
+} else {
+    "alt-left"
+};
+const FORWARD: &str = if cfg!(target_os = "macos") {
+    "secondary-]"
+} else {
+    "alt-right"
+};
+
 macro_rules! cmd {
-    ($id:literal, $label:literal, [$($k:literal),*], $a:expr) => {
+    ($id:literal, $label:literal, [$($k:expr),*], $a:expr) => {
         Cmd { id: $id, label: $label, keys: &[$($k),*], action: || Box::new($a) }
     };
 }
 
 pub const COMMANDS: &[Cmd] = &[
-    cmd!("note.go", "Go to note", ["secondary-k", "ctrl-p"], OpenSwitcher),
+    cmd!(
+        "note.go",
+        "Go to note",
+        ["secondary-k", "secondary-p"],
+        OpenSwitcher
+    ),
     cmd!(
         "note.search",
         "Search inside notes",
@@ -68,9 +85,9 @@ pub const COMMANDS: &[Cmd] = &[
         ["shift-f6"],
         PreviousPanel
     ),
-    cmd!("history.back", "Back", ["alt-left"], Back),
-    cmd!("history.forward", "Forward", ["alt-right"], Forward),
-    cmd!("change.undo", "Undo last change", ["ctrl-alt-z"], UndoChange),
+    cmd!("history.back", "Back", [BACK], Back),
+    cmd!("history.forward", "Forward", [FORWARD], Forward),
+    cmd!("change.undo", "Undo last change", ["secondary-alt-z"], UndoChange),
     cmd!(
         "app.palette",
         "Command palette",
@@ -79,7 +96,12 @@ pub const COMMANDS: &[Cmd] = &[
     ),
     cmd!("app.settings", "Settings", ["secondary-,"], OpenSettings),
     cmd!("app.plugins", "Plugins", ["secondary-shift-x"], OpenPlugins),
-    cmd!("view.bigger", "Bigger text", ["secondary-=", "ctrl-+"], ZoomIn),
+    cmd!(
+        "view.bigger",
+        "Bigger text",
+        ["secondary-=", "secondary-+"],
+        ZoomIn
+    ),
     cmd!("view.smaller", "Smaller text", ["secondary--"], ZoomOut),
     cmd!("view.reset", "Text size as set", ["secondary-0"], ZoomReset),
     cmd!(
@@ -89,8 +111,8 @@ pub const COMMANDS: &[Cmd] = &[
         ToggleTopBar
     ),
     cmd!("app.check_updates", "Check for updates", [], CheckForUpdates),
-    cmd!("vault.open", "Open vault", ["ctrl-o"], OpenVault),
-    cmd!("app.quit", "Quit", ["ctrl-q"], Quit),
+    cmd!("vault.open", "Open vault", ["secondary-o"], OpenVault),
+    cmd!("app.quit", "Quit", ["secondary-q"], Quit),
 ];
 
 /// The keys a command has now: the user's, or the defaults.
@@ -139,6 +161,13 @@ pub fn shown(keys: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" then ")
+}
+
+/// A command's default keys, as people write them, for a button's or a message's words.
+pub fn usual(id: &str) -> String {
+    let cmd = COMMANDS.iter().find(|c| c.id == id);
+    let keys = cmd.and_then(|c| c.keys.first());
+    keys.map(|k| shown(k)).unwrap_or_default()
 }
 
 /// Turn what someone typed in Settings (`Ctrl Shift K`, `ctrl-shift-k`, `Alt+Left`) into GPUI's
@@ -234,6 +263,7 @@ pub fn rebind(cmd: &Cmd, old: &[String], new: &[String], cx: &mut App) {
     let mut bindings: Vec<KeyBinding> = switched_off(old.iter().map(String::as_str), cx).collect();
     bindings.extend(bound(cmd, new, cx));
     cx.bind_keys(bindings);
+    crate::mac::menus(cx);
 }
 
 fn switched_off<'a>(keys: impl Iterator<Item = &'a str>, cx: &App) -> impl Iterator<Item = KeyBinding> {
@@ -298,5 +328,7 @@ mod tests {
             assert_eq!(shown("alt-left"), "Alt Left");
         }
         assert_eq!(shown("f2"), "F2");
+        let main = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+        assert_eq!(super::usual("note.go"), format!("{main} K"));
     }
 }

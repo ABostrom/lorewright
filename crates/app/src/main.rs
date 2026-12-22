@@ -12,6 +12,7 @@ mod editor;
 mod highlight;
 mod hover;
 mod look;
+mod mac;
 mod new_note;
 mod note_actions;
 mod panels;
@@ -1089,7 +1090,7 @@ impl Render for Workspace {
                     .outline()
                     .xsmall()
                     .icon(IconName::Search)
-                    .label("Go to note…   Ctrl K")
+                    .label(format!("Go to note…   {}", commands::usual("note.go")))
                     .on_click(
                         cx.listener(|this, _, window, cx| switcher::open(this.lore.clone(), window, cx)),
                     ),
@@ -1099,7 +1100,7 @@ impl Render for Workspace {
                     .ghost()
                     .xsmall()
                     .icon(IconName::ChevronUp)
-                    .tooltip("Hide the top bar (Ctrl Shift B)")
+                    .tooltip(format!("Hide the top bar ({})", commands::usual("view.top_bar")))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_top_bar(cx))),
             );
 
@@ -1154,7 +1155,7 @@ impl Render for Workspace {
                         .ghost()
                         .xsmall()
                         .icon(IconName::ChevronDown)
-                        .tooltip("Show the top bar (Ctrl Shift B)")
+                        .tooltip(format!("Show the top bar ({})", commands::usual("view.top_bar")))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_top_bar(cx))),
                 )
             })
@@ -1286,6 +1287,7 @@ fn main() {
     // Must run first: Velopack's install/update hooks call the exe and expect it to exit quickly.
     velopack::VelopackApp::build().run();
     crashlog::init();
+    mac::find_programs();
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
         // All of them, since a plugin's panel names its icons in words.
@@ -1296,6 +1298,7 @@ fn main() {
             // Every command's keys, the user's own where set (Settings, Keyboard shortcuts).
             commands::bind(&config::keys(), cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
+            mac::init(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
