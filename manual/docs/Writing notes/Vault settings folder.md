@@ -19,7 +19,7 @@ everyone who opens it gets the same:
 
 | File | What | Page |
 |---|---|---|
-| `plugins.toml` | which plugins and extensions are on | [[Plugins file]] |
+| `plugins.toml` | which plugins are on | [[Plugins file]] |
 | `rules.toml` | how loud each checker rule is | [[Rules file]] |
 | `queries.toml` | saved views | [[Saved views file]] |
 | `browse.toml` | the content browser's columns and wording per trait | [[Browse settings]] |

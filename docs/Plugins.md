@@ -5,8 +5,7 @@ transactions, the editor and the plugin host. Views, rule packs, world packs and
 plugins: Rust crates compiled and linked into Lorewright. The same crate can also be built as a
 **package**, which runs in a sandbox and is installed at run time: that is how to write a plugin of
 your own. [Packages](Packages.md#making-one) has the first steps and [`examples/`](../examples) two whole
-ones to copy; what this page says of a `Plugin` holds for both. ([Extensions](Extensions.md) are the
-older way, which packages replace in 2.0.)
+ones to copy; what this page says of a `Plugin` holds for both.
 
 ## The pieces
 
@@ -17,7 +16,7 @@ older way, which packages replace in 2.0.)
 | `crates/plugin-ui` (`lorewright-plugin-ui`) | How a plugin adds a panel: the `Host` a view talks to, `ViewSpec`, `MadeView`, `UiPlugin`. |
 | `crates/plugins/<name>` | One plugin each. Its headless part is always built; its panel sits behind a `ui` feature. |
 | `crates/exchange` (`lorewright-exchange`) | The `export` and `import` commands, over the formats plugins bring. Listed as a plugin, so a vault can switch it off, but always built in: no package replaces it (`Native` in the registry's list). |
-| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain`, `Panels` or `Native` (never a package). `built_in()`, `all()` (with installed extensions) and, under `ui`, `with_views()` all read it. |
+| `crates/registry` (`lorewright-registry`) | The one list of built-in plugins, used by the CLI and the app: `list()`, in the order things run and buttons appear, each plugin marked `Plain`, `Panels` or `Native` (never a package). `built_in()`, `all()` (with installed packages) and, under `ui`, `with_views()` all read it. |
 | `crates/app/src/plugins.rs` | `LoreHost`, the app's side of `Host`. |
 
 ## Switching plugins per vault
@@ -131,7 +130,7 @@ factions, history and play to fill in.
 cuts what the audience mustn't see, then hands each `Exporter` an `ExportCx` (the vault, schema,
 chosen notes, audience, `--opt` settings and the shared JSON bundle); the exporter returns
 `OutFile`s, which are written inside `--out`. JSON and Foundry are the
-exporters of the `export` plugin; extensions can add more. See [Export.md](Export.md).
+exporters of the `export` plugin; others can add more. See [Export.md](Export.md).
 
 ## Importers
 
@@ -241,7 +240,7 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 | `publish.done` | event | after `publish` or a sync pushed (Git and sync's own point) |
 
 The first five are the core's (`hook::POINTS`). The others belong to the plugin that owns the
-run: a plugin declares them with `points()` and fires them itself, and any plugin or extension
+run: a plugin declares them with `points()` and fires them itself, and any plugin
 hooks in by name. A gate's point says what a breaking handler counts as (`.refusing()` for one
 where a wrong yes can't be taken back):
 
@@ -282,7 +281,7 @@ refuse where the point was declared `.refusing()`, as `publish.before` is; allow
 The stricter of the hook's and the point's answers counts, so a hook can't weaken a refusing
 point; and a refusing gate asked again from inside one of its own hooks refuses. A pipeline or event that
 fails leaves nothing behind; one slower than its budget (250 ms, events 2 s) is reported under
-`lorewright hooks`. Extensions set `after`, `before` and `experimental` in `extension.toml`.
+`lorewright hooks`.
 
 `crates/plugins/stamp` (Updated dates, experimental, off by default) is the example: it keeps a
 note's `updated:` date current at `note.saving`.
@@ -367,7 +366,7 @@ makes it what is installed on this thread only. The background check does that, 
 plugins.installed(&settings, None).with(|| { /* these plugins are on, here only */ });
 ```
 
-The registry's tests ask those getters for everything each plugin adds, built-in or extension:
+The registry's tests ask those getters for everything each plugin adds, built in or not:
 all of it is there while the plugin is on and none of it once it is off.
 
 ## Names
@@ -375,7 +374,7 @@ all of it is there while the plugin is on and none of it once it is off.
 Commands, actions, exporters, importers, renderers, callouts and build steps (with their parts) go
 by name, in any case, and each name has one owner:
 
-- A built-in plugin's name is never an extension's, whatever order they run in and even while the
+- A built-in plugin's name is never an installed one's, whatever order they run in and even while the
   built-in plugin is off.
 - Otherwise the plugin that runs first keeps it.
 
@@ -479,9 +478,7 @@ packaged plugin sees and may do.
 plugins` say so. Ship these off by default, for the user to switch on and test.
 
 Today: `stamp` (Updated dates), `writing-aids` (dice tables, callout completions), `history`
-(note history from git), `claim-tools` (right-click claims) and `ext-panels` (Extension panels:
-one Extensions panel with a tab for each panel an extension declares, see
-[Extensions.md](Extensions.md#panels-experimental); `lorewright panel` prints one as text).
+(note history from git) and `claim-tools` (right-click claims).
 
 ## Moving features out of the core
 

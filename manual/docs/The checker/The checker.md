@@ -36,7 +36,7 @@ the wrong kind of note, links that only go one way, two notes with one name. It 
 - **on GitHub**, if the vault's workflow runs it.
 
 The core runs the rules but has none of its own. The ones that keep a vault sound come from the
-[[Vault rules]] plugin, first in every report; other plugins and extensions add their own. A vault
+[[Vault rules]] plugin, first in every report; other plugins add their own. A vault
 sets how loud each one is ([[Rules file]]). Errors block; warnings never do.
 
 ## Start here

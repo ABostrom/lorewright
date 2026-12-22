@@ -19,7 +19,7 @@ fn packages_join_the_built_in_plugins() {
     // SAFETY: nothing else runs in this program yet.
     unsafe {
         std::env::set_var("LOREWRIGHT_PACKAGES", dir.path());
-        std::env::set_var("LOREWRIGHT_EXTENSIONS_DIR", dir.path().join("none"));
+        std::env::set_var("LOREWRIGHT_PLUGINS_DIR", dir.path().join("none"));
     }
     let ids: Vec<_> = every().iter().map(|p| p.info().id).collect();
     let own: Vec<_> = built_in().iter().map(|p| p.info().id).collect();

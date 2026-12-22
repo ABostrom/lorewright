@@ -1,4 +1,4 @@
-# A plugin built into Lorewright (an extension is its own trait).
+# A plugin built into Lorewright (one of the examples is an `example`).
 name = "plugin"
 body = ["What it does", "Switching it off", "Under the hood"]
 

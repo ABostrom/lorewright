@@ -22,7 +22,7 @@ A small core, a plugin host, plugins, and three front ends (desktop, CLI, websit
 |---|---|
 | `crates/core` (`lorewright-core`) | notes and the vault, `.types` schemas, frontmatter editing, queries, saved views, the content browser's engine, search, the checker's engine (no rules of its own), what each audience may read (`visibility`), transactions and the journal, typed accessors |
 | `crates/plugin` | `Plugin`, `Info`, `Kind`, the registry and a vault's plugin switches (no UI) |
-| `crates/registry` (`lorewright-registry`) | the one list of built-in plugins the CLI and the app both use, plus installed extensions |
+| `crates/registry` (`lorewright-registry`) | the one list of built-in plugins the CLI and the app both use, plus installed packages |
 | `crates/calendar-model` (`lorewright-calendar-model`) | the calendar file, dates, day maths and the timeline's layout: a model the Timeline and Calendar plugins, the website and its browser app share |
 | `crates/plugin-ui` | how a plugin adds a panel: `Host`, `ViewSpec`, background tasks |
 | `crates/plugins/*` | one crate per built-in plugin; panels behind a `ui` feature. `vault-rules` holds the structural checker rules |
@@ -30,8 +30,11 @@ A small core, a plugin host, plugins, and three front ends (desktop, CLI, websit
 | `crates/pictures` | small copies of pictures for the website and the map panel |
 | `crates/gen` (`lorewright-gen`) | the generator engine: pickers, pipelines, names, validators, fixers |
 | `crates/build` (`lorewright-build`) | map files, nested maps, place maps, region fill, tracing |
-| `crates/extension-api` | what extension authors depend on: the WIT, `Extension`, `vault` functions |
-| `crates/extension-host` | wasmtime, budgets, manifests, install folders, extensions as plugins |
+| `crates/panel` | what a panel is made of, as data: widgets, events, the canvas |
+| `crates/plugin-wire` | the interface packages are built against (`wit/plugin.wit`) |
+| `crates/plugin-kit` | what a package's author depends on |
+| `crates/plugin-host` | runs packages in wasmtime; builds, packs and fetches them |
+| `packages/*`, `examples/*` | Lorewright's own plugins built as packages, and three written as somebody outside would |
 | `crates/cli` (`lorewright`) | the command line |
 | `crates/app` (`lorewright-app`) | the desktop app: window, editor, Outliner, Details, content browser, settings, updates |
 | `crates/site`, `crates/web` | `lorewright site` and the core as WebAssembly for the website |

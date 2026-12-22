@@ -16,7 +16,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-          # The extension sandbox tests build the example extensions; without it they skip.
+          # The sandbox tests build plugins as packages; without it they skip.
           targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check

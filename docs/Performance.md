@@ -42,7 +42,7 @@ What changed:
   stay up until the new ones are ready. One check runs at a time: whatever changes meanwhile, it
   runs once more when it ends. (A command, such as a rename, still checks before it writes, since it
   may be refused.)
-- **Plugins' suggestions, the preview's code blocks and extension panels are asked for in the
+- **Plugins' suggestions, the preview's code blocks and panels are asked for in the
   background.** The suggestion list waits half a second for them at most, a preview 20 ms per
   change.
 

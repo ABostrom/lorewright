@@ -27,11 +27,10 @@ fn a_package_is_installed_and_removed() {
     let dir = tempfile::tempdir().unwrap();
     // SAFETY: nothing else runs in this program yet.
     unsafe {
-        std::env::set_var("LOREWRIGHT_EXTENSIONS_DIR", dir.path());
+        std::env::set_var("LOREWRIGHT_PLUGINS_DIR", dir.path());
         std::env::set_var("LOREWRIGHT_PACKAGES", "");
     }
     let made = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin-host/test-plugin");
-    assert!(packages::is_package(&made));
     assert_eq!(count("test-plugin"), 0);
 
     // From its code, as someone writing one would.
@@ -46,10 +45,10 @@ fn a_package_is_installed_and_removed() {
     // Looking again leaves one that hasn't changed as it was; installing it again brings a new one.
     packages::reload();
     assert!(std::ptr::eq(first, packages::installed()[0]));
-    let built = dir.path().join("built");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let built = elsewhere.path().join("built");
     std::fs::create_dir(&built).unwrap();
     std::fs::copy(first.dir.join("plugin.wasm"), built.join("plugin.wasm")).unwrap();
-    assert!(packages::is_package(&built));
     packages::install(&built).unwrap();
     packages::reload();
     assert!(!std::ptr::eq(first, packages::installed()[0]));

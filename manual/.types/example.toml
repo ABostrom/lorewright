@@ -1,0 +1,12 @@
+# An example plugin, written the way somebody outside Lorewright would.
+name = "example"
+body = ["What it does", "Trying it"]
+
+[fields]
+area = { type = "link", to = ["area"] }
+plugin_id = { type = "text", note = "its id, as `lorewright package list` shows it" }
+folder = { type = "text", note = "where its source is in the Lorewright repository" }
+brings = { type = "list<text>", note = "checks, commands, panels, exporters or traits" }
+
+[relations]
+area = { inverse = "area.pages" }

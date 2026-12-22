@@ -82,7 +82,6 @@ fn word(s: &Status) -> String {
         Status::NotInstalled => "-".into(),
         Status::Installed => "installed".into(),
         Status::UpdateAvailable { installed } => format!("update from {installed}"),
-        Status::Dev => "dev".into(),
     }
 }
 

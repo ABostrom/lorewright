@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Every command this vault has (built-in, plugins', extensions'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes"
+summary: "Every command this vault has (built-in and plugins'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes"
 area: "[[The command line]]"
 usage: "lorewright commands [<name>...]"
 group: other
@@ -12,7 +12,7 @@ see_also:
 ---
 # lorewright commands
 
-Every command this vault has (built-in, plugins', extensions'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes.
+Every command this vault has (built-in and plugins'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes.
 
 ## Usage
 

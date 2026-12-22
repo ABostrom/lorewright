@@ -4,13 +4,13 @@ status: done
 summary: "Packages: plugins of the 2.0 interface, run in a sandbox"
 area: "[[The command line]]"
 usage: "lorewright package <command>"
-group: extensions
+group: plugins
 writes: "yes"
 in_app: "[[Plugins page]]"
 see_also:
   - "[[Packages]]"
   - "[[Write a package]]"
-  - "[[Extension catalogue]]"
+  - "[[Plugin catalogue]]"
 ---
 # lorewright package
 
@@ -135,4 +135,4 @@ lorewright package update
 
 ## Notes
 
-See [[Packages]], [[Write a package]], [[Extension catalogue]].
+See [[Packages]], [[Write a package]], [[Plugin catalogue]].

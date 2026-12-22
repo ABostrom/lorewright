@@ -1,10 +1,9 @@
-//! The Plugins page: every plugin this vault can use, switched on or off, and extensions to
-//! browse, install, update and remove, as in Zed's Extensions page. A folder can hold an extension
-//! or a 2.0 plugin's package ([`packages`]).
+//! The Plugins page: every plugin this vault can use, switched on or off, and more of them to browse,
+//! install, update and remove.
 //!
-//! Switches are the vault's (`.lorewright/plugins.toml`). Extensions and packages are this computer's: they
-//! are installed once per user and each vault switches them like a built-in plugin. Installing
-//! or removing one takes effect at once, without a restart.
+//! Switches are the vault's (`.lorewright/plugins.toml`). The plugins somebody installs are this
+//! computer's ([`packages`]): once per user, and each vault switches them like a built-in one.
+//! Installing or removing one takes effect at once, without a restart.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
@@ -13,58 +12,12 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use lorewright_extension_host::catalogue::{self, Entry, Index, Status};
-use lorewright_extension_host::{Source, store};
+use lorewright_plugin_host::catalogue::{self, Entry, Index, Status};
 use lorewright_plugin_ui::{Info, Plugins, Settings, tasks};
 use lorewright_registry::packages;
 
 use crate::new_panels::Choice;
 use crate::state::{Lore, LoreEvent};
-
-/// Something in the catalogue: a package, or an extension of the old interface.
-#[derive(Clone)]
-struct Offer {
-    entry: Entry,
-    package: bool,
-}
-
-impl Offer {
-    fn status(&self) -> Status {
-        match self.package {
-            true => packages::status(&self.entry),
-            false => catalogue::status(&self.entry),
-        }
-    }
-
-    fn runs_here(&self) -> bool {
-        match self.package {
-            true => self.entry.runs_here(),
-            false => catalogue::runs_here(&self.entry),
-        }
-    }
-
-    /// Install it, and say so.
-    fn install(&self, src: &str) -> Result<String, String> {
-        let (name, version) = match self.package {
-            true => packages::get(&self.entry, src).map(|m| (m.name, m.version))?,
-            false => catalogue::install(&self.entry, src).map(|m| (m.name, m.version))?,
-        };
-        Ok(format!("{name} {version} is installed"))
-    }
-
-    /// What it may do beyond the notes.
-    fn also(&self) -> Vec<String> {
-        let words = |c: &String| match self.package {
-            true => c.clone(),
-            false => lorewright_extension_host::manifest::capability_words(c).to_string(),
-        };
-        self.entry
-            .capabilities
-            .iter()
-            .map(|c| format!("Also: {}", words(c)))
-            .collect()
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -86,7 +39,7 @@ pub struct PluginsPage {
     /// The plugin being installed, updated or removed.
     busy: Option<String>,
     /// Updates waiting their turn after "Update all".
-    queue: Vec<Offer>,
+    queue: Vec<Entry>,
     /// How the last action went: text, and whether it failed.
     note: Option<(String, bool)>,
     fetched_once: bool,
@@ -160,27 +113,29 @@ impl PluginsPage {
 
     /// Install or update a plugin from the catalogue, in the background, shown in the
     /// bottom bar's tasks too.
-    fn install(&mut self, offer: Offer, cx: &mut Context<Self>) {
+    fn install(&mut self, entry: Entry, cx: &mut Context<Self>) {
         if self.busy.is_some() {
             return;
         }
-        let what = match offer.status() {
+        let what = match packages::status(&entry) {
             Status::UpdateAvailable { .. } => "Updating",
             _ => "Installing",
         };
-        let entry = &offer.entry;
         self.busy = Some(entry.id.clone());
         self.note = None;
         let label = format!("{what} {}", entry.name);
         let task = tasks::start(&label, format!("{} {}", entry.id, entry.version), cx);
         let src = self.index_src.clone();
         cx.spawn(async move |this, cx| {
-            let r = cx.background_spawn(async move { offer.install(&src) }).await;
+            let r = cx
+                .background_spawn(async move {
+                    packages::get(&entry, &src).map(|m| format!("{} {} is installed", m.name, m.version))
+                })
+                .await;
             let _ = this.update(cx, |p: &mut Self, cx| {
                 p.busy = None;
                 if r.is_ok() {
-                    crate::new_panels::packages_changed();
-                    p.lore.update(cx, |l, cx| l.extensions_changed(cx));
+                    p.installed_changed(cx);
                 }
                 p.note = Some(match &r {
                     Ok(t) => (t.clone(), false),
@@ -209,32 +164,22 @@ impl PluginsPage {
     }
 
     fn remove(&mut self, id: String, cx: &mut Context<Self>) {
-        if packages::installed().iter().any(|p| p.manifest.id == id) {
-            let gone = packages::uninstall(&id).map(|_| format!("{id} is removed"));
-            self.note = Some(match gone {
-                Ok(t) => (t, false),
-                Err(e) => (e, true),
-            });
-            crate::new_panels::packages_changed();
-            self.lore.update(cx, |l, cx| l.extensions_changed(cx));
-            cx.notify();
-            return;
-        }
-        self.note = Some(match store::uninstall(&id) {
-            Ok(Source::Dev) => (
-                format!("{id} is no longer loaded from its folder (the folder is kept)"),
-                false,
-            ),
-            Ok(Source::Installed) => (format!("{id} is removed"), false),
+        let gone = packages::uninstall(&id).map(|_| format!("{id} is removed"));
+        self.note = Some(match gone {
+            Ok(t) => (t, false),
             Err(e) => (e, true),
         });
-        self.lore.update(cx, |l, cx| l.extensions_changed(cx));
+        self.installed_changed(cx);
         cx.notify();
     }
 
-    /// Pick an extension's folder or a package's. A built one is copied in, and a package's code is
-    /// built first. An extension with Rust code is built and then loaded from that folder (a dev
-    /// extension, as in Zed).
+    /// Run what is installed now.
+    fn installed_changed(&self, cx: &mut Context<Self>) {
+        crate::new_panels::packages_changed();
+        self.lore.update(cx, |l, cx| l.plugins_changed(cx));
+    }
+
+    /// Pick a package's folder, or its crate's, which is built first.
     fn install_folder(&mut self, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -255,21 +200,13 @@ impl PluginsPage {
             let task = cx.update(|cx| tasks::start("Installing a plugin", dir.display().to_string(), cx));
             let r = cx
                 .background_spawn(async move {
-                    if packages::is_package(&dir) {
-                        packages::install(&dir).map(|m| format!("{} {} is installed", m.name, m.version))
-                    } else if dir.join("Cargo.toml").is_file() {
-                        store::dev_install(&dir)
-                            .map(|m| format!("{} {} is loaded from {}", m.name, m.version, dir.display()))
-                    } else {
-                        store::install_built(&dir).map(|m| format!("{} {} is installed", m.name, m.version))
-                    }
+                    packages::install(&dir).map(|m| format!("{} {} is installed", m.name, m.version))
                 })
                 .await;
             let _ = this.update(cx, |p: &mut Self, cx| {
                 p.busy = None;
                 if r.is_ok() {
-                    crate::new_panels::packages_changed();
-                    p.lore.update(cx, |l, cx| l.extensions_changed(cx));
+                    p.installed_changed(cx);
                 }
                 p.note = Some(match &r {
                     Ok(t) => (t.clone(), false),
@@ -309,43 +246,31 @@ impl PluginsPage {
         cx.notify();
     }
 
-    /// Everything in the catalogue, by id: a package comes before an extension it replaces.
-    fn offers(&self) -> Vec<Offer> {
-        let Some(index) = &self.index else {
-            return Vec::new();
-        };
-        let offer = |package| {
-            move |entry: &Entry| Offer {
-                entry: entry.clone(),
-                package,
-            }
-        };
-        let mut all: Vec<_> = index.packages.iter().map(offer(true)).collect();
-        all.extend(index.extensions.iter().map(offer(false)));
-        all.sort_by(|a, b| a.entry.id.cmp(&b.entry.id));
+    /// Everything in the catalogue, by id.
+    fn offers(&self) -> Vec<Entry> {
+        let mut all = self.index.as_ref().map_or_else(Vec::new, |i| i.packages.clone());
+        all.sort_by(|a, b| a.id.cmp(&b.id));
         all
     }
 
-    fn updates(&self) -> Vec<Offer> {
-        let mut all = self.offers();
-        all.retain(|o| matches!(o.status(), Status::UpdateAvailable { .. }) && o.runs_here());
-        all
+    fn updates(&self) -> Vec<Entry> {
+        let all = self.index.as_ref().map(packages::updates).unwrap_or_default();
+        all.into_iter().cloned().collect()
     }
 
     /// The button that brings a plugin from the catalogue up to date, if there is something newer.
-    fn update_button(&self, id: &str, package: bool, cx: &mut Context<Self>) -> Option<Button> {
-        let mut updates = self.updates().into_iter();
-        let offer = updates.find(|o| o.entry.id == id && o.package == package)?;
-        let Status::UpdateAvailable { installed } = offer.status() else {
+    fn update_button(&self, id: &str, cx: &mut Context<Self>) -> Option<Button> {
+        let entry = self.updates().into_iter().find(|e| e.id == id)?;
+        let Status::UpdateAvailable { installed } = packages::status(&entry) else {
             return None;
         };
         Some(
             Button::new(SharedString::from(format!("update-{id}")))
                 .small()
                 .primary()
-                .label(format!("Update {installed} → {}", offer.entry.version))
+                .label(format!("Update {installed} → {}", entry.version))
                 .disabled(self.busy.is_some())
-                .on_click(cx.listener(move |this, _, _, cx| this.install(offer.clone(), cx))),
+                .on_click(cx.listener(move |this, _, _, cx| this.install(entry.clone(), cx))),
         )
     }
 }
@@ -417,8 +342,8 @@ fn copy(id: &str) -> String {
 }
 
 impl PluginsPage {
-    /// A plugin's row on the Installed tab: its switch for this vault, and for an extension, its
-    /// version, where it came from, an update if there is one, and Remove.
+    /// A plugin's row on the Installed tab: its switch for this vault, and for an installed one,
+    /// its version, an update if there is one, and Remove.
     fn plugin_row(
         &self,
         info: &Info,
@@ -428,9 +353,6 @@ impl PluginsPage {
         cx: &mut Context<Self>,
     ) -> Div {
         let id = info.id;
-        let ext = lorewright_extension_host::all()
-            .into_iter()
-            .find(|e| e.ext.manifest.id == id);
         let package = packages::installed().into_iter().find(|p| p.manifest.id == id);
         let mut text = v_flex()
             .flex_1()
@@ -441,16 +363,10 @@ impl PluginsPage {
                     .child(div().text_sm().child(info.name))
                     .child(small(info.kind.name(), cx))
                     .when(info.experimental, |d| d.child(small("experimental", cx)))
-                    .when_some(ext, |d, e| {
-                        d.child(small(format!("v{}", e.ext.manifest.version), cx))
-                            .when(e.ext.source == Source::Dev, |d| d.child(small("dev folder", cx)))
-                    })
                     .when_some(package, |d, p| {
                         d.child(small(format!("v{}", p.manifest.version), cx))
                     })
-                    .when(ext.is_none() && package.is_none(), |d| {
-                        d.child(small(copy(id), cx))
-                    }),
+                    .when(package.is_none(), |d| d.child(small(copy(id), cx))),
             )
             .child(small(info.about, cx))
             .when_some(needs, |d, n| d.child(small(n, cx)))
@@ -467,35 +383,8 @@ impl PluginsPage {
                 text = text.child(small(format!("Also: writes files in {}", writes.join(", ")), cx));
             }
             buttons = buttons
-                .children(self.update_button(id, true, cx))
-                .child(self.remove_button(id, "Remove", cx));
-        }
-        if let Some(e) = ext {
-            let m = &e.ext.manifest;
-            let provides = catalogue::provides(m, &e.ext.dir);
-            if !provides.is_empty() || !m.authors.is_empty() {
-                let mut bits = provides;
-                if !m.authors.is_empty() {
-                    bits.push(format!("by {}", m.authors.join(", ")));
-                }
-                text = text.child(small(bits.join(" · "), cx));
-            }
-            for c in &m.capabilities {
-                text = text.child(small(
-                    format!(
-                        "Also: {}",
-                        lorewright_extension_host::manifest::capability_words(c)
-                    ),
-                    cx,
-                ));
-            }
-            let label = match e.ext.source {
-                Source::Dev => "Unload",
-                Source::Installed => "Remove",
-            };
-            buttons = buttons
-                .children(self.update_button(id, false, cx))
-                .child(self.remove_button(id, label, cx));
+                .children(self.update_button(id, cx))
+                .child(self.remove_button(id, cx));
         }
         card(cx)
             .child(
@@ -539,11 +428,11 @@ impl PluginsPage {
         )
     }
 
-    fn remove_button(&self, id: &'static str, label: &'static str, cx: &mut Context<Self>) -> Button {
+    fn remove_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
         Button::new(SharedString::from(format!("remove-{id}")))
             .small()
             .outline()
-            .label(label)
+            .label("Remove")
             .disabled(self.busy.is_some())
             .on_click(cx.listener(move |this, _, _, cx| this.remove(id.into(), cx)))
     }
@@ -552,11 +441,7 @@ impl PluginsPage {
         let root = self.lore.read(cx).root();
         let settings = root.as_deref().map(crate::plugins::settings).unwrap_or_default();
         let all = crate::plugins::all();
-        let ext_ids: Vec<String> = lorewright_extension_host::all()
-            .into_iter()
-            .map(|e| e.ext.manifest.id.clone())
-            .chain(packages::installed().iter().map(|p| p.manifest.id.clone()))
-            .collect();
+        let yours = packages::installed();
         let (mut builtin, mut exts) = (v_flex().gap_2(), v_flex().gap_2());
         let mut n_ext = 0;
         for p in all.all() {
@@ -570,7 +455,7 @@ impl PluginsPage {
                 None
             };
             let row = self.plugin_row(&info, settings.is_on(&info), root.is_some(), needs, cx);
-            if ext_ids.iter().any(|i| i == info.id) {
+            if yours.iter().any(|p| p.manifest.id == info.id) {
                 exts = exts.child(row);
                 n_ext += 1;
             } else {
@@ -616,7 +501,7 @@ impl PluginsPage {
             .child(heading("Built in", cx))
             .child(builtin)
             .child(small(
-                "Switches are saved in this vault's .lorewright/plugins.toml; the CLI follows them. Extensions are installed for everyone on this computer.",
+                "Switches are saved in this vault's .lorewright/plugins.toml; the CLI follows them. Plugins you install are there for everyone on this computer.",
                 cx,
             ))
     }
@@ -625,14 +510,13 @@ impl PluginsPage {
         let q = self.query.to_lowercase();
         let mut list = v_flex().gap_2();
         let mut shown = 0;
-        for o in self.offers() {
-            let e = &o.entry;
+        for e in self.offers() {
             let hay = format!("{} {} {} {}", e.id, e.name, e.description, e.authors.join(" ")).to_lowercase();
             if !q.is_empty() && !hay.contains(&q) {
                 continue;
             }
             shown += 1;
-            list = list.child(self.catalogue_row(&o, cx));
+            list = list.child(self.catalogue_row(&e, cx));
         }
         v_flex()
             .gap_3()
@@ -675,15 +559,13 @@ impl PluginsPage {
             .child(small(format!("Catalogue: {}", self.index_src), cx))
     }
 
-    fn catalogue_row(&self, offer: &Offer, cx: &mut Context<Self>) -> Div {
-        let e = &offer.entry;
-        let status = offer.status();
+    fn catalogue_row(&self, e: &Entry, cx: &mut Context<Self>) -> Div {
+        let status = packages::status(e);
         let busy = self.busy.is_some();
         let this_busy = self.busy.as_deref() == Some(e.id.as_str());
-        let old = if offer.package { "" } else { "-extension" };
-        let id = SharedString::from(format!("get-{}{old}", e.id));
-        let again = offer.clone();
-        let button = match (&status, offer.runs_here()) {
+        let id = SharedString::from(format!("get-{}", e.id));
+        let again = e.clone();
+        let button = match (&status, e.runs_here()) {
             (_, false) => Button::new(id)
                 .small()
                 .outline()
@@ -710,11 +592,6 @@ impl PluginsPage {
                 .outline()
                 .label("Installed")
                 .disabled(true),
-            (Status::Dev, _) => Button::new(id)
-                .small()
-                .outline()
-                .label("Loaded from a dev folder")
-                .disabled(true),
         };
         let mut bits = e.provides.clone();
         if !e.authors.is_empty() {
@@ -734,7 +611,7 @@ impl PluginsPage {
                     )
                     .child(small(e.description.clone(), cx))
                     .when(!bits.is_empty(), |d| d.child(small(bits.join(" · "), cx)))
-                    .children(offer.also().into_iter().map(|a| small(a, cx)))
+                    .children(e.capabilities.iter().map(|c| small(format!("Also: {c}"), cx)))
                     .when(!e.repository.is_empty(), |d| {
                         d.child(small(e.repository.clone(), cx))
                     }),
@@ -762,7 +639,7 @@ impl Render for PluginsPage {
             Button::new(SharedString::from(label.clone()))
                 .small()
                 .map(|b| if self.tab == t { b.primary() } else { b.ghost() })
-                .label(label)
+                .label("Remove")
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.tab = t;
                     cx.notify();
@@ -810,7 +687,7 @@ impl Render for PluginsPage {
                     ),
             )
             .child(small(
-                "Panels, checker rules, world packs, commands and export formats. Extensions run sandboxed.",
+                "Panels, checker rules, world packs, commands and export formats. The ones you install run in a sandbox.",
                 cx,
             ))
             .child(

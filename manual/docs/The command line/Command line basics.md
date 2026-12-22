@@ -12,7 +12,7 @@ see_also:
 ## In short
 
 Run it from the vault's folder, or pass `--root <folder>`. `lorewright --help` lists every
-command, the plugins' and extensions' included; `lorewright <command> --help` explains one.
+command, the plugins' included; `lorewright <command> --help` explains one.
 
 ## Details
 

@@ -28,7 +28,7 @@ fn made_shared_installed_updated_and_removed() {
     }
     let home = tempfile::tempdir().unwrap();
     // SAFETY: this test binary has one test, so nothing else reads the environment meanwhile.
-    unsafe { std::env::set_var("LOREWRIGHT_EXTENSIONS_DIR", home.path().join("ext")) };
+    unsafe { std::env::set_var("LOREWRIGHT_PLUGINS_DIR", home.path().join("ext")) };
 
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = home.path().join("word-count");

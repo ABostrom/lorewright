@@ -229,7 +229,7 @@ pub fn point(name: &str) -> Option<Point> {
     find(&snapshot::current().points, name)
 }
 
-/// What a gate that breaks (a panic, an error in an extension) counts as.
+/// What a gate that breaks (a panic, an error in a package) counts as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnFailure {
     /// Stop: for a gate that keeps secrets in, where a wrong yes can't be taken back.
@@ -245,7 +245,7 @@ impl OnFailure {
     }
 }
 
-/// What a gate at this point should declare unless it knows better, and what an extension's
+/// What a gate at this point should declare unless it knows better, and what a package's
 /// gate gets: the point's own answer ([`Point::on_failure`]), or Allow for an unknown point.
 pub fn on_failure(point: &str) -> OnFailure {
     self::point(point).map_or(OnFailure::Allow, |p| p.on_failure)
@@ -257,7 +257,7 @@ pub fn on_failure(point: &str) -> OnFailure {
 pub struct HookCx<'a> {
     /// The point firing.
     pub point: &'a str,
-    /// The plugin whose handler this is (one fn can serve several, as an extension's does).
+    /// The plugin whose handler this is (one fn can serve several, as a package's does).
     pub plugin: &'a str,
     /// The vault folder, when there is one (not on the website).
     pub root: Option<&'a Path>,
@@ -389,7 +389,7 @@ pub fn troubles() -> Vec<Trouble> {
     TROUBLE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Record trouble at a point (for hooks that swallow their own failure, as an extension's gate
+/// Record trouble at a point (for hooks that swallow their own failure, as a package's gate
 /// does), shown by `lorewright hooks`.
 pub fn note_trouble(point: &str, plugin: &str, what: String) {
     report(point, plugin, what)
@@ -447,7 +447,7 @@ pub fn within<T: Send + 'static>(
     limit: std::time::Duration,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
-    // The web build has no threads, and no extensions to wait for.
+    // The web build has no threads, and no packages to wait for.
     #[cfg(target_arch = "wasm32")]
     {
         let _ = limit;

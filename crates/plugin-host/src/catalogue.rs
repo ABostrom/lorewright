@@ -1,6 +1,6 @@
 //! The catalogue: plugins other people publish, to browse and install.
 //!
-//! As in Zed, the catalogue is a git repository of plugins (`lorewright-extensions`) whose CI packs
+//! As in Zed, the catalogue is a git repository of plugins (`lorewright-plugins`) whose CI packs
 //! each one and publishes the archives and one `index.json` as release assets. There is no server:
 //! Lorewright reads `index.json`, and installing downloads one archive and checks its SHA-256.
 //!
@@ -14,11 +14,8 @@
 //! ```
 //!
 //! `archive` is a URL, or a path next to `index.json`. `lorewright package pack` makes both.
-//! `LOREWRIGHT_EXTENSIONS_INDEX` points at another index (a URL or a file), for testing a
+//! `LOREWRIGHT_CATALOGUE` points at another index (a URL or a file), for testing a
 //! catalogue before publishing it.
-//!
-//! `extensions` in the same file are those of the old interface (0.2 and before), which a Lorewright
-//! older than 2.0 reads: it never sees `packages`.
 
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
@@ -29,7 +26,7 @@ use sha2::{Digest as _, Sha256};
 
 /// Where the published catalogue's index lives.
 pub const DEFAULT_INDEX: &str =
-    "https://github.com/ABostrom/lorewright-extensions/releases/latest/download/index.json";
+    "https://github.com/ABostrom/lorewright-plugins/releases/latest/download/index.json";
 
 /// The index format this host reads.
 pub const INDEX_SCHEMA: u32 = 1;
@@ -40,9 +37,6 @@ const MAX_DOWNLOAD: u64 = 64 * 1024 * 1024;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Index {
     pub schema: u32,
-    /// Extensions of the old interface.
-    #[serde(default)]
-    pub extensions: Vec<Entry>,
     #[serde(default)]
     pub packages: Vec<Entry>,
 }
@@ -51,7 +45,6 @@ impl Default for Index {
     fn default() -> Self {
         Index {
             schema: INDEX_SCHEMA,
-            extensions: Vec::new(),
             packages: Vec::new(),
         }
     }
@@ -131,9 +124,9 @@ fn provides(m: &Manifest) -> Vec<String> {
     .collect()
 }
 
-/// Where the index is read from: `LOREWRIGHT_EXTENSIONS_INDEX`, else the published catalogue.
+/// Where the index is read from: `LOREWRIGHT_CATALOGUE`, else the published catalogue.
 pub fn index_source() -> String {
-    std::env::var("LOREWRIGHT_EXTENSIONS_INDEX")
+    std::env::var("LOREWRIGHT_CATALOGUE")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_INDEX.to_string())
@@ -185,20 +178,20 @@ fn beside(index: &str, archive: &str) -> String {
     }
 }
 
-/// Where plugins the user installs live: `Lorewright/extensions` in the data folder, or
-/// `$LOREWRIGHT_EXTENSIONS_DIR`.
-pub fn extensions_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("LOREWRIGHT_EXTENSIONS_DIR") {
+/// Where plugins the user installs live: `Lorewright/plugins` in the data folder, or
+/// `$LOREWRIGHT_PLUGINS_DIR`.
+pub fn plugins_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("LOREWRIGHT_PLUGINS_DIR") {
         return PathBuf::from(d);
     }
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("Lorewright")
-        .join("extensions")
+        .join("plugins")
 }
 
 fn cache_path() -> PathBuf {
-    extensions_dir().join("catalogue.json")
+    plugins_dir().join("catalogue.json")
 }
 
 /// Read the catalogue's index, and keep a copy for [`cached`].
@@ -211,7 +204,7 @@ pub fn fetch(src: &str) -> Result<Index, String> {
             index.schema
         ));
     }
-    let _ = std::fs::create_dir_all(extensions_dir());
+    let _ = std::fs::create_dir_all(plugins_dir());
     let _ = std::fs::write(cache_path(), &bytes);
     Ok(index)
 }
@@ -232,8 +225,6 @@ pub enum Status {
     UpdateAvailable {
         installed: String,
     },
-    /// An extension loaded from a dev folder: the catalogue leaves it alone.
-    Dev,
 }
 
 /// Whether `a` is a newer version than `b` (semver where both parse, else any difference).
@@ -316,14 +307,8 @@ fn archive(files: &[(String, PathBuf)]) -> Result<(Vec<u8>, String), String> {
     Ok((bytes, sha256))
 }
 
-/// Write `files` as `<out>/<id>-<version>.tar.gz` and put `entry` in the list of `<out>/index.json`
-/// that `list` picks, in the place of an older one.
-pub fn publish(
-    mut entry: Entry,
-    files: &[(String, PathBuf)],
-    out: &Path,
-    list: fn(&mut Index) -> &mut Vec<Entry>,
-) -> Result<Entry, String> {
+/// Write `files` as `<out>/<id>-<version>.tar.gz` and put `entry` in `<out>/index.json`, in the place of an older one.
+pub fn publish(mut entry: Entry, files: &[(String, PathBuf)], out: &Path) -> Result<Entry, String> {
     // Read first: an index that can't be read is somebody's work, not one to start over.
     let index_path = out.join("index.json");
     let mut index = match std::fs::read(&index_path) {
@@ -336,7 +321,7 @@ pub fn publish(
     entry.sha256 = sha256;
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     std::fs::write(out.join(&entry.archive), &bytes).map_err(|e| e.to_string())?;
-    let entries = list(&mut index);
+    let entries = &mut index.packages;
     entries.retain(|e| e.id != entry.id);
     entries.push(entry.clone());
     entries.sort_by(|a, b| a.id.cmp(&b.id));

@@ -10,7 +10,7 @@ use crate::vault::Vault;
 #[non_exhaustive]
 pub struct CompleteCx<'a> {
     /// The plugin whose completer is asked (filled in by [`complete`]), so one `run` can serve
-    /// several, as an extension's does.
+    /// several, as a package's does.
     pub plugin: &'a str,
     pub vault: Option<&'a Vault>,
     pub schema: Option<&'a Schema>,

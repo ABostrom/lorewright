@@ -222,14 +222,8 @@ impl Lore {
         Ok(())
     }
 
-    /// After an extension was installed, updated or removed: load the extensions folder again,
-    /// then let types, rules and panels follow, as a switch does.
-    pub fn extensions_changed(&mut self, cx: &mut Context<Self>) {
-        lorewright_extension_host::reload();
-        self.plugins_changed(cx);
-    }
-
-    fn plugins_changed(&mut self, cx: &mut Context<Self>) {
+    /// After a plugin was switched, installed, updated or removed: let types, rules and panels follow.
+    pub fn plugins_changed(&mut self, cx: &mut Context<Self>) {
         if let Some(root) = self.root() {
             crate::plugins::install(&root);
             self.schema = Schema::load(&root.join(".types")).ok().map(Arc::new);

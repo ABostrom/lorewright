@@ -1,5 +1,5 @@
-//! The code repository a vault documents, read through git: the contract `lorewright.repo`, and what
-//! extensions have as the `repo` capability. It never reads what is in a file.
+//! The code repository a vault documents, read through git: the contract `lorewright.repo`. It
+//! never reads what is in a file.
 //!
 //! The repository is the git repository holding the vault, unless the vault's
 //! `.lorewright/repo.toml` names another folder (`root = "../.."`, relative to the vault): for a

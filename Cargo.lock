@@ -4539,7 +4539,6 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "lorewright-core",
- "lorewright-extension-host",
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-registry",
@@ -4560,10 +4559,10 @@ dependencies = [
  "jiff 1.1.1",
  "log",
  "lorewright-core",
- "lorewright-extension-host",
  "lorewright-panel",
  "lorewright-panel-view",
  "lorewright-plugin",
+ "lorewright-plugin-host",
  "lorewright-plugin-ui",
  "lorewright-registry",
  "lorewright-sync",
@@ -4666,35 +4665,6 @@ dependencies = [
  "lorewright-site",
  "regex",
  "serde_json",
-]
-
-[[package]]
-name = "lorewright-ext-panels"
-version = "0.1.0"
-dependencies = [
- "gpui-kit",
- "lorewright-core",
- "lorewright-extension-host",
- "lorewright-plugin",
- "lorewright-plugin-ui",
- "serde_json",
-]
-
-[[package]]
-name = "lorewright-extension-host"
-version = "0.1.0"
-dependencies = [
- "dirs 6.0.0",
- "lorewright-core",
- "lorewright-plugin",
- "lorewright-plugin-host",
- "lorewright-sync",
- "serde",
- "sha2 0.10.9",
- "tempfile",
- "toml 1.2.3+spec-1.1.0",
- "wasmtime",
- "wasmtime-wasi",
 ]
 
 [[package]]
@@ -5070,8 +5040,6 @@ dependencies = [
  "lorewright-details",
  "lorewright-exchange",
  "lorewright-export",
- "lorewright-ext-panels",
- "lorewright-extension-host",
  "lorewright-generate",
  "lorewright-gm-notes",
  "lorewright-graph",
@@ -5280,15 +5248,6 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-plugin",
-]
-
-[[package]]
-name = "lorewright_extension_api"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "wit-bindgen 0.64.1",
 ]
 
 [[package]]

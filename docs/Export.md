@@ -32,9 +32,8 @@ Links between exported notes stay links in the target's own form. Links to notes
 | `json` | game engines, scripts, other apps | `lore.json`: every note with its name, path, traits, fields (lists as arrays, links as names), `links` by field, and its markdown text. Plus `schema` (the traits in use). Stable and diff-friendly: notes sorted by name. |
 | `foundry` | Foundry VTT (v11 and later) | `foundry/<Name>.json`: one JournalEntry per note with one text page (HTML), in a folder per first trait. Links become `@UUID[JournalEntry.<id>]{text}`; ids are fixed per note name, so a re-import replaces rather than duplicates. `import.js` is a script macro that creates the folders and entries. |
 
-`lorewright export` with no format lists every format on offer, including those other plugins and
-extensions add
-(`csv`, from the example extension in `extensions/csv-export`).
+`lorewright export` with no format lists every format on offer, including those other plugins
+add (`csv`, from the example in `examples/csv-export`).
 
 Later formats, in order of likely use:
 
@@ -62,8 +61,7 @@ Every format is an **exporter**. Lorewright does the shared part once: picks the
 audience mustn't see, and builds a **bundle**. It stays built in, so no plugin decides what readers
 may see. An exporter only turns that bundle into files. JSON and Foundry come from the Export formats
 plugin, and go when it is switched off; other plugins add theirs with
-`Plugin::exporters()`, and extensions add theirs with `[exporters.<name>]` in `extension.toml`
-(see [Extensions.md](Extensions.md)). Either way `lorewright export <name>` runs it.
+`Plugin::exporters()` (see [Packages.md](Packages.md)). `lorewright export <name>` runs it.
 
 The bundle is `lore.json`'s shape, plus each note's text as HTML:
 

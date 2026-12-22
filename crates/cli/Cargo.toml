@@ -13,7 +13,6 @@ lorewright-core = { path = "../core" }
 lorewright-plugin = { path = "../plugin" }
 lorewright-plugin-host = { path = "../plugin-host" }
 lorewright-registry = { path = "../registry" }
-lorewright-extension-host = { path = "../extension-host" }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

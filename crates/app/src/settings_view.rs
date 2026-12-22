@@ -850,7 +850,7 @@ impl Render for SettingsView {
                     .label("2.0 panels (experimental)")
                     .on_click(cx.listener(|this, on: &bool, _, cx| {
                         crate::new_panels::switch(*on);
-                        this.lore.update(cx, |l, cx| l.extensions_changed(cx));
+                        this.lore.update(cx, |l, cx| l.plugins_changed(cx));
                         cx.notify();
                     })),
             )
@@ -939,7 +939,7 @@ impl Render for SettingsView {
             )
             .child(section("Plugins", heading.clone(), cx).child(plugin_rows).child(
                 div().text_xs().text_color(theme.muted_foreground).child(
-                    "Switch plugins on or off for this vault, and browse, install and update extensions.",
+                    "Switch plugins on or off for this vault, and browse, install and update more.",
                 ),
             ))
             .children(plugin_sections)

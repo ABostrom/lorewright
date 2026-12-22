@@ -1,7 +1,7 @@
 //! What an AI agent (or a script) needs to drive the CLI without guessing.
 //!
 //! `lorewright commands` lists every command this vault has: the built-in ones (read from clap,
-//! so they can't drift from the parser), the switched-on plugins' and the installed extensions'.
+//! so they can't drift from the parser), the switched-on plugins'.
 //! `--json` gives each one's usage, arguments, options, examples and what it changes.
 //!
 //! `lorewright agents` turns the same list into an agent skill: a `SKILL.md` (the open Agent
@@ -29,7 +29,7 @@ pub struct Entry {
     pub examples: Vec<String>,
     /// What it changes.
     pub effect: Effect,
-    /// `built-in`, or the plugin or extension that brings it.
+    /// `built-in`, or the plugin that brings it.
     pub source: String,
     /// The group it is listed under.
     pub group: String,
@@ -63,9 +63,9 @@ fn built_in_effect(name: &str) -> Effect {
         "agents" => Effect::FilesWith("--write"),
         "settings" => Effect::FilesWith("--set/--reset"),
         "types-rust" => Effect::FilesWith("--out"),
-        "extension list" | "extension catalogue" | "package list" | "package catalogue" => Effect::Reads,
+        "package list" | "package catalogue" => Effect::Reads,
         "package new" | "package build" | "package pack" => Effect::Files,
-        n if n.starts_with("extension ") || n.starts_with("package ") => Effect::Computer,
+        n if n.starts_with("package ") => Effect::Computer,
         _ => Effect::Reads,
     }
 }
@@ -78,7 +78,6 @@ const BUILT_IN_GROUPS: &[&str] = &[
     "Check and mend",
     "Build",
     "Packages",
-    "Extensions",
     "Other",
 ];
 
@@ -95,7 +94,6 @@ fn group_of(name: &str) -> &'static str {
             "Check and mend"
         }
         "build" => "Build",
-        "extension" => "Extensions",
         "package" => "Packages",
         _ => "Other",
     }
@@ -143,14 +141,8 @@ pub fn catalogue(
         if built_in.contains(c.name) {
             continue; // a built-in of the same name wins
         }
-        let extension = p.is_extension();
-        let source = if extension {
-            format!("extension {}", info.id)
-        } else {
-            format!("plugin {}", info.id)
-        };
+        let source = format!("plugin {}", info.id);
         let group = match c.group {
-            "" if extension => format!("{} (extension)", info.name),
             "" => format!("{} (plugin)", info.name),
             g => g.to_string(),
         };
@@ -611,7 +603,7 @@ pub fn skill_md(list: &[Entry], recipes: &[(&str, &str)], vault_name: Option<&st
     s.push_str(SKILL_HEAD);
     if let Some(v) = vault_name {
         s.push_str(&format!(
-            "\nThis copy was written for the vault `{v}` by `lorewright agents --write`: it lists the commands its plugins and extensions add. Run that again after switching plugins or installing extensions.\n"
+            "\nThis copy was written for the vault `{v}` by `lorewright agents --write`: it lists the commands its plugins add. Run that again after switching or installing plugins.\n"
         ));
     }
     s.push_str(SKILL_BODY);
@@ -797,7 +789,7 @@ one go and records it so `lorewright undo` takes it back.
 
 - Run it from the vault's root (the folder holding `docs/` and `.types/`), or pass `--root <path>`.
   On Windows the program may be `lorewright-cli.exe` (in `%LOCALAPPDATA%\Lorewright\current\`).
-- `lorewright commands` lists every command this vault has, plugins' and extensions' included.
+- `lorewright commands` lists every command this vault has, plugins' included.
   `lorewright <command> --help` explains one with examples. `lorewright commands --json` gives
   every command's usage, arguments, defaults, examples and what it changes, in one call.
 - The vault may have its own instructions (CLAUDE.md, AGENTS.md, a README): they win over this.

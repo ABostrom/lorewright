@@ -18,7 +18,7 @@ one go and records it so `lorewright undo` takes it back.
 
 - Run it from the vault's root (the folder holding `docs/` and `.types/`), or pass `--root <path>`.
   On Windows the program may be `lorewright-cli.exe` (in `%LOCALAPPDATA%\Lorewright\current\`).
-- `lorewright commands` lists every command this vault has, plugins' and extensions' included.
+- `lorewright commands` lists every command this vault has, plugins' included.
   `lorewright <command> --help` explains one with examples. `lorewright commands --json` gives
   every command's usage, arguments, defaults, examples and what it changes, in one call.
 - The vault may have its own instructions (CLAUDE.md, AGENTS.md, a README): they win over this.
@@ -118,7 +118,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Start here
 
-- `lorewright commands [<name>...]`: Every command this vault has (built-in, plugins', extensions'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes
+- `lorewright commands [<name>...]`: Every command this vault has (built-in and plugins'), one line each; with --json, each one's usage, arguments, defaults, examples and what it changes
 - `lorewright agents [--write] [--for <claude,codex,gemini>] [--out <path>] [--generic]`: The agent skill for this vault: a SKILL.md (the Agent Skills format Claude Code, Codex, Gemini CLI, Cursor and others read) and a reference.md listing every command in full *(changes with a flag)*
 
 ### Read and find
@@ -179,18 +179,6 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 - `lorewright package catalogue`: The packages in the catalogue, and which are installed or have an update
 - `lorewright package get <id>`: Install a package from the catalogue, or update it *(installs)*
 - `lorewright package update`: Install every update the catalogue has for the packages installed here *(installs)*
-
-### Extensions
-
-- `lorewright extension list`: The extensions installed on this computer, and where from
-- `lorewright extension build <dir>`: Build an extension folder's Rust code for wasm32-wasip2 into its extension.wasm *(installs)*
-- `lorewright extension install-dev <dir>`: Build an extension folder and load it from there from now on, while you write it *(installs)*
-- `lorewright extension install <dir>`: Install a built extension folder (extension.toml, extension.wasm, types/) for this user *(installs)*
-- `lorewright extension uninstall <id>`: Remove an extension by id (a dev extension is only forgotten, never deleted) *(installs)*
-- `lorewright extension catalogue`: The catalogue's extensions, and which are installed or have an update
-- `lorewright extension get <id>`: Install (or update) an extension from the catalogue by id *(installs)*
-- `lorewright extension update`: Install every catalogue update for the extensions installed here *(installs)*
-- `lorewright extension pack <dir> --out <path>`: Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to that folder's index.json (what the catalogue's CI runs) *(installs)*
 
 ### Maps
 

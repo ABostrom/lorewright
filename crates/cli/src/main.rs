@@ -49,52 +49,8 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
-enum ExtCmd {
-    /// The extensions installed on this computer, and where from.
-    List,
-    /// Build an extension folder's Rust code for wasm32-wasip2 into its extension.wasm.
-    Build {
-        /// The extension's folder (holds extension.toml).
-        dir: PathBuf,
-    },
-    /// Build an extension folder and load it from there from now on, while you write it.
-    InstallDev {
-        /// The extension's folder.
-        dir: PathBuf,
-    },
-    /// Install a built extension folder (extension.toml, extension.wasm, types/) for this user.
-    Install {
-        /// The built extension's folder.
-        dir: PathBuf,
-    },
-    /// Remove an extension by id (a dev extension is only forgotten, never deleted).
-    Uninstall {
-        /// The extension's id.
-        id: String,
-    },
-    /// The catalogue's extensions, and which are installed or have an update.
-    Catalogue,
-    /// Install (or update) an extension from the catalogue by id.
-    Get {
-        /// The extension's id in the catalogue.
-        id: String,
-    },
-    /// Install every catalogue update for the extensions installed here.
-    Update,
-    /// Pack a built extension folder as <id>-<version>.tar.gz into a catalogue folder and add it to
-    /// that folder's index.json (what the catalogue's CI runs).
-    Pack {
-        /// The built extension's folder.
-        dir: PathBuf,
-        /// The catalogue folder.
-        #[arg(long, value_name = "path")]
-        out: PathBuf,
-    },
-}
-
-#[derive(Subcommand)]
 enum Cmd {
-    /// Every command this vault has (built-in, plugins', extensions'), one line each; with --json,
+    /// Every command this vault has (built-in and plugins'), one line each; with --json,
     /// each one's usage, arguments, defaults, examples and what it changes. The place for an AI
     /// agent (or a script) to start.
     #[command(
@@ -122,7 +78,7 @@ enum Cmd {
         /// Instead, write SKILL.md and reference.md into this folder.
         #[arg(long, value_name = "path")]
         out: Option<PathBuf>,
-        /// Leave out what this vault's plugins and extensions add: only the built-in commands and
+        /// Leave out what this vault's plugins add: only the built-in commands and
         /// the plugins switched on by default (for a skill that ships with Lorewright).
         #[arg(long)]
         generic: bool,
@@ -423,9 +379,6 @@ enum Cmd {
     /// they run; then any trouble (a hook that crashed, failed or ran slow).
     #[command(after_help = "Examples:\n  lorewright hooks\n  lorewright hooks --json")]
     Hooks,
-    /// Extensions: plugins other people write, run sandboxed (docs/Extensions.md).
-    #[command(subcommand)]
-    Extension(ExtCmd),
     /// Packages: plugins of the 2.0 interface, run in a sandbox. Start one, build it, share it and
     /// install it (docs/Packages.md).
     #[command(subcommand)]
@@ -661,149 +614,12 @@ fn lift_globals(cli: &mut Cli) {
     *words = kept;
 }
 
-/// Every plugin: the built-in ones (one list, shared with the app) and installed extensions.
+/// Every plugin: the built-in ones (one list, shared with the app) and those installed.
 fn plugins() -> lorewright_plugin::Plugins {
     lorewright_registry::all()
 }
 
-fn cmd_extension(e: &ExtCmd, json: bool) -> Res<ExitCode> {
-    use lorewright_extension_host::{Extension, store};
-    match e {
-        ExtCmd::List => {
-            let rows: Vec<_> = store::installed()
-                .into_iter()
-                .map(|i| (Extension::load(&i.dir, i.source), i))
-                .collect();
-            if json {
-                let o: Vec<Json> = rows
-                    .iter()
-                    .map(|(m, i)| match m {
-                        Ok(x) => json!({"id": i.id, "name": x.manifest.name, "version": x.manifest.version, "source": i.source.name(), "dir": i.dir, "code": x.wasm_path().is_some()}),
-                        Err(err) => json!({"id": i.id, "source": i.source.name(), "dir": i.dir, "error": err}),
-                    })
-                    .collect();
-                println!("{}", json!({"extensions": o, "folder": store::extensions_dir()}));
-            } else if rows.is_empty() {
-                println!("No extensions installed ({}).", store::extensions_dir().display());
-            } else {
-                for (m, i) in &rows {
-                    match m {
-                        Ok(x) => println!(
-                            "{:<20} {:<8} {:<9} {}",
-                            i.id,
-                            x.manifest.version,
-                            i.source.name(),
-                            x.manifest.description
-                        ),
-                        Err(err) => {
-                            println!("{:<20} {:<8} {:<9} not loaded: {err}", i.id, "?", i.source.name())
-                        }
-                    }
-                }
-            }
-        }
-        ExtCmd::Build { dir } => match store::build(dir)? {
-            Some(p) => println!("Built {}", p.display()),
-            None => println!("Data only: nothing to build."),
-        },
-        ExtCmd::InstallDev { dir } => {
-            let m = store::dev_install(dir)?;
-            println!(
-                "Installed dev extension {} {} from {}",
-                m.id,
-                m.version,
-                dir.display()
-            );
-        }
-        ExtCmd::Install { dir } => {
-            let m = store::install_built(dir)?;
-            println!(
-                "Installed {} {} into {}",
-                m.id,
-                m.version,
-                store::install_dir(&m.id).display()
-            );
-        }
-        ExtCmd::Uninstall { id } => {
-            let from = store::uninstall(id)?;
-            println!("Removed {id} ({})", from.name());
-        }
-        ExtCmd::Catalogue => {
-            use lorewright_extension_host::catalogue::{self, Status};
-            let src = catalogue::index_source();
-            let index = catalogue::fetch(&src)?;
-            let rows: Vec<_> = index
-                .extensions
-                .iter()
-                .map(|e| (e, catalogue::status(e)))
-                .collect();
-            let word = |s: &Status| match s {
-                Status::NotInstalled => "-".to_string(),
-                Status::Installed => "installed".to_string(),
-                Status::UpdateAvailable { installed } => format!("update from {installed}"),
-                Status::Dev => "dev".to_string(),
-            };
-            if json {
-                let o: Vec<Json> = rows
-                    .iter()
-                    .map(|(e, s)| json!({"id": e.id, "name": e.name, "version": e.version, "description": e.description, "provides": e.provides, "status": word(s), "runs_here": catalogue::runs_here(e)}))
-                    .collect();
-                println!("{}", json!({"extensions": o, "index": src}));
-            } else if rows.is_empty() {
-                println!("The catalogue is empty ({src}).");
-            } else {
-                for (e, s) in &rows {
-                    println!("{:<20} {:<8} {:<18} {}", e.id, e.version, word(s), e.description);
-                }
-            }
-        }
-        ExtCmd::Get { id } => {
-            use lorewright_extension_host::catalogue;
-            let src = catalogue::index_source();
-            let index = catalogue::fetch(&src)?;
-            let e = index
-                .extensions
-                .iter()
-                .find(|e| &e.id == id)
-                .ok_or_else(|| format!("the catalogue has no extension called '{id}'"))?;
-            let m = catalogue::install(e, &src)?;
-            println!("Installed {} {}", m.id, m.version);
-        }
-        ExtCmd::Update => {
-            use lorewright_extension_host::catalogue::{self, Status};
-            let src = catalogue::index_source();
-            let index = catalogue::fetch(&src)?;
-            let mut n = 0;
-            for e in &index.extensions {
-                if let Status::UpdateAvailable { installed } = catalogue::status(e) {
-                    let m = catalogue::install(e, &src)?;
-                    println!("Updated {} {installed} -> {}", m.id, m.version);
-                    n += 1;
-                }
-            }
-            if n == 0 {
-                println!("Every installed extension is up to date.");
-            }
-        }
-        ExtCmd::Pack { dir, out } => {
-            let e = lorewright_extension_host::catalogue::pack(dir, out)?;
-            println!(
-                "Packed {} {} as {} (sha256 {}); index: {}",
-                e.id,
-                e.version,
-                out.join(&e.archive).display(),
-                e.sha256,
-                out.join("index.json").display()
-            );
-        }
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
 fn run(cli: Cli) -> Res<ExitCode> {
-    if let Cmd::Extension(e) = &cli.cmd {
-        return cmd_extension(e, cli.json);
-    }
     if let Cmd::Package(p) = &cli.cmd {
         return package::run(p, cli.json);
     }
@@ -1017,7 +833,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Hooks => cmd_hooks(&cx),
         Cmd::Settings { plugin, set, reset } => cmd_settings(&cx, plugin.as_deref(), &set, reset),
         Cmd::Rules => cmd_rules(&cx),
-        Cmd::Extension(_) | Cmd::Package(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
+        Cmd::Package(_) | Cmd::Commands { .. } | Cmd::Agents { .. } => {
             unreachable!("handled before the vault opens")
         }
         Cmd::Plugin(words) => {
@@ -2784,10 +2600,8 @@ mod agent_tests {
                         missing.push(format!("{}: {} has no help", e.name, a.name));
                     }
                 }
-                let trivial = e.args.is_empty()
-                    || e.name.starts_with("extension ")
-                    || e.name.starts_with("maps ")
-                    || e.name.starts_with("views ");
+                let trivial =
+                    e.args.is_empty() || e.name.starts_with("maps ") || e.name.starts_with("views ");
                 if e.examples.is_empty() && !trivial {
                     missing.push(format!("{}: no examples", e.name));
                 }

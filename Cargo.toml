@@ -6,8 +6,6 @@ members = [
     "crates/cli",
     "crates/core",
     "crates/exchange",
-    "crates/extension-api",
-    "crates/extension-host",
     "crates/gen",
     "crates/panel",
     "crates/panel-view",
@@ -21,7 +19,6 @@ members = [
     "crates/plugins/calendar",
     "crates/plugins/details",
     "crates/plugins/export",
-    "crates/plugins/ext-panels",
     "crates/plugins/generate",
     "crates/plugins/gm-notes",
     "crates/plugins/graph",
@@ -59,7 +56,7 @@ members = [
     "crates/sync/api",
     "crates/web",
 ]
-exclude = ["examples", "extensions", "packages"]
+exclude = ["examples", "packages"]
 
 [workspace.package]
 edition = "2024"

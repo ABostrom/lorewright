@@ -18,7 +18,7 @@ use crate::editor::{Mode, NoteEditor};
 use crate::state::drafts::Clash;
 use crate::state::{Change, Lore, LoreEvent, Made, Stopped};
 
-/// How long the bad plugins stall: as long as an extension's call may take.
+/// How long the bad plugins stall: as long as a package's call may take.
 const STALL: Duration = Duration::from_secs(5);
 /// The longest a key press may take. Generous, for a busy test machine; a stall is far beyond it.
 const KEY: Duration = Duration::from_millis(900);
