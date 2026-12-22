@@ -20,9 +20,9 @@
 <polyline points='352.5,110 352.5,198 220,198' fill='none' stroke='#191919'/>
 <text x='216' y='202' font-size='13' text-anchor='end' fill='#191919'>Lorewright (JSON) (2.63)</text>
 <polyline points='395.7,110 395.7,226 220,226' fill='none' stroke='#191919'/>
-<text x='216' y='230' font-size='13' text-anchor='end' fill='#191919'>careful grep (3.21)</text>
+<text x='216' y='230' font-size='13' text-anchor='end' fill='#191919'>link-aware grep (3.21)</text>
 <polyline points='412.0,110 412.0,198 540,198' fill='none' stroke='#191919'/>
-<text x='544' y='202' font-size='13' fill='#191919'>hurried grep (3.43)</text>
+<text x='544' y='202' font-size='13' fill='#191919'>literal grep (3.43)</text>
 <polyline points='467.7,110 467.7,170 540,170' fill='none' stroke='#191919'/>
 <text x='544' y='174' font-size='13' fill='#191919'>talon (4.17)</text>
 <line x1='391.7' y1='128' x2='416.0' y2='128' stroke='#191919' stroke-width='4'/>

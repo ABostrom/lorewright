@@ -1,5 +1,5 @@
 """Regression check: on small vaults of every profile, the Lorewright arm answers every task
-exactly, and the careful grep arm does too (it is meant as a fair baseline). Needs the CLI:
+exactly, and the link-aware grep arm does too (it is meant as a fair baseline). Needs the CLI:
 built in this workspace (target/release or target/debug) or named by $LOREWRIGHT; skipped
 without it."""
 import tempfile
@@ -43,7 +43,7 @@ class Arms(unittest.TestCase):
     def test_lorewright_text_is_exact(self):
         self.check(lambda root: arms.LorewrightText(root, EXE))
 
-    def test_careful_grep_is_exact(self):
+    def test_link_aware_grep_is_exact(self):
         self.check(arms.Grep)
 
     def test_every_family_is_covered(self):
