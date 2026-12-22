@@ -93,13 +93,14 @@ status --json
 sync --refs
 !publish --dry-run
 !sync --dry-run
-versions Ishna
-versions Ishna --limit 3 --json
-compare Ishna 2
-compare Ishna 3 1 --json
-!restore Ishna 2
-!restore Ishna 2 --dry-run
+versions "Glyph Magic"
+versions "Glyph Magic" --limit 3 --json
+compare "Glyph Magic" 2
+compare "Glyph Magic" 3 1 --json
+!restore "Glyph Magic" 2
+!restore "Glyph Magic" 2 --dry-run
 !restore --deleted NoSuchNote
+!restore --deleted "Divan-e Tilsim"
 deleted
 deleted --json
 since "1 month ago"
