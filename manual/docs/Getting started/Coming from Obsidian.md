@@ -44,7 +44,7 @@ open on one vault if you like. Lorewright notices changes made outside it and re
 - **Settings are the app's**, kept in `%APPDATA%\Lorewright`, not in the vault.
 
 **Obsidian things it doesn't do (yet)**: community plugins (Lorewright has its own
-[[Packages|plugins]]), Dataview queries in notes (use [[Saved views]]), Canvas, and Markdown-style
+[[Packages|plugins]]), DataviewJS (other [[Dataview queries]] work), Canvas, and Markdown-style
 `[text](note.md)` links are not rewritten on rename.
 
 ## What next

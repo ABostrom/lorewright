@@ -4559,6 +4559,7 @@ dependencies = [
  "jiff 1.1.1",
  "log",
  "lorewright-core",
+ "lorewright-dataview",
  "lorewright-panel",
  "lorewright-panel-view",
  "lorewright-plugin",
@@ -4649,6 +4650,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-dataview"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "regex",
+ "tempfile",
+]
+
+[[package]]
 name = "lorewright-details"
 version = "0.1.0"
 dependencies = [
@@ -4662,6 +4672,7 @@ name = "lorewright-exchange"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-dataview",
  "lorewright-export",
  "lorewright-gm-notes",
  "lorewright-import",
@@ -4738,6 +4749,7 @@ name = "lorewright-handout"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-dataview",
  "lorewright-gm-notes",
  "lorewright-handout-api",
  "lorewright-knowledge",
@@ -5095,10 +5107,12 @@ version = "0.1.0"
 dependencies = [
  "lorewright-calendar-model",
  "lorewright-core",
+ "lorewright-dataview",
  "pulldown-cmark",
  "regex",
  "serde",
  "serde_json",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 

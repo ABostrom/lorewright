@@ -1286,6 +1286,8 @@ fn main() {
     // Must run first: Velopack's install/update hooks call the exe and expect it to exit quickly.
     velopack::VelopackApp::build().run();
     crashlog::init();
+    // So that a Dataview query's `date(today)` is today here.
+    lorewright_dataview::set_zone(jiff::Zoned::now().offset().seconds());
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     gpui_kit::application()
         // All of them, since a plugin's panel names its icons in words.
