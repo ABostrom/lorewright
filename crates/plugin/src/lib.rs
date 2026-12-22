@@ -1770,7 +1770,8 @@ fn live_blocks(on: &[&'static dyn Plugin]) -> Vec<(&'static str, LiveBlock)> {
                     note: note.map(|i| vault.notes[i].rel.clone()),
                 };
                 let ask = serde_json::to_string(&ask).map_err(|e| e.to_string())?;
-                let seat = contract::Seat::new(vault, None).reader(reader);
+                let schema = lorewright_core::Schema::load(&vault.root.join(".types")).ok();
+                let seat = contract::Seat::new(vault, schema.as_ref()).reader(reader);
                 let said = drawer.run(&seat, "draw", &ask).map_err(|e| e.to_string())?;
                 serde_json::from_str(&said).map_err(|e| e.to_string())
             };

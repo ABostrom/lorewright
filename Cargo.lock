@@ -5212,6 +5212,8 @@ dependencies = [
  "lorewright-core",
  "lorewright-dataview",
  "lorewright-maths",
+ "lorewright-plugin",
+ "lorewright-tables",
  "pulldown-cmark",
  "regex",
  "serde",

@@ -929,7 +929,7 @@ impl Table {
         let via: Vec<String> = self.spec.via.iter().map(|f| label(f).to_lowercase()).collect();
         let n = self.count;
         match this.filter(|_| !via.is_empty()) {
-            Some(name) => format!("{kinds} whose {} is {name} · {n}", via.join(" or ")),
+            Some(name) => format!("{kinds} whose {} is {name} · {n}", either(&via)),
             None => {
                 let count = if n == 1 {
                     "1 note".into()
@@ -1029,11 +1029,7 @@ impl Table {
             let mut said = Vec::new();
             if let Some(this) = self.this.as_ref().filter(|_| !self.spec.via.is_empty()) {
                 let via: Vec<String> = self.spec.via.iter().map(|f| label(f)).collect();
-                said.push(format!(
-                    "{} is {}",
-                    via.join(" or "),
-                    name_in_link(cx.vault, this)
-                ));
+                said.push(format!("{} is {}", either(&via), name_in_link(cx.vault, this)));
             }
             if !self.spec.query.is_empty() {
                 said.push(self.spec.query.clone());
@@ -1375,5 +1371,13 @@ impl Panel for Table {
 
     fn save(&self) -> Saved {
         Saved::own(self.text())
+    }
+}
+
+/// Names in a line: "house, seat or ally".
+fn either(names: &[String]) -> String {
+    match names {
+        [most @ .., last] if !most.is_empty() => format!("{} or {last}", most.join(", ")),
+        _ => names.concat(),
     }
 }

@@ -7,6 +7,8 @@
 //! What a block says is read by `lorewright-note-block`, and how a field is edited is
 //! `lorewright-fields`; both are shared with other panels.
 
+use std::collections::BTreeSet;
+
 use lorewright_core::Schema;
 use lorewright_core::browse;
 use lorewright_core::vault::Vault;
@@ -57,31 +59,38 @@ impl Plugin for Tables {
     }
 }
 
-/// The fields a table shows, after the notes' names: those it names, or else the ones most often
-/// filled in, without what every row has alike.
+/// How many fields a table that names none shows.
+const SHOWN: usize = 6;
+
+/// The fields a table shows, after the notes' names: those it names, or else the kind's own that are
+/// filled in most often.
 pub fn fields(spec: &Spec, vault: &Vault, schema: Option<&Schema>, rows: &Picked) -> Vec<String> {
     let named = words(spec.own("columns"));
     if !named.is_empty() {
         return named.into_iter().filter(|f| f != "name").collect();
     }
-    let config = browse::Config::load(&vault.root);
-    let ctx = browse::Ctx::new(&vault.notes, schema, &config);
-    let state = browse::State {
-        traits: spec.from.clone(),
-        ..Default::default()
-    };
     let all: Vec<usize> = rows.notes().collect();
-    let mut fields: Vec<String> = browse::columns(&ctx, &state, &all)
-        .into_iter()
-        .map(|c| c.field)
-        .collect();
-    if fields.is_empty()
-        && let Some(t) = spec.from.first().and_then(|t| schema?.traits.get(t))
-    {
-        // Nothing is filled in yet: what there is to fill in.
-        fields = t.fields.keys().take(5).cloned().collect();
-    }
+    let kinds = spec.from.iter().filter_map(|t| schema?.traits.get(t));
+    let known: BTreeSet<&String> = kinds.flat_map(|t| t.fields.keys()).collect();
+    let mut fields: Vec<String> = if known.is_empty() {
+        let config = browse::Config::load(&vault.root);
+        let ctx = browse::Ctx::new(&vault.notes, schema, &config);
+        let columns = browse::columns(&ctx, &browse::State::default(), &all);
+        columns.into_iter().map(|c| c.field).collect()
+    } else {
+        let has = |f: &str| {
+            let said = |&&i: &&usize| !browse::cell_values(&vault.notes[i], f).is_empty();
+            all.iter().filter(said).count()
+        };
+        let mut known: Vec<(usize, &String)> = known.into_iter().map(|f| (has(f), f)).collect();
+        known.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+        // With nothing filled in yet, what there is to fill in.
+        let empty = known.iter().all(|(n, _)| *n == 0);
+        let shown = known.into_iter().filter(|(n, _)| empty || *n > 0);
+        shown.map(|(_, f)| f.clone()).collect()
+    };
     fields.retain(|f| *f != spec.group && !spec.via.contains(f));
+    fields.truncate(SHOWN);
     fields
 }
 
