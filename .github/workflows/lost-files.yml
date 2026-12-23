@@ -35,7 +35,7 @@ jobs:
           foreach ($round in 1..5) {
             $t = "C:\try\r$round"; $c = "$t\portable"; $cli = "$c\current\lorewright-cli.exe"
             New-Item -ItemType Directory $t | Out-Null
-            & 'C:\Program Files\Git\usr\bin\unzip.exe' -q Lorewright-win-Portable.zip -d $c
+            Expand-Archive Lorewright-win-Portable.zip $c; if (-not (Test-Path $cli)) { throw 'not unzipped' }
             $before = (Get-ChildItem $c -Recurse -File -Force).FullName | Where-Object { $_ -notmatch 'packages' }
             New-Item -ItemType Directory $t\one | Out-Null
             Push-Location $t\one
