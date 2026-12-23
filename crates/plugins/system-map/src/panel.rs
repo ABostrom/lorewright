@@ -265,13 +265,21 @@ impl MapPanel {
         }
         // One that uses this and is used by it is in both lists.
         let to = |part: &str, list: &[usize]| -> Vec<Node> {
-            let all = list.iter().map(|&t| {
+            let all = list.iter().flat_map(|&t| {
                 let there = &now.systems.all[t];
                 let word = now.facts[t].word.as_ref().filter(|w| w.loud);
                 let go = button(format!("go:{part}:{}", there.note), &there.name)
                     .style("link")
                     .small();
-                row([go, space().grow()].into_iter().chain(word.map(sign)))
+                let why = match part {
+                    "uses" => of.why.get(&t),
+                    "used-by" => there.why.get(&s),
+                    _ => None,
+                };
+                let line = row([go, space().grow()].into_iter().chain(word.map(sign)));
+                [line]
+                    .into_iter()
+                    .chain(why.map(|w| text(w.as_str()).small().muted()))
             });
             all.collect()
         };

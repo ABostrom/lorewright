@@ -1,6 +1,6 @@
 # A part of a project that does one job. The System map plugin draws these notes.
 name = "system"
-body = ["Purpose", "How it works"]
+body = ["Purpose", "How it works", "Talks to"]
 
 [fields]
 title = { type = "text" }

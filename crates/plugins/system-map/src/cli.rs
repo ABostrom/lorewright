@@ -10,6 +10,7 @@ use serde_json::{Value as Json, json};
 use crate::count;
 use crate::facts::{self, Code, Fact};
 use crate::model::{Fields, Systems, title};
+use crate::plan::on_an_arrow;
 
 type Res = Result<String, String>;
 
@@ -160,7 +161,15 @@ impl Map<'_> {
             }
         };
         let owned = |all: Vec<&str>| all.into_iter().map(String::from).collect::<Vec<_>>();
-        say("Used by", owned(self.names(&of.used_by)));
+        // What it uses is on the first line. Where the page says why, once more with that.
+        let why = |(&t, words): (&usize, &String)| format!("\n  {}: {words}", self.systems.all[t].name);
+        let reasons: Vec<String> = of.why.iter().map(why).collect();
+        let used_by = of.used_by.iter().map(|&u| {
+            let user = &self.systems.all[u];
+            let words = user.why.get(&s).map(|w| format!(" ({w})"));
+            format!("{}{}", user.name, words.unwrap_or_default())
+        });
+        say("Used by", used_by.collect());
         say("Mentions", owned(self.names(&of.mentions)));
         let page = |&p: &usize| {
             let word = self
@@ -180,6 +189,9 @@ impl Map<'_> {
                 p.changed.clone(),
             );
         }
+        if !reasons.is_empty() {
+            out.insert(1, format!("Why:{}", reasons.concat()));
+        }
         out.join("\n")
     }
 
@@ -194,6 +206,11 @@ impl Map<'_> {
             "behind": fact.is_behind(),
             "open_tasks": fact.tasks.len(),
         });
+        if !of.why.is_empty() {
+            let name = |t: &usize| self.systems.all[*t].name.clone();
+            let why = of.why.iter().map(|(t, words)| (name(t), words.clone().into()));
+            o["why"] = Json::Object(why.collect());
+        }
         if let Some(w) = &fact.word {
             o["code"] = w.text.to_lowercase().into();
         }
@@ -257,7 +274,10 @@ impl Map<'_> {
         for &s in shown {
             for &t in &self.systems.all[s].uses {
                 if shown.contains(&t) && !within(s, framed(t)) && !within(t, framed(s)) {
-                    out.push_str(&format!("    {} --> {}\n", id(s), id(t)));
+                    let words = self.systems.all[s].why.get(&t);
+                    let words = words.map(|w| format!("|\"{}\"|", said(&on_an_arrow(w).join(" "))));
+                    let words = words.unwrap_or_default();
+                    out.push_str(&format!("    {} -->{words} {}\n", id(s), id(t)));
                 }
             }
         }
