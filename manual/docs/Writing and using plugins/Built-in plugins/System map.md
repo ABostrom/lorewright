@@ -7,7 +7,8 @@ crate: crates/plugins/system-map
 kind: view
 default: "off"
 panels: []
-commands: []
+commands:
+  - "[[lorewright systems]]"
 rules: []
 files: []
 build_steps: []
@@ -45,7 +46,7 @@ a code wiki has a map before anything is done for it. A setting takes a query in
 
 With more than twenty systems there is one arrow between two frames; pointing at a system shows its own.
 
-Command: `systems` (each one and what it uses; `--needs-work`, `--mermaid` for a chart to paste into a
+Command: [[lorewright systems]] (each one and what it uses; `--needs-work`, `--mermaid` for a chart to paste into a
 note, or the name of one for all there is to know about it).
 
 The plugin's README in the repository has the steps for setting it up on a code wiki, written for an

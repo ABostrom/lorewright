@@ -4,8 +4,9 @@ status: done
 summary: "The project's systems: what each belongs to and uses, how its page stands against its code, and how many tasks are open"
 area: "[[The command line]]"
 usage: "lorewright systems [<note>] [--needs-work] [--where <query>] [--mermaid]"
-group: other
+group: find
 writes: "no"
+plugin: "[[System map]]"
 ---
 # lorewright systems
 
@@ -29,11 +30,16 @@ With a note, all there is to know about that one
 ## Examples
 
 ```
-lorewright systems --needs-work --json
+lorewright plugins --on system-map
+lorewright new system "Tide engine"
+lorewright new system Weather --set depends_on="Tide engine"
+lorewright systems
 lorewright systems "Tide engine"
-lorewright systems --where 'tags == gameplay' --mermaid
+lorewright systems --needs-work --json
+lorewright systems --where 'depends_on == [[Tide engine]]' --mermaid
 ```
 
 ## Notes
 
-Global flags: [[Command line basics]].
+Part of the [[System map]] plugin, which is off until a vault switches it on. What is behind its code comes
+from [[Code wiki]], and open tasks from [[Task board]], when those are on. Global flags: [[Command line basics]].
