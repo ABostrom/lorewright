@@ -133,7 +133,10 @@ mod tests {
     use lorewright_core::{Schema, Vault};
 
     fn vault(files: &[(&str, &str)]) -> (Vault, std::path::PathBuf) {
-        let root = std::env::temp_dir().join(format!("lw-lore-rules-{}-{}", std::process::id(), files.len()));
+        // The tests run side by side, each in a folder of its own.
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let nth = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("lw-lore-rules-{}-{nth}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         for (name, text) in files {
@@ -185,6 +188,29 @@ mod tests {
             ("Town", "---\nprovince: \"[[Vale]]\"\n---\n"),
         ]);
         assert_eq!(found(&SelfLink, &v), ["Vale.md: province: [[Vale]] is this note"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn each_is_mended_by_its_own_fix() {
+        use lorewright_core::action::Pick;
+        use lorewright_core::ops::Ops;
+        let (v, root) = vault(&[
+            ("Rest", "---\naliases:\n  - Vale\n  - The Inn\n---\n"),
+            ("Vale", "---\nprovince: \"[[Vale]]\"\n---\n"),
+        ]);
+        let schema = Schema::default();
+        for (rule, fix) in [
+            (&AliasClash as &dyn Rule, "drop-alias"),
+            (&SelfLink as &dyn Rule, "take-off"),
+        ] {
+            let mut out = Vec::new();
+            rule.check(&Cx::new(&v, &schema), &mut out);
+            assert!(out[0].guess, "which one is wrong, only a person knows");
+            let mut ops = Ops::new(&v, None, "t");
+            Pick::named(&out[0], fix).unwrap().run(&mut ops).unwrap();
+            assert!(found(rule, &ops.so_far()).is_empty(), "{fix}");
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 

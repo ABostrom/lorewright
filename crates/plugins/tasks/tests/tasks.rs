@@ -629,6 +629,15 @@ fn a_vault_has_the_columns_it_names() {
             found.len() == 1 && found[0].contains("'Done' is no column"),
             "{found:?}"
         );
+        // It offers each column, and leaves the choice open.
+        let all = check::check(&w.vault(), &w.schema().unwrap());
+        let stray = &all["task in no column"][0];
+        assert!(stray.guess);
+        let ways = action::for_finding(stray).into_iter().map(|a| a.id);
+        assert_eq!(
+            ways.collect::<Vec<_>>(),
+            ["to-to-do", "to-doing", "to-review", "to-shipped"]
+        );
         d.right_click(&card("Colour the tide"), "to:2");
         w.make(&mut d);
         assert_eq!(text(&d, "Colour the tide", "status"), "Review");
