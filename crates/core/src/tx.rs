@@ -10,7 +10,7 @@
 //! one, which runs no plugin code.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -183,17 +183,12 @@ impl<'a> Tx<'a> {
     /// Work out the edits and run the checker over the result, without writing anything.
     pub fn plan(mut self, schema: Option<&Schema>) -> Plan {
         let mut edits = Vec::new();
-        let deleted: Vec<String> = self
-            .staged
-            .iter()
-            .filter(|(_, a)| a.is_none())
-            .map(|(r, _)| r.clone())
-            .collect();
+        let deleted = Paths::of(self.staged.iter().filter(|(_, a)| a.is_none()).map(|(r, _)| r));
         for (rel, after) in std::mem::take(&mut self.staged) {
             // Renaming `larkford` to `Larkford`: on Windows and macOS both names are one file, which
             // already holds the text. Treat the new name as new, so the write isn't dropped and
             // only the old name's delete left (which would delete the note).
-            let before = if after.is_some() && case_twin(&rel, &deleted) {
+            let before = if after.is_some() && deleted.has_twin_of(&rel) {
                 None
             } else {
                 self.first_read(&rel)
@@ -229,10 +224,23 @@ impl<'a> Tx<'a> {
     }
 }
 
-/// Whether `rel` differs from one of `deleted` only in letter case: the same file on a
-/// case-insensitive disk (Windows, macOS).
-fn case_twin(rel: &str, deleted: &[String]) -> bool {
-    deleted.iter().any(|d| d != rel && folded(d) == folded(rel))
+/// Paths, for telling whether another differs from one of them only in letter case: the same file on a
+/// case-insensitive disk (Windows, macOS). Moving a folder asks it of every note in there.
+struct Paths(HashMap<String, Vec<String>>);
+
+impl Paths {
+    fn of<'p>(paths: impl IntoIterator<Item = &'p String>) -> Self {
+        let mut all: HashMap<String, Vec<String>> = HashMap::new();
+        for p in paths {
+            all.entry(folded(p)).or_default().push(p.clone());
+        }
+        Paths(all)
+    }
+
+    fn has_twin_of(&self, rel: &str) -> bool {
+        let same = self.0.get(&folded(rel));
+        same.is_some_and(|same| same.iter().any(|p| p != rel))
+    }
 }
 
 /// A worked-out transaction: look at it, then commit it or drop it.
@@ -293,7 +301,8 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     let (tmp, mut f) = loop {
         // A new random number each time: nobody can put something in its place beforehand.
         let n = std::hash::RandomState::new().hash_one(tries);
-        let tmp = path.with_extension(format!("{n:016x}.lorewright-tmp"));
+        // Not the note's own name with more after it, which could be longer than a disk allows.
+        let tmp = path.with_file_name(format!(".{n:016x}.lorewright-tmp"));
         match std::fs::File::create_new(&tmp) {
             Ok(f) => break (tmp, f),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
@@ -560,12 +569,10 @@ fn put_edits(docs: &Path, edits: &[Edit]) -> Result<(), (std::io::Error, bool)> 
     };
     // New files before old ones go, so that no text is ever nowhere. But where only the case of a name
     // changes, a case-insensitive disk has one file for both, and the old name must go first.
-    let written: Vec<String> = (edits.iter().filter(|e| e.after.is_some()))
-        .map(|e| e.rel.clone())
-        .collect();
+    let written = Paths::of((edits.iter().filter(|e| e.after.is_some())).map(|e| &e.rel));
     let mut order: Vec<&Edit> = edits.iter().collect();
     order.sort_by_key(|e| match e.after {
-        None if case_twin(&e.rel, &written) => 0,
+        None if written.has_twin_of(&e.rel) => 0,
         Some(_) => 1,
         None => 2,
     });
@@ -596,16 +603,11 @@ impl Plan {
         if let Some(book) = &book {
             book.take_back(&self.docs)?;
         }
-        let deleted: Vec<String> = self
-            .edits
-            .iter()
-            .filter(|e| e.after.is_none())
-            .map(|e| e.rel.clone())
-            .collect();
+        let deleted = Paths::of(self.edits.iter().filter(|e| e.after.is_none()).map(|e| &e.rel));
         for e in &self.edits {
             // A case-only rename's new name reads as the old file on a case-insensitive disk;
             // the old name's own check covers it.
-            let twin = e.before.is_none() && case_twin(&e.rel, &deleted);
+            let twin = e.before.is_none() && deleted.has_twin_of(&e.rel);
             if !twin && read_disk(&self.docs, &e.rel) != e.before {
                 return Err(TxError::Conflict(e.rel.clone()));
             }
@@ -902,9 +904,9 @@ impl Journal {
             std::fs::rename(&kept, kept.with_extension("unreadable"))?;
             return Ok(None);
         };
-        let names = |gone: bool| -> Vec<String> {
+        let names = |gone: bool| {
             let some = entry.edits.iter().filter(|e| e.after.is_none() == gone);
-            some.map(|e| e.rel.clone()).collect()
+            Paths::of(some.map(|e| &e.rel))
         };
         let (deleted, written) = (names(true), names(false));
         let rels: Vec<String> = entry.edits.iter().map(|e| e.rel.clone()).collect();
@@ -912,8 +914,8 @@ impl Journal {
         for e in entry.edits {
             // Where only the case of a name changes, either name may read the one file there is: go by how
             // the disk spells it.
-            let new_name = e.before.is_none() && case_twin(&e.rel, &deleted);
-            let old_name = e.after.is_none() && case_twin(&e.rel, &written);
+            let new_name = e.before.is_none() && deleted.has_twin_of(&e.rel);
+            let old_name = e.after.is_none() && written.has_twin_of(&e.rel);
             let now = match new_name || old_name {
                 true if !spelled(&docs.join(&e.rel)) => None,
                 _ => read_disk(docs, &e.rel),
@@ -1177,6 +1179,17 @@ mod tests {
         );
         assert_eq!(journal.undo(&vault).unwrap().label, "first");
         assert!(!root.join("docs/C.md").exists());
+    }
+
+    #[test]
+    fn a_note_with_the_longest_name_a_disk_takes_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("{}.md", "đ".repeat(120));
+        write_atomic(&dir.path().join(&name), "One").unwrap();
+        write_atomic(&dir.path().join(&name), "Two").unwrap();
+        let there: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+        assert_eq!(there.len(), 1);
+        assert_eq!(std::fs::read_to_string(there[0].path()).unwrap(), "Two");
     }
 
     #[test]
