@@ -13,10 +13,6 @@ command and its output, so cost is measured on what an agent would have read.
   lorewright  the Lorewright CLI, reading its --json output (more verbose than its text output,
               so this arm's cost is if anything overstated)
   lorewright-text  the same commands, costed on their text output
-  talon       talon (github.com/seanmozeik/talon), an outside vault CLI built for agents, used
-              the way its own agent guide says: --agent output, read/related/meta/inspect/search.
-              Lexical mode only (--fast): no embedding server. Its graph holds body links only,
-              so typed links in frontmatter reach it only through `meta`.
 
 An arm answers from the outputs alone, with perfect reasoning: the benchmark measures what the
 tools let an agent find and what it costs to read, not how well a model reasons. (A live-agent
@@ -501,13 +497,13 @@ class SavedScript(Grep):
 
 
 class SavedLinks(SavedScript):
-    """Written after the hard set was run, by an adversarial review of the paper: only the reading of links is changed."""
+    """Written after the hard set was run, by an adversarial review: only the reading of links is changed."""
     name = "saved-script-links"
     HELPER = Path(__file__).resolve().parent / "vault_helper_links.py"
 
 
 class SavedFull(SavedScript):
-    """Written after the hard set was run, by an adversarial review of the paper: links, and fields read with PyYAML,
+    """Written after the hard set was run, by an adversarial review: links, and fields read with PyYAML,
     phrases, aliases and tags."""
     name = "saved-script-full"
     HELPER = Path(__file__).resolve().parent / "vault_helper_full.py"
@@ -718,154 +714,15 @@ def lorewright_exe() -> str | None:
     return which("lorewright")
 
 
-# --- talon (an outside tool) ----------------------------------------------------------------
-
-class Talon:
-    """Talon, used as its agent guide (`talon --skill`) says. Each vault is indexed once
-    (`talon --fast sync`) before the tasks, off the record, as Lorewright needs no index."""
-    name = "talon"
-    MAX_CALLS = 400
-
-    def __init__(self, root: Path, exe: str):
-        self.root, self.exe = root, exe
-        self.cfg = Path(root).parent / f".talon-{Path(root).name}.toml"
-        # Talon's own starter config (`talon init`), pointed at this vault.
-        base = Path.home() / ".config" / "talon" / "config.toml"
-        if not base.exists():
-            subprocess.run([exe, "init"], capture_output=True, check=True)
-        db = Path(root).resolve().parent / f".talon-{Path(root).name}.db"
-        text = re.sub(r'(?m)^vault_path = .*$', f'vault_path = "{Path(root).resolve()}"', base.read_text())
-        self.cfg.write_text(re.sub(r'(?m)^db_path = .*$', f'db_path = "{db}"', text))
-        subprocess.run([exe, "-c", str(self.cfg), "--fast", "sync", "--rebuild"], cwd=root,
-                       capture_output=True, check=True)
-
-    def run(self, task) -> Run:
-        r = Run()
-        self.sh = Shell(self.root, r, {f"{q(self.exe)} -c {q(str(self.cfg))}": "talon"})
-        try:
-            r.answer = getattr(self, task.family)(**task.args)
-        except Exception as e:
-            r.failed = f"{type(e).__name__}: {e}"
-        return r
-
-    def t(self, *args) -> dict:
-        out = self.sh(" ".join([q(self.exe), "-c", q(str(self.cfg)), "--agent"] + [q(a) for a in args]))
-        return json.loads(out)
-
-    def meta(self, wheres, fields) -> list[dict]:
-        args = ["meta"]
-        for w in wheres:
-            args += ["--where", w]
-        for f in fields:
-            args += ["--select", f]
-        return self.t(*args, "-n", "65535")["entries"]
-
-    def fields_of(self, note, field) -> list[str]:
-        e = self.meta([f"path ~= **/{note}.md"], [field])
-        return self.plain(e[0]["frontmatter"].get(field, [])) if e else []
-
-    @staticmethod
-    def plain(v) -> list[str]:
-        # meta gives a list's links as bare names but a single link as "[[Name]]".
-        vals = v if isinstance(v, list) else [v] if v else []
-        return [m.group(1) if (m := LINK.fullmatch(str(x).strip())) else str(x) for x in vals]
-
-    def graph(self, note) -> tuple[list, list]:
-        # --agent read gives no link lists; --json does (the guide's advice for metadata).
-        out = self.sh(" ".join([q(self.exe), "-c", q(str(self.cfg)), "--json", "read", q(f"[[{note}]]")]))
-        res = json.loads(out)["data"]["results"]
-        if not res or not res[0].get("found"):
-            return [], []
-        return res[0].get("links", []), res[0].get("backlinks", [])
-
-    def lookup(self, note, field):
-        return frozenset(self.fields_of(note, field))
-
-    def refs(self, note):
-        return frozenset(stem(p) for p in self.graph(note)[1] if stem(p) != note)
-
-    def path(self, a, b):
-        seen, frontier, d = {a.lower()}, [a], 0
-        while frontier and len(self.sh.run.calls) < self.MAX_CALLS:
-            d += 1
-            nxt = []
-            for x in frontier:
-                out, back = self.graph(x)
-                for y in (stem(p) for p in out + back):
-                    if y.lower() == b.lower():
-                        return d
-                    if y.lower() not in seen:
-                        seen.add(y.lower())
-                        nxt.append(y)
-                if len(self.sh.run.calls) >= self.MAX_CALLS:
-                    break
-            frontier = nxt
-        return None
-
-    def neighbourhood(self, note, kind, depth):
-        p = self.meta([f"path ~= **/{note}.md"], [])
-        if not p:
-            return frozenset()
-        near = self.t("related", p[0]["path"], "--direction", "both", "--depth", str(depth))["results"]
-        of_kind = {stem(e["path"]) for e in self.meta([f"components contains {kind}"], [])}
-        return frozenset(stem(r["path"]) for r in near if stem(r["path"]) in of_kind)
-
-    def filter(self, kind, f1, x, f2, y):
-        rows = self.meta([f"components contains {kind}", f"{f1} contains {x}", f"{f2} contains {y}"],
-                         ["components", f1, f2])
-        def has(v, n):
-            return n in self.plain(v)
-        return frozenset(stem(r["path"]) for r in rows
-                         if has(r["frontmatter"].get("components", []), kind)
-                         and has(r["frontmatter"].get(f1, []), x) and has(r["frontmatter"].get(f2, []), y))
-
-    def ancestors(self, note, field, depth):
-        up, frontier = set(), [note]
-        for _ in range(depth):
-            nxt = []
-            for x in frontier:
-                vals = self.fields_of(x, field)
-                nxt += [v for v in vals if v not in up]
-                up |= set(vals)
-            frontier = nxt
-        return others(up, note)
-
-    def missing(self):
-        broken = self.t("inspect", "-n", "65535")["checks"].get("brokenLinks", [])
-        out = set()
-        for b in broken:
-            m = LINK.search(b.get("message", ""))
-            if m:
-                out.add(m.group(1).strip().lower())
-        return frozenset(out)
-
-    def unlinked(self, note):
-        raise NotImplementedError("talon has no command for unlinked mentions")
-
-    def phrase(self, phrase):
-        hits = self.t("--fast", "search", "--mode", "fulltext", f'"{phrase}"', "-n", "65535")["results"]
-        return frozenset(stem(h["path"]) for h in hits)
-
-
-def talon_exe() -> str | None:
-    env = os.environ.get("TALON")
-    if env:
-        return env
-    from shutil import which
-    return which("talon")
-
-
 METHODS = ["naive-grep", "grep", "one-off", "saved-script", "lorewright", "lorewright-text"]
 SCRIPTS = {c.name: c for c in (Naive, Grep, OneOff, SavedScript, OneOffRevised, SavedLinks, SavedFull)}
 REVISED = ["one-off-revised", "saved-script-links", "saved-script-full"]  # written with the hard set's results in hand
 
 
 def make(name: str, root: Path, exe: str | None):
-    """The method of that name, on the vault at `root`. talon, which has to be installed, is by request."""
+    """The method of that name, on the vault at `root`."""
     if name.startswith("lorewright") and not exe:
         raise SystemExit("no lorewright CLI: build it (cargo build --release -p lorewright) or set $LOREWRIGHT")
-    if name == "talon":
-        return Talon(root, talon_exe())
     if name.startswith("lorewright"):
         return {c.name: c for c in (Lorewright, LorewrightText, LorewrightNames, LorewrightShort)}[name](root, exe)
     return SCRIPTS[name](root)

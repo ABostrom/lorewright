@@ -7,7 +7,6 @@
   archive the named datasets (vaults, questions, answers) and MANIFEST.tsv
   try     run methods, or your own tool, on any part of the archive (see lwbench/trial.py)
   score   score answers made elsewhere, such as a model's
-  meaning search by meaning on public question sets (see lwbench/meaning.py)
   quick   a small run that fails if the Lorewright arm is not exactly right (used by CI)
 """
 from __future__ import annotations
@@ -16,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import archive, arms, meaning, perf, report, run, trial
+from . import archive, arms, perf, report, run, trial
 from .profiles import PROFILES
 
 
@@ -54,8 +53,6 @@ def main():
         archive.main(rest)
     elif cmd in ("try", "score"):
         trial.main(rest, scoring=cmd == "score")
-    elif cmd == "meaning":
-        meaning.main(rest)
     elif cmd == "quick":
         return quick(rest)
     elif cmd == "all":

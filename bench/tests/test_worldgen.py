@@ -78,7 +78,7 @@ class Truth(unittest.TestCase):
             self.assertEqual(sorted(x for x in targets if x.lower() not in lower), t["missing"], prof)
 
     def test_alias_links_name_the_note(self):
-        """Obsidian writes an alias link as [[Name|Alias]]; a bare [[Alias]] would be unwritten."""
+        """An alias link is written [[Name|Alias]]; a bare [[Alias]] would be unwritten."""
         for prof, (root, t) in self.vaults.items():
             aliases = {a.lower() for d in t["notes"].values() for a in d["aliases"]}
             for text in self.notes(root).values():

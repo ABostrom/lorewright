@@ -1,7 +1,0 @@
-{
- "lorewright": "built from the commit that added this folder (after 2.0.25-pre.171)",
- "skill_tokens": 1626,
- "reference_tokens": 14844,
- "tokenizer": "o200k_base (gpt-tokenizer)",
- "note": "lorewright-short only, on the standard and the hard set. Made with the earlier results in hand: a check, not a fresh score."
-}
