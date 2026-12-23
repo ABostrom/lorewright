@@ -46,4 +46,3 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p lorewright-core -p lorewright --no-fail-fast
-      - run: cargo test -p lorewright --test kills -- --nocapture

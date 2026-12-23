@@ -2092,14 +2092,7 @@ fn build_scripts(root: &std::path::Path) -> Res<()> {
         Err(_) => Config::default(),
     };
     for s in cfg.steps {
-        let (sh, flag) = if cfg!(windows) {
-            ("cmd", "/C")
-        } else {
-            ("sh", "-c")
-        };
-        let st = std::process::Command::new(sh)
-            .arg(flag)
-            .arg(&s.run)
+        let st = shell(&s.run)
             .current_dir(root)
             .status()
             .map_err(|e| format!("{}: {e}", s.name))?;
@@ -2109,6 +2102,25 @@ fn build_scripts(root: &std::path::Path) -> Res<()> {
         println!("{}: ok", s.name);
     }
     Ok(())
+}
+
+/// `line`, to run as it stands in the system's own shell.
+#[cfg(windows)]
+fn shell(line: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut c = std::process::Command::new("cmd");
+    // As an argument its quotes would arrive with backslashes, which cmd takes for text. With /S cmd
+    // drops the outer pair and nothing else.
+    c.raw_arg(format!("/S /C \"{line}\""));
+    c
+}
+
+/// `line`, to run as it stands in the system's own shell.
+#[cfg(not(windows))]
+fn shell(line: &str) -> std::process::Command {
+    let mut c = std::process::Command::new("sh");
+    c.arg("-c").arg(line);
+    c
 }
 
 fn cmd_settings(cx: &Ctx, only: Option<&str>, set: &[String], reset: bool) -> Res<ExitCode> {
