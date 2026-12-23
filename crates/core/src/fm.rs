@@ -199,11 +199,14 @@ pub(crate) fn tidy(raw: &str) -> std::borrow::Cow<'_, str> {
     out.join("\n").into()
 }
 
-/// `line` with each quoted part that holds an escaped quote put in the other kind of quotes, where it
-/// has none of those.
+/// `line` with each quoted part that holds an escaped quote put in the other kind of quotes. Where it has
+/// some of those too, a value that is read whole (the field's own, or a list item) keeps its quotes and
+/// loses only the escapes: `scalar` takes off the outer pair and looks no further.
 fn requoted(line: &str) -> String {
     let mut out = String::new();
     let mut at = 0;
+    let value = bullet(line).unwrap_or(line.trim());
+    let inline = value.starts_with('[');
     for (from, to) in quoted(line) {
         let inner = &line[from + 1..to - 1];
         let plain = match line.as_bytes()[from] {
@@ -212,13 +215,21 @@ fn requoted(line: &str) -> String {
             _ => (inner.replace("\\\\", "\0").replace("\\\"", "\"")).replace('\0', "\\"),
         };
         let other = if line.as_bytes()[from] == b'\'' { '"' } else { '\'' };
-        if plain != inner && !plain.contains(other) && !(other == '"' && plain.contains('\\')) {
-            out.push_str(&line[at..from]);
-            out.push(other);
-            out.push_str(&plain);
-            out.push(other);
-            at = to;
+        if plain == inner {
+            continue;
         }
+        let quote = if !plain.contains(other) && !(other == '"' && plain.contains('\\')) {
+            other
+        } else if inline || &line[from..to] == value {
+            line[from..].chars().next().unwrap_or(other)
+        } else {
+            continue; // in a field inside this one, which is read again by itself
+        };
+        out.push_str(&line[at..from]);
+        out.push(quote);
+        out.push_str(&plain);
+        out.push(quote);
+        at = to;
     }
     out + &line[at..]
 }
@@ -242,12 +253,14 @@ fn quoted(line: &str) -> Vec<(usize, usize)> {
         }
         let from = i;
         i += 1;
-        while i < b.len() && b[i] != q {
-            i += if q == b'"' && b[i] == b'\\' { 2 } else { 1 };
-            // `''` is a quote inside single quotes.
-            while q == b'\'' && b[i.min(b.len())..].starts_with(b"''") {
-                i += 2;
-            }
+        while i < b.len() {
+            // `''` is a quote inside single quotes, `\"` one inside double quotes.
+            i += match b[i] {
+                b'\'' if q == b'\'' && b.get(i + 1) == Some(&q) => 2,
+                b'\\' if q == b'"' => 2,
+                c if c == q => break,
+                _ => 1,
+            };
         }
         if i >= b.len() {
             break; // never closed: no quote
@@ -731,6 +744,31 @@ mod tests {
             scalar(&get(&set(text, "e", &given), "e").unwrap()),
             "Who's there: Vel"
         );
+    }
+
+    #[test]
+    fn a_value_with_both_kinds_of_quotes_comes_back_as_given() {
+        for given in [
+            r#"The mill's "big" wheel: turns"#,
+            r"The mill's C:\wheel: turns",
+            r#"[[The Mill's "Big" Wheel]]"#,
+            r#"'Tis "late": go"#,
+        ] {
+            let list = Value::List(vec![given.into(), "x: y".into(), given.into()]);
+            let text = set("---\na: 1\n---\n", "a", &Value::Scalar(given.into()));
+            let text = set(&text, "b", &list);
+            let n = crate::note::Note::parse("A.md".into(), &text);
+            assert_eq!(n.value("a"), Some(given), "{text}");
+            assert_eq!(n.values("b"), [given, "x: y", given], "{text}");
+            assert_eq!(scalar(&get(&text, "a").unwrap()), given);
+            // Writing back what was read changes nothing.
+            let again = Value::Scalar(n.value("a").unwrap().into());
+            assert_eq!(set(&text, "a", &again), text);
+        }
+        let text = "---\na:\n  b: 'It''s \"so\": yes'\nc: ['It''s \"so\"', d]\n---\n";
+        let n = crate::note::Note::parse("A.md".into(), text);
+        assert_eq!(scalar(&nested(n.field("a").unwrap())[0].1), "It's \"so\": yes");
+        assert_eq!(n.values("c"), ["It's \"so\"", "d"]);
     }
 
     #[test]
