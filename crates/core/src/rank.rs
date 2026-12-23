@@ -30,6 +30,20 @@ const COMMON: &[&str] = &[
     "whose", "why", "with", "you",
 ];
 
+/// Text run together for longer than any word is data: a picture kept in the note, a drawing's code.
+/// There can be megabytes of it, and nobody searches for a piece of it by its first letters.
+const DATA: usize = 200;
+
+/// `text` without what is data in it.
+fn without_data(text: &str) -> std::borrow::Cow<'_, str> {
+    let is_data = |w: &str| w.len() > DATA && w.is_ascii();
+    if text.len() <= DATA || !text.split(' ').any(is_data) {
+        return text.into();
+    }
+    let words = text.split(' ').filter(|w| !is_data(w));
+    words.collect::<Vec<_>>().join(" ").into()
+}
+
 /// Hand `with` each of `text`'s words, lowercased and without apostrophes, as [`fold`] has them. The
 /// words of a whole vault go through here, so none is a string of its own.
 fn each_word(text: &str, mut with: impl FnMut(&str)) {
@@ -142,7 +156,7 @@ impl Index {
     /// Count `text`'s words for note `i`; gives how many there were.
     fn add(&mut self, i: usize, text: &str, by: f32) -> f32 {
         let mut count = 0.0;
-        each_word(text, |w| {
+        each_word(&without_data(text), |w| {
             count += 1.0;
             let id = match self.vocabulary.get(w) {
                 Some(id) => *id,
@@ -550,5 +564,14 @@ mod tests {
         assert_eq!(v.notes[found.lines[0].note].stem, "Mills");
         assert_eq!(v.notes[found.close[0].note].stem, "Millford");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_picture_kept_in_a_note_is_not_words() {
+        let picture = "iVBORw0KGgo+AAAA/".repeat(40);
+        let text = format!("![x](data:image/png;base64,{picture}) by the mill");
+        assert_eq!(words(&without_data(&text)), ["by", "the", "mill"]);
+        let river = "川の流れる町".repeat(40);
+        assert_eq!(without_data(&river), river);
     }
 }

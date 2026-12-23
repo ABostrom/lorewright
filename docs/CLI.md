@@ -3,7 +3,9 @@
 The same core as the app. Every change is planned in memory, checked, then written in one go or not
 at all, and lands in the journal (`lorewright undo` takes it back; so does Ctrl Alt Z in the app).
 Run it from the vault's folder, or pass `--root <path>`. Notes live in the folder's `docs/` when it has
-one, else anywhere in it: both layouts work for every command. In a folder that holds several projects, or
+one, else anywhere in it: both layouts work for every command. In a vault made elsewhere, a `docs/` that is one
+folder of many, or that holds a website and no notes, is not taken for the place, and `init` notes that down in
+`.lorewright/vault.toml` (`notes = "."`, or `"docs"`). In a folder that holds several projects, or
 is a folder inside a vault, a command says so; one that changes notes does nothing until `--root` names the
 folder to work in.
 

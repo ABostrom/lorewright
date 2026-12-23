@@ -44,10 +44,48 @@ fn is_hidden(name: &str) -> bool {
     name.starts_with('.')
 }
 
-/// Where the notes of the vault at `root` are.
+/// Says where a vault's notes are, when it has a `docs/` that isn't the place: `notes = "."`.
+pub const WHERE_NOTES_ARE: &str = ".lorewright/vault.toml";
+
+/// Where the notes of the vault at `root` are: its `docs/`, or `root` itself. Many a vault made
+/// elsewhere has a `docs` folder that is one of many, or holds the website made from it.
 pub fn docs_of(root: &Path) -> PathBuf {
     let docs = root.join("docs");
-    if docs.is_dir() { docs } else { root.to_path_buf() }
+    if docs.is_dir() && notes_in_docs(root, &docs) {
+        docs
+    } else {
+        root.to_path_buf()
+    }
+}
+
+fn notes_in_docs(root: &Path, docs: &Path) -> bool {
+    let said = std::fs::read_to_string(root.join(WHERE_NOTES_ARE)).ok();
+    let said = said.and_then(|t| t.parse::<toml::Table>().ok());
+    if let Some(said) = said.as_ref().and_then(|t| t.get("notes")?.as_str()) {
+        return !matches!(said, "." | "./" | "");
+    }
+    // A vault with traits and no word on it has its notes in docs/, as every one did at first.
+    if root.join(".types").is_dir() {
+        return true;
+    }
+    // Obsidian keeps its own folder at the top of a vault. Only whether it is there is looked at.
+    if root.join(".obsidian").is_dir() && !docs.join(".obsidian").is_dir() {
+        return false;
+    }
+    let is_note = |e: &walkdir::DirEntry| e.path().extension().is_some_and(|x| x == "md");
+    let mut files = shown_files(docs).peekable();
+    files.peek().is_none() || files.any(|e| is_note(&e)) || !shown_files(root).any(|e| is_note(&e))
+}
+
+/// The files under a folder, but for those in hidden folders.
+fn shown_files(folder: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
+    WalkDir::new(folder)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0 || !e.file_type().is_dir() || !is_hidden(&e.file_name().to_string_lossy())
+        })
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
 }
 
 impl Vault {
@@ -732,6 +770,48 @@ mod resolve_tests {
         assert_eq!(to("B/Near.md"), ["B/Vel.md", "A/Vel.md"]);
         assert_eq!(to("Two.md"), ["B/Vel.md"]);
         assert_eq!(to("Lost.md"), ["B/Near.md"]);
+    }
+
+    #[test]
+    fn a_docs_folder_is_the_notes_only_when_it_is_meant_to_be() {
+        let notes = |files: &[&str]| {
+            let d = tempfile::tempdir().unwrap();
+            for rel in files {
+                let p = d.path().join(rel);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(
+                    p,
+                    if rel.ends_with("vault.toml") {
+                        "notes = \".\""
+                    } else {
+                        ""
+                    },
+                )
+                .unwrap();
+            }
+            Vault::open(d.path()).unwrap().notes.len()
+        };
+        assert_eq!(notes(&["docs/A.md", "README.md", "src/b.md"]), 1);
+        assert_eq!(
+            notes(&["docs/index.html", "Soup.md", "Mains/Pie.md"]),
+            2,
+            "a website"
+        );
+        assert_eq!(
+            notes(&["docs/A.md", "B.md", ".obsidian/app.json"]),
+            2,
+            "one folder of many"
+        );
+        assert_eq!(notes(&["docs/A.md", "B.md", "docs/.obsidian/app.json"]), 1);
+        assert_eq!(
+            notes(&["docs/A.md", "B.md", ".obsidian/app.json", ".types/x.toml"]),
+            1
+        );
+        assert_eq!(
+            notes(&["docs/A.md", "B.md", ".types/x.toml", ".lorewright/vault.toml"]),
+            2
+        );
+        assert_eq!(notes(&["docs/map.png", "README.md", ".types/x.toml"]), 0);
     }
 
     #[test]

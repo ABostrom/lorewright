@@ -273,13 +273,13 @@ impl<'a> Ops<'a> {
             .to_string()
     }
 
-    /// Stage new text for a note, bumping `updated:` if it changed.
+    /// Stage new text for a note, bumping `updated:` if it changed and holds a day.
     fn put(&mut self, rel: &str, text: String) -> Result<(), String> {
         let old = self.text(rel).ok();
         if old.as_deref() == Some(text.as_str()) {
             return Ok(());
         }
-        let text = if fm::get(&text, "updated").is_some() {
+        let text = if fm::get(&text, "updated").is_some_and(|v| fm::takes_day(&v)) {
             fm::set(&text, "updated", &Value::Scalar(self.today.clone()))
         } else {
             text
@@ -1734,6 +1734,32 @@ mod tests {
             n.contains("| [[Grey Vale\\|the vale]] | ![[Grey Vale#Borders]] |"),
             "{n}"
         );
+    }
+
+    #[test]
+    fn only_a_plain_day_is_brought_up_to_date() {
+        let root = fixture("stamped");
+        for (name, was) in [
+            ("Inn", "2024-01-05"),
+            ("Mill", "2024-01-05T17:47"),
+            ("Ford", "Friday, Jan 5"),
+        ] {
+            let text = format!("---\nupdated: {was}\n---\nBy [[Greyvale]].\n");
+            std::fs::write(root.join(format!("docs/{name}.md")), text).unwrap();
+        }
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "rename");
+        ops.rename("Greyvale", "Vale", false).unwrap();
+        ops.plan().commit(Gate::Warn, None).unwrap();
+        let today = super::today();
+        for (name, now) in [
+            ("Inn", &*today),
+            ("Mill", "2024-01-05T17:47"),
+            ("Ford", "Friday, Jan 5"),
+        ] {
+            let text = read(&root, &format!("{name}.md"));
+            assert_eq!(text, format!("---\nupdated: {now}\n---\nBy [[Vale]].\n"));
+        }
     }
 
     #[test]

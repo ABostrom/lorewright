@@ -18,6 +18,7 @@ mod value;
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use lorewright_core::crash;
@@ -27,7 +28,7 @@ use lorewright_core::types::{Schema, TypeView};
 use lorewright_core::vault::{Target, Vault};
 use lorewright_core::visibility::{Trust, for_reader};
 
-use pages::World;
+use pages::{Read, World};
 use value::{Date, Row};
 
 /// Seconds east of Greenwich. The programs that know the computer's own zone say so.
@@ -64,6 +65,9 @@ pub struct Reader<'a> {
     trust: Trust,
     /// What they may read, worked out for the first query.
     readable: OnceCell<Cow<'a, Vault>>,
+    /// What its queries have read of that so far. Reading it afresh for each note with a query makes a
+    /// website of a few hundred such notes take minutes.
+    read: OnceCell<Rc<Read>>,
     /// Whether the blocks plugins draw are left as they are written.
     leaves_live: bool,
 }
@@ -74,6 +78,7 @@ impl<'a> Reader<'a> {
             whole: vault,
             trust,
             readable: OnceCell::new(),
+            read: OnceCell::new(),
             leaves_live: false,
         }
     }
@@ -123,7 +128,8 @@ impl<'a> Reader<'a> {
             .map_or(0, |d| d.as_secs() as i64);
         let vault = self.readable.get_or_init(|| for_reader(self.whole, self.trust));
         let this = this.and_then(|i| vault.index_of(&self.whole.notes[i].rel));
-        let mut world = World::new(vault, this, here(now));
+        let read = self.read.get_or_init(|| Read::new(vault));
+        let mut world = World::new(vault, read.clone(), this, here(now));
         world.whole = (self.trust != Trust::Full).then_some(self.whole);
         let live = if self.leaves_live {
             Vec::new()

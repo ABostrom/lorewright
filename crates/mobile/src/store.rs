@@ -27,11 +27,23 @@ fn safe(path: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_)))
 }
 
+/// Whether a repository's notes are its `docs/` alone, as the desktop app decides it
+/// ([`lorewright_core::vault::docs_of`]).
+fn notes_in_docs(files: &BTreeMap<String, String>) -> bool {
+    let under = |folder: &str| files.keys().any(|p| p.starts_with(folder));
+    let note_in = |docs: bool| (files.keys()).any(|p| p.ends_with(".md") && p.starts_with("docs/") == docs);
+    if !under("docs/") || files.contains_key(lorewright_core::vault::WHERE_NOTES_ARE) {
+        return false;
+    }
+    let obsidian_above = under(".obsidian/") && !under("docs/.obsidian/");
+    under(".types/") || !(obsidian_above || (!note_in(true) && note_in(false)))
+}
+
 impl State {
-    /// What to keep of a repository's files. Notes come from `docs/` when there is one, as in the
-    /// desktop app, and never from hidden folders.
+    /// What to keep of a repository's files. Notes come from `docs/` when that is where
+    /// they are, and never from hidden folders.
     pub fn of(repo: &str, commit: &str, files: BTreeMap<String, String>) -> Self {
-        let docs = files.keys().any(|p| p.starts_with("docs/"));
+        let docs = notes_in_docs(&files);
         let hidden = |p: &str| p.split('/').any(|s| s.starts_with('.'));
         let ext = |p: &str| {
             p.rsplit_once('.')

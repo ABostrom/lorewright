@@ -39,9 +39,10 @@ impl Watch {
         .map_err(|e| log::warn!("file watching off: {e}"))
         .ok()?;
         // Without a docs/ folder the notes are anywhere in the vault.
-        let folders = match root.join("docs").is_dir() {
-            true => vec![root.join("docs"), root.join(".types")],
-            false => vec![root.to_path_buf()],
+        let docs = lorewright_core::vault::docs_of(root);
+        let folders = match docs == root {
+            true => vec![docs],
+            false => vec![docs, root.join(".types")],
         };
         for p in folders {
             if p.is_dir()
