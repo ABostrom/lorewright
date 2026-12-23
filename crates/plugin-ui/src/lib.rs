@@ -112,8 +112,8 @@ pub trait Host: 'static {
     fn run_warned(&self, label: &str, f: Change<'_>, cx: &mut App) -> Result<String, String> {
         self.run(label, f, cx)
     }
-    /// The checker's findings for one note, by its path: (kind, message, only a warning).
-    fn findings<'a>(&self, _rel: &str, _cx: &'a App) -> &'a [(&'static str, String, bool)] {
+    /// The checker's findings for one note, by its path.
+    fn findings<'a>(&self, _rel: &str, _cx: &'a App) -> &'a [Problem] {
         &[]
     }
     /// The vault's saved views (`.lorewright/queries.toml`), which one the content browser has
@@ -132,11 +132,25 @@ pub trait Host: 'static {
     }
 }
 
+/// Something the checker found, as the app shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// [`lorewright_core::check::Finding::id`].
+    pub id: String,
+    pub kind: &'static str,
+    pub message: String,
+    pub warning: bool,
+    /// What the button to mend it says; None when nothing here can.
+    pub fix: Option<String>,
+}
+
 /// One of the app's own note dialogs, for [`Host::ask`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     /// The New note dialog, starting like the note at this path if one is given.
     NewNote { like: Option<String> },
+    /// The ways to mend a problem, by its id.
+    Fix(String),
     /// The quick new-note box with this typed in (`Name`, or `trait: Name`).
     NewNamed(String),
     /// The quick new-note box, making the note in this folder.

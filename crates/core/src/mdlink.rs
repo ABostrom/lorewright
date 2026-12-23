@@ -340,9 +340,57 @@ pub fn to_wikilinks(text: &str, heading: impl Fn(&str, &str) -> Option<String>) 
     out + &text[at..]
 }
 
+/// A heading as an address has it: `Second part` is `second-part`.
+fn slug(heading: &str) -> String {
+    let words = crate::note::plain_links(heading).to_lowercase();
+    let kept = words
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'));
+    kept.map(|c| if c == ' ' { '-' } else { c }).collect()
+}
+
+/// `text` with the links that `to` picks out leading to the path and heading it gives; a part that is
+/// None stays as it is written.
+pub(crate) fn led_anew(
+    text: &str,
+    to: impl Fn(&MdLink) -> Option<(Option<String>, Option<String>)>,
+) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for l in md_links(text) {
+        let Some((path, heading)) = to(&l) else { continue };
+        if let Some(path) = path {
+            let angled = text[..l.dest.start].ends_with('<');
+            out.push_str(&text[at..l.dest.start]);
+            out.push_str(&if angled { path } else { encode(&path) });
+            at = l.dest.end;
+        }
+        if let Some(heading) = heading.filter(|_| l.anchor.is_some()) {
+            let from = l.dest.end + 1; // past the `#`
+            let len = text[from..].find([')', '>', ' ', '\n']).unwrap_or(0);
+            out.push_str(&text[at..from]);
+            out.push_str(&slug(&heading));
+            at = from + len;
+        }
+    }
+    out + &text[at..]
+}
+
+/// `text` with the links that `ours` picks out gone, and the words they showed left.
+pub(crate) fn unlinked(text: &str, ours: impl Fn(&MdLink) -> bool) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for l in md_links(text).iter().filter(|l| ours(l)) {
+        out.push_str(&text[at..l.range.start]);
+        out.push_str(&text[l.text.clone()]);
+        at = l.range.end;
+    }
+    out + &text[at..]
+}
+
 /// Whether the rest of the link's line has a `|`: in a table row, the link's own must be escaped.
 /// Escaping it elsewhere does no harm.
-fn in_table(text: &str, link: &Range<usize>) -> bool {
+pub(crate) fn in_table(text: &str, link: &Range<usize>) -> bool {
     let start = text[..link.start].rfind('\n').map_or(0, |i| i + 1);
     let end = text[link.end..].find('\n').map_or(text.len(), |i| link.end + i);
     text[start..link.start].contains('|') || text[link.end..end].contains('|')

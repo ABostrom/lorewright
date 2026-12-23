@@ -169,6 +169,12 @@ impl Details {
                 cx.ask("new-note", Props::new().with("like", *rel));
                 Ok(())
             }
+            ["mend", id] => {
+                if let Some(p) = cx.findings().iter().find(|p| p.id == *id) {
+                    cx.mend(p);
+                }
+                Ok(())
+            }
             ["link", rel, from, line, said] => {
                 let line = line.parse().unwrap_or(0);
                 let target = form::name_in_link(cx.vault, rel);
@@ -388,7 +394,14 @@ impl Panel for Details {
             body.push(section("Problems"));
             body.extend(cx.findings().iter().map(|p| {
                 let colour = if p.warning { "warning" } else { "danger" };
-                column([small(&p.kind).colour(colour), text(&p.message)]).gap(2.)
+                let told = column([small(&p.kind).colour(colour), text(&p.message)]).gap(2.);
+                if p.fix.is_empty() {
+                    return told;
+                }
+                let mend = button(key(&["mend", &p.id]), &p.fix)
+                    .small()
+                    .tip("See what this changes before it is made");
+                column([told, row([mend])]).gap(4.)
             }));
         }
 

@@ -209,6 +209,7 @@ impl PluginPanels {
             editor: panels.editor.clone(),
             settings: panels.settings.clone(),
             plugins_page: panels.plugins_page.clone(),
+            problems: panels.problems.clone(),
             plugins: panels.plugins.clone(),
         };
         for s in self.seats.iter().filter(|s| !s.on) {

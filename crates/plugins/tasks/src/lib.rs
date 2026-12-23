@@ -14,13 +14,14 @@ mod panel;
 mod write;
 
 use lorewright_core::action::{Action, ActionCx, with_selection};
-use lorewright_core::check::{Cx, Finding, Level, Rule};
+use lorewright_core::check::{Cx, Finding, Fix, Level, Rule, slug};
 use lorewright_core::note;
 use lorewright_core::ops::Ops;
 use lorewright_panel::PanelSpec;
 use lorewright_parts::{count, name_of as named, title_case};
 use lorewright_plugin::config::{Setting, SettingKind};
 use lorewright_plugin::contract::{Contract, Seat};
+use lorewright_plugin::manifest::leak;
 use lorewright_plugin::{CheckRule, Command, Info, Kind, Plugin, note_view};
 use lorewright_tasks_api::{FINISH, LIST, TASKS, Tasks, Which, names};
 
@@ -178,10 +179,21 @@ impl Rule for Strays {
                 let why = format!(
                     "status '{status}' is no column of the board ({all}), so the card is under {shown}"
                 );
-                out.push(Finding::new(&card.task.note, why));
+                let mut f = Finding::new(&card.task.note, why).guess();
+                f.fixes = board
+                    .columns
+                    .iter()
+                    .map(|c| put_under(&card.task.note, c))
+                    .collect();
+                out.push(f);
             }
         }
     }
+}
+
+fn put_under(note: &str, column: &str) -> Fix {
+    let name = leak(&format!("to-{}", slug(column)));
+    Fix::new(name, note, "set", "status", column)
 }
 
 /// Tasks that wait for each other, so none can ever start.

@@ -5502,6 +5502,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-plugin",
  "regex",
+ "tempfile",
 ]
 
 [[package]]

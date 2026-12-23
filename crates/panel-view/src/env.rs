@@ -74,7 +74,10 @@ impl Env {
     pub fn findings(&self, rel: &str, cx: &App) -> Vec<Found> {
         let found = self.host.findings(rel, cx).iter();
         found
-            .map(|(kind, message, warning)| Found::new(*kind, message.clone(), *warning))
+            .map(|p| {
+                let shown = Found::new(p.kind, p.message.clone(), p.warning);
+                shown.fix(p.id.clone(), p.fix.clone().unwrap_or_default())
+            })
             .collect()
     }
 

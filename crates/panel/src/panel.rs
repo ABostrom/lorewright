@@ -313,6 +313,11 @@ pub struct Found {
     pub message: String,
     /// Only a warning.
     pub warning: bool,
+    /// What its button to mend it says; empty when nothing Lorewright knows can. [`Cx::mend`] shows what
+    /// there is to pick from.
+    pub fix: String,
+    /// Its id, which stays the same for as long as the problem does.
+    pub id: String,
 }
 
 impl Found {
@@ -321,7 +326,15 @@ impl Found {
             kind: kind.into(),
             message: message.into(),
             warning,
+            ..Default::default()
         }
+    }
+
+    /// The same, with a way to mend it: the finding's id, and what the button says.
+    pub fn fix(mut self, id: impl Into<String>, label: impl Into<String>) -> Found {
+        self.id = id.into();
+        self.fix = label.into();
+        self
     }
 }
 
@@ -442,6 +455,11 @@ impl<'a> Cx<'a> {
     /// What the checker last found in the open note, by every rule that is on.
     pub fn findings(&self) -> &'a [Found] {
         &self.around.findings
+    }
+
+    /// Show the ways to mend something the checker found, for the user to see and pick from.
+    pub fn mend(&mut self, found: &Found) {
+        self.ask("fix", Props::new().with("finding", found.id.clone()));
     }
 
     /// The vault's saved views, which one is loaded, and the last one removed.

@@ -126,21 +126,37 @@ pub struct Finding {
     pub timed_out: bool,
 }
 
-/// One way to mend a finding: a single field edit on one note.
+/// One way to mend a finding: a small edit, written as data so that it can be shown before it is made.
+/// Usually it is on one field of one note, but see [`Fix::OPS`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]
 pub struct Fix {
-    /// What the user picks: `list-it`, `link-back`, `unlist`.
+    /// What the user picks: `list-it`, `link-back`, `unlist`. Different for each fix of a finding.
     pub name: &'static str,
     /// The note to edit (vault path).
     pub rel: String,
-    /// `add`, `set` or `remove`.
+    /// One of [`Fix::OPS`].
     pub op: &'static str,
     pub field: String,
     pub value: String,
 }
 
 impl Fix {
+    /// What a fix can do to its note:
+    ///
+    /// - `add`, `set`, `remove`: put `value` in `field`, or take it out;
+    /// - `relink`: links written `field` lead to `value` instead (`Name`, `Name#Heading`);
+    /// - `unlink`: links in the text written `field` come off, and their words stay;
+    /// - `write`: write the note called `value` that it links to, as a note with the trait `field`. With no
+    ///   trait the user is asked for one;
+    /// - `rename`: call it `value`;
+    /// - `retype`: it has the trait `value` in place of `field`, either of which may be empty.
+    ///
+    /// A fix with another op, from a plugin made for a later Lorewright, is left out.
+    pub const OPS: &'static [&'static str] = &[
+        "add", "set", "remove", "relink", "unlink", "write", "rename", "retype",
+    ];
+
     pub fn new(
         name: &'static str,
         rel: impl Into<String>,
@@ -156,6 +172,11 @@ impl Fix {
             value: value.into(),
         }
     }
+
+    /// Whether the user has to say something first: what kind of note to write.
+    pub fn asks(&self) -> bool {
+        self.op == "write" && self.field.is_empty()
+    }
 }
 
 impl Finding {
@@ -170,6 +191,18 @@ impl Finding {
             crashed: false,
             timed_out: false,
         }
+    }
+
+    /// The same, with a way to mend it.
+    pub fn fix(mut self, fix: Fix) -> Self {
+        self.fixes.push(fix);
+        self
+    }
+
+    /// The same, with its fixes left for someone to pick ([`Finding::guess`]).
+    pub fn guess(mut self) -> Self {
+        self.guess = true;
+        self
     }
 
     /// The finding that stands in for a rule that broke.

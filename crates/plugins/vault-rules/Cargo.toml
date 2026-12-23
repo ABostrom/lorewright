@@ -9,3 +9,6 @@ license.workspace = true
 lorewright-core = { path = "../../core" }
 lorewright-plugin = { path = "../../plugin" }
 regex.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

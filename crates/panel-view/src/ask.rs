@@ -222,6 +222,7 @@ impl PanelView {
             "move" => note.map(ui::Ask::Move),
             "delete" => note.map(ui::Ask::Delete),
             "move-folder" => folder.map(ui::Ask::MoveFolder),
+            "fix" => props.text("finding").map(|id| ui::Ask::Fix(id.into())),
             _ => None,
         };
         match ask {

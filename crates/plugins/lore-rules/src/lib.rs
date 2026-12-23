@@ -5,7 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use lorewright_core::check::{Cx, Finding, Level, Rule};
+use lorewright_core::check::{Cx, Finding, Fix, Level, Rule};
+use lorewright_core::fm::is_list;
 use lorewright_core::note::{links, scalar};
 use lorewright_core::vault::Target;
 use lorewright_plugin::{CheckRule, Info, Kind, Plugin};
@@ -65,10 +66,8 @@ impl Rule for AliasClash {
                 if let Some(&j) = by_name.get(&key)
                     && j != i
                 {
-                    out.push(Finding::new(
-                        &n.rel,
-                        format!("alias '{a}' is the name of {}", notes[j].rel),
-                    ));
+                    let why = format!("alias '{a}' is the name of {}", notes[j].rel);
+                    out.push(drop_alias(Finding::new(&n.rel, why), &a));
                 }
                 by_alias.entry(key).or_default().push((i, a));
             }
@@ -80,13 +79,17 @@ impl Rule for AliasClash {
                     .filter(|(j, _)| j != i)
                     .map(|(j, _)| notes[*j].rel.as_str())
                     .collect();
-                out.push(Finding::new(
-                    &notes[*i].rel,
-                    format!("alias '{a}' is also an alias of {}", others.join(", ")),
-                ));
+                let why = format!("alias '{a}' is also an alias of {}", others.join(", "));
+                out.push(drop_alias(Finding::new(&notes[*i].rel, why), a));
             }
         }
     }
+}
+
+/// The alias may be wanted on the other note instead, so this waits for someone to pick it.
+fn drop_alias(f: Finding, alias: &str) -> Finding {
+    let fix = Fix::new("drop-alias", &f.rel, "remove", "aliases", alias);
+    f.fix(fix).guess()
 }
 
 /// A frontmatter field that links the note to itself (`province:` naming the province).
@@ -107,7 +110,16 @@ impl Rule for SelfLink {
                 }
                 for t in links(raw) {
                     if cx.vault.resolve(&t) == Some(Target::Note(i)) {
-                        out.push(Finding::new(&n.rel, format!("{field}: [[{t}]] is this note")));
+                        let mut f = Finding::new(&n.rel, format!("{field}: [[{t}]] is this note")).guess();
+                        if is_list(raw) {
+                            let link = format!("[[{t}]]");
+                            f = f.fix(Fix::new("take-off", &n.rel, "remove", field, link));
+                        } else if links(raw).len() == 1
+                            && raw.trim().trim_matches(['"', '\'']).starts_with("[[")
+                        {
+                            f = f.fix(Fix::new("take-off", &n.rel, "set", field, ""));
+                        }
+                        out.push(f);
                     }
                 }
             }
