@@ -4,6 +4,7 @@ body = ["Appearance", "Personality", "History"]
 colour = { dark = "#7FB2E5", light = "#2160A0" }
 
 [fields]
+house = { type = "link", to = ["house"], note = "the family they belong to" }
 affiliation = { type = "list<link>", to = ["faction"] }
 location = { type = "link", to = ["region", "settlement"], place = true }
 living_status = { type = "enum", values = ["living", "deceased", "unknown"] }
@@ -19,3 +20,14 @@ spouse = { inverse = "character.spouse" }
 parents = { inverse = "character.children" }
 friends = { inverse = "character.friends" }
 rivals = { inverse = "character.rivals" }
+
+# Lists shown under every character, never written in the notes; the Tables plugin draws them. To switch
+# one off, put `off = true` under its title.
+[[views]]
+title = "What happened to them"
+table = """
+from: event
+via: participants
+sort: date
+columns: date, location
+"""

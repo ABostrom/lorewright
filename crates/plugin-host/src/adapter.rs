@@ -932,6 +932,7 @@ impl Parts {
                         spec.takes = p.takes.clone();
                         spec.keys = Box::leak(keys.into_boxed_slice());
                         spec.was = leak_list(&p.was);
+                        spec.block = leak(&p.block);
                         spec
                     }
                 })

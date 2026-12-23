@@ -85,6 +85,7 @@ pub struct PluginPanels {
 impl PluginPanels {
     /// Every panel the plugins offer, none of them made yet, known to the dock by name.
     pub fn new(host: Rc<LoreHost>, redraw: Rc<dyn Fn(&mut App)>, cx: &mut App) -> Self {
+        cx.set_global(panels::HostForNotes(host.clone()));
         let mut me = PluginPanels {
             host,
             seats: Vec::new(),

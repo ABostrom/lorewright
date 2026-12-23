@@ -36,6 +36,18 @@ pub struct Env {
     pub shows_views: bool,
     /// The folder that keeps how panels were left; None keeps nothing.
     pub keeps: Option<PathBuf>,
+    /// It stands in a note, in place of a block of its text: as tall as what it shows, on the note's
+    /// own ground.
+    pub inline: Option<Inline>,
+}
+
+/// The block a panel in a note stands for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inline {
+    /// What is between its fences.
+    pub text: String,
+    /// The path of the note.
+    pub note: String,
 }
 
 impl Env {

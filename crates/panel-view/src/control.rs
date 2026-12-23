@@ -238,6 +238,8 @@ impl PanelView {
         let hint = node.props.text("placeholder").unwrap_or_default().to_string();
         let mode = node.props.text("mode").unwrap_or("text");
         let seq = self.seq;
+        let mut ahead = None;
+        let new = !self.controls.inputs.contains_key(&node.key);
         if !self.controls.inputs.contains_key(&node.key) {
             let key = node.key.clone();
             let on = move |v: &mut Self, ev: &InputEvent, window: &mut Window, cx: &mut Context<Self>| {
@@ -258,6 +260,11 @@ impl PanelView {
             };
             if node.props.flag("focus") {
                 self.controls.wants_focus = Some(node.key.clone());
+                // Keys typed in a table's cell before its box was there.
+                let mut typed = self.lists.values_mut().filter_map(|l| l.grid.typed.take());
+                if let Some((_, text)) = typed.next() {
+                    ahead = Some(text);
+                }
             }
             let new = TextBox {
                 state,
@@ -296,6 +303,24 @@ impl PanelView {
         }
         if input.draft.given(&value, seq) && input.text(cx) != value {
             input.set_text(&value, window, cx);
+        }
+        let typed = ahead.is_some();
+        let ahead = ahead.filter(|t| *t != value);
+        if let Some(text) = &ahead {
+            input.set_text(text, window, cx);
+        }
+        // Typing on a cell goes on after what was typed; opening it is to write it anew.
+        if new
+            && node.props.text("style") == Some("plain")
+            && let TextState::Line(s) = &input.state
+        {
+            s.update(cx, |s, cx| {
+                let end = s.value().len();
+                s.set_selected_range(if typed { end..end } else { 0..end }, cx);
+            });
+        }
+        if let Some(text) = ahead {
+            self.send_text(&node.key, text, false, cx);
         }
     }
 
