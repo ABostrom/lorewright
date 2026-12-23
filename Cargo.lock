@@ -5176,6 +5176,7 @@ dependencies = [
  "lorewright-sync-api",
  "lorewright-sync-plugin",
  "lorewright-tables",
+ "lorewright-tasks",
  "lorewright-ties",
  "lorewright-timeline",
  "lorewright-vault-rules",
@@ -5321,6 +5322,27 @@ dependencies = [
  "lorewright-plugin",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-tasks"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-tasks-api",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-tasks-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-plugin",
+ "serde",
 ]
 
 [[package]]

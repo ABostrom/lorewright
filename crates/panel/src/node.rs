@@ -108,8 +108,8 @@ macro_rules! widgets {
 widgets! {
     // Layout
     "row": "Children side by side; `wrap` onto more lines. `stack-under`: in fewer pixels than this they go one under another at full width, whatever their own `width`" ["wrap", "stack-under"];
-    "column": "Children one under another" [];
-    "scroll" (keyed): "Children one under another, scrolled when they don't fit; `axis`: y, x or both" ["axis"];
+    "column": "Children one under another; `fit` as for scroll" ["fit"];
+    "scroll" (keyed): "Children one under another, scrolled when they don't fit; `axis`: y, x or both. `fit`: only as tall as what is in it, up to the room there is" ["axis", "fit"];
     "stack": "Children on top of one another; each may be pinned with `at`: top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right" [];
     "split" (keyed): "Two children with a divider the user drags; `axis`: x or y; `size`: the first one's to start with" ["axis", "size"];
     "group" (keyed): "A titled section the user folds; `folded` to start with" ["title", "folded"];

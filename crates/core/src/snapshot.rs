@@ -36,6 +36,8 @@ pub struct Snapshot {
     /// Code blocks that are views of the vault, with whose they are.
     pub live_blocks: Vec<(&'static str, LiveBlock)>,
     pub completers: Vec<(&'static str, Completer)>,
+    /// Reads a running plugin's setting, by its id and the setting's key.
+    pub setting: Option<fn(&str, &str) -> Option<String>>,
     /// The plugin host's own part (exporters, contracts, settings...). The core only carries it,
     /// so that it is swapped together with the rest.
     pub host: Option<Arc<dyn Any + Send + Sync>>,

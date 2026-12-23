@@ -330,7 +330,13 @@ mod tests {
         labels.sort();
         assert_eq!(
             labels,
-            ["Show in browser", "Show in graph", "Show in table", "Show on map"]
+            [
+                "Show in browser",
+                "Show in graph",
+                "Show in table",
+                "Show on map",
+                "Show on the task board"
+            ]
         );
         now_shown(all().iter().collect());
         let timeline = takers().into_iter().find(|t| t.view.0 == "TimelineView");

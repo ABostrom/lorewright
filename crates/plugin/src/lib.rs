@@ -1722,6 +1722,7 @@ impl Plugins {
             renderers,
             live_blocks: live_blocks(&on),
             completers: owned(&on, |p| p.completions()),
+            setting: Some(config::value),
             host: None,
         };
         Installed {

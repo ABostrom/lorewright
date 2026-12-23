@@ -546,6 +546,11 @@ impl Driver {
         self.send(Event::VaultChanged);
     }
 
+    /// The vault as the panel sees it, with the changes made so far.
+    pub fn vault(&self) -> &Vault {
+        &self.vault
+    }
+
     /// Answer a request the panel is waiting on.
     pub fn done(&mut self, key: &str, result: Result<&str, &str>) {
         self.send(Event::done(key, result.map(Answer::new).map_err(str::to_string)));
@@ -623,11 +628,6 @@ impl Driver {
     /// What the panel asked for since this was last called.
     pub fn asked(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.requests)
-    }
-
-    /// The vault as it is after the changes so far.
-    pub fn vault(&self) -> &Vault {
-        &self.vault
     }
 
     pub fn tree(&self) -> &Node {

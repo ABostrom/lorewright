@@ -1098,6 +1098,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-tasks"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-tasks-api",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lorewright-tasks-api"
+version = "0.1.0"
+dependencies = [
+ "lorewright-plugin",
+ "serde",
+]
+
+[[package]]
 name = "lorewright-ties"
 version = "0.1.0"
 dependencies = [
@@ -1916,6 +1936,14 @@ version = "2.0.0"
 dependencies = [
  "lorewright-plugin-kit",
  "lorewright-tables",
+]
+
+[[package]]
+name = "tasks"
+version = "2.0.0"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-tasks",
 ]
 
 [[package]]
