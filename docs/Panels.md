@@ -163,6 +163,11 @@ Everything that isn't the app asks the plugin for the block as Markdown: give th
 A block says what it shows with the keys `crates/note-block` reads (`from`, `via`, `where`, `sort`,
 `group`, `title`), and a view adds its own. Use it, so that blocks are all written alike.
 
+A block that is a canvas takes three lines. Pass it through `lorewright_parts::in_a_note`, which sets `fit`: the
+canvas is as tall as its picture at the width of the note, and the wheel scrolls the note over it. Put what is known
+of the chosen thing under it with `under`, and a form to fill in in a `dialog`, since there is no side. **Open as
+tab** hands the panel of its own a query with `cx.hand`. The system map and Conversations do all of this.
+
 ## Looking like the others
 
 The built-in panels are put together from the same few pieces, so that they look and behave alike:
@@ -234,6 +239,9 @@ is on screen, and the second click of a double click lands on the same shape.
 
 Split what changes often from what doesn't: a map's painted picture, its places and the editing
 handles are three layers, so moving a handle asks only for the last one again.
+
+With `fit`, a canvas has no view of its own to pan or zoom: it is drawn whole, as wide as there is room for and
+never larger than life.
 
 ## Testing
 

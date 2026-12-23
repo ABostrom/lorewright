@@ -745,6 +745,12 @@ impl Board {
         ([at(x, y), at(x + sw, y + sh)], out)
     }
 
+    /// The corners of all of it.
+    pub fn whole(&self) -> [Point; 2] {
+        const ROOM: f64 = 14.;
+        [at(-ROOM, -ROOM), at(self.width + ROOM, self.height + ROOM)]
+    }
+
     /// Everything on it, with `part` and `line` standing out: the one chosen, and the part that is in.
     pub fn shapes(&self, part: Option<usize>, line_: Option<usize>) -> Vec<Shape> {
         let part_key = |p: usize| Spot::Part(self.parts[p]).key();

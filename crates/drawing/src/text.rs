@@ -35,6 +35,22 @@ pub fn bold(text: &str, size: f64) -> f64 {
     width(text, size) * 1.07
 }
 
+/// `text`, or as much of it as fits in `most` with an ellipsis after it.
+pub fn cut(text: &str, size: f64, most: f64, strong: bool) -> String {
+    let wide = |t: &str| if strong { bold(t, size) } else { width(t, size) };
+    if wide(text) <= most {
+        return text.into();
+    }
+    let mut kept = text.to_string();
+    while kept.pop().is_some() {
+        let short = format!("{}…", kept.trim_end());
+        if wide(&short) <= most {
+            return short;
+        }
+    }
+    "…".into()
+}
+
 /// `text` in lines no wider than `most`, but for a single word that is.
 pub fn wrap(text: &str, size: f64, most: f64) -> Vec<String> {
     let mut out = Vec::new();

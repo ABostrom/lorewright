@@ -187,8 +187,22 @@ fn fields(sel: &Selection, i: usize) -> (serde_json::Map<String, Value>, serde_j
     (fields, links)
 }
 
-/// The `json` format: one document a game engine or script can load.
+/// The `json` format: one document a game engine or script can load. A picture in a text is there in words.
 pub fn to_json(sel: &Selection) -> Value {
+    let mut out = document(sel);
+    for n in out["notes"].as_array_mut().into_iter().flatten() {
+        in_words(n);
+    }
+    out
+}
+
+fn in_words(note: &mut Value) {
+    if let Some(text) = note["text"].as_str() {
+        note["text"] = json!(lorewright_drawing::in_words(text));
+    }
+}
+
+fn document(sel: &Selection) -> Value {
     let mut traits = BTreeSet::new();
     let queries = lorewright_dataview::Reader::new(sel.vault, sel.audience);
     let notes: Vec<Value> = sel
@@ -240,11 +254,12 @@ pub fn bundle(sel: &Selection) -> Value {
             None
         }
     }
-    let mut b = to_json(sel);
+    let mut b = document(sel);
     if let Some(notes) = b["notes"].as_array_mut() {
         for n in notes {
             let html = render::to_html(n["text"].as_str().unwrap_or(""), &Exported);
             n["html"] = json!(html);
+            in_words(n);
         }
     }
     b

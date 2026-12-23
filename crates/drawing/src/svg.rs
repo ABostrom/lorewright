@@ -21,6 +21,9 @@ fn colour(name: &str) -> &str {
         "muted" => "var(--muted,currentColor)",
         "accent" => "var(--accent,currentColor)",
         "link" => "var(--link,currentColor)",
+        // Pages have none of their own for these: ones that can be read on light and dark.
+        "warning" => "var(--warning,#c07a1c)",
+        "success" => "var(--success,#4f9a55)",
         "danger" => "var(--missing,currentColor)",
         "background" => "var(--bg,none)",
         "surface" => "var(--panel,none)",

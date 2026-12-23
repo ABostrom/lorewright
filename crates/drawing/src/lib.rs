@@ -174,6 +174,46 @@ impl Drawing {
     }
 }
 
+/// What a panel draws on its canvas as a picture that stands still, for the same block in a note where there
+/// is no app: `from` and `to` are the canvas's corners. What shows only while something is pointed at is
+/// left out, and words that have a width are cut to it. `leads` says where a shape's key leads
+/// ([`NOTE`] and a name, or a web address), and with None it leads nowhere.
+pub fn still(shapes: Vec<Shape>, [from, to]: [Point; 2], leads: impl Fn(&str) -> Option<String>) -> Drawing {
+    const LOOKS: &[&str] = &[
+        "anchor", "arrow", "dash", "fill", "italic", "opacity", "outline", "rounded", "scales", "strong",
+    ];
+    let shown = shapes.into_iter().filter(|s| !s.props.flag("only-near"));
+    let shapes = shown.map(|mut s| {
+        for p in &mut s.points {
+            (p.x, p.y) = (p.x - from.x, p.y - from.y);
+        }
+        s.key = leads(&s.key).unwrap_or_default();
+        if let Some(room) = s.props.number("width") {
+            s.text = text::cut(&s.text, f64::from(s.size), room, s.props.flag("strong"));
+        }
+        let looks = |p: &String| LOOKS.contains(&p.as_str());
+        s.props = s.props.into_iter().filter(|(p, _)| looks(p)).collect();
+        s
+    });
+    Drawing::new(to.x - from.x, to.y - from.y, shapes)
+}
+
+/// `md` with what each drawing in it is about in its place, for a reader that has no pictures.
+pub fn in_words(md: &str) -> String {
+    let open = format!("```{LANGUAGE}\n");
+    let mut out = String::with_capacity(md.len());
+    let mut rest = md;
+    while let Some((before, after)) = rest.split_once(&open) {
+        let Some((code, tail)) = after.split_once("\n```") else {
+            break;
+        };
+        out.push_str(before);
+        out.push_str(&Drawing::read(code).map_or_else(String::new, |d| d.about));
+        rest = tail;
+    }
+    out + rest
+}
+
 /// The points of a smooth line that starts and ends at the ends of `points` and is drawn towards the
 /// others (a B-spline, as Mermaid's lines are).
 pub fn curve(points: &[Point]) -> Vec<Point> {
@@ -246,6 +286,32 @@ mod tests {
         for bad in ["", "{}", "{\"w\":0,\"h\":1,\"shapes\":[]}"] {
             assert_eq!(Drawing::read(bad), None);
         }
+    }
+
+    #[test]
+    fn a_canvas_stands_still_in_a_note() {
+        let shapes = vec![
+            rect(at(10, 10), at(50, 30))
+                .key("part:1")
+                .prop("hover-fill", "hover"),
+            label(at(12, 20), "A name much too long for its box")
+                .key("part:2")
+                .prop("width", 60),
+            line([at(0, 0), at(9, 9)], 1.).prop("only-near", true),
+        ];
+        let d = still(shapes, [at(10, 10), at(90, 50)], |k| {
+            (k == "part:1").then(|| "note:Mill".into())
+        });
+        assert_eq!((d.width, d.height, d.shapes.len()), (80., 40., 2));
+        assert_eq!(
+            (d.shapes[0].points[0], d.shapes[0].key.as_str()),
+            (at(0, 0), "note:Mill")
+        );
+        assert!(d.shapes[0].props.get("hover-fill").is_none());
+        assert!(d.shapes[1].text.ends_with('…') && d.shapes[1].key.is_empty());
+        assert!(text::width(&d.shapes[1].text, 12.) <= 60.);
+        let md = format!("Before\n\n{}\n\nAfter", d.about("A map of the mill").markdown());
+        assert_eq!(in_words(&md), "Before\n\nA map of the mill\n\nAfter");
     }
 
     #[test]
