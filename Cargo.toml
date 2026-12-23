@@ -15,6 +15,7 @@ members = [
     "crates/note-block",
     "crates/panel",
     "crates/panel-view",
+    "crates/parts",
     "crates/pictures",
     "crates/plugin",
     "crates/plugin-host",

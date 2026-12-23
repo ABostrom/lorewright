@@ -1,8 +1,12 @@
 //! The contract `lorewright.tasks`: a vault's tasks, and how each one stands. The Task board plugin
 //! answers it from the notes with the `task` trait, so that a plugin with its own view of a page can
-//! show what is still to be done there.
+//! show what is still to be done there. [`line`] draws one as a line to tick off, the same everywhere.
 //!
 //! End a struct written out with `..Default::default()`: in later versions they may gain fields.
+
+mod line;
+
+pub use line::{date, day, line, names, waits};
 
 use lorewright_plugin::contract::Function;
 use serde::{Deserialize, Serialize};

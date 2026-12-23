@@ -6,8 +6,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use lorewright_drawing::curve;
 use lorewright_drawing::layout::{Chart, End, Node, Rect, Tie, Way as Along, through_the_gaps};
+use lorewright_drawing::look::{self, CHOSEN, PLAIN};
 use lorewright_drawing::text::{self, LINE};
-use lorewright_panel::{Point, Shape, at, label, line, rect};
+use lorewright_panel::{Point, Shape, at, line, rect};
 
 use crate::hear::{Beat, Conversation, Here, Line, Part, Told, Way};
 
@@ -157,9 +158,9 @@ fn words<'a>(text: &'a str, hue: &'a str) -> Words<'a> {
     }
 }
 
-/// How wide it is. The table of widths isn't for bold.
 fn wide(t: &str, size: f64, strong: bool) -> f64 {
-    text::width(t, size) * if strong { 1.07 } else { 1. }
+    let of = if strong { text::bold } else { text::width };
+    of(t, size)
 }
 
 /// One card as it is drawn: from its own top left corner.
@@ -172,13 +173,10 @@ struct Card {
 
 impl Card {
     fn line(&mut self, x: f64, middle: f64, w: &Words, size: f64, key: &str) {
-        let s = label(at(x, middle), w.text)
+        let s = look::words(at(x, middle), w.text, size)
             .key(key)
-            .size(size as f32)
             .colour(w.hue)
-            .prop("anchor", "left")
-            .prop("strong", w.strong)
-            .prop("scales", true);
+            .prop("strong", w.strong);
         self.shapes.push(s);
     }
 
@@ -392,12 +390,13 @@ fn card(part: &Part, left: &[String], look: &Look) -> Card {
     }
     card.height += PAD - 1.;
     foot(&mut card, &part.ways);
-    let mut face = rect(at(0., 0.), at(WIDE, card.height))
-        .key(&key)
-        .fill("surface")
-        .colour("border");
-    face = face.prop("rounded", 6).prop("scales", true);
-    card.shapes.insert(0, face);
+    let all = Rect {
+        x1: WIDE,
+        y1: card.height,
+        ..Default::default()
+    };
+    card.shapes
+        .insert(0, look::face(&all, "surface", PLAIN).key(&key));
     card
 }
 
@@ -753,20 +752,10 @@ impl Board {
         let mut arrows: Vec<&Arrow> = self.arrows.iter().collect();
         arrows.sort_by_key(|a| lit(a));
         let arrow = |a: &&Arrow| {
-            let (hue, width, opacity) = match lit(a) {
-                true => ("accent", 1.8, 1.),
-                false => ("muted", 1.3, 0.65),
-            };
-            line(a.points.iter().copied(), width)
-                .colour(hue)
-                .prop("arrow", "end")
-                .prop("opacity", opacity)
-                .prop("scales", true)
-                .prop("hover-colour", "accent")
-                .prop(
-                    "near",
-                    vec![part_key(a.from), part_key(a.to), Spot::Way(a.way).key()],
-                )
+            look::arrow(a.points.iter().copied(), lit(a)).prop(
+                "near",
+                vec![part_key(a.from), part_key(a.to), Spot::Way(a.way).key()],
+            )
         };
         let mut out: Vec<Shape> = arrows.iter().map(arrow).collect();
         for (heading, r, shapes) in &self.cards {
@@ -786,7 +775,7 @@ impl Board {
                     s.props.set("hover-fill", "accent");
                 }
                 if chosen && i == 0 {
-                    s = s.colour("accent").size(2.);
+                    s = s.colour(CHOSEN.0).size(CHOSEN.1);
                 }
                 out.push(s);
             }

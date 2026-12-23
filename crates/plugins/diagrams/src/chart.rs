@@ -1,6 +1,7 @@
 //! Drawing a flowchart: how big its boxes are, where the [layout] puts them, and the shapes.
 
 use lorewright_drawing::layout::{self, Chart, Rect, crossing};
+use lorewright_drawing::look::ROUNDED;
 use lorewright_drawing::{Drawing, curve, text};
 use lorewright_panel::{Point, Shape};
 use lorewright_panel::{at, circle, line, rect};
@@ -120,7 +121,7 @@ fn draw_box(n: &Node, size: &Sized, m: Point, out: &mut Vec<Shape>) {
     let mut words_at = m;
     match n.outline {
         Outline::Bare => {}
-        Outline::Rect => own.push(rounded(5.)),
+        Outline::Rect => own.push(rounded(ROUNDED)),
         Outline::Rounded => own.push(rounded(12.)),
         Outline::Stadium => own.push(rounded(h / 2.)),
         Outline::Subroutine => {

@@ -48,13 +48,14 @@ marked when that page falls behind.
 ## In the app
 
 **System map** draws it all. Point at a system to light up what it uses and what uses it. Click one to
-see the files that changed, its open tasks and its pages, beside the map; double-click to open its page.
+see the files that changed, its open tasks and its pages, beside the map; double-click to open its
+note, or Ctrl and a click for a new tab.
 
-- **Needs work** leaves only what is behind its code or has open tasks. The box beside it narrows the
-  map by a query.
+- **Needs work** leaves only what is behind its code or has open tasks. **Narrow**, beside it, takes words
+  or a query.
 - **Mentions** adds a dashed arrow for any other link in a page's text: a good list of what may be missing.
 - **Mark as checked** writes the commit checked out into the page's `verified_at`. Read the page against
-  its code first. A tick finishes a task.
+  its code first. A tick finishes a task. Ctrl Z takes either back.
 - With more than twenty systems there is one arrow between two frames, not one for each pair of
   systems. Pointing at a system shows its own, with their words. On a smaller map the words are always
   there.

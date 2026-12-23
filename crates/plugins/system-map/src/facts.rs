@@ -9,8 +9,8 @@ use lorewright_plugin::contract::{Problem, Seat, Use};
 use lorewright_tasks_api::{FINISH, LIST, Task, Which};
 use serde::{Deserialize, Serialize};
 
-use crate::count;
 use crate::model::{System, Systems};
+use lorewright_parts::count;
 
 pub fn uses() -> Vec<Use> {
     vec![

@@ -163,6 +163,25 @@ Everything that isn't the app asks the plugin for the block as Markdown: give th
 A block says what it shows with the keys `crates/note-block` reads (`from`, `via`, `where`, `sort`,
 `group`, `title`), and a view adds its own. Use it, so that blocks are all written alike.
 
+## Looking like the others
+
+The built-in panels are put together from the same few pieces, so that they look and behave alike:
+
+- `crates/parts` has the bar above and the foot below, the side that tells about the thing chosen, the
+  heading and **Open as tab** of a block in a note, the **Narrow** box (words, or a query), **Open note**
+  with its menu, and Ctrl Z.
+- `crates/drawing` lays out boxes and arrows, and its `look` draws them: their corners, their colours, and
+  what is chosen.
+- `crates/fields` has a box to edit each type of field.
+
+And these habits:
+
+- A click chooses a thing and says what is known of it; a double click opens it. On a link or a card, the middle
+  button, or Ctrl and a click, opens the note in a new tab.
+- Ctrl Z, outside a text box, takes back the last change made in that panel, and a notice says what it was.
+  So name a change for what it did and to what: `Saves lose the weather to Done`.
+- One word for one thing: **Open note**, **Narrow**, **Open as tab**.
+
 ## How it is drawn
 
 `crates/panel-view` draws the tree. What it does when a panel doesn't say:

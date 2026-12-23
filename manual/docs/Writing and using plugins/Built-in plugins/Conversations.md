@@ -18,7 +18,7 @@ traits:
 summary: Branching conversations as notes, with who hears each line and what they learn from it
 covers:
   - crates/plugins/conversations/**
-verified_at: 4cce5ba7f4df440ef5224df8275fd20d8b9fbd87
+verified_at: ba1b71023786a0a86e655228585dec8081bf27e9
 ---
 # Conversations
 
@@ -93,10 +93,10 @@ or something false and green for the truth. **Script** shows the same from top t
 - Click a line to see who hears it and who doesn't. Click a choice to go to the part it leads to.
 - **Hear it as** somebody, and the board has only what they hear. Beside it is what they learn, say and miss.
 - Double-click a line to edit it, or click it and press **Edit**. A line you add goes after the one chosen, or
-  at the end of the part. **Add a part** asks what the choice that leads to it is called.
+  at the end of the part. Double-click a part's name to open the note there. **Add a part** asks what the choice that leads to it is called.
 - Somebody new who speaks is added to `present`. For people who come and go, write `enters::`, `leaves::` and `listens::` lines in the note.
 
-It changes only the lines you change, and undo takes each change back.
+It changes only the lines you change, and Ctrl Z takes each change back.
 
 ## On the command line
 
