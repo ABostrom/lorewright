@@ -6,6 +6,7 @@ note, go back, then do it again with no connection. Screenshots go in shots/.
 """
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -111,33 +112,56 @@ def search_and_read(tag):
     shot(f"{tag}-note")
 
 
+def reaches(host, port=443):
+    """Whether the phone gets an answer from there."""
+    look = ["adb", "shell", f"nc -w 3 {host} {port} < /dev/null"]
+    return subprocess.run(look, capture_output=True, timeout=120).returncode == 0
+
+
 def online():
-    """A phone that has only just started may not have its connection yet."""
-    for _ in range(20):
-        if subprocess.run(["adb", "shell", "nc -w 3 api.github.com 443 < /dev/null"], capture_output=True, timeout=120).returncode == 0:
-            return print("ok: the phone's connection", flush=True)
-        time.sleep(3)
+    """A phone that has only just started may not have its connection yet, and now and then an
+    emulator starts with one that leads nowhere: then switch it off and on."""
+    for again in range(3):
+        for _ in range(7):
+            if reaches("api.github.com"):
+                return print("ok: the phone's connection", flush=True)
+            time.sleep(3)
+        print("the phone has no way to GitHub: its connection off and on", flush=True)
+        for state in ("enable", "disable"):
+            adb("shell", "cmd", "connectivity", "airplane-mode", state)
+            time.sleep(5)
     print("not sure the phone has a connection; carrying on", flush=True)
 
 
+def who_reaches_what():
+    """For the log, when GitHub couldn't be reached: is it this machine, the phone, or the app?"""
+    for host in ("api.github.com", "raw.githubusercontent.com", "example.com", "1.1.1.1"):
+        try:
+            socket.create_connection((host, 443), 5).close()
+            here = "yes"
+        except OSError as e:
+            here = f"no ({e})"
+        print(f"{host}: this machine {here}, the phone {'yes' if reaches(host) else 'no'}")
+    print(adb("shell", "ip addr; ip route show table all | head -20; getprop | grep -i dns", check=False).decode(errors="replace"))
+
+
 def open_vault():
-    """As the app asks of a person, try again when GitHub couldn't be reached: the machine this
-    runs on can be without it for a few minutes."""
+    """As the app asks of a person, try again when GitHub couldn't be reached."""
     unreached = lambda i: i[0].startswith("Can't reach GitHub")
     opened = words("Everything")
-    for tries_left in reversed(range(8)):
+    for tries_left in (2, 1, 0):
         if not unreached(wait("an answer from GitHub", lambda i: opened(i) or unreached(i), 180)):
             return
         if tries_left:
-            time.sleep(30)
+            time.sleep(20)
             tap(wait("the button to try again", words("Open vault")))
             time.sleep(3)  # the last answer is still on screen
     log = adb("logcat", "-d", "-s", "RustStdoutStderr").decode(errors="replace").splitlines()
     print("Why:", *[line for line in log if "https://" in line], sep="\n")
+    who_reaches_what()
     shot("failed")
-    phone = adb("shell", "nc -w 5 api.github.com 443 < /dev/null && echo yes", check=False)
-    said = "The phone reaches it, so look at the app" if b"yes" in phone else "Nor can the phone itself: run the job again"
-    sys.exit(f"FAILED: the app couldn't reach GitHub in eight tries. {said}")
+    at_fault = "The phone does, so look at the app" if reaches("api.github.com") else "Nor can the phone: run the job again"
+    sys.exit(f"FAILED: the app couldn't reach GitHub in three tries. {at_fault}")
 
 
 def leaving():
