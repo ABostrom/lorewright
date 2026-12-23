@@ -4,8 +4,11 @@
 use std::path::Path;
 
 use lorewright_code_wiki_api::{CODE_WIKI, STANDING, Standing, Stands};
+use lorewright_core::visibility::Trust;
 use lorewright_core::{Schema, Vault, check};
-use lorewright_panel::{Answer, Click, Driver, Event, Request, Saved, Shape};
+use lorewright_dataview::Reader;
+use lorewright_drawing::Drawing;
+use lorewright_panel::{Answer, Click, Driver, Event, Props, Request, Saved, Shape};
 use lorewright_plugin::contract::Contract;
 use lorewright_plugin::{CommandCx, Disk, Info, JobCx, Kind, Plugin, Plugins, Settings};
 use lorewright_system_map::SYSTEM_MAP;
@@ -641,6 +644,153 @@ fn a_system_with_no_links_and_groups_that_use_each_other_are_found() {
         assert_eq!(
             groups[0].1,
             "Ashore, World use each other: Harbour uses Tides, Weather uses Harbour"
+        );
+    });
+}
+
+/// The panel in a note, as a block that says this.
+fn block(w: &World, note: &str, says: &str) -> Driver {
+    let spec = SYSTEM_MAP.panels().remove(0);
+    let shared = Props::new()
+        .with("block", says)
+        .with("note", format!("Systems/{note}.md"));
+    let mut d = Driver::reopen(spec.make, Saved::default().with(shared), w.vault(), w.schema());
+    w.look(&mut d);
+    d
+}
+
+/// The names on a map in a note.
+fn names(d: &Driver) -> Vec<&str> {
+    let known = [
+        "The weather",
+        "Tides",
+        "Save system",
+        "World",
+        "Ship",
+        "Crew",
+        "At sea",
+        "at sea",
+    ];
+    let all = d.shapes("map").into_iter().map(|s| s.text.as_str());
+    let mut all: Vec<&str> = all.filter(|t| known.contains(t)).collect();
+    all.sort_unstable();
+    all
+}
+
+#[test]
+fn a_block_shows_the_map_in_a_note() {
+    let w = World::game();
+    w.on(|| {
+        let mut d = block(&w, "Weather", "title: What it touches\nnear: 1");
+        assert_eq!(names(&d), ["Save system", "The weather", "Tides", "World"]);
+        assert!(
+            d.shows("What it touches") && d.shows("3 systems"),
+            "{:?}",
+            d.words()
+        );
+        // The note's own system stands out, and nothing is said of any until one is clicked.
+        assert_eq!(face(&d, "Weather").colour, "accent");
+        assert!(d.find("open:Systems/Weather.md").is_none());
+        d.send(click("Tides"));
+        assert!(d.find("open:Systems/Tides.md").is_some());
+        d.click("shut");
+        assert!(d.find("open:Systems/Tides.md").is_none());
+        // Its tab has the same ones.
+        d.asked();
+        d.click("tab");
+        let asked = d.asked();
+        let [Request::Hand { to, query }] = &asked[..] else {
+            panic!("{asked:?}")
+        };
+        assert_eq!(to, "system-map.map");
+        let mut whole = w.panel();
+        whole.send(Event::Query(query.clone()));
+        assert_eq!(names(&whole), names(&d));
+
+        assert_eq!(names(&block(&w, "Weather", "")).len(), 7, "all of it");
+        assert_eq!(
+            names(&block(&w, "World", "via: part_of")),
+            ["The weather", "Tides", "World"]
+        );
+        assert_eq!(
+            names(&block(&w, "Fog banks", "where: name == Ship")),
+            ["Ship", "at sea"]
+        );
+        for (says, why) in [
+            ("near: far", "how many steps"),
+            ("mentions: maybe", "yes or no"),
+            ("sort: name", "no key “sort”"),
+        ] {
+            let d = block(&w, "Weather", says);
+            assert!(
+                d.words().iter().any(|t| t.contains(why)),
+                "{says}: {:?}",
+                d.words()
+            );
+        }
+        let d = block(&w, "Fog banks", "near: 1");
+        assert!(
+            d.words().iter().any(|t| t.contains("this isn't one")),
+            "{:?}",
+            d.words()
+        );
+    });
+}
+
+/// What readers trusted this far get for a block in a note: the words on the picture, and where it leads.
+fn printed(w: &World, reader: Trust, note: &str, says: &str) -> (Vec<String>, Vec<String>) {
+    let vault = w.vault();
+    let at = vault.index_of(&format!("Systems/{note}.md")).unwrap();
+    let md = Reader::new(&vault, reader).draw(&format!("```system-map\n{says}\n```\n"), Some(at));
+    let code = md.lines().find(|l| l.starts_with("{\"w\""));
+    let Some(d) = code.and_then(Drawing::read) else {
+        return (vec![md], Vec::new());
+    };
+    let mut to: Vec<String> = d
+        .shapes
+        .iter()
+        .map(|s| s.key.clone())
+        .filter(|k| !k.is_empty())
+        .collect();
+    to.dedup();
+    let words = d.shapes.into_iter().map(|s| s.text).filter(|t| !t.is_empty());
+    (words.chain([d.about]).collect(), to)
+}
+
+#[test]
+fn a_page_has_the_map_as_a_picture_without_what_is_kept_from_its_reader() {
+    let mut notes = GAME.to_vec();
+    notes.push((
+        "Systems/Secret war",
+        "components: [system]\npublish: false\ndepends_on: \"[[Tides]]\"",
+    ));
+    notes.push(("Systems/Hidden isles", "publish: false"));
+    notes.push((
+        "Systems/Caves",
+        "components: [system]\npart_of: \"[[Hidden isles]]\"\ndepends_on: \"[[Secret war]]\"",
+    ));
+    let w = World::of(&notes);
+    w.on(|| {
+        let (all, to) = printed(&w, Trust::Full, "Weather", "");
+        for shown in ["The weather", "Secret war", "Hidden isles"] {
+            assert!(all.iter().any(|t| t == shown), "{shown}: {all:?}");
+        }
+        assert!(to.contains(&"note:Weather".to_string()), "{to:?}");
+        // How a system stands today isn't for a page that is written once.
+        assert!(!all.iter().any(|t| t.contains("changed")), "{all:?}");
+
+        let (seen, to) = printed(&w, Trust::Public, "Weather", "");
+        assert!(
+            seen.iter().any(|t| t == "Caves") && seen.iter().any(|t| t == "at sea"),
+            "{seen:?}"
+        );
+        let said = format!("{seen:?} {to:?}");
+        assert!(!said.contains("Secret") && !said.contains("Hidden"), "{said}");
+        assert!(
+            seen.last()
+                .unwrap()
+                .contains("The weather uses Save system, Tides."),
+            "{seen:?}"
         );
     });
 }

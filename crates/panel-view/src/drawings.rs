@@ -68,12 +68,7 @@ impl MarkdownPlugin for Drawings {
         });
         let (w, h) = (found.drawing.width, found.drawing.height);
         let pressed = canvas.clone();
-        let sheet = div()
-            .w_full()
-            .max_w(px(w as f32))
-            .min_w(px((w * LEAST) as f32))
-            .aspect_ratio((w / h) as f32)
-            .mx_auto()
+        let sheet = sheet(w, h, w)
             // A press on a box that leads somewhere is for the box: in Live mode one anywhere else
             // starts typing.
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -89,6 +84,17 @@ impl MarkdownPlugin for Drawings {
             .child(sheet)
             .into_any_element()
     }
+}
+
+/// The room for a picture of this size that is drawn no wider than `most`: as wide as there is room for, and
+/// no smaller than can be read.
+pub(crate) fn sheet(width: f64, height: f64, most: f64) -> Div {
+    div()
+        .w_full()
+        .max_w(px(most as f32))
+        .min_w(px((width * LEAST).min(most) as f32))
+        .aspect_ratio((width / height) as f32)
+        .mx_auto()
 }
 
 fn hash(text: &str) -> u64 {

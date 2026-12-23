@@ -331,6 +331,12 @@ fn contracts(&self) -> Vec<Contract> {
 
 `seat.vault` holds only what the reader may see. Draw nothing when there is nothing to show.
 
+A panel that draws on a canvas gives the same shapes as a picture: `lorewright_drawing::still`, with `about` for what
+it shows in words, which a reader who can't see it gets, and an export as JSON. Links in Markdown to notes that
+are kept from the reader are taken out afterwards, but words in a picture can't be. So leave out a name that
+`seat.vault` doesn't know, unless `seat.reader` is `Trust::Full`. `crates/plugins/system-map/src/block.rs` is one to
+copy.
+
 A trait can carry such blocks, and Dataview queries, for every note of its kind: `[[views]]` in its
 file, a plugin's own types included. A vault's view of the same title stands in for the plugin's, and `off = true`
 switches it off.

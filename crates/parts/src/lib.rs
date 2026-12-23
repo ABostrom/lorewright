@@ -17,6 +17,8 @@ use lorewright_panel::{
 
 /// With less room than this, what is beside a panel goes under it.
 const NARROW: f32 = 640.;
+/// How tall a view in a note may be, before it scrolls.
+const TALLEST: f32 = 640.;
 
 /// A panel in its own tab: a bar, what it is about, and perhaps a line under it.
 pub fn page(bar: Node, main: Node, foot: Option<Node>) -> Node {
@@ -126,6 +128,22 @@ pub fn caption(title: &str, about: impl Into<String>, buttons: impl IntoIterator
     .gap(8.)
     .prop("pad-x", 10)
     .prop("pad-y", 5)
+}
+
+/// A canvas in a note: all of it at once, standing still, so that a wheel over it scrolls the note.
+pub fn in_a_note(canvas: Node) -> Node {
+    let canvas = canvas
+        .prop("zoom", "none")
+        .prop("pan", "none")
+        .prop("max-scale", 1)
+        .prop("fit", true);
+    scroll("picture", [canvas]).prop("max-height", TALLEST)
+}
+
+/// What is known of the thing chosen in a view in a note, under it: a [`side`] that is as wide as the view.
+pub fn under(mut side: Node) -> Node {
+    side.props = side.props.into_iter().filter(|(p, _)| p != "width").collect();
+    side.prop("max-height", TALLEST / 2.)
 }
 
 /// The button that shows a view in a note in a tab of its own. It sends `tab`.

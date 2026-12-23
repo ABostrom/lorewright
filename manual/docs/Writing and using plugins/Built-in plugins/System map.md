@@ -17,7 +17,7 @@ traits:
 summary: A project's systems and what each uses, drawn from its notes, with what has fallen behind marked
 covers:
   - crates/plugins/system-map/**
-verified_at: ba1b71023786a0a86e655228585dec8081bf27e9
+verified_at: 3ef7d224de47fbeadfb12c9c45dd79045c748d98
 ---
 # System map
 
@@ -49,6 +49,8 @@ a code wiki has a map before anything is done for it. A setting takes a query in
   Ctrl Z takes back the last of these.
 
 With more than twenty systems there is one arrow between two frames; pointing at a system shows its own.
+
+A note can have a map in it too, live, and so can the note of every system ([[System map blocks]]).
 
 Command: [[lorewright systems]] (each one and what it uses; `--needs-work`, `--mermaid` for a chart to paste into a
 note, or the name of one for all there is to know about it).

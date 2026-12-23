@@ -7,37 +7,42 @@ use lorewright_code_wiki_api::Stands;
 use lorewright_fields::name_in_link;
 use lorewright_panel::{
     Answer, Click, Cx, Dock, Event, Node, Panel, PanelSpec, Props, Saved, Shape, Slot, Takes, Value, at,
-    button, canvas, choice, column, icon_button, layer, note, nothing, option, row, space, text,
+    button, canvas, choice, column, divider, icon_button, layer, note, nothing, option, row, space, text,
 };
 use lorewright_parts::{
-    Narrow, UNDO, bar, beside, count, foot, head, in_new_tab, name_of, open_note, page, section, side, sign,
-    undo, undone,
+    Narrow, UNDO, as_tab, bar, beside, block as framed, cant_show, caption, count, foot, head, in_a_note,
+    in_new_tab, name_of, open_note, page, section, side, sign, under, undo, undone,
 };
 use lorewright_plugin::contract::Seat;
 use lorewright_plugin::{Job, JobCx};
 use lorewright_tasks_api::{self as tasks, FINISH, One, Task};
 use serde::{Deserialize, Serialize};
 
+use crate::block::{InNote, LANG};
 use crate::draw;
 use crate::facts::{self, Code, Fact, short};
 use crate::model::{Fields, Systems, title};
 use crate::plan::{self, Plan};
 
+const ROLE: &str = "system-map.map";
 const MAP: &str = "map";
 /// How many changed files a page lists.
 const MOST: usize = 12;
 
 pub fn spec() -> PanelSpec {
-    PanelSpec::new("system-map.map", "System map", Dock::Centre, &|_, saved| {
+    PanelSpec::new(ROLE, "System map", Dock::Centre, &|_, saved| {
         Box::new(MapPanel {
             // What another version wrote is no reason not to open.
             kept: serde_json::from_str(&saved.own).unwrap_or_default(),
             narrow: Narrow::new(saved.shared.text("query").unwrap_or_default()),
+            block: (saved.shared.text("block"))
+                .map(|text| InNote::new(text, saved.shared.text("note").map(Into::into))),
             ..Default::default()
         })
     })
     .tip("The project's systems, what each uses, and which need work")
     .icon("workflow")
+    .block(LANG)
     .keys(&UNDO)
     .slots(vec![Slot::new("Everything", Dock::Centre).order(4)])
     .takes(Takes::new(
@@ -73,11 +78,14 @@ struct Now {
     /// None: the Task board is off.
     tasks: Option<Vec<Task>>,
     mentions: bool,
+    shown: BTreeSet<usize>,
     plan: Plan,
 }
 
 #[derive(Default)]
 struct MapPanel {
+    /// The block it stands in for, when it is in a note.
+    block: Option<InNote>,
     kept: Kept,
     narrow: Narrow,
     /// None until the repository has been read once.
@@ -101,14 +109,19 @@ impl Now {
             let note = &cx.vault.notes[systems.all[*s].index];
             (!of.kept.needs_work || facts[*s].needs_work()) && fits(note, &|| words_on(&systems, *s))
         };
-        let shown: BTreeSet<usize> = (0..systems.all.len()).filter(wanted).collect();
-        let mentions = of.kept.mentions.unwrap_or(!systems.says_uses());
+        let shown: BTreeSet<usize> = match &of.block {
+            Some(block) => block.shown(cx.vault, cx.schema, &systems)?,
+            None => (0..systems.all.len()).filter(wanted).collect(),
+        };
+        let mentions = of.block.as_ref().map_or(of.kept.mentions, |b| b.mentions);
+        let mentions = mentions.unwrap_or(!systems.says_uses());
         let plan = plan::plan(&systems, &facts, &shown, mentions);
         Ok(Now {
             systems,
             facts,
             tasks,
             mentions,
+            shown,
             plan,
         })
     }
@@ -126,6 +139,7 @@ impl MapPanel {
         self.renew(cx);
         if let Some(Ok(now)) = &self.now
             && !now.plan.boxes.is_empty()
+            && self.block.is_none()
         {
             cx.show(MAP, now.plan.corners().to_vec());
         }
@@ -149,6 +163,9 @@ impl MapPanel {
 
     /// Choose the open note's system, if it has one.
     fn follow(&mut self, cx: &Cx) {
+        if self.block.is_some() {
+            return;
+        }
         let (Some(Ok(now)), Some(open)) = (&self.now, cx.note) else {
             return;
         };
@@ -206,6 +223,32 @@ impl MapPanel {
         };
         let small = |t: String| text(t).small().muted();
         foot([small(said.join(" · ")), space().grow(), small(means)])
+    }
+
+    /// The map inside a note: what the block asks for, and under it what is known of the system clicked.
+    fn in_note(&self, block: &InNote, now: &Now, cx: &Cx) -> Node {
+        let title = match block.spec.title.as_str() {
+            "" => "Systems",
+            title => title,
+        };
+        let caption = caption(title, count(now.shown.len(), "system"), [as_tab()]);
+        let map = match now.shown.is_empty() {
+            true => text("No systems to show here.").small().muted().pad(12.),
+            false => {
+                let [from, to] = now.plan.corners();
+                in_a_note(canvas(MAP, from, to, [layer("systems", self.rev)]).prop("focus-hover", true))
+            }
+        };
+        let chosen = self.chosen(now).map(|s| self.about(now, s, cx));
+        framed(
+            [caption, divider(), map]
+                .into_iter()
+                .chain(chosen.into_iter().flat_map(|about| [divider(), under(about)])),
+        )
+    }
+
+    fn chosen(&self, now: &Now) -> Option<usize> {
+        self.kept.chosen.as_ref().and_then(|n| now.systems.named(n))
     }
 
     /// What is known of one system.
@@ -298,6 +341,11 @@ impl MapPanel {
                 self.renew_and_show(cx);
             }
             ("shut", _) => self.choose(None),
+            ("tab", _) => {
+                if let (Some(block), Some(Ok(now))) = (&self.block, &self.now) {
+                    cx.hand(ROLE, block.query(cx.vault, &now.systems, &now.shown));
+                }
+            }
             ("open", note) => cx.open_as(note, false, true),
             ("go", rest) => {
                 let note = rest.split_once(':').map_or(rest, |(_, note)| note);
@@ -415,9 +463,13 @@ impl Panel for MapPanel {
         }
         let now = match &self.now {
             Some(Ok(now)) => now,
+            Some(Err(why)) if self.block.is_some() => return cant_show("map", why),
             Some(Err(why)) => return nothing(why),
             None => return nothing(""),
         };
+        if let Some(block) = &self.block {
+            return self.in_note(block, now, cx);
+        }
         if now.systems.all.is_empty() {
             return nothing(
                 "No systems yet. A page is one when its components have system in them, or when it says in covers: which code it describes.",
@@ -439,8 +491,7 @@ impl Panel for MapPanel {
                 .prop("max-zoom", 12)
                 .grow()
         };
-        let chosen = self.kept.chosen.as_ref().and_then(|n| now.systems.named(n));
-        let about = chosen.map(|s| self.about(now, s, cx));
+        let about = self.chosen(now).map(|s| self.about(now, s, cx));
         page(self.bar(now), beside(map, about), Some(self.foot(now)))
     }
 
@@ -448,7 +499,9 @@ impl Panel for MapPanel {
         let Some(Ok(now)) = &self.now else {
             return Vec::new();
         };
-        let chosen = self.kept.chosen.as_ref().and_then(|n| now.systems.named(n));
+        // In a system's own note that one stands out until another is chosen.
+        let home = || self.block.as_ref()?.home(&now.systems);
+        let chosen = self.chosen(now).or_else(home);
         draw::shapes(&now.systems, &now.facts, &now.plan, chosen)
     }
 

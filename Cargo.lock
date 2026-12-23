@@ -4713,9 +4713,12 @@ name = "lorewright-conversations"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-dataview",
  "lorewright-drawing",
+ "lorewright-fields",
  "lorewright-knowledge",
  "lorewright-knowledge-api",
+ "lorewright-note-block",
  "lorewright-panel",
  "lorewright-parts",
  "lorewright-plugin",
@@ -4783,6 +4786,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-dataview",
+ "lorewright-drawing",
  "lorewright-export",
  "lorewright-gm-notes",
  "lorewright-import",
@@ -4871,6 +4875,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-dataview",
+ "lorewright-drawing",
  "lorewright-gm-notes",
  "lorewright-handout-api",
  "lorewright-knowledge",
@@ -5391,8 +5396,10 @@ version = "0.1.0"
 dependencies = [
  "lorewright-code-wiki-api",
  "lorewright-core",
+ "lorewright-dataview",
  "lorewright-drawing",
  "lorewright-fields",
+ "lorewright-note-block",
  "lorewright-panel",
  "lorewright-parts",
  "lorewright-plugin",

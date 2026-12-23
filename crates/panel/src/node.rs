@@ -148,7 +148,7 @@ widgets! {
     "item" (keyed): "One row; in a table it has a child per column, and may end with a context-menu; with `whole` its children go across all of them instead, for a heading between rows. `depth` and `open` make a tree (`open` only on rows that fold)" ["depth", "open", "strong", "whole"];
     // Drawing
     "canvas" (keyed): "Shapes the user pans and zooms; children are layers. See `canvas`" [
-        "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside", "steady", "max-scale", "focus-hover", "inset-left", "inset-top", "inset-right", "inset-bottom"];
+        "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside", "steady", "max-scale", "fit", "focus-hover", "inset-left", "inset-top", "inset-right", "inset-bottom"];
     "layer" (keyed): "One layer of a canvas; its shapes are asked for again when `rev` changes" ["rev", "space", "min-zoom", "max-zoom", "hidden"];
     "pin": "Widgets held at a point of a canvas: a card beside a place" ["x", "y", "at"];
     // Over everything

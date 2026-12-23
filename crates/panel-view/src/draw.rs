@@ -122,7 +122,8 @@ fn fills(node: &Node) -> bool {
         return false;
     }
     match node.kind.as_str() {
-        "scroll" | "list" | "table" | "canvas" | "split" => true,
+        "canvas" => !fits(node),
+        "scroll" | "list" | "table" | "split" => true,
         "row" | "column" | "stack" | "card" => node.children.iter().any(fills),
         "tabs" => true,
         _ => false,
@@ -705,6 +706,9 @@ impl PanelView {
             "list" | "table" => self.draw_list(node, at.room, window, cx),
             "canvas" => {
                 let tall = at.room;
+                if fits(node) {
+                    return Drawn::Around(self.draw_fitted(node));
+                }
                 let Some(c) = self.canvases.get(&node.key) else {
                     return Drawn::of(Empty);
                 };
@@ -722,6 +726,21 @@ impl PanelView {
                 )
             }
         }
+    }
+
+    /// A canvas as tall as what it shows.
+    fn draw_fitted(&self, node: &Node) -> Div {
+        let n = |p: &str| node.props.number(p).unwrap_or_default();
+        let (w, h) = ((n("x1") - n("x0")).max(1.), (n("y1") - n("y0")).max(1.));
+        let most = w * node.props.number("max-scale").unwrap_or(1.);
+        let sheet = crate::drawings::sheet(w, h, most).children(self.canvases.get(&node.key).cloned());
+        let row = div()
+            .id("sideways")
+            .w_full()
+            .flex()
+            .overflow_x_scroll()
+            .child(sheet);
+        div().w_full().child(row)
     }
 
     /// A child of a row that has been stacked: at full width, whatever its own.

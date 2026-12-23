@@ -26,6 +26,8 @@ pub struct Fields {
     pub depends_on: Vec<String>,
     /// Headings in a page's text: see [`talks`].
     pub talks_to: Vec<String>,
+    /// Whether `part_of` a note that isn't there still names a group.
+    pub unwritten: bool,
 }
 
 impl Default for Fields {
@@ -35,6 +37,7 @@ impl Default for Fields {
             part_of: PART_OF.into(),
             depends_on: vec![DEPENDS_ON.into()],
             talks_to: vec![TALKS_TO.into()],
+            unwritten: true,
         }
     }
 }
@@ -57,6 +60,7 @@ impl Fields {
                 .unwrap_or(usual.part_of),
             depends_on: some("depends-on", usual.depends_on),
             talks_to: some("talks-to", usual.talks_to),
+            unwritten: usual.unwritten,
         }
     }
 }
@@ -132,13 +136,17 @@ fn which(vault: &Vault, schema: Option<&Schema>, query: &str) -> Result<Vec<usiz
 }
 
 /// What a note says it belongs to.
-fn home(vault: &Vault, note: usize, field: &str) -> Option<Home> {
+fn home(vault: &Vault, note: usize, fields: &Fields) -> Option<Home> {
+    let field = &fields.part_of;
     if let Some(&to) = vault.linked(note, field).first() {
         return Some(Home::Note(to));
     }
     let raw = vault.notes[note].value(field)?;
     // A link to a page not written yet is still a name to go under.
     let word = links(raw).into_iter().next();
+    if word.is_some() && !fields.unwritten {
+        return None;
+    }
     let word = word.unwrap_or_else(|| scalar(raw.trim()).to_string());
     (!word.trim().is_empty()).then(|| Home::Word(word.trim().to_string()))
 }
@@ -156,9 +164,7 @@ impl Systems {
         chosen.sort_by_cached_key(|&i| (title(vault, i).to_lowercase(), i));
         let place: BTreeMap<usize, usize> = chosen.iter().enumerate().map(|(at, &i)| (i, at)).collect();
 
-        let mut homes: Vec<Option<Home>> = (0..vault.notes.len())
-            .map(|i| home(vault, i, &fields.part_of))
-            .collect();
+        let mut homes: Vec<Option<Home>> = (0..vault.notes.len()).map(|i| home(vault, i, fields)).collect();
         let circles: Vec<usize> = (0..homes.len()).filter(|&i| leads_back(&homes, i)).collect();
         for &i in &circles {
             homes[i] = None;
@@ -293,6 +299,23 @@ impl Systems {
 
     pub fn named(&self, note: &str) -> Option<usize> {
         self.all.iter().position(|s| s.note == note)
+    }
+
+    /// Those at most this many steps from a system, whichever of the two uses the other, and itself.
+    pub fn near(&self, s: usize, steps: usize) -> BTreeSet<usize> {
+        let mut out = BTreeSet::from([s]);
+        for _ in 0..steps {
+            let next = out
+                .iter()
+                .flat_map(|&s| self.all[s].uses.iter().chain(&self.all[s].used_by));
+            let next: BTreeSet<usize> = next.copied().collect();
+            let before = out.len();
+            out.extend(next);
+            if out.len() == before {
+                break;
+            }
+        }
+        out
     }
 
     /// The groups round something in group `g`, that one first.

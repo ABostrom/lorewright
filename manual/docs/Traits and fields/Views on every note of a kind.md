@@ -8,6 +8,7 @@ uses:
   - "[[Types folder]]"
   - "[[Table blocks]]"
   - "[[Board blocks]]"
+  - "[[System map blocks]]"
   - "[[Dataview queries]]"
 covers:
   - crates/core/src/types.rs
@@ -43,8 +44,8 @@ In a vault from before, add the ones you like as below. The files a new one gets
    its text. Nothing is written in the notes.
 
 2. **Add as many as are useful.** Each has a title, and beside it what it is: `table`
-   ([[Table blocks]]), `board` ([[Board blocks]]) or `dataview` ([[Dataview queries]]), where `this` is the
-   note it is shown on:
+   ([[Table blocks]]), `board` ([[Board blocks]]), `system-map` ([[System map blocks]]) or `dataview`
+   ([[Dataview queries]]), where `this` is the note it is shown on:
 
    ```toml
    [[views]]

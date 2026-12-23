@@ -5,39 +5,42 @@ use std::collections::HashMap;
 
 use lorewright_panel::{
     Click, Cx, Dock, Event, Node, Panel, PanelSpec, Saved, Shape, Slot, Value, at, button, canvas, choice,
-    column, layer, note, option, row, scroll, select, space, text,
+    column, dialog, divider, layer, note, option, row, scroll, select, space, text,
 };
 use lorewright_parts::{
-    UNDO, bar, beside, foot, in_new_tab, name_of, page, side as at_the_side, undo, undone,
+    UNDO, as_tab, bar, beside, block as framed, cant_show, caption, foot, in_a_note, in_new_tab, name_of,
+    page, side as at_the_side, under, undo, undone,
 };
 use lorewright_plugin::contract::Seat;
 use serde::{Deserialize, Serialize};
 
+use crate::block::{InNote, LANG};
 use crate::board::{Board, Look, Spot, Unseen, heard, short_names, told};
 use crate::cli::size;
 use crate::hear::{self, Beat, Claims, Conversation, Part};
 use crate::side::{self, Form, Shown};
 use crate::write::{self, Text, Typed};
 
+const ROLE: &str = "conversations.board";
 const BOARD: &str = "board";
+/// The dialog that a line is written in, in a note.
+const FORM: &str = "form";
 /// Hearing it as everybody at once.
 const ALL: &str = "*";
 
 pub fn spec() -> PanelSpec {
-    PanelSpec::new(
-        "conversations.board",
-        "Conversation",
-        Dock::Centre,
-        &|_, saved| {
-            Box::new(Talk {
-                // What another version wrote is no reason not to open.
-                kept: serde_json::from_str(&saved.own).unwrap_or_default(),
-                ..Default::default()
-            })
-        },
-    )
+    PanelSpec::new(ROLE, "Conversation", Dock::Centre, &|_, saved| {
+        Box::new(Talk {
+            // What another version wrote is no reason not to open.
+            kept: serde_json::from_str(&saved.own).unwrap_or_default(),
+            block: (saved.shared.text("block"))
+                .map(|text| InNote::new(text, saved.shared.text("note").map(Into::into))),
+            ..Default::default()
+        })
+    })
     .tip("A conversation as a board: who hears each line, and what they learn")
     .icon("messages-square")
+    .block(LANG)
     .keys(&UNDO)
     .slots(vec![Slot::new("Everything", Dock::Centre).order(5)])
 }
@@ -65,6 +68,9 @@ struct Now {
 
 #[derive(Default)]
 struct Talk {
+    /// The block it stands in for, when it is in a note, and why that can't be shown.
+    block: Option<InNote>,
+    problem: Option<String>,
     kept: Kept,
     now: Option<Now>,
     chosen: Option<Spot>,
@@ -82,12 +88,31 @@ impl Talk {
     fn renew(&mut self, cx: &Cx) {
         self.rev += 1;
         self.now = None;
+        self.problem = None;
+        if let Some(block) = &self.block {
+            match block.find(cx.vault) {
+                Ok(i) => self.kept.note = Some(cx.vault.notes[i].rel.clone()),
+                Err(why) => {
+                    self.problem = Some(why);
+                    return;
+                }
+            }
+        }
         let Some(rel) = &self.kept.note else { return };
         let Some(i) = hear::all(cx.vault).find(|&i| cx.vault.notes[i].rel == *rel) else {
             return;
         };
         let seat = Seat::new(cx.vault, cx.schema);
         let whole = hear::read(&seat, i, &Claims::of(&seat));
+        if let Some(block) = &self.block {
+            match block.who(&whole) {
+                Ok(who) => self.kept.who = who,
+                Err(why) => {
+                    self.problem = Some(why);
+                    return;
+                }
+            }
+        }
         let who = (self.kept.who.as_deref()).filter(|w| whole.people.iter().any(|p| p.name == *w));
         let (shown, unseen) = match who {
             Some(who) => heard(&whole, who),
@@ -111,6 +136,9 @@ impl Talk {
 
     /// Show the open note's conversation, unless something is being written in this one.
     fn follow(&mut self, cx: &mut Cx) {
+        if self.block.is_some() {
+            return;
+        }
         let open = cx
             .note
             .filter(|n| n.is_a(hear::CONVERSATION))
@@ -305,7 +333,7 @@ impl Talk {
             _ => None,
         };
         // The key has what it is about, so that another one starts at the top.
-        let (key, rows) = if let Some(form) = &self.form {
+        let (key, rows) = if let Some(form) = self.form.as_ref().filter(|_| self.block.is_none()) {
             (
                 "form".into(),
                 side::form(form, Some(&now.whole), self.saving, self.wrong.as_deref()),
@@ -328,6 +356,35 @@ impl Talk {
             ("all".into(), shown.everyone())
         };
         at_the_side(&key, rows)
+    }
+
+    /// The conversation inside a note, and under it what is known of whatever is chosen.
+    fn in_note(&self, block: &InNote, now: &Now) -> Node {
+        let title = match block.spec.title.as_str() {
+            "" => now.whole.name.as_str(),
+            title => title,
+        };
+        let mut about = size(&now.whole).replace(", ", " · ");
+        if let Some(who) = &self.kept.who {
+            about = format!("{about} · as {who} hears it");
+        }
+        let main = if block.script {
+            self.script(now).prop("fit", true).prop("max-height", 640)
+        } else {
+            let [from, to] = now.board.whole();
+            in_a_note(canvas(BOARD, from, to, [layer("cards", self.rev)]))
+        };
+        let about_it = self.chosen.is_some().then(|| under(self.beside(now)));
+        let form = (self.form.as_ref()).map(|form| {
+            let rows = side::form(form, Some(&now.whole), self.saving, self.wrong.as_deref());
+            dialog(FORM, &now.whole.name, rows).width(460.)
+        });
+        let framed = framed(
+            [caption(title, about, [as_tab()]), divider(), main]
+                .into_iter()
+                .chain(about_it.into_iter().flat_map(|a| [divider(), a])),
+        );
+        column([framed].into_iter().chain(form))
     }
 
     /// With no conversation to show: those there are, and a way to start one.
@@ -431,6 +488,11 @@ impl Talk {
                 None => self.hear_as(None, cx),
             },
             "hear" => self.hear_as(Some(rest.into()), cx),
+            "tab" => {
+                if let Some(rel) = &self.kept.note {
+                    cx.hand(ROLE, format!("path == \"{rel}\""));
+                }
+            }
             "open" => cx.open_as(rest, false, true),
             "talk" => {
                 self.show(rest.into(), cx);
@@ -487,7 +549,10 @@ impl Talk {
         };
         if let Some(to) = &way.to {
             let to = now.whole.parts.iter().find(|p| p.name == *to).map(|p| p.line);
-            if let Some(r) = to.and_then(|to| now.board.part(to)) {
+            if let Some(r) = to
+                .and_then(|to| now.board.part(to))
+                .filter(|_| self.block.is_none())
+            {
                 cx.show(BOARD, vec![at(r.x0, r.y0), at(r.x1, r.y1)]);
             }
             self.choose(to.map(Spot::Part));
@@ -495,7 +560,9 @@ impl Talk {
             let next = hear::all(cx.vault).find(|&i| cx.vault.notes[i].stem == *name);
             if let Some(i) = next {
                 let rel = cx.vault.notes[i].rel.clone();
-                self.show(rel.clone(), cx);
+                if self.block.is_none() {
+                    self.show(rel.clone(), cx);
+                }
                 cx.open(&rel);
             }
         }
@@ -581,9 +648,15 @@ impl Panel for Talk {
         if self.now.is_none() {
             self.renew(cx);
         }
+        if let Some(why) = &self.problem {
+            return cant_show("conversation", why);
+        }
         let Some(now) = &self.now else {
             return self.none(cx);
         };
+        if let Some(block) = &self.block {
+            return self.in_note(block, now);
+        }
         let main = if self.kept.script {
             self.script(now)
         } else {
@@ -620,7 +693,22 @@ impl Panel for Talk {
             }
             Event::VaultChanged | Event::SettingsChanged => self.renew(cx),
             Event::NoteOpened => self.follow(cx),
+            // What was typed stays until it is saved or cancelled.
+            Event::Dismissed { key, .. } if key == FORM => self.put_away(),
             Event::Clicked(click) => self.clicked(&click, cx),
+            // From a block in a note, which asks for its own.
+            Event::Query(query) => {
+                let asked = lorewright_core::query::parse(&query).ok();
+                let fits = |i: &usize| {
+                    let note = &cx.vault.notes[*i];
+                    asked
+                        .as_ref()
+                        .is_some_and(|q| lorewright_core::query::matches(q, note, cx.schema))
+                };
+                if let Some(i) = hear::all(cx.vault).find(fits) {
+                    self.show(cx.vault.notes[i].rel.clone(), cx);
+                }
+            }
             Event::Changed {
                 key,
                 value: Value::Text(said),
