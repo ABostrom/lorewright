@@ -223,7 +223,13 @@ fn run_handouts(cx: &CommandCx, args: &[String]) -> Result<String, String> {
                 Some(Err(e)) => format!(" FAILED: {e}"),
                 None => String::new(),
             };
-            format!("{n}  [{c}]  {f} -> {s}{tail}")
+            let campaign = if c.is_empty() {
+                "".into()
+            } else {
+                format!("[{c}]  ")
+            };
+            let style = if s == f { "".into() } else { format!(", as {s}") };
+            format!("{n}  {campaign}{f}{style}{tail}")
         })
         .collect();
     if a.export.is_some() && cx.dry_run {

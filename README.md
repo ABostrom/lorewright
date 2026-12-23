@@ -36,7 +36,10 @@ and start `Lorewright.exe`.
 **Linux:** download `Lorewright.AppImage`, allow it to run (`chmod +x Lorewright.AppImage`)
 and open it. It keeps itself up to date too, and runs on Ubuntu 22.04, Debian 12, Fedora 36 or newer.
 
-There is no Mac version yet. The command line tool comes with the Windows app, and is
+**Mac (beta):** `Lorewright-osx-Setup.pkg`, on the newest release that has one. macOS asks you to allow it first:
+see [Install Lorewright](manual/docs/Getting%20started/Install%20Lorewright.md). It has only been tried on GitHub's Macs.
+
+The command line tool comes with the Windows app, and is
 [a download of its own](https://github.com/ABostrom/lorewright/releases/download/latest/lorewright-linux-x64.tar.gz)
 on Linux: see [Scripts and AI agents](#scripts-and-ai-agents).
 
@@ -57,10 +60,7 @@ open the [`manual/`](manual/) folder in the app, or build it as a website with
 
 ## Finding your way around
 
-There is a **Mac** app too, as a beta: `Lorewright-osx-Setup.pkg`, on the newest release that has
-one. macOS asks you to allow it first; see
-[Install Lorewright](manual/docs/Getting%20started/Install%20Lorewright.md). On a Mac, read Cmd for
-Ctrl below.
+On a Mac, read Cmd for Ctrl below.
 
 - **Left, Outliner:** the folders. Type in the filter box to find a note by name.
 - **Centre, the note:** Preview, Live (the preview, but you can type in it), Split or Markdown
@@ -68,8 +68,8 @@ Ctrl below.
   once. Wikilinks in the preview are clickable.
 - **Right, Details:** the note's traits, fields (links clickable), checker problems and what links to it.
 - **Views**, in the top bar: Map, Timeline, Family, Claims, Graph, Calendar, Handout, Generate and Publish.
-- **Bottom, Content Browser:** every note, as pictures or a table. It starts closed: the small button at the left of the
-  bottom bar opens it. Click traits to narrow the list (they combine), or type a query.
+- **Bottom, Content Browser:** every note, as pictures or a table. It starts closed: the small button beside its
+  name opens it. Click traits to narrow the list (they combine), or type a query.
 - **Ctrl K** (or Ctrl P): jump to any note by name or alias. `settlement: rest` filters by trait.
   When nothing has the name you typed, it offers to create the note (`settlement: Ashford` makes a
   settlement). **Ctrl N** opens it ready to create one.
@@ -156,7 +156,7 @@ cargo test --workspace
 scripts/ci-local.sh [--e2e]          # what CI runs, plus the end-to-end tests (docs/Testing.md)
 ```
 
-GitHub Actions builds every change to `main` for Windows and Linux.
+GitHub Actions builds every change to `main` for Windows, Linux and the Mac.
 
 ## Contributing
 

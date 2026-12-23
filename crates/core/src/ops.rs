@@ -850,11 +850,15 @@ impl<'a> Ops<'a> {
         let hint = crate::vault::closest(field, known.iter().map(String::as_str))
             .map(|k| format!(" Did you mean '{k}'?"))
             .unwrap_or_default();
-        Err(format!(
-            "{}'s traits ({}) have no field '{field}'.{hint} (--force adds it anyway)",
-            note.stem,
-            note.traits.join(", ")
-        ))
+        let whose = match note.traits.as_slice() {
+            [] => format!("{} has no traits, so no field '{field}'.", note.stem),
+            traits => format!(
+                "{}'s traits ({}) have no field '{field}'.",
+                note.stem,
+                traits.join(", ")
+            ),
+        };
+        Err(format!("{whose}{hint} (--force adds it anyway)"))
     }
 
     /// Turn a plain-text mention into a link: on `line` (1-based) of `in_note`, the first unlinked
@@ -1104,7 +1108,9 @@ impl<'a> Ops<'a> {
         if traits.is_empty() {
             return Ok(format!("# {title}\n"));
         }
-        let schema = self.schema.ok_or("no .types/ schema loaded")?;
+        let schema = self
+            .schema
+            .ok_or("this vault has no traits yet: `lorewright init` adds a few to start with")?;
         // A trait with statuses of its own starts at the first of them.
         let statuses = schema.field(traits, "status").map(|f| f.values.as_slice());
         let first = match statuses {

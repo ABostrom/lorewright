@@ -26,7 +26,8 @@ in the folder (and its sub-folders) is a note. See [[Vaults]].
    - **Try the example world** puts a small made-up world in your Documents folder, as
      `Lorewright Example`, and opens it. Its first note lists things to try.
    - **Import from another program…** asks for a folder for a new vault, then for the file World Anvil,
-     Kanka, Notion, LegendKeeper or Word gave you ([[Import from Notion, LegendKeeper or Word]]).
+     Kanka, Notion, LegendKeeper or Word gave you ([[Import from World Anvil]], [[Import from Kanka]],
+     [[Import from Notion, LegendKeeper or Word]]).
 2. Next time it opens the same vault, on the note you had open. **Ctrl O** (or ☰, **Open vault**)
    opens another. To swap between vaults you have opened, click the vault's name in the top bar.
 3. If the vault has no `.types/` folder, its notes aren't typed yet: they open, link and search as in

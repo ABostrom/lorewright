@@ -622,13 +622,13 @@ Changes: nothing (read only). From: built-in.
 
 ### plugins
 
-The plugins built into this CLI that the vault has on (.lorewright/plugins.toml)
+Every plugin, on or off for this vault (.lorewright/plugins.toml), and what each one adds here
 
 ```
 lorewright plugins [--on <ids>] [--off <ids>] [--check]
 ```
 
-Views live in the app, so only plugins that work without it are listed
+A view's panel opens in the app
 
 - `--on <ids>`: Switch these on (plugin ids) (repeatable)
 - `--off <ids>`: Switch these off (repeatable)
@@ -674,7 +674,7 @@ Changes: nothing (read only). From: built-in.
 
 ### settings
 
-Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
+Each plugin's settings and this vault's values (.lorewright/plugins/<id>.toml); change one with --set, put a plugin back to its defaults with --reset
 
 ```
 lorewright settings [<plugin>] [--set <set>] [--reset]

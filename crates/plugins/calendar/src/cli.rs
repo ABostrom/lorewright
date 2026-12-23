@@ -180,7 +180,7 @@ fn summary(cal: &Calendar, json: bool) -> String {
         .to_string();
     }
     if cal.months.is_empty() {
-        return "No months yet: the calendar file (.lorewright/calendar.toml) has no [[month]] entries. See docs/Calendar.md.".into();
+        return "No months yet: the calendar file (.lorewright/calendar.toml) has no [[month]] entries. The manual's page “Set up a calendar” shows how.".into();
     }
     let mut s = format!(
         "{} months, {} days a year: {}",

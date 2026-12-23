@@ -203,7 +203,9 @@ fn run_maps(cx: &CommandCx, args: &[String]) -> Res<String> {
                         show(a, c, depth + 1, rel, out);
                     }
                 }
-                if !a.maps.is_empty() {
+                if a.maps.is_empty() {
+                    out.push("No maps.".into());
+                } else {
                     show(&a, 0, 0, &rel, &mut out);
                 }
             }

@@ -95,7 +95,7 @@ impl Browser {
                 Some(_) => button(format!("part:{k}"), part.text.clone()).style("link"),
             });
         }
-        let more = button("add-filter", "+ narrow by…").style("ghost").small();
+        let more = button("add-filter", "+ filter by…").style("ghost").small();
         let count = caption(match self.out.results.len() {
             1 => "1 note".to_string(),
             n => format!("{n} notes"),

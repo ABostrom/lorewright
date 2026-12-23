@@ -17,7 +17,7 @@ pages:
 
 ## Overview
 
-Lorewright runs on Windows and Linux, as a desktop app and as a command-line tool. A
+Lorewright runs on Windows, Linux and the Mac (a beta), as a desktop app and as a command-line tool. A
 vault is any folder of Markdown notes; Lorewright adds nothing to it until you ask, and never reads
 or writes another app's settings folder, so two apps can share a vault.
 

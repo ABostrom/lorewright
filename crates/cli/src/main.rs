@@ -402,8 +402,8 @@ enum Cmd {
     /// Counts by trait, status and folder.
     #[command(after_help = "Examples:\n  lorewright stats --json")]
     Stats,
-    /// The plugins built into this CLI that the vault has on (.lorewright/plugins.toml). Views
-    /// live in the app, so only plugins that work without it are listed.
+    /// Every plugin, on or off for this vault (.lorewright/plugins.toml), and what each one adds here.
+    /// A view's panel opens in the app.
     #[command(
         after_help = "Examples:\n  lorewright plugins\n  lorewright plugins --on knowledge --off lore-rules"
     )]
@@ -430,7 +430,7 @@ enum Cmd {
         #[arg(long)]
         css: bool,
     },
-    /// Each switched-on plugin's settings and this vault's values (.lorewright/plugins/<id>.toml);
+    /// Each plugin's settings and this vault's values (.lorewright/plugins/<id>.toml);
     /// change one with --set, put a plugin back to its defaults with --reset.
     #[command(
         after_help = "Examples:\n  lorewright settings\n  lorewright settings stamp --set field=modified\n  lorewright settings stamp --reset"
@@ -1155,10 +1155,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Fix { ids, all } => {
-            let schema = cx
-                .schema
-                .as_ref()
-                .ok_or("no .types/ folder: nothing to check against")?;
+            let schema = cx.schema.as_ref().ok_or(NO_TRAITS)?;
             let findings = check(&cx.vault, schema);
             use lorewright_core::action::{self, Pick};
             let mut picked: Vec<Pick> = Vec::new();
@@ -1274,6 +1271,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
                     .map(|e| json!({"id": e.id, "at": e.at, "label": e.label, "files": e.edits.iter().map(|x| &x.rel).collect::<Vec<_>>()}))
                     .collect();
                 println!("{}", Json::Array(out));
+            } else if entries.is_empty() {
+                println!("no changes yet");
             } else {
                 for e in entries {
                     let files: Vec<&str> = e.edits.iter().map(|x| x.rel.as_str()).collect();
@@ -1892,7 +1891,7 @@ fn cmd_orphans(cx: &Ctx, only: &str, names: bool, limit: usize) -> Res<ExitCode>
             println!("{}", n.rel);
         }
         if !cx.quiet {
-            println!("{} orphans", v.len());
+            println!("{} orphan{}", v.len(), if v.len() == 1 { "" } else { "s" });
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -2099,11 +2098,10 @@ fn cmd_stats(cx: &Ctx) -> Res<ExitCode> {
             json!({"notes": cx.vault.notes.len(), "traits": traits, "status": status, "folders": folders, "errors": errors})
         );
     } else {
-        println!(
-            "{} notes, {} checker errors",
-            cx.vault.notes.len(),
-            errors.map(|e| e.to_string()).unwrap_or("?".into())
-        );
+        match errors {
+            Some(errors) => println!("{} notes, {errors} checker errors", cx.vault.notes.len()),
+            None => println!("{} notes, not checked: {NO_TRAITS}", cx.vault.notes.len()),
+        }
         let line = |m: &BTreeMap<String, usize>| {
             let mut v: Vec<_> = m.iter().collect();
             v.sort_by(|a, b| b.1.cmp(a.1));
@@ -2579,11 +2577,11 @@ fn cmd_rules(cx: &Ctx) -> Res<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// What to do about a vault with no `.types/`.
+const NO_TRAITS: &str = "this vault has no traits yet: `lorewright init` adds a few to start with";
+
 fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
-    let schema = cx
-        .schema
-        .as_ref()
-        .ok_or("no .types/ folder: nothing to check against")?;
+    let schema = cx.schema.as_ref().ok_or(NO_TRAITS)?;
     let findings = check(&cx.vault, schema);
     for t in lorewright_core::check::levels_trouble(&cx.root) {
         eprintln!("{t}");
