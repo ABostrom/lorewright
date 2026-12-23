@@ -5515,6 +5515,7 @@ dependencies = [
  "lorewright-panel",
  "lorewright-parts",
  "lorewright-plugin",
+ "lorewright-plugin-host",
  "serde",
  "serde_json",
  "tempfile",

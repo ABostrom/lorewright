@@ -485,12 +485,12 @@ impl Scene<'_> {
                 } else if near_chosen {
                     1.8
                 } else {
-                    1.4
+                    1.3
                 },
             )
             .key(edge(e.id()))
             .colour(hue)
-            .prop("opacity", if hue == "muted" { 0.65 } else { 1. })
+            .prop("opacity", if hue == "muted" { 0.6 } else { 1. })
             .prop("scales", true)
             .prop("hover-colour", "accent")
             .prop("near", vec![card(e.from()), card(e.to())]);

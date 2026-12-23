@@ -181,8 +181,8 @@ folder for its notes the ones at the top aren't files the plugin can see. Two tr
 ## What it may do
 
 - **Change notes**, through `cx.apply`, `cx.change` and the like. Lorewright checks the change with
-  every plugin's rules, writes it and keeps it for undo. Only notes, and files in `needs().write`, can
-  be changed, and never one in a hidden folder. Only the user can force a change the checker refuses.
+  every plugin's rules, writes it and keeps it for undo. Only notes, the `.canvas` files
+  among them, and files in `needs().write` can be changed, and never one in a hidden folder. Only the user can force a change the checker refuses.
   `Ops::plan` in a sandbox knows only the plugin's own rules: `cx.try_out` asks Lorewright.
 - **Dry runs** write nothing: `cx.apply` shows the change, and the folders it could write are read-only
   for that call.

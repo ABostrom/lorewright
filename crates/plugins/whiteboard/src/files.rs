@@ -22,7 +22,21 @@ pub fn boards(vault: &Vault) -> Vec<String> {
         let name = p.file_name().unwrap_or_default().to_string_lossy();
         !(name.starts_with('.') || (folder && name == "node_modules"))
     };
-    let found = lorewright_core::walk::files(&vault.docs, keep).unwrap_or_default();
+    let under = |folder: &Path| lorewright_core::walk::files(folder, keep).unwrap_or_default();
+    let mut found = under(&vault.docs);
+    if found.is_empty() {
+        // A sandbox has the folders of a vault, but where the notes have none of their own it has no folder
+        // that holds them all. What is at the top is in the vault's list of files.
+        let listed: Vec<PathBuf> = vault.files().iter().map(|f| vault.root.join(f)).collect();
+        let mut tops: Vec<&Path> = (listed.iter())
+            .filter_map(|f| f.ancestors().find(|a| a.parent() == Some(&vault.docs)))
+            .collect();
+        tops.dedup();
+        found = tops.iter().flat_map(|t| under(t)).collect();
+        found.extend(listed);
+        found.sort();
+        found.dedup();
+    }
     let mut out: Vec<String> = (found.iter())
         .filter_map(|p| p.strip_prefix(&vault.docs).ok())
         .map(|p| p.to_string_lossy().replace('\\', "/"))
