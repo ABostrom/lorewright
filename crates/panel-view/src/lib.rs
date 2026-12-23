@@ -7,6 +7,7 @@ pub mod canvas;
 mod cells;
 mod control;
 mod draw;
+pub mod drawings;
 mod env;
 mod keys;
 mod list;

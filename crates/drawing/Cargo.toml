@@ -1,0 +1,19 @@
+[package]
+name = "lorewright-drawing"
+description = "Drawings in notes: canvas shapes a renderer answers with, as Markdown and as SVG, and the layout of boxes and lines"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+default = ["layout"]
+# Setting out boxes and the lines between them, for whoever makes a drawing. Showing one needs none of it.
+layout = ["dep:dugong"]
+
+[dependencies]
+lorewright-panel = { path = "../panel" }
+serde.workspace = true
+serde_json.workspace = true
+# The layout Mermaid itself uses (dagre), in Rust. MIT or Apache-2.0. Its makers promise nothing about its
+# interface between versions, so it is held to one, and only src/layout.rs uses it.
+dugong = { version = "=0.13.1", optional = true }

@@ -71,6 +71,7 @@ fn list() -> Vec<Entry> {
         Plain(&lorewright_stamp::STAMP),
         Plain(&lorewright_writing_aids::WRITING_AIDS),
         Plain(&lorewright_tables::TABLES),
+        Plain(&lorewright_diagrams::DIAGRAMS),
         Plain(&lorewright_tasks::TASK_BOARD),
         Plain(&lorewright_widget_gallery::WIDGET_GALLERY),
     ]

@@ -1510,42 +1510,12 @@ impl NoteEditor {
                 });
             }
         };
-        let fold = turn.clone();
-        // The text's links and pictures, which a callout's title has too.
-        let links = move |view: TextView| {
-            let (lore, me, fold, whole) = (lore.clone(), me.clone(), fold.clone(), whole.clone());
-            view.image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
-                Some(p) => ImageSource::from(p),
-                None => ImageSource::from(uri.to_string()),
-            })
-            .link_tooltip({
-                let lore = lore.clone();
-                move |url, _, cx| {
-                    let peek = crate::hover::Peek::in_note(&whole, url)
-                        .or_else(|| {
-                            wikilinks::target_of(url).and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
-                        })
-                        .unwrap_or_else(|| crate::hover::Peek {
-                            title: url.to_string(),
-                            about: "Opens in your browser".into(),
-                            excerpt: String::new(),
-                        });
-                    crate::hover::PeekCard::view(peek, cx)
-                }
-            })
-            .on_link_click(move |url, ev, window, cx| {
-                // A link in a callout's title doesn't fold it as well.
-                cx.stop_propagation();
-                if let Some(key) = wikilinks::fold_of(url) {
-                    return fold(&key, window, cx);
-                }
-                // Drawn whole, a note goes to its footnotes itself. A piece of it asks here.
-                if let Some(n) = url.strip_prefix("#fn-").and_then(|n| n.parse().ok()) {
-                    let _ = me.update(cx, |e, cx| e.live_footnote(n, window, cx));
-                    return;
-                }
+        // Go where a link in the text leads, or a box in a drawing.
+        let open: callouts::Open = {
+            let (lore, me) = (lore.clone(), me.clone());
+            Arc::new(move |url, tab, window, cx| {
                 // Ctrl click (Cmd on a Mac): open the note in a new tab.
-                if ev.modifiers().secondary(cx)
+                if tab
                     && let Some(target) = wikilinks::target_of(url)
                     && !target.starts_with('#')
                     && lore.update(cx, |l, cx| l.follow_in_tab(&target, cx))
@@ -1578,9 +1548,48 @@ impl NoteEditor {
                 }
             })
         };
+        let (fold, follow) = (turn.clone(), open.clone());
+        // The text's links and pictures, which a callout's title has too.
+        let links = move |view: TextView| {
+            let (lore, me, fold, whole) = (lore.clone(), me.clone(), fold.clone(), whole.clone());
+            let follow = follow.clone();
+            view.image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
+                Some(p) => ImageSource::from(p),
+                None => ImageSource::from(uri.to_string()),
+            })
+            .link_tooltip({
+                let lore = lore.clone();
+                move |url, _, cx| {
+                    let peek = crate::hover::Peek::in_note(&whole, url)
+                        .or_else(|| {
+                            wikilinks::target_of(url).and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
+                        })
+                        .unwrap_or_else(|| crate::hover::Peek {
+                            title: url.to_string(),
+                            about: "Opens in your browser".into(),
+                            excerpt: String::new(),
+                        });
+                    crate::hover::PeekCard::view(peek, cx)
+                }
+            })
+            .on_link_click(move |url, ev, window, cx| {
+                // A link in a callout's title doesn't fold it as well.
+                cx.stop_propagation();
+                if let Some(key) = wikilinks::fold_of(url) {
+                    return fold(&key, window, cx);
+                }
+                // Drawn whole, a note goes to its footnotes itself. A piece of it asks here.
+                if let Some(n) = url.strip_prefix("#fn-").and_then(|n| n.parse().ok()) {
+                    let _ = me.update(cx, |e, cx| e.live_footnote(n, window, cx));
+                    return;
+                }
+                follow(url, ev.modifiers().secondary(cx), window, cx);
+            })
+        };
         let how = callouts::Dress {
             title: Arc::new(links.clone()),
             turn: Arc::new(turn),
+            open,
             other: crate::look::colour("callout"),
             live: live.into(),
         };

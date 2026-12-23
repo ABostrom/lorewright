@@ -113,6 +113,12 @@ impl Canvas {
         self.board.focused()
     }
 
+    /// Whether the pointer is on a shape with a key.
+    pub(crate) fn on_a_key(&self) -> bool {
+        let under = self.board.under.and_then(|s| self.board.item(s));
+        under.is_some_and(|i| !i.key.is_empty())
+    }
+
     /// Take the canvas as a new tree has it.
     pub fn set_node(&mut self, node: &Node, cx: &mut Context<Self>) {
         self.watched = node.props.flag("watch-camera");
