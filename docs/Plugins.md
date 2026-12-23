@@ -431,7 +431,8 @@ none were installed; asking a contract needs no such check.
 | `lorewright.print` | `lorewright-print-api` | an HTML page as a PDF or a picture | Handouts |
 | `lorewright.claims` | `lorewright-knowledge-api` | every claim or one note's, and links known only from secrets; nothing to readers below `Full` | the website (GM only), Lineage |
 | `lorewright.ties` | `lorewright-ties-api` | every parent, child and partner tie; who stands with a house or faction; ties across rival sides | Lineage, which reads the fields itself while nobody provides it |
-| `lorewright.tasks` | `lorewright-tasks-api` | every task of the Task board: its status, owner, the pages it is about, what it waits for and whether it is ready; all of them, a page's, or only the open ones | nobody yet |
+| `lorewright.tasks` | `lorewright-tasks-api` | every task of the Task board: its status, owner, the pages it is about, what it waits for and whether it is ready; all of them, a page's, or only the open ones; and (1.1) what to write in a task's note to finish it, for the asker's own change | System map |
+| `lorewright.code-wiki` | `lorewright-code-wiki-api` | which pages cover a file; and (1.1) how every page stands against its code: the commit it was checked at and the files changed since | System map |
 | `lorewright.families` | `lorewright-lineage-api` | the kin of some notes, or of all, in words | the website |
 
 **Names.** `lorewright.<thing>` is one of ours: its crate is in this repository, and any plugin may
@@ -462,7 +463,7 @@ and Note history are plugins that ask it ([`lorewright-sync-api`](../crates/sync
 It is a plugin of its own ("Code repository"), so that it works where Git and sync is off.
 [`crates/plugins/code-wiki`](../crates/plugins/code-wiki) is over it: pages say which code they cover, and
 the checker, three commands and a panel say when that code has moved on. It answers one itself,
-`lorewright.code-wiki`: which pages cover a file. Path globs are in the kit (`lorewright_plugin_kit::glob`).
+`lorewright.code-wiki`: which pages cover a file, and how each stands against its code. Path globs are in the kit (`lorewright_plugin_kit::glob`).
 
 The structs a contract takes and gives may gain fields: end one you write out with
 `..Default::default()`, and yours still builds.
@@ -506,6 +507,7 @@ One at a time, each as its own change:
 | Graph | view | moved (the first plugin). The panel has three tabs: Around (the rings, with arrows for which way a link points), References (who links here, by field, with the sentence for each mention; up to three links back) and Chains (the ways two notes are linked, shortest first, round the hubs). Its Narrow box takes a query or a saved view; the content browser's Show in graph fills it. CLI: `refs`, `around`, `chains` |
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |
 | Task board | view | new, `crates/plugins/tasks` (id `tasks`, experimental, off by default): tasks as notes with a `task` trait, the board and list (Tasks), the open page's tasks (Page tasks), the `tasks` and `task` commands, two actions, two rules and the contract `lorewright.tasks`. Its columns are a setting, which its `status` field takes its values from (`values_from`) |
+| System map | view | new, `crates/plugins/system-map` (id `system-map`, experimental, off by default): systems as notes (a `system` trait, or every page with `covers`), drawn as boxes, frames and arrows laid out by `crates/drawing`; the `systems` command and one rule. What is behind its code and what is still to be done come by contract from Code wiki and Task board, and it does without either |
 | Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
 | Diagrams | tool | new, `crates/plugins/diagrams` (experimental, off by default): Mermaid flowcharts and sequence diagrams read by its own reader, laid out by `dugong` (a Rust port of dagre, the layout Mermaid uses) and drawn as canvas shapes by `crates/drawing` |
 | Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage asks for the ties by the contract `lorewright.ties`, so another plugin can say who is whose kin; with Ties off it reads them itself |

@@ -38,7 +38,10 @@ impl Plugin for SystemMap {
     }
 
     fn types(&self) -> Vec<&'static str> {
-        vec![include_str!("../types/system.toml")]
+        vec![
+            include_str!("../types/system.toml"),
+            include_str!("../types/_common.toml"),
+        ]
     }
 
     fn uses(&self) -> Vec<Use> {

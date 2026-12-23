@@ -84,3 +84,4 @@ And these switched off, for you to try:
 | [[Lore rules]] | rules | yes | `alias-clash`, `self-link` |
 | [[RPG world pack]] | world | no | 34 traits for a tabletop world |
 | [[Task board]] | view | no | Tasks and Page tasks panels; `tasks`, `task`; two rules; the `task` trait |
+| [[System map]] | view | no | System map panel; `systems`; one rule; the `system` trait |

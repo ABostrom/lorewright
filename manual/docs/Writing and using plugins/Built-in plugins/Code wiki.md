@@ -48,7 +48,9 @@ This manual uses it on itself: plugin, panel and command pages cover their sourc
 It brings a `page` trait, and `covers` and `verified_at` as fields any note may have. A vault with a
 `page` of its own keeps its own.
 
-Other plugins can ask it which pages cover a file: the contract `lorewright.code-wiki`.
+[[System map]] draws the pages as a diagram, with those that are behind marked.
+
+Other plugins can ask it which pages cover a file, and how each stands against its code: the contract `lorewright.code-wiki`.
 
 ## Switching it off
 
