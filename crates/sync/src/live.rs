@@ -35,8 +35,6 @@ struct Live {
     opened: Option<SystemTime>,
     /// Whether a changed file is still as Lorewright's undo journal left it, worked out once each.
     as_written: BTreeMap<String, bool>,
-    /// What clashed, by the two commits it was worked out for.
-    met: Option<(String, Option<Clashing>)>,
     /// Goes up as work begins: what was read before it is out of date.
     worked: u64,
 }
@@ -103,7 +101,7 @@ pub fn look(root: &Path, fetch: bool) -> Result<Status, String> {
     let worked = || live().get(root).map_or(0, |l| l.worked);
     let at = worked();
     let status = read(root, fetch);
-    let clashing = clashing(root, &status);
+    let clashing = parted(&status).and_then(|theirs| clash::waiting(root, &theirs));
     if worked() != at {
         return status;
     }
@@ -119,10 +117,10 @@ fn read(root: &Path, fetch: bool) -> Result<Status, String> {
     if !git::is_repo(root) {
         return Err(git::NO_REPO.into());
     }
+    let mut status = git::status(root)?;
     if fetch {
-        let _ = git::fetch(root);
+        let _ = git::fetch(root, &mut status);
     }
-    let status = git::status(root)?;
     let mut fresh = fresh(root, &status);
     Ok(status.told(|file| fresh.remove(file)))
 }
@@ -131,21 +129,6 @@ fn read(root: &Path, fetch: bool) -> Result<Status, String> {
 fn parted(status: &Result<Status, String>) -> Option<String> {
     let s = status.as_ref().ok().filter(|s| s.ahead > 0 && s.behind > 0)?;
     Some(format!("{}/{}", s.remote.as_ref()?.name, s.branch))
-}
-
-/// What waits for somebody to choose. It is worked out once for any two states, and only where git can
-/// do that without touching the vault: an older one is asked when changes are brought in.
-fn clashing(root: &Path, status: &Result<Status, String>) -> Option<Clashing> {
-    let theirs = parted(status)?;
-    let both = git::run(root, &["rev-parse", "HEAD", &theirs]).ok()?;
-    let known = live().get(root).and_then(|l| l.met.clone());
-    if let Some((_, found)) = known.filter(|(of, _)| *of == both) {
-        return found;
-    }
-    let found = clash::beside(root, &theirs).ok()??.clashing();
-    let mut all = live();
-    all.entry(root.to_path_buf()).or_default().met = Some((both, found.clone()));
-    found
 }
 
 /// Remember what git said.
@@ -263,7 +246,7 @@ fn work<T>(root: &Path, what: &str, f: impl FnOnce() -> Result<(T, usize), Strin
     tell(root, false);
     let done = f();
     let status = read(root, false);
-    let clashing = clashing(root, &status);
+    let clashing = parted(&status).and_then(|theirs| clash::waiting(root, &theirs));
     keep(root, &status, clashing);
     drop(working);
     tell(root, matches!(done, Ok((_, n)) if n > 0));
@@ -333,10 +316,6 @@ pub fn clashes(root: &Path) -> Result<Clashes, String> {
         });
     };
     let met = clash::meet(root, &theirs)?;
-    let both = git::run(root, &["rev-parse", "HEAD", &theirs])?;
-    if let Some(l) = live().get_mut(root) {
-        l.met = Some((both, met.clashing()));
-    }
     Ok(Clashes {
         files: met.clashes(root),
         settled,
@@ -385,8 +364,7 @@ fn settle_now(root: &Path, ask: &Settle, written: &BTreeSet<String>, push: bool)
         return Err("No conflicts left. Sync pulls the changes.".into());
     }
     met.settled_by(&ask.choices)?;
-    let before = round::fresh_safety_ref(root);
-    let marked = git::run(root, &["update-ref", &before, "HEAD", ""]).is_ok();
+    let before = round::leave_safety_ref(root);
     let told = ask.choices.iter().map(|c| {
         let picks: Vec<&str> = c.picks.iter().map(|p| word(*p)).collect();
         format!("{}: {}", c.file, picks.join(", "))
@@ -397,7 +375,7 @@ fn settle_now(root: &Path, ask: &Settle, written: &BTreeSet<String>, push: bool)
         told.join("\n")
     );
     if let Err(e) = met.finish(root, &message, &ask.choices) {
-        if marked {
+        if let Some(before) = before {
             let _ = git::run(root, &["update-ref", "-d", &before]);
         }
         return Err(format!("Nothing was changed: {e}"));
@@ -414,7 +392,7 @@ fn settle_now(root: &Path, ask: &Settle, written: &BTreeSet<String>, push: bool)
     report.settled = told.len();
     report.pulled += status.behind;
     report.committed += unsent.len();
-    report.safety_ref = marked.then_some(before);
+    report.safety_ref = before;
     Ok(report)
 }
 

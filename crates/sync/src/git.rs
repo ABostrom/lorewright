@@ -3,7 +3,7 @@
 //! `git`, so their usual sign-in (credential manager, gh) is used.
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use lorewright_sync_api as api;
@@ -86,6 +86,30 @@ pub(crate) fn git(root: &Path) -> Command {
     c
 }
 
+/// The vault's own `.git` folder, where it has one: what is in there needs no asking git, and starting
+/// it is slow on Windows. None in a folder of a bigger repository or a linked worktree.
+fn own_git(root: &Path) -> Option<PathBuf> {
+    let dir = root.join(".git");
+    (dir.join("HEAD").is_file() && std::env::var_os("GIT_DIR").is_none()).then_some(dir)
+}
+
+/// A place in git's own folder.
+pub(crate) fn in_git(root: &Path, name: &str) -> Result<PathBuf, String> {
+    if let Some(dir) = own_git(root) {
+        return Ok(dir.join(name));
+    }
+    let at = run(root, &["rev-parse", "--git-path", name])?;
+    Ok(root.join(at.trim_end_matches(['\n', '\r'])))
+}
+
+/// The vault's folder from the top of its repository (`wiki/`), empty when it is the top.
+pub(crate) fn prefix(root: &Path) -> Result<String, String> {
+    if own_git(root).is_some() {
+        return Ok(String::new());
+    }
+    Ok(run(root, &["rev-parse", "--show-prefix"])?.trim().to_string())
+}
+
 pub(crate) fn run(root: &Path, args: &[&str]) -> Result<String, String> {
     run_with(root, args, None)
 }
@@ -118,6 +142,24 @@ pub(crate) fn finish(mut cmd: Command, args: &[&str], input: Option<&[u8]>) -> R
             args.first().unwrap_or(&""),
             if msg.is_empty() { "failed" } else { msg }
         ))
+    }
+}
+
+/// What git answers to a long question, as it is. It answers as it reads, so it is asked on the side.
+pub(crate) fn answer(mut cmd: Command, args: &[&str], ask: Vec<u8>) -> Result<Vec<u8>, String> {
+    let told = |e: std::io::Error| format!("git: {e}");
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().map_err(told)?;
+    let stdin = child.stdin.take();
+    let asking = std::thread::spawn(move || stdin.map(|mut to| to.write_all(&ask)));
+    let out = child.wait_with_output().map_err(told)?;
+    let _ = asking.join();
+    match out.status.success() {
+        true => Ok(out.stdout),
+        false => Err(format!("git {} failed", args.first().unwrap_or(&""))),
     }
 }
 
@@ -186,8 +228,7 @@ pub fn never_published(path: &str) -> bool {
 /// `git status` (here, in GitHub Desktop, anywhere) passes over them. Writes only when the block is
 /// missing or out of date; whatever else the file holds stays as it is.
 pub fn keep_excludes(root: &Path) -> Result<(), String> {
-    let rel = run(root, &["rev-parse", "--git-path", "info/exclude"])?;
-    let path = root.join(rel.trim());
+    let path = in_git(root, "info/exclude")?;
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let block = std::iter::once(EXCLUDE_START)
         .chain(NEVER_PUBLISHED.iter().copied())
@@ -225,6 +266,9 @@ pub fn keep_excludes(root: &Path) -> Result<(), String> {
 
 /// Whether the folder is in a git repository.
 pub fn is_repo(root: &Path) -> bool {
+    if own_git(root).is_some() {
+        return true;
+    }
     // Without asking git where there is plainly none: on a Mac without Apple's developer tools,
     // every start of git asks the user to install them.
     let full = root.canonicalize().unwrap_or_else(|_| root.into());
@@ -251,18 +295,16 @@ pub fn remotes(root: &Path) -> Vec<(String, String)> {
 /// The remote to publish to: the one `.lorewright/sync.toml` names (`remote = "x"`), else the
 /// GitHub one ([`crate::github::pick`]), else the branch's upstream remote, else `origin`, else
 /// the first.
-pub fn publish_remote(root: &Path) -> Option<(String, String)> {
+fn publish_remote(root: &Path, upstream: Option<&str>) -> Option<(String, String)> {
     let remotes = remotes(root);
     let named = crate::settings::load(root).remote;
-    let upstream = run(root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
-        .ok()
-        .and_then(|s| s.trim().split('/').next().map(str::to_string));
+    let upstream = upstream.and_then(|s| s.split('/').next());
     let by_name = |want: &str| remotes.iter().find(|(n, _)| n == want);
     named
         .as_deref()
         .and_then(by_name)
         .or_else(|| crate::github::pick(&remotes))
-        .or_else(|| upstream.as_deref().and_then(by_name))
+        .or_else(|| upstream.and_then(by_name))
         .or_else(|| by_name("origin"))
         .or(remotes.first())
         .cloned()
@@ -306,81 +348,140 @@ fn quietly(root: &Path, args: &[&str]) -> Result<String, String> {
 /// Why nothing about git works in a vault without it.
 pub(crate) const NO_REPO: &str = "This vault isn't a git repository.";
 
+/// The first line of `git status --branch`: `main...origin/main [ahead 1, behind 2]`.
+#[derive(Debug, Default, PartialEq)]
+struct Tip {
+    branch: String,
+    /// The branch it follows (`origin/main`), and how far this one is ahead of it and behind.
+    upstream: Option<String>,
+    apart: Option<(usize, usize)>,
+}
+
+fn parse_tip(line: &str) -> Tip {
+    // Before the first commit, and on no branch.
+    let line = ["No commits yet on ", "Initial commit on "]
+        .iter()
+        .find_map(|p| line.strip_prefix(p))
+        .unwrap_or(line);
+    if line == "HEAD (no branch)" {
+        return Tip {
+            branch: "HEAD".into(),
+            ..Tip::default()
+        };
+    }
+    let Some((branch, rest)) = line.split_once("...") else {
+        return Tip {
+            branch: line.into(),
+            ..Tip::default()
+        };
+    };
+    let (upstream, how) = match rest.split_once(" [") {
+        Some((u, how)) => (u, how.trim_end_matches(']')),
+        None => (rest, ""),
+    };
+    let mut apart = Some((0, 0));
+    for part in how.split(", ").filter(|p| !p.is_empty()) {
+        let n = part
+            .split_once(' ')
+            .and_then(|(way, n)| Some((way, n.parse().ok()?)));
+        apart = match (apart, n) {
+            (Some((_, behind)), Some(("ahead", n))) => Some((n, behind)),
+            (Some((ahead, _)), Some(("behind", n))) => Some((ahead, n)),
+            // `gone`, or `different` where git is told not to count.
+            _ => None,
+        };
+    }
+    Tip {
+        branch: branch.into(),
+        upstream: Some(upstream.into()),
+        apart,
+    }
+}
+
 /// What has changed, and how far this branch is from the remote's (without fetching).
 pub fn status(root: &Path) -> Result<Status, String> {
-    // A repository with no commits yet still has a branch name (rev-parse can't name it).
-    let branch = run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
-        .or_else(|_| run(root, &["symbolic-ref", "--short", "HEAD"]))
-        .map_err(|e| if is_repo(root) { e } else { NO_REPO.into() })?
-        .trim()
-        .to_string();
     // Porcelain paths run from the repository's top; a vault in a sub-folder of one wants them
     // from its own root (they go back to git as pathspecs, which run from there), and only its own.
-    let prefix = run(root, &["rev-parse", "--show-prefix"])?.trim().to_string();
+    let prefix = prefix(root).map_err(|e| if is_repo(root) { e } else { NO_REPO.into() })?;
     // Backups and leftovers stay out of the list: through git's own exclude file where it can be
     // written, and by name here either way (a file git already tracks still shows when it changes).
     let _ = keep_excludes(root);
-    let changes = parse_changes(&quietly(
+    let said = quietly(
         root,
         &[
             "status",
             "--porcelain=v1",
+            "--branch",
             "-z",
             "--untracked-files=all",
             "--",
             ".",
         ],
-    )?)
-    .into_iter()
-    .filter_map(|c| {
-        Some(Change {
-            path: c.path.strip_prefix(prefix.as_str())?.to_string(),
-            ..c
+    )?;
+    let (tip, changes) = said.split_once('\0').unwrap_or((&said, ""));
+    let tip = parse_tip(tip.strip_prefix("## ").unwrap_or(tip));
+    let changes = parse_changes(changes)
+        .into_iter()
+        .filter_map(|c| {
+            Some(Change {
+                path: c.path.strip_prefix(prefix.as_str())?.to_string(),
+                ..c
+            })
         })
-    })
-    .filter(|c| !(c.untracked() && never_published(&c.path)))
-    .collect();
-    let remote = publish_remote(root);
-    let (mut ahead, mut behind) = (0, 0);
-    if let Some((name, _)) = &remote {
-        let range = format!("HEAD...{name}/{branch}");
-        if let Ok(s) = run(root, &["rev-list", "--left-right", "--count", &range]) {
-            let mut n = s.split_whitespace().map(|x| x.parse().unwrap_or(0));
-            ahead = n.next().unwrap_or(0);
-            behind = n.next().unwrap_or(0);
-        } else if run(root, &["rev-parse", "HEAD"]).is_ok() {
-            // The remote has no such branch yet: everything here is new to it.
-            ahead = run(root, &["rev-list", "--count", "HEAD"])
-                .ok()
-                .and_then(|s| s.trim().parse().ok())
-                .unwrap_or(0);
-        }
-    }
-    Ok(Status {
-        branch,
-        remote,
-        ahead,
-        behind,
+        .filter(|c| !(c.untracked() && never_published(&c.path)))
+        .collect();
+    let mut s = Status {
+        remote: publish_remote(root, tip.upstream.as_deref()),
+        branch: tip.branch,
+        ahead: 0,
+        behind: 0,
         changes,
-    })
+    };
+    match tip.apart {
+        Some(n) if tip.upstream == there(&s) => (s.ahead, s.behind) = n,
+        _ => count(root, &mut s),
+    }
+    Ok(s)
 }
 
-/// Fetch the remote's copy of this branch. One that has no such branch yet, as a new one hasn't, has
-/// nothing to bring in.
-pub fn fetch(root: &Path) -> Result<(), String> {
-    let s = status(root)?;
-    let (name, _) = s.remote.ok_or("this vault has no remote to fetch from")?;
-    let Err(why) = run(root, &["fetch", &name, &s.branch]) else {
-        return Ok(());
-    };
-    // It answers with an error, too, when it was reached and has no branch of that name.
-    match run(
-        root,
-        &["ls-remote", "--heads", &name, &format!("refs/heads/{}", s.branch)],
-    ) {
-        Ok(found) if found.trim().is_empty() => Ok(()),
-        _ => Err(why),
+/// This branch on the remote: `origin/main`.
+fn there(s: &Status) -> Option<String> {
+    let (name, _) = s.remote.as_ref()?;
+    Some(format!("{name}/{}", s.branch))
+}
+
+/// Count again how far the branch is from the remote's: all that a fetch can change.
+pub(crate) fn count(root: &Path, s: &mut Status) {
+    (s.ahead, s.behind) = (0, 0);
+    let Some(there) = there(s) else { return };
+    let range = format!("HEAD...{there}");
+    if let Ok(said) = run(root, &["rev-list", "--left-right", "--count", &range]) {
+        let mut n = said.split_whitespace().map(|x| x.parse().unwrap_or(0));
+        s.ahead = n.next().unwrap_or(0);
+        s.behind = n.next().unwrap_or(0);
+    } else {
+        // The remote has no such branch yet: everything here is new to it.
+        s.ahead = run(root, &["rev-list", "--count", "HEAD"])
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0);
     }
+}
+
+/// Fetch the remote's copy of this branch, and count again how far apart the two are. A remote that has
+/// no such branch yet, as a new one hasn't, has nothing to bring in.
+pub fn fetch(root: &Path, s: &mut Status) -> Result<(), String> {
+    let (name, _) = s.remote.clone().ok_or("this vault has no remote to fetch from")?;
+    if let Err(why) = run(root, &["fetch", &name, &s.branch]) {
+        // It answers with an error, too, when it was reached and has no branch of that name.
+        let branch = format!("refs/heads/{}", s.branch);
+        return match run(root, &["ls-remote", "--heads", &name, &branch]) {
+            Ok(found) if found.trim().is_empty() => Ok(()),
+            _ => Err(why),
+        };
+    }
+    count(root, s);
+    Ok(())
 }
 
 /// What came in, and a line that says so.
@@ -395,11 +496,18 @@ pub struct Pulled {
 /// Changes to the same note are put together ([`clash`]), and nothing changes either while somebody has
 /// to choose.
 pub fn pull(root: &Path) -> Result<Pulled, String> {
+    let mut s = status(root)?;
+    if !clash::merging(root) {
+        fetch(root, &mut s)?;
+    }
+    bring_in(root, &s)
+}
+
+/// [`pull`] of what is fetched already.
+pub(crate) fn bring_in(root: &Path, s: &Status) -> Result<Pulled, String> {
     if clash::merging(root) {
         return Err("A merge is half done in git. Finish it there, or take it back, and sync again.".into());
     }
-    fetch(root)?;
-    let s = status(root)?;
     let (name, _) = s.remote.clone().ok_or("no remote")?;
     if s.behind == 0 {
         return Ok(Pulled {
@@ -408,7 +516,7 @@ pub fn pull(root: &Path) -> Result<Pulled, String> {
         });
     }
     let theirs = format!("{name}/{}", s.branch);
-    if run(root, &["merge", "--ff-only", &theirs]).is_ok() {
+    if s.ahead == 0 && run(root, &["merge", "--ff-only", &theirs]).is_ok() {
         return Ok(Pulled {
             commits: s.behind,
             line: format!("Brought in {} change(s).", s.behind),
@@ -434,7 +542,7 @@ pub fn pull(root: &Path) -> Result<Pulled, String> {
         Ok(()) => Ok(merged),
         Err(e) => {
             let _ = run(root, &["merge", "--abort"]);
-            Err(match clash::unpublished(root, &s, &theirs) {
+            Err(match clash::unpublished(root, s, &theirs) {
                 files if files.is_empty() => format!("Couldn't merge cleanly, so nothing was changed. {e}"),
                 files => format!(
                     "{} changed on {name} too, and what you changed here isn't published yet, so nothing \
@@ -479,11 +587,11 @@ pub fn publish(root: &Path, paths: &[String], message: &str) -> Result<Pulled, S
         commit(root, paths, message)?;
         said.push(format!("Committed {} file(s).", paths.len()));
     }
-    let s = status(root)?;
+    let mut s = status(root)?;
     let (name, _) = s.remote.clone().ok_or("this vault has no remote to publish to")?;
     // The remote may have moved on (another computer, a cloud edit): take that in first.
-    if fetch(root).is_ok() && status(root)?.behind > 0 {
-        let came = pull(root)?;
+    if fetch(root, &mut s).is_ok() && s.behind > 0 {
+        let came = bring_in(root, &s)?;
         commits = came.commits;
         said.push(came.line);
     }
@@ -545,6 +653,24 @@ mod tests {
         assert_eq!(c[1].path, "new file.md");
         assert_eq!(c[2].path, "new.md");
         assert_eq!(c[3].word(), "deleted");
+    }
+
+    #[test]
+    fn reads_how_far_a_branch_is_from_the_one_it_follows() {
+        let tip = |line: &str| {
+            let t = parse_tip(line);
+            (t.branch, t.upstream.unwrap_or_default(), t.apart)
+        };
+        let s = String::from;
+        let on = |apart| (s("main"), s("origin/main"), apart);
+        assert_eq!(tip("main...origin/main"), on(Some((0, 0))));
+        assert_eq!(tip("main...origin/main [ahead 2]"), on(Some((2, 0))));
+        assert_eq!(tip("main...origin/main [ahead 1, behind 3]"), on(Some((1, 3))));
+        assert_eq!(tip("main...origin/main [gone]"), on(None));
+        assert_eq!(tip("main...origin/main [different]"), on(None));
+        assert_eq!(tip("a.b/c"), (s("a.b/c"), s(""), None));
+        assert_eq!(tip("No commits yet on main"), (s("main"), s(""), None));
+        assert_eq!(tip("HEAD (no branch)"), (s("HEAD"), s(""), None));
     }
 
     #[test]

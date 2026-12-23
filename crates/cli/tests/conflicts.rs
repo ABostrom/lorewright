@@ -124,9 +124,45 @@ fn a_conflict_waits_then_is_settled_and_reaches_the_other_computer() {
 #[test]
 fn a_whole_side_can_be_taken() {
     let two = Two::new();
-    git(&two.at("here"), &["fetch", "-q"]);
+    // Nothing was fetched before: settle asks the remote itself.
     let (told, code) = two.run("here", &["settle", "--theirs"]);
     assert_eq!(code, 0, "{told}");
     assert!(two.read("here", "Millford").contains("on the hill"));
     assert!(!two.at("here").join("docs/Weir.md").exists());
+}
+
+#[test]
+fn a_field_cant_be_both_and_the_message_says_what_could() {
+    let two = Two::new();
+    for (side, owner) in [("here", "Ana"), ("there", "Ben")] {
+        let text = two.read(side, "Millford");
+        two.write(
+            side,
+            "Millford",
+            &text.replacen("---\n# ", &format!("owner: {owner}\n---\n# "), 1),
+        );
+        two.commit(side);
+    }
+    git(&two.at("there"), &["push", "-q", "origin", "main"]);
+    let (listed, code) = two.run("here", &["settle"]);
+    assert!(listed.contains("1. field owner (mine or theirs)"), "{listed}");
+    assert_eq!(code, 0, "{listed}");
+
+    let (told, code) = two.run("here", &["settle", "Millford=both", "--mine"]);
+    assert_eq!(code, 2, "{told}");
+    assert!(told.contains("spot 1 (field owner) holds one value"), "{told}");
+    assert!(told.contains("\"Millford=mine,both\""), "{told}");
+    let (told, _) = two.run("here", &["settle", "Millford=mine,both,mine", "--mine"]);
+    assert!(told.contains("2 spot(s) and got 3 picks"), "{told}");
+    let (told, _) = two.run("here", &["settle", "Weir=both", "--mine"]);
+    assert!(told.contains("can only be mine or theirs"), "{told}");
+
+    let (told, code) = two.run("here", &["settle", "Millford=mine,both", "--mine"]);
+    assert_eq!(code, 0, "{told}");
+    let text = two.read("here", "Millford");
+    assert!(text.contains("owner: Ana") && !text.contains("Ben"), "{text}");
+    assert!(
+        text.contains("in the wood") && text.contains("on the hill"),
+        "{text}"
+    );
 }
