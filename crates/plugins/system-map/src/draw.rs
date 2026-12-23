@@ -2,11 +2,11 @@
 
 use lorewright_drawing::layout::Rect;
 use lorewright_drawing::text;
-use lorewright_panel::{Shape, at, circle, label, line, rect};
+use lorewright_panel::{Point, Shape, at, circle, label, line, rect};
 
 use crate::facts::Fact;
 use crate::model::Systems;
-use crate::plan::{COUNT, Kind, Line, NAME, PAD, Plan, SMALL, bold};
+use crate::plan::{COUNT, Kind, Line, NAME, PAD, Plan, SMALL, bold, on_an_arrow, room, whole};
 
 /// A system's shapes have its note's path for a key, after this.
 const KEY: &str = "system:";
@@ -75,7 +75,105 @@ pub fn shapes(systems: &Systems, facts: &[Fact], plan: &Plan, chosen: Option<usi
         answer(&mut own, systems, plan, s);
         out.extend(own);
     }
+    out.extend(reasons(systems, plan, lit));
     out
+}
+
+/// The words on the arrows. Where the plan has no room for them, they show while one of the two is pointed
+/// at or chosen.
+fn reasons(systems: &Systems, plan: &Plan, lit: impl Fn(&Line) -> bool) -> Vec<Shape> {
+    const TALL: f64 = SMALL * text::LINE;
+    let titles = plan.frames.iter().map(|(&g, r)| Rect {
+        x1: r.x0 + PAD * 2. + bold(&systems.groups[g].name),
+        y1: r.y0 + 28.,
+        ..*r
+    });
+    let names: Vec<Rect> = plan.boxes.values().copied().chain(titles).collect();
+    let mut out = Vec::new();
+    let mut placed: Vec<((usize, usize), Rect)> = Vec::new();
+    for l in plan.lines.iter().filter(|l| l.kind == Kind::Uses) {
+        let Some((a, b)) = l.ends else { continue };
+        let Some(why) = systems.all[a].why.get(&b) else {
+            continue;
+        };
+        let lines = on_an_arrow(why);
+        let size = room(&lines);
+        let r = match l.words {
+            Some(middle) => Rect::about(middle, size.0, size.1),
+            None => {
+                // Only words that show together with these can be in their way.
+                let near = placed
+                    .iter()
+                    .filter(|((c, d), _)| [a, b].iter().any(|e| e == c || e == d));
+                let near: Vec<Rect> = near.map(|(_, r)| *r).collect();
+                clear(&l.points, size, &names, &near)
+            }
+        };
+        placed.push(((a, b), r));
+
+        let ends = [a, b].map(|s| key(&systems.all[s].note)).to_vec();
+        let mut shapes = vec![face(&r, 5., "background", ("border", 1.))];
+        shapes.extend(lines.iter().enumerate().map(|(i, words)| {
+            let y = r.y0 + 2.5 + TALL * (i as f64 + 0.5);
+            label(at((r.x0 + r.x1) / 2., y), words.as_str())
+                .size(SMALL as f32)
+                .colour("text")
+                .prop("scales", true)
+        }));
+        let quiet = l.words.is_none() && !lit(l);
+        out.extend(
+            (shapes.into_iter()).map(|s| s.prop("near", ends.clone()).prop("only-near", quiet).tip(why)),
+        );
+    }
+    out
+}
+
+/// Where something of this size on a line hides least: as near the line's middle as it can be without
+/// lying on a name or on `others`, and a little beside the line where that is what it takes.
+fn clear(points: &[Point], (wide, tall): (f64, f64), names: &[Rect], others: &[Rect]) -> Rect {
+    /// What a step away from the middle, along the line or off it, weighs against what is hidden.
+    const AWAY: f64 = 12.;
+    let mut best: Option<(f64, Rect)> = None;
+    for part in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8] {
+        let on = along(points, part);
+        for (dx, dy) in (-3..=3).flat_map(|x| (-4..=4).map(move |y| (x as f64 * 18., y as f64 * 14.))) {
+            let (x, y) = (on.x + dx, on.y + dy);
+            let r = Rect {
+                x0: x - wide / 2.,
+                y0: y - tall / 2.,
+                x1: x + wide / 2.,
+                y1: y + tall / 2.,
+            };
+            let hidden: f64 = names.iter().map(|n| over(&r, n) * 3.).sum();
+            let hidden: f64 = hidden + others.iter().map(|o| over(&r, o) * 6.).sum::<f64>();
+            let cost = hidden + AWAY * (dx.abs() + dy.abs() + (part - 0.5).abs() * 100.);
+            if best.as_ref().is_none_or(|(least, _)| cost < *least) {
+                best = Some((cost, r));
+            }
+        }
+    }
+    best.map_or(whole(wide, tall), |(_, r)| r)
+}
+
+/// The point this part of the way along a line.
+fn along(points: &[Point], part: f64) -> Point {
+    let step = |w: &[Point]| (w[1].x - w[0].x).hypot(w[1].y - w[0].y);
+    let mut left = points.windows(2).map(step).sum::<f64>() * part;
+    for w in points.windows(2) {
+        let long = step(w);
+        if long >= left && long > 0. {
+            let t = left / long;
+            return at(w[0].x + (w[1].x - w[0].x) * t, w[0].y + (w[1].y - w[0].y) * t);
+        }
+        left -= long;
+    }
+    points.last().copied().unwrap_or(at(0., 0.))
+}
+
+/// How much of one rectangle lies on another.
+fn over(a: &Rect, b: &Rect) -> f64 {
+    let wide = (a.x1.min(b.x1) - a.x0.max(b.x0)).max(0.);
+    wide * (a.y1.min(b.y1) - a.y0.max(b.y0)).max(0.)
 }
 
 fn arrow(l: &Line, systems: &Systems, lit: bool) -> Shape {
@@ -99,6 +197,10 @@ fn arrow(l: &Line, systems: &Systems, lit: bool) -> Shape {
         .prop("hover-colour", "accent");
     if let Some((a, b)) = l.ends {
         s = s.prop("near", [a, b].map(|s| key(&systems.all[s].note)).to_vec());
+        if let Some(why) = systems.all[a].why.get(&b).filter(|_| l.kind == Kind::Uses) {
+            let [a, b] = [a, b].map(|s| &systems.all[s].name);
+            s = s.tip(format!("{a} uses {b}: {why}"));
+        }
     }
     if quiet {
         s = s.prop("only-near", true);
@@ -143,7 +245,7 @@ fn face(r: &Rect, rounded: f64, fill: &str, (hue, width): (&str, f32)) -> Shape 
         .prop("scales", true)
 }
 
-fn words(from: lorewright_panel::Point, what: &str, size: f64) -> Shape {
+fn words(from: Point, what: &str, size: f64) -> Shape {
     label(from, what)
         .size(size as f32)
         .colour("text")

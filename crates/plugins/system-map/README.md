@@ -26,6 +26,18 @@ verified_at: 7800a5600
 | `part_of` | a frame round everything that has the same one. A link to a bigger system or any other page, or a plain word: `part_of: At sea` |
 | `covers`, `verified_at` | its colour: whether the code it describes has changed since the page was checked. The Code wiki plugin says so |
 
+A list in the page's text says what it uses too, and why. Its arrows have the words on them:
+
+```md
+## Talks to
+
+- [[Tides]]: asks how high the water is
+- [[Crew]], [[Ship handling]]: warns them of a storm
+```
+
+A line counts when it begins with its links. Use the list, `depends_on` or both: a system in both is one
+arrow. The heading is a setting.
+
 Which notes are systems is the first of these that finds any: the query in the **Which notes are
 systems** setting, the notes with the trait `system`, every page with `covers`. So a code wiki has a map
 before anything is done for it, and the two link fields can be used on a page of any kind.
@@ -40,12 +52,12 @@ see the files that changed, its open tasks and its pages, beside the map; double
 
 - **Needs work** leaves only what is behind its code or has open tasks. The box beside it narrows the
   map by a query.
-- **Mentions** adds a dashed arrow for a link that is only in a page's text: a good list of what may be
-  missing from `depends_on`.
+- **Mentions** adds a dashed arrow for any other link in a page's text: a good list of what may be missing.
 - **Mark as checked** writes the commit checked out into the page's `verified_at`. Read the page against
   its code first. A tick finishes a task.
 - With more than twenty systems there is one arrow between two frames, not one for each pair of
-  systems. Pointing at a system shows its own.
+  systems. Pointing at a system shows its own, with their words. On a smaller map the words are always
+  there.
 
 The Task board and Code wiki plugins give it tasks and the state of the code. With either off, the map
 does without.
@@ -118,12 +130,20 @@ in the wiki's folder.
    lorewright set "Ship handling" depends_on Weather Tides Input
    ```
 
-   `lorewright systems "Ship handling"` then lists under **Mentions** what its page links to and
-   `depends_on` leaves out. Each is either missing or only mentioned. Don't guess: leave out what the code
+   Better, say why as well, in a list on the page. A few words that begin with what it does read best on
+   an arrow: "asks for the wind", not "Weather is used here". If the pages have such a list already under
+   another heading, name that in the **Headings for what a system uses, and why** setting.
+
+   ```
+   echo "- [[Weather]]: asks for the wind" | lorewright write "Ship handling" --section "Talks to" --append
+   ```
+
+   `lorewright systems "Ship handling"` then lists under **Mentions** what its page links to in any other
+   way. Each is either missing or only mentioned. Don't guess: leave out what the code
    doesn't show.
 
-7. **Check it.** `lorewright check` reports links to no page, globs that match no file and systems inside
-   each other. `lorewright systems --mermaid` shows the whole map as text. Then open **System map** in the
+7. **Check it.** `lorewright check` reports links to no page, globs that match no file, systems inside
+   each other and systems with no links at all. `lorewright systems --mermaid` shows the whole map as text. Then open **System map** in the
    app and look.
 
 8. **Tell the next agent.** `lorewright agents --write` puts the commands into the wiki's skill file.
@@ -142,9 +162,22 @@ To keep it true, when the code of a system changes:
 |---|---|
 | Which notes are systems | a query, such as `system \|\| service`. Empty: as above |
 | Fields for what a system uses | `depends_on` to begin with; several with commas between |
+| Headings for what a system uses, and why | `Talks to` to begin with; several with commas between |
 | Field for what a system belongs to | `part_of` to begin with |
 
-The checker reports systems that are inside each other (`systems-inside-each-other`).
+| The checker says | When |
+|---|---|
+| systems inside each other | what a system is part of is, in the end, part of it |
+| system with no links | it says nothing of what it uses and no other system says it uses it. Quiet while no page says what it uses |
+| groups that use each other | a circle of groups, with the systems that make it. Off to begin with |
+
+Each can be switched in `.lorewright/rules.toml`:
+
+```toml
+[rules]
+groups-that-use-each-other = "warning"
+system-with-no-links = "off"
+```
 
 ## How it is made
 
