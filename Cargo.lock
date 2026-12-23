@@ -5209,6 +5209,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-panel",
+ "lorewright-parts",
  "lorewright-plugin",
  "lorewright-sync-api",
  "serde",
@@ -5363,6 +5364,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-sync-api",
  "serde",
+ "serde_json",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]

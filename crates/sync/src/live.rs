@@ -9,9 +9,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use lorewright_core::Journal;
-use lorewright_sync_api::{Configure, Done, Publish, Report, Round, Settings, State, Status};
+use lorewright_sync_api::{
+    Clashes, Clashing, Configure, Done, Pick, Publish, Report, Round, Settings, Settle, State, Status,
+};
 
-use crate::{git, github, round, settings};
+use crate::{clash, git, github, round, settings};
 
 /// How things stand after something happened.
 #[derive(Clone, Debug)]
@@ -33,6 +35,8 @@ struct Live {
     opened: Option<SystemTime>,
     /// Whether a changed file is still as Lorewright's undo journal left it, worked out once each.
     as_written: BTreeMap<String, bool>,
+    /// What clashed, by the two commits it was worked out for.
+    met: Option<(String, Option<Clashing>)>,
     /// Goes up as work begins: what was read before it is out of date.
     worked: u64,
 }
@@ -99,11 +103,12 @@ pub fn look(root: &Path, fetch: bool) -> Result<Status, String> {
     let worked = || live().get(root).map_or(0, |l| l.worked);
     let at = worked();
     let status = read(root, fetch);
+    let clashing = clashing(root, &status);
     if worked() != at {
         return status;
     }
     let before = live().get(root).map(|l| l.state.clone());
-    keep(root, &status);
+    keep(root, &status, clashing);
     if live().get(root).map(|l| l.state.clone()) != before {
         tell(root, false);
     }
@@ -122,10 +127,32 @@ fn read(root: &Path, fetch: bool) -> Result<Status, String> {
     Ok(status.told(|file| fresh.remove(file)))
 }
 
+/// Where the branch is on the remote, when both that and this one have moved on.
+fn parted(status: &Result<Status, String>) -> Option<String> {
+    let s = status.as_ref().ok().filter(|s| s.ahead > 0 && s.behind > 0)?;
+    Some(format!("{}/{}", s.remote.as_ref()?.name, s.branch))
+}
+
+/// What waits for somebody to choose. It is worked out once for any two states, and only where git can
+/// do that without touching the vault: an older one is asked when changes are brought in.
+fn clashing(root: &Path, status: &Result<Status, String>) -> Option<Clashing> {
+    let theirs = parted(status)?;
+    let both = git::run(root, &["rev-parse", "HEAD", &theirs]).ok()?;
+    let known = live().get(root).and_then(|l| l.met.clone());
+    if let Some((_, found)) = known.filter(|(of, _)| *of == both) {
+        return found;
+    }
+    let found = clash::beside(root, &theirs).ok()??.clashing();
+    let mut all = live();
+    all.entry(root.to_path_buf()).or_default().met = Some((both, found.clone()));
+    found
+}
+
 /// Remember what git said.
-fn keep(root: &Path, status: &Result<Status, String>) {
+fn keep(root: &Path, status: &Result<Status, String>, clashing: Option<Clashing>) {
     let mut all = live();
     let l = all.entry(root.to_path_buf()).or_default();
+    l.state.clashing = clashing;
     match status {
         Ok(s) => {
             l.state.error.clear();
@@ -235,7 +262,9 @@ fn work<T>(root: &Path, what: &str, f: impl FnOnce() -> Result<(T, usize), Strin
     let working = Working(root);
     tell(root, false);
     let done = f();
-    keep(root, &read(root, false));
+    let status = read(root, false);
+    let clashing = clashing(root, &status);
+    keep(root, &status, clashing);
     drop(working);
     tell(root, matches!(done, Ok((_, n)) if n > 0));
     done.map(|(t, _)| t)
@@ -290,6 +319,111 @@ pub fn round(root: &Path, ask: Round) -> Result<Report, String> {
         let pulled = report.pulled;
         Ok((report, pulled))
     })
+}
+
+/// Everything that somebody has to choose, and what was chosen lately.
+pub fn clashes(root: &Path) -> Result<Clashes, String> {
+    let status = read(root, false);
+    let settled = clash::settled(root);
+    let Some(theirs) = parted(&status) else {
+        status?;
+        return Ok(Clashes {
+            settled,
+            ..Clashes::default()
+        });
+    };
+    let met = clash::meet(root, &theirs)?;
+    let both = git::run(root, &["rev-parse", "HEAD", &theirs])?;
+    if let Some(l) = live().get_mut(root) {
+        l.met = Some((both, met.clashing()));
+    }
+    Ok(Clashes {
+        files: met.clashes(root),
+        settled,
+    })
+}
+
+/// Settle every clash as chosen, and push as a round does.
+pub fn settle(root: &Path, ask: &Settle) -> Result<Report, String> {
+    let written = live().get(root).map(|l| l.written.clone()).unwrap_or_default();
+    let push = settings::load(root).push;
+    work(root, "Settling…", || {
+        let done = settle_now(root, ask, &written, push);
+        if let (Ok(report), Some(l)) = (&done, live().get_mut(root)) {
+            l.state.last = Some(report.clone());
+            l.state.trouble.clear();
+        }
+        let report = done?;
+        let pulled = report.pulled;
+        Ok((report, pulled))
+    })
+}
+
+fn settle_now(root: &Path, ask: &Settle, written: &BTreeSet<String>, push: bool) -> Result<Report, String> {
+    if clash::merging(root) {
+        return Err("A merge is half done in git. Finish it there, or take it back, first.".into());
+    }
+    let status = git::status(root)?;
+    let (remote, _) = status
+        .remote
+        .clone()
+        .ok_or("This vault has no remote to sync with.")?;
+    let theirs = format!("{remote}/{}", status.branch);
+    // Saved since the last round: part of what clashes. If that makes a clash another one, its choice
+    // no longer counts and it is looked at again.
+    let unsent = clash::unpublished(root, &status, &theirs);
+    if let Some(other) = unsent.iter().find(|f| !written.contains(*f)) {
+        return Err(format!(
+            "{other} has changes that aren't published, made outside Lorewright. Publish it first."
+        ));
+    }
+    if !unsent.is_empty() {
+        git::commit(root, &unsent, &round::message_for(&unsent))?;
+    }
+    let met = clash::meet(root, &theirs)?;
+    if met.clashing().is_none() {
+        return Err("Nothing clashes any more. Sync brings the changes in.".into());
+    }
+    met.settled_by(&ask.choices)?;
+    let before = round::fresh_safety_ref(root);
+    let marked = git::run(root, &["update-ref", &before, "HEAD", ""]).is_ok();
+    let told = ask.choices.iter().map(|c| {
+        let picks: Vec<&str> = c.picks.iter().map(|p| word(*p)).collect();
+        format!("{}: {}", c.file, picks.join(", "))
+    });
+    let told: Vec<String> = told.collect();
+    let message = format!(
+        "Merge changes from {remote}\n\nSettled in Lorewright:\n{}",
+        told.join("\n")
+    );
+    if let Err(e) = met.finish(root, &message, &ask.choices) {
+        if marked {
+            let _ = git::run(root, &["update-ref", "-d", &before]);
+        }
+        return Err(format!("Nothing was changed: {e}"));
+    }
+    let round = round::Round {
+        push,
+        ..round::Round::default()
+    };
+    // It is settled whatever comes now: a push that has to wait goes with the next round.
+    let mut report = round::sync_once(root, &round, &round::checker_errors).unwrap_or_else(|e| Report {
+        waiting: vec![e],
+        ..Report::default()
+    });
+    report.settled = told.len();
+    report.pulled += status.behind;
+    report.committed += unsent.len();
+    report.safety_ref = marked.then_some(before);
+    Ok(report)
+}
+
+fn word(pick: Pick) -> &'static str {
+    match pick {
+        Pick::Mine => "mine",
+        Pick::Theirs => "theirs",
+        Pick::Both => "both",
+    }
 }
 
 pub fn connect(root: &Path, url: &str) -> Result<Done, String> {

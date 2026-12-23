@@ -22,6 +22,7 @@
 //! files can hold what others mustn't see. Under `--dry-run` what would change something is refused.
 
 use lorewright_core::Vault;
+pub use lorewright_core::merge::{Pick, Piece, Spot};
 use lorewright_plugin::contract::Function;
 use serde::{Deserialize, Serialize};
 
@@ -34,7 +35,7 @@ pub const STATE: &str = "lorewright.sync/state";
 
 /// What has changed, read from git now.
 pub const LOOK: Function<Look, Status> = Function::new(SYNC, "1.0", "look");
-/// Bring in what changed elsewhere. Nothing changes when it can't be merged cleanly.
+/// Bring in what changed elsewhere. Nothing changes when somebody has to choose first ([`CLASHES`]).
 pub const PULL: Function<All, Done> = Function::new(SYNC, "1.0", "pull");
 /// Commit these files and nothing else, bring in what changed elsewhere, and push. With no files,
 /// push what is committed already.
@@ -49,6 +50,12 @@ pub const SETTINGS: Function<All, Settings> = Function::new(SYNC, "1.0", "settin
 pub const CONFIGURE: Function<Configure, Settings> = Function::new(SYNC, "1.0", "configure");
 /// Where the branch was before changes came in, newest first, to go back to.
 pub const REFS: Function<All, Vec<SafetyRef>> = Function::new(SYNC, "1.0", "refs");
+/// The files that changed both here and elsewhere in a way that somebody has to choose between, and
+/// the ones settled lately. Looking changes nothing. Since 1.1.
+pub const CLASHES: Function<All, Clashes> = Function::new(SYNC, "1.1", "clashes");
+/// Bring in what changed elsewhere with these choices, one for every clash, and push. Refused, with
+/// nothing changed, when a clash has none or isn't what it was when it was chosen. Since 1.1.
+pub const SETTLE: Function<Settle, Report> = Function::new(SYNC, "1.1", "settle");
 
 /// Every saved version of a note, newest first, followed back through moves.
 pub const VERSIONS: Function<Of, Vec<Version>> = Function::new(HISTORY, "1.0", "versions");
@@ -95,6 +102,109 @@ pub struct State {
     pub last: Option<Report>,
     /// Why the last round couldn't be done at all; empty when it was.
     pub trouble: String,
+    /// What waits for somebody to choose, if anything does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clashing: Option<Clashing>,
+}
+
+/// That there are clashes. [`CLASHES`] has what is in them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Clashing {
+    pub files: Vec<String>,
+    /// Names the two states that clash: when it is another, so are the clashes.
+    pub between: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Clashes {
+    pub files: Vec<Clash>,
+    /// Newest first.
+    pub settled: Vec<Settled>,
+}
+
+/// A file that changed both here and elsewhere.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Clash {
+    pub file: String,
+    /// Names the two versions: a choice holds only for those.
+    pub id: String,
+    pub mine: Side,
+    pub theirs: Side,
+    /// A note's text put together, with a spot wherever somebody has to choose. Empty when it can
+    /// only be one version or the other: a note one side deleted, a picture, a map.
+    pub pieces: Vec<Piece>,
+}
+
+impl Clash {
+    /// How many choices it takes.
+    pub fn choices(&self) -> usize {
+        lorewright_core::merge::spots(&self.pieces).count().max(1)
+    }
+
+    /// Whether these picks settle it.
+    pub fn takes(&self, picks: &[Pick]) -> bool {
+        match self.pieces.is_empty() {
+            true => matches!(picks, [Pick::Mine | Pick::Theirs]),
+            false => lorewright_core::merge::compose(&self.pieces, picks).is_some(),
+        }
+    }
+
+    /// What the file is with these picks. None when they don't settle it, when it is gone then, or
+    /// when it isn't text.
+    pub fn text(&self, picks: &[Pick]) -> Option<String> {
+        if !self.pieces.is_empty() {
+            return lorewright_core::merge::compose(&self.pieces, picks);
+        }
+        match picks {
+            [Pick::Mine] => self.mine.text.clone(),
+            [Pick::Theirs] => self.theirs.text.clone(),
+            _ => None,
+        }
+    }
+}
+
+/// One side's version of a file.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Side {
+    /// `new`, `changed` or `deleted`.
+    pub change: String,
+    /// Who changed it last on this side, and when: `2026-12-23 12:04`.
+    pub who: String,
+    pub when: String,
+    /// None when it is deleted, or isn't text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settle {
+    pub choices: Vec<Choice>,
+}
+
+/// How one [`Clash`] is settled.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub file: String,
+    /// The clash's own.
+    pub id: String,
+    /// One for each spot, in order; or a single one for a clash without.
+    pub picks: Vec<Pick>,
+}
+
+/// A clash that was settled here.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settled {
+    pub clash: Clash,
+    pub picks: Vec<Pick>,
+    /// `2026-12-23 12:04`.
+    pub when: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -180,6 +290,8 @@ pub struct Report {
     pub committed: usize,
     /// Commits published.
     pub pushed: usize,
+    /// Clashes settled.
+    pub settled: usize,
     /// Why something waited (a conflict, checker errors, git refusing).
     pub waiting: Vec<String>,
 }
@@ -200,6 +312,9 @@ impl Report {
         let mut said = Vec::new();
         if self.offline {
             said.push("offline: will try again".to_string());
+        }
+        if self.settled > 0 {
+            said.push(format!("settled {}", self.settled));
         }
         if self.pulled > 0 {
             said.push(format!("brought in {}", self.pulled));

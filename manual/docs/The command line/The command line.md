@@ -55,6 +55,7 @@ pages:
   - "[[lorewright stats]]"
   - "[[lorewright status]]"
   - "[[lorewright sync]]"
+  - "[[lorewright settle]]"
   - "[[lorewright tensions]]"
   - "[[lorewright ties]]"
   - "[[lorewright timeline]]"

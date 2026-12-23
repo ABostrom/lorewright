@@ -102,6 +102,6 @@ on stderr, or `{"error": "..."}` with `--json`.
 - Timeline: `timeline`, `when`, `between`, `alive`, `date set`, `dates migrate`
 - Handouts: `handout`, `handouts`
 - Calendar: `calendar`
-- Publish and pull: `status`, `pull`, `publish`, `sync`
+- Publish and pull: `status`, `pull`, `publish`, `sync`, `settle`
 - Export and import: `export`, `import`
 - Website: `site`

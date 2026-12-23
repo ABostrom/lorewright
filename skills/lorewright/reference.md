@@ -1692,7 +1692,7 @@ lorewright pull
 ```
 
 ```
-A merge that can't go cleanly is aborted, leaving nothing changed.
+Changes to the same note are put together. Where both sides changed the same words nothing is brought in until `lorewright settle` says what to keep.
 ```
 
 ```
@@ -1746,6 +1746,31 @@ Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref unde
 lorewright sync -m "Notes from session 4" docs/Places/Millford.md
 lorewright sync --no-push
 lorewright sync --refs
+```
+
+Changes: the git repository (commits, pulls or pushes). From: plugin publish.
+
+### settle
+
+choose what to keep where a file changed both here and on the remote
+
+```
+lorewright settle [<file>=<picks>...] [--mine | --theirs]
+```
+
+```
+Arguments:
+  <file>=<picks>     a note's name or a file's path, and `mine`, `theirs` or `both` for each spot in order, with commas between; one pick is for every spot
+Options:
+  --mine             keep this side's version of everything not named
+  --theirs           take the other side's version of everything not named
+Without arguments, lists what clashes, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Changes that don't clash are in either way. A safety ref is left first, and both versions stay in git's history.
+```
+
+```
+lorewright settle
+lorewright settle Millford=mine,both "Lark's Rest=theirs"
+lorewright settle Millford=both --mine
 ```
 
 Changes: the git repository (commits, pulls or pushes). From: plugin publish.
