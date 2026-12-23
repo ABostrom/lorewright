@@ -50,6 +50,7 @@ members = [
     "crates/plugins/code-wiki/api",
     "crates/plugins/stamp",
     "crates/plugins/sync",
+    "crates/plugins/system-map",
     "crates/plugins/tasks",
     "crates/plugins/tasks/api",
     "crates/plugins/ties",

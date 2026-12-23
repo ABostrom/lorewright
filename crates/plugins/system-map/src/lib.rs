@@ -1,0 +1,109 @@
+//! System map: an experimental plugin, off by default, that draws a project's systems from the notes
+//! about them: a box for each, frames round those that belong together, and an arrow to what each uses.
+//!
+//! [`model`] reads the systems from the notes, [`facts`] asks other plugins which are behind their code
+//! and what is still to be done on them, [`plan`] says where everything goes and [`draw`] draws it.
+//! [`panel`] and [`cli`] show it.
+
+mod cli;
+mod draw;
+mod facts;
+mod model;
+mod panel;
+mod plan;
+
+use lorewright_core::check::{Cx, Finding, Level, Rule};
+use lorewright_panel::PanelSpec;
+use lorewright_plugin::config::{Setting, SettingKind};
+use lorewright_plugin::contract::Use;
+use lorewright_plugin::{CheckRule, Command, Info, Job, Kind, Plugin};
+
+use model::{DEPENDS_ON, Fields, PART_OF, Systems};
+
+pub struct SystemMap;
+
+pub static SYSTEM_MAP: SystemMap = SystemMap;
+
+const ID: &str = "system-map";
+
+impl Plugin for SystemMap {
+    fn info(&self) -> Info {
+        Info::new(
+            ID,
+            "System map",
+            "A project's systems and what each uses, drawn from its notes, with those that have fallen behind their code or have open tasks marked",
+            Kind::View,
+        )
+        .experimental()
+    }
+
+    fn types(&self) -> Vec<&'static str> {
+        vec![include_str!("../types/system.toml")]
+    }
+
+    fn uses(&self) -> Vec<Use> {
+        facts::uses()
+    }
+
+    fn panels(&self) -> Vec<PanelSpec> {
+        vec![panel::spec()]
+    }
+
+    fn jobs(&self) -> Vec<Job> {
+        vec![panel::job()]
+    }
+
+    fn commands(&self) -> Vec<Command> {
+        cli::commands()
+    }
+
+    fn recipes(&self) -> &'static str {
+        cli::RECIPES
+    }
+
+    fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
+        vec![&Circles]
+    }
+
+    fn settings(&self) -> Vec<Setting> {
+        vec![
+            Setting::new("systems", "Which notes are systems", SettingKind::Text, "").help(
+                "a query. Empty: the notes with the trait system, or without any, every page that covers code",
+            ),
+            Setting::new("depends-on", "Fields for what a system uses", SettingKind::Text, DEPENDS_ON)
+                .help("fields that link to other systems, with commas between: each link is an arrow"),
+            Setting::new("part-of", "Field for what a system belongs to", SettingKind::Text, PART_OF)
+                .help("a link to a bigger system or another page, or a plain word: a frame on the map"),
+        ]
+    }
+}
+
+/// Systems that belong to each other, which a map can't draw.
+struct Circles;
+
+impl Rule for Circles {
+    fn kind(&self) -> &'static str {
+        "systems inside each other"
+    }
+
+    fn default_level(&self) -> Level {
+        Level::Warning
+    }
+
+    fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let fields = Fields::set();
+        let systems = match Systems::read(cx.vault, Some(cx.schema), &fields) {
+            Ok(systems) => systems,
+            Err(why) => return out.push(Finding::crash(why)),
+        };
+        for i in systems.circles {
+            let why = format!("{} leads back to this note", fields.part_of);
+            out.push(Finding::new(&cx.vault.notes[i].rel, why));
+        }
+    }
+}
+
+/// `1 system`, `2 systems`.
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}

@@ -11,6 +11,9 @@ pub const TASKS: &str = "lorewright.tasks";
 
 /// The tasks asked for, in the order the board has them: by column, the top card first.
 pub const LIST: Function<Which, Tasks> = Function::new(TASKS, "1.0", "list");
+/// What to write in a task's note to finish it, for a panel that lets the user tick one off: the change is
+/// the asker's to make.
+pub const FINISH: Function<One, Fields> = Function::new(TASKS, "1.1", "finish");
 
 /// Which tasks. All of them, unless it says otherwise.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -54,4 +57,20 @@ pub struct Task {
     /// The tasks it can't start before, and those of them that aren't done.
     pub blocked_by: Vec<String>,
     pub waiting_for: Vec<String>,
+}
+
+/// A task, by its path under the notes folder.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct One {
+    pub note: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Fields {
+    /// Each field to fill in, and with what.
+    pub set: Vec<(String, String)>,
+    /// The fields to empty.
+    pub clear: Vec<String>,
 }

@@ -20,7 +20,7 @@ use lorewright_panel::PanelSpec;
 use lorewright_plugin::config::{Setting, SettingKind};
 use lorewright_plugin::contract::{Contract, Seat};
 use lorewright_plugin::{CheckRule, Command, Info, Kind, Plugin};
-use lorewright_tasks_api::{LIST, TASKS, Tasks, Which};
+use lorewright_tasks_api::{FINISH, LIST, TASKS, Tasks, Which};
 
 use board::{Board, TASK};
 use write::{New, Spot};
@@ -83,7 +83,13 @@ impl Plugin for TaskBoard {
 
     fn contracts(&self) -> Vec<Contract> {
         let about = "Every task, whose it is, what it is about and whether it can be started";
-        vec![Contract::new(TASKS, "1.0", about).answer(&LIST, |seat, which| Ok(list(seat, &which)))]
+        vec![
+            Contract::new(TASKS, "1.1", about)
+                .answer(&LIST, |seat, which| Ok(list(seat, &which)))
+                .answer(&FINISH, |seat, one| {
+                    write::finishing(&Board::read(seat.vault, seat.schema), &one.note)
+                }),
+        ]
     }
 
     fn settings(&self) -> Vec<Setting> {
