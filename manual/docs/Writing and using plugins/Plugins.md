@@ -61,6 +61,7 @@ And these switched off, for you to try:
 | [[Task board]] | view | experimental: tasks as cards on a board; Tasks and Page tasks panels; `tasks`, `task`; two rules; the `task` trait |
 | [[System map]] | view | experimental: a project's systems and what each uses, drawn from its notes; System map panel; `systems`; three rules; the `system` trait |
 | [[Conversations]] | view | experimental: branching conversations, who hears each line and what they learn; Conversation panel; `conversations`, `conversation`; five rules; the `conversation` trait |
+| [[Who knows what]] | view | experimental: every claim against everybody who believes, doubts or lies about it, and the world as one of them knows it; Who knows what panel; `knowledge`, `knows`, `stance` |
 | [[Whiteboard]] | view | experimental: a free canvas for notes, cards and arrows, as `.canvas` files; Whiteboard panel; `whiteboards`, `whiteboard`; a rule for cards of missing files |
 | [[History plugin\|Note history]] | tool | experimental: every saved version of a note, from git |
 | `claim-tools` | tool | experimental: right-click selected words to make them a claim, a secret or an open question |

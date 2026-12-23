@@ -360,7 +360,8 @@ mod tests {
                     "tasks.board",
                     "system-map.map",
                     "conversations.board",
-                    "whiteboard.board"
+                    "whiteboard.board",
+                    "beliefs.board"
                 ],
                 None
             )]

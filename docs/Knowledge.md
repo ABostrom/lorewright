@@ -32,7 +32,7 @@ Write a claim where it is about, as a callout with a block id, so other notes ca
   as true or false, and nothing asks for an answer.
 - `told_by::`, `believed_by::`, `doubted_by::` and `known_false_by::` list holders: characters,
   factions, races, cultures. A word in brackets after a holder sets their stance: `(lie)` (tells it and
-  knows it's false), `(believes)`, `(doubts)`, `(knows false)`, `(deceives)` (tells it to mislead).
+  knows it's false), `(believes)`, `(doubts)`, `(knows false)`, `(deceives)` (tells it to mislead), `(unaware)` (has never heard it, whatever their group teaches).
   Someone in `told_by` with no word tells it sincerely.
 - The block id can sit at the end of the title line or on its own line just after the callout.
 
@@ -143,5 +143,11 @@ The experimental **Conversations** plugin uses the same claims: a line of dialog
 tells (`tells:: [[The Drowning#^gate-rotten]] (lie)`), and the plugin says who heard it, and who believed
 or doubted it already.
 
-Still to come: "See as" for the whole app (every note and view at once), marks in the editor, browser
-fields, and tracking what the players have learned.
+The experimental **Who knows what** plugin (`beliefs`, in the same crate) looks at the whole vault at once.
+Its panel has two sides. **Everyone** is a grid, claims down the side and holders across the top, each cell
+the stance in its case's colour; clicking a cell shows it beside the grid and changes it. **As one person**
+lists what somebody is wrong about, knows, doubts and hasn't heard, with the open note as they would read
+it. A stance is written where that holder's stance on the claim already is, or else on the claim
+(`src/stance.rs`), as one change that can be undone. `knowledge`, `knows` and `stance` do the same from the CLI.
+
+Still to come: "See as" for the family tree, the timeline and the maps, marks in the editor, browser fields, and tracking what the players have learned.

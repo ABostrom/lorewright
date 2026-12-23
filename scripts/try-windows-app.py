@@ -583,7 +583,7 @@ def part_plugins():
     vault = example()
     stop()
     cli(vault, "plugins")
-    for p in ("tasks", "tables", "diagrams", "system-map", "conversations", "whiteboard"):
+    for p in ("tasks", "tables", "diagrams", "system-map", "conversations", "whiteboard", "beliefs"):
         cli(vault, "plugins", "--on", p)
     cli(vault, "task", "add", "Draw the old pier", "--about", "Greyfen", "--priority", "high")
     cli(vault, "task", "add", "Colour the old pier", "--blocked-by", "Draw the old pier")

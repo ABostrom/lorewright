@@ -416,7 +416,7 @@ impl PanelView {
                 let around = [false, true, true, true];
                 d.child(edges(theme.primary.opacity(0.5), around).border_dashed())
             });
-        let corner = on.filter(|n| place == (*n.rows().end(), *n.columns().end()));
+        let corner = on.filter(|n| look.fills && place == (*n.rows().end(), *n.columns().end()));
         let cell = cell.when(corner.is_some(), |d| {
             let list = list.clone();
             d.child(

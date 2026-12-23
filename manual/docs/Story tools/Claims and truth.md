@@ -6,6 +6,7 @@ area: "[[Story tools]]"
 see_also:
   - "[[Claims panel]]"
   - "[[Keep secrets with claims]]"
+  - "[[Who knows what]]"
 covers:
   - crates/plugins/knowledge/**
 verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
@@ -41,7 +42,8 @@ truth and every label changes with it.
 - `[!claim]` carries `truth::`: `true`, `false`, `partly` or `open` (deliberately unanswered).
 - Holders: `told_by::`, `believed_by::`, `doubted_by::`, `known_false_by::`, listing characters,
   factions, races, cultures. A word in brackets sets the stance: `(lie)`, `(believes)`,
-  `(doubts)`, `(knows false)`, `(deceives)` (true words told to mislead).
+  `(doubts)`, `(knows false)`, `(deceives)` (true words told to mislead), `(unaware)` (has never
+  heard it, whatever their group teaches).
 
 **Accounts**: another telling of a note, false unless it says otherwise:
 
