@@ -47,6 +47,19 @@ fn boxed(name: &'static str, action: Box<dyn Action>) -> MenuItem {
     }
 }
 
+/// The vaults opened on this computer, the last used first.
+fn vaults() -> Vec<MenuItem> {
+    (crate::config::vaults().into_iter())
+        .map(|root| MenuItem::Action {
+            name: crate::vaults::name(&root).into(),
+            action: Box::new(crate::vaults::SwitchVault { root }),
+            os_action: None,
+            checked: false,
+            disabled: false,
+        })
+        .collect()
+}
+
 fn all() -> Vec<Menu> {
     let line = MenuItem::separator;
     vec![
@@ -67,6 +80,7 @@ fn all() -> Vec<Menu> {
             item("note.new"),
             item("vault.new"),
             item("vault.open"),
+            MenuItem::submenu(Menu::new("Switch Vault").items(vaults())),
             line(),
             item("tab.new"),
             item("tab.close"),

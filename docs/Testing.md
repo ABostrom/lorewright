@@ -67,6 +67,7 @@ tests don't hard-code where anything is:
 - finding Lineage on the Plugins page and turning it off takes the Family panel away, and switching it on puts it
   back in the same tab;
 - the widget gallery draws every widget, and Publish and Note history read git through the app;
+- swapping to another vault and back saves what was typed and gives each vault its own tabs;
 - the app logs no errors.
 
 Each suite prints `ok` or `FAIL` per flow and exits non-zero if any failed. Pictures and diffs go to

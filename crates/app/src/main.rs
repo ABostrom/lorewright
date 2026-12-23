@@ -35,13 +35,14 @@ mod tasks_bar;
 #[cfg(test)]
 mod typing_tests;
 mod update;
+mod vaults;
 mod watch;
 mod windows;
 mod workspaces;
 
 use lorewright_panel_view::wikilinks;
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::component::StyledExt as _;
@@ -49,7 +50,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{DockArea, DockPlacement};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::status_bar::StatusBar;
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -233,6 +234,9 @@ impl Workspace {
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
                 // A saved query shows its results in the content browser, so make sure it's open,
                 // and opening a note brings the note panel back if it was closed.
+                if matches!(ev, LoreEvent::VaultOpened) {
+                    mac::menus(cx);
+                }
                 if matches!(ev, LoreEvent::VaultOpened | LoreEvent::PluginsChanged) {
                     this.use_plugin_settings(matches!(ev, LoreEvent::VaultOpened), window, cx);
                 }
@@ -533,6 +537,18 @@ impl Workspace {
 
     /// Open note `i` in a new tab, in the same group as the note panel in use.
     fn open_tab(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.add_tab(i, window, cx);
+        self.dock_area
+            .update(cx, |area, cx| area.select_panel(id, window, cx));
+    }
+
+    /// Put note `i` in a new tab just after the note panel in use.
+    fn add_tab(
+        &mut self,
+        i: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::component::dock::PanelId {
         use gpui_kit::component::dock::{InsertTarget, PanelId};
         let beside = PanelId::from(self.note_panel(cx).entity_id());
         let lore = self.lore.clone();
@@ -569,8 +585,8 @@ impl Workspace {
                 };
                 area.move_panel(id, target, window, cx);
             }
-            area.select_panel(id, window, cx);
         });
+        id
     }
 
     /// Open a view as a tab in the middle, or bring it to the front wherever it is docked.
@@ -649,7 +665,6 @@ impl Workspace {
 
     /// Ask for a name, then save the current arrangement under it.
     fn save_workspace_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        use gpui_kit::component::WindowExt as _;
         use gpui_kit::component::input::{Input, InputEvent, InputState};
         let suggestion = match self.saved.active.as_deref() {
             Some(n) if self.saved.saved.contains_key(n) => n.to_string(),
@@ -712,6 +727,7 @@ impl Workspace {
         let focus = self.focus_handle.clone();
         let hidden = self.top_bar_hidden;
         let ready = self.update_ready.clone();
+        let swap = self.swap(cx);
         Button::new(id)
             .ghost()
             .xsmall()
@@ -725,6 +741,10 @@ impl Workspace {
                     // (`has_traits` is one look at the disk, when the menu opens.)
                     let bare =
                         (w.lore.read(cx).root()).is_some_and(|root| !lorewright_starter::has_traits(&root));
+                    let open = w.lore.read(cx).root();
+                    let others = config::vaults()
+                        .iter()
+                        .any(|v| !(open.as_deref()).is_some_and(|o| config::same_vault(o, v)));
                     let area = w.dock_area.read(cx);
                     let shown: Vec<(&'static str, bool)> = w
                         .panels
@@ -742,6 +762,12 @@ impl Workspace {
                         .action_context(focus.clone())
                         .min_w(px(240.))
                         .menu_with_icon("Open vault…", IconName::FolderOpen, Box::new(OpenVault))
+                        .when(others, |m| {
+                            let (open, swap) = (open.clone(), swap.clone());
+                            m.submenu("Switch vault", window, cx, move |m, _, _| {
+                                vaults::items(m, open.as_deref(), &swap)
+                            })
+                        })
                         .menu("New vault…", Box::new(NewVault))
                         .menu("Example world", Box::new(ExampleVault))
                         .when(bare, |m| m.menu("Set up this vault…", Box::new(SetUpVault)))
@@ -885,19 +911,130 @@ impl Workspace {
             })
     }
 
-    fn open_vault_dialog(&mut self, cx: &mut Context<Self>) {
+    /// The vault's name in the top bar: click it for the vaults opened on this computer.
+    fn vault_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let open = self.lore.read(cx).root();
+        let focus = self.focus_handle.clone();
+        let label = open.as_deref().map_or("No vault open".into(), vaults::name);
+        let swap = self.swap(cx);
+        Button::new("vault-menu")
+            .ghost()
+            .xsmall()
+            .label(label)
+            .dropdown_caret(true)
+            .tooltip("Swap to another vault opened on this computer")
+            .dropdown_menu(move |menu, _, _| {
+                vaults::items(
+                    menu.action_context(focus.clone()).min_w(px(260.)),
+                    open.as_deref(),
+                    &swap,
+                )
+                .separator()
+                .menu_with_icon("Open vault…", IconName::FolderOpen, Box::new(OpenVault))
+                .menu("New vault…", Box::new(NewVault))
+            })
+    }
+
+    /// [`Workspace::swap_to`], for a menu to call.
+    fn swap(&self, cx: &mut Context<Self>) -> vaults::Swap {
+        let this = cx.entity().downgrade();
+        Rc::new(move |root, window, cx| {
+            let _ = this.update(cx, |w, cx| w.swap_to(root, window, cx));
+        })
+    }
+
+    /// Swap to a vault opened here before.
+    fn swap_to(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.lore.read(cx).root();
+        if open.is_some_and(|o| config::same_vault(&o, root)) {
+            return;
+        }
+        if root.is_dir() {
+            self.open_vault(root, window, cx)
+        } else {
+            vaults::offer_forget(root, window, cx)
+        }
+    }
+
+    /// Open the vault at `root`. What was typed in the open one is saved first, and each vault keeps
+    /// the notes it has in tabs. If the new one can't be opened, the old one stays.
+    fn open_vault(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let left = self.lore.read(cx).root();
+        // The same one again: it was just given its traits, say.
+        let same = left.as_deref().is_some_and(|l| config::same_vault(l, root));
+        if let Some(left) = left.filter(|_| !same) {
+            config::remember_tabs(&left, self.close_tabs(window, cx));
+        }
+        self.lore.update(cx, |l, cx| l.open_vault(root, cx));
+        if let Some(e) = self.lore.read(cx).error.clone() {
+            window.push_notification(e, cx);
+        }
+        if !same {
+            // Once the note panels have heard of the vault.
+            cx.defer_in(window, |this, window, cx| this.bring_back_tabs(window, cx));
+        }
+    }
+
+    /// Close every extra note tab. The notes that were open, the main panel's first.
+    fn close_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<String> {
+        // The main panel takes over now, so none closing hands over to it later, in another vault.
+        let main = self.editor.downgrade();
+        self.lore.update(cx, |l, _| l.active_editor = Some(main));
+        let tabs: Vec<_> = (self.tabs.borrow_mut().drain(..))
+            .filter_map(|t| t.upgrade())
+            .collect();
+        let open = std::iter::once(&self.editor).chain(&tabs);
+        let notes = open.filter_map(|e| e.read(cx).shows().cloned()).collect();
+        self.dock_area.update(cx, |area, cx| {
+            for tab in tabs {
+                area.remove_panel(tab, window, cx);
+            }
+        });
+        notes
+    }
+
+    /// Open the notes that were in tabs when this vault was left. The main panel is on the one last
+    /// read already.
+    fn bring_back_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lore = self.lore.read(cx);
+        let (Some(root), Some(vault)) = (lore.root(), lore.vault.clone()) else {
+            return;
+        };
+        let mut notes = config::tabs(&root);
+        let shown = lore.current_rel();
+        if let Some(k) = notes.iter().position(|n| Some(n) == shown.as_ref()) {
+            notes.remove(k);
+        }
+        // Each goes in just after the main panel's tab, so the last goes first.
+        for i in notes.iter().rev().filter_map(|n| vault.index_of(n)) {
+            self.add_tab(i, window, cx);
+        }
+        let slot = self.panels.editor.clone();
+        self.dock_area.update(cx, |area, cx| slot.show(area, window, cx));
+    }
+
+    fn try_example(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match setup::example() {
+            Ok(at) => {
+                self.open_vault(&at, window, cx);
+                window.push_notification(format!("The example world is in {}", at.display()), cx);
+            }
+            Err(e) => window.push_notification(format!("Couldn't make the example world: {e}"), cx),
+        }
+    }
+
+    fn open_vault_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
             prompt: Some("Open vault".into()),
         });
-        let lore = self.lore.clone();
-        cx.spawn(async move |_, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
                 && let Some(p) = paths.into_iter().next()
             {
-                lore.update(cx, |l, cx| l.open_vault(&p, cx));
+                let _ = this.update_in(cx, |this, window, cx| this.open_vault(&p, window, cx));
             }
         })
         .detach();
@@ -916,7 +1053,7 @@ impl Workspace {
                 && let Some(root) = paths.into_iter().next()
             {
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.lore.update(cx, |l, cx| l.open_vault(&root, cx));
+                    this.open_vault(&root, window, cx);
                     if this.lore.read(cx).error.is_some() {
                         return;
                     }
@@ -968,6 +1105,13 @@ impl Workspace {
                 act(c.label, keys, (c.action)())
             })
             .collect();
+        let open = self.lore.read(cx).root();
+        for root in config::vaults() {
+            if !(open.as_deref()).is_some_and(|o| config::same_vault(o, &root)) {
+                let label = format!("Switch to vault: {}", vaults::name(&root));
+                out.push(act(&label, String::new(), Box::new(vaults::SwitchVault { root })));
+            }
+        }
         // Panels and workspaces, as in the Window menu.
         let this = cx.entity().downgrade();
         let area = self.dock_area.read(cx);
@@ -1112,14 +1256,12 @@ impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let menu_top = self.main_menu("menu-top", false, cx);
         let menu_bottom = self.main_menu("menu-bottom", true, cx);
+        let vault_menu = self.vault_menu(cx);
+        let swap = self.swap(cx);
         let views_menu = self.views_menu(cx);
         let tasks = tasks_bar::indicator(cx.entity().downgrade(), cx);
         let hidden = self.top_bar_hidden;
         let lore = self.lore.read(cx);
-        let vault_name = lore
-            .root()
-            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "No vault open".into());
         let notes = lore.vault.as_ref().map_or(0, |v| v.notes.len());
         let problems = lore.problem_count;
         let checking = lore.is_checking();
@@ -1145,12 +1287,7 @@ impl Render for Workspace {
                     .text_color(theme.primary)
                     .child("Lorewright"),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(vault_name),
-            )
+            .child(vault_menu)
             .child(views_menu)
             .child(div().flex_1())
             .when_some(self.update_ready.clone(), |d, v| {
@@ -1217,7 +1354,7 @@ impl Render for Workspace {
                                 .outline()
                                 .icon(IconName::FolderOpen)
                                 .label("Open vault…")
-                                .on_click(cx.listener(|this, _, _, cx| this.open_vault_dialog(cx))),
+                                .on_click(cx.listener(|this, _, window, cx| this.open_vault_dialog(window, cx))),
                         )
                         .child(
                             Button::new("welcome-import")
@@ -1232,10 +1369,11 @@ impl Render for Workspace {
                                 .icon(IconName::Map)
                                 .label("Try the example world")
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    setup::try_example(&this.lore, window, cx)
+                                    this.try_example(window, cx)
                                 })),
                         ),
                 )
+                .children(vaults::welcome(&swap, cx))
                 .into_any_element()
         };
 
@@ -1343,13 +1481,14 @@ impl Render for Workspace {
                     switcher::open(this.lore.clone(), window, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &OpenVault, _, cx| this.open_vault_dialog(cx)))
+            .on_action(cx.listener(|this, _: &OpenVault, window, cx| this.open_vault_dialog(window, cx)))
+            .on_action(
+                cx.listener(|this, to: &vaults::SwitchVault, window, cx| this.swap_to(&to.root, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &NewVault, window, cx| {
                 this.new_vault_dialog(setup::Next::NewNote, window, cx)
             }))
-            .on_action(
-                cx.listener(|this, _: &ExampleVault, window, cx| setup::try_example(&this.lore, window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &ExampleVault, window, cx| this.try_example(window, cx)))
             .on_action(cx.listener(|this, _: &SetUpVault, window, cx| {
                 setup::open(this.lore.clone(), setup::Next::NewNote, window, cx)
             }))
@@ -1428,6 +1567,8 @@ fn main() {
     // So that a Dataview query's `date(today)` is today here.
     lorewright_dataview::set_zone(jiff::ZonedDateTime::now().offset().seconds());
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
+    // `lorewright .` is a vault to come back to from anywhere.
+    let start = start.map(|p| std::path::absolute(&p).unwrap_or(p));
     gpui_kit::application()
         // All of them, since a plugin's panel names its icons in words.
         .with_assets(gpui_kit::assets::AllAssets)

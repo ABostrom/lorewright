@@ -34,24 +34,17 @@ fn example_folder() -> Option<PathBuf> {
     Some(home.join(EXAMPLE_FOLDER))
 }
 
-/// Open the example world, making it first if it isn't there. One already there is opened as the
-/// user left it.
-pub fn try_example(lore: &Entity<Lore>, window: &mut Window, cx: &mut App) {
-    let made = example_folder()
+/// The example world's folder, made first if it isn't there. One already there is as the user left
+/// it.
+pub fn example() -> Result<PathBuf, String> {
+    example_folder()
         .ok_or_else(|| "there is no Documents folder".to_string())
         .and_then(|at| {
             if !lorewright_starter::has_traits(&at) {
                 lorewright_starter::example(&at)?;
             }
             Ok(at)
-        });
-    match made {
-        Ok(at) => {
-            lore.update(cx, |l, cx| l.open_vault(&at, cx));
-            window.push_notification(format!("The example world is in {}", at.display()), cx);
-        }
-        Err(e) => window.push_notification(format!("Couldn't make the example world: {e}"), cx),
-    }
+        })
 }
 
 /// What to open once the vault is set up.

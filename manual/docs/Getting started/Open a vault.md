@@ -28,7 +28,7 @@ in the folder (and its sub-folders) is a note. See [[Vaults]].
    - **Import from another program…** asks for a folder for a new vault, then for the file World Anvil,
      Kanka, Notion, LegendKeeper or Word gave you ([[Import from Notion, LegendKeeper or Word]]).
 2. Next time it opens the same vault, on the note you had open. **Ctrl O** (or ☰, **Open vault**)
-   switches to another.
+   opens another. To swap between vaults you have opened, click the vault's name in the top bar.
 3. If the vault has no `.types/` folder, its notes aren't typed yet: they open, link and search as in
    any Markdown editor. A bar at the top offers to set the vault up. Click **Set up…**, say what the
    vault is for, and tick the folders whose notes should get a trait (`People` as characters, say).
