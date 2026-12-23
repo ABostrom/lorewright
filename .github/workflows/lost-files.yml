@@ -1,0 +1,74 @@
+# TEMPORARY: can one copy of Lorewright lose program files because of another, or of its own updater?
+name: lost-files
+on:
+  push:
+    branches: [claude/project-thread-wrzydg]
+permissions:
+  contents: read
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [beside, self-alone, self-held, self-cli, newest]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CASE: ${{ matrix.case }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Get-One($tag, $what) { gh release download $tag -R $env:GITHUB_REPOSITORY -p $what -O "$tag-$what" ; "$PWD\$tag-$what" }
+          function Unzip($tag, $to) { Expand-Archive (Get-One $tag 'Lorewright-win-Portable.zip') $to }
+          function Files($at) { Get-ChildItem $at -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($at.Length + 1) + ' ' + $_.Length } | Sort-Object }
+          function Show($name, $at) {
+            $now = Files $at
+            Write-Host "== $name ($(Get-Date -Format HH:mm:ss)): $($now.Count) files, version $(([xml](Get-Content "$at\current\sq.version" -ErrorAction SilentlyContinue)).package.metadata.version)"
+            if ($script:last[$at]) { Compare-Object $script:last[$at] $now | ForEach-Object { "   $($_.SideIndicator) $($_.InputObject)" } | Select-Object -First 90 }
+            $script:last[$at] = $now
+            Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*orewright*' -or $_.Name -eq 'Update.exe' } | ForEach-Object { "   running: $($_.ProcessId) $($_.ExecutablePath) $($_.CommandLine)" }
+          }
+          function Wait-Package($at) { foreach ($i in 1..120) { if (Get-ChildItem "$at\packages\*-full.nupkg" -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $script:from }) { break }; Start-Sleep 1 }; Get-ChildItem "$at\packages" -Force -ErrorAction SilentlyContinue | ForEach-Object { "   package: $($_.Name) $($_.Length)" } }
+          function Stop-Mine($at) { Get-Process | Where-Object { $_.Path -like "$at\*" } | Stop-Process -Force; Start-Sleep 2 }
+          $last = @{}
+          $two = 'C:\try\copy'
+          $home1 = "$env:LOCALAPPDATA\Lorewright"
+          New-Item -ItemType Directory C:\try | Out-Null
+
+          if ($env:CASE -in 'beside', 'newest') {
+            $from = '2\.0\.34'
+            Start-Process (Get-One 'v2.0.34-pre.180' 'Lorewright-win-Setup.exe') --silent -Wait
+            Start-Sleep 5; Stop-Mine $home1
+            Unzip 'v2.0.37-pre.183' $two
+            Show 'installed 2.0.34' $home1; Show 'copy 2.0.37' $two
+            Start-Process "$two\current\Lorewright.exe"; Start-Sleep 15
+            Show 'copy after its first start' $two
+            Start-Process "$home1\current\Lorewright.exe"
+            if ($env:CASE -eq 'beside') { Wait-Package $home1 } else { Start-Sleep 20 }
+            Show 'installed, running beside it' $home1; Show 'copy' $two
+            Stop-Mine $home1
+            Start-Process "$home1\Lorewright.exe"; Start-Sleep 30
+            Show 'installed after starting again' $home1; Show 'copy' $two
+            Stop-Mine $two; Start-Process "$two\Lorewright.exe"; Start-Sleep 20
+            & "$two\current\lorewright-cli.exe" --version
+            Show 'copy after starting again' $two
+          } else {
+            $from = '2\.0\.36'
+            Unzip 'v2.0.36-pre.182' $two
+            Show 'copy 2.0.36' $two
+            Start-Process "$two\current\Lorewright.exe"
+            Wait-Package $two
+            Show 'copy, left running' $two
+            Stop-Mine $two
+            if ($env:CASE -eq 'self-held') { $held = [IO.File]::Open("$two\current\packages\tables\plugin.toml", 'Open', 'Read', 'Read') }
+            if ($env:CASE -eq 'self-cli') { Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' -WorkingDirectory "$two\current\packages" }
+            Start-Process "$two\current\Lorewright.exe"
+            foreach ($i in 1..12) { Start-Sleep 5; Show "copy, $($i * 5) s after starting again" $two }
+            Stop-Mine $two
+            Show 'copy at the end' $two
+          }
+          Write-Host '---- logs'
+          Get-ChildItem $two, $home1, $env:TEMP, $env:APPDATA\Lorewright, C:\try -Filter *.log -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'elopack|orewright' } | ForEach-Object { "---- $($_.FullName)"; Get-Content $_ -Tail 250 }
+          exit 0
