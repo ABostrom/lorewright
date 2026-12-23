@@ -270,7 +270,10 @@ fn changes_in_different_places_are_put_together(cx: &mut TestAppContext) {
     let mut d = desk("together", &[], cx);
     let note = "---\nsize: town\n---\nA mill by [[B]], on the river.\n";
     d.outside("A.md", Some(note));
-    d.cx.simulate_keystrokes("secondary-end up end");
+    // To the end of the note, as each system has it.
+    let mac = cfg!(target_os = "macos");
+    d.cx.simulate_keystrokes(if mac { "cmd-down" } else { "ctrl-end" });
+    d.cx.simulate_keystrokes("up end");
     d.type_(" Old");
     let typed = note.replace("river.", "river. Old");
     assert_eq!(d.shown(), typed);
