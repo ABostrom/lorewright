@@ -270,6 +270,13 @@ mod tests {
         String::from_utf8_lossy(&o.stdout).into_owned()
     }
 
+    /// A file's text, whichever line ends this machine's git gives it.
+    fn read(dir: &Path, file: &str) -> String {
+        std::fs::read_to_string(dir.join(file))
+            .unwrap()
+            .replace("\r\n", "\n")
+    }
+
     fn clone(tmp: &Path, hub: &Path, name: &str) -> std::path::PathBuf {
         let d = tmp.join(name);
         sh(tmp, &["clone", "-q", hub.to_str().unwrap(), d.to_str().unwrap()]);
@@ -328,10 +335,7 @@ mod tests {
         assert!(rep.safety_ref.is_some());
         assert_eq!(rep.committed, 1);
         assert_eq!(rep.pushed, 1, "{rep:?}");
-        assert_eq!(
-            std::fs::read_to_string(pc.join("b.md")).unwrap(),
-            "b from the cloud\n"
-        );
+        assert_eq!(read(&pc, "b.md"), "b from the cloud\n");
         // The scratch file was never committed.
         assert!(sh(&pc, &["status", "--porcelain"]).contains("notes.md"));
         assert_eq!(safety_refs(&pc).len(), 1);
@@ -339,10 +343,7 @@ mod tests {
         // The other side gets it on its next round.
         let rep = sync_once(&cloud, &Round::default(), &|_| 0).unwrap();
         assert_eq!(rep.pulled, 1);
-        assert_eq!(
-            std::fs::read_to_string(cloud.join("a.md")).unwrap(),
-            "a saved in the app\n"
-        );
+        assert_eq!(read(&cloud, "a.md"), "a saved in the app\n");
 
         // Checker errors hold a push back; the commit waits for the next round.
         std::fs::write(pc.join("a.md"), "again\n").unwrap();
@@ -376,7 +377,7 @@ mod tests {
         assert_eq!(rep.pushed, 0);
         assert!(!rep.waiting.is_empty());
         assert!(!pc.join(".git").join("MERGE_HEAD").exists());
-        assert_eq!(std::fs::read_to_string(pc.join("a.md")).unwrap(), "again\n");
+        assert_eq!(read(&pc, "a.md"), "again\n");
         // It says which file, and leaves no safety ref behind for a pull that didn't happen.
         assert!(rep.waiting[0].contains("a.md changed both here"), "{rep:?}");
         assert!(rep.safety_ref.is_none());
@@ -415,10 +416,7 @@ mod tests {
         assert_eq!((rep.committed, rep.pulled), (1, 1), "{rep:?}");
         assert!(rep.waiting.is_empty(), "{rep:?}");
         assert!(rep.pushed > 0);
-        assert_eq!(
-            std::fs::read_to_string(pc.join("a.md")).unwrap(),
-            "ONE\ntwo\nthree\nfour\nFIVE\n"
-        );
+        assert_eq!(read(&pc, "a.md"), "ONE\ntwo\nthree\nfour\nFIVE\n");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

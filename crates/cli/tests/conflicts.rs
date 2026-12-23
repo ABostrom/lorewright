@@ -43,11 +43,7 @@ impl Two {
 
     fn clone(&self, side: &str) {
         git(self.tmp.path(), &["clone", "-q", "hub.git", side]);
-        for (k, v) in [
-            ("user.name", side),
-            ("user.email", "t@example.com"),
-            ("core.autocrlf", "false"),
-        ] {
+        for (k, v) in [("user.name", side), ("user.email", "t@example.com")] {
             git(&self.at(side), &["config", k, v]);
         }
     }
