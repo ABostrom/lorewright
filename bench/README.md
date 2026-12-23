@@ -1,6 +1,6 @@
 # lwbench: how well, and how cheaply, tools answer questions about a knowledge base
 
-A benchmark for linked-notes knowledge bases (an Obsidian-style vault of Markdown notes with typed
+A benchmark for linked-notes knowledge bases (a vault of Markdown notes with wikilinks and typed
 frontmatter). It asks the questions an agent or a person asks of such a vault (what does this
 note say, who links here, how are these two connected, what is near this, which notes match,
 what is still unwritten, where is this named without a link, where is this phrase) and measures
@@ -33,51 +33,7 @@ all with a trap: odd ways to write a link, links inside code, names that collide
 whose answer is none) and **cases** written by hand. [archive/README.md](archive/README.md) says how to run your
 own tool on any of it and how to add a case.
 
-The write-up is [paper/paper.md](paper/paper.md); `python3 paper/build.py results/<date>` fills its
-numbers from a results folder and writes the site in `paper/site/`.
-
-## Search by meaning on public question sets
-
-`python3 -m lwbench meaning` (lwbench/meaning.py) turns six public question sets (SciFact, NFCorpus,
-ArguAna, SciDocs and FiQA from BEIR, and HotpotQA with its paragraph links kept) into vaults and
-compares search by meaning, ranked `find`, their fusion, search followed by links, grep, talon
-(hybrid, on a local model server: `python3 -m lwbench.sidecar`) and a bge-small reference. Results:
-[results/2026-12-22-meaning/MEANING.md](results/2026-12-22-meaning/MEANING.md); paper Section 7.
-The sets are fetched from Hugging Face, not kept here (see each set's licence).
-
 A second suite times Lorewright's commands and measures their peak memory as vaults grow.
-
-## Latest results
-
-[results/2026-12-23](results/2026-12-23/REPORT.md), Lorewright 2.0.10-pre.156; the two outside tools are in
-[2026-12-23-gaps](results/2026-12-23-gaps/README.md):
-
-| method | standard set: mean F1 | median tokens per question | hard set: exactly right |
-|---|---|---|---|
-| Lorewright (text) | 1.000 | 85 | 83% |
-| saved script (written once, 1,100 tokens) | 1.000 | 28 | 64% |
-| one-off script | 1.000 | 103 | 66% |
-| link-aware grep | 0.953 | 346 | 69% |
-| literal grep | 0.898 | 358 | 62% |
-| talon | 0.810 | 388 | 55% |
-| obsidiantools (8 of 9 families) | 0.644 | 113 | 39% |
-
-On tidy notes a correct script is as accurate as Lorewright, and one that is kept costs less to read.
-On the hard set nothing is close to perfect: Lorewright gets 9 of the 57 traps wrong every time
-([HARD.md](results/2026-12-23/HARD.md)), and almost no wrong answer from any method came with a warning.
-
-Those scripts were written before the set was run. Revised with the results in hand, the saved script
-reaches 81% (only its reading of links changed, 6 more lines) and 96% (93 lines, with PyYAML):
-[HARD-revised.md](results/2026-12-23/HARD-revised.md), paper Section 6.3.
-
-Lorewright 2.0.17-pre.163, repaired with the list of faults in hand, answers all 2,940, and all of 30 fresh
-vaults with the same kinds of trap. That is a repair check, not a fresh score:
-[2026-12-23-repair](results/2026-12-23-repair/README.md), paper Section 6.4. Its shorter answers since then are in
-[2026-12-23-short](results/2026-12-23-short/README.md).
-
-On "what links here" in six public vaults of real notes, that build is right for every note asked about in five and
-for 93% in the sixth, where it met three faults the hard set had missed. The scripts and grep range from 0% to 100%, by
-vault: [2026-12-23-gaps](results/2026-12-23-gaps/README.md), paper Section 6.5.
 
 ## Running it
 
@@ -92,9 +48,7 @@ python3 -m lwbench perf --out results/mine     # speed and memory at 200/1000/50
 python3 -m lwbench report results/mine         # REPORT.md and SVG charts
 python3 -m lwbench archive --out data          # every vault of the archive, with questions and answers
 python3 -m lwbench try --data data --only Hard --methods lorewright-text,one-off,grep   # the hard set
-python3 experiments/speed.py speed.jsonl       # seconds and memory of every method
-python3 experiments/real_vaults.py out.json "Name=/path/to/notes"   # your own vault: counts only, nothing of its text
-python3 -m unittest discover -s tests -t .     # the suite's own tests (CI runs these; needs PyYAML)
+python3 -m unittest discover -s tests -t .     # the suite's own tests (CI runs these)
 ```
 
 `run` takes `--profiles`, `--sizes`, `--seeds`, `--per-family` and `--arms`; `perf` takes
@@ -112,7 +66,7 @@ a process forked from Python counts Python's own memory as its high-water mark).
 | `lwbench/profiles.py` | the kinds of knowledge base: note kinds, link fields (with inverses), names and sentences |
 | `lwbench/worldgen.py` | builds a seeded vault as a graph, writes it as notes and `.types/`, and writes `truth.json` from the graph |
 | `lwbench/tasks.py` | nine task families in three levels, each instance carrying its true answer |
-| `lwbench/arms.py` | the ways of answering: `lorewright`, link-aware `grep`, literal `naive-grep`, `one-off` scripts, a `saved-script` (`vault_helper.py`), `talon`, `obsidiantools`, a script that calls Lorewright |
+| `lwbench/arms.py` | the ways of answering: `lorewright`, link-aware `grep`, literal `naive-grep`, `one-off` scripts, a `saved-script` (`vault_helper.py`) |
 | `lwbench/hard.py`, `reference.py` | the hard set, and a second reader that checks its answers (needs PyYAML) |
 | `lwbench/archive.py`, `trial.py` | builds the archive; runs methods, or your own tool, on it and scores answers |
 | `lwbench/score.py` | precision / recall / F1, and token counting |
@@ -126,8 +80,8 @@ and the written notes agree, with an independent reader.
 **Traps real vaults have are planted on purpose:** links in another case (`[[ledger core]]`),
 links with display text or an alias (`[[Name|alias]]`), names inside longer names, names said in
 prose without a link (sometimes on a line that also links them), links to notes nobody has
-written, and hub notes much of the vault links to. A bare `[[Alias]]` is an unwritten note in
-Obsidian and in Lorewright (Obsidian writes `[[Name|Alias]]`), and the generator follows that.
+written, and hub notes much of the vault links to. A bare `[[Alias]]` is an unwritten note
+(an alias link is written `[[Name|Alias]]`), and the generator follows that.
 
 **Task families:**
 
@@ -148,7 +102,7 @@ tool lets an agent find and what it costs to read, not how well a model reasons.
 every command and its full output; that transcript is what gets counted. `examples.md` in a
 results folder shows one transcript per family per arm.
 
-- `grep` (link-aware grep in the paper): find, grep and cat, allowing for the ways a link can be
+- `grep` (link-aware grep): find, grep and cat, allowing for the ways a link can be
   written: links in any case, link targets and file names compared in lower case, links cut out of
   a line before looking for plain mentions. At most 400 commands per task (an agent with no graph
   tool walks links one note at a time).

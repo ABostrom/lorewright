@@ -12,11 +12,10 @@ from .tasks import FAMILIES
 
 LW = "lorewright-text"  # the Lorewright arm the ratios are taken against (set in build)
 LEVELS = ["simple", "multi-hop", "vault-wide"]
-ARMS = ["lorewright-text", "lorewright", "saved-script", "one-off", "grep", "naive-grep", "talon", "obsidiantools"]
+ARMS = ["lorewright-text", "lorewright", "saved-script", "one-off", "grep", "naive-grep"]
 LABELS = {"lorewright-text": "Lorewright (text)", "lorewright": "Lorewright (JSON)",
           "saved-script": "saved script", "one-off": "one-off script",
-          "grep": "link-aware grep", "naive-grep": "literal grep", "talon": "talon", "obsidiantools": "obsidiantools",
-          "lorewright-names": "Lorewright (names only)", "lorewright-script": "script calling Lorewright"}
+          "grep": "link-aware grep", "naive-grep": "literal grep"}
 RIVALS = ["saved-script", "one-off", "grep"]  # the methods Lorewright's cost is compared with, strongest first
 
 
@@ -136,54 +135,46 @@ def headline(rows, arms, every=None):
     return md
 
 
-def compare(rows, arms, out):
-    """{"accuracy" or "cost": ranks, tests and scores of the methods over the problems all of them can take},
-    with a diagram of each in `out`."""
-    done = {}
-    for metric, hb, name in [("f1", True, "accuracy"), ("tokens", False, "cost")]:
-        tab = list(ranks.problems(rows, arms, metric).values())
-        if len(tab) < 2 or len(arms) < 2:
-            return {}
-        avg, chi2, ff, _, n = ranks.friedman(tab, arms, hb)
-        ps = ranks.pairwise(tab, arms)
-        what = "mean F1" if metric == "f1" else "median tokens read"
-        (out / f"cd-{name}.svg").write_text(svg.cd_diagram(
-            f"Average ranks, {what}", f"{n} problems. Bars join methods no two of which differ (Wilcoxon, Holm's correction, 0.05).",
-            avg, ranks.alike(avg, ps), None, LABELS))
-        done[name] = {"avg": avg, "chi2": chi2, "ff": ff, "n": n, "ps": ps, "table": tab, "higher_better": hb}
-    return done
-
-
 def over_problems(rows, arms, out):
-    """Methods compared as classifiers are compared over datasets: one problem is one dataset and one
-    task family; average ranks, a Friedman test, a Wilcoxon test of each pair, critical difference
-    diagrams and win/draw/loss counts."""
-    if "lorewright-text" in arms:
-        arms = [a for a in arms if a != "lorewright"]  # one method, once: its two outputs give the same answers
+    """Methods compared as classifiers are compared over datasets: one problem is one vault and one
+    task family; average ranks, Friedman and Nemenyi tests, critical difference diagrams, pairwise
+    scatter plots and win/draw/loss counts."""
     md = ["## Ranks over problems", "",
-          "A problem is one dataset (a profile at one size) and one task family. Each method's score on a problem is its "
-          "mean F1, or its median tokens read, over that problem's tasks, averaged over the resamples. Methods are ranked "
-          "on each problem (1 is best; ties share the mean rank) and compared with the Friedman test, corrected for ties "
-          "(Demsar, 2006). Which pairs differ is settled by Wilcoxon signed-rank tests with Holm's correction "
-          "(Benavoli, Corani and Mangili, 2016).", ""]
+          "A problem is one dataset (vault) and one task family. Each method's score on a problem is its mean F1, "
+          "or its median tokens read, over that problem's tasks. Methods are ranked on each problem (1 is best; ties "
+          "share the mean rank) and the average ranks compared with the Friedman test and the Nemenyi post-hoc test "
+          "(Demsar, 2006). Methods joined by a bar in a critical difference diagram are not significantly different "
+          "at alpha 0.05.", ""]
     gaps = {a: sorted({r["family"] for r in rows if r["arm"] == a and ranks.unsupported(r)}) for a in arms}
     gaps = {a: f for a, f in gaps.items() if f}
     if gaps:
         md += ["Coverage: " + "; ".join(f"{label(a)} has no command for {', '.join(f)}" for a, f in gaps.items())
                + ". Problems of those families are left out of the ranks below, as a classifier that cannot take "
                "a dataset's kind of data is left off that dataset.", ""]
-    done = compare(rows, arms, out)
-    if not done:
-        return []
-    md += table(["measure", "problems"] + [f"rank, {label(a)}" for a in arms] + ["Friedman chi2", "Iman-Davenport F"],
-                [[name, str(d["n"])] + [f"{d['avg'][a]:.2f}" for a in arms] + [f"{d['chi2']:.1f}", f"{d['ff']:.1f}"]
-                 for name, d in done.items()]) + [""]
-    md += ["![Average ranks, accuracy](cd-accuracy.svg)", "", "![Average ranks, cost](cd-cost.svg)", ""]
-    if LW in arms:
-        md += [f"{label(LW)} against each other method, per problem (wins are {label(LW)}'s):", ""]
-        md += table(["against", "measure", "wins", "draws", "losses", "p (Holm)"],
-                    [[label(a), name, *ranks.win_draw_loss(d["table"], LW, a, d["higher_better"]), fmt_p(d["ps"][(LW, a)])]
-                     for a in arms if a != LW for name, d in done.items()]) + [""]
+    body = []
+    for metric, hb, name in [("f1", True, "accuracy"), ("tokens", False, "cost")]:
+        table_ = list(ranks.problems(rows, arms, metric).values())
+        if len(table_) < 2 or len(arms) < 2:
+            return []
+        avg, chi2, ff, cd, n = ranks.friedman(table_, arms, hb)
+        what = "mean F1" if metric == "f1" else "median tokens read"
+        (out / f"cd-{name}.svg").write_text(svg.cd_diagram(
+            f"Critical difference diagram, {what}", f"Average ranks over {n} problems; Nemenyi test, alpha 0.05.",
+            avg, ranks.cliques(avg, cd), cd, LABELS))
+        body.append([name, str(n)] + [f"{avg[a]:.2f}" for a in arms] + [f"{chi2:.1f}", f"{ff:.1f}", f"{cd:.3f}"])
+    md += table(["measure", "problems"] + [f"rank, {label(a)}" for a in arms] +
+                ["Friedman chi2", "Iman-Davenport F", "CD"], body) + [""]
+    md += ["![Critical difference diagram, accuracy](cd-accuracy.svg)", "",
+           "![Critical difference diagram, cost](cd-cost.svg)", ""]
+    if LW in arms and len(arms) > 1:
+        wdl = []
+        for other in [o for o in ("saved-script", "one-off", "grep", "naive-grep") if o in arms]:
+            for name, metric, hb in [("accuracy", "f1", True), ("cost", "tokens", False)]:
+                tab = ranks.problems(rows, [LW, other], metric)
+                w, d, l_ = ranks.win_draw_loss(list(tab.values()), LW, other, hb)
+                wdl.append([label(other), name, w, d, l_])
+        md += [f"Pairwise, {label(LW)} against each other method, per problem (wins are {label(LW)}'s):", ""]
+        md += table(["against", "measure", "wins", "draws", "losses"], wdl) + [""]
     return md
 
 

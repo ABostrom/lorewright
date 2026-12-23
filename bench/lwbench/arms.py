@@ -13,15 +13,6 @@ command and its output, so cost is measured on what an agent would have read.
   lorewright  the Lorewright CLI, reading its --json output (more verbose than its text output,
               so this arm's cost is if anything overstated)
   lorewright-text  the same commands, costed on their text output
-  talon       talon (github.com/seanmozeik/talon), an outside vault CLI built for agents, used
-              the way its own agent guide says: --agent output, read/related/meta/inspect/search.
-              Lexical mode only (--fast): no embedding server. Its graph holds body links only,
-              so typed links in frontmatter reach it only through `meta`. What it calls missing
-              links is the nearest it has to unlinked mentions.
-  obsidiantools  obsidiantools (github.com/mfarragher/obsidiantools), an outside Python library for
-              vaults: one short script a question, calling the library for its graph and fields.
-  lorewright-script  a short shell script that calls Lorewright and prints only the final answer,
-              where a question takes several calls; else as lorewright-names.
 
 An arm answers from the outputs alone, with perfect reasoning: the benchmark measures what the
 tools let an agent find and what it costs to read, not how well a model reasons. (A live-agent
@@ -34,7 +25,6 @@ import os
 import re
 import shlex
 import subprocess
-import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -507,13 +497,13 @@ class SavedScript(Grep):
 
 
 class SavedLinks(SavedScript):
-    """Written after the hard set was run, by an adversarial review of the paper: only the reading of links is changed."""
+    """Written after the hard set was run, by an adversarial review: only the reading of links is changed."""
     name = "saved-script-links"
     HELPER = Path(__file__).resolve().parent / "vault_helper_links.py"
 
 
 class SavedFull(SavedScript):
-    """Written after the hard set was run, by an adversarial review of the paper: links, and fields read with PyYAML,
+    """Written after the hard set was run, by an adversarial review: links, and fields read with PyYAML,
     phrases, aliases and tags."""
     name = "saved-script-full"
     HELPER = Path(__file__).resolve().parent / "vault_helper_full.py"
@@ -698,33 +688,6 @@ class LorewrightNames(Lorewright):
         return self.ask("orphans")
 
 
-class LorewrightScript(LorewrightNames):
-    """How the agent skill says to put a question of several steps: one short script that makes the calls
-    and prints only the last answer. The script is paid for on every question. Where one call answers, it
-    is that call."""
-    name = "lorewright-script"
-
-    def script(self, text, note):
-        out = self.sh(text.replace("LW", q(self.exe)))
-        if re.match(r"error: no note called " + re.escape(repr(note)), out):
-            raise NoSuchNote(out)
-        return frozenset(x.strip() for x in out.split("\n") if x.strip() and not x.startswith("error: no note called"))
-
-    def path(self, a, b):
-        out = self.sh(f"{q(self.exe)} chains {q(a)} {q(b)} --max 1 --len 12 --short --through-hubs --json | jq '.chains[0]|length'").strip()
-        return int(out) or "none"
-
-    def ancestors(self, note, field, depth):
-        # A link to a note nobody has written has no field to follow: that error is not part of the answer.
-        up = f'f(){{ LW get "$1" --fields {field} --names; }}\n'
-        step = ' | tee /dev/stderr | while read -r n; do f "$n" 2>/dev/null; done'
-        return others(self.script(up + f"f {q(note)}" + step * (depth - 1), note), note)
-
-    def chain(self, note, fields):
-        hop = 'f(){ while read -r n; do LW get "$n" --fields $1 --names 2>/dev/null; done | sort -u; }\n'
-        return self.script(hop + f"echo {q(note)}" + "".join(f" | f {f}" for f in fields), note)
-
-
 class LorewrightShort(LorewrightNames):
     """lorewright-names with the short forms added after the saved script's output was still the
     shorter (builds from 23 Dec 2026 on): `chains --count` and `get --follow`."""
@@ -751,335 +714,15 @@ def lorewright_exe() -> str | None:
     return which("lorewright")
 
 
-# --- talon (an outside tool) ----------------------------------------------------------------
-
-class Talon:
-    """Talon, used as its agent guide (`talon --skill`) says. Each vault is indexed once
-    (`talon --fast sync`) before the tasks, off the record, as Lorewright needs no index. Without --fast
-    a command first refreshes that index, which takes seconds on a large vault and changes nothing here."""
-    name = "talon"
-    MAX_CALLS = 400
-
-    def __init__(self, root: Path, exe: str):
-        self.root, self.exe, self.seen = root, exe, {}
-        self.cfg = Path(root).parent / f".talon-{Path(root).name}.toml"
-        # Talon's own starter config (`talon init`), pointed at this vault.
-        base = Path.home() / ".config" / "talon" / "config.toml"
-        if not base.exists():
-            subprocess.run([exe, "init"], capture_output=True, check=True)
-        db = Path(root).resolve().parent / f".talon-{Path(root).name}.db"
-        text = re.sub(r'(?m)^vault_path = .*$', f'vault_path = "{Path(root).resolve()}"', base.read_text())
-        self.cfg.write_text(re.sub(r'(?m)^db_path = .*$', f'db_path = "{db}"', text))
-        p = subprocess.run([exe, "-c", str(self.cfg), "--fast", "sync", "--rebuild"], cwd=root,
-                           capture_output=True, text=True)
-        # It stops with an error on some vaults (0.4.6 cuts a Cyrillic letter in half). Then it answers nothing there.
-        self.broken = p.stderr.strip().split("\n")[-1] if p.returncode else None
-
-    def run(self, task) -> Run:
-        r = Run(failed=self.broken, warned=bool(self.broken))
-        if self.broken:
-            return r
-        self.sh = Shell(self.root, r, {f"{q(self.exe)} -c {q(str(self.cfg))}": "talon"})
-        try:
-            r.answer = getattr(self, task.family)(**task.args)
-        except Exception as e:
-            r.failed = f"{type(e).__name__}: {e}"
-        return r
-
-    def t(self, *args) -> dict:
-        out = self.sh(" ".join([q(self.exe), "-c", q(str(self.cfg)), "--agent", "--fast"] + [q(a) for a in args]))
-        return json.loads(out)
-
-    def inspect(self, check) -> dict:
-        """`inspect` can take many seconds on a large vault and says the same each time, as nothing changes the
-        vault: it is run once, and each question that needs it is charged its output and its time in full."""
-        if check not in self.seen:
-            self.t("inspect", check, "-n", "65535")
-            self.seen[check] = self.sh.run.calls.pop()
-        self.sh.run.calls.append(self.seen[check])
-        return json.loads(self.seen[check].out)["checks"]
-
-    def meta(self, wheres, fields) -> list[dict]:
-        args = ["meta"]
-        for w in wheres:
-            args += ["--where", w]
-        for f in fields:
-            args += ["--select", f]
-        return self.t(*args, "-n", "65535")["entries"]
-
-    def fields_of(self, note, field) -> list[str]:
-        e = self.meta([f"path ~= **/{self.glob(note)}.md"], [field])
-        return self.plain(e[0]["frontmatter"].get(field, [])) if e else []
-
-    @staticmethod
-    def glob(note) -> str:
-        return re.sub(r"([\\*?\[\]{}])", r"\\\1", note)
-
-    @staticmethod
-    def plain(v) -> list[str]:
-        # meta gives a list's links as they stand between the brackets ("Name", "Folder/Name|words")
-        # but a single link as "[[Name]]".
-        vals = [str(x).strip() for x in (v if isinstance(v, list) else [v] if v else []) if x]
-        return [name_in(m) if (m := LINK.fullmatch(x)) else re.split(r"[|#]", x)[0].rsplit("/", 1)[-1] for x in vals]
-
-    def graph(self, note) -> tuple[list, list]:
-        # --agent read gives no link lists; --json does (the guide's advice for metadata).
-        out = self.sh(" ".join([q(self.exe), "-c", q(str(self.cfg)), "--json", "read", q(f"[[{note}]]")]))
-        res = json.loads(out)["data"]["results"]
-        if not res or not res[0].get("found"):
-            return [], []
-        return res[0].get("links", []), res[0].get("backlinks", [])
-
-    def lookup(self, note, field):
-        return frozenset(self.fields_of(note, field))
-
-    def refs(self, note):
-        return frozenset(stem(p) for p in self.graph(note)[1] if stem(p) != note)
-
-    def path(self, a, b):
-        seen, frontier, d = {a.lower()}, [a], 0
-        while frontier and len(self.sh.run.calls) < self.MAX_CALLS:
-            d += 1
-            nxt = []
-            for x in frontier:
-                out, back = self.graph(x)
-                for y in (stem(p) for p in out + back):
-                    if y.lower() == b.lower():
-                        return d
-                    if y.lower() not in seen:
-                        seen.add(y.lower())
-                        nxt.append(y)
-                if len(self.sh.run.calls) >= self.MAX_CALLS:
-                    break
-            frontier = nxt
-        if frontier:
-            self.sh.run.warned = True
-            return None
-        return "none"
-
-    def neighbourhood(self, note, kind, depth):
-        p = self.meta([f"path ~= **/{self.glob(note)}.md"], [])
-        if not p:
-            return frozenset()
-        near = self.t("related", p[0]["path"], "--direction", "both", "--depth", str(depth))["results"]
-        of_kind = set(self.kind(kind))
-        return frozenset(stem(r["path"]) for r in near if stem(r["path"]) in of_kind)
-
-    def kind(self, kind, *fields) -> dict[str, dict]:
-        """The notes of a kind, with the fields asked for. `contains` matches part of a value, so each is checked."""
-        rows = self.meta([f"components contains {kind}"], ["components", *fields])
-        return {stem(r["path"]): r["frontmatter"] for r in rows if kind in self.plain(r["frontmatter"].get("components"))}
-
-    def filter(self, kind, f1, x, f2, y):
-        rows = self.meta([f"components contains {kind}", f"{f1} contains {x}", f"{f2} contains {y}"],
-                         ["components", f1, f2])
-        def has(v, n):
-            return n.lower() in (p.lower() for p in self.plain(v))
-        return frozenset(stem(r["path"]) for r in rows
-                         if has(r["frontmatter"].get("components", []), kind)
-                         and has(r["frontmatter"].get(f1, []), x) and has(r["frontmatter"].get(f2, []), y))
-
-    def ancestors(self, note, field, depth):
-        up, frontier = set(), [note]
-        for _ in range(depth):
-            nxt = []
-            for x in frontier:
-                vals = self.fields_of(x, field)
-                nxt += [v for v in vals if v not in up]
-                up |= set(vals)
-            frontier = nxt
-        return others(up, note)
-
-    def missing(self):
-        broken = self.inspect("broken-links").get("brokenLinks", [])
-        out = set()
-        for b in broken:
-            m = LINK.search(b.get("message", ""))
-            if m:
-                out.add(m.group(1).strip().lower())
-        return frozenset(out)
-
-    def unlinked(self, note):
-        # talon lists every link it thinks is missing in the vault at once: a name or alias said in a note
-        # that does not link to it. It has no way to ask about one note.
-        found = self.inspect("graph").get("graph", [])
-        return frozenset(stem(g["path"]) for g in found if g.get("message", "").startswith("graph-missing-link:")
-                         and stem(g["message"].rsplit(" -> ", 1)[-1]).lower() == note.lower())
-
-    def phrase(self, phrase):
-        hits = self.t("search", "--mode", "fulltext", f'"{phrase}"', "-n", "65535")["results"]
-        return frozenset(stem(h["path"]) for h in hits)
-
-    def chain(self, note, fields):
-        now = {note}
-        for f in fields:
-            now = {v for x in sorted(now) for v in self.fields_of(x, f)}
-        return frozenset(now)
-
-    def common(self, a, b):
-        return self.refs(a) & self.refs(b)
-
-    def orphans(self):
-        return frozenset(stem(o["path"]) for o in self.inspect("orphans").get("orphans", []))
-
-    def unset(self, kind, field):
-        return frozenset(n for n, f in self.kind(kind, field).items() if not self.plain(f.get(field)))
-
-    def tagged(self, tag):
-        # `#tag` only narrows a search for other words, so tags in fields come from `meta` (all of them, as
-        # `contains` minds case) and tags in the text from a search for the word, whose hits show the line.
-        rows = self.meta(["tags exists"], ["tags"])
-        def has(v):
-            return any(str(t).lstrip("#").lower().split("/")[0] == tag.lower() for t in (v if isinstance(v, list) else [v]))
-        hits = self.t("search", "--mode", "fulltext", tag, "-n", "65535")["results"]
-        said = re.compile(r"(^|\s)#" + re.escape(tag) + r"(?![\w-])", re.I)
-        return frozenset({stem(r["path"]) for r in rows if has(r["frontmatter"].get("tags", []))}
-                         | {stem(h["path"]) for h in hits if said.search(h.get("snippet", ""))})
-
-
-def talon_exe() -> str | None:
-    env = os.environ.get("TALON")
-    if env:
-        return env
-    from shutil import which
-    return which("talon")
-
-
-# --- obsidiantools (an outside library) -----------------------------------------------------
-
-def obsidiantools_python() -> str | None:
-    """A Python that has obsidiantools: $OBSIDIANTOOLS, else this one if it has."""
-    from importlib.util import find_spec
-    return os.environ.get("OBSIDIANTOOLS") or (sys.executable if find_spec("obsidiantools") else None)
-
-
-class ObsidianTools(OneOff):
-    """obsidiantools 0.11, called from one short script a question, as its readme shows. The graph and the
-    front matter are the library's own; the script only picks from them. $OBSIDIANTOOLS names a Python that has it."""
-    name = "obsidiantools"
-    HEAD = "python3 - <<'E'\nimport obsidiantools.api as o\nfrom pathlib import Path\nv=o.Vault(Path('docs')).connect()\n"
-    # The links one field holds, from the front matter the library read.
-    FIELD = ("import re\ndef L(n,f):\n  x=(v.front_matter_index.get(n)or{}).get(f)\n"
-             "  return re.findall(r'\\[\\[([^]|#]+)',' '.join(map(str,x if isinstance(x,list)else[x])))\n")
-    KIND = "K=lambda n:(v.front_matter_index.get(n)or{}).get('components')or[]\n"
-
-    # Reading the vault takes the library seconds, and gives the same each time, as nothing changes the vault.
-    # So one process reads it once and runs each question's script as if it had read it afresh. The times it
-    # reports are therefore not those of a script run alone: speed.py measures those.
-    KEEPER = """
-import contextlib, io, json, sys, traceback
-import obsidiantools.api as o
-Vault, kept = o.Vault, {}
-def once(path):
-    if path not in kept:
-        v = kept[path] = Vault(path).connect()
-        gather = v.gather
-        v.connect = lambda: v
-        v.gather = lambda: v if v.is_gathered else gather()
-    return kept[path]
-o.Vault = once
-for line in sys.stdin:
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-        try:
-            exec(json.loads(line), {})
-        except Exception:
-            traceback.print_exc()
-    print(json.dumps(out.getvalue()), flush=True)
-"""
-
-    def __init__(self, root: Path, python: str | None, alone=False):
-        super().__init__(root)
-        self.python, self.alone, self.keeper = python, alone, None
-
-    def ask(self, sh, text, needs=""):
-        cmd = self.HEAD + needs + text + "\nE"
-        if self.alone:
-            out = Shell(self.root, sh.run, {q(self.python): "python3"})(cmd.replace("python3", q(self.python), 1))
-        else:
-            if not self.keeper:
-                self.keeper = subprocess.Popen([self.python, "-c", self.KEEPER], cwd=self.root, text=True, encoding="utf-8",
-                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            t = time.perf_counter()
-            print(json.dumps(cmd.split("\n", 1)[1][:-2]), file=self.keeper.stdin, flush=True)
-            out = json.loads(self.keeper.stdout.readline())
-            sh.run.calls.append(Call(cmd, out, time.perf_counter() - t))
-        if "Traceback" in out:
-            raise RuntimeError(out.strip().split("\n")[-1])
-        return frozenset(x.rsplit("/", 1)[-1] for x in out.split("\n") if x.strip())
-
-    def __del__(self):
-        if self.keeper:
-            self.keeper.kill()
-            self.keeper.communicate()
-
-
-    def lookup(self, sh, note, field):
-        return self.ask(sh, f"print(*L({note!r},{field!r}),sep='\\n')", self.FIELD)
-
-    def refs(self, sh, note):
-        return self.ask(sh, f"print(*{{*v.backlinks_index.get({note!r},[])}},sep='\\n')") - {note}
-
-    def path(self, sh, a, b):
-        got = self.ask(sh, f"G=v.graph.to_undirected()\nprint(nx.shortest_path_length(G,{a!r},{b!r}) if nx.has_path(G,{a!r},{b!r}) else 'none')",
-                       "import networkx as nx\n")
-        n = next(iter(got), "")
-        return int(n) if n.isdigit() else n or None
-
-    def neighbourhood(self, sh, note, kind, depth):
-        return self.ask(sh, f"print(*[n for n in nx.ego_graph(v.graph.to_undirected(),{note!r},{depth}) if {kind!r} in K(n)],sep='\\n')",
-                        "import networkx as nx\n" + self.KIND) - {note}
-
-    def filter(self, sh, kind, f1, x, f2, y):
-        return self.ask(sh, f"print(*[n for n in v.md_file_index if {kind!r} in K(n) and {x!r} in L(n,{f1!r}) and {y!r} in L(n,{f2!r})],sep='\\n')",
-                        self.FIELD + self.KIND)
-
-    def ancestors(self, sh, note, field, depth):
-        return others(self.ask(sh, f"up=set();now={{{note!r}}}\nfor _ in range({depth}):now={{x for n in now for x in L(n,{field!r})}}-up;up|=now\n"
-                                   "print(*up,sep='\\n')", self.FIELD), note)
-
-    def missing(self, sh):
-        return frozenset(x.lower() for x in self.ask(sh, "print(*v.nonexistent_notes,sep='\\n')"))
-
-    def unlinked(self, sh, note):
-        raise NotImplementedError("obsidiantools has no function for unlinked mentions")
-
-    def phrase(self, sh, phrase):
-        return self.ask(sh, f"v.gather()\nprint(*[n for n,t in v.readable_text_index.items() if {phrase.lower()!r} in t.lower()],sep='\\n')")
-
-    def chain(self, sh, note, fields):
-        return self.ask(sh, f"now={{{note!r}}}\nfor f in {list(fields)!r}:now={{x for n in now for x in L(n,f)}}\nprint(*now,sep='\\n')", self.FIELD)
-
-    def common(self, sh, a, b):
-        return self.ask(sh, f"B=v.backlinks_index\nprint(*{{*B.get({a!r},[])}}&{{*B.get({b!r},[])}},sep='\\n')") - {a, b}
-
-    def orphans(self, sh):
-        return self.ask(sh, "print(*[n for n in v.md_file_index if not {*v.backlinks_index.get(n,[])}-{n}],sep='\\n')")
-
-    def unset(self, sh, kind, field):
-        return self.ask(sh, f"print(*[n for n in v.md_file_index if {kind!r} in K(n) and not L(n,{field!r})],sep='\\n')", self.FIELD + self.KIND)
-
-    def tagged(self, sh, tag):
-        return self.ask(sh, f"print(*[n for n,t in v.tags_index.items() if {tag.lower()!r} in [x.lower().split('/')[0] for x in t]],sep='\\n')")
-
-
 METHODS = ["naive-grep", "grep", "one-off", "saved-script", "lorewright", "lorewright-text"]
 SCRIPTS = {c.name: c for c in (Naive, Grep, OneOff, SavedScript, OneOffRevised, SavedLinks, SavedFull)}
 REVISED = ["one-off-revised", "saved-script-links", "saved-script-full"]  # written with the hard set's results in hand
 
 
 def make(name: str, root: Path, exe: str | None):
-    """The method of that name, on the vault at `root`. The outside tools have to be installed."""
+    """The method of that name, on the vault at `root`."""
     if name.startswith("lorewright") and not exe:
         raise SystemExit("no lorewright CLI: build it (cargo build --release -p lorewright) or set $LOREWRIGHT")
-    if name == "talon":
-        if not talon_exe():
-            raise SystemExit("no talon: cargo install talon-cli --version 0.4.6 --locked, or name it in $TALON")
-        return Talon(root, talon_exe())
-    if name == "obsidiantools":
-        if not obsidiantools_python():
-            raise SystemExit("no obsidiantools: pip install obsidiantools, or name a Python that has it in $OBSIDIANTOOLS")
-        return ObsidianTools(root, obsidiantools_python())
     if name.startswith("lorewright"):
-        return {c.name: c for c in (Lorewright, LorewrightText, LorewrightNames, LorewrightScript, LorewrightShort)}[name](root, exe)
+        return {c.name: c for c in (Lorewright, LorewrightText, LorewrightNames, LorewrightShort)}[name](root, exe)
     return SCRIPTS[name](root)

@@ -1,6 +1,5 @@
 """Small, dependency-free statistics: medians, percentile bootstrap CIs and the Wilcoxon
-signed-rank test (exact for up to 50 pairs that differ, else a normal approximation with tie and
-continuity corrections)."""
+signed-rank test (normal approximation with tie and continuity corrections)."""
 from __future__ import annotations
 
 import math
@@ -39,7 +38,7 @@ def _phi(z):
 
 def wilcoxon(a, b):
     """Two-sided Wilcoxon signed-rank test on pairs (a_i, b_i). Returns (W+, z, p, n used).
-    Zero differences are dropped."""
+    Zero differences are dropped. Use with n >= 10 or so; below that p is rough."""
     d = [x - y for x, y in zip(a, b) if x != y]
     n = len(d)
     if n == 0:
@@ -64,16 +63,6 @@ def wilcoxon(a, b):
     if var <= 0:
         return w, 0.0, 1.0, n
     z = (w - mu - math.copysign(0.5, w - mu)) / math.sqrt(var) if w != mu else 0.0
-    if n <= 50:
-        # Every way of signing the ranks, by the doubled sum of the positive ones (ties make halves).
-        ways = {0: 1}
-        for r in (round(2 * r) for r in ranks):
-            more = dict(ways)
-            for total, c in ways.items():
-                more[total + r] = more.get(total + r, 0) + c
-            ways = more
-        far = abs(2 * w - 2 * mu)
-        return w, z, min(1.0, sum(c for total, c in ways.items() if abs(total - 2 * mu) >= far - 1e-9) / 2 ** n), n
     return w, z, min(1.0, 2 * (1 - _phi(abs(z)))), n
 
 

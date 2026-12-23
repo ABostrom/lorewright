@@ -45,7 +45,7 @@ A small core, a plugin host, plugins, and three front ends (desktop, CLI, websit
 | `crates/cli` (`lorewright`) | the command line |
 | `crates/app` (`lorewright-app`) | the desktop app: window, editor, search, settings, updates |
 | `crates/site`, `crates/web` | `lorewright site` and the core as WebAssembly for the website |
-| `bench/` | the benchmark of search methods, and its paper |
+| `bench/` | the benchmark of search methods |
 
 The rule for what stays in the core: notes, types, queries, transactions, the checker's engine, the
 editor, the plugin host and the site. Everything else is a plugin a vault can switch
