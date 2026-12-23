@@ -74,8 +74,8 @@ const TREE: &[(&str, u32, bool)] = &[
     ("Orm Stonehand", 2, false),
     ("Ilsa Thorne", 1, false),
     ("Places", 0, true),
-    ("Port Ardere", 1, false),
-    ("Ember Peaks", 1, false),
+    ("Port Arnley", 1, false),
+    ("Elder Peaks", 1, false),
 ];
 
 struct Gallery {

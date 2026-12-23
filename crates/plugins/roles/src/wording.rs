@@ -8,26 +8,26 @@
 //! [head.settlement]
 //! word = "Headman"
 //! female = "Headwoman"
-//! [head.Imperial.settlement]             # an Imperial head of a settlement
+//! [head.Lowland.settlement]             # a Lowland head of a settlement
 //! word = "Reeve"
-//! [ruler.Thraysian.faction]
-//! word = "Sultan"
-//! female = "Sultana"
+//! [ruler.Thornish.faction]
+//! word = "Count"
+//! female = "Countess"
 //! ```
 //!
 //! The most specific entry wins: role + culture + trait of what it's of, then role + culture, then
 //! role + trait, then the role alone. `word` is the neutral form; `male` / `female` follow `gender:`.
-//! The title reads "<word> of <role_of>" ("Reeve of Old Ashstead", "Head of House Vadalis"); a link
-//! with display text names it that way (`"[[Khadiyat-e Zinnarat|Zinnarat]]"` gives "of Zinnarat").
+//! The title reads "<word> of <role_of>" ("Reeve of Old Elmstead", "Head of House Vennick"); a link
+//! with display text names it that way (`"[[Keldary of Zelmere|Zelmere]]"` gives "of Zelmere").
 //!
 //! The culture is the person's own `culture:`, else the first one found walking up from what the role
 //! is of (its `culture:`, then its `parent_faction:`, `controlled_by:`, `enclave_of:`, `province:`).
-//! A note's own name also counts as a key, so `[ruler."Velkhar Dominion"]` words one realm's ruler,
+//! A note's own name also counts as a key, so `[ruler."Valdrin Dominion"]` words one realm's ruler,
 //! and `[cultures]` names the notes that belong to a culture:
 //!
 //! ```toml
 //! [cultures]
-//! Imperial = ["Firebrand Empire"]
+//! Lowland = ["Fernbrook Empire"]
 //! ```
 
 use std::collections::BTreeMap;
@@ -130,7 +130,7 @@ impl Roles {
         title_case(role)
     }
 
-    /// Every title a character's roles give them: "Reeve of Old Ashstead".
+    /// Every title a character's roles give them: "Reeve of Old Elmstead".
     pub fn titles(&self, vault: &Vault, n: &Note) -> Vec<String> {
         let one = |f: &str| {
             query::values(n, f)
@@ -233,11 +233,11 @@ word = "Head"
 [head.settlement]
 word = "Headman"
 female = "Headwoman"
-[head.Imperial.settlement]
+[head.Lowland.settlement]
 word = "Reeve"
-[ruler.Thraysian.faction]
-word = "Sultan"
-female = "Sultana"
+[ruler.Thornish.faction]
+word = "Count"
+female = "Countess"
 "#,
         )
         .unwrap();
@@ -247,11 +247,11 @@ female = "Sultana"
         };
         let s = vec!["settlement".to_string()];
         let f = vec!["faction".to_string()];
-        assert_eq!(r.word("head", "Imperial", "female", &s), "Reeve");
-        assert_eq!(r.word("head", "Thraysian", "female", &s), "Headwoman");
+        assert_eq!(r.word("head", "Lowland", "female", &s), "Reeve");
+        assert_eq!(r.word("head", "Thornish", "female", &s), "Headwoman");
         assert_eq!(r.word("head", "", "", &["house".to_string()]), "Head");
-        assert_eq!(r.word("ruler", "Thraysian", "female", &f), "Sultana");
-        assert_eq!(r.word("ruler", "Imperial", "male", &f), "Ruler");
+        assert_eq!(r.word("ruler", "Thornish", "female", &f), "Countess");
+        assert_eq!(r.word("ruler", "Lowland", "male", &f), "Ruler");
         assert_eq!(r.word("smith", "", "", &[]), "Smith");
     }
 
@@ -266,21 +266,21 @@ female = "Sultana"
         };
         w(
             ".lorewright/roles.toml",
-            "[cultures]\nThraysian = [\"Sultanate\"]\n[head]\nword = \"Head\"\n[head.Thraysian]\nword = \"Khadi\"\n[ruler]\nword = \"Ruler\"\n[ruler.\"Velkhar\"]\nfemale = \"Lady\"\n",
+            "[cultures]\nThornish = [\"Southreach\"]\n[head]\nword = \"Head\"\n[head.Thornish]\nword = \"Kelda\"\n[ruler]\nword = \"Ruler\"\n[ruler.\"Valdrin\"]\nfemale = \"Lady\"\n",
         );
-        w("docs/Sultanate.md", "---\ncomponents: [faction]\n---\n");
-        w("docs/Velkhar.md", "---\ncomponents: [faction]\n---\n");
+        w("docs/Southreach.md", "---\ncomponents: [faction]\n---\n");
+        w("docs/Valdrin.md", "---\ncomponents: [faction]\n---\n");
         w(
-            "docs/Khadiyat-e Zin.md",
-            "---\ncomponents: [organisation]\nparent_faction: \"[[Sultanate]]\"\n---\n",
-        );
-        w(
-            "docs/Razan.md",
-            "---\ncomponents: [character]\nrole:\n  - head\nrole_of: \"[[Khadiyat-e Zin|Zin]]\"\n---\n",
+            "docs/Keldary of Zel.md",
+            "---\ncomponents: [organisation]\nparent_faction: \"[[Southreach]]\"\n---\n",
         );
         w(
-            "docs/Vaelira.md",
-            "---\ncomponents: [character]\ngender: female\nrole:\n  - ruler\nrole_of: \"[[Velkhar]]\"\n---\n",
+            "docs/Rowan.md",
+            "---\ncomponents: [character]\nrole:\n  - head\nrole_of: \"[[Keldary of Zel|Zel]]\"\n---\n",
+        );
+        w(
+            "docs/Verity.md",
+            "---\ncomponents: [character]\ngender: female\nrole:\n  - ruler\nrole_of: \"[[Valdrin]]\"\n---\n",
         );
         let v = Vault::open(&root).unwrap();
         let r = Roles::load(&root).unwrap();
@@ -288,7 +288,7 @@ female = "Sultana"
             let i = v.notes.iter().position(|x| x.stem == n).unwrap();
             r.titles(&v, &v.notes[i])
         };
-        assert_eq!(get("Razan"), vec!["Khadi of Zin".to_string()]);
-        assert_eq!(get("Vaelira"), vec!["Lady of Velkhar".to_string()]);
+        assert_eq!(get("Rowan"), vec!["Kelda of Zel".to_string()]);
+        assert_eq!(get("Verity"), vec!["Lady of Valdrin".to_string()]);
     }
 }

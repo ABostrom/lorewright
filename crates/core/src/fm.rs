@@ -158,7 +158,7 @@ fn requoted(line: &str) -> String {
 }
 
 /// Where the quoted parts of a line are, quotes included. A quote opens one only where a value may
-/// start: the apostrophe in `Lion's Rest` is a letter like any other.
+/// start: the apostrophe in `Lark's Rest` is a letter like any other.
 fn quoted(line: &str) -> Vec<(usize, usize)> {
     let b = line.as_bytes();
     let mut out = Vec::new();
@@ -360,7 +360,7 @@ pub fn remove_item(text: &str, key: &str, item: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const NOTE: &str = "---\ncomponents: [settlement]\nprovince: \"[[Vasir]]\"   # a comment\nleadership:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\nsize: town\ncreated: '2023-01-01'\nupdated: '2023-01-01'\n---\n# Body\n";
+    const NOTE: &str = "---\ncomponents: [settlement]\nprovince: \"[[Varne]]\"   # a comment\nleadership:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\nsize: town\ncreated: '2023-01-01'\nupdated: '2023-01-01'\n---\n# Body\n";
 
     #[test]
     fn windows_line_ends_are_kept() {
@@ -385,13 +385,13 @@ mod tests {
 
     #[test]
     fn a_comment_is_no_part_of_a_field() {
-        let text = "---\ncomponents: [module]\n# see: \"[[Vel]]\"\nowner: Lion's Rest # since 'spring'\nlist:\n  # the first\n  - a # one\n  - 'b # not one'\n# for the next\nsize: town\nnotes: |\n  # kept\n---\n";
+        let text = "---\ncomponents: [module]\n# see: \"[[Vel]]\"\nowner: Lark's Rest # since 'spring'\nlist:\n  # the first\n  - a # one\n  - 'b # not one'\n# for the next\nsize: town\nnotes: |\n  # kept\n---\n";
         let n = crate::note::Note::parse("A.md".into(), text);
         assert_eq!(n.traits, ["module"]);
-        assert_eq!(n.value("owner"), Some("Lion's Rest"));
+        assert_eq!(n.value("owner"), Some("Lark's Rest"));
         assert_eq!(n.values("list"), ["a", "b # not one"]);
         assert_eq!(n.field("notes"), Some("|\n  # kept"));
-        assert_eq!(get(text, "owner").unwrap(), "Lion's Rest");
+        assert_eq!(get(text, "owner").unwrap(), "Lark's Rest");
         // Setting a field leaves the comment for the next one.
         let out = set(text, "list", &Value::List(vec!["c".into()]));
         assert!(out.contains("list:\n  - c\n# for the next\nsize: town"), "{out}");
@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn reads_fields() {
-        assert_eq!(get(NOTE, "province").unwrap(), "\"[[Vasir]]\"");
+        assert_eq!(get(NOTE, "province").unwrap(), "\"[[Varne]]\"");
         assert_eq!(
             list_items(&get(NOTE, "leadership").unwrap()),
             vec!["[[A]]", "[[B|b]]"]

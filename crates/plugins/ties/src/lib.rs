@@ -89,7 +89,7 @@ impl Plugin for Ties {
                     "  <faction> <faction>   who stands with both, and kin across the two\n",
                     "Examples:\n",
                     "  lorewright sides \"House Vey\"\n",
-                    "  lorewright sides \"House Vey\" \"House Orien\" --json"
+                    "  lorewright sides \"House Vey\" \"House Orrin\" --json"
                 )),
             Command::new("tensions", "partners, kin and friends on rival sides, with the rivalry", &run_tensions).help(concat!(
                     "No arguments. Partners, kin and friends on rival sides (rival_factions), with the rivalry.\n",

@@ -543,8 +543,8 @@ pub fn name_problem(name: &str) -> Option<String> {
             bad.join(" ")
         ));
     }
-    // The checker asks for straight quotes in names, and `Lion’s Rest` would sit beside
-    // `Lion's Rest` as a second note for the same place.
+    // The checker asks for straight quotes in names, and `Lark’s Rest` would sit beside
+    // `Lark's Rest` as a second note for the same place.
     if name.contains(['’', '‘', 'ʼ']) {
         let straight: String = name
             .chars()
@@ -582,9 +582,9 @@ mod name_tests {
     #[test]
     fn names_that_work_as_files_and_links() {
         for ok in [
-            "Lion's Rest",
-            "Unimus - First Emperor",
-            "Planar Connections – Ab Solara",
+            "Lark's Rest",
+            "Ulbert - Second Son",
+            "Distant Harbours – A Survey",
             "Con Artist",
             "COM",
         ] {
@@ -604,7 +604,7 @@ mod name_tests {
             "Nul.txt",
             ".hidden",
             "Trailing.",
-            "Lion’s Rest",
+            "Lark’s Rest",
         ] {
             assert!(name_problem(bad).is_some(), "{bad:?}");
         }
@@ -676,9 +676,9 @@ mod closest_tests {
 
     #[test]
     fn did_you_mean() {
-        let names = ["Lion's Rest", "Leonford", "Kheros Medani"];
-        assert_eq!(closest("lions rest", names).as_deref(), Some("Lion's Rest"));
-        assert_eq!(closest("Kheros Medan", names).as_deref(), Some("Kheros Medani"));
+        let names = ["Lark's Rest", "Larkford", "Kester Marlow"];
+        assert_eq!(closest("larks rest", names).as_deref(), Some("Lark's Rest"));
+        assert_eq!(closest("Kester Marlo", names).as_deref(), Some("Kester Marlow"));
         assert_eq!(closest("Zzzz", names), None);
         assert_eq!(
             closest("provnce", ["province", "continent"]).as_deref(),

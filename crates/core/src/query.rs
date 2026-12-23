@@ -1,27 +1,27 @@
 //! The query language: find notes by trait and field.
 //!
 //! ```text
-//! Settlement && province == "[[Vasir]]"
-//! Character && house == "House Medani" && age > 16
+//! Settlement && province == "[[Varne]]"
+//! Character && house == "House Marlow" && age > 16
 //! (Region || Feature) && !status == canon
 //! Settlement.size >= town            # enums compare in their schema order
 //! name contains "Rest" || aliases contains "Rest"
-//! controlled_by in ["Firebrand Empire", "Flamebound"]
+//! controlled_by in ["Fernbrook Empire", "Fellwarden"]
 //! leadership                         # a bare field: it has a value
 //! house == ""                        # it has none (`!= ""`: it has one)
 //! ```
 //!
 //! A capitalised word on its own is a trait test (`Settlement`). `Trait.field` tests the trait and
 //! the field together. A capitalised word before an operator is a field (`House == X` = `house`).
-//! Links compare by the note they point at, ignoring case and display text, so `"[[Vasir]]"`,
-//! `[[Vasir|the Vasir]]` and `Vasir` are all equal. A list field matches if any item does.
+//! Links compare by the note they point at, ignoring case and display text, so `"[[Varne]]"`,
+//! `[[Varne|the Varne]]` and `Varne` are all equal. A list field matches if any item does.
 //! Pseudo-fields: `name`, `path`, `traits`, `body`, `links` (in the text), `links_to` (in the text
 //! or any field). What needs more than the note itself is worked out first, by [`plan`]:
 //!
 //! ```text
-//! owner.city == "[[Vasir]]"          # a field of the note that `owner` links to
+//! owner.city == "[[Varne]]"          # a field of the note that `owner` links to
 //! links_in > 20                      # how many notes link to it
-//! linked_from == "[[Vasir]]"         # the notes Vasir links to
+//! linked_from == "[[Varne]]"         # the notes Varne links to
 //! ```
 
 use std::collections::HashSet;
@@ -171,7 +171,7 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
             }
             _ if ch.is_alphanumeric() || ch == '_' || ch == '-' => {
                 let start = i;
-                // An apostrophe inside a word is part of it: `Lion's Rest`, `Magnus’ Rest`.
+                // An apostrophe inside a word is part of it: `Lark's Rest`, `Marcus’ Rest`.
                 let inner = |k: usize| {
                     c[k].is_alphanumeric()
                         || c[k] == '_'
@@ -238,7 +238,7 @@ impl Parser {
         }
         self.atom()
     }
-    /// A value: quoted, a `[[link]]`, or bare words (`House Medani`), which run to the next
+    /// A value: quoted, a `[[link]]`, or bare words (`House Marlow`), which run to the next
     /// operator, bracket or comma.
     fn value(&mut self) -> Result<String, String> {
         match self.next() {
@@ -477,7 +477,7 @@ pub fn alternatives(e: &Expr) -> Vec<&Expr> {
 pub fn norm(v: &str) -> String {
     let v = scalar(v.trim());
     match links(v).first() {
-        // Links find notes by name, so `[[Races/Kyojin/Leonin/Leonin|Leonin]]` is `[[Leonin]]`.
+        // Links find notes by name, so `[[Races/Korrin/Lowkin/Lowkin|Lowkin]]` is `[[Lowkin]]`.
         Some(l) => l.rsplit('/').next().unwrap_or(l).trim().to_lowercase(),
         None => v.trim().to_lowercase(),
     }
@@ -969,7 +969,7 @@ mod tests {
             ),
             (
                 "Ford.md",
-                Some("---\ncomponents: [place]\nowner: \"[[Orien]]\"\n---\nBy [[Mill]].\n"),
+                Some("---\ncomponents: [place]\nowner: \"[[Odrin]]\"\n---\nBy [[Mill]].\n"),
             ),
             (
                 "Vey.md",
@@ -980,7 +980,7 @@ mod tests {
                 Some("---\ncomponents: [person]\nhouse: \"[[Vey]]\"\n---\n"),
             ),
             (
-                "Orien.md",
+                "Odrin.md",
                 Some("---\ncomponents: [house]\n---\nOf [[Mill]], [[Mill]] and [[Ford]].\n"),
             ),
         ]);
@@ -1013,14 +1013,14 @@ mod tests {
         assert_eq!(clean("House.seat == Ford"), "Vey", "a capital: the trait");
         assert_eq!(clean("links_in >= 3"), "Ford");
         assert_eq!(clean("links_in == 2"), "Mill Vey", "each note counts once");
-        assert_eq!(clean("linked_from == [[Orien]]"), "Mill Ford");
-        assert_eq!(clean("links_to == [[Ford]]"), "Mill Vey Orien");
+        assert_eq!(clean("linked_from == [[Odrin]]"), "Mill Ford");
+        assert_eq!(clean("links_to == [[Ford]]"), "Mill Vey Odrin");
         assert_eq!(
             clean("links contains [[Ford]]"),
-            "Mill Orien",
+            "Mill Odrin",
             "in the text alone"
         );
-        assert_eq!(clean("links_to == [[Mill]] && links_to == [[Ford]]"), "Orien");
+        assert_eq!(clean("links_to == [[Mill]] && links_to == [[Ford]]"), "Odrin");
 
         for (q, said) in [
             (
@@ -1033,12 +1033,12 @@ mod tests {
             ),
             ("Plase", "no note has the trait 'plase' (did you mean 'place'?)"),
             (
-                "owner == [[Oriem]]",
-                "there is no note 'Oriem' (did you mean 'Orien'?)",
+                "owner == [[Odrim]]",
+                "there is no note 'Odrim' (did you mean 'Odrin'?)",
             ),
             (
-                "owner == Oriem",
-                "no note has 'Oriem' in 'owner' (did you mean 'Orien'?)",
+                "owner == Odrim",
+                "no note has 'Odrim' in 'owner' (did you mean 'Odrin'?)",
             ),
             (
                 "ownr.seat == Ford",
@@ -1064,27 +1064,27 @@ mod tests {
     }
 
     fn note(text: &str) -> Note {
-        Note::parse("X/Zahirah.md".into(), text)
+        Note::parse("X/Zelford.md".into(), text)
     }
 
     #[test]
     fn queries() {
         let n = note(
-            "---\ncomponents: [settlement]\nprovince: \"[[Vasir|the Vasir]]\"\nleadership:\n  - \"[[A]]\"\n  - \"[[B]]\"\nage: 30\nstatus: draft\n---\nSee [[Qeth]].\n",
+            "---\ncomponents: [settlement]\nprovince: \"[[Varne|the Varne]]\"\nleadership:\n  - \"[[A]]\"\n  - \"[[B]]\"\nage: 30\nstatus: draft\n---\nSee [[Quen]].\n",
         );
         let q = |s: &str| matches(&parse(s).unwrap(), &n, None);
         assert!(q("Settlement"));
         assert!(!q("Character"));
-        assert!(q("Settlement && province == \"[[Vasir]]\""));
-        assert!(q("province == vasir"));
-        assert!(q("Province == [[Vasir]]"));
+        assert!(q("Settlement && province == \"[[Varne]]\""));
+        assert!(q("province == varne"));
+        assert!(q("Province == [[Varne]]"));
         assert!(q("leadership == B && age > 16"));
         assert!(!q("age > 31"));
         assert!(q("Settlement.age >= 30"));
         assert!(!q("Character.age >= 30"));
         assert!(q("leadership in [Z, A]"));
-        assert!(q("name contains zah && !status == canon"));
-        assert!(q("(Region || Settlement) && links contains qeth"));
+        assert!(q("name contains zel && !status == canon"));
+        assert!(q("(Region || Settlement) && links contains quen"));
         assert!(q("leadership && !houses"));
         assert!(parse("Settlement &&").is_err());
     }
@@ -1092,20 +1092,20 @@ mod tests {
     #[test]
     fn bare_words_and_apostrophes() {
         let n = note(
-            "---\ncomponents: [character]\nhouse: \"[[House Medani]]\"\nlocation: \"[[Lion's Rest]]\"\n---\n",
+            "---\ncomponents: [character]\nhouse: \"[[House Marlow]]\"\nlocation: \"[[Lark's Rest]]\"\n---\n",
         );
         let q = |s: &str| matches(&parse(s).unwrap(), &n, None);
-        assert!(q("house == House Medani"));
-        assert!(q("Character && house == House Medani && location == Lion's Rest"));
-        assert!(q("house in [House Medani, House Orien]"));
-        assert!(q("house in [[[House Medani]], [[House Orien]]]"));
-        assert!(!q("house == House Orien"));
-        assert!(q("name == 'Zahirah'"));
+        assert!(q("house == House Marlow"));
+        assert!(q("Character && house == House Marlow && location == Lark's Rest"));
+        assert!(q("house in [House Marlow, House Orrin]"));
+        assert!(q("house in [[[House Marlow]], [[House Orrin]]]"));
+        assert!(!q("house == House Orrin"));
+        assert!(q("name == 'Zelford'"));
     }
 
     #[test]
     fn empty_string_means_no_value() {
-        let n = note("---\ncomponents: [character]\nhouse: ''\nparents: []\nrace: \"[[Leonin]]\"\n---\n");
+        let n = note("---\ncomponents: [character]\nhouse: ''\nparents: []\nrace: \"[[Lowkin]]\"\n---\n");
         let q = |s: &str| matches(&parse(s).unwrap(), &n, None);
         assert!(q("house == \"\""));
         assert!(q("parents == ''"));
@@ -1129,18 +1129,18 @@ mod tests {
     #[test]
     fn written_back() {
         for q in [
-            "Settlement && province == \"[[Vasir]]\"",
+            "Settlement && province == \"[[Varne]]\"",
             "(Region || Feature) && !status == canon",
             "Settlement.size >= town",
-            "controlled_by in [\"Firebrand Empire\", Flamebound]",
+            "controlled_by in [\"Fernbrook Empire\", Fellwarden]",
             "!(a || b)",
         ] {
             let e = parse(q).unwrap();
             assert_eq!(parse(&to_text(&e)).unwrap(), e, "{q} -> {}", to_text(&e));
         }
         assert_eq!(
-            to_text(&parse("house == House Medani").unwrap()),
-            "house == \"House Medani\""
+            to_text(&parse("house == House Marlow").unwrap()),
+            "house == \"House Marlow\""
         );
     }
 }

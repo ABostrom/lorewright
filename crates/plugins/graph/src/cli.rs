@@ -81,7 +81,7 @@ pub fn commands() -> Vec<Command> {
                 "  --names       only the names of the notes with such a line, one a line and all of them\n",
                 "  --regex       the words are one regular expression, tried on each line (case ignored)\n",
                 "Lines come grouped by note, the best match first, each under the heading it sits beneath; a\n",
-                "frontmatter hit shows as its field. Apostrophes don't matter: lions finds Lion's. When no\n",
+                "frontmatter hit shows as its field. Apostrophes don't matter: larks finds Lark's. When no\n",
                 "line has all the words, up to ten notes that come nearest follow instead (`close` in the\n",
                 "JSON, never in `hits`): there word endings don't matter and small typos are forgiven, so a\n",
                 "half-remembered description will do. Use it for prose nothing links to; `refs` and `chains`\n",

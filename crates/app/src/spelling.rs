@@ -549,11 +549,11 @@ mod tests {
 
     #[test]
     fn a_vaults_names_are_words() {
-        let w = words(BRITISH, &["Lion's Rest", "Thraysia", "Khadi"]);
-        let text = "Thraysia’s Khadis rode to Lion's Rest, thraysia. The dwarves' lich and two basilisks.";
+        let w = words(BRITISH, &["Lark's Rest", "Thornmar", "Kelda"]);
+        let text = "Thornmar’s Keldas rode to Lark's Rest, thornmar. The dwarves' lich and two basilisks.";
         assert!(wrong(&w, text).is_empty(), "{:?}", wrong(&w, text));
-        assert_eq!(wrong(&w, "Thrasyia"), ["Thrasyia"]);
-        assert_eq!(w.names_near("Thrasyia"), ["Thraysia"]);
+        assert_eq!(wrong(&w, "Thornmra"), ["Thornmra"]);
+        assert_eq!(w.names_near("Thornmra"), ["Thornmar"]);
         assert!(w.names_near("the").is_empty());
     }
 

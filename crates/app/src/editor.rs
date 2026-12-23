@@ -1869,10 +1869,10 @@ pub fn link_at(text: &str, at: usize) -> Option<(String, Option<String>)> {
 mod tests {
     #[test]
     fn link_under_cursor() {
-        let t = "see [[Ember Peaks#Top|the peaks]] and more";
+        let t = "see [[Elder Peaks#Top|the peaks]] and more";
         assert_eq!(
             super::link_at(t, 8),
-            Some(("Ember Peaks".into(), Some("Top".into())))
+            Some(("Elder Peaks".into(), Some("Top".into())))
         );
         assert_eq!(
             super::link_at("[[#Here]]", 3),
@@ -1944,8 +1944,8 @@ mod selection_tests {
             selection_plan("  the **Ashen Court**, "),
             ("the Ashen Court".into(), None)
         );
-        assert_eq!(selection_plan("[[Old|Vialux]]").0, "Vialux");
-        assert_eq!(selection_plan("Lion's Rest: south").0, "Lion's Rest south");
+        assert_eq!(selection_plan("[[Old|Vellow]]").0, "Vellow");
+        assert_eq!(selection_plan("Lark's Rest: south").0, "Lark's Rest south");
     }
 
     #[test]
