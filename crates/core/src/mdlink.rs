@@ -336,7 +336,7 @@ mod tests {
         }
         assert!(is_heading(
             "the-peaks-at-dawn",
-            "The [[Ember Peaks|Peaks]] at dawn"
+            "The [[Elder Peaks|Peaks]] at dawn"
         ));
         assert!(is_heading("step-2", "Step 2"));
         assert!(!is_heading("second", "Second part"));

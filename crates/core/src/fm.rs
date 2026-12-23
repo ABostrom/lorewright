@@ -279,7 +279,7 @@ pub fn remove_item(text: &str, key: &str, item: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const NOTE: &str = "---\ncomponents: [settlement]\nprovince: \"[[Vasir]]\"   # a comment\nleadership:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\nsize: town\ncreated: '2023-01-01'\nupdated: '2023-01-01'\n---\n# Body\n";
+    const NOTE: &str = "---\ncomponents: [settlement]\nprovince: \"[[Varne]]\"   # a comment\nleadership:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\nsize: town\ncreated: '2023-01-01'\nupdated: '2023-01-01'\n---\n# Body\n";
 
     #[test]
     fn windows_line_ends_are_kept() {
@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn reads_fields() {
-        assert_eq!(get(NOTE, "province").unwrap(), "\"[[Vasir]]\"");
+        assert_eq!(get(NOTE, "province").unwrap(), "\"[[Varne]]\"");
         assert_eq!(
             list_items(&get(NOTE, "leadership").unwrap()),
             vec!["[[A]]", "[[B|b]]"]

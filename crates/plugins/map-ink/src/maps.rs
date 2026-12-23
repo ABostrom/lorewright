@@ -54,7 +54,7 @@ pub fn load(root: &Path) -> Result<Vec<Map>, String> {
     Ok(load_files(root)?.1)
 }
 
-/// The same, and before them the file each is kept in (`maps/renascita.json`).
+/// The same, and before them the file each is kept in (`maps/world.json`).
 pub fn load_files(root: &Path) -> Result<(Vec<String>, Vec<Map>), String> {
     let config: Config = match std::fs::read_to_string(root.join(".lorewright/build.toml")) {
         Ok(t) => toml::from_str(&t).map_err(|e| format!(".lorewright/build.toml: {e}"))?,
@@ -101,7 +101,7 @@ pub fn load_files(root: &Path) -> Result<(Vec<String>, Vec<Map>), String> {
     Ok((kept, out))
 }
 
-/// `renascita.json` is a map called Renascita.
+/// `world.json` is a map called World.
 fn title(p: &Path) -> String {
     let stem = p.file_stem().unwrap_or_default().to_string_lossy();
     let mut c = stem.chars();

@@ -4,11 +4,11 @@
 //! as callouts with an Obsidian block id, or as their own notes with the `claim` component:
 //!
 //! ```markdown
-//! > [!claim] Kas chose betrayal freely ^kas-chose
+//! > [!claim] Kip chose betrayal freely ^kip-chose
 //! > truth:: false
 //! > told_by:: [[War Council]] (lie)
-//! > believed_by:: [[Imperial scholars]]
-//! > The court histories say Kas sought the throne for himself.
+//! > believed_by:: [[Lowland scholars]]
+//! > The court histories say Kip sought the throne for himself.
 //! ```
 //!
 //! `[!truth]` is a claim that is true (and a secret by default), `[!claim]` carries `truth::`, and
@@ -421,7 +421,7 @@ pub fn linked_items(raw: &str) -> Vec<(String, Option<String>)> {
     out
 }
 
-/// A link target split into note and block id: `Kas#^kas-turned` -> (`Kas`, Some(`kas-turned`)).
+/// A link target split into note and block id: `Kip#^kip-turned` -> (`Kip`, Some(`kip-turned`)).
 pub fn split_target(t: &str) -> (&str, Option<&str>) {
     match t.split_once('#') {
         Some((n, b)) => (n.trim(), b.trim().strip_prefix('^').map(str::trim)),

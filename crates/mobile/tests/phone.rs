@@ -75,7 +75,7 @@ fn world() -> Shared {
         ),
         (
             "docs/People/Edda Vane.md",
-            "---\ncomponents: [character]\n---\nShe holds the Lion's Seat.\n",
+            "---\ncomponents: [character]\n---\nShe holds the Lark's Seat.\n",
         ),
         (
             "docs/Loose.md",
@@ -123,7 +123,7 @@ fn download_read_and_search() {
         ["Edda Vane", "Greyvale"],
         "names before text"
     );
-    assert_eq!(names(&find("lions seat")), ["Edda Vane"]);
+    assert_eq!(names(&find("larks seat")), ["Edda Vane"]);
     let loose = phone
         .call("note", &json!({ "name": "Loose" }))
         .unwrap()

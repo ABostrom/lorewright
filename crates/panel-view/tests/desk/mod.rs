@@ -33,13 +33,13 @@ impl Desk {
         let notes = [
             (
                 "Edda Vey",
-                "---\ncomponents: [character]\n---\nA smith in [[Port Ardere]].",
+                "---\ncomponents: [character]\n---\nA smith in [[Port Arnley]].",
             ),
             (
                 "Orm Stonehand",
                 "---\ncomponents: [character]\n---\nOwes [[Edda Vey]] a hammer.",
             ),
-            ("Port Ardere", "---\ncomponents: [settlement]\n---\nIt burns."),
+            ("Port Arnley", "---\ncomponents: [settlement]\n---\nIt burns."),
         ];
         let notes = notes.map(|(name, text)| Note::parse(format!("{name}.md"), text));
         Rc::new(Desk {

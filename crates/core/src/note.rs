@@ -739,14 +739,14 @@ mod tests {
     #[test]
     fn parses_frontmatter_and_links() {
         let n = Note::parse(
-            "Cities/Zahirah.md".into(),
-            "---\ncomponents: [settlement]\nprovince: \"[[Vasir]]\"\nleadership:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\n---\nBody [[Vasir#Borders]] ![[map.jpg]]\n",
+            "Cities/Zelford.md".into(),
+            "---\ncomponents: [settlement]\nprovince: \"[[Varne]]\"\nleadership:\n  - \"[[A]]\"\n  - \"[[B|b]]\"\n---\nBody [[Varne#Borders]] ![[map.jpg]]\n",
         );
-        assert_eq!(n.stem, "Zahirah");
+        assert_eq!(n.stem, "Zelford");
         assert_eq!(n.traits, vec!["settlement"]);
         assert_eq!(links(n.field("leadership").unwrap()), vec!["A", "B"]);
-        assert_eq!(links(&n.body), vec!["Vasir", "map.jpg"]);
-        assert_eq!(links("| [[Unimus\\|Old Lion]] |"), vec!["Unimus"]);
+        assert_eq!(links(&n.body), vec!["Varne", "map.jpg"]);
+        assert_eq!(links("| [[Ulbert\\|Old Lark]] |"), vec!["Ulbert"]);
     }
 
     #[test]
@@ -791,7 +791,7 @@ mod openings {
 
     #[test]
     fn opening_skips_the_map_block_and_lists() {
-        let body = "%% map: start %%\n![[x map.jpg]]\n%% map: end %%\n\n# Aeloria\n\n- a list\n\nThe [[Old Port|port]] city.\nStill the same paragraph.\n\nSecond paragraph.";
+        let body = "%% map: start %%\n![[x map.jpg]]\n%% map: end %%\n\n# Alderley\n\n- a list\n\nThe [[Old Port|port]] city.\nStill the same paragraph.\n\nSecond paragraph.";
         assert_eq!(
             opening(body, None),
             "The [[Old Port|port]] city. Still the same paragraph."

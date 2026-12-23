@@ -39,6 +39,6 @@ that repository's `--branch` (default `master`).
 
 ```
 lorewright site --out site
-lorewright site --out site --public --repo ABostrom/renascitur
+lorewright site --out site --public --repo you/your-world
 python -m http.server -d site 8000
 ```

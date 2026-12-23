@@ -66,7 +66,7 @@ function rows(notes, { kinds = true, mark = [] } = {}) {
 /** The text with the words searched for picked out. */
 function marked(text, terms) {
   if (!terms.length) return [text];
-  // Search ignores apostrophes, so "lions" picks out "Lion's" too.
+  // Search ignores apostrophes, so "larks" picks out "Lark's" too.
   const any = terms.map((t) => [...t.replace(/['’]/g, "")].map((c) => c.replace(/[.*+?^${}()|[\]\\]/, "\\$&")).join("['’]?"))
     .filter(Boolean).join("|");
   if (!any) return [text];
