@@ -35,13 +35,13 @@ impl Plugin for Graph {
     }
 
     fn recipes(&self) -> &'static str {
-        r#"lorewright refs "One note" --names            # who links to it (two notes: who links to both)
+        r#"lorewright refs "One note" --names            # who links to it (two: who links to both)
 lorewright refs "One note"                    # the same with the field, or the sentence, of each link
 lorewright around "One note" --depth 2 --names # everything within two links of it
-lorewright chains "One note" "Another"        # how two notes are connected
+lorewright chains "One note" "Another"        # how they are linked; --count: only how far apart
 lorewright find "two words" --names           # notes with these words; without --names, the lines
 lorewright find who betrayed the reeve        # no such line? the notes that come nearest
-lorewright around "One note" --depth 1        # the rest of an answer is often one link from the best match"#
+lorewright around "One note" --depth 1        # the rest is often one link from the best match"#
     }
 }
 

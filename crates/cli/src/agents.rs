@@ -828,8 +828,9 @@ Run it from @holding@, or with `--root <path>`.
 ```
 lorewright query '@query@' --select @select@
 lorewright query @kind@ --count                      # or --count-by <field>, --sort -<field> --limit 5
-lorewright get @note@ --fields @fields@         # several notes at once: get A B C
+lorewright get @note@ --fields @fields@         # several notes: get A B C
 lorewright get @note@ --fields @link@ --names     # only what it holds; @link@.name follows the link
+lorewright get @note@ --fields @link@ --follow 3 --names  # and on, 3 links far
 lorewright outline @note@                    # its sections and their sizes, before reading a long note
 lorewright get @note@ --section @heading@
 lorewright context @note@                    # its fields, headings, and links out and in
@@ -839,9 +840,9 @@ lorewright mentions @named@ --names         # says the name without linking it
 
 /// What follows the reading commands: the plugins' own come between.
 const SKILL_CHANGE: &str = r#"
-`--names` prints only names, one a line and all of them. Use it whenever the names are the answer:
-the default output quotes the text around each. The default stops at a number of lines and says so;
-`--limit 0` gives all. `--json` is for parsing in a script, and costs more to read than the text.
+`--names` prints only names, one a line. Use it whenever they are the answer: the default
+quotes the text around each, and stops at a number of lines (`--limit 0`: all).
+`--json` is for scripts, and costs more to read.
 
 ## Queries
 

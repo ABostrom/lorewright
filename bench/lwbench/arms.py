@@ -692,6 +692,19 @@ class LorewrightNames(Lorewright):
         return self.ask("orphans")
 
 
+class LorewrightShort(LorewrightNames):
+    """lorewright-names with the short forms added after the saved script's output was still the
+    shorter (builds from 23 Dec 2026 on): `chains --count` and `get --follow`."""
+    name = "lorewright-short"
+
+    def path(self, a, b):
+        n = self.sh(" ".join(q(x) for x in [self.exe, "chains", a, b, "--count"])).strip()
+        return int(n) if n.isdigit() else n
+
+    def ancestors(self, note, field, depth):
+        return others(self.ask("get", note, "--fields", field, "--follow", str(depth)), note)
+
+
 def lorewright_exe() -> str | None:
     """$LOREWRIGHT, else the workspace's own build, else lorewright on PATH."""
     env = os.environ.get("LOREWRIGHT")
@@ -854,5 +867,5 @@ def make(name: str, root: Path, exe: str | None):
     if name == "talon":
         return Talon(root, talon_exe())
     if name.startswith("lorewright"):
-        return {c.name: c for c in (Lorewright, LorewrightText, LorewrightNames)}[name](root, exe)
+        return {c.name: c for c in (Lorewright, LorewrightText, LorewrightNames, LorewrightShort)}[name](root, exe)
     return SCRIPTS[name](root)

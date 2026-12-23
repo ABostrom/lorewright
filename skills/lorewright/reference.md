@@ -85,12 +85,13 @@ Changes: files outside the notes, only with --write; otherwise nothing. From: bu
 Read a note: its fields, or just some of them, or one section of its body
 
 ```
-lorewright get <note>... [--fields <a,b>] [--names] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]
+lorewright get <note>... [--fields <a,b>] [--names] [--follow <levels>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]
 ```
 
 - `<note>`: The note's name, an alias or its path. Case and apostrophes are forgiven. Several notes are answered one after another (with --json, as a list) (repeatable)
 - `--fields <a,b>`: Comma-separated fields to show (default: all). `province.ruler` is a field of the note province links to (repeatable)
 - `--names`: Only what those fields hold, one a line: the names of the notes they link to
+- `--follow <levels>`: Follow those fields from note to note, this many links far; 0 goes on to the end
 - `--section <heading>`: Show only this section of the body (heading text)
 - `--body`: Include the whole body
 - `--brief`: Only the opening of the section (or of the body), and the headings below it with their sizes
@@ -101,6 +102,7 @@ lorewright get <note>... [--fields <a,b>] [--names] [--section <heading>] [--bod
 lorewright get Millford --json
 lorewright get Millford --fields province,size
 lorewright get Millford --fields province.ruler --names
+lorewright get "Aldric Vey" --fields parents --follow 3 --names
 lorewright get Millford Greyvale "House Vey" --fields status
 lorewright get Millford --section History
 lorewright get Millford --section History --brief
@@ -1087,7 +1089,7 @@ Changes: nothing (read only). From: plugin graph.
 the ways a and b are linked, shortest first, quoting text links
 
 ```
-lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]
+lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short] [--count] [--names]
 ```
 
 ```
@@ -1101,12 +1103,15 @@ Options:
   --through-hubs    also walk through hub notes (realm, continent...)
   --avoid x,y       never pass through these notes
   --short           don't quote the sentence behind each text step
+  --count           only how many links apart they are, hubs and any length included, or `none`
+  --names           only the notes on the way, one a line (the shortest way; more with --max)
 Shortest chains first, fewest text-only steps leading. `-province->` is a field link out,
 `<-settlements-` one in, `-text->` a link in the body.
 ```
 
 ```
 lorewright chains "Lord Ashen" "Millford"
+lorewright chains "Lord Ashen" "Millford" --count
 lorewright chains "Lord Ashen" "Millford" --no-text --max 3 --json
 ```
 

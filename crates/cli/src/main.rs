@@ -121,7 +121,7 @@ enum Cmd {
     },
     /// Read a note: its fields, or just some of them, or one section of its body.
     #[command(
-        after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --fields province.ruler --names\n  lorewright get Millford Greyvale \"House Vey\" --fields status\n  lorewright get Millford --section History\n  lorewright get Millford --section History --brief\n  lorewright get Millford --section History --limit 20000 --from 212"
+        after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --fields province.ruler --names\n  lorewright get \"Aldric Vey\" --fields parents --follow 3 --names\n  lorewright get Millford Greyvale \"House Vey\" --fields status\n  lorewright get Millford --section History\n  lorewright get Millford --section History --brief\n  lorewright get Millford --section History --limit 20000 --from 212"
     )]
     Get {
         /// The note's name, an alias or its path. Case and apostrophes are forgiven. Several notes
@@ -134,6 +134,9 @@ enum Cmd {
         /// Only what those fields hold, one a line: the names of the notes they link to.
         #[arg(long, requires = "fields", conflicts_with_all = ["section", "body", "brief", "limit", "from"])]
         names: bool,
+        /// Follow those fields from note to note, this many links far; 0 goes on to the end.
+        #[arg(long, value_name = "levels", requires = "fields", conflicts_with_all = ["section", "body", "brief", "limit", "from"])]
+        follow: Option<usize>,
         /// Show only this section of the body (heading text).
         #[arg(long, value_name = "heading")]
         section: Option<String>,
@@ -876,6 +879,13 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Get {
             note,
             fields,
+            names,
+            follow: Some(levels),
+            ..
+        } => cmd_get_follow(&cx, &note, &fields, levels, names),
+        Cmd::Get {
+            note,
+            fields,
             names: true,
             ..
         } => cmd_get_names(&cx, &note, &fields),
@@ -883,6 +893,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             note,
             fields,
             names: _,
+            follow: _,
             section,
             body,
             brief,
@@ -1577,6 +1588,55 @@ fn cmd_get_names(cx: &Ctx, names: &[String], fields: &[String]) -> Res<ExitCode>
         all.extend(find::names_in(cx, i, fields));
     }
     print_names(cx, all.iter().map(String::as_str), usize::MAX);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Where fields lead, link after link: `province` to the region, and on to the region's own province.
+fn cmd_get_follow(
+    cx: &Ctx,
+    names: &[String],
+    fields: &[String],
+    levels: usize,
+    only_names: bool,
+) -> Res<ExitCode> {
+    let mut all = Vec::new();
+    for name in names {
+        let n = find(cx, name)?;
+        let i = cx.vault.index_of(&n.rel).ok_or("note not found")?;
+        all.push((n, find::follow(cx, i, fields, levels)));
+    }
+    if only_names {
+        let found = all.iter().flat_map(|(_, found)| found);
+        print_names(cx, found.map(|r| r.name.as_str()), usize::MAX);
+    } else if cx.json {
+        let one = |(n, found): &(&Note, Vec<find::Reached>)| {
+            let found: Vec<Json> = (found.iter())
+                .map(|r| json!({"name": r.name, "field": r.field, "from": r.from, "level": r.level}))
+                .collect();
+            json!({"name": n.stem, "path": n.rel, "follow": found})
+        };
+        let mut all: Vec<Json> = all.iter().map(one).collect();
+        println!(
+            "{}",
+            if all.len() > 1 {
+                Json::Array(all)
+            } else {
+                all.remove(0)
+            }
+        );
+    } else {
+        for (n, found) in &all {
+            println!("{} ({})", n.stem, n.rel);
+            for r in found {
+                let from = if r.level == 1 {
+                    String::new()
+                } else {
+                    format!(" (from {})", r.from)
+                };
+                println!("{} {}: {}{from}", r.level, r.field, r.name);
+            }
+        }
+    }
     Ok(ExitCode::SUCCESS)
 }
 
