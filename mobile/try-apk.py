@@ -121,14 +121,23 @@ def online():
 
 
 def open_vault():
-    """As the app asks of a person, try once more if GitHub couldn't be reached."""
+    """As the app asks of a person, try again when GitHub couldn't be reached: the machine this
+    runs on can be without it for a few minutes."""
     unreached = lambda i: i[0].startswith("Can't reach GitHub")
     opened = words("Everything")
-    if unreached(wait("an answer from GitHub", lambda i: opened(i) or unreached(i), 180)):
-        log = adb("logcat", "-d", "-s", "RustStdoutStderr").decode(errors="replace")
-        print("GitHub couldn't be reached, so once more. Why:", log, sep="\n", flush=True)
-        tap(wait("the button to try again", words("Open vault")))
-    wait("the vault open", opened, 180)
+    for tries_left in reversed(range(8)):
+        if not unreached(wait("an answer from GitHub", lambda i: opened(i) or unreached(i), 180)):
+            return
+        if tries_left:
+            time.sleep(30)
+            tap(wait("the button to try again", words("Open vault")))
+            time.sleep(3)  # the last answer is still on screen
+    log = adb("logcat", "-d", "-s", "RustStdoutStderr").decode(errors="replace").splitlines()
+    print("Why:", *[line for line in log if "https://" in line], sep="\n")
+    shot("failed")
+    phone = adb("shell", "nc -w 5 api.github.com 443 < /dev/null && echo yes", check=False)
+    said = "The phone reaches it, so look at the app" if b"yes" in phone else "Nor can the phone itself: run the job again"
+    sys.exit(f"FAILED: the app couldn't reach GitHub in eight tries. {said}")
 
 
 def leaving():
