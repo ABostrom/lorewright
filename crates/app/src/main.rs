@@ -22,6 +22,7 @@ mod pictures;
 mod plugin_panels;
 mod plugins;
 mod plugins_page;
+mod problems;
 mod run_action;
 mod search;
 mod settings_view;
@@ -84,6 +85,7 @@ actions!(
         SearchNotes,
         OpenSettings,
         OpenPlugins,
+        OpenProblems,
         ZoomIn,
         ZoomOut,
         ZoomReset,
@@ -101,12 +103,14 @@ const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(4 * 60 *
 struct Views {
     settings: Entity<settings_view::SettingsView>,
     plugins_page: Entity<plugins_page::PluginsPage>,
+    problems: Entity<problems::Problems>,
 }
 
 #[derive(Clone, Copy)]
 enum ViewKind {
     Settings,
     Plugins,
+    Problems,
     /// A plugin's view, by panel name.
     Plugin(&'static str),
 }
@@ -149,6 +153,7 @@ impl Workspace {
         let views = Views {
             settings: cx.new(|cx| settings_view::SettingsView::new(lore.clone(), window, cx)),
             plugins_page: cx.new(|cx| plugins_page::PluginsPage::new(lore.clone(), window, cx)),
+            problems: cx.new(|cx| problems::Problems::new(lore.clone(), cx)),
         };
 
         // Every panel can be closed from its tab, the middle's last one too; ☰, Panels brings it back.
@@ -171,14 +176,21 @@ impl Workspace {
             editor: PanelSlot::new(editor.clone(), "Note", Center),
             settings: PanelSlot::new(views.settings.clone(), "Settings", Center),
             plugins_page: PanelSlot::new(views.plugins_page.clone(), "Plugins", Center),
+            problems: PanelSlot::new(views.problems.clone(), "Problems", DockPlacement::Right),
             plugins: plugin_panels.on(),
         };
 
         // The app's own panels are made once; a saved layout just says where each one sits. The
         // plugins' panels are already known to the dock.
-        for slot in [&panels.editor, &panels.settings, &panels.plugins_page] {
+        for slot in [
+            &panels.editor,
+            &panels.settings,
+            &panels.plugins_page,
+            &panels.problems,
+        ] {
             let handle = slot.view.clone();
             let name = handle.panel_name(cx);
+            debug_assert!(plugin_panels::APPS_OWN.contains(&name), "{name} isn't listed");
             gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
         }
         // Extra note tabs come back from a saved layout on the note they showed.
@@ -238,6 +250,9 @@ impl Workspace {
                         this.note_panel(cx)
                             .update(cx, |e, cx| e.show_line(line, window, cx));
                     }
+                }
+                if let LoreEvent::Mend(_) = ev {
+                    this.show_view(ViewKind::Problems, window, cx);
                 }
                 if let LoreEvent::ShowDraft(_) = ev {
                     this.show_note_panel(window, cx);
@@ -563,6 +578,7 @@ impl Workspace {
         let slot = match kind {
             ViewKind::Settings => &self.panels.settings,
             ViewKind::Plugins => &self.panels.plugins_page,
+            ViewKind::Problems => &self.panels.problems,
             ViewKind::Plugin(name) => match self.panels.plugin(name) {
                 Some(slot) => slot,
                 None => return,
@@ -1256,15 +1272,21 @@ impl Render for Workspace {
                 1 => "1 note".into(),
                 n => format!("{n} notes"),
             }))
-            .left(div().text_xs().child(if problems == 0 && checking {
-                "Checking...".to_string()
-            } else if problems == 0 {
-                "No problems".to_string()
-            } else if problems == 1 {
-                "1 problem".to_string()
-            } else {
-                format!("{problems} problems")
-            }))
+            .left(
+                Button::new("problems")
+                    .ghost()
+                    .xsmall()
+                    .label(match problems {
+                        0 if checking => "Checking...".to_string(),
+                        0 => "No problems".to_string(),
+                        1 => "1 problem".to_string(),
+                        n => format!("{n} problems"),
+                    })
+                    .tooltip("What the checker found, and how to fix it")
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.show_view(ViewKind::Problems, window, cx)),
+                    ),
+            )
             .right(tasks)
             // With the top bar hidden, a waiting update still shows.
             .when_some(self.update_ready.clone().filter(|_| hidden), |s, v| {
@@ -1377,6 +1399,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.show_view(ViewKind::Settings, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenProblems, window, cx| {
+                this.show_view(ViewKind::Problems, window, cx)
             }))
             .on_action(
                 cx.listener(|this, _: &OpenPlugins, window, cx| {

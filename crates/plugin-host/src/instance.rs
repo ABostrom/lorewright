@@ -442,7 +442,14 @@ impl wit::desk::Host for State {
                     kind: p.kind.clone(),
                     message: p.message.clone(),
                     warning: p.warning,
-                    more: Vec::new(),
+                    more: match p.fix.is_empty() {
+                        true => Vec::new(),
+                        false => crate::wire::to_props(
+                            lorewright_panel::Props::new()
+                                .with("id", p.id.clone())
+                                .with("fix", p.fix.clone()),
+                        ),
+                    },
                 })
                 .collect(),
             views: serde_json::to_string(&now.views).unwrap_or_default(),

@@ -381,13 +381,16 @@ importers come from the `import` plugin; other plugins add theirs (see [Plugins.
 ## Checker fixes
 
 `check --json` gives every finding an `id` that stays the same while the finding does, and the
-`fixers` it has: field fixes (one-way links: `list-it`, `link-back`, `unlist`) and any plugin
-action the finding names. Each runs as an action: one checked, undoable change.
+`fixes` it has, each with an `id` and what it `does` (`fixers` lists the ids alone): what the rule
+offers (one-way links: `list-it`, `link-back`, `unlist`, `move-here`; broken links: `link-to`,
+`write-it`, `take-off`) and any plugin action the finding names. `guess` says that only a person can
+tell which is right. Each runs as an action: one checked, undoable change.
 
 | Command | What |
 |---|---|
 | `fix <id>` / `fix <id>=<fixer>` | mend findings (first fixer unless one is named); `--dry-run` shows the diff |
-| `fix --all` | mend every finding that has a fixer |
+| `fix <id>=write-it:<trait>` | write the note a link is waiting for, as this kind |
+| `fix --all` | mend every finding with one sure answer; guesses are left alone |
 | `actions [<note>]` | the actions the switched-on plugins offer (on one note) |
 | `act <id> [--note <n>] [--select "<text>"]` | run one as a checked, undoable change; `--dry-run` shows the diff |
 | `types-rust [--out fields.rs]` | typed field accessors for Rust code, from `.types/` |

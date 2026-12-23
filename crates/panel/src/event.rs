@@ -410,7 +410,8 @@ pub enum Request {
     /// - `new-note`: `like` (the path of a note to start like), or `name` (typed in already), with
     ///   `trait` and `folder` if they are known;
     /// - `rename`, `move`, `delete`: `note`, by path;
-    /// - `move-folder`: `folder`.
+    /// - `move-folder`: `folder`;
+    /// - `fix`: `finding`, the id of something the checker found ([`crate::Cx::mend`]).
     Ask { what: String, props: Props },
     /// Give a query to another panel that takes them, and bring it forward.
     Hand { to: String, query: String },

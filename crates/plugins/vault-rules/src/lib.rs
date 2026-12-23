@@ -6,14 +6,15 @@
 //! `.lorewright/rules.toml` (`broken-link-body = "off"`), or switch the whole pack off in
 //! `.lorewright/plugins.toml` (`vault-rules = false`) and bring rules of its own instead.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use lorewright_core::check::{Cx, Finding, Fix, Level, Rule};
+use lorewright_core::fm::{is_list, is_structured, list_items};
 use lorewright_core::mdlink::{is_heading, md_links};
-use lorewright_core::note::{links, wikilinks_whole};
+use lorewright_core::note::{folded, links, wikilinks_whole};
 use lorewright_core::ops::headings;
-use lorewright_core::vault::Target;
+use lorewright_core::vault::{Names, Target, closest, name_problem};
 use lorewright_plugin::{CheckRule, Info, Kind, Plugin};
 use regex::Regex;
 
@@ -52,6 +53,11 @@ impl Plugin for VaultRules {
 
 static CURLY: LazyLock<Regex> = LazyLock::new(|| Regex::new("[\u{2018}\u{2019}\u{201c}\u{201d}]").unwrap());
 
+fn straight(name: &str) -> String {
+    name.replace(['\u{2018}', '\u{2019}'], "'")
+        .replace(['\u{201c}', '\u{201d}'], "\"")
+}
+
 /// Note names written with curly apostrophes or quotes.
 pub struct FileName;
 impl Rule for FileName {
@@ -61,10 +67,14 @@ impl Rule for FileName {
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         for n in &cx.vault.notes {
             if CURLY.is_match(&n.stem) {
-                out.push(Finding::new(
-                    &n.rel,
-                    "use straight apostrophes and quotes in note names",
-                ));
+                let mut f = Finding::new(&n.rel, "use straight apostrophes and quotes in note names");
+                let straight = straight(&n.stem);
+                // A file's name can't hold every quote on every computer, and it may be taken.
+                if name_problem(&straight).is_none() && cx.vault.resolve(&straight).is_none() {
+                    f.fixes
+                        .push(Fix::new("rename-it", &n.rel, "rename", "", straight));
+                }
+                out.push(f);
             }
         }
     }
@@ -77,6 +87,7 @@ impl Rule for NoComponents {
         "no components"
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let mut kinds: HashMap<&str, Option<&str>> = HashMap::new();
         for n in &cx.vault.notes {
             if n.traits.is_empty() {
                 let why = if n.has_frontmatter {
@@ -84,10 +95,30 @@ impl Rule for NoComponents {
                 } else {
                     "no frontmatter"
                 };
-                out.push(Finding::new(&n.rel, why));
+                let mut f = Finding::new(&n.rel, why);
+                let folder = folder(&n.rel);
+                if let Some(kind) = *kinds.entry(folder).or_insert_with(|| kind_in(cx, folder)) {
+                    let like = Fix::new("like-its-folder", &n.rel, "retype", "", kind);
+                    f = f.fix(like).guess();
+                }
+                out.push(f);
             }
         }
     }
+}
+
+fn folder(rel: &str) -> &str {
+    rel.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// The kind every other note in a folder is, if there are a few and they agree.
+fn kind_in<'v>(cx: &Cx<'v>, of: &str) -> Option<&'v str> {
+    let vault = cx.vault;
+    let there = vault.notes.iter().filter(|n| folder(&n.rel) == of);
+    let mut kinds = there.filter_map(|n| n.traits.first().map(String::as_str));
+    let first = kinds.next().filter(|k| cx.schema.traits.contains_key(*k))?;
+    let rest: Vec<&str> = kinds.collect();
+    (!rest.is_empty() && rest.iter().all(|k| *k == first)).then_some(first)
 }
 
 /// Components `.types/` doesn't define.
@@ -101,7 +132,11 @@ impl Rule for UnknownComponent {
         for n in &cx.vault.notes {
             for c in &n.traits {
                 if !known.contains(c) {
-                    out.push(Finding::new(&n.rel, c.clone()));
+                    let mut f = Finding::new(&n.rel, c.clone());
+                    if let Some(near) = closest(c, known.iter().map(|k| &**k)) {
+                        f = f.fix(Fix::new("use-it", &n.rel, "retype", c, near)).guess();
+                    }
+                    out.push(f);
                 }
             }
         }
@@ -169,6 +204,72 @@ impl Rule for WrongTarget {
     }
 }
 
+/// The most notes offered in place of one that isn't there.
+const NEAR: usize = 3;
+const LINK_TO: [&str; NEAR] = ["link-to", "link-to-2", "link-to-3"];
+
+/// The names of the vault's notes, read once for every link that leads nowhere.
+struct Slips<'v> {
+    cx: &'v Cx<'v>,
+    names: std::cell::OnceCell<Names<'v>>,
+    /// What was found for a name asked about before: many notes make the same slip.
+    asked: HashMap<String, Vec<usize>>,
+}
+
+impl<'v> Slips<'v> {
+    fn new(cx: &'v Cx<'v>) -> Self {
+        Slips {
+            cx,
+            names: Default::default(),
+            asked: HashMap::new(),
+        }
+    }
+
+    /// The notes that a link written `t` may have meant: those of that name in another folder, else those
+    /// with a name close to it.
+    fn meant(&mut self, t: &str) -> &[usize] {
+        let (vault, names) = (self.cx.vault, &self.names);
+        self.asked.entry(t.to_string()).or_insert_with(|| {
+            let name = t.rsplit('/').next().unwrap_or(t);
+            let same: Vec<usize> = match vault.resolve(name) {
+                Some(Target::Note(_)) => {
+                    let named = |i: &usize| folded(&vault.notes[*i].stem) == folded(name);
+                    (0..vault.notes.len()).filter(named).collect()
+                }
+                _ => Vec::new(),
+            };
+            if !same.is_empty() {
+                return same;
+            }
+            let names = names.get_or_init(|| Names::new(vault.notes.iter().map(|n| n.stem.as_str())));
+            names.close(name, 4 * NEAR)
+        })
+    }
+
+    /// Ways to mend the links written `t` in a note, where they should lead to one of `kinds` (any, when it
+    /// is empty): to the notes it may have meant, or to a new one of that name.
+    fn fixes(&mut self, rel: &str, t: &str, kinds: &BTreeSet<String>) -> Vec<Fix> {
+        let (vault, schema) = (self.cx.vault, self.cx.schema);
+        let fits = |i: &&usize| {
+            let of = &vault.notes[**i].traits;
+            kinds.is_empty() || of.is_empty() || of.iter().any(|k| kinds.contains(k))
+        };
+        let near = self.meant(t).iter().filter(fits).zip(LINK_TO);
+        let mut out: Vec<Fix> = near
+            .map(|(&i, name)| Fix::new(name, rel, "relink", t, vault.link_to(i)))
+            .collect();
+        if !t.contains('/') && name_problem(t).is_none() && !schema.traits.is_empty() {
+            let mut of = kinds.iter().filter(|k| schema.traits.contains_key(*k));
+            let kind = match (of.next(), of.next()) {
+                (Some(only), None) => only,
+                _ => "",
+            };
+            out.push(Fix::new("write-it", rel, "write", kind, t));
+        }
+        out
+    }
+}
+
 /// A frontmatter link to a note that doesn't exist.
 pub struct BrokenFrontmatter;
 impl Rule for BrokenFrontmatter {
@@ -176,16 +277,34 @@ impl Rule for BrokenFrontmatter {
         "broken link (frontmatter)"
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let mut slips = Slips::new(cx);
+        let (targets, any) = (cx.schema.link_targets(), BTreeSet::new());
         for (i, n) in cx.vault.notes.iter().enumerate() {
             for (field, raw) in &n.meta {
                 for t in links(raw) {
                     if cx.vault.resolve_from(i, &t).is_none() {
-                        out.push(Finding::new(&n.rel, format!("{field}: [[{t}]]")));
+                        let mut f = Finding::new(&n.rel, format!("{field}: [[{t}]]")).guess();
+                        f.fixes = slips.fixes(&n.rel, &t, targets.get(field).unwrap_or(&any));
+                        // Only what is a link and no more can come out of a field.
+                        if !is_structured(raw) && list_items(raw).iter().any(|v| is_link(v, &t)) {
+                            let link = format!("[[{t}]]");
+                            f.fixes.push(match is_list(raw) {
+                                true => Fix::new("take-off", &n.rel, "remove", field, link),
+                                false => Fix::new("take-off", &n.rel, "set", field, ""),
+                            });
+                        }
+                        out.push(f);
                     }
                 }
             }
         }
     }
+}
+
+/// Whether a field's value is a link to `t`, whatever words it shows.
+fn is_link(value: &str, t: &str) -> bool {
+    let inner = value.trim().strip_prefix("[[").and_then(|v| v.strip_suffix("]]"));
+    inner.is_some_and(|v| v.split('|').next().unwrap_or(v).trim() == t)
 }
 
 /// A link in the text to a note not written yet: a to-do, not an error.
@@ -198,6 +317,7 @@ impl Rule for BrokenBody {
         Level::Warning
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let (mut slips, any) = (Slips::new(cx), BTreeSet::new());
         for n in &cx.vault.notes {
             for t in cx.vault.unwritten(n) {
                 // A path that is wrong, though there is a note of that name.
@@ -211,7 +331,10 @@ impl Rule for BrokenBody {
                     }
                     _ => format!("[[{t}]]"),
                 };
-                out.push(Finding::new(&n.rel, message));
+                let mut f = Finding::new(&n.rel, message).guess();
+                f.fixes = slips.fixes(&n.rel, &t, &any);
+                f.fixes.push(Fix::new("take-off", &n.rel, "unlink", t, ""));
+                out.push(f);
             }
         }
     }
@@ -261,13 +384,22 @@ impl Rule for BrokenHeading {
                     continue;
                 }
                 let shown = if name.is_empty() { "this note" } else { &name };
-                let hint = lorewright_core::vault::closest(&heading, there.iter().map(String::as_str))
-                    .map(|h| format!(" (did you mean '{h}'?)"))
-                    .unwrap_or_default();
-                out.push(Finding::new(
+                let near = closest(&heading, there.iter().map(String::as_str));
+                let hint = near.as_ref().map(|h| format!(" (did you mean '{h}'?)"));
+                let old = format!("{name}#{heading}");
+                let mut f = Finding::new(
                     &n.rel,
-                    format!("[[{name}#{heading}]]: {shown} has no such heading{hint}"),
-                ));
+                    format!(
+                        "[[{old}]]: {shown} has no such heading{}",
+                        hint.unwrap_or_default()
+                    ),
+                )
+                .guess();
+                // Brackets and the like in a heading would end the link.
+                if let Some(h) = near.filter(|h| !h.contains(['[', ']', '|', '#', '^'])) {
+                    f = f.fix(Fix::new("link-to", &n.rel, "relink", &old, format!("{name}#{h}")));
+                }
+                out.push(f.fix(Fix::new("take-off", &n.rel, "unlink", old, "")));
             }
         }
     }
@@ -323,7 +455,8 @@ impl Rule for OneWayLink {
                 ),
             );
             // Linking back only where it can't overwrite another value.
-            if list || empty {
+            let (can, back) = (list || empty, l.back.clone());
+            if can {
                 f.fixes.push(Fix::new(
                     "link-back",
                     other.rel.clone(),
@@ -339,6 +472,13 @@ impl Rule for OneWayLink {
                 l.field,
                 format!("[[{}]]", other.stem),
             ));
+            if !can {
+                // Each says something else, and only someone who knows can say which is right.
+                let here = format!("[[{}]]", n.stem);
+                f.fixes
+                    .push(Fix::new("move-here", other.rel.clone(), "set", back, here));
+                f.guess = true;
+            }
             out.push(f);
         }
     }

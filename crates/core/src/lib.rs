@@ -15,6 +15,7 @@ pub mod note;
 pub mod ops;
 pub mod query;
 pub mod rank;
+mod relink;
 pub mod render;
 pub mod search;
 pub mod snapshot;

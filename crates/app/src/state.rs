@@ -7,6 +7,7 @@ use std::sync::Arc;
 use gpui_kit::{AppContext as _, Context, EventEmitter, Task};
 use lorewright_core::vault::Target;
 use lorewright_core::{Findings, Journal, Schema, Vault};
+use lorewright_plugin_ui::Problem;
 
 mod changes;
 pub mod drafts;
@@ -48,6 +49,8 @@ pub enum LoreEvent {
     QueryHandedTo(String),
     /// Open note `i` in a new note tab, beside the one in use.
     OpenTab(usize),
+    /// Show the ways to mend a problem, by its id.
+    Mend(String),
     /// The note panel in use was closed.
     TabClosed,
     /// A background check finished: the problems list is up to date. `new_problems` is how many
@@ -64,9 +67,11 @@ pub struct Lore {
     /// Back/forward history of opened notes.
     history: Vec<usize>,
     history_pos: usize,
-    /// Checker findings per note path: (kind, message).
-    pub problems: BTreeMap<String, Vec<(&'static str, String, bool)>>,
+    /// What the checker found, by note path.
+    pub problems: BTreeMap<String, Vec<Problem>>,
     pub problem_count: usize,
+    /// The same as the checker gave it, by kind.
+    pub findings: Arc<Findings>,
     /// The background check under way, if any; until it ends `problems` is the last one's.
     checking: Option<Task<()>>,
     /// The notes changed since the check under way began, so it runs once more when it ends.
@@ -125,6 +130,7 @@ impl Lore {
             history_pos: 0,
             problems: BTreeMap::new(),
             problem_count: 0,
+            findings: Default::default(),
             checking: None,
             check_again: false,
             last_check: None,
@@ -299,6 +305,7 @@ impl Lore {
     /// A background check ended with these findings.
     fn checked(&mut self, found: Findings, cx: &mut Context<Self>) {
         self.checking = None;
+        let found = Arc::new(found);
         self.show_findings(&found);
         if self.check_again {
             // Out of date already, but newer than what was up.
@@ -310,21 +317,25 @@ impl Lore {
             let (before, after) = lorewright_core::check::error_counts(&before, &found);
             after.saturating_sub(before)
         });
-        self.last_check = Some(Arc::new(found));
+        self.last_check = Some(found);
         cx.emit(LoreEvent::Checked { new_problems });
         cx.notify();
     }
 
-    fn show_findings(&mut self, found: &Findings) {
+    fn show_findings(&mut self, found: &Arc<Findings>) {
+        self.findings = found.clone();
         self.problems.clear();
         self.problem_count = 0;
-        for (kind, list) in found {
+        for (kind, list) in found.iter() {
             for f in list {
                 self.problem_count += 1;
-                self.problems
-                    .entry(f.rel.clone())
-                    .or_default()
-                    .push((*kind, f.message.clone(), f.warning));
+                self.problems.entry(f.rel.clone()).or_default().push(Problem {
+                    id: f.id(kind),
+                    kind,
+                    message: f.message.clone(),
+                    warning: f.warning,
+                    fix: crate::problems::button(f),
+                });
             }
         }
     }

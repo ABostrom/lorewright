@@ -169,6 +169,8 @@ interface desk {
     record taker { role: string, place: string, about: string, picked: bool, more: list<prop> }
     /// What a rule, `kind`, found, as the user reads it. The rule itself answers with a
     /// `checks.finding`, which also says how to mend it.
+    /// `more`: `id` and `fix`, what its button to mend it says, when something can. The request to `ask` for
+    /// `fix` with that `finding` shows the ways.
     record found { kind: string, message: string, warning: bool, more: list<prop> }
     record around {
         takers: list<taker>,
@@ -207,7 +209,8 @@ interface plugin {
 
 interface checks {
     use types.{prop};
-    /// One field edit: `op` is `add`, `set` or `remove`.
+    /// One small edit: `op` is `add`, `set` or `remove` for a field, or another of the kit's `Fix::OPS`. One
+    /// that this Lorewright doesn't know is left out.
     record fix { name: string, note: string, op: string, field: string, value: string }
     record finding {
         /// The note's path; empty for the vault as a whole.
@@ -215,7 +218,7 @@ interface checks {
         message: string,
         /// Actions that mend it, by id.
         actions: list<string>,
-        /// Field edits that mend it, for the user to pick from.
+        /// Edits that mend it, for the user to pick from.
         fixes: list<fix>,
         /// The fixes are a guess, so they wait for someone to pick them.
         guess: bool,

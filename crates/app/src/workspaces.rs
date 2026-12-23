@@ -129,6 +129,7 @@ pub struct Panels {
     pub editor: PanelSlot,
     pub settings: PanelSlot,
     pub plugins_page: PanelSlot,
+    pub problems: PanelSlot,
     /// Panels from the plugins the open vault has on, by panel name ("GraphView"), in button
     /// order: the core panels (Outliner, Details, Content Browser) first.
     pub plugins: Vec<(&'static str, PanelSlot)>,
@@ -139,6 +140,7 @@ impl Panels {
     pub fn all(&self) -> Vec<&PanelSlot> {
         let mut all = vec![&self.editor];
         all.extend(self.plugins.iter().map(|(_, s)| s));
+        all.push(&self.problems);
         all.push(&self.plugins_page);
         all.push(&self.settings);
         all
