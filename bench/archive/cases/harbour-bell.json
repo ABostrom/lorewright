@@ -85,7 +85,7 @@
     "bell shown",
     "bell table"
    ],
-   "rule": "Wikilinks and Markdown links are equivalent (https://obsidian.md/help/links); links in code are not links (https://obsidian.md/help/syntax). Links in %% comments %% are in Obsidian's own link cache (forum bug report 119821)."
+   "rule": "Wikilinks and Markdown links are equivalent (https://obsidian.md/help/links); links in code are not links (https://obsidian.md/help/syntax). Links in %% comments %% count (forum bug report 119821)."
   },
   {
    "family": "missing",
@@ -94,7 +94,7 @@
    "answer": [
     "Old Tom"
    ],
-   "rule": "Obsidian writes an alias link as [[Name|Alias]], so a bare [[Alias]] names no note (https://obsidian.md/help/aliases)."
+   "rule": "An alias link is written [[Name|Alias]], so a bare [[Alias]] names no note (https://obsidian.md/help/aliases)."
   },
   {
    "family": "unlinked",

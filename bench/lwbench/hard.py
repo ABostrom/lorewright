@@ -2,7 +2,7 @@
 
 The standard datasets ask what each kind of question costs on notes written one tidy way. This
 set asks which tools still get the answer right when the notes are written the many ways that
-Obsidian and Markdown allow, when names collide, when the graph loops or falls apart, and when
+Markdown with [[wikilinks]] allows, when names collide, when the graph loops or falls apart, and when
 the right answer is "none". It was built to break every method, Lorewright included.
 
 The vault is a graph first, as in worldgen.py, and the answers come from that graph. The files
@@ -42,12 +42,12 @@ RULES = {
     "link: other case, not English": f"Note names are matched without regard to case, in any alphabet ({LINKS}).",
     "link: other words shown": _LINK, "link: to a heading": _LINK, "link: to a block": _LINK,
     "link: with its folder": _LINK, "link: with .md": _LINK, "link: embedded note": _LINK,
-    "link: Markdown": f"Obsidian reads [words](Folder/Name.md) and [[Name]] as the same link ({LINKS}).",
+    "link: Markdown": f"[words](Folder/Name.md) and [[Name]] are the same link ({LINKS}).",
     "link: Markdown, angle brackets": f"A Markdown link may hold spaces when it stands in <> ({LINKS}).",
     "link: in a table": f"Inside a table the bar before a link's shown words is escaped ({SYNTAX}).",
     "link: in a callout": _LINK, "link: in a heading": _LINK,
-    "link: in a %% comment": "Obsidian's link cache holds links in %% comments %%. This rests on a bug report on "
-                             "its forum (119821), not on the manual.",
+    "link: in a %% comment": "Links in %% comments %% count. This rests on a bug report on a users' forum "
+                             "(119821), not on the help pages.",
     "not a link: inline code": _CODE, "not a link: fenced code": _CODE, "not a link: ~~~ code": _CODE,
     "not a link: indented code": _CODE,
     "not a link: escaped": f"A backslash before a bracket makes it plain text ({SYNTAX}).",
@@ -80,7 +80,7 @@ RULES = {
                        "A picture that exists is not a missing note.",
     "mention: beside a link": "The name is said in plain words as well as in the link on the same line.",
     "mention: inside a longer name": "A longer note's name that holds this one is a mention of the longer note.",
-    "mention: by alias": f"Obsidian counts a note's aliases as its names when it looks for unlinked mentions ({ALIASES}).",
+    "mention: by alias": f"A note's aliases count as its names when unlinked mentions are looked for ({ALIASES}).",
     "mention: across a line end": f"One line break inside a paragraph is a space to the reader ({SYNTAX}).",
     "mention: only as another link's words": "Words shown by a link to another note are that link, not a plain mention.",
     "mention: awkward name": "Every mark in a note's name is part of the name.",
