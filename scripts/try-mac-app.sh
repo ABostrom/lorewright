@@ -13,21 +13,6 @@ ln -sf "$app/Contents/MacOS/lorewright-cli" /tmp/lorewright-link
 "$app/Contents/MacOS/lorewright-cli" plugins --check
 /tmp/lorewright-link plugins --check
 
-# A window is drawn once macOS has given it the app's icon, and on a Mac made minutes ago, as GitHub's
-# are, its icon service can take many minutes to answer the first program that asks. Ask first, so that
-# the wait isn't taken for the app's own.
-cat > /tmp/icon.swift <<'SWIFT'
-import AppKit
-let began = Date()
-for file in CommandLine.arguments.dropFirst() {
-    var size = NSRect(x: 0, y: 0, width: 128, height: 128)
-    _ = NSWorkspace.shared.icon(forFile: file).cgImage(forProposedRect: &size, context: nil, hints: nil)
-    print("the icon of \(file) after \(Int(Date().timeIntervalSince(began))) s")
-}
-SWIFT
-swiftc -o /tmp/icon /tmp/icon.swift
-/tmp/icon /System/Applications/TextEdit.app "$app"
-
 open "$app" --args "$vault"
 drawn=0
 for _ in $(seq 60); do

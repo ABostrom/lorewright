@@ -94,10 +94,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest, macos-26-intel]
+        # Not macos-26-intel: that machine takes 20 minutes to draw any app's icon, Apple's own too, and
+        # a window waits for it.
+        mac: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.mac }}
-    # Most of it is for the machine's icon service: scripts/try-mac-app.sh.
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
