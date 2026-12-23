@@ -135,9 +135,7 @@ fn rewrite_links(md: &str, sel: &Selection, keep: &dyn Fn(usize, &str, &str) -> 
 /// Items linking to a note the audience can't see are dropped.
 fn field_value(raw: &str, sel: &Selection) -> Option<(Value, Vec<String>)> {
     let raw = raw.trim();
-    let is_list =
-        (raw.starts_with('[') && !raw.starts_with("[[")) || raw.starts_with('-') || raw.contains('\n');
-    let items: Vec<String> = if is_list {
+    let items: Vec<String> = if lorewright_core::fm::is_list(raw) {
         list_items(raw)
     } else {
         vec![scalar(raw).to_string()]
@@ -160,7 +158,7 @@ fn field_value(raw: &str, sel: &Selection) -> Option<(Value, Vec<String>)> {
             _ => out.push(name.to_string()),
         }
     }
-    if is_list {
+    if lorewright_core::fm::is_list(raw) {
         Some((json!(out), links))
     } else if out.is_empty() {
         // A single link to a hidden note: leave the field out entirely.

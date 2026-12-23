@@ -161,12 +161,13 @@ impl Setup {
             move |result, window, cx| {
                 let said = match result {
                     Ok(_) => format!(
-                        "{} a trait. Undo last change (Ctrl Alt Z) takes that back.",
+                        "{} a trait. Undo last change ({}) takes that back.",
                         if count == 1 {
                             "1 note got".into()
                         } else {
                             format!("{count} notes got")
-                        }
+                        },
+                        crate::commands::usual("change.undo")
                     ),
                     Err(e) => format!("The vault is set up, but no note was changed: {e}"),
                 };

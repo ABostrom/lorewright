@@ -12,9 +12,11 @@ from .tasks import FAMILIES
 
 LW = "lorewright-text"  # the Lorewright arm the ratios are taken against (set in build)
 LEVELS = ["simple", "multi-hop", "vault-wide"]
-ARMS = ["lorewright-text", "lorewright", "grep", "naive-grep", "talon"]
+ARMS = ["lorewright-text", "lorewright", "saved-script", "one-off", "grep", "naive-grep", "talon"]
 LABELS = {"lorewright-text": "Lorewright (text)", "lorewright": "Lorewright (JSON)",
+          "saved-script": "saved script", "one-off": "one-off script",
           "grep": "link-aware grep", "naive-grep": "literal grep", "talon": "talon"}
+RIVALS = ["saved-script", "one-off", "grep"]  # the methods Lorewright's cost is compared with, strongest first
 
 
 def label(a):
@@ -46,6 +48,23 @@ def ratio_summary(pairs, seed=0):
                                 [math.log(a) for a, b in pairs if a > 0 and b > 0])
     return {"median": stats.median(rs), "lo": lo, "hi": hi, "geo": stats.geomean(rs), "p": p, "n": len(rs),
             "a_wins": sum(1 for a, b in pairs if a < b), "b_wins": sum(1 for a, b in pairs if b < a)}
+
+
+def rivals(rows):
+    return [a for a in RIVALS if any(r["arm"] == a for r in rows)]
+
+
+def ratio_cells(rows, where=lambda r: True):
+    """For each rival, its tokens over Lorewright's on the same task: median and 95% interval."""
+    out = []
+    for a in rivals(rows):
+        s = ratio_summary(paired(rows, LW, a, where))
+        out.append(f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})" if s else "")
+    return out
+
+
+def ratio_heads(rows):
+    return [f"{label(a)} / Lorewright" for a in rivals(rows)]
 
 
 def fmt_p(p):
@@ -102,22 +121,17 @@ def headline(rows, arms, every=None):
                      f"{sum(r['calls'] for r in rs):,}", f"{sum(r['secs'] for r in rs):.1f}"])
     md += table(["arm", "tasks it has commands for", "mean F1 (95% CI)", "exactly right", "tokens read, total", "median tokens per task",
                  "commands", "seconds"], body) + [""]
-    s = ratio_summary(paired(rows, LW, "grep"))
-    if s:
-        md += [f"Per task, link-aware grep read a median **{x(s['median'])}** the tokens Lorewright did "
-               f"(95% CI {x(s['lo'])} to {x(s['hi'])}; geometric mean {x(s['geo'])}; Wilcoxon signed-rank p {fmt_p(s['p'])}, "
-               f"n = {s['n']}), reading Lorewright's text output. Lorewright read less on {s['a_wins']} tasks, grep on {s['b_wins']}.", ""]
+    body = []
     tl = sum(r["tokens"] for r in rows if r["arm"] == LW)
-    tg = sum(r["tokens"] for r in rows if r["arm"] == "grep")
-    if tl:
-        md += [f"In total over every task, link-aware grep read **{x(tg / tl)}** the tokens and ran "
-               f"{x(sum(r['calls'] for r in rows if r['arm'] == 'grep') / max(1, sum(r['calls'] for r in rows if r['arm'] == LW)))} "
-               f"the commands. The total is driven by the multi-hop questions, where grep has to walk links one note at a time; "
-               f"the per-task median is the typical single question.", ""]
-    j = ratio_summary(paired(rows, "lorewright", "grep")) if LW != "lorewright" else None
-    if j:
-        md += [f"Counting Lorewright's wordier `--json` output instead: **{x(j['median'])}** "
-               f"(95% CI {x(j['lo'])} to {x(j['hi'])}; geometric mean {x(j['geo'])}; p {fmt_p(j['p'])}).", ""]
+    for a in rivals(rows):
+        s = ratio_summary(paired(rows, LW, a))
+        body.append([label(a), f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})", x(s["geo"]),
+                     x(sum(r["tokens"] for r in rows if r["arm"] == a) / tl), s["a_wins"], s["b_wins"], fmt_p(s["p"])])
+    if body:
+        md += [f"Tokens against {label(LW)}, on the same tasks (over 1x: Lorewright read less). A saved script's text "
+               "and a tool's own instructions are one-time costs and are not in these figures.", ""]
+        md += table(["method", "median ratio (95% CI)", "geometric mean", "total", "Lorewright cheaper", "it was cheaper",
+                     "Wilcoxon p"], body) + [""]
     return md
 
 
@@ -152,28 +166,15 @@ def over_problems(rows, arms, out):
                 ["Friedman chi2", "Iman-Davenport F", "CD"], body) + [""]
     md += ["![Critical difference diagram, accuracy](cd-accuracy.svg)", "",
            "![Critical difference diagram, cost](cd-cost.svg)", ""]
-    if LW in arms and "grep" in arms:
-        acc = ranks.problems(rows, [LW, "grep"], "f1")
-        cost = ranks.problems(rows, [LW, "grep"], "tokens")
+    if LW in arms and len(arms) > 1:
         wdl = []
-        for other in [o for o in ("grep", "naive-grep", "talon") if o in arms]:
+        for other in [o for o in ("saved-script", "one-off", "grep", "naive-grep", "talon") if o in arms]:
             for name, metric, hb in [("accuracy", "f1", True), ("cost", "tokens", False)]:
                 tab = ranks.problems(rows, [LW, other], metric)
                 w, d, l_ = ranks.win_draw_loss(list(tab.values()), LW, other, hb)
                 wdl.append([label(other), name, w, d, l_])
         md += [f"Pairwise, {label(LW)} against each other method, per problem (wins are {label(LW)}'s):", ""]
         md += table(["against", "measure", "wins", "draws", "losses"], wdl) + [""]
-        # Accuracy per problem sits at 1 for Lorewright almost everywhere, so only cost is plotted.
-        lv = {r["family"]: r["level"] for r in rows}
-        pts = defaultdict(list)
-        for k, v in cost.items():
-            pts[lv[k[3]]].append((v["grep"], v[LW]))
-        (out / "pairwise-cost.svg").write_text(svg.scatter(
-            f"Median tokens read per problem, {label(LW)} against link-aware grep",
-            "Below the diagonal: Lorewright read fewer tokens. Log scales.",
-            [x_ for x_ in LEVELS if pts[x_]], pts, "link-aware grep, median tokens read",
-            f"{label(LW)}, median tokens read", log=True))
-        md += ["![Pairwise cost](pairwise-cost.svg)", ""]
     return md
 
 
@@ -185,13 +186,11 @@ def by_level(rows, arms):
     body = []
     for lv in LEVELS:
         w = lambda r, lv=lv: r["level"] == lv
-        s = ratio_summary(paired(rows, LW, "grep", w))
         f1 = {a: stats.mean([r["f1"] for r in rows if r["arm"] == a and w(r)]) for a in arms}
         med = {a: stats.median([r["tokens"] for r in rows if r["arm"] == a and w(r)]) for a in arms}
-        body.append([lv] + [f"{med[a]:,.0f}" for a in arms] + [f"{f1[a]:.3f}" for a in arms] +
-                    ([f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})", fmt_p(s["p"])] if s else ["", ""]))
+        body.append([lv] + [f"{med[a]:,.0f}" for a in arms] + [f"{f1[a]:.3f}" for a in arms] + ratio_cells(rows, w))
     md += table(["level"] + [f"median tokens, {a}" for a in arms] + [f"F1, {a}" for a in arms] +
-                ["grep / Lorewright tokens (95% CI)", "p"], body) + [""]
+                ratio_heads(rows), body) + [""]
     return md
 
 
@@ -201,7 +200,6 @@ def by_family(rows, arms, out):
     fams = [f for f in FAMILIES if any(r["family"] == f for r in rows)]
     for f in fams:
         w = lambda r, f=f: r["family"] == f
-        s = ratio_summary(paired(rows, LW, "grep", w))
         cells = [f]
         for a in arms:
             ts = [r["tokens"] for r in rows if r["arm"] == a and w(r)]
@@ -215,10 +213,9 @@ def by_family(rows, arms, out):
             fvals[(f, a)] = (stats.mean(f1), flo, fhi)
             calls = stats.median([r["calls"] for r in rows if r["arm"] == a and w(r)])
             cells.append(f"{stats.median(ts):,.0f} / {calls:g} / {stats.mean(f1):.3f}")
-        cells += [f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})", fmt_p(s["p"])] if s else ["", ""]
-        body.append(cells)
+        body.append(cells + ratio_cells(rows, w))
     md += ["Each arm's cell: median tokens per task / median commands per task / mean F1.", ""]
-    md += table(["family"] + arms + ["grep / Lorewright tokens (95% CI)", "p"], body) + [""]
+    md += table(["family"] + arms + ratio_heads(rows), body) + [""]
     (out / "tokens-by-family.svg").write_text(svg.dots(
         "Median tokens read per task, by task family", "All datasets and resamples; whiskers are 95% bootstrap intervals. Log scale.",
         fams, [label(a) for a in arms], {(f, label(a)): v for (f, a), v in vals.items()}, "tokens read per task (log scale)"))
@@ -227,23 +224,13 @@ def by_family(rows, arms, out):
 
 def by_size(rows, arms, out):
     sizes = sorted({r["size"] for r in rows})
-    md = ["## By vault size", "", "![Token ratio by size](ratio-by-size.svg)", ""]
-    body, pts = [], defaultdict(list)
+    md = ["## By vault size", ""]
+    body = []
     for sz in sizes:
-        cells = [f"{sz:,}"]
-        for lv in LEVELS:
-            s = ratio_summary(paired(rows, LW, "grep", lambda r: r["size"] == sz and r["level"] == lv))
-            cells.append(f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})" if s else "")
-            if s:
-                pts[lv].append((sz, s["median"]))
-        for a in arms:
-            cells.append(f"{stats.mean([r['f1'] for r in rows if r['arm'] == a and r['size'] == sz]):.3f}")
-        body.append(cells)
-    md += table(["notes"] + [f"grep / Lorewright tokens, {lv}" for lv in LEVELS] + [f"F1, {a}" for a in arms], body) + [""]
-    if len(sizes) > 1:
-        (out / "ratio-by-size.svg").write_text(svg.lines(
-            "Token ratio, link-aware grep / Lorewright (text), by vault size", "Median of the per-task ratio for each level of task. Log scales.",
-            [lv for lv in LEVELS if pts[lv]], pts, "notes in the vault", "grep tokens / Lorewright tokens"))
+        w = lambda r, sz=sz: r["size"] == sz
+        body.append([f"{sz:,}"] + [f"{stats.mean([r['f1'] for r in rows if r['arm'] == a and w(r)]):.3f}" for a in arms] +
+                    ratio_cells(rows, w))
+    md += table(["notes"] + [f"F1, {a}" for a in arms] + ratio_heads(rows), body) + [""]
     return md
 
 
@@ -251,10 +238,9 @@ def by_profile(rows, arms):
     md = ["## By kind of knowledge base", ""]
     body = []
     for p in sorted({r["profile"] for r in rows}):
-        s = ratio_summary(paired(rows, LW, "grep", lambda r: r["profile"] == p))
         body.append([p] + [f"{stats.mean([r['f1'] for r in rows if r['arm'] == a and r['profile'] == p]):.3f}" for a in arms] +
-                    ([f"{x(s['median'])} ({x(s['lo'])} to {x(s['hi'])})", fmt_p(s["p"])] if s else ["", ""]))
-    md += table(["profile"] + [f"F1, {a}" for a in arms] + ["grep / Lorewright tokens (95% CI)", "p"], body) + [""]
+                    ratio_cells(rows, lambda r: r["profile"] == p))
+    md += table(["profile"] + [f"F1, {a}" for a in arms] + ratio_heads(rows), body) + [""]
     return md
 
 

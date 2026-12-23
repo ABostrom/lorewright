@@ -62,12 +62,14 @@ impl Plugin for Ties {
                     "  lorewright relation \"Aldric Vey\" \"Mira Vey\"\n",
                     "  lorewright relation \"Aldric Vey\" \"Mira Vey\" --json"
                 )),
-            Command::new("path", "<a> <b> [--via f,g]: the shortest chain of links either way", &run_path).help(concat!(
+            Command::new("path", "<a> <b> [--via f,g]: the shortest chain of field links either way, and any shorter one through text", &run_path).help(concat!(
                     "Arguments:\n",
                     "  <a> <b>     any two notes\n",
                     "Options:\n",
                     "  --via f,g   follow only these fields (and then hubs such as realms and continents are allowed)\n",
-                    "Skips realm/continent/era notes and notes linked from very many others unless --via names them.\n",
+                    "Follows links in fields, not in the text, and skips realm/continent/era fields and notes linked\n",
+                    "from very many others. If a way through any of those is shorter, it is given too, as the\n",
+                    "shortest of all (with --json, on the error output). `chains` lists several ways.\n",
                     "Examples:\n",
                     "  lorewright path \"Lord Ashen\" \"Millford\"\n",
                     "  lorewright path \"Mira Vey\" \"House Vey\" --via affiliation,house"
@@ -145,6 +147,10 @@ fn parse<'a>(
     let mut opts = BTreeMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if a == "--" {
+            plain.extend(it.by_ref().map(String::as_str));
+            break;
+        }
         if let Some(f) = a.strip_prefix("--") {
             let (f, v) = match f.split_once('=') {
                 Some((f, v)) => (f, Some(v)),
@@ -217,7 +223,7 @@ fn run_tensions(cx: &CommandCx, args: &[String]) -> Res {
 }
 
 fn graph_find(g: &graph::Graph, name: &str) -> Result<usize, String> {
-    g.find(name).ok_or_else(|| format!("no note called '{name}'"))
+    lorewright_plugin::find_note(g.vault, name)
 }
 
 fn emit(cx: &CommandCx, json: Json, text: impl FnOnce() -> String) -> Res {
@@ -346,13 +352,45 @@ fn cmd_path(cx: &CommandCx, a: &str, b: &str, via: Option<&str>) -> Res {
         .unwrap_or_default();
     let refs: Vec<&str> = fields.iter().map(String::as_str).collect();
     let hops = g.path(ia, ib, via.map(|_| refs.as_slice()));
-    match hops {
-        Some(h) => emit(cx, serde_json::to_value(&h).map_err(|e| e.to_string())?, || {
-            hops_text(&h)
-        }),
-        None => emit(cx, Json::Null, || {
-            format!("no chain of links from {} to {}", g.name(ia), g.name(ib))
-        }),
+    // The chain asked for goes through fields and round the hubs. When that isn't the shortest way
+    // there is, say so and give the one that is.
+    let any = via.is_none().then(|| g.any_path(ia, ib)).flatten();
+    let shorter = any.filter(|a| hops.as_ref().is_none_or(|h| a.len() < h.len()));
+    if cx.json {
+        if let Some(s) = &shorter {
+            cx.warn(format!(
+                "through text or hubs it is {}: {}",
+                steps(s),
+                hops_text(s)
+            ));
+        }
+        return serde_json::to_string(&hops).map_err(|e| e.to_string());
+    }
+    let mut out = match &hops {
+        Some(h) => hops_text(h),
+        None if shorter.is_some() => {
+            format!(
+                "no chain through fields alone from {} to {}",
+                g.name(ia),
+                g.name(ib)
+            )
+        }
+        None => format!("no chain of links from {} to {}", g.name(ia), g.name(ib)),
+    };
+    if let Some(s) = &shorter {
+        out.push_str(&format!(
+            "\nshortest of all, through text or hubs ({}): {}",
+            steps(s),
+            hops_text(s)
+        ));
+    }
+    Ok(out)
+}
+
+fn steps(hops: &[graph::Hop]) -> String {
+    match hops.len() {
+        1 => "1 step".into(),
+        n => format!("{n} steps"),
     }
 }
 

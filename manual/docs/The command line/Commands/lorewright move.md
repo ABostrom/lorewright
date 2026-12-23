@@ -24,7 +24,7 @@ Move a note to another folder (under docs/). Links are by name, so none change.
 | `<args>...` | `<note> <folder>`, or just `<folder>` with --where |
 | `--where <query>` | Every note this query matches (then leave out the note) |
 
-Links are by name, so none change
+Links that name the old folder are mended
 
 *It changes the vault.*
 %% help: end %%

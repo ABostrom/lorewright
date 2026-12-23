@@ -5,9 +5,11 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::LazyLock;
 
+use lorewright_code_wiki_api::{Everything, STANDING};
 use lorewright_core::check::{Cx, Finding};
 use lorewright_core::{Schema, Vault};
 use lorewright_panel::{Driver, Event, Request};
+use lorewright_plugin::contract::{Problem, Seat};
 use lorewright_plugin::{CommandCx, Disk, JobCx, Plugin, Plugins, Settings};
 use lorewright_plugin_host::{Package, pack};
 use lorewright_sync_plugin::REPO;
@@ -172,12 +174,47 @@ fn checks_the_wiki_against_its_code() {
 }
 
 #[test]
+fn another_plugin_can_ask_how_every_page_stands() {
+    let Some(desk) = Desk::new() else { return };
+    let mut on = Settings::default();
+    on.set(&desk.package.info(), true);
+    let plugins = Plugins::new(vec![&REPO, desk.package]);
+    plugins.installed(&on, None).with(|| {
+        let seat = Seat::new(&desk.vault, None);
+        let all = STANDING.ask(&seat, &Everything::default()).unwrap();
+        assert!(all.commit.starts_with(&desk.now), "{}", all.commit);
+        let said: Vec<_> = (all.pages.iter())
+            .map(|p| (p.note.as_str(), p.unknown, p.changed.join(" ")))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("Ball.md", false, "Source/Ball/Ball.cpp".to_string()),
+                ("Odd.md", true, String::new()),
+                ("Turn.md", false, String::new()),
+            ]
+        );
+    });
+    // With nobody to read the repository, it says so.
+    let alone = Plugins::new(vec![desk.package as &dyn Plugin]);
+    alone.installed(&on, None).with(|| {
+        let seat = Seat::new(&desk.vault, None);
+        let answer = STANDING.ask(&seat, &Everything::default());
+        assert!(matches!(answer, Err(Problem::Failed(_))), "{answer:?}");
+    });
+}
+
+#[test]
 fn answers_on_the_command_line() {
     let Some(desk) = Desk::new() else { return };
-    let full = format!(
-        "{}/Source/Turn/Turn.cpp",
-        desk.vault.root.parent().unwrap().display()
-    );
+    // By its real path, as git gives it: a Mac's folder for passing files is behind a link.
+    let game = desk.vault.root.parent().unwrap();
+    let game = if cfg!(unix) {
+        game.canonicalize().unwrap()
+    } else {
+        game.to_path_buf()
+    };
+    let full = format!("{}/Source/Turn/Turn.cpp", game.display());
     assert_eq!(
         desk.run("pages", &["Source\\Ball\\Ball.h", &full, "Source/Loose/Loose.cpp"]),
         Ok("Source/Ball/Ball.h  <- Ball\nSource/Turn/Turn.cpp  <- Odd, Turn\nSource/Loose/Loose.cpp  <- no page".into())

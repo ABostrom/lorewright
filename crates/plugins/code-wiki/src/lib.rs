@@ -8,7 +8,7 @@
 mod panel;
 mod wiki;
 
-use lorewright_code_wiki_api::{self as api, PAGES};
+use lorewright_code_wiki_api::{self as api, PAGES, STANDING};
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_panel::PanelSpec;
 use lorewright_plugin::config::{self, Setting, SettingKind};
@@ -48,11 +48,15 @@ impl Plugin for CodeWiki {
     }
 
     fn contracts(&self) -> Vec<Contract> {
-        let about = "Which pages of the wiki describe a file of the code";
+        let about = "Which pages of the wiki describe a file of the code, and which are behind it";
         vec![
-            Contract::new(api::CODE_WIKI, "1.0", about).answer(&PAGES, |seat, ask| {
-                Ok(wiki::describing(&wiki::pages(seat.vault), &ask.file))
-            }),
+            Contract::new(api::CODE_WIKI, "1.1", about)
+                .answer(&PAGES, |seat, ask| {
+                    Ok(wiki::describing(&wiki::pages(seat.vault), &ask.file))
+                })
+                .answer(&STANDING, |seat, _| {
+                    Code::of(*seat)?.standing(&wiki::pages(seat.vault))
+                }),
         ]
     }
 

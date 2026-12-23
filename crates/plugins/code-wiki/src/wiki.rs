@@ -218,6 +218,25 @@ impl<'a> Code<'a> {
         Ok(out)
     }
 
+    /// How every page stands, for whoever asks by contract.
+    pub fn standing(&self, pages: &[Page]) -> Result<api::Standing, String> {
+        let mut behind: BTreeMap<String, Vec<String>> = (self.behind(pages)?.into_iter())
+            .map(|b| (b.page.note, b.changed))
+            .collect();
+        let there = self.commits(pages)?;
+        let stands = |p: &Page| api::Stands {
+            note: p.note.clone(),
+            name: p.name.clone(),
+            verified_at: p.verified_at.clone(),
+            unknown: !p.verified_at.is_empty() && !there.contains(&p.verified_at),
+            changed: behind.remove(&p.note).unwrap_or_default(),
+        };
+        Ok(api::Standing {
+            commit: self.repository.commit.clone(),
+            pages: pages.iter().map(stands).collect(),
+        })
+    }
+
     /// Source files under these folders that no page covers.
     pub fn uncovered(&self, pages: &[Page], folders: Vec<String>) -> Result<Vec<String>, String> {
         let mut files = self.files(folders)?;

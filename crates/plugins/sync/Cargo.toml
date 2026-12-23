@@ -12,6 +12,7 @@ lorewright-sync = { path = "../../sync" }
 lorewright-sync-api = { path = "../../sync/api" }
 
 [dev-dependencies]
+lorewright-code-wiki-api = { path = "../code-wiki/api" }
 tempfile = "3"
 lorewright-panel = { path = "../../panel" }
 lorewright-plugin-host = { path = "../../plugin-host" }

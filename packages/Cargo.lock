@@ -1135,6 +1135,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-system-map"
+version = "0.1.0"
+dependencies = [
+ "lorewright-code-wiki-api",
+ "lorewright-core",
+ "lorewright-drawing",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-tasks-api",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-tables"
 version = "0.1.0"
 dependencies = [
@@ -1986,6 +2000,14 @@ dependencies = [
  "fontdb",
  "sys-locale",
  "web-sys",
+]
+
+[[package]]
+name = "system-map"
+version = "2.0.0"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-system-map",
 ]
 
 [[package]]
