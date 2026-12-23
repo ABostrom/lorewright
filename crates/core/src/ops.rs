@@ -8,7 +8,7 @@ use regex::Regex;
 
 use crate::fm::{self, Value, as_link, list_items, same_item};
 use crate::hook::{self, HookCx};
-use crate::note::{Note, links, scalar, split_frontmatter};
+use crate::note::{Note, folded, links, scalar, split_frontmatter};
 use crate::tx::{Plan, Tx};
 use crate::types::Schema;
 use crate::vault::{Target, Vault};
@@ -88,7 +88,7 @@ impl Change {
     fn is_case_rename(&self, rel: &str) -> bool {
         self.moved
             .iter()
-            .any(|(from, to)| to == rel && from != to && from.to_lowercase() == to.to_lowercase())
+            .any(|(from, to)| to == rel && from != to && folded(from) == folded(to))
     }
 }
 
@@ -266,11 +266,7 @@ impl<'a> Ops<'a> {
     }
 
     fn stem(rel: &str) -> String {
-        rel.rsplit('/')
-            .next()
-            .unwrap_or(rel)
-            .trim_end_matches(".md")
-            .to_string()
+        crate::note::stem_of(rel).to_string()
     }
 
     /// Stage new text for a note, bumping `updated:` if it changed.
@@ -636,7 +632,8 @@ impl<'a> Ops<'a> {
     pub fn rename(&mut self, name: &str, new_name: &str, keep_alias: bool) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let old_stem = Self::stem(&rel);
-        let new_name = new_name.trim().trim_end_matches(".md");
+        let new_name = new_name.trim();
+        let new_name = new_name.strip_suffix(".md").unwrap_or(new_name);
         if let Some(why) = crate::vault::name_problem(new_name) {
             return Err(why);
         }
@@ -658,13 +655,11 @@ impl<'a> Ops<'a> {
         let mut touched = 0;
         for r in self.all_rels() {
             let Ok(text) = self.text(&r) else { continue };
+            let from = self.vault.index_of(&r);
             let relink = |c: &regex::Captures| {
                 let target = c[2].trim();
-                let base = target
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(target)
-                    .trim_end_matches(".md");
+                let base = target.rsplit('/').next().unwrap_or(target);
+                let named = [base, base.trim_end_matches(".md")];
                 // Folders above the notes' own (`docs/Y/Bell`) are no part of their paths.
                 let ends = target.match_indices(['/', '\\']).map(|(i, _)| &target[i + 1..]);
                 let to = [target]
@@ -674,7 +669,12 @@ impl<'a> Ops<'a> {
                         Some(Target::Note(i)) => Some(i),
                         _ => None,
                     });
-                if base.eq_ignore_ascii_case(&old_stem) && !elsewhere(to) {
+                // `[[../Hills/Bell]]` starts from this note's folder, and is only this one if it leads here.
+                let ours = match from.filter(|_| target.starts_with("./") || target.starts_with("../")) {
+                    Some(i) => me.is_some() && self.vault.resolve_from(i, target) == me.map(Target::Note),
+                    None => !elsewhere(to),
+                };
+                if ours && named.iter().any(|n| folded(n) == folded(&old_stem)) {
                     let display = c.get(4).map_or("", |m| m.as_str());
                     let anchor = c.get(3).map_or("", |m| m.as_str());
                     format!("{}[[{new_name}{anchor}{display}]]", &c[1])
@@ -683,10 +683,10 @@ impl<'a> Ops<'a> {
                 }
             };
             let out = each_link(&text, relink);
-            let from = self.vault.index_of(&r);
+            // One whose path leads nowhere never led here.
             let ours = |l: &crate::mdlink::MdLink| {
-                l.name.eq_ignore_ascii_case(&old_stem)
-                    && !elsewhere(from.and_then(|i| self.vault.led_to(i, l)))
+                folded(&l.name) == folded(&old_stem)
+                    && from.is_none_or(|i| me.is_none() || self.vault.led_to(i, l) == me)
             };
             let out = crate::mdlink::relinked(&out, new_name, ours).unwrap_or(out);
             if out != text {
@@ -831,10 +831,7 @@ impl<'a> Ops<'a> {
         will.put_many(texts.iter().map(|(rel, text)| (*rel, text.as_deref())));
         let moved: HashMap<&str, &str> = moves.iter().map(|(old, new)| (&**old, &**new)).collect();
         let moved = |rel: &str| moved.get(rel).map(|new| new.to_string());
-        let stems: HashSet<String> = moves
-            .iter()
-            .map(|(old, _)| Self::stem(old).to_lowercase())
-            .collect();
+        let stems: HashSet<String> = moves.iter().map(|(old, _)| folded(&Self::stem(old))).collect();
 
         let mut touched = 0;
         for i in 0..was.notes.len() {
@@ -849,37 +846,49 @@ impl<'a> Ops<'a> {
                 let same = || c[0].to_string();
                 let target = c[2].trim();
                 let named = target.rsplit(['/', '\\']).next().unwrap_or(target);
-                if !stems.contains(&named.trim_end_matches(".md").to_lowercase()) {
+                let named = folded(named);
+                let relative = target.starts_with("./") || target.starts_with("../");
+                if !(relative && from_new.is_some())
+                    && !stems.contains(&named)
+                    && !stems.contains(named.trim_end_matches(".md"))
+                {
                     return same();
                 }
-                let Some(Target::Note(j)) = was.resolve(target) else {
+                let Some(Target::Note(j)) = was.resolve_from(i, target) else {
                     return same();
                 };
                 let to = &was.notes[j].rel;
                 let to = moved(to).unwrap_or_else(|| to.clone());
-                if matches!(will.resolve(target), Some(Target::Note(n)) if will.notes[n].rel == to) {
+                if matches!(will.resolve_from(k, target), Some(Target::Note(n)) if will.notes[n].rel == to) {
                     return same();
                 }
                 let path = match target.ends_with(".md") {
                     true => to.as_str(),
-                    false => to.trim_end_matches(".md"),
+                    false => to.strip_suffix(".md").unwrap_or(&to),
                 };
                 let rest = |n: usize| c.get(n).map_or("", |m| m.as_str());
                 format!("{}[[{path}{}{}]]", &c[1], rest(3), rest(4))
             };
             let out = each_link(&text, wiki);
             let path = |l: &crate::mdlink::MdLink| {
-                if from_new.is_none() && !stems.contains(&l.name.to_lowercase()) {
+                if from_new.is_none() && !stems.contains(&folded(&l.name)) {
                     return None;
                 }
                 let to = &was.notes[was.led_to(i, l)?].rel;
                 let to_will = moved(to).unwrap_or_else(|| to.clone());
+                // As it was written, with its `.md` or without.
+                let bare = crate::mdlink::without_md(&l.path).len() == l.path.len();
+                let as_was = |path: String| match bare {
+                    true => crate::mdlink::without_md(&path).to_string(),
+                    false => path,
+                };
                 // From the note's own folder, as Markdown has it, or from the notes' folder.
-                if l.path.starts_with('.') || crate::mdlink::between(&from, to) == l.path {
-                    return Some(crate::mdlink::between(&from_will, &to_will));
+                let beside = as_was(crate::mdlink::between(&from, to));
+                if l.path.starts_with('.') || folded(&beside) == folded(&l.path) {
+                    return Some(as_was(crate::mdlink::between(&from_will, &to_will)));
                 }
                 let finds = will.led_to(k, l).is_some_and(|n| will.notes[n].rel == to_will);
-                (!finds || (l.path.contains('/') && moved(to).is_some())).then_some(to_will)
+                (!finds || (l.path.contains('/') && moved(to).is_some())).then(|| as_was(to_will))
             };
             let out = crate::mdlink::repathed(&out, path).unwrap_or(out);
             let is_file = |rel: &str| self.vault.docs.join(rel).is_file();
@@ -900,6 +909,13 @@ impl<'a> Ops<'a> {
         self.move_all([name], folder)
     }
 
+    /// Whether a note is at this path already, but for the ones on their way out. Paths that differ only
+    /// in case, or in how an accent is written, are one file on Windows and on a Mac.
+    fn twin(&self, rel: &str, leaving: impl Fn(&str) -> bool) -> bool {
+        let mut named = self.vault.named(crate::note::stem_of(rel));
+        named.any(|n| folded(&n.rel) == folded(rel) && !leaving(&n.rel))
+    }
+
     /// [`move_to`](Self::move_to) for many notes at once, much quicker than one by one.
     pub fn move_all(
         &mut self,
@@ -918,7 +934,8 @@ impl<'a> Ops<'a> {
             if new_rel == rel || !going.insert(rel.clone()) {
                 continue;
             }
-            if self.text(&new_rel).is_ok() || !taken.insert(new_rel.clone()) {
+            let clash = self.twin(&new_rel, |n| n == rel);
+            if self.text(&new_rel).is_ok() || clash || !taken.insert(folded(&new_rel)) {
                 return Err(format!("{new_rel} is there already"));
             }
             moves.push((rel, new_rel));
@@ -970,7 +987,7 @@ impl<'a> Ops<'a> {
             } else {
                 format!("{to}/{rest}")
             };
-            if self.vault.notes.iter().any(|n| n.rel == new_rel) {
+            if self.twin(&new_rel, |n| inside.iter().any(|r| r == n)) {
                 return Err(format!("{new_rel} is there already"));
             }
             moves.push((rel.clone(), new_rel));
@@ -1235,7 +1252,7 @@ impl<'a> Ops<'a> {
             return String::new();
         };
         let last = d.rsplit('/').next().unwrap_or("");
-        if file.trim_end_matches(".md") == last {
+        if crate::note::stem_of(file) == last {
             d.rsplit_once('/').map(|(p, _)| p).unwrap_or("").to_string()
         } else {
             d.to_string()
@@ -1797,6 +1814,30 @@ mod tests {
         assert_eq!(folder_arg("  ").unwrap(), "");
         for bad in ["../outside", "Places/../..", ".obsidian", "a/.git", "Time: Lost"] {
             assert!(folder_arg(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_move_never_makes_twins() {
+        let mut vault = Vault::empty();
+        vault.put_many([
+            ("Old/So\u{308}nke.md", Some("")),
+            ("New/S\u{f6}nke.md", Some("")),
+            ("Low/oak.md", Some("")),
+            ("New/Oak.md", Some("")),
+        ]);
+        let mut ops = Ops::new(&vault, None, "move");
+        for (note, from) in [("Old/S\u{f6}nke", "Old"), ("Low/oak", "Low")] {
+            assert!(
+                ops.move_to(note, "New")
+                    .unwrap_err()
+                    .ends_with("is there already")
+            );
+            assert!(
+                ops.move_folder(from, "New")
+                    .unwrap_err()
+                    .ends_with("is there already")
+            );
         }
     }
 

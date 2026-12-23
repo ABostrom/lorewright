@@ -17,9 +17,9 @@ pub fn opening(body: &str, heading: Option<&str>) -> String {
     let heads = headings(&body);
     let mut start = 0;
     if let Some(h) = heading {
-        let want = h.trim().to_lowercase();
+        let want = folded(h.trim());
         let named = |h: &&Heading| {
-            let text = h.title().trim_end_matches('#').trim_end().to_lowercase();
+            let text = folded(h.title().trim_end_matches('#').trim_end());
             text.replace("[[", "").replace("]]", "") == want
         };
         start = (heads.iter().find(named)).map_or(usize::MAX, |h| h.line + h.lines);
@@ -149,12 +149,7 @@ impl Note {
         body_line: usize,
         body: String,
     ) -> Self {
-        let stem = rel
-            .rsplit('/')
-            .next()
-            .unwrap_or(&rel)
-            .trim_end_matches(".md")
-            .to_string();
+        let stem = stem_of(&rel).to_string();
         let traits = meta
             .iter()
             .find(|(k, _)| k == "components")
@@ -264,6 +259,22 @@ fn body_tags(body: &str) -> Vec<&str> {
         }
     }
     out
+}
+
+/// A name as names are compared: in small letters, and with each accented letter as one character. A Mac
+/// may write `ö` in a file's name as an `o` and its dots.
+pub fn folded(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    match s.is_ascii() {
+        true => s.to_ascii_lowercase(),
+        false => s.nfc().collect::<String>().to_lowercase(),
+    }
+}
+
+/// The name of the note at a path: `Docker` at `Tools/Docker.md`, and `Docker.md` at `Docker.md.md`.
+pub fn stem_of(rel: &str) -> &str {
+    let file = rel.rsplit('/').next().unwrap_or(rel);
+    file.strip_suffix(".md").unwrap_or(file)
 }
 
 fn rel_path(root: &Path, path: &Path) -> String {

@@ -143,13 +143,13 @@ impl Rule for WrongTarget {
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         let targets = cx.schema.link_targets();
         let vault = cx.vault;
-        for n in &vault.notes {
+        for (i, n) in vault.notes.iter().enumerate() {
             for (field, raw) in &n.meta {
                 let Some(allowed) = targets.get(field) else {
                     continue;
                 };
                 for t in links(raw) {
-                    if let Some(Target::Note(j)) = vault.resolve(&t) {
+                    if let Some(Target::Note(j)) = vault.resolve_from(i, &t) {
                         let tc = &vault.notes[j].traits;
                         if !tc.is_empty() && !tc.iter().any(|c| allowed.contains(c)) {
                             let want: Vec<&str> = allowed.iter().map(String::as_str).collect();
@@ -176,10 +176,10 @@ impl Rule for BrokenFrontmatter {
         "broken link (frontmatter)"
     }
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
-        for n in &cx.vault.notes {
+        for (i, n) in cx.vault.notes.iter().enumerate() {
             for (field, raw) in &n.meta {
                 for t in links(raw) {
-                    if cx.vault.resolve(&t).is_none() {
+                    if cx.vault.resolve_from(i, &t).is_none() {
                         out.push(Finding::new(&n.rel, format!("{field}: [[{t}]]")));
                     }
                 }
@@ -200,7 +200,18 @@ impl Rule for BrokenBody {
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         for n in &cx.vault.notes {
             for t in cx.vault.unwritten(n) {
-                out.push(Finding::new(&n.rel, format!("[[{t}]]")));
+                // A path that is wrong, though there is a note of that name.
+                let elsewhere = match t.rsplit_once('/') {
+                    Some((_, name)) => cx.vault.resolve(name),
+                    None => None,
+                };
+                let message = match elsewhere {
+                    Some(Target::Note(j)) => {
+                        format!("{t}: no note there (is it {}?)", cx.vault.notes[j].rel)
+                    }
+                    _ => format!("[[{t}]]"),
+                };
+                out.push(Finding::new(&n.rel, message));
             }
         }
     }
@@ -230,13 +241,14 @@ impl Rule for BrokenHeading {
                     .then(|| (name.trim().to_string(), heading.to_string()))
             });
             let md = md_links(&n.body).into_iter();
-            for (name, heading) in wiki.chain(md.filter_map(|l| Some((l.name, l.anchor?)))) {
-                let to = match vault.resolve(&name) {
-                    _ if name.is_empty() => i,
-                    Some(Target::Note(j)) => j,
-                    // An attachment, or a note not written: another rule's to tell.
-                    _ => continue,
-                };
+            // An attachment, or a note not written, is another rule's to tell.
+            let wiki = wiki.filter_map(|(name, heading)| match vault.resolve_from(i, &name) {
+                _ if name.is_empty() => Some((i, name, heading)),
+                Some(Target::Note(j)) => Some((j, name, heading)),
+                _ => None,
+            });
+            let md = md.filter_map(|l| Some((vault.led_to(i, &l)?, l.name, l.anchor?)));
+            for (to, name, heading) in wiki.chain(md) {
                 if !seen.insert((to, heading.to_lowercase())) {
                     continue;
                 }

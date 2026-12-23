@@ -755,6 +755,7 @@ dependencies = [
  "serde_json",
  "similar",
  "toml",
+ "unicode-normalization",
  "walkdir",
 ]
 

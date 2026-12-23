@@ -1,6 +1,7 @@
 //! Which part of a note's body to show, for a reader who can't take all of it at once: a section, a
 //! number of characters, or an opening with the headings below it.
 
+use lorewright_core::note::folded;
 use lorewright_core::ops::headings;
 
 /// Some of a body's lines, counted from 1 as `outline` counts them.
@@ -58,9 +59,9 @@ impl Part {
 
     /// The section under a heading, with it. Case and `#`s are forgiven.
     pub fn section(body: &str, name: &str) -> Option<Part> {
-        let want = name.trim().trim_start_matches('#').trim().to_lowercase();
+        let want = folded(name.trim().trim_start_matches('#').trim());
         let mut all = headings(body).into_iter();
-        all.find(|h| h.1.to_lowercase() == want).map(|h| Part {
+        all.find(|h| folded(&h.1) == want).map(|h| Part {
             from: h.2 + 1,
             to: h.2 + 1 + h.3,
         })
