@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lorewright_calendar_model::World;
-use lorewright_calendar_model::timeline::{How, Kind, Mark, Timeline};
+use lorewright_calendar_model::timeline::{How, Kind, Mark, Present, Timeline};
 use lorewright_core::note::shorten;
 use lorewright_panel::{
     Camera, Click, Cx, Dock, Drag, Drop, Event, Node, Panel, PanelSpec, Point, Request, Saved, Shape, Slot,
@@ -90,8 +90,10 @@ struct TimelinePanel {
     lanes: Vec<Lane>,
     /// Pixels to a unit of the axis, which the lanes are laid out for.
     scale: f64,
-    /// How wide the strip is beside the lane names, in pixels.
+    /// How wide the strip is between the lane names and [`TimelinePanel::room`], in pixels.
     wide: f64,
+    /// Pixels kept free at the right, for the names of what comes last to run into.
+    room: f64,
     /// The middle of the view.
     middle: f64,
     /// Goes up with every new picture.
@@ -122,6 +124,7 @@ impl TimelinePanel {
             lanes: Vec::new(),
             scale: 1.,
             wide: GUESS_W,
+            room: 0.,
             middle: 0.,
             rev: 0,
             new_at: None,
@@ -131,7 +134,9 @@ impl TimelinePanel {
             world,
         };
         let (from, to) = panel.reach();
-        panel.scale = GUESS_W / (to - from);
+        panel.room = panel.room_in(GUESS_W);
+        panel.wide = GUESS_W - panel.room;
+        panel.scale = panel.wide / (to - from);
         panel.middle = (from + to) / 2.;
         panel.lay_out(cx);
         panel
@@ -142,6 +147,25 @@ impl TimelinePanel {
         let tl = &self.world.tl;
         let room = (tl.u1 - tl.u0) * 0.03;
         (tl.u0 - room, tl.u1 + room)
+    }
+
+    /// The pixels to keep free at the right of a strip this wide, so that the whole of it in view has
+    /// every name in view too. Names longer than most of that are still cut.
+    fn room_in(&self, wide: f64) -> f64 {
+        let tl = &self.world.tl;
+        let (from, to) = self.reach();
+        let marks = tl.marks.iter().map(|m| (m.u0, label_width(&m.name) + 14.));
+        let present = tl
+            .present
+            .iter()
+            .map(|p| (p.pos.u0, label_width(&present_words(p)) + 4.));
+        let needs = marks.chain(present).map(|(u, name)| {
+            // A name that starts this far along the axis ends inside the strip with this much free.
+            let along = (u - from) / (to - from);
+            wide - (wide - f64::from(name)) / along
+        });
+        let most = needs.filter(|n| n.is_finite()).fold(0., f64::max);
+        most.min(wide * 0.3).ceil()
     }
 
     /// The corners of the strip's first view.
@@ -181,7 +205,7 @@ impl TimelinePanel {
                 let x0 = (m.u0 - left) * self.scale;
                 (x0 as f32, (x0 + (m.u1 - m.u0).max(0.) * self.scale) as f32)
             };
-            let (seen, rows) = strip::pack(&marks, &on, x, Some(self.wide as f32));
+            let (seen, rows) = strip::pack(&marks, &on, x, Some((self.wide + self.room) as f32));
             let seen: BTreeMap<usize, usize> = seen.iter().map(|p| (p.mark.note, p.row)).collect();
             // The marks out of view share those rows until the view comes to rest over them.
             let (mut placed, _) = strip::pack(&marks, &on, x, None);
@@ -219,12 +243,14 @@ impl TimelinePanel {
 
     /// The view came to rest somewhere. True when that calls for something new to be drawn.
     fn moved(&mut self, camera: Camera, width: f32, cx: &Cx) -> bool {
-        let wide = f64::from(width - LEFT).max(1.);
+        let all = f64::from(width - LEFT).max(1.);
+        let room = self.room_in(all);
+        let wide = all - room;
         let along = (camera.x - self.middle).abs() * camera.zoom_x;
         if along < 1. && wide == self.wide && (camera.zoom_x / self.scale - 1.).abs() < 1e-4 {
             return false;
         }
-        (self.scale, self.middle, self.wide) = (camera.zoom_x, camera.x, wide);
+        (self.scale, self.middle, self.wide, self.room) = (camera.zoom_x, camera.x, wide, room);
         self.lay_out(cx);
         true
     }
@@ -457,6 +483,9 @@ impl Panel for TimelinePanel {
             Event::VaultChanged => {
                 let (world, wrong) = strip::read(cx.vault);
                 self.world = world;
+                let all = self.wide + self.room;
+                self.room = self.room_in(all);
+                self.wide = all - self.room;
                 if let Some(e) = wrong {
                     self.status = e;
                 }
@@ -619,6 +648,7 @@ impl TimelinePanel {
         .prop("keep-inside", true)
         .prop("inset-left", LEFT)
         .prop("inset-top", HEAD_H)
+        .prop("inset-right", self.room)
         .prop("watch-camera", true)
         .prop("accept", vec![UNDATED.to_string()])
         .grow()
@@ -887,11 +917,7 @@ impl TimelinePanel {
 
         // The dates step aside for the present day.
         let middle = BAND_H + SCALE_H / 2.;
-        let present: Vec<(f64, String)> = tl
-            .present
-            .iter()
-            .map(|p| (p.pos.u0, format!("{} · {}", p.label, p.pos.text)))
-            .collect();
+        let present: Vec<(f64, String)> = tl.present.iter().map(|p| (p.pos.u0, present_words(p))).collect();
         let taken = |u: f64, text: &str| {
             let wide = |t: &str| f64::from(label_width(t)) / self.scale;
             present
@@ -923,6 +949,11 @@ impl TimelinePanel {
         out.push(line([spot(from, HEAD_H), spot(to, HEAD_H)], 1.).colour("border"));
         out
     }
+}
+
+/// What the line of a present day says.
+fn present_words(p: &Present) -> String {
+    format!("{} · {}", p.label, p.pos.text)
 }
 
 /// An age's name on its band.

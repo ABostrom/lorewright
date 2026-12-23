@@ -99,6 +99,7 @@ pub fn shown(
     let s = lorewright_maths::mark(body);
     let s = COMMENT.replace_all(&s, "");
     let s = note::map_outside_code(&s, |p| BLOCK_ID.replace_all(p, "").into_owned(), str::to_string);
+    let s = lorewright_core::render::fields_in_words(&s);
     let (s, mut callouts) = callouts::split(&footnotes::gather(&s), folds);
     // Links and embeds inside code are examples: they stay as written.
     let words = |s: &str| {

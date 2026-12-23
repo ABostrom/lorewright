@@ -180,6 +180,7 @@ fn words(md: &str, r: &dyn Resolver) -> String {
     let md = lorewright_maths::mark(&without_diagram_comments(&prepared));
     let md = COMMENT.replace_all(&md, "");
     let md = BLOCK_ID.replace_all(&md, "");
+    let md = lorewright_core::render::fields_in_words(&md);
     let md = lorewright_core::note::highlights(&links(&md, r), "<mark>", "</mark>");
     // Numbered before the callouts are taken out, so that the numbers run through them too.
     let md = footnotes::gather(&md);
