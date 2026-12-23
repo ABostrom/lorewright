@@ -972,7 +972,11 @@ impl Render for SettingsView {
             .children(plugin_sections)
             .child(section("Keyboard shortcuts", heading.clone(), cx).child(shortcuts).child(
                 div().text_xs().text_color(theme.muted_foreground).child(
-                    "Type keys like Ctrl Shift K and press Enter. Several: Ctrl K or Ctrl P. Empty: none. Saved for this computer, in the app's config.",
+                    if cfg!(target_os = "macos") {
+                        "Type keys like Cmd Shift K and press Enter. Several: Cmd K or Cmd P. Empty: none. Saved for this computer, in the app's config."
+                    } else {
+                        "Type keys like Ctrl Shift K and press Enter. Several: Ctrl K or Ctrl P. Empty: none. Saved for this computer, in the app's config."
+                    },
                 ),
             ))
             .child(section("Updates", heading, cx).child(channel))

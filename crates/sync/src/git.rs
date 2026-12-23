@@ -223,6 +223,12 @@ pub fn keep_excludes(root: &Path) -> Result<(), String> {
 
 /// Whether the folder is in a git repository.
 pub fn is_repo(root: &Path) -> bool {
+    // Without asking git where there is plainly none: on a Mac without Apple's developer tools,
+    // every start of git asks the user to install them.
+    let full = root.canonicalize().unwrap_or_else(|_| root.into());
+    if !full.ancestors().any(|d| d.join(".git").exists()) {
+        return false;
+    }
     run(root, &["rev-parse", "--is-inside-work-tree"]).is_ok_and(|s| s.trim() == "true")
 }
 

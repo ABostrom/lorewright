@@ -23,3 +23,8 @@ ureq = "3"
 zstd = { version = "0.13", default-features = false }
 wasmtime = { version = "52", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
 wasmtime-wasi = { version = "52", default-features = false, features = ["p2"] }
+
+[features]
+# Compile packages for another kind of processor than this one's (`pack --compile`), as when one
+# Mac makes the app for both kinds. Only for making releases, as it makes the program bigger.
+cross = ["wasmtime/all-arch"]
