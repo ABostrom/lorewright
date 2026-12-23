@@ -1,8 +1,0 @@
-{
- "lorewright": "lorewright 2.0.17-pre.163",
- "commit": "8d90e1a (the published build v2.0.17-pre.163, linux-x64)",
- "skill_tokens": 1617,
- "tokenizer": "o200k_base (gpt-tokenizer)",
- "note": "Lorewright was repaired with the list of faults the hard set had found in hand (issue #285, PR #287). A check of the repair, not a fresh score. fresh.jsonl: 30 vaults made with seeds 4 to 6 after the repair, holding the same kinds of trap; lorewright-text-before is 2.0.10-pre.156 on them.",
- "reference_tokens": 14717
-}

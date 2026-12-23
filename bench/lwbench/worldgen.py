@@ -7,7 +7,7 @@ comes from a profile (profiles.py): a game world, code docs, a team wiki.
 
 Planted on purpose, because real vaults have them and naive tools trip on them:
   - aliases, and links that show an alias or other words (`[[Name|alias]]`)
-  - links in another case (`[[ledger core]]`), which Obsidian and Lorewright resolve
+  - links in another case (`[[ledger core]]`), which resolve
   - names that contain other names (`Vel` beside `Vel Harrow`)
   - names said in prose without a link, sometimes on a line that also links them
   - links to notes nobody has written yet
@@ -196,7 +196,7 @@ def build(profile: str | dict, seed: int, size: int) -> World:
             elif style < 0.6:
                 said = f"[[{t}|{t.split(' ')[0].lower()}]]"
             elif style < 0.7 and tn.aliases:
-                said = f"[[{t}|{tn.aliases[0]}]]"  # Obsidian writes an alias link this way
+                said = f"[[{t}|{tn.aliases[0]}]]"  # how an alias link is written
             elif style < 0.78:
                 said = f"[[{t.lower()}]]"
             else:
@@ -272,8 +272,8 @@ def truth(world: World) -> dict:
     notes = world.notes
     lower = {k.lower(): k for k in notes}
 
-    # As Obsidian does: by name, any case. `[[Alias]]` alone is an unwritten note, not the note
-    # that has that alias (Obsidian writes `[[Name|Alias]]`).
+    # By name, any case. `[[Alias]]` alone is an unwritten note, not the note
+    # that has that alias (an alias link is written `[[Name|Alias]]`).
     def resolve(t):
         return t if t in notes else lower.get(t.lower())
 
