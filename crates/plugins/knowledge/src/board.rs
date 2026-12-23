@@ -28,7 +28,7 @@ pub fn spec() -> PanelSpec {
         .icon("eye")
         .keys(&UNDO)
         .takes(Takes::new(
-            "in who knows what",
+            "in the grid of beliefs",
             "The claims in these notes, and who holds them",
         ))
         .slots(vec![Slot::new("Everything", Dock::Centre).order(7)])
