@@ -36,6 +36,7 @@ PLUGIN_NOTE = {
     "publish": "Publish plugin", "lore-rules": "Lore rules",
     "rpg": "RPG world pack", "vault-rules": "Vault rules", "gm-notes": "GM notes",
     "history": "History plugin", "tasks": "Task board",
+    "system-map": "System map",
 }
 GROUP = {
     "get": "read", "outline": "read", "context": "read", "stats": "read", "history": "read",
@@ -45,7 +46,7 @@ GROUP = {
     "move-folder": "change", "new": "change", "write": "change", "retype": "change",
     "apply": "change", "undo": "change",
     "check": "check", "rules": "check", "fix": "check", "callouts": "check",
-    "actions": "change", "act": "change", "task": "change", "tasks": "find",
+    "actions": "change", "act": "change", "task": "change", "tasks": "find", "systems": "find",
     "family": "ties", "kin": "ties", "relation": "ties", "path": "ties", "ties": "ties",
     "sides": "ties", "tensions": "ties", "titles": "ties",
     "claims": "knowledge", "lies": "knowledge", "believes": "knowledge",

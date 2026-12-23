@@ -335,6 +335,7 @@ mod tests {
                 "Show in graph",
                 "Show in table",
                 "Show on map",
+                "Show on the system map",
                 "Show on the task board"
             ]
         );

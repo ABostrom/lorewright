@@ -10,7 +10,7 @@ use lorewright_panel::{Driver, PanelSpec, Request, Saved};
 use lorewright_plugin::contract::Seat;
 use lorewright_plugin::{CommandCx, Plugin, Plugins, Settings};
 use lorewright_tasks::TASK_BOARD;
-use lorewright_tasks_api::{LIST, Task, Which};
+use lorewright_tasks_api::{FINISH, LIST, One, Task, Which};
 
 /// Two pages, a page of the same name elsewhere, and tasks at every stage.
 const NOTES: &[(&str, &str)] = &[
@@ -573,5 +573,41 @@ fn other_plugins_can_ask_what_is_to_be_done_on_a_page() {
             ("Fix the weather", "Mira")
         );
         assert!(open[0].ready);
+    });
+}
+
+#[test]
+fn finishing_by_contract_writes_what_the_command_does() {
+    let w = World::new();
+    let note = "Tasks/Fix the weather.md";
+    let one = One { note: note.into() };
+    w.on(|| {
+        // Dragged somewhere first, so that it has a place in its column to lose.
+        let file = w.root().join("docs").join(note);
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(
+            &file,
+            text.replacen("status: To do", "status: To do\norder: 2", 1),
+        )
+        .unwrap();
+        let vault = w.vault();
+        let fields = FINISH.ask(&Seat::new(&vault, None), &one).unwrap();
+        let mut ops = Ops::new(&vault, None, "finish");
+        for (field, value) in &fields.set {
+            ops.set(note, field, [value]).unwrap();
+        }
+        for field in &fields.clear {
+            ops.clear(note, field).unwrap();
+        }
+        let asked = ops.text(note).unwrap();
+        assert!(
+            asked.contains("status: Done") && !asked.contains("order: 2"),
+            "{asked}"
+        );
+        w.run(&["task", "done", "Fix the weather"]);
+        assert_eq!(asked, std::fs::read_to_string(&file).unwrap());
+        // It is done now, so there is nothing more to write.
+        let again = FINISH.ask(&Seat::new(&w.vault(), None), &one).unwrap();
+        assert!(again.set.is_empty() && again.clear.is_empty());
     });
 }

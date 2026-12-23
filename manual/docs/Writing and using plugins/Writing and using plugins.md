@@ -22,6 +22,7 @@ pages:
   - "[[Timeline plugin]]"
   - "[[Code wiki]]"
   - "[[Task board]]"
+  - "[[System map]]"
   - "[[Code repository]]"
   - "[[csv-export]]"
   - "[[status-checks]]"
@@ -59,7 +60,8 @@ either on or off.
 - The built-in plugins: [[Graph]], [[Timeline plugin]], [[Calendar plugin]], [[Lineage]],
   [[Ties]], [[Knowledge]], [[Roles]], [[Map plugin]], [[Generate plugin]], [[Handout plugin]],
   [[Print]], [[Export plugin]], [[Git and sync]], [[Publish plugin]], [[Lore rules]],
-  [[RPG world pack]], [[Code wiki]], [[Code repository]], [[Task board]], [[Tables]] (experimental).
+  [[RPG world pack]], [[Code wiki]], [[Code repository]], [[Task board]], [[Tables]] and
+  [[System map]] (experimental).
 - Your own: [[Packages]], [[Write a package]], [[Write an exporter]], [[Plugin catalogue]], and the
   examples: [[csv-export]], [[status-checks]], [[search-by-meaning]].
 - One that comes with Lorewright: [[Write a plugin in Rust]].

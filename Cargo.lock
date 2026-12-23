@@ -5218,6 +5218,7 @@ dependencies = [
  "lorewright-stamp",
  "lorewright-sync-api",
  "lorewright-sync-plugin",
+ "lorewright-system-map",
  "lorewright-tables",
  "lorewright-tasks",
  "lorewright-ties",
@@ -5345,12 +5346,29 @@ dependencies = [
 name = "lorewright-sync-plugin"
 version = "0.1.0"
 dependencies = [
+ "lorewright-code-wiki-api",
  "lorewright-core",
  "lorewright-panel",
  "lorewright-plugin",
  "lorewright-plugin-host",
  "lorewright-sync",
  "lorewright-sync-api",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "lorewright-system-map"
+version = "0.1.0"
+dependencies = [
+ "lorewright-code-wiki-api",
+ "lorewright-core",
+ "lorewright-drawing",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-tasks",
+ "lorewright-tasks-api",
  "serde",
  "serde_json",
  "tempfile",

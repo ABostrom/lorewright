@@ -4,6 +4,7 @@
 use lorewright_core::ops::{Ops, today};
 use lorewright_core::{Vault, note};
 use lorewright_plugin::config;
+use lorewright_tasks_api::Fields;
 
 use crate::board::{Board, Card, PRIORITIES, TASK, date, ticks};
 
@@ -140,6 +141,21 @@ pub fn place(ops: &mut Ops, board: &Board, note: &str, column: usize, spot: Spot
         Some(place) => ops.set_number(note, "order", place),
         None => forget(ops, note, "order"),
     }
+}
+
+/// What [`place`] writes to finish a task, for whoever asks by contract.
+pub fn finishing(board: &Board, note: &str) -> Result<Fields, String> {
+    let card = board.card(note).ok_or("That task isn't there any more.")?;
+    if card.task.done {
+        return Ok(Fields::default());
+    }
+    Ok(Fields {
+        set: vec![
+            ("status".into(), board.columns[board.last()].clone()),
+            ("finished".into(), today()),
+        ],
+        clear: vec!["order".into()],
+    })
 }
 
 /// The least there is between two cards, so that the numbers in the notes stay short.
