@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use lorewright_core::fm::list_items;
-use lorewright_core::note::{links, plain_links, shorten};
+use lorewright_core::note::{folded, links, plain_links, shorten};
 use lorewright_core::vault::{Target, Vault};
 
 use crate::{BODY, Links};
@@ -70,10 +70,10 @@ pub fn find(v: &Vault, name: &str) -> Option<usize> {
     if let Some(Target::Note(i)) = v.resolve(&t) {
         return Some(i);
     }
-    let want = t.to_lowercase();
+    let want = folded(&t);
     v.notes.iter().position(|n| {
         n.field("aliases")
-            .is_some_and(|a| list_items(a).iter().any(|x| x.trim().to_lowercase() == want))
+            .is_some_and(|a| list_items(a).iter().any(|x| folded(x.trim()) == want))
     })
 }
 
@@ -188,7 +188,7 @@ fn hits(v: &Vault, from: usize, line: &str, to: usize) -> Vec<usize> {
         let at = i + off;
         let end = line[at..].find("]]").map(|e| at + e + 2).unwrap_or(line.len());
         if let Some(t) = links(&line[at..end]).first()
-            && v.resolve(t) == Some(Target::Note(to))
+            && v.resolve_from(from, t) == Some(Target::Note(to))
         {
             out.push(at);
         }

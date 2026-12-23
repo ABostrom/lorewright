@@ -11,6 +11,7 @@ toml.workspace = true
 walkdir.workspace = true
 serde_json.workspace = true
 similar.workspace = true
+unicode-normalization.workspace = true
 dirs.workspace = true
 
 [dev-dependencies]

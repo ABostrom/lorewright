@@ -68,7 +68,7 @@ pub fn is_published(rel: &str, publish: Option<&str>) -> bool {
 fn files_named(notes: &[crate::Note]) -> std::collections::HashSet<String> {
     let name = |target: &str| {
         let path = target.split(['#', '|']).next().unwrap_or(target);
-        path.rsplit('/').next().unwrap_or(path).trim().to_lowercase()
+        crate::note::folded(path.rsplit('/').next().unwrap_or(path).trim())
     };
     let mut out = std::collections::HashSet::new();
     for n in notes {
@@ -122,7 +122,7 @@ pub fn for_reader(vault: &Vault, trust: Trust) -> std::borrow::Cow<'_, Vault> {
     out.sync(changed, &kept_back);
     let named = files_named(&out.notes);
     let mut files = out.files();
-    files.retain(|f| named.contains(&f.rsplit('/').next().unwrap_or(f).to_lowercase()));
+    files.retain(|f| named.contains(&crate::note::folded(f.rsplit('/').next().unwrap_or(f))));
     out.set_files(files);
     // The text of files a planned change holds is uncut, so none of it goes along.
     out.set_planned([]);
