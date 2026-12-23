@@ -214,6 +214,34 @@ pub(crate) fn relinked(text: &str, new: &str, ours: impl Fn(&MdLink) -> bool) ->
     (at > 0).then(|| out + &text[at..])
 }
 
+/// `text` with the whole path of its links to notes as `path` gives it for a link; one it gives none for
+/// stays. None when nothing changes.
+pub(crate) fn repathed(text: &str, path: impl Fn(&MdLink) -> Option<String>) -> Option<String> {
+    let mut out = String::new();
+    let mut at = 0;
+    for l in md_links(text) {
+        let Some(new) = path(&l).filter(|new| *new != l.path) else {
+            continue;
+        };
+        let angled = text[..l.dest.start].ends_with('<');
+        out.push_str(&text[at..l.dest.start]);
+        out.push_str(&if angled { new } else { encode(&new) });
+        at = l.dest.end;
+    }
+    (at > 0).then(|| out + &text[at..])
+}
+
+/// The path from the note at `from` to the one at `to`, both from the notes' folder.
+pub(crate) fn between(from: &str, to: &str) -> String {
+    let mut dir: Vec<&str> = from.split('/').collect();
+    dir.pop();
+    let to: Vec<&str> = to.split('/').collect();
+    let same = (dir.iter().zip(&to[..to.len() - 1]))
+        .take_while(|(a, b)| a == b)
+        .count();
+    "../".repeat(dir.len() - same) + &to[same..].join("/")
+}
+
 /// `text` with its Markdown links to notes written as `[[wikilinks]]`. `heading` gives the heading
 /// a link's anchor stands for, by note name and anchor; without one the anchor stays as it is.
 /// A link around an image, or with brackets in its words, can't be written that way and stays.

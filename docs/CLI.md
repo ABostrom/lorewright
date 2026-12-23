@@ -158,16 +158,19 @@ The browser's columns, chips, default order and sentence wording per trait can b
 | `set <note> <field> <values...>` | lists take several values; link fields get `[[ ]]`; enums are checked. Numbers, `true`, `false` and dates are written plain, or in quotes where the note had them in quotes |
 | `add` / `remove <note> <field> <items...>` | list fields |
 | `rename <note> <new name> [--alias]` | relinks every `[[link]]` and Markdown link to it, keeps display text and anchors; links in code, or to another note of that name, stay |
-| `move <note> <folder>` | folder under docs/ |
-| `move-folder <from> <to>` | rename or move a folder (under docs/) and every note in it |
+| `move <note> <folder>` | folder under docs/. Links that name the old folder are mended, as are the note's own Markdown links |
+| `move-folder <from> <to>` | rename or move a folder (under docs/) and every note in it, and mend the links |
 | `new <traits> <name> [--in <folder>] [--set a=1 b=2 ...]` | from the traits' templates; `;` splits list values. Without `--in` (or `--from`), it goes where notes of its first trait mostly live, and says so |
 | `new <trait> <name> --from <note>` | in context: a character from a house gets `house` and `affiliation`; a settlement from a region gets `province` and its `continent`; a landmark from a city gets `inside`. The folder is where that kind of note already lives beside the source |
 | `retype <note> [--add t] [--drop t]` | adding a trait brings its empty fields |
-| `write <note> --section <heading> [--append] [text or -]` | a section's text (sub-sections included); `--append` adds to its end. A missing section is added at the end. `--whole` writes the entire body. Text from stdin when `-` or left out |
+| `write <note> --section <heading> [--append] [text or -]` | a section's text (sub-sections included); `--append` adds to its end. A missing section is added at the end, and it says so. `--whole` writes the entire body. Text from stdin when `-` or left out |
 | `apply <plan.jsonl or ->` | many steps as one change (below) |
 
 `set`, `add`, `remove`, `move` and `retype` take `--where '<query>'` instead of a note to act on every
 match: `lorewright add tags reviewed --where 'waterway && kind == river'`.
+
+Commands that change notes take turns: run several at once and each waits for the one before (30 seconds
+at most, then it changes nothing and says so).
 
 Two-way links stay in step: setting a settlement's `province` adds it to the new region's
 `settlements` and takes it out of the old one's. `updated:` is bumped on every note changed.

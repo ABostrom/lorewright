@@ -270,3 +270,27 @@ fn a_group_of_commands_can_be_listed() {
     let said = Vault::new().says(&["commands", "timeline"]);
     assert!(said.contains("alive") && !said.contains("rename"), "{said}");
 }
+
+#[test]
+fn changes_made_side_by_side_are_all_kept() {
+    let v = Vault::new();
+    for i in 0..8 {
+        v.put(&format!("docs/P{i}.md"), "x\n");
+    }
+    let links: String = (0..8).map(|i| format!("[[P{i}]] ")).collect();
+    v.put("docs/Links.md", &links);
+    std::thread::scope(|s| {
+        for i in 0..8 {
+            let v = &v;
+            s.spawn(move || v.says(&["add", "Links", "tags", &format!("t{i}")]));
+            s.spawn(move || v.says(&["rename", &format!("P{i}"), &format!("Q{i}")]));
+        }
+    });
+    let text = std::fs::read_to_string(v.0.path().join("docs/Links.md")).unwrap();
+    for i in 0..8 {
+        assert!(
+            text.contains(&format!("- t{i}\n")) && text.contains(&format!("[[Q{i}]]")),
+            "{text}"
+        );
+    }
+}

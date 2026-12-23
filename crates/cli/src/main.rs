@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 mod agents;
 mod find;
@@ -245,7 +246,7 @@ enum Cmd {
         #[arg(long)]
         alias: bool,
     },
-    /// Move a note to another folder (under docs/). Links are by name, so none change.
+    /// Move a note to another folder (under docs/). Links that name the old folder are mended.
     #[command(
         after_help = "Examples:\n  lorewright move Millford Places/Greyvale\n  lorewright move Places/Towns --where 'settlement && size == town'"
     )]
@@ -665,13 +666,19 @@ fn switches_here(words: Vec<String>) -> lorewright_plugin::Settings {
     lorewright_plugin::Settings::load(Path::new(root.as_deref().unwrap_or("."))).unwrap_or_default()
 }
 
+/// Set for the programs a command starts while it holds the vault, so that a `lorewright` among them
+/// doesn't wait for it.
+const HOLDS: &str = "LOREWRIGHT_HOLDS_VAULT";
+
 /// Whether the command typed changes notes, as its entry in `lorewright commands` says.
 fn changes_notes(words: &[String]) -> bool {
     use clap::CommandFactory;
     let typed: Vec<&str> = words
         .iter()
         .map(String::as_str)
-        .filter(|w| !w.starts_with('-'))
+        .enumerate()
+        .filter(|(i, w)| !w.starts_with('-') && (*i == 0 || words[i - 1] != "--root"))
+        .map(|(_, w)| w)
         .collect();
     let settings = lorewright_plugin::Settings::default();
     let list = agents::catalogue(&Cli::command(), &plugins(), &settings);
@@ -768,6 +775,16 @@ fn run(cli: Cli) -> Res<ExitCode> {
         }
         _ => {}
     }
+    // One change at a time, from reading the notes to writing them: agents run commands side by side.
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let changes = !cli.dry_run && changes_notes(&words);
+    let _held = match changes && cli.root.is_dir() && std::env::var_os(HOLDS).is_none() {
+        true => {
+            let journal = Journal::for_vault(&cli.root).map_err(|e| e.to_string())?;
+            Some((journal.lock(Duration::from_secs(30))).map_err(|e| e.to_string())?)
+        }
+        false => None,
+    };
     let vault = Vault::open(&cli.root).map_err(|e| format!("{}: {e}", cli.root.display()))?;
     // The vault's switched-on plugins add their checker rules and traits.
     {
@@ -779,8 +796,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
     }
     let named = std::env::args().any(|a| a == "--root" || a.starts_with("--root="));
     if !named && let Some(why) = root::doubt(&cli.root, &vault) {
-        let words: Vec<String> = std::env::args().skip(1).collect();
-        if !cli.dry_run && !cli.force && changes_notes(&words) {
+        if changes && !cli.force {
             return Err(format!(
                 "{why}. Nothing was changed: say which with --root <folder> (--root . for this one)"
             ));
@@ -909,10 +925,8 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Move { args, where_ } => {
             let (note, folder, _) = split_args(&args, where_.is_some(), "folder")?;
             change(&cx, &format!("move to {folder}"), |ops| {
-                for n in targets(ops, note.as_deref(), where_.as_deref())? {
-                    ops.move_to(&n, &folder)?;
-                }
-                Ok(())
+                let notes = targets(ops, note.as_deref(), where_.as_deref())?;
+                ops.move_all(notes, &folder)
             })
         }
         Cmd::New {
@@ -1373,9 +1387,7 @@ fn cmd_apply(cx: &Ctx, file: &str) -> Res<ExitCode> {
                 }
                 "move" => {
                     let folder = st.s("folder").map_err(at)?;
-                    for n in names.map_err(at)? {
-                        ops.move_to(&n, &folder).map_err(at)?;
-                    }
+                    ops.move_all(names.map_err(at)?, &folder).map_err(at)?;
                 }
                 "new" => {
                     let mut fields = Vec::new();
@@ -2041,6 +2053,7 @@ fn build_scripts(root: &std::path::Path) -> Res<()> {
             .arg(flag)
             .arg(&s.run)
             .current_dir(root)
+            .env(HOLDS, "1")
             .status()
             .map_err(|e| format!("{}: {e}", s.name))?;
         if !st.success() {

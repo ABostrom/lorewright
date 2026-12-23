@@ -272,6 +272,12 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
             Err(e) => return Err(e),
         }
     };
+    // The file keeps who may read it.
+    if let Ok(was) = std::fs::symlink_metadata(path)
+        && was.is_file()
+    {
+        let _ = f.set_permissions(was.permissions());
+    }
     let done = (f.write_all(text.as_bytes()))
         .and_then(|()| f.sync_all())
         .and_then(|()| std::fs::rename(&tmp, path));
@@ -500,6 +506,7 @@ impl Ready {
 
 impl Plan {
     fn write(self, journal: Option<&Journal>) -> Result<Committed, TxError> {
+        let _held = journal.map(|j| j.lock(Duration::from_secs(2))).transpose()?;
         let deleted: Vec<String> = self
             .edits
             .iter()
@@ -636,6 +643,22 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Whether this program holds a [`Lock`].
+static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A vault held for one change ([`Journal::lock`]).
+#[must_use]
+#[derive(Debug)]
+pub struct Lock(Option<std::fs::File>);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        if self.0.is_some() {
+            HELD.store(false, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
 impl Journal {
     pub fn open(dir: impl Into<PathBuf>) -> std::io::Result<Self> {
         let dir = dir.into();
@@ -663,6 +686,35 @@ impl Journal {
                 .join("journal")
                 .join(format!("{name}-{h:016x}")),
         )
+    }
+
+    /// Take the vault for one change at a time, waiting up to `wait` for a program that has it. Held until
+    /// dropped; where this program holds it already, there is nothing to wait for. A disk without file
+    /// locks gives no protection, and no trouble either.
+    pub fn lock(&self, wait: Duration) -> Result<Lock, TxError> {
+        use std::fs::TryLockError;
+        use std::sync::atomic::Ordering;
+        if HELD.load(Ordering::Acquire) {
+            return Ok(Lock(None));
+        }
+        let Ok(file) = std::fs::File::create(self.dir.join("lock")) else {
+            return Ok(Lock(None));
+        };
+        let start = std::time::Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) if start.elapsed() >= wait => {
+                    let busy =
+                        "another change to this vault is still being written; nothing changed, try again";
+                    return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, busy).into());
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+                Err(TryLockError::Error(_)) => return Ok(Lock(None)),
+            }
+        }
+        HELD.store(true, Ordering::Release);
+        Ok(Lock(Some(file)))
     }
 
     /// Its folder, where the app also keeps what else it remembers about the vault.

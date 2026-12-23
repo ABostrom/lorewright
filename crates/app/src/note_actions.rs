@@ -108,7 +108,7 @@ pub fn rename(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     );
 }
 
-/// Move note `rel` to another folder. Links are by name, so none change.
+/// Move note `rel` to another folder. Links that name its folder are mended.
 pub fn move_note(lore: Entity<Lore>, rel: String, window: &mut Window, cx: &mut App) {
     let folder = rel
         .rsplit_once('/')
