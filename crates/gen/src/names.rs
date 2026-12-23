@@ -31,7 +31,7 @@ pub fn echoes(name: &str, existing: &[String]) -> bool {
 }
 
 /// The same; with `first_words` off, only whole names are compared, so two people may share a given
-/// name (Farid al-Hakim, Farid Sarabpour) as long as the whole names stay apart.
+/// name (Edmund Harrow, Edmund Sarratt) as long as the whole names stay apart.
 pub fn echoes_with(name: &str, existing: &[String], first_words: bool) -> bool {
     let n = name.to_lowercase();
     let first = n.split_whitespace().next().unwrap_or("").to_string();

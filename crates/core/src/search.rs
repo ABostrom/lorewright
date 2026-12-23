@@ -1,7 +1,7 @@
 //! Search inside notes: every line holding all the words asked for, like Obsidian's Ctrl Shift F.
 //!
 //! Words match anywhere in a line, ignoring case; `"two words"` in quotes must appear together.
-//! Lines in the frontmatter count too, so `province: ashen` finds notes by a field's value.
+//! Lines in the frontmatter count too, so `province: aspen` finds notes by a field's value.
 
 use crate::Vault;
 
@@ -67,7 +67,7 @@ pub fn search(vault: &Vault, query: &str, limit: usize) -> Vec<Hit> {
     hits
 }
 
-/// `s` lowercased without apostrophes, so "doesnt" finds "doesn't" and "lions" finds "Lion's";
+/// `s` lowercased without apostrophes, so "doesnt" finds "doesn't" and "larks" finds "Lark's";
 /// with, for each byte of the result, the byte in `s` it came from.
 pub(crate) fn fold(s: &str) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(s.len());
@@ -410,18 +410,18 @@ mod tests {
     fn link_in_line_skips_links_and_escapes_tables() {
         assert_eq!(
             link_in_line(
-                "see [[Lion's Rest]] and Lion's Rest",
-                "Lion's Rest",
-                "Lion's Rest"
+                "see [[Lark's Rest]] and Lark's Rest",
+                "Lark's Rest",
+                "Lark's Rest"
             )
             .as_deref(),
-            Some("see [[Lion's Rest]] and [[Lion's Rest]]")
+            Some("see [[Lark's Rest]] and [[Lark's Rest]]")
         );
         assert_eq!(
-            link_in_line("| Old Lion | x |", "Old Lion", "Unimus").as_deref(),
-            Some("| [[Unimus\\|Old Lion]] | x |")
+            link_in_line("| Old Lark | x |", "Old Lark", "Ulbert").as_deref(),
+            Some("| [[Ulbert\\|Old Lark]] | x |")
         );
-        assert_eq!(link_in_line("[[Vialux]] only", "Vialux", "Vialux"), None);
+        assert_eq!(link_in_line("[[Vellow]] only", "Vellow", "Vellow"), None);
     }
 
     #[test]
@@ -446,18 +446,18 @@ mod tests {
 
     #[test]
     fn apostrophes_dont_count() {
-        assert_eq!(fold("Lion’s Rest").0, "lions rest");
-        let (f, from) = fold("Kamran's DOESN'T");
-        assert_eq!(f, "kamrans doesnt");
-        assert_eq!(from[f.find("doesnt").unwrap()], "Kamran's ".len());
-        assert_eq!(terms("doesn't \"Lion's Rest\""), vec!["doesnt", "lions rest"]);
+        assert_eq!(fold("Lark’s Rest").0, "larks rest");
+        let (f, from) = fold("Marlin's DOESN'T");
+        assert_eq!(f, "marlins doesnt");
+        assert_eq!(from[f.find("doesnt").unwrap()], "Marlin's ".len());
+        assert_eq!(terms("doesn't \"Lark's Rest\""), vec!["doesnt", "larks rest"]);
     }
 
     #[test]
     fn terms_keep_quoted_phrases() {
         assert_eq!(
-            terms(r#"Lion "ashen plains"  gate"#),
-            vec!["lion", "ashen plains", "gate"]
+            terms(r#"Lark "aspen plains"  gate"#),
+            vec!["lark", "aspen plains", "gate"]
         );
         assert_eq!(terms("  "), Vec::<String>::new());
     }
@@ -469,16 +469,16 @@ mod tests {
         std::fs::create_dir_all(root.join("docs")).unwrap();
         std::fs::write(
             root.join("docs/A.md"),
-            "---\nprovince: \"[[Ashen Plains]]\"\n---\n# A\nThe old gate of the Ashen Plains.\n",
+            "---\nprovince: \"[[Aspen Plains]]\"\n---\n# A\nThe old gate of the Aspen Plains.\n",
         )
         .unwrap();
         std::fs::write(root.join("docs/B.md"), "# B\nA gate.\n").unwrap();
         let v = Vault::open(&root).unwrap();
         let a = v.index_of("A.md").unwrap();
-        let hits = search(&v, "ashen gate", 10);
+        let hits = search(&v, "aspen gate", 10);
         assert_eq!(hits.len(), 1);
         assert_eq!((hits[0].note, hits[0].line), (a, 5));
-        let hits = search(&v, "province: ashen", 10);
+        let hits = search(&v, "province: aspen", 10);
         assert_eq!((hits[0].note, hits[0].line), (a, 2));
         assert_eq!(search(&v, "gate", 1).len(), 1);
         let long = format!("{} needle {}", "x".repeat(300), "y".repeat(300));
@@ -491,11 +491,11 @@ mod tests {
 
     #[test]
     fn readable_snippets() {
-        assert_eq!(readable("| [[Medani]] | ✓ | | ✓ |"), "Medani · ✓ · ✓");
+        assert_eq!(readable("| [[Marlow]] | ✓ | | ✓ |"), "Marlow · ✓ · ✓");
         assert_eq!(readable("|---|:--:|"), "|---|:--:|");
         assert_eq!(
-            readable("- **Founded** by [[Unimus - First Emperor|Unimus]] of [[Pyrosia#Past]]"),
-            "Founded by Unimus of Pyrosia"
+            readable("- **Founded** by [[Ulbert - Second Son|Ulbert]] of [[Pelmoor#Past]]"),
+            "Founded by Ulbert of Pelmoor"
         );
         assert_eq!(readable("> said [[A]]"), "said A");
         assert_eq!(readable("plain words"), "plain words");
@@ -507,27 +507,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("docs")).unwrap();
         std::fs::write(
-            root.join("docs/Lion's Rest.md"),
-            "---\naliases: [The Den City]\n---\n# Lion's Rest\n",
+            root.join("docs/Lark's Rest.md"),
+            "---\naliases: [The Den City]\n---\n# Lark's Rest\n",
         )
         .unwrap();
         std::fs::write(
             root.join("docs/B.md"),
-            "---\nprovince: Lion's Rest\n---\n# Lion's Rest roads\nThe road to [[Lion's Rest]] is long.\nTraders reach lion's rest by noon.\nSome call it the den city.\n> ```mermaid\n> A[Lion's Rest]\n> ```\n",
+            "---\nprovince: Lark's Rest\n---\n# Lark's Rest roads\nThe road to [[Lark's Rest]] is long.\nTraders reach lark's rest by noon.\nSome call it the den city.\n> ```mermaid\n> A[Lark's Rest]\n> ```\n",
         )
         .unwrap();
         let v = Vault::open(&root).unwrap();
-        let a = v.index_of("Lion's Rest.md").unwrap();
+        let a = v.index_of("Lark's Rest.md").unwrap();
         let m = unlinked_mentions(&v, a, 10);
         let lines: Vec<usize> = m.iter().map(|m| m.hit.line).collect();
         assert_eq!(lines, vec![6, 7]);
-        assert_eq!(m[0].said, "lion's rest");
+        assert_eq!(m[0].said, "lark's rest");
         assert_eq!(
-            link_in_line("Traders reach lion's rest by noon.", "lion's rest", "Lion's Rest").as_deref(),
-            Some("Traders reach [[Lion's Rest|lion's rest]] by noon.")
+            link_in_line("Traders reach lark's rest by noon.", "lark's rest", "Lark's Rest").as_deref(),
+            Some("Traders reach [[Lark's Rest|lark's rest]] by noon.")
         );
         assert_eq!(
-            link_in_line("See [[Lion's Rest]].", "Lion's Rest", "Lion's Rest"),
+            link_in_line("See [[Lark's Rest]].", "Lark's Rest", "Lark's Rest"),
             None
         );
     }

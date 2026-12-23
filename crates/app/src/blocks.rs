@@ -506,8 +506,8 @@ mod tests {
 
     #[test]
     fn a_click_finds_its_place_in_the_source() {
-        let source = "See [[Lion's Rest|the Rest]] and the **old** road.";
-        let drawn = "See [the Rest](lorewright:Lion's%20Rest) and the **old** road.";
+        let source = "See [[Lark's Rest|the Rest]] and the **old** road.";
+        let drawn = "See [the Rest](lorewright:Lark's%20Rest) and the **old** road.";
         let place = |word: &str| place_in(source, drawn, drawn.find(word).unwrap());
         assert_eq!(place("See"), 0);
         assert_eq!(place("Rest]"), source.find("Rest]]").unwrap());

@@ -1292,11 +1292,11 @@ mod tests {
 
     #[test]
     fn sections_written() {
-        let body = "# Kheros\n\n## Title\n- Overseer\n\n## Description\nOld words.\n\n### Youth\nYoung.\n\n## Notes\nEnd.\n";
+        let body = "# Kester\n\n## Title\n- Overseer\n\n## Description\nOld words.\n\n### Youth\nYoung.\n\n## Notes\nEnd.\n";
         let r = section_edit(body, Some("Description"), "New words.", Write::Replace);
         assert_eq!(
             r,
-            "# Kheros\n\n## Title\n- Overseer\n\n## Description\nNew words.\n\n## Notes\nEnd.\n"
+            "# Kester\n\n## Title\n- Overseer\n\n## Description\nNew words.\n\n## Notes\nEnd.\n"
         );
         let a = section_edit(body, Some("title"), "- Reeve\n", Write::Append);
         assert!(

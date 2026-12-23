@@ -1,7 +1,7 @@
 //! Tracing ties between notes, for people and for agents reasoning about the world: who is whose kin,
 //! how two notes are connected, who stands on which side, and where ties pull against each other.
 //!
-//! Everything here reads frontmatter links only (`house: "[[House Orien]]"`), both ways: a link from
+//! Everything here reads frontmatter links only (`house: "[[House Orrin]]"`), both ways: a link from
 //! A's `children` to B is also B's tie to A. Kin that is worked out (siblings, cousins, in-laws) and
 //! never stored is marked `derived`. Read-only; every answer names the notes and fields it used.
 
@@ -82,7 +82,7 @@ pub struct Tension {
     pub b: String,
     /// How a and b are tied (spouse, parent, sibling, friends).
     pub tie: String,
-    /// Why it pulls: "House Orien is a rival of House Vadalis".
+    /// Why it pulls: "House Orrin is a rival of House Vennick".
     pub why: String,
 }
 
@@ -433,16 +433,16 @@ mod tests {
             );
         };
         w(
-            "docs/Orien.md",
-            "---\ncomponents: [house]\nrival_factions:\n  - \"[[Vadalis]]\"\n---\n",
+            "docs/Orrin.md",
+            "---\ncomponents: [house]\nrival_factions:\n  - \"[[Vennick]]\"\n---\n",
         );
-        w("docs/Vadalis.md", "---\ncomponents: [house]\n---\n");
+        w("docs/Vennick.md", "---\ncomponents: [house]\n---\n");
         person("Old", "children:\n  - \"[[Ann]]\"\n  - \"[[Bo]]\"\n");
-        person("Ann", "house: \"[[Orien]]\"\nchildren:\n  - \"[[Cy]]\"\n");
-        person("Bo", "house: \"[[Orien]]\"\nspouse: \"[[Vi]]\"\n");
+        person("Ann", "house: \"[[Orrin]]\"\nchildren:\n  - \"[[Cy]]\"\n");
+        person("Bo", "house: \"[[Orrin]]\"\nspouse: \"[[Vi]]\"\n");
         person(
             "Vi",
-            "house: \"[[Vadalis]]\"\nchildren:\n  - \"[[Di]]\"\nspouse: \"[[Bo]]\"\n",
+            "house: \"[[Vennick]]\"\nchildren:\n  - \"[[Di]]\"\nspouse: \"[[Bo]]\"\n",
         );
         person("Cy", "");
         person("Di", "parents:\n  - \"[[Bo]]\"\n");
@@ -467,13 +467,13 @@ mod tests {
                 .iter()
                 .any(|t| t.dir == "derived" && t.field == "aunt or uncle" && t.note == "Bo")
         );
-        let p = g.path(id("Cy"), id("Vadalis"), None).unwrap();
-        assert_eq!(p.last().unwrap().to, "Vadalis");
+        let p = g.path(id("Cy"), id("Vennick"), None).unwrap();
+        assert_eq!(p.last().unwrap().to, "Vennick");
         let t = g.tensions();
         assert!(
-            t.iter().any(|x| x.tie == "spouse" && x.why.contains("Orien")),
+            t.iter().any(|x| x.tie == "spouse" && x.why.contains("Orrin")),
             "{t:?}"
         );
-        assert!(g.members(id("Orien")).contains(&id("Ann")));
+        assert!(g.members(id("Orrin")).contains(&id("Ann")));
     }
 }

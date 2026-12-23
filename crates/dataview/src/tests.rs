@@ -7,15 +7,15 @@ use super::*;
 const NOTES: &[(&str, &str)] = &[
     (
         "Languages/Orcish.md",
-        "---\ntags:\n  - language\n  - spoken/orc\nlanguage-family: \"[[Natsugen]]\"\nspoken-by:\n  - \"[[Orc]]\"\n  - \"[[Goblin]]\"\nage: 900\ncreated: '2023-06-18'\nscript: ''\n---\n\n# Orcish\n\nRitual tongue. See [[Orc]].\n",
+        "---\ntags:\n  - language\n  - spoken/orc\nlanguage-family: \"[[Nettlish]]\"\nspoken-by:\n  - \"[[Orc]]\"\n  - \"[[Goblin]]\"\nage: 900\ncreated: '2023-06-18'\nscript: ''\n---\n\n# Orcish\n\nRitual tongue. See [[Orc]].\n",
     ),
     (
-        "Languages/Roots/Natsugen.md",
+        "Languages/Roots/Nettlish.md",
         "---\ntags: [language]\nspoken-by: []\nage: 2000\ncreated: 2024-01-05\n---\nThe old one. #ancient\n",
     ),
     (
         "People/Orc.md",
-        "---\ncomponents: [race]\naliases: [Green | Folk]\n---\n**Home Town**:: [[Pyrosia]]\n%% secret:: [[Natsugen]] %%\nLives long [lifespan:: 60] years.\n",
+        "---\ncomponents: [race]\naliases: [Green | Folk]\n---\n**Home Town**:: [[Pelmoor]]\n%% secret:: [[Nettlish]] %%\nLives long [lifespan:: 60] years.\n",
     ),
     (
         "Story/Session.md",
@@ -60,7 +60,7 @@ fn value(e: &str) -> String {
 
 #[test]
 fn the_languages_table() {
-    // Renascitur's own query, spaces and all.
+    // A query from a real vault, spaces and all.
     let t = ask(
         " TABLE WITHOUT ID file.link as Language, spoken-by, language-family, script, nothing FROM #language ",
     );
@@ -68,8 +68,8 @@ fn the_languages_table() {
         t,
         "| Language | spoken-by | language-family | script | nothing |\n\
          | --- | --- | --- | --- | --- |\n\
-         | [[Orcish]] | [[Orc]], [[Goblin]] | [[Natsugen]] |  | - |\n\
-         | [[Natsugen]] |  | - | - | - |"
+         | [[Orcish]] | [[Orc]], [[Goblin]] | [[Nettlish]] |  | - |\n\
+         | [[Nettlish]] |  | - | - | - |"
     );
 }
 
@@ -80,7 +80,7 @@ fn tables_sort_filter_and_count() {
     );
     assert_eq!(
         t,
-        "| File (1) | How \\| old |\n| --- | --- |\n| [[Natsugen]] | 2000 |"
+        "| File (1) | How \\| old |\n| --- | --- |\n| [[Nettlish]] | 2000 |"
     );
     assert_eq!(ask("table age where age > 5000"), "*No results for this query.*");
 }
@@ -95,24 +95,24 @@ fn sources() {
     assert_eq!(l("#spoken"), "[[Orcish]]");
     assert_eq!(l("#spoke"), "*No results for this query.*");
     assert_eq!(l("#language and -#ancient"), "[[Orcish]]");
-    assert_eq!(l("\"docs/People\" or #ancient"), "[[Natsugen]] [[Orc]]");
+    assert_eq!(l("\"docs/People\" or #ancient"), "[[Nettlish]] [[Orc]]");
     assert_eq!(l("\"People/Orc\""), "[[Orc]]");
     // A link inside a comment doesn't count.
-    assert_eq!(l("[[Natsugen]]"), "[[Orcish]]");
+    assert_eq!(l("[[Nettlish]]"), "[[Orcish]]");
     assert_eq!(l("[[Orc]] and !\"Story\""), "[[Orcish]]");
-    assert_eq!(l("outgoing([[Orcish]])"), "[[Natsugen]] [[Orc]]");
-    assert_eq!(l("outgoing([[]])"), "[[Natsugen]] [[Orc]]");
+    assert_eq!(l("outgoing([[Orcish]])"), "[[Nettlish]] [[Orc]]");
+    assert_eq!(l("outgoing([[]])"), "[[Nettlish]] [[Orc]]");
 }
 
 #[test]
 fn lists_and_groups() {
     assert_eq!(
         ask("LIST spoken-by FROM #language"),
-        "- [[Orcish]]:\n    - [[Orc]]\n    - [[Goblin]]\n- [[Natsugen]]:"
+        "- [[Orcish]]:\n    - [[Orc]]\n    - [[Goblin]]\n- [[Nettlish]]:"
     );
     assert_eq!(
         ask("LIST rows.file.link FROM \"Languages\" or \"People\" GROUP BY split(file.folder, \"/\")[0]"),
-        "- Languages:\n    - [[Orcish]]\n    - [[Natsugen]]\n- People:\n    - [[Orc]]"
+        "- Languages:\n    - [[Orcish]]\n    - [[Nettlish]]\n- People:\n    - [[Orc]]"
     );
     assert_eq!(
         ask(
@@ -152,7 +152,7 @@ fn tasks_keep_their_place() {
 fn fields_written_in_the_text() {
     assert_eq!(
         ask("TABLE home-town, lifespan, secret FROM \"People\""),
-        "| File (1) | home-town | lifespan | secret |\n| --- | --- | --- | --- |\n| [[Orc]] | [[Pyrosia]] | 60 | - |"
+        "| File (1) | home-town | lifespan | secret |\n| --- | --- | --- | --- |\n| [[Orc]] | [[Pelmoor]] | 60 | - |"
     );
 }
 
@@ -164,7 +164,7 @@ fn expressions() {
         ("-age", "-900"),
         ("this.file.name + \"!\"", "Orcish!"),
         ("language-family.age", "2000"),
-        ("[[Natsugen]] = language-family", "true"),
+        ("[[Nettlish]] = language-family", "true"),
         ("spoken-by[0]", "[[Orc]]"),
         ("contains(spoken-by, [[Orc]])", "true"),
         ("contains(file.tags, \"#spoken\")", "true"),
@@ -172,7 +172,7 @@ fn expressions() {
         ("file.etags", "#language, #spoken/orc"),
         ("file.inlinks", ""),
         ("[[Orc]].file.inlinks", "[[Orcish]]"),
-        ("file.outlinks", "[[Natsugen]], [[Orc]], [[Goblin]]"),
+        ("file.outlinks", "[[Nettlish]], [[Orc]], [[Goblin]]"),
         ("created", "June 18, 2023"),
         (
             "dateformat(created, \"yyyy-MM-dd EEE 'at' W\")",
@@ -233,12 +233,12 @@ fn blocks_in_a_note() {
     let d = |md: &str| draw(md, &v, Some(0));
     assert_eq!(
         d("Before\n```dataview\nLIST FROM #ancient\n```\nAfter `= this.age` and `= 5` and `==`.\n"),
-        "Before\n\n- [[Natsugen]]\n\nAfter 900 and `= 5` and `==`.\n"
+        "Before\n\n- [[Nettlish]]\n\nAfter 900 and `= 5` and `==`.\n"
     );
     // In a callout the answer stays in it.
     assert_eq!(
         d("> [!info] Old\n> ```dataview\n> LIST FROM #ancient\n> ```\n"),
-        "> [!info] Old\n> \n> - [[Natsugen]]\n> \n"
+        "> [!info] Old\n> \n> - [[Nettlish]]\n> \n"
     );
     let bad = d("```dataview\nLIST FROM nowhere\n```");
     assert!(

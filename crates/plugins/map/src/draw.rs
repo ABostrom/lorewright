@@ -210,7 +210,7 @@ pub fn maps_telling(
             "(Map, then Edit map), not here. Needs the Leaflet community plugin.".into(),
             String::new(),
             "```leaflet".into(),
-            "id: renascita-world".into(),
+            "id: world-map".into(),
             format!(
                 "image: [[{}]]",
                 files.image.file_name().unwrap_or_default().to_string_lossy()

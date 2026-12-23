@@ -267,16 +267,16 @@ mod tests {
 
     #[test]
     fn note_embeds_quote_the_opening() {
-        let body = "# Port Ardere\n- [[Ashen Plains]]\n\nA harbour of [[Ash]] and salt.\nMore of it.\n\n## Trade\nFish.\n";
+        let body = "# Port Arnley\n- [[Aspen Plains]]\n\nA harbour of [[Ash]] and salt.\nMore of it.\n\n## Trade\nFish.\n";
         let md = to_markdown_with(
-            "![[Port Ardere]]\n![[Port Ardere#Trade]]",
+            "![[Port Arnley]]\n![[Port Arnley#Trade]]",
             &|_| None,
-            &|n| (n == "Port Ardere").then(|| ("Port Ardere".to_string(), body.to_string())),
+            &|n| (n == "Port Arnley").then(|| ("Port Arnley".to_string(), body.to_string())),
             &|_| true,
         );
         assert_eq!(
             md,
-            "> **[Port Ardere](lorewright:Port%20Ardere)**\n>\n> A harbour of [Ash](lorewright:Ash) and salt. More of it.\n> **[Port Ardere › Trade](lorewright:Port%20Ardere#Trade)**\n>\n> Fish."
+            "> **[Port Arnley](lorewright:Port%20Arnley)**\n>\n> A harbour of [Ash](lorewright:Ash) and salt. More of it.\n> **[Port Arnley › Trade](lorewright:Port%20Arnley#Trade)**\n>\n> Fish."
         );
     }
 
@@ -294,14 +294,14 @@ mod tests {
 
     #[test]
     fn links_round_trip() {
-        let md = to_markdown("See [[Lion's Rest|the Rest]] and [[Ember Peaks (range)]] %%hidden%%.");
+        let md = to_markdown("See [[Lark's Rest|the Rest]] and [[Elder Peaks (range)]] %%hidden%%.");
         assert_eq!(
             md,
-            "See [the Rest](lorewright:Lion's%20Rest) and [Ember Peaks (range)](lorewright:Ember%20Peaks%20%28range%29) ."
+            "See [the Rest](lorewright:Lark's%20Rest) and [Elder Peaks (range)](lorewright:Elder%20Peaks%20%28range%29) ."
         );
         assert_eq!(
-            target_of("lorewright:Ember%20Peaks%20%28range%29").unwrap(),
-            "Ember Peaks (range)"
+            target_of("lorewright:Elder%20Peaks%20%28range%29").unwrap(),
+            "Elder Peaks (range)"
         );
     }
 }

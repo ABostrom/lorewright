@@ -29,7 +29,7 @@ Every line holding all the words, with its note and heading; "two words" in quot
 | `--body` | only the text, not frontmatter fields |
 | `--limit <n>` | at most n lines (default 60) |
 
-Lines come grouped by note, the best match first, each under the heading it sits beneath; a frontmatter hit shows as its field. Apostrophes don't matter: lions finds Lion's. When no line has all the words, up to ten notes that come nearest follow instead (`close` in the JSON, never in `hits`): there word endings don't matter and small typos are forgiven, so a half-remembered description will do. Use it for prose nothing links to; `refs` and `chains` for how notes are tied.
+Lines come grouped by note, the best match first, each under the heading it sits beneath; a frontmatter hit shows as its field. Apostrophes don't matter: larks finds Lark's. When no line has all the words, up to ten notes that come nearest follow instead (`close` in the JSON, never in `hits`): there word endings don't matter and small typos are forgiven, so a half-remembered description will do. Use it for prose nothing links to; `refs` and `chains` for how notes are tied.
 %% help: end %%
 
 ## Examples
