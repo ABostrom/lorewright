@@ -12,10 +12,10 @@ from .tasks import FAMILIES
 
 LW = "lorewright-text"  # the Lorewright arm the ratios are taken against (set in build)
 LEVELS = ["simple", "multi-hop", "vault-wide"]
-ARMS = ["lorewright-text", "lorewright", "saved-script", "one-off", "grep", "naive-grep", "talon"]
+ARMS = ["lorewright-text", "lorewright", "saved-script", "one-off", "grep", "naive-grep"]
 LABELS = {"lorewright-text": "Lorewright (text)", "lorewright": "Lorewright (JSON)",
           "saved-script": "saved script", "one-off": "one-off script",
-          "grep": "link-aware grep", "naive-grep": "literal grep", "talon": "talon"}
+          "grep": "link-aware grep", "naive-grep": "literal grep"}
 RIVALS = ["saved-script", "one-off", "grep"]  # the methods Lorewright's cost is compared with, strongest first
 
 
@@ -168,7 +168,7 @@ def over_problems(rows, arms, out):
            "![Critical difference diagram, cost](cd-cost.svg)", ""]
     if LW in arms and len(arms) > 1:
         wdl = []
-        for other in [o for o in ("saved-script", "one-off", "grep", "naive-grep", "talon") if o in arms]:
+        for other in [o for o in ("saved-script", "one-off", "grep", "naive-grep") if o in arms]:
             for name, metric, hb in [("accuracy", "f1", True), ("cost", "tokens", False)]:
                 tab = ranks.problems(rows, [LW, other], metric)
                 w, d, l_ = ranks.win_draw_loss(list(tab.values()), LW, other, hb)
