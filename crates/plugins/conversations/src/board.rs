@@ -230,7 +230,7 @@ impl Card {
         let face = |s: Shape| s.key(key).prop("rounded", PILL / 2.).prop("scales", true);
         let (a, b) = (at(PAD, y), at(PAD + width, y + PILL));
         let fill = if hue == "muted" { "hover" } else { hue };
-        let opacity = if hue == "muted" { 1. } else { 0.16 };
+        let opacity = if hue == "muted" { 1. } else { 0.12 };
         self.shapes
             .push(face(rect(a, b)).fill(fill).size(0.).prop("opacity", opacity));
         let edge = if hue == "muted" { "border" } else { hue };
@@ -321,7 +321,7 @@ fn said(card: &mut Card, l: &Line, look: &Look) {
             s.props.set("italic", true);
         }
         for s in &mut card.shapes[back..] {
-            s.props.set("opacity", 0.6);
+            s.props.set("opacity", 0.85);
         }
     } else {
         card.paragraph(&l.text, "text", &key);
