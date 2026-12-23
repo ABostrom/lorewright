@@ -1,4 +1,4 @@
-//! Obsidian's callouts (`> [!note] Title`, `[!note]-` folded, `[!note]+` open) in a text view: a box
+//! Callouts (`> [!note] Title`, `[!note]-` folded, `[!note]+` open) in a text view: a box
 //! in the callout's colour, under a title that folds it. [`split`] takes them out of the Markdown
 //! and [`dress`] draws them.
 
@@ -154,7 +154,7 @@ struct Look {
     icon: &'static str,
 }
 
-/// A plugin's own kind (`[!truth]`) has the look the plugin gives it, and Obsidian's have theirs in
+/// A plugin's own kind (`[!truth]`) has the look the plugin gives it, and the usual ones have theirs in
 /// the theme's colours. Any other wears `other`.
 fn look(kind: &str, other: Hsla, cx: &App) -> Look {
     let t = cx.theme();

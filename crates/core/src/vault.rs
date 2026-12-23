@@ -38,8 +38,12 @@ pub enum Target {
     Note(usize),
 }
 
-/// Hidden folders never hold notes: `.obsidian` is Obsidian's, `.trash` what was deleted, `.claude` and
-/// `.agents` an agent's skills.
+/// The settings folder another Markdown app keeps in a vault. Lorewright never reads what is in it and
+/// never writes there; it only looks whether the folder is there.
+pub const OTHER_APP: &str = ".obsidian";
+
+/// Hidden folders never hold notes: [`OTHER_APP`] is another app's, `.trash` what was deleted, `.claude`
+/// and `.agents` an agent's skills.
 fn is_hidden(name: &str) -> bool {
     name.starts_with('.')
 }
@@ -68,8 +72,8 @@ fn notes_in_docs(root: &Path, docs: &Path) -> bool {
     if root.join(".types").is_dir() {
         return true;
     }
-    // Obsidian keeps its own folder at the top of a vault. Only whether it is there is looked at.
-    if root.join(".obsidian").is_dir() && !docs.join(".obsidian").is_dir() {
+    // Another app keeps its own folder at the top of a vault. Only whether it is there is looked at.
+    if root.join(OTHER_APP).is_dir() && !docs.join(OTHER_APP).is_dir() {
         return false;
     }
     let is_note = |e: &walkdir::DirEntry| e.path().extension().is_some_and(|x| x == "md");
@@ -88,7 +92,7 @@ fn shown_files(folder: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
         .filter(|e| e.file_type().is_file())
 }
 
-/// The notes by name. Where some share one, a note at the top of the vault comes first, as in Obsidian,
+/// The notes by name. Where some share one, a note at the top of the vault comes first,
 /// and the rest go by their paths: a vault being changed must answer as it will once it is read again.
 fn by_name(notes: &[Note]) -> HashMap<String, Vec<usize>> {
     let mut out: HashMap<String, Vec<usize>> = HashMap::new();
@@ -313,13 +317,13 @@ impl Vault {
         hits.into_iter().flatten().map(|&i| &self.notes[i])
     }
 
-    /// Resolve a link target the way Obsidian does: an attachment by file name, else a note by name,
+    /// Resolve a link target: an attachment by file name, else a note by name,
     /// narrowed by any path given.
     pub fn resolve(&self, target: &str) -> Option<Target> {
         let base = target.rsplit(['/', '\\']).next().unwrap_or(target);
         let key = folded(base);
         // A dot in the name is not always an extension: `[[v1.2.0]]` or `[[Dr. Vel]]` name notes.
-        // An attachment by that file name wins, as in Obsidian; otherwise look for a note.
+        // An attachment by that file name wins; otherwise look for a note.
         if key.rfind('.').is_some_and(|i| i > 0 && &key[i..] != ".md") && self.files.contains(&key) {
             return Some(Target::File);
         }
@@ -663,8 +667,8 @@ fn load_all(docs: &Path, paths: &[PathBuf]) -> std::io::Result<Vec<Note>> {
 }
 
 /// Why `name` can't be a note's name, if it can't: it must work as a file name on Windows,
-/// macOS and Linux (the vault moves between them) and inside a `[[link]]`. Obsidian refuses the
-/// same characters.
+/// macOS and Linux (the vault moves between them) and inside a `[[link]]`. Other Markdown
+/// apps refuse the same characters.
 pub fn name_problem(name: &str) -> Option<String> {
     let name = name.trim();
     if name.is_empty() {
@@ -1033,22 +1037,16 @@ mod resolve_tests {
             }
             Vault::open(d.path()).unwrap().notes.len()
         };
+        let settings = format!("{}/app.json", super::OTHER_APP);
         assert_eq!(notes(&["docs/A.md", "README.md", "src/b.md"]), 1);
         assert_eq!(
             notes(&["docs/index.html", "Soup.md", "Mains/Pie.md"]),
             2,
             "a website"
         );
-        assert_eq!(
-            notes(&["docs/A.md", "B.md", ".obsidian/app.json"]),
-            2,
-            "one folder of many"
-        );
-        assert_eq!(notes(&["docs/A.md", "B.md", "docs/.obsidian/app.json"]), 1);
-        assert_eq!(
-            notes(&["docs/A.md", "B.md", ".obsidian/app.json", ".types/x.toml"]),
-            1
-        );
+        assert_eq!(notes(&["docs/A.md", "B.md", &settings]), 2, "one folder of many");
+        assert_eq!(notes(&["docs/A.md", "B.md", &format!("docs/{settings}")]), 1);
+        assert_eq!(notes(&["docs/A.md", "B.md", &settings, ".types/x.toml"]), 1);
         assert_eq!(
             notes(&["docs/A.md", "B.md", ".types/x.toml", ".lorewright/vault.toml"]),
             2

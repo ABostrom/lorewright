@@ -28,7 +28,7 @@ WORLD = REPO / "crates/starter/example"
 SKIP = re.compile(
     r"^lorewright (package|publish|pull|sync|status|versions|compare|restore|deleted|since|stale|pages"
     r"|uncovered|recall|stubs|word-count|import|export csv|types-rust|trace)\b"
-    r"|^lorewright export$|search-by-meaning|\.obsidian"
+    r"|^lorewright export$|search-by-meaning"
     r"|--root|<[a-z-]+>|\.\.\.|one-way-link:|fix \S+=|mark-draft|\\$"
     r"|^lorewright (handouts? (?!.*(--check|--html)).+|handouts --export)"
 )

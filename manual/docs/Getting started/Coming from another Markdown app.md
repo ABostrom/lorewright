@@ -1,7 +1,7 @@
 ---
 components: [guide]
 status: done
-summary: What carries over from an Obsidian vault, and what Lorewright adds
+summary: What carries over from another app's vault, and what Lorewright adds
 area: "[[Getting started]]"
 audience: writer
 uses:
@@ -11,11 +11,11 @@ uses:
   - "[[Undo and the journal]]"
 next: "[[Design your own traits]]"
 ---
-# Coming from Obsidian
+# Coming from another Markdown app
 
 ## Before you start
 
-Nothing to convert. Lorewright reads the same files, and leaves `.obsidian/` alone: keep both apps
+Nothing to convert. Lorewright reads the same files, and leaves the other app's settings folder alone: keep both
 open on one vault if you like. Lorewright notices changes made outside it and reloads.
 
 ## Steps
@@ -29,8 +29,8 @@ want. Notes you leave out stay as they are, and the checker doesn't count them a
 - Notes, folders, YAML frontmatter, `[[wikilinks]]` with `|display text` and `#heading` or `#^block`
   anchors, `![[embeds]]`, `aliases:`, `tags:` and `#tags`, callouts (`> [!note]`, folding with `-` and `+`), `==highlights==`, footnotes, maths (`$x^2$`) and
   `%% comments %%`. See [[Wikilinks]] and [[Callouts and comments]].
-- Templates: a trait can name the Obsidian template it came from ([[Templates]]).
-- The Timelines plugin's `aat-event-start-date` keys are read as dates ([[Dates]]).
+- Templates: a trait can name the template note it came from ([[Templates]]).
+- A Timelines plugin's `aat-event-start-date` keys are read as dates ([[Dates]]).
 
 **What is different**
 
@@ -48,8 +48,8 @@ want. Notes you leave out stay as they are, and the checker doesn't count them a
   sync and a website.
 - **Settings are the app's**, kept in the [[App settings folder]], not in the vault.
 
-**Obsidian things it doesn't do (yet)**: community plugins (Lorewright has its own
-[[Packages|plugins]]), DataviewJS (other [[Dataview queries]] work), and Canvas.
+**What it doesn't do (yet)**: other apps' plugins (Lorewright has its own [[Packages|plugins]]) and
+DataviewJS (other [[Dataview queries]] work). `.canvas` boards open with the [[Whiteboard]] plugin on.
 
 ## What next
 

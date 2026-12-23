@@ -26,7 +26,7 @@ search, but have no forms, no target checks and no trait filters, unless a world
 
 ```toml
 name = "settlement"                      # the trait's name, as components: writes it
-template = "templates/Settlement.md"     # optional: an Obsidian template (from the vault's root)
+template = "templates/Settlement.md"     # optional: a template note (from the vault's root)
 body = ["Overview", "History"]           # sections a new note starts with
 place = true                             # optional: these notes are places (see below)
 colour = "#86CF86"                       # optional: what links to these notes wear

@@ -10,6 +10,7 @@
 use lorewright_core::Schema;
 use lorewright_core::check::Level;
 use lorewright_core::hook::{Kind as HookKind, OnFailure, Point};
+use lorewright_core::vault::OTHER_APP;
 use lorewright_panel::{Dock, Slot, Takes};
 use serde::{Deserialize, Serialize};
 
@@ -595,7 +596,7 @@ fn folder_ok(f: &str) -> bool {
         && !f
             .split('/')
             .next()
-            .is_some_and(|p| p.eq_ignore_ascii_case(".git") || p.eq_ignore_ascii_case(".obsidian"))
+            .is_some_and(|p| p.eq_ignore_ascii_case(".git") || p.eq_ignore_ascii_case(OTHER_APP))
 }
 
 pub(crate) fn point_kind(word: &str) -> Option<HookKind> {

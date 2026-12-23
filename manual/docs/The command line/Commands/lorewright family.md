@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "A family chart as a mermaid block (Obsidian draws it)"
+summary: "A family chart as a mermaid block (many Markdown apps draw it)"
 area: "[[The command line]]"
 plugin: "[[Lineage]]"
 usage: "lorewright family <note> [--steps N]"
@@ -13,7 +13,7 @@ see_also:
 ---
 # lorewright family
 
-A family chart as a ```mermaid block (Obsidian draws it).
+A family chart as a ```mermaid block (many Markdown apps draw it).
 
 ## Usage
 
@@ -25,7 +25,7 @@ A family chart as a ```mermaid block (Obsidian draws it).
 | `<note>` | the person the chart is centred on |
 | `--steps <N>` | how many links out from them to draw (default 3) |
 
-Prints a ```mermaid block to paste into a note; Obsidian draws it, and Lorewright with the Diagrams plugin on.
+Prints a ```mermaid block to paste into a note; many Markdown apps draw it, and so does Lorewright with the Diagrams plugin on.
 %% help: end %%
 
 ## Examples

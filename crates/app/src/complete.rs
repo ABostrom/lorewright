@@ -88,7 +88,7 @@ pub fn outline(text: &str) -> Vec<Heading> {
     let above = text[..text.len() - body.len()].matches('\n').count();
     let own = |h: lorewright_core::note::Heading| {
         let title = h.title();
-        // Obsidian links to a heading by its text, so `## [[Elder Peaks]]` is `Elder Peaks`.
+        // A link names a heading by its text, so `## [[Elder Peaks]]` is `Elder Peaks`.
         let title = title.trim_end_matches('#').replace("[[", "").replace("]]", "");
         let title = title.split('|').next_back().unwrap_or("").trim().to_string();
         (!title.is_empty()).then_some(Heading {

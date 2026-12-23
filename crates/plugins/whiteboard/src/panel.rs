@@ -1006,7 +1006,7 @@ impl Panel for Whiteboard {
             }
             (_, Some(why)) => nothing(format!("{why}. It is left as it is.")).grow(),
             _ => column([
-                text("No boards yet. A board is a free canvas for notes, cards and arrows. It is kept as a .canvas file, which Obsidian opens too.")
+                text("No boards yet. A board is a free canvas for notes, cards and arrows. It is kept as a .canvas file, which other apps open too.")
                     .muted(),
                 row([button("new-first", "New board").icon("plus").style("primary")]),
             ])

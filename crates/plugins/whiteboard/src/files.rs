@@ -101,7 +101,7 @@ pub enum Leads {
     Nowhere,
 }
 
-/// The path of a file from the notes' folder, for one from the vault's. Obsidian may have either open.
+/// The path of a file from the notes' folder, for one from the vault's. Another app may have either open.
 fn from_notes<'a>(vault: &Vault, path: &'a str) -> &'a str {
     match vault.docs == vault.root {
         true => path,
@@ -140,7 +140,7 @@ pub fn leads(vault: &Vault, file: &str) -> Leads {
 
 /// Whether cards here name their files from the vault's folder (`docs/People/Edda.md`) or from the
 /// notes' (`People/Edda.md`): as this board does already, else as others do. That is the folder
-/// Obsidian has open, if it is used; without a clue it is the vault's.
+/// another app has open, if one is used; without a clue it is the vault's.
 fn with_docs(vault: &Vault, board: &Board) -> bool {
     if vault.docs == vault.root {
         return false;
@@ -274,7 +274,7 @@ fn moved(vault: &Vault, node: &Obj, pairs: &[(&str, &str)]) -> Option<String> {
     })
 }
 
-/// Cards whose note moved without the board being told lead to it by its path again, as Obsidian needs.
+/// Cards whose note moved without the board being told lead to it by its path again, as other apps need.
 pub fn mend(vault: &Vault, board: &mut Board) {
     let docs = vault.docs != vault.root;
     for n in &mut board.nodes {

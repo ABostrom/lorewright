@@ -17,7 +17,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 A vault is a folder. Notes live in its `docs/` folder when it has one, else anywhere in it.
 If your vault has a `docs/` folder that is only one of many, or that holds a website, write
 `notes = "."` in `.lorewright/vault.toml` and the whole folder is read. For a vault that comes from
-Obsidian, Lorewright works this out itself.
+another app, Lorewright can often work this out itself.
 Pictures and other files may sit anywhere in the folder (usually `images/` beside `docs/`).
 
 ## Details
@@ -31,7 +31,7 @@ Pictures and other files may sit anywhere in the folder (usually `images/` besid
 | `maps/` | the world map and maps of places ([[Map files]]) |
 | `exports/` | handouts and exports Lorewright writes on request (ignored by git) |
 
-Hidden folders (any whose name starts with a dot, `.obsidian` included) never hold notes. Nor are
+Hidden folders (any whose name starts with a dot) never hold notes. Nor are
 `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` notes when they sit at the top of a vault without a `docs/`
 folder: they are there for AI agents ([[Use Lorewright from scripts and agents]]).
 

@@ -11,7 +11,7 @@ see_also:
 
 ## In short
 
-Obsidian's callouts (`> [!note] Title`), folding ones included, and comments (`%% like this %%`) work as in Obsidian.
+Callouts (`> [!note] Title`), folding ones included, and comments (`%% like this %%`) work as in other Markdown apps.
 Some have a meaning of their own in Lorewright.
 
 ## Details
@@ -33,8 +33,8 @@ list or another callout shows a bold title instead of a box, with a small arrow 
 Inside a callout, `key:: value` lines are fields of the callout (the knowledge format uses them).
 
 The editor colours a callout type a plugin gives meaning to in that plugin's colour.
-[[lorewright callouts]] lists those types, and `lorewright callouts --css` prints a snippet for
-Obsidian's `.obsidian/snippets/` folder that colours them there too.
+[[lorewright callouts]] lists those types, and `lorewright callouts --css` prints a CSS
+snippet that colours them in other Markdown apps that take one.
 
 ## Examples
 

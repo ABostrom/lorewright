@@ -85,6 +85,8 @@ fn allowed(vault: &Vault, needs: &Needs, rel: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use lorewright_core::vault::OTHER_APP;
+
     use super::*;
 
     #[test]
@@ -115,10 +117,10 @@ mod tests {
             "../maps",
             "../README.md",
             "../Act two.canvas",
-            ".obsidian/x.canvas",
+            &format!("{OTHER_APP}/x.canvas"),
             "../../outside.md",
             "People/run.sh",
-            ".obsidian/x.md",
+            &format!("{OTHER_APP}/x.md"),
             "/etc/x.md",
             "C:/x.md",
             "a\\b.md",

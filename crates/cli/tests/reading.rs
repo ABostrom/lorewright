@@ -374,9 +374,9 @@ fn how_far_apart_two_notes_are() {
     );
 }
 
-/// The real `Mill.md` next to a note named `Mill.md` (`Mill.md.md`), and Markdown links as Obsidian has them.
+/// The real `Mill.md` next to a note named `Mill.md` (`Mill.md.md`), and Markdown links without their `.md`.
 #[test]
-fn markdown_links_lead_where_obsidian_says() {
+fn markdown_links_lead_to_their_notes() {
     let v = Vault::new();
     v.put("docs/Hills/Three Oaks.md", "Trees.\n");
     v.put("docs/Mill.md", "The mill.\n");

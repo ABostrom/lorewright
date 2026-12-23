@@ -3,7 +3,7 @@
 //! here, so a secret is kept the same way everywhere, and a plugin can add a kind
 //! of secret without any of them knowing its markup.
 //!
-//! [`blocks`] finds a body's callouts and sections the way Obsidian reads them (inside quotes, not
+//! [`blocks`] finds a body's callouts and sections as a Markdown app reads them (inside quotes, not
 //! inside code), so a plugin only says which ones are secret.
 
 use std::ops::Range;

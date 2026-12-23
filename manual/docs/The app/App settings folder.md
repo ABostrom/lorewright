@@ -27,7 +27,7 @@ Everything that is yours rather than the vault's:
 Plugins you installed are beside it, in `%LOCALAPPDATA%\Lorewright\plugins` on Windows and
 `~/.local/share/Lorewright/plugins` on Linux ([[Packages]]).
 
-Nothing here is ever written into a vault, and `.obsidian` is never read.
+Nothing here is ever written into a vault, and another app's settings folder is never read.
 
 ## Format
 

@@ -1,6 +1,6 @@
-//! The board as its file has it: JSON Canvas (<https://jsoncanvas.org>), the open format of Obsidian's
+//! The board as its file has it: JSON Canvas (<https://jsoncanvas.org>), the open format of
 //! `.canvas` files. Whatever this doesn't know is kept, in its place, and a board is written the way
-//! Obsidian writes one, a card to a line, so that a change shows as the lines it changed.
+//! other apps write one, a card to a line, so that a change shows as the lines it changed.
 
 use std::fmt;
 
@@ -322,7 +322,7 @@ pub struct Board {
 }
 
 impl Board {
-    /// A file with nothing in it is an empty board, as Obsidian makes them.
+    /// A file with nothing in it is an empty board: some apps make them so.
     pub fn read(text: &str) -> Result<Board, String> {
         let text = text.trim_start_matches('\u{feff}');
         if text.trim().is_empty() {
@@ -422,7 +422,7 @@ impl Board {
         out
     }
 
-    /// An id nothing on the board has: sixteen letters, as Obsidian's are.
+    /// An id nothing on the board has: sixteen letters, as other apps make them.
     fn new_id(&self) -> String {
         use std::hash::{Hash, Hasher};
         let mut h = std::hash::DefaultHasher::new();
@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(to(90., 0., 200., 20.), None, "it can't hold that");
     }
 
-    /// As Obsidian writes one, with things of its own that this knows nothing of.
+    /// As another app writes one, with things of its own that this knows nothing of.
     const FILE: &str = "{\n\t\"nodes\":[\n\t\t{\"id\":\"g\",\"type\":\"group\",\"x\":-20,\"y\":-40,\"width\":600,\"height\":300,\"label\":\"All\"},\n\t\t{\"id\":\"a\",\"type\":\"text\",\"text\":\"One [[Mill]]\",\"x\":0,\"y\":0,\"width\":250,\"height\":60,\"color\":\"4\",\"styleAttributes\":{\"shape\":\"pill\"}},\n\t\t{\"id\":\"b\",\"type\":\"file\",\"file\":\"People/Edda.md\",\"x\":400,\"y\":0,\"width\":100,\"height\":100}\n\t],\n\t\"edges\":[\n\t\t{\"id\":\"e\",\"fromNode\":\"a\",\"fromSide\":\"right\",\"toNode\":\"b\",\"toSide\":\"left\"}\n\t],\n\t\"metadata\":{\"version\":\"1.0-1.0\"}\n}";
 
     #[test]

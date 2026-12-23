@@ -809,7 +809,7 @@ pub fn vault_name(root: &Path) -> Option<String> {
 
 const SKILL_HEAD: &str = r#"---
 name: lorewright
-description: Read, search, link and edit a Lorewright vault (an Obsidian-style wiki of typed Markdown notes@under@, with schemas in .types/) through the `lorewright` command line. Use it for any question about the vault's notes (@about@) and for every change to them.
+description: Read, search, link and edit a Lorewright vault (a wiki of typed Markdown notes with [[wikilinks]]@under@, with schemas in .types/) through the `lorewright` command line. Use it for any question about the vault's notes (@about@) and for every change to them.
 ---
 
 # Working in a Lorewright vault

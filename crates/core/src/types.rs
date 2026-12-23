@@ -41,7 +41,7 @@ pub struct Relation {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Trait {
     pub name: String,
-    /// The Obsidian template the trait came from, relative to the repo root.
+    /// The template note the trait came from, relative to the repo root.
     #[serde(default)]
     pub template: Option<String>,
     #[serde(default)]

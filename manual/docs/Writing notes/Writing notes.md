@@ -33,7 +33,7 @@ pages:
 ## Overview
 
 A note is a Markdown file. Its name is its file name, its frontmatter holds its fields, and its body
-is ordinary Markdown with Obsidian's additions. Lorewright edits it in the [[Note editor]], shows
+is ordinary Markdown with `[[wikilinks]]`, embeds and callouts. Lorewright edits it in the [[Note editor]], shows
 its fields as a form in [[Details]], and keeps every change in one undoable journal.
 
 ## Start here

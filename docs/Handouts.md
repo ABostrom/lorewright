@@ -16,7 +16,7 @@ picture or an HTML page. It never adds words: what prints is what the note says.
   callout titled "Behind the screen", `[!truth]` callouts, `%% comments %%`, the frontmatter and
   the `# Title` line.
 - Links print as their words. Embedded pictures go inside the page.
-- One newline is a line break, as Obsidian shows it. A last paragraph all in italics or bold is the
+- One newline is a line break. A last paragraph all in italics or bold is the
   signature: on the right in a letter.
 
 The builder reports what the text names that `reveals:` leaves out, and anything it names that the

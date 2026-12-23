@@ -21,6 +21,6 @@ puts it at the top of the note between `%% map: start %%` and `%% map: end %%`.
 
 - Never edit the block or the pictures by hand: the next build rewrites them.
 - `lorewright build --steps place-maps --note Harrowmouth` redraws one.
-- The same step writes `docs/World Map.md`, a note with a pin for every placed note, for
-  Obsidian's Leaflet plugin (`world-map`), and a report of places on the map with no note and notes
+- The same step writes `docs/World Map.md`, a note with a pin for every placed note, as a
+  `leaflet` block that a Leaflet plugin draws (`world-map`), and a report of places on the map with no note and notes
   whose `province` the map disagrees with (`map-report`).

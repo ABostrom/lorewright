@@ -11,7 +11,7 @@ use lorewright_core::Vault;
 /// a vault with none gets the first of these.
 const FOLDERS: &[&str] = &["images", "attachments", "assets", "media", "pictures"];
 
-/// What the preview, the website and Obsidian all show.
+/// What the preview, the website and other Markdown apps all show.
 const SHOWN: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp"];
 
 /// Kept as PNG instead: browsers don't show them.

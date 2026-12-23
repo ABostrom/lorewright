@@ -25,7 +25,7 @@ Work on dates across the vault.
 
 Copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in the world's own form.
 
-The old keys stay, for the Obsidian plugin
+The old keys stay, for a Timelines plugin that reads them
 
 *It changes the vault.*
 %% help: end %%

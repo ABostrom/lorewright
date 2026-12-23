@@ -64,7 +64,7 @@ const PROGRAMS: &[Program] = &[
     Program {
         importer: "markdown",
         name: "Markdown files",
-        how: "Choose a folder of .md files, such as an Obsidian vault.",
+        how: "Choose a folder of .md files, such as a vault from another Markdown app.",
     },
     Program {
         importer: "json",

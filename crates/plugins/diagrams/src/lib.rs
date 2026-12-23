@@ -1,9 +1,9 @@
 //! Diagrams: an experimental plugin, off by default, that draws ```` ```mermaid ```` blocks, so the same
-//! note shows the same picture here as in Obsidian and on GitHub. Flowcharts (`flowchart`, `graph`) and
+//! note shows the same picture here as in other Markdown apps and on GitHub. Flowcharts (`flowchart`, `graph`) and
 //! sequence diagrams; the other kinds stay as they are written, with a line that says so.
 //!
 //! It answers with a [`lorewright_drawing::Drawing`], so the app, the website and handouts each draw it in
-//! their own colours. A box with Obsidian's class `internal-link` opens the note it names.
+//! their own colours. A box with the class `internal-link` opens the note it names.
 
 mod chart;
 mod flow;
@@ -25,7 +25,7 @@ impl Plugin for Diagrams {
         Info::new(
             "diagrams",
             "Diagrams",
-            "flowcharts and sequence diagrams drawn from ```mermaid blocks, as Obsidian and GitHub draw them",
+            "flowcharts and sequence diagrams drawn from ```mermaid blocks, as GitHub and other Markdown apps draw them",
             Kind::Tool,
         )
         .experimental()

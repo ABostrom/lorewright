@@ -129,8 +129,8 @@ no two-way links added, so a sound source comes back sound. A name the vault has
 skipped, or with `--update` set over. The change is checked and journalled like any other:
 `--dry-run` shows the diff, and `lorewright undo` takes the whole import back.
 
-The importers of the `import` plugin (`crates/plugins/import`) are `markdown` (a folder of `.md` files, such as an Obsidian
-vault, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
+The importers of the `import` plugin (`crates/plugins/import`) are `markdown` (a folder of `.md` files, such as a vault
+from another app, keeping each file's frontmatter and folder; `--opt trait=<trait>` for files with no
 `components:`), `json` (`lore.json` from `lorewright export json`, so an export comes back in), `kanka`
 (a campaign's JSON export: links go in the fields the vault's traits have for them, the rest is written
 out in the note, and what Kanka hides goes behind the screen), `worldanvil` (a World Anvil world export
@@ -162,9 +162,9 @@ Markdown, with a say for the importer in what each link and picture becomes.
 ## Callout types
 
 `Plugin::callouts` names the callout types a plugin gives meaning to (`[!truth]`, `[!claim]`), with
-a label, a colour and a Lucide icon. The notes stay plain Markdown: Obsidian shows any callout type,
+a label, a colour and a Lucide icon. The notes stay plain Markdown: other apps show any callout type,
 and only the plugin reads meaning into it. The editor colours a known type in its plugin's colour,
-and `lorewright callouts --css` prints an Obsidian snippet that does the same there.
+and `lorewright callouts --css` prints a CSS snippet for other Markdown apps that does the same there.
 
 ## Visibility: what each audience may read
 
@@ -541,13 +541,13 @@ One at a time, each as its own change:
 | Timeline | view | moved: `crates/plugins/timeline`, the panel and the commands, over the model in `crates/calendar-model` (dates, ages, layout). Its `cli.rs` is the `timeline`, `when`, `between`, `alive`, `date` and `dates` commands, and the website's strip reads the same model without the plugin |
 | Task board | view | new, `crates/plugins/tasks` (id `tasks`, experimental, off by default): tasks as notes with a `task` trait, the board and list (Tasks), the open page's tasks (Page tasks), the `tasks` and `task` commands, two actions, two rules, the contract `lorewright.tasks` and the `board` block, for a board in a note. Its columns are a setting, which its `status` field takes its values from (`values_from`) |
 | System map | view | new, `crates/plugins/system-map` (id `system-map`, experimental, off by default): systems as notes (a `system` trait, or every page with `covers`), drawn as boxes, frames and arrows laid out by `crates/drawing`; the `systems` command and three rules. A list in a page's text puts words on the arrows. What is behind its code and what is still to be done come by contract from Code wiki and Task board, and it does without either |
-| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart Obsidian draws; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
+| Lineage | view | new, `crates/plugins/lineage`: the Family panel (Tree with in-laws and step-kin, a Kin list with friends and rivals, Tensions, a House tab listing a house by generation, and Succession: a title's holders in order with what each was to the last; Copy as Mermaid, and `lorewright family`, give the tree as a chart many Markdown apps draw; the Kin tab's Add a parent / child / spouse / friend writes both notes in one undoable change; secret ties, `parents:: [[X]]` or `spouse::` inside a `[!truth]` callout, count as kin and are marked "(secret)") |
 | Diagrams | tool | new, `crates/plugins/diagrams` (experimental, off by default): Mermaid flowcharts and sequence diagrams read by its own reader, laid out by `dugong` (a Rust port of dagre, the layout Mermaid uses) and drawn as canvas shapes by `crates/drawing` |
 | Tracing ties | tool | moved: `crates/plugins/ties` (the graph that was `core::kin`, and the CLI's `kin`, `relation`, `path`, `ties`, `sides` and `tensions`). Lineage asks for the ties by the contract `lorewright.ties`, so another plugin can say who is whose kin; with Ties off it reads them itself |
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Millford"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Conversations | view | new, `crates/plugins/conversations` (experimental, off by default): a branching conversation as an ordinary note with a `conversation` trait. `read.rs` takes the text apart, `hear.rs` follows everybody along every way at once to say who hears each line and what they always, or only sometimes, learn, and asks Knowledge what is true and what they already hold. The `conversations` and `conversation` commands and five rules. The Conversation panel is the board: `board.rs` sets it out with `crates/drawing` and draws it on the canvas, `side.rs` is what stands beside it, and `write.rs` changes the note's text and nothing round it. The format is on its page in the manual |
-| Whiteboard | view | new, `crates/plugins/whiteboard` (experimental, off by default): a free canvas of notes, cards, pictures and groups with arrows between them. A board is a `.canvas` file among the notes, in the open JSON Canvas format that Obsidian uses: `canvas.rs` reads and writes it, a card to a line, and keeps what it doesn't know. `files.rs` finds the boards and keeps cards on their notes at `note.renamed` and `note.moved`. The Whiteboard panel is `panel.rs`, drawn by `draw.rs` with `side.rs` beside it. The `whiteboards` and `whiteboard` commands and one rule |
+| Whiteboard | view | new, `crates/plugins/whiteboard` (experimental, off by default): a free canvas of notes, cards, pictures and groups with arrows between them. A board is a `.canvas` file among the notes, in the open JSON Canvas format: `canvas.rs` reads and writes it, a card to a line, and keeps what it doesn't know. `files.rs` finds the boards and keeps cards on their notes at `note.renamed` and `note.moved`. The Whiteboard panel is `panel.rs`, drawn by `draw.rs` with `side.rs` beside it. The `whiteboards` and `whiteboard` commands and one rule |
 | Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the same calendar file as the timeline, through `crates/calendar-model`. See [Calendar](Calendar.md) |
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, old and 2.0, the `gen` command, and putting made places on the maps, which it asks of whichever plugin answers `lorewright.places`). The engine stays in `lorewright-gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |
