@@ -19,7 +19,7 @@ use gpui_kit::*;
 use crate::pictures::{self, Picture};
 use crate::spelling::Spelling;
 use crate::state::drafts::{self, Clash};
-use crate::state::{Lore, LoreEvent, find_again, name_of};
+use crate::state::{Lore, LoreEvent, name_of};
 use crate::wikilinks;
 use lorewright_panel_view::callouts::{self, Folds};
 
@@ -437,8 +437,9 @@ impl NoteEditor {
 
     /// Where this panel's note is in the vault as it is now, if it's still there.
     fn own_path(&self, cx: &App) -> Option<String> {
-        let v = self.lore.read(cx).vault.as_ref()?;
-        Some(v.notes[find_again(v, self.rel.as_ref()?)?].rel.clone())
+        let lore = self.lore.read(cx);
+        let v = lore.vault.as_ref()?;
+        Some(v.notes[lore.where_now(v, self.rel.as_ref()?)?].rel.clone())
     }
 
     /// Find this panel's note again in a vault just read: by path, or by name if it moved. Its
@@ -460,6 +461,9 @@ impl NoteEditor {
                 if self.dirty(cx) {
                     self.schedule_save(cx);
                 }
+            }
+            None if self.rel.as_ref().is_some_and(|r| lore.on_its_way(r)) => {
+                self.lore.update(cx, |l, _| l.read_again())
             }
             None => self.load(None, window, cx),
         }
@@ -1075,8 +1079,13 @@ impl NoteEditor {
                 d.text.clone()
             }
             None => {
-                self.base = read_note(lore, rel);
-                self.base.clone().unwrap_or_default()
+                // As in `load`. With nothing left to save, what's shown is what the file last said.
+                let Some(text) = read_note(lore, rel) else {
+                    self.base = Some(self.agreed.clone());
+                    return self.lore.update(cx, |l, _| l.read_again());
+                };
+                self.base = Some(text.clone());
+                text
             }
         };
         if text == self.agreed {
@@ -1110,6 +1119,15 @@ impl NoteEditor {
     fn load(&mut self, rel: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         // Leaving a note saves it first.
         self.save_now(cx);
+        // Gone since the vault was read, by a rename perhaps. Shown empty, its next letter would make a new
+        // note by the old name, so wait for the vault to be read again.
+        let gone = rel.as_ref().is_some_and(|r| {
+            let lore = self.lore.read(cx);
+            !lore.drafts().contains_key(r) && read_note(lore, r).is_none()
+        });
+        if gone {
+            return self.lore.update(cx, |l, _| l.read_again());
+        }
         if rel != self.rel
             && let Some(m) = self.restore_mode.take()
         {

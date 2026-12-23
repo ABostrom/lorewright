@@ -90,6 +90,13 @@ impl std::fmt::Display for TxError {
     }
 }
 
+impl TxError {
+    /// Whether another program was changing the vault, so that the same change may go in a little later.
+    pub fn busy(&self) -> bool {
+        matches!(self, TxError::Io(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+    }
+}
+
 impl std::error::Error for TxError {}
 
 impl From<std::io::Error> for TxError {
@@ -522,7 +529,13 @@ impl Ready {
     /// Write the edits, or nothing if any file changed on disk since it was read. Runs no plugin
     /// code: telling them of the save is the caller's to do ([`hook::follow_up`]).
     pub fn write(self, journal: Option<&Journal>) -> Result<Committed, TxError> {
-        self.plan.write(journal)
+        self.plan.write(journal, Duration::from_secs(2))
+    }
+
+    /// [`write`](Ready::write), waiting at most `wait` for another program that is changing the vault
+    /// ([`TxError::busy`]).
+    pub fn write_within(self, journal: Option<&Journal>, wait: Duration) -> Result<Committed, TxError> {
+        self.plan.write(journal, wait)
     }
 }
 
@@ -575,11 +588,11 @@ fn put_edits(docs: &Path, edits: &[Edit]) -> Result<(), (std::io::Error, bool)> 
 }
 
 impl Plan {
-    fn write(self, journal: Option<&Journal>) -> Result<Committed, TxError> {
+    fn write(self, journal: Option<&Journal>, wait: Duration) -> Result<Committed, TxError> {
         let _writing = writing();
         let book = journal.map(|j| j.dir.clone()).or_else(|| self.book.clone());
         let book = book.map(|dir| Journal { dir });
-        let held = book.as_ref().map(|b| b.lock_file(Duration::from_secs(2)));
+        let held = book.as_ref().map(|b| b.lock_file(wait));
         let _held = held.transpose()?;
         if let Some(book) = &book {
             book.take_back(&self.docs)?;
@@ -816,6 +829,43 @@ impl Journal {
             file: Some(file),
             taken_back: None,
         })
+    }
+
+    /// Whether another program is writing a change of several notes at this moment, so that some are new and
+    /// some still old.
+    pub fn being_written(&self) -> bool {
+        self.unfinished().exists() && self.lock_file(Duration::ZERO).is_err()
+    }
+
+    /// Where the note that was at `rel` has been renamed or moved to since, one place after the other. Empty
+    /// if something else was done to it last. Looks at the newest few hundred changes.
+    pub fn moved_to(&self, rel: &str) -> Vec<String> {
+        let mut moves: Vec<Entry> = Vec::new();
+        for id in self.ids().into_iter().rev().take(300) {
+            let entry = std::fs::read(self.path(id)).ok();
+            let Some(entry) = entry.and_then(|b| serde_json::from_slice::<Entry>(&b).ok()) else {
+                continue;
+            };
+            let from_here = entry.moved.iter().any(|(from, _)| from == rel);
+            if !from_here && entry.edits.iter().any(|e| e.rel == rel) {
+                break;
+            }
+            if !entry.moved.is_empty() {
+                moves.push(entry);
+            }
+            if from_here {
+                let mut places = vec![rel.to_string()];
+                for entry in moves.iter().rev() {
+                    let last = places.last();
+                    if let Some((_, to)) = entry.moved.iter().find(|(from, _)| Some(from) == last) {
+                        places.push(to.clone());
+                    }
+                }
+                places.remove(0);
+                return places;
+            }
+        }
+        Vec::new()
     }
 
     /// Where a change is kept while it is being written.
@@ -1245,6 +1295,34 @@ mod tests {
     }
 
     /// A change is held to the text it was worked out from, not to what is there when it is planned.
+    #[test]
+    fn a_note_is_found_again_by_its_renames() {
+        let (root, vault) = temp_vault("moved-to");
+        let journal = Journal::open(root.join("journal")).unwrap();
+        let entry = |edits: &[&str], moved: &[(&str, &str)]| {
+            let edit = |r: &&str| Edit::new(*r, None, Some("x\n".into()));
+            let edits: Vec<Edit> = edits.iter().map(edit).collect();
+            let moved: Vec<_> = moved
+                .iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect();
+            // Of another file each time, so that no two fold into one.
+            journal.record("x", &edits, &moved).unwrap();
+        };
+        entry(&["A.md", "B.md"], &[("A.md", "B.md")]);
+        entry(&["C.md"], &[]);
+        entry(&["B.md", "D.md"], &[("B.md", "D.md")]);
+        assert_eq!(journal.moved_to("A.md"), ["B.md", "D.md"]);
+        assert!(journal.moved_to("C.md").is_empty() && journal.moved_to("Z.md").is_empty());
+        // Two that swapped names, each only once.
+        entry(&["C.md", "D.md"], &[("C.md", "D.md"), ("D.md", "C.md")]);
+        assert_eq!(journal.moved_to("A.md"), ["B.md", "D.md", "C.md"]);
+        // Another note by the old name since.
+        entry(&["A.md"], &[]);
+        assert!(journal.moved_to("A.md").is_empty());
+        assert!(!journal.being_written() && !vault.docs.join("Z.md").exists());
+    }
+
     #[test]
     fn a_change_cut_short_is_taken_back() {
         let (root, vault) = temp_vault("cut-short");

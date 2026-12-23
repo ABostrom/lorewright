@@ -264,6 +264,120 @@ fn a_change_underneath_is_settled_by_the_user(cx: &mut TestAppContext) {
     assert!(d.lore.read_with(d.cx, |l, _| l.drafts().is_empty()));
 }
 
+/// Another program changes other words of the note that is being typed in: both stay.
+#[gpui_kit::test]
+fn changes_in_different_places_are_put_together(cx: &mut TestAppContext) {
+    let mut d = desk("together", &[], cx);
+    let note = "---\nsize: town\n---\nA mill by [[B]], on the river.\n";
+    d.outside("A.md", Some(note));
+    d.cx.simulate_keystrokes("secondary-end up end");
+    d.type_(" Old");
+    let typed = note.replace("river.", "river. Old");
+    assert_eq!(d.shown(), typed);
+    let theirs = |t: &str| t.replace("town", "city").replace("[[B]]", "[[Lark's Rest]]");
+    d.outside("A.md", Some(&theirs(note)));
+    assert_eq!(d.clash("A.md"), None);
+    // The cursor is still behind the last word.
+    d.type_("er");
+    d.pause();
+    let both = theirs(&typed).replace("Old", "Older");
+    assert_eq!((d.shown(), d.disk("A.md")), (both.clone(), Some(both.clone())));
+
+    // The app didn't notice before the save did.
+    d.type_("!");
+    let theirs = both.replace("city", "hamlet");
+    std::fs::write(d.root.join("docs/A.md"), &theirs).unwrap();
+    d.pause();
+    let both = theirs.replace("Older", "Older!");
+    assert_eq!((d.shown(), d.disk("A.md")), (both.clone(), Some(both)));
+    assert!(d.lore.read_with(d.cx, |l, _| l.drafts().is_empty()));
+}
+
+/// Another program renames the note that is being typed in: the typing goes with it, and so does the window.
+#[gpui_kit::test]
+fn typing_follows_a_rename(cx: &mut TestAppContext) {
+    let mut d = desk("renamed", &[], cx);
+    std::fs::create_dir(d.root.join("docs/Old")).unwrap();
+    // A note by the old name elsewhere is not the one.
+    d.outside("Old/A.md", Some("another\n"));
+    d.type_("ab");
+    let journal = Journal::open(d.root.join("journal")).unwrap();
+    let root = d.root.clone();
+    let rename = |from: &str, to: &str| {
+        let vault = Vault::open(&root).unwrap();
+        let mut ops = Ops::new(&vault, None, "rename");
+        ops.rename(from, to, false).unwrap();
+        ops.plan()
+            .commit(lorewright_core::Gate::Warn, Some(&journal))
+            .unwrap();
+    };
+    rename("A.md", "Core");
+    rename("Core", "Heart");
+    d.lore.update(d.cx, |l, cx| l.reload_here(cx));
+    d.cx.run_until_parked();
+    d.type_("c");
+    d.pause();
+    assert_eq!(d.shown(), "abcone\n");
+    assert_eq!(d.disk("Heart.md").as_deref(), Some("abcone\n"));
+    assert_eq!((d.disk("A.md"), d.disk("Core.md")), (None, None));
+    assert_eq!(d.disk("Old/A.md").as_deref(), Some("another\n"));
+
+    // Renamed right after a save, before the app has noticed: what's shown stays, and the next letters go
+    // to the same note.
+    d.type_("d");
+    let i = d
+        .lore
+        .read_with(d.cx, |l, _| l.vault.as_ref().unwrap().index_of("Heart.md"));
+    d.pause();
+    rename("Heart", "Soul");
+    d.lore.update(d.cx, |l, cx| l.open_note(i.unwrap(), cx));
+    d.cx.run_until_parked();
+    d.type_("e");
+    d.lore.update(d.cx, |l, cx| l.reload_here(cx));
+    d.cx.run_until_parked();
+    d.type_("f");
+    d.pause();
+    assert_eq!(d.shown(), "abcdefone\n");
+    assert_eq!(d.disk("Soul.md").as_deref(), Some("abcdefone\n"));
+    assert_eq!(d.disk("Heart.md"), None);
+
+    // While its save waits for another program, too.
+    let lock = std::fs::File::create(d.root.join("journal/lock")).unwrap();
+    lock.lock().unwrap();
+    d.type_("g");
+    d.pause();
+    drop(lock);
+    rename("Soul", "Mind");
+    d.lore.update(d.cx, |l, cx| l.reload_here(cx));
+    d.type_("h");
+    d.pause();
+    d.pause();
+    assert_eq!(d.disk("Mind.md").as_deref(), Some("abcdefghone\n"));
+}
+
+/// Another program holds the vault: no key waits for it, and the text is saved once it lets go.
+#[gpui_kit::test]
+fn a_busy_vault_holds_up_no_typing(cx: &mut TestAppContext) {
+    let mut d = desk("busy", &[], cx);
+    let lock = std::fs::File::create(d.root.join("journal/lock")).unwrap();
+    lock.lock().unwrap();
+    for key in ["a", "b", "c"] {
+        d.type_(key);
+        let start = Instant::now();
+        d.pause();
+        assert!(start.elapsed() < KEY, "the window froze");
+    }
+    assert_eq!(d.disk("A.md").as_deref(), Some("one\n"));
+    // Should the app close now, the text is kept.
+    d.lore.update(d.cx, |l, cx| l.finish_saves(cx));
+    let kept = crate::state::drafts::kept(&d.root.join("journal/unsaved.json"));
+    assert_eq!(kept["A.md"].text, "abcone\n");
+    drop(lock);
+    d.pause();
+    assert_eq!(d.disk("A.md").as_deref(), Some("abcone\n"));
+    assert!(!d.root.join("journal/unsaved.json").exists());
+}
+
 #[gpui_kit::test]
 fn a_note_deleted_under_the_typing_can_be_kept(cx: &mut TestAppContext) {
     let mut d = desk("gone", &[], cx);

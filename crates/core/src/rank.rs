@@ -125,8 +125,11 @@ impl Index {
                     length += ix.add(i, key, 1.0) + ix.add(i, value, 1.0);
                 }
             }
-            for line in n.body.lines() {
-                let by = if line.starts_with('#') { IN_HEADING } else { 1.0 };
+            let mut heads = crate::note::headings(&n.body).into_iter().peekable();
+            for (k, line) in n.body.lines().enumerate() {
+                while heads.next_if(|h| h.line + h.lines <= k).is_some() {}
+                let heading = line.starts_with('#') || heads.peek().is_some_and(|h| h.has(k));
+                let by = if heading { IN_HEADING } else { 1.0 };
                 length += ix.add(i, line, by);
             }
             ix.lengths.push(length);
@@ -334,12 +337,14 @@ impl Index {
             Some(text) => (text.as_str(), 1),
             None => (n.body.as_str(), n.body_line),
         };
+        let heads = crate::note::headings(&n.body);
+        let title = |line: usize| line >= n.body_line && heads.iter().any(|h| h.has(line - n.body_line));
         let mut best: Option<((f32, bool), usize, &str)> = None;
         for (line, l) in (first..).zip(text.lines()) {
             if !l.contains(char::is_alphanumeric) {
                 continue;
             }
-            let plain = line >= n.body_line && !l.starts_with('#');
+            let plain = line >= n.body_line && !l.starts_with('#') && !title(line);
             let worth = (self.says(l, asked), plain);
             if best.is_none_or(|(b, ..)| worth > b) {
                 best = Some((worth, line, l));

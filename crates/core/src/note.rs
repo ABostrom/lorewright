@@ -14,31 +14,26 @@ static LINK: LazyLock<Regex> =
 /// openings are cut at a word, about 420 characters in.
 pub fn opening(body: &str, heading: Option<&str>) -> String {
     let body = COMMENT.replace_all(body, "");
-    let mut lines = body.lines();
+    let heads = headings(&body);
+    let mut start = 0;
     if let Some(h) = heading {
         let want = h.trim().to_lowercase();
-        for l in lines.by_ref() {
-            let t = l.trim_start();
-            let text = t
-                .trim_start_matches('#')
-                .trim()
-                .replace("[[", "")
-                .replace("]]", "")
-                .to_lowercase();
-            if t.starts_with('#') && text == want {
-                break;
-            }
-        }
+        let named = |h: &&Heading| {
+            let text = h.title().trim_end_matches('#').trim_end().to_lowercase();
+            text.replace("[[", "").replace("]]", "") == want
+        };
+        start = (heads.iter().find(named)).map_or(usize::MAX, |h| h.line + h.lines);
     }
     let mut para = Vec::new();
-    for l in lines {
+    for (k, l) in body.lines().enumerate().skip(start) {
         let t = l.trim();
-        if t.starts_with('#') && !para.is_empty() {
+        let title = t.starts_with('#') || heads.iter().any(|h| h.has(k));
+        if title && !para.is_empty() {
             break;
         }
         let not_prose =
             t.starts_with("- ") || t.starts_with("* ") || t.starts_with('|') || t.starts_with('>');
-        if t.is_empty() || t.starts_with('#') || t.starts_with("![[") || not_prose {
+        if t.is_empty() || title || t.starts_with("![[") || not_prose {
             if !para.is_empty() {
                 break;
             }
@@ -437,6 +432,108 @@ fn without_code(text: &str) -> String {
     )
 }
 
+/// A heading: `## Trade`, or a paragraph underlined with `===` (level 1) or `---` (level 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Heading<'a> {
+    /// The line it starts on, counted from 0 in the text given.
+    pub line: usize,
+    /// How many lines it takes: 1, or for an underlined one its text and the underline.
+    pub lines: usize,
+    pub level: usize,
+    /// Its words as written, without the `#`s or the underline.
+    pub text: &'a str,
+}
+
+impl Heading<'_> {
+    /// Whether line `k` is part of it.
+    pub fn has(&self, k: usize) -> bool {
+        (self.line..self.line + self.lines).contains(&k)
+    }
+
+    /// Its words on one line.
+    pub fn title(&self) -> String {
+        self.text.lines().map(str::trim).collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// Every heading of a body, in order. Those in fenced code, lists and quotes are no headings of the note.
+pub fn headings(body: &str) -> Vec<Heading<'_>> {
+    let mut out = Vec::new();
+    let mut fence: Option<&str> = None;
+    // The paragraph being read: the line and the byte it starts at.
+    let mut para: Option<(usize, usize)> = None;
+    // In a list, a quote or a table, until the next empty line.
+    let mut inside = false;
+    let mut end = 0;
+    for (k, piece) in body.split_inclusive('\n').enumerate() {
+        let start = end;
+        end += piece.len();
+        let line = piece.trim_end_matches(['\n', '\r']);
+        let t = line.trim_start();
+        if let Some(f) = fence {
+            if t.starts_with(f) {
+                fence = None;
+            }
+            continue;
+        }
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = Some(&t[..3]);
+            (para, inside) = (None, false);
+            continue;
+        }
+        let after = line.trim_start_matches('#');
+        let hashes = line.len() - after.len();
+        if t.is_empty() {
+            (para, inside) = (None, false);
+        } else if (1..=6).contains(&hashes) && after.starts_with(' ') {
+            (para, inside) = (None, false);
+            out.push(Heading {
+                line: k,
+                lines: 1,
+                level: hashes,
+                text: after.trim(),
+            });
+        } else if let Some((first, from)) = para {
+            if let Some(level) = underline(line) {
+                para = None;
+                out.push(Heading {
+                    line: first,
+                    lines: k + 1 - first,
+                    level,
+                    text: body[from..start].trim(),
+                });
+            } else if no_paragraph(t) {
+                (para, inside) = (None, true);
+            }
+        } else if !inside {
+            inside = no_paragraph(t);
+            if !inside && !line.starts_with([' ', '\t']) && underline(line).is_none() {
+                para = Some((k, start));
+            }
+        }
+    }
+    out
+}
+
+/// The level of a heading underlined with this line. One dash is a list being started.
+fn underline(line: &str) -> Option<usize> {
+    let marks = line.trim_end();
+    let all = |c: char| marks.len() > 1 && marks.chars().all(|x| x == c);
+    match () {
+        () if all('=') => Some(1),
+        () if all('-') => Some(2),
+        () => None,
+    }
+}
+
+/// Whether a line starts something other than a paragraph: a quote, a table, a comment, a tag or a list.
+fn no_paragraph(t: &str) -> bool {
+    let number = t.trim_start_matches(|c: char| c.is_ascii_digit());
+    let numbered = number.len() < t.len() && (number.starts_with(". ") || number.starts_with(") "));
+    numbered || t.starts_with(['>', '|', '<']) || ["%%", "- ", "* ", "+ "].iter().any(|m| t.starts_with(m))
+}
+
 /// A line of a note's body, with the heading it is under. See [`prose_lines`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -446,12 +543,16 @@ pub struct ProseLine<'a> {
     pub text: &'a str,
     /// The nearest heading above, without its `#`s; a heading is its own.
     pub heading: Option<&'a str>,
+    /// Whether the line is a heading, or the line under one.
+    pub is_heading: bool,
 }
 
 /// A body's lines outside fenced code, each with its heading. What a plugin that looks for something in
 /// a note's prose goes through: `for l in prose_lines(&note.body)`.
 pub fn prose_lines(body: &str) -> impl Iterator<Item = ProseLine<'_>> {
-    let (mut fence, mut heading) = (None, None);
+    let mut heads = headings(body).into_iter().peekable();
+    let mut fence = None;
+    let mut now: Option<Heading> = None;
     body.lines().enumerate().filter_map(move |(i, text)| {
         let t = text.trim_start();
         match fence {
@@ -467,15 +568,14 @@ pub fn prose_lines(body: &str) -> impl Iterator<Item = ProseLine<'_>> {
             }
             None => {}
         }
-        let after = text.trim_start_matches('#');
-        if (1..=6).contains(&(text.len() - after.len())) && after.starts_with(' ') {
-            heading = Some(after.trim());
+        if let Some(h) = heads.next_if(|h| h.line <= i) {
+            now = Some(h);
         }
-        let number = i + 1;
         Some(ProseLine {
-            number,
+            number: i + 1,
             text,
-            heading,
+            heading: now.and_then(|h| h.text.lines().next()),
+            is_heading: now.is_some_and(|h| h.has(i)),
         })
     })
 }
@@ -791,6 +891,39 @@ mod tests {
         ] {
             assert_eq!(highlights(same, "{", "}"), same);
         }
+    }
+
+    #[test]
+    fn underlined_text_is_a_heading() {
+        let body = "Ash\n===\nOne.\n\n## Trade\nWool\n\nThe\nland \n-----  \nHills.\n\n---\n\n- a\n---\n> q\n---\n| a |\n---\n\n```\nx\n---\n```\ntext\n-\n\n---\n===\n\nEnd\n==";
+        let got: Vec<_> = headings(body)
+            .iter()
+            .map(|h| (h.line, h.lines, h.level, h.title()))
+            .collect();
+        let want = [
+            (0, 2, 1, "Ash"),
+            (4, 1, 2, "Trade"),
+            (7, 3, 2, "The land"),
+            (31, 2, 1, "End"),
+        ];
+        assert_eq!(got, want.map(|(a, b, c, d)| (a, b, c, d.to_string())));
+        assert_eq!(headings(&body.replace('\n', "\r\n")).len(), 4);
+        assert_eq!(opening(body, None), "One.");
+        assert_eq!(opening(body, Some("The land")), "Hills.");
+        assert_eq!(opening(body, Some("Sea")), "");
+        let under: Vec<_> = prose_lines(body)
+            .take(4)
+            .map(|l| (l.heading, l.is_heading))
+            .collect();
+        assert_eq!(
+            under,
+            [
+                (Some("Ash"), true),
+                (Some("Ash"), true),
+                (Some("Ash"), false),
+                (Some("Ash"), false)
+            ]
+        );
     }
 
     #[test]

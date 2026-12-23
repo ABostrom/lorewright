@@ -83,44 +83,24 @@ pub struct Heading {
 
 /// The note's headings in order, with where they are. Frontmatter and fenced code are skipped.
 pub fn outline(text: &str) -> Vec<Heading> {
-    let mut out = Vec::new();
-    let mut fence = false;
-    // Lines of frontmatter, so line numbers still count from the top of the text.
-    let skip = text
-        .strip_prefix("---\n")
-        .and_then(|r| r.find("\n---").map(|i| r[..i].lines().count() + 2))
-        .unwrap_or(0);
-    for (n, line) in text.lines().enumerate().skip(skip) {
-        let t = line.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fence = !fence;
-            continue;
-        }
-        if fence {
-            continue;
-        }
-        let hashes = t.chars().take_while(|&c| c == '#').count();
-        if (1..=6).contains(&hashes) && t[hashes..].starts_with(' ') {
-            let h = t[hashes..].trim().trim_end_matches('#').trim();
-            // Obsidian links to a heading by its text, so `## [[Elder Peaks]]` is `Elder Peaks`.
-            let h = h
-                .replace("[[", "")
-                .replace("]]", "")
-                .split('|')
-                .next_back()
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            if !h.is_empty() {
-                out.push(Heading {
-                    line: n,
-                    level: hashes,
-                    text: h,
-                });
-            }
-        }
-    }
-    out
+    let body = lorewright_core::note::split_frontmatter(text).1;
+    // Line numbers count from the top of the text.
+    let above = text[..text.len() - body.len()].matches('\n').count();
+    let own = |h: lorewright_core::note::Heading| {
+        let title = h.title();
+        // Obsidian links to a heading by its text, so `## [[Elder Peaks]]` is `Elder Peaks`.
+        let title = title.trim_end_matches('#').replace("[[", "").replace("]]", "");
+        let title = title.split('|').next_back().unwrap_or("").trim().to_string();
+        (!title.is_empty()).then_some(Heading {
+            line: above + h.line,
+            level: h.level,
+            text: title,
+        })
+    };
+    lorewright_core::note::headings(body)
+        .into_iter()
+        .filter_map(own)
+        .collect()
 }
 
 /// If the cursor is inside an unfinished `[[...`, where the text after `[[` starts.
@@ -447,5 +427,10 @@ mod tests {
         let o = super::outline(text);
         assert_eq!((o[0].line, o[0].level), (4, 1));
         assert_eq!((o[1].line, o[1].level), (6, 2));
+        let o = super::outline("---\na: 1\n---\nAsh\n===\nText.\n\nTrade\n---\n");
+        assert_eq!(
+            o.iter().map(|h| (h.line, h.level)).collect::<Vec<_>>(),
+            [(3, 1), (7, 2)]
+        );
     }
 }

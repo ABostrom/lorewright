@@ -54,11 +54,17 @@ fn account_notes(v: &Vault, k: &Knowledge, n: usize) -> Vec<usize> {
 /// A body cut into a preamble and `#` sections: (heading line or empty, heading text, lines).
 fn sections(body: &str) -> Vec<(String, String, Vec<String>)> {
     let mut out = vec![(String::new(), String::new(), Vec::new())];
-    for l in body.lines() {
-        if l.starts_with('#') && l.trim_start_matches('#').starts_with(' ') {
-            let title = l.trim_start_matches('#').trim().to_string();
-            out.push((l.to_string(), title, Vec::new()));
-        } else if let Some(s) = out.last_mut() {
+    let mut heads = lorewright_core::note::headings(body).into_iter().peekable();
+    let mut below = 0;
+    for (k, l) in body.lines().enumerate() {
+        if let Some(h) = heads.next_if(|h| h.line <= k) {
+            below = h.line + h.lines;
+            let own: Vec<&str> = body.lines().skip(h.line).take(h.lines).collect();
+            out.push((own.join("\n"), h.title(), Vec::new()));
+        }
+        if k >= below
+            && let Some(s) = out.last_mut()
+        {
             s.2.push(l.to_string());
         }
     }

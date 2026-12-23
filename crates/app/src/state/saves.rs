@@ -13,14 +13,19 @@ use std::time::{Duration, Instant};
 use gpui_kit::Context;
 use lorewright_core::hook;
 use lorewright_core::tx::{Ready, TxError};
-use lorewright_core::{Gate, Tx, Vault};
+use lorewright_core::{Gate, Journal, Tx, Vault};
 
-use super::drafts::{self, Draft, Drafts, on_disk, unix_lines};
+use super::drafts::{self, Clash, Draft, Drafts, on_disk, unix_lines};
 use super::{Lore, LoreEvent};
 use crate::background::away;
 
 /// The longest a save waits for plugins. After that the text is saved as it was typed.
 pub const SAVE_LIMIT: Duration = Duration::from_secs(1);
+
+/// How long a save made while typing waits for another program that is changing the vault, and how soon it
+/// tries again.
+const TURN: Duration = Duration::from_millis(30);
+const NEXT_TURN: Duration = Duration::from_millis(250);
 
 /// One draft on its way to its file.
 struct Job {
@@ -103,6 +108,13 @@ impl Lore {
             return;
         };
         d.text = text;
+        if *base == d.base {
+            d.unshown = false;
+        } else if d.unshown {
+            // The editor hasn't shown yet what was put in from the file, so its text lacks that: the next
+            // save puts it in again.
+            d.base = base.clone();
+        }
         // Back to what the file says: nothing to save after all.
         if d.saving.is_none() && d.clash.is_none() && d.base.as_ref() == Some(&d.text) {
             self.drafts.remove(rel);
@@ -120,6 +132,7 @@ impl Lore {
             None => return,
             // Nothing is written until it's settled; what's typed on meanwhile is kept.
             Some(d) if d.clash.is_some() => return self.keep_drafts(),
+            Some(d) if d.in_line => return,
             Some(d) if d.saving.is_some() => {
                 d.again = true;
                 return;
@@ -128,7 +141,7 @@ impl Lore {
         }
         // With no plugin to wait for, there is nothing to go to the background for.
         if !hook::asked_to_save() {
-            return self.save_now(rel, SAVE_LIMIT, cx);
+            return self.save_now(rel, SAVE_LIMIT, TURN, cx);
         }
         let Some(job) = self.job(rel) else { return };
         cx.spawn(async move |this, cx| {
@@ -136,7 +149,7 @@ impl Lore {
             let asked = away(move || job.ask(SAVE_LIMIT)).await;
             let asked =
                 asked.unwrap_or_else(|| Asked::Failed(TxError::Io(std::io::Error::other("it stopped"))));
-            let _ = this.update(cx, |l, cx| l.asked(id, &rel, &text, asked, cx));
+            let _ = this.update(cx, |l, cx| l.asked(id, &rel, &text, asked, TURN, cx));
         })
         .detach();
     }
@@ -154,7 +167,8 @@ impl Lore {
         let until = Instant::now() + SAVE_LIMIT;
         for rel in self.drafts.keys().cloned().collect::<Vec<_>>() {
             if self.drafts.get(&rel).is_some_and(|d| d.clash.is_none()) {
-                self.save_now(&rel, until.saturating_duration_since(Instant::now()), cx);
+                let left = until.saturating_duration_since(Instant::now());
+                self.save_now(&rel, left, left, cx);
             }
         }
         self.keep_drafts();
@@ -184,10 +198,10 @@ impl Lore {
         }
     }
 
-    fn save_now(&mut self, rel: &str, limit: Duration, cx: &mut Context<Self>) {
+    fn save_now(&mut self, rel: &str, limit: Duration, turn: Duration, cx: &mut Context<Self>) {
         if let Some(job) = self.job(rel) {
             let asked = job.ask(limit);
-            self.asked(job.id, rel, &job.text, asked, cx);
+            self.asked(job.id, rel, &job.text, asked, turn, cx);
         }
     }
 
@@ -207,8 +221,17 @@ impl Lore {
     }
 
     /// The plugins have been asked about save `id`, of `text`: write it. The draft goes once its
-    /// text is in the file; what was typed meanwhile stays, over the text just written.
-    fn asked(&mut self, id: u64, rel: &str, text: &str, asked: Asked, cx: &mut Context<Self>) {
+    /// text is in the file; what was typed meanwhile stays, over the text just written. While another
+    /// program changes the vault it is held up, for `turn` here and then by trying again.
+    fn asked(
+        &mut self,
+        id: u64,
+        rel: &str,
+        text: &str,
+        asked: Asked,
+        turn: Duration,
+        cx: &mut Context<Self>,
+    ) {
         // Overtaken by a later save, or its note was let go of.
         let Some(d) = self.drafts.get_mut(rel).filter(|d| d.saving == Some(id)) else {
             return self.tell_waiting();
@@ -230,7 +253,7 @@ impl Lore {
                     .first()
                     .and_then(|e| e.after.as_deref())
                     .map(unix_lines);
-                match ready.write(self.journal.as_ref()) {
+                match ready.write_within(self.journal.as_ref(), turn) {
                     Ok(done) => Ok((now, Some(done.files))),
                     Err(TxError::Conflict(_)) => Err(None),
                     Err(e) => Err(Some(e)),
@@ -242,6 +265,7 @@ impl Lore {
                 if more {
                     d.base = now;
                     d.refused = None;
+                    d.held_up = None;
                 } else {
                     self.drafts.remove(rel);
                 }
@@ -254,13 +278,45 @@ impl Lore {
                     late,
                 });
             }
-            // The vault in memory is out of date too: read it again, which finds the clash.
+            // The vault in memory is out of date too: read it again, which puts the two together and saves
+            // that, or finds the clash.
             Err(None) => {
                 self.reload_here(cx);
-                if let Some(d) = self.drafts.get_mut(rel).filter(|d| d.clash.is_none()) {
+                let waits = |d: &Draft| d.stuck() || d.saving.is_some() || d.held_up.is_some();
+                // Behind, it will be tried again when the vault is read again.
+                if !self.behind
+                    && let Some(d) = self.drafts.get_mut(rel).filter(|d| !waits(d))
+                {
                     d.refused = Some("its file was being changed".into());
                 }
-                cx.emit(LoreEvent::NotSaved(rel.to_string()));
+                if self.drafts.get(rel).is_some_and(Draft::stuck) {
+                    cx.emit(LoreEvent::NotSaved(rel.to_string()));
+                }
+            }
+            Err(Some(e)) if e.busy() => {
+                let since = *d.held_up.get_or_insert_with(Instant::now);
+                let queued = std::mem::replace(&mut d.in_line, true);
+                // Not worth a word unless it goes on. Then it's also kept on disk.
+                if turn > TURN || since.elapsed() > SAVE_LIMIT * 2 {
+                    d.refused = Some("another program is changing the vault; it will be tried again".into());
+                    self.keep_drafts();
+                    cx.emit(LoreEvent::NotSaved(rel.to_string()));
+                }
+                if !queued {
+                    let rel = rel.to_string();
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(NEXT_TURN).await;
+                        let _ = this.update(cx, |l, cx| {
+                            if let Some(d) = l.drafts.get_mut(&rel) {
+                                d.in_line = false;
+                                l.save(&rel, cx);
+                            }
+                        });
+                    })
+                    .detach();
+                }
+                self.tell_waiting();
+                return cx.notify();
             }
             Err(Some(e)) => {
                 d.refused = Some(e.to_string());
@@ -346,25 +402,38 @@ impl Lore {
     }
 
     /// The vault was read again: hold every draft against its file as it is now. One whose note
-    /// moved goes with it.
+    /// moved or was renamed goes with it, and what else changed in the file is put into the typing.
     pub(super) fn check_drafts(&mut self, cx: &mut Context<Self>) {
         let Some(v) = self.vault.clone() else { return };
+        self.behind = false;
         let mut moved = Vec::new();
         let drafts = std::mem::take(&mut self.drafts);
         let typed_in: Vec<String> = drafts.keys().cloned().collect();
         for (rel, mut d) in drafts {
             let mut at = rel.clone();
             // Never onto a note with typing of its own (two notes can share a name).
-            let to = find_again(&v, &rel).map(|i| &v.notes[i].rel);
+            let to = self.where_now(&v, &rel).map(|i| &v.notes[i].rel);
+            // By its name alone it may be another note, whose text has no place in this one.
+            let same = v.index_of(&rel).is_some() || self.renamed(&v, &rel).is_some();
             if let Some(to) = to.filter(|to| !typed_in.contains(to)) {
                 at = to.clone();
                 moved.push(at.clone());
-                // A save under way is for the old place.
+                // A save under way is for the old place, and so is the next try.
                 d.saving = None;
+                d.in_line = false;
             }
             match on_disk(&v.docs.join(&at)) {
                 Ok(disk) if !d.against(disk.as_deref()) => {}
-                Ok(_) => {
+                Ok(disk) => {
+                    // Renamed since the vault was read, or being renamed now.
+                    if d.clash == Some(Clash::Gone) && self.on_its_way(&at) {
+                        d.clash = None;
+                        self.behind = true;
+                    }
+                    if same && d.joined(disk.as_deref()) {
+                        d.saving = None;
+                        moved.push(at.clone());
+                    }
                     self.drafts.insert(at, d);
                 }
                 Err(e) => {
@@ -471,8 +540,44 @@ impl Lore {
     }
 }
 
+impl Lore {
+    /// The note that was at `rel`, in `v`: still there, or where a change renamed or moved it to, or the
+    /// only one of that name.
+    pub fn where_now(&self, v: &Vault, rel: &str) -> Option<usize> {
+        let there = v.index_of(rel).or_else(|| self.renamed(v, rel));
+        there.or_else(|| find_again(v, rel))
+    }
+
+    /// Whether the note that was at `rel` was renamed or moved, or is being so right now: a vault that doesn't
+    /// have it was read too early.
+    pub fn on_its_way(&self, rel: &str) -> bool {
+        let known = |j: &Journal| j.being_written() || !j.moved_to(rel).is_empty();
+        self.journal.as_ref().is_some_and(known)
+    }
+
+    /// The vault at `root` as it is now, with the notes in use wherever they were renamed to meanwhile.
+    pub(super) fn read_vault(&self, root: &Path, shown: Option<&String>) -> std::io::Result<Vault> {
+        let mut v = Vault::open(root)?;
+        for _ in 0..5 {
+            let mut used = self.drafts.keys().chain(shown);
+            if !used.any(|rel| self.where_now(&v, rel).is_none() && self.on_its_way(rel)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            v = Vault::open(root)?;
+        }
+        Ok(v)
+    }
+
+    fn renamed(&self, v: &Vault, rel: &str) -> Option<usize> {
+        // The vault may have been read between two renames.
+        let places = self.journal.as_ref()?.moved_to(rel);
+        places.iter().rev().find_map(|to| v.index_of(to))
+    }
+}
+
 /// The note that was at `rel`: still there, or the only one of that name (it moved).
-pub fn find_again(v: &Vault, rel: &str) -> Option<usize> {
+fn find_again(v: &Vault, rel: &str) -> Option<usize> {
     v.index_of(rel).or_else(|| {
         let mut named = (0..v.notes.len()).filter(|&i| v.notes[i].stem == name_of(rel));
         named.next().filter(|_| named.next().is_none())

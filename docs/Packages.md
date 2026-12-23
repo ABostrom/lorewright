@@ -64,6 +64,7 @@ For a whole one, with rules, commands, note types, a setting, a job, a panel and
 | the notes a field links to | `vault.linked(i, "province")`, as indices into `vault.notes` |
 | a note by its path | `vault.index_of("People/Edda Vey.md")` |
 | its lines, each with the heading it is under, without fenced code | `core::note::prose_lines(&note.body)` |
+| its headings, `## Trade` and underlined ones alike | `core::note::headings(&note.body)` |
 | its headings, with where each section starts and ends | `core::ops::headings(&note.body)` |
 | whether a path fits a glob such as `src/net/**` | `glob::matches(glob, path)` |
 
