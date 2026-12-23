@@ -1,4 +1,4 @@
-//! Who knows what: what is written when a stance is set, and every control of the panel, driven as a user
+//! Beliefs: what is written when a stance is set, and every control of the panel, driven as a user
 //! would.
 
 use std::path::PathBuf;
@@ -186,7 +186,7 @@ fn never_having_heard_beats_what_a_group_teaches() {
     };
     assert_eq!(word(&v), "believes");
     let now = write(&v, "The Flood#^rotten", "Lin", Hold::Unaware);
-    assert_eq!(word(&now), "hasn't heard");
+    assert_eq!(word(&now), "unaware");
     assert_eq!(
         word(&set(&now, "The Flood#^rotten", "Lin", Hold::Nothing)),
         "believes"
@@ -254,7 +254,7 @@ fn the_grid_has_claims_down_and_people_across() {
     d.set("narrow", "beggar");
     assert_eq!(claims(&mut d), [ROTTEN]);
     d.set("narrow", "nobody says this");
-    assert!(d.find("grid").is_none() && d.shows("No claim fits."));
+    assert!(d.find("grid").is_none() && d.shows("No matching claims."));
     d.set("narrow", "claim && truth == open");
     assert_eq!(claims(&mut d), ["Omen.md"]);
     d.set("narrow", "");
@@ -270,12 +270,12 @@ fn a_cell_is_read_and_changed_beside_the_grid() {
     let (mut d, _w) = panel("cell");
     d.set("members", true);
     pick(&mut d, ROTTEN, "note:Lin.md");
-    assert!(d.shows("A false belief: it isn't so.") && d.shows("They have it from Company."));
+    assert!(d.shows("False belief: the claim is false.") && d.shows("Inherited from Company."));
     let key = |word: &str| format!("hold\t{word}\t{ROTTEN}\tnote:Lin.md");
     assert!(d.node(&key("nothing")).props.flag("selected"));
     d.click(&key("denies"));
     made(&mut d);
-    assert!(d.shows("They're right: it isn't so.") && d.shows("knows it's false"));
+    assert!(d.shows("Correct: the claim is false.") && d.shows("disbelieves"));
     assert!(d.node(&key("denies")).props.flag("selected"));
     // From the right button too, and somebody left with nothing keeps the column.
     d.right_click("grid", "nothing");
@@ -284,7 +284,7 @@ fn a_cell_is_read_and_changed_beside_the_grid() {
     assert!(columns(&d).contains(&"Lin".to_string()));
     // The claim itself: everybody who holds it, and through whom.
     pick(&mut d, ROTTEN, "claim");
-    assert!(d.shows("Who holds it") && d.shows("Through Company: Lin"));
+    assert!(d.shows("Stances") && d.shows("Through Company: Lin"));
     d.click("shut");
     assert!(d.find("shut").is_none());
 }
@@ -295,7 +295,7 @@ fn somebody_can_be_given_a_column() {
     d.set("add", "Tib.md");
     assert!(columns(&d).contains(&"Tib".to_string()));
     pick(&mut d, OPENED, "note:Tib.md");
-    assert!(d.shows("It has never reached them."));
+    assert!(d.shows("Unaware of the claim."));
     let saved = d.panel().save();
     let again = Driver::reopen(make, saved, d.vault().clone(), None);
     assert!(columns(&again).contains(&"Tib".to_string()));
@@ -305,10 +305,10 @@ fn somebody_can_be_given_a_column() {
 fn the_world_as_one_of_them_knows_it() {
     let (mut d, _w) = panel("one");
     d.set("mode", "one");
-    assert!(d.shows("Choose whose eyes to see the world with."));
+    assert!(d.shows("Choose a person."));
     d.set("who", "note:Lin.md");
-    assert!(d.shows("Also holds what is taught by Company"));
-    assert!(d.shows("Believes, and is wrong (2)") && d.shows("believes · The Flood, from Company"));
+    assert!(d.shows("Inherits beliefs from Company"));
+    assert!(d.shows("False beliefs (2)") && d.shows("believes · The Flood, from Company"));
     // The first note they hold something of, as they would read it.
     let told = |d: &Driver| {
         let md = d.tree().walk().find(|n| n.kind == "markdown").unwrap();
@@ -318,14 +318,14 @@ fn the_world_as_one_of_them_knows_it() {
     assert!(d.shows("weather: calm (really: storm)"));
     // Another note opened anywhere is read with the same eyes.
     d.open_note("Wren");
-    assert!(d.shows("Wren as Lin would read it") && d.shows("They read this as it is written."));
+    assert!(d.shows("Wren as seen by Lin") && d.shows("No differences from the note."));
     // Somebody else, who was told.
     d.set("whose", "Wren.md");
     d.open_note("The Flood");
     assert!(told(&d).contains("Somebody was paid.") && !told(&d).contains("The oak gave way."));
     // Back to the grid at that cell.
     d.click(&format!("cell\t{OPENED}\tnote:Wren.md"));
-    assert!(d.shows("What they hold") && d.shows("They're right: it is so."));
+    assert!(d.shows("Stance") && d.shows("Correct: the claim is true."));
 }
 
 #[test]
@@ -341,7 +341,7 @@ fn a_query_from_another_panel_and_a_vault_with_no_claims() {
             .is_some_and(|t| t.starts_with("No claims in this vault"))
     }));
     d.set("mode", "one");
-    assert!(d.shows("Choose whose eyes to see the world with."));
+    assert!(d.shows("Choose a person."));
 }
 
 // ---- The commands ----
@@ -366,7 +366,7 @@ fn the_commands_say_the_same() {
     assert!(lies.contains("rotten") && !lies.contains("opened"), "{lies}");
     let lin = run(&v, &["knows", "Lin"], false).unwrap();
     assert!(
-        lin.starts_with("Believes, and is wrong:\n") && lin.contains("Hasn't heard:\n"),
+        lin.starts_with("False beliefs:\n") && lin.contains("Unaware:\n"),
         "{lin}"
     );
     assert!(run(&v, &["knows", "Nobody"], false).is_err());

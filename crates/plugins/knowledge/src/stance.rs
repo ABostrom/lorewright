@@ -59,32 +59,20 @@ const TOLD: [&str; 2] = ["told_by", "tells"];
 const BELIEVED: [&str; 2] = ["believed_by", "believes"];
 
 const WAYS: &[Way] = &[
-    way(Hold::Believes, "believes", "Believes it", BELIEVED, ""),
-    way(Hold::Tells, "tells", "Tells it, and believes it", TOLD, ""),
-    way(Hold::Lies, "lies", "Tells it as a lie", TOLD, "lie"),
-    way(
-        Hold::Misleads,
-        "misleads",
-        "Tells it to mislead",
-        TOLD,
-        "deceives",
-    ),
-    way(Hold::Doubts, "doubts", "Doubts it", ["doubted_by", "doubts"], ""),
+    way(Hold::Believes, "believes", "Believes", BELIEVED, ""),
+    way(Hold::Tells, "tells", "Tells sincerely", TOLD, ""),
+    way(Hold::Lies, "lies", "Lies", TOLD, "lie"),
+    way(Hold::Misleads, "misleads", "Misleads", TOLD, "deceives"),
+    way(Hold::Doubts, "doubts", "Doubts", ["doubted_by", "doubts"], ""),
     way(
         Hold::KnowsFalse,
         "denies",
-        "Holds that it's false",
+        "Disbelieves",
         ["known_false_by", "knows_false"],
         "",
     ),
-    way(
-        Hold::Unaware,
-        "unaware",
-        "Has never heard it",
-        BELIEVED,
-        "unaware",
-    ),
-    way(Hold::Nothing, "nothing", "Nothing of their own", ["", ""], ""),
+    way(Hold::Unaware, "unaware", "Unaware", BELIEVED, "unaware"),
+    way(Hold::Nothing, "nothing", "Not set", ["", ""], ""),
 ];
 
 impl Hold {
@@ -295,16 +283,7 @@ fn written<'a>(texts: impl IntoIterator<Item = &'a str>, theirs: &dyn Fn(&str) -
 
 /// What an undo calls it: `Salt Company doubts it: The gate was rotten`.
 pub fn undo_label(name: &str, hold: Hold, claim: &str) -> String {
-    let label = hold.label();
-    let mut letters = label.chars();
-    let first: String = letters
-        .next()
-        .map(|c| c.to_lowercase().collect())
-        .unwrap_or_default();
-    match hold {
-        Hold::Nothing => format!("{name} holds nothing of their own: {claim}"),
-        _ => format!("{name} {first}{}: {claim}", letters.as_str()),
-    }
+    format!("{name}: {}, {claim}", hold.label().to_lowercase())
 }
 
 /// Write what `who` holds of claim `ci`. It goes where theirs is written already: on the claim, or on

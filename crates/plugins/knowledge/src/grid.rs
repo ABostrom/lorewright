@@ -1,4 +1,4 @@
-//! Every claim against everybody who holds something of one: what the Who knows what panel and its
+//! Every claim against everybody who holds something of one: what the Beliefs panel and its
 //! commands show.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -51,13 +51,13 @@ pub enum Kind {
 
 impl Kind {
     pub const ALL: [(Kind, &'static str, &'static str); 7] = [
-        (Kind::All, "all", "Every claim"),
+        (Kind::All, "all", "All claims"),
         (Kind::Lies, "lies", "Lies"),
         (Kind::FalseBeliefs, "false", "False beliefs"),
         (Kind::Doubted, "doubted", "Doubted"),
         (Kind::Secret, "secret", "Secrets"),
         (Kind::Open, "open", "Open questions"),
-        (Kind::Unheard, "unheard", "Known to nobody"),
+        (Kind::Unheard, "unheard", "Held by nobody"),
     ];
 
     pub fn from_word(word: &str) -> Option<Kind> {
@@ -87,9 +87,8 @@ impl Cell {
             (_, Belief::Believes) if truth == Truth::True => "knows",
             (_, Belief::Believes) => "believes",
             (_, Belief::Doubts) => "doubts",
-            (_, Belief::KnowsFalse) if truth == Truth::False => "knows it's false",
-            (_, Belief::KnowsFalse) => "says it's false",
-            (_, Belief::Unaware) => "hasn't heard",
+            (_, Belief::KnowsFalse) => "disbelieves",
+            (_, Belief::Unaware) => "unaware",
         }
     }
 
@@ -254,12 +253,12 @@ impl Part {
 
     pub fn title(self) -> &'static str {
         match self {
-            Part::Wrong => "Believes, and is wrong",
-            Part::Lies => "Tells to mislead",
+            Part::Wrong => "False beliefs",
+            Part::Lies => "Lies and deceptions",
             Part::Knows => "Knows",
             Part::Doubts => "Doubts",
-            Part::Unsettled => "Holds, and it's unsettled",
-            Part::Unaware => "Hasn't heard",
+            Part::Unsettled => "Open questions",
+            Part::Unaware => "Unaware",
         }
     }
 

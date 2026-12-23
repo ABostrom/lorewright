@@ -143,10 +143,10 @@ The experimental **Conversations** plugin uses the same claims: a line of dialog
 tells (`tells:: [[The Drowning#^gate-rotten]] (lie)`), and the plugin says who heard it, and who believed
 or doubted it already.
 
-The experimental **Who knows what** plugin (`beliefs`, in the same crate) looks at the whole vault at once.
-Its panel has two sides. **Everyone** is a grid, claims down the side and holders across the top, each cell
-the stance in its case's colour; clicking a cell shows it beside the grid and changes it. **As one person**
-lists what somebody is wrong about, knows, doubts and hasn't heard, with the open note as they would read
+The experimental **Beliefs** plugin (`beliefs`, in the same crate) looks at the whole vault at once.
+Its panel has two modes. **Grid** is a grid, claims down the side and holders across the top, each cell
+the stance in its case's colour; clicking a cell shows it beside the grid and changes it. **One person**
+lists their false beliefs, lies, knowledge and doubts, with the open note as they would read
 it. A stance is written where that holder's stance on the claim already is, or else on the claim
 (`src/stance.rs`), as one change that can be undone. `knowledge`, `knows` and `stance` do the same from the CLI.
 

@@ -1,4 +1,4 @@
-//! The Who knows what panel. As a grid, claims go down and people go across, and a cell says what one holds
+//! The Beliefs panel. As a grid, claims go down and people go across, and a cell says what one holds
 //! of the other. As one person, it is the world they know: what they are wrong about, what they know and
 //! what never reached them, and any note as they would read it.
 
@@ -23,13 +23,13 @@ const CLAIM: &str = "claim";
 const TRUTH: &str = "truth";
 
 pub fn spec() -> PanelSpec {
-    PanelSpec::new(ROLE, "Who knows what", Dock::Centre, &make)
-        .tip("Who believes, doubts or lies about each claim, and the world as one of them knows it")
+    PanelSpec::new(ROLE, "Beliefs", Dock::Centre, &make)
+        .tip("What each person and group believes, doubts and lies about")
         .icon("eye")
         .keys(&UNDO)
         .takes(Takes::new(
-            "in the grid of beliefs",
-            "The claims in these notes, and who holds them",
+            "in beliefs",
+            "Beliefs about the claims in these notes",
         ))
         .slots(vec![Slot::new("Everything", Dock::Centre).order(7)])
 }
@@ -118,20 +118,17 @@ fn legend() -> Node {
     side(
         "",
         [
-            section("What the words say"),
-            line(says("lies", "danger"), "Tells it, and knows it isn't so"),
-            line(says("believes", "warning"), "Is wrong, and doesn't know it"),
-            line(says("knows", "success"), "Is right"),
-            line(says("doubts", "text"), "Isn't sure"),
-            line(
-                says("believes", "muted"),
-                "It's open: nobody can say who is right",
-            ),
+            section("Key"),
+            line(says("lies", "danger"), "Says it, knowing it's false"),
+            line(says("believes", "warning"), "False belief"),
+            line(says("knows", "success"), "Correct"),
+            line(says("doubts", "text"), "Unsure"),
+            line(says("believes", "muted"), "The claim is open"),
             line(
                 as_taught(says("believes", "warning")),
-                "Has it from a faction, race or culture",
+                "From a faction, race or culture",
             ),
-            line(says("(empty)", "muted"), "Hasn't heard it"),
+            line(says("(empty)", "muted"), "Unaware"),
         ],
     )
 }
@@ -144,20 +141,20 @@ fn as_taught(said: Node) -> Node {
 /// What a stance comes to, given the truth.
 fn comes_to(cell: &Cell, truth: Truth) -> &'static str {
     if cell.mixed {
-        return "Written both as believing it and as knowing it's false. Choose one.";
+        return "Recorded as both believing and disbelieving. Choose one.";
     }
     match (cell.case, truth) {
-        (Case::Lie, _) => "A lie: it isn't so, and they know it.",
-        (Case::FalseBelief, _) => "A false belief: it isn't so.",
-        (Case::Truth, _) => "They're right: it is so.",
-        (Case::AccidentalTruth, _) => "Meant as a lie, but it is so after all.",
-        (Case::DeceptiveTruth, _) => "It is so, and told to mislead.",
-        (Case::SeesThrough, _) => "They're right: it isn't so.",
-        (Case::Doubted, Truth::True) => "It is so, and they don't hold it.",
-        (Case::Doubted, _) => "It isn't so, and they have their doubts.",
-        (Case::Partly, _) => "It is only partly so.",
-        (Case::Account, _) => "Nobody has settled whether it is so.",
-        (Case::Unaware, _) => "It has never reached them.",
+        (Case::Lie, _) => "Lie: the claim is false, and they know it.",
+        (Case::FalseBelief, _) => "False belief: the claim is false.",
+        (Case::Truth, _) => "Correct: the claim is true.",
+        (Case::AccidentalTruth, _) => "Accidental truth: meant as a lie, but the claim is true.",
+        (Case::DeceptiveTruth, _) => "Misleading: the claim is true, but told to deceive.",
+        (Case::SeesThrough, _) => "Correct: the claim is false.",
+        (Case::Doubted, Truth::True) => "Doubted: the claim is true.",
+        (Case::Doubted, _) => "Doubted: the claim isn't established as true.",
+        (Case::Partly, _) => "The claim is partly true.",
+        (Case::Account, _) => "The claim is an open question.",
+        (Case::Unaware, _) => "Unaware of the claim.",
     }
 }
 
@@ -230,15 +227,15 @@ impl Board {
         let mode = choice(
             "mode",
             if self.kept.one { "one" } else { "grid" },
-            [option("grid", "Everyone"), option("one", "As one person")],
+            [option("grid", "Grid"), option("one", "One person")],
         )
         .small();
         if self.kept.one {
             return bar([
                 mode,
-                small("See the world as").muted(),
+                small("See as").muted(),
                 self.whose(cx.vault),
-                pick_note("whose", "Somebody else", "See the world as").small(),
+                pick_note("whose", "Other…", "See as").small(),
                 space().grow(),
             ]);
         }
@@ -247,10 +244,10 @@ impl Board {
             mode,
             select("kind", self.kind.word(), kinds).small().width(150.),
             self.narrow.view("narrow", "event && date > 200"),
-            checkbox("here", "This note", self.kept.here).tip("Only claims in the note that is open"),
-            checkbox("members", "Members too", self.kept.members)
-                .tip("Also people who only hold what their group teaches"),
-            pick_note("add", "Add somebody", "Give a column to")
+            checkbox("here", "This note", self.kept.here).tip("Only claims in the open note"),
+            checkbox("members", "Include members", self.kept.members)
+                .tip("Include people whose beliefs all come from their group"),
+            pick_note("add", "Add person", "Add a column for")
                 .icon("plus")
                 .small(),
         ])
@@ -271,7 +268,7 @@ impl Board {
                 .key(format!("as\t{key}"))
                 .prop("sortable", true)
                 .prop("min-width", wide)
-                .tip(format!("See the world as {}", p.name))
+                .tip(format!("See as {}", p.name))
                 .grow()
         });
         let chosen: Vec<String> = (self.chosen.iter())
@@ -369,12 +366,10 @@ impl Board {
         let Some(p) = person else {
             out.push(head(&said, Some(open_note(&from.rel))));
             claim(&mut out);
-            out.push(section("Who holds it"));
+            out.push(section("Stances"));
             let own = g.holders(v, ci);
             if own.is_empty() {
-                out.push(
-                    small("Nobody yet. Choose somebody's cell in this row to say what they hold.").muted(),
-                );
+                out.push(small("None. Click a cell in this row to add one.").muted());
             }
             for (p, cell) in &own {
                 out.push(self.who(v, p, small(cell.word(c.truth)).colour(hue(cell))));
@@ -391,10 +386,10 @@ impl Board {
         out.push(head(&p.name, open));
         out.push(text(&said).style("strong"));
         claim(&mut out);
-        out.push(section("What they hold"));
+        out.push(section("Stance"));
         out.push(small(comes_to(&cell, c.truth)).colour(hue(&cell)));
         if let Some(g) = cell.via {
-            out.push(small(format!("They have it from {}.", v.notes[g].stem)).muted());
+            out.push(small(format!("Inherited from {}.", v.notes[g].stem)).muted());
         }
         let own = g.has_own(ci, &p.holder);
         let now = match own {
@@ -412,7 +407,7 @@ impl Board {
         out.push(column(holds).gap(2.).align("start"));
         out.push(divider());
         out.push(
-            button(format!("see\t{key}"), format!("See the world as {}", p.name))
+            button(format!("see\t{key}"), format!("See as {}", p.name))
                 .small()
                 .icon("eye"),
         );
@@ -454,15 +449,12 @@ impl Board {
         if g.k.claims.is_empty() {
             return page(
                 self.bar(cx),
-                nothing(
-                    "No claims in this vault yet. Plain text is true, and everybody may know it. Write what is \
-                     false, secret or in doubt as a [!claim] or [!truth] callout, and it shows here.",
-                ),
+                nothing("No claims in this vault. Add one to a note as a [!claim] or [!truth] callout."),
                 None,
             );
         }
         let main = match self.lines.is_empty() {
-            true => nothing("No claim fits."),
+            true => nothing("No matching claims."),
             false => self.table(v),
         };
         let sum = format!(
@@ -475,7 +467,7 @@ impl Board {
         );
         let hints = [
             small(sum).muted(),
-            small("Click a cell to see it or change it. Click a name to see the world as they do").muted(),
+            small("Click a cell to edit it. Click a name to see as that person").muted(),
         ];
         page(
             self.bar(cx),
@@ -498,13 +490,13 @@ impl Board {
         }
         let options = people.iter().map(|p| option(holder_key(v, &p.holder), &p.name));
         select("who", self.kept.who.clone().unwrap_or_default(), options)
-            .prop("placeholder", "Choose somebody")
+            .prop("placeholder", "Choose a person")
             .prop("search", true)
             .small()
             .width(200.)
     }
 
-    /// What they hold of every claim, under its heading.
+    /// Stance of every claim, under its heading.
     fn parts(&self, v: &Vault, p: &Person) -> Vec<(Part, Vec<(usize, Cell)>)> {
         let Some(g) = &self.grid else { return Vec::new() };
         let all: Vec<(usize, Cell)> = g.in_order(v).into_iter().map(|c| (c, g.cell(c, p))).collect();
@@ -516,11 +508,7 @@ impl Board {
         let v = cx.vault;
         let who = self.kept.who.as_deref().and_then(|w| self.find(v, w));
         let (Some(g), Some(p)) = (&self.grid, who) else {
-            return page(
-                self.bar(cx),
-                nothing("Choose whose eyes to see the world with."),
-                None,
-            );
+            return page(self.bar(cx), nothing("Choose a person."), None);
         };
         let parts = self.parts(v, &p);
         let first = parts
@@ -558,12 +546,12 @@ impl Board {
             });
         }
         if list.is_empty() {
-            list.push(text("There are no claims in this vault, so they know it as it is written.").muted());
+            list.push(text("No claims in this vault.").muted());
         }
         let groups: Vec<&str> = p.groups.iter().map(|g| v.notes[*g].stem.as_str()).collect();
         let mut told = vec![heading(3, &*p.name)];
         if !groups.is_empty() {
-            told.push(small(format!("Also holds what is taught by {}", and(&groups))).muted());
+            told.push(small(format!("Inherits beliefs from {}", and(&groups))).muted());
         }
         told.extend(list);
         let list = scroll(&format!("holds:{}", p.name), told)
@@ -572,14 +560,14 @@ impl Board {
             .width(320.);
         let reader = match reading {
             Some(n) => self.reader(v, &p, n),
-            None => nothing("Open any note to read it as they would."),
+            None => nothing("No note open."),
         };
         // The list is what one chooses from, so it comes first.
         let main = row([list, divider().prop("axis", "y"), reader])
             .prop("stack-under", 640)
             .align("stretch")
             .grow();
-        let hint = "Everything that isn't a claim is taken as known. Open another note to read it here as they would";
+        let hint = "Text outside claims is treated as known. Open another note to see it here";
         page(self.bar(cx), main, Some(foot([small(hint).muted()])))
     }
 
@@ -589,7 +577,7 @@ impl Board {
         let real = &v.notes[n];
         let told = telling(v, &g.k, &p.holder, n);
         let mut out = vec![row([
-            small(format!("{} as {} would read it", real.stem, p.name))
+            small(format!("{} as seen by {}", real.stem, p.name))
                 .muted()
                 .grow(),
             open_note(&real.rel),
@@ -605,7 +593,7 @@ impl Board {
                 ])
                 .key(format!("cell\t{}\t{}", g.key(ci), holder_key(v, &p.holder)))
                 .prop("clicks", true)
-                .tip("Show it in the grid")
+                .tip("Show in grid")
             })
             .collect();
         let fields: Vec<Node> = (told.fields.iter())
@@ -622,7 +610,7 @@ impl Board {
             })
             .collect();
         out.push(match differs.is_empty() && fields.is_empty() {
-            true => small("They read this as it is written.").muted(),
+            true => small("No differences from the note.").muted(),
             false => card(differs.into_iter().chain(fields)).gap(6.).pad(10.),
         });
         out.push(markdown(told.body));

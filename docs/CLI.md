@@ -129,11 +129,11 @@ are written is in [Knowledge.md](Knowledge.md).
 | `believes <holder> [--false]` | what a person or group believes, including what their faction, race or culture teaches them (`--false`: only the false ones) |
 | `who-knows <Note#^id>` | every stance on one claim, then who holds it through their groups |
 | `view-as <holder> <note>` | the note as that holder would read it: claims they hold as plain text, secrets and claims they've never heard left out, accounts they believe told their way |
-| `knowledge [--about <note>] [--kind <kind>] [--members]` | every claim and who holds what of it, or only the `lies`, `false`, `doubted`, `secret`, `open` or `unheard` ones; `--members` adds people who only hold what their group teaches |
-| `knows <who>` | the world as one person knows it: what they are wrong about, tell to mislead, know, doubt and haven't heard |
-| `stance <who> <Note#^id> <word>` | write what they hold: `believes`, `tells`, `lies`, `misleads`, `doubts`, `denies`, `unaware`, or `nothing` to take it out |
+| `knowledge [--about <note>] [--kind <kind>] [--members]` | claims and every stance on them, or only the `lies`, `false`, `doubted`, `secret`, `open` or `unheard` ones; `--members` includes people whose beliefs all come from their group |
+| `knows <who>` | one person's false beliefs, lies, knowledge and doubts, and the claims they are unaware of |
+| `stance <who> <Note#^id> <word>` | set a stance: `believes`, `tells`, `lies`, `misleads`, `doubts`, `denies`, `unaware`, or `nothing` to remove it |
 
-The last three belong to the experimental Who knows what plugin (`lorewright plugins --on beliefs`).
+The last three belong to the experimental Beliefs plugin (`lorewright plugins --on beliefs`).
 
 ### Queries
 
