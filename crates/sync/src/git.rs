@@ -303,11 +303,15 @@ fn quietly(root: &Path, args: &[&str]) -> Result<String, String> {
     finish(cmd, args, None)
 }
 
+/// Why nothing about git works in a vault without it.
+pub(crate) const NO_REPO: &str = "This vault isn't a git repository.";
+
 /// What has changed, and how far this branch is from the remote's (without fetching).
 pub fn status(root: &Path) -> Result<Status, String> {
     // A repository with no commits yet still has a branch name (rev-parse can't name it).
     let branch = run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
-        .or_else(|_| run(root, &["symbolic-ref", "--short", "HEAD"]))?
+        .or_else(|_| run(root, &["symbolic-ref", "--short", "HEAD"]))
+        .map_err(|e| if is_repo(root) { e } else { NO_REPO.into() })?
         .trim()
         .to_string();
     // Porcelain paths run from the repository's top; a vault in a sub-folder of one wants them
@@ -361,11 +365,22 @@ pub fn status(root: &Path) -> Result<Status, String> {
     })
 }
 
-/// Fetch the remote's copy of this branch.
+/// Fetch the remote's copy of this branch. One that has no such branch yet, as a new one hasn't, has
+/// nothing to bring in.
 pub fn fetch(root: &Path) -> Result<(), String> {
     let s = status(root)?;
     let (name, _) = s.remote.ok_or("this vault has no remote to fetch from")?;
-    run(root, &["fetch", &name, &s.branch]).map(|_| ())
+    let Err(why) = run(root, &["fetch", &name, &s.branch]) else {
+        return Ok(());
+    };
+    // It answers with an error, too, when it was reached and has no branch of that name.
+    match run(
+        root,
+        &["ls-remote", "--heads", &name, &format!("refs/heads/{}", s.branch)],
+    ) {
+        Ok(found) if found.trim().is_empty() => Ok(()),
+        _ => Err(why),
+    }
 }
 
 /// What came in, and a line that says so.
