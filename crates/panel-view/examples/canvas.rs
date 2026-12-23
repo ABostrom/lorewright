@@ -40,8 +40,8 @@ fn map() -> Scene {
         at(80., 84.),
     ];
     let towns = [
-        ("Lion's Rest", 40., 40., "accent"),
-        ("Magnus's Rest", 66., 32., "danger"),
+        ("Lark's Rest", 40., 40., "accent"),
+        ("Marcus's Rest", 66., 32., "danger"),
         ("Aurora", 100., 50., "success"),
         ("Aurora Deep", 101., 52., "success"),
         ("Edge", 120., 30., "warning"),
@@ -184,7 +184,7 @@ fn cards() -> Scene {
             .prop("curve", "smooth"),
     ];
     for (x, y, name, about) in [
-        (230., 30., "Aurelia Orien the Unbowed", "Empress, 412 to 460"),
+        (230., 30., "Adela Orrin the Unbowed", "Empress, 412 to 460"),
         (50., 180., "Cassia", "Priest"),
         (230., 180., "Dorian", "Captain of the river guard"),
         (410., 180., "Edda", ""),

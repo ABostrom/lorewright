@@ -24,7 +24,7 @@ pub(crate) struct Open {
     pictures: HashMap<String, String>,
 }
 
-/// As search compares words: any case, and no apostrophes ("lions rest" finds "Lion's Rest").
+/// As search compares words: any case, and no apostrophes ("larks rest" finds "Lark's Rest").
 fn plain(s: &str) -> String {
     s.to_lowercase().replace(['\'', '’', '‘', 'ʼ'], "")
 }

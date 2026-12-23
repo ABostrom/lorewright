@@ -1,6 +1,6 @@
 //! Vault rules: the structural checks that keep a vault sound. Note names, components, link
 //! targets, broken links and two-way links, driven by the vault's `.types`, with the same rules
-//! and wording as Renascitur's `scripts/check_vault.py`.
+//! and wording as the Python checker this one replaced.
 //!
 //! They are an ordinary plugin, on by default: a vault can set any of them in
 //! `.lorewright/rules.toml` (`broken-link-body = "off"`), or switch the whole pack off in

@@ -87,7 +87,7 @@ function search(q) {
   const m = /^([a-z\-]+):\s*(.*)$/.exec(q);
   if (m) { want = m[1]; q = m[2]; }
   const hits = [];
-  // Punctuation and spacing don't count, so "lions rest" finds Lion's Rest (as on the desktop).
+  // Punctuation and spacing don't count, so "larks rest" finds Lark's Rest (as on the desktop).
   const squash = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   const sq = squash(q);
   notes.forEach((n, i) => {
@@ -1105,7 +1105,7 @@ function setupPeek() {
 function showMissing(name) {
   document.title = `${name} · ${site.title}`;
   let close = search(name);
-  // Nothing for the whole name: try its longer words, longest first ("Lions Rst" -> "Lions").
+  // Nothing for the whole name: try its longer words, longest first ("Larks Rst" -> "Larks").
   for (const w of name.split(/\s+/).filter((w) => w.length > 3).sort((a, b) => b.length - a.length)) {
     if (close.length) break;
     close = search(w);

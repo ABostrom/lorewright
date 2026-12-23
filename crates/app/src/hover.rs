@@ -208,8 +208,8 @@ mod tests {
     #[test]
     fn links_become_words() {
         assert_eq!(
-            super::plain_links("the [[Ember Peaks|peaks]] by [[Vialux#Gates]] and ![[map.png]]"),
-            "the peaks by Vialux and map.png"
+            super::plain_links("the [[Elder Peaks|peaks]] by [[Vellow#Gates]] and ![[map.png]]"),
+            "the peaks by Vellow and map.png"
         );
     }
 }

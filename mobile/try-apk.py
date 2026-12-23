@@ -12,8 +12,8 @@ import time
 import xml.etree.ElementTree as ET
 
 APP = "io.github.abostrom.lorewright"
-# A public vault, and a search in it: what to type, the note to tap, words on that note's page.
-VAULT, QUERY, NOTE, SAYS = "ABostrom/Renascitur", "lions rest", "Lion's Rest", "Description"
+# A public vault (this repository, for its docs/ folder), and a search in it: what to type, the note to tap, words on that note's page.
+VAULT, QUERY, NOTE, SAYS = "ABostrom/lorewright", "timeline", "Timeline", "What goes on it"
 
 
 def adb(*args, check=True):

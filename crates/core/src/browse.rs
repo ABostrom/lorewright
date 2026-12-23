@@ -680,7 +680,7 @@ pub fn sort(ctx: &Ctx, state: &State, results: &mut [usize], by: &Sort) {
     });
 }
 
-/// The state read back as a sentence: "Showing deceased characters of Firebrand Empire aged over 25,
+/// The state read back as a sentence: "Showing deceased characters of Fernbrook Empire aged over 25,
 /// by importance."
 pub fn sentence(ctx: &Ctx, state: &State) -> Vec<Part> {
     let cfg = ctx.trait_config(state);
@@ -1299,21 +1299,21 @@ mod tests {
         vec![
             mk(
                 "Aela",
-                "components: [character]\naffiliation:\n  - \"[[Firebrand Empire]]\"\nliving_status: deceased\nage: 30\nrole: [emperor]",
+                "components: [character]\naffiliation:\n  - \"[[Fernbrook Empire]]\"\nliving_status: deceased\nage: 30\nrole: [emperor]",
             ),
             mk(
                 "Bran",
-                "components: [character]\naffiliation:\n  - \"[[Firebrand Empire]]\"\nliving_status: living\nage: 20",
+                "components: [character]\naffiliation:\n  - \"[[Fernbrook Empire]]\"\nliving_status: living\nage: 20",
             ),
             mk(
                 "Cyra",
-                "components: [character]\naffiliation:\n  - \"[[House Orien]]\"\nliving_status: deceased\nage: 61",
+                "components: [character]\naffiliation:\n  - \"[[House Orrin]]\"\nliving_status: deceased\nage: 61",
             ),
             mk(
                 "Dov",
-                "components: [character]\naffiliation:\n  - \"[[House Orien]]\"\nliving_status: living",
+                "components: [character]\naffiliation:\n  - \"[[House Orrin]]\"\nliving_status: living",
             ),
-            mk("Zahirah", "components: [settlement]\nprovince: \"[[Qeth]]\""),
+            mk("Zelford", "components: [settlement]\nprovince: \"[[Quen]]\""),
         ]
     }
 
@@ -1345,7 +1345,7 @@ mod tests {
     /// get ten times the room).
     #[test]
     fn narrowing_a_thousand_notes_is_quick() {
-        let houses = ["Orien", "Vadalis", "Ardere", "Medani"];
+        let houses = ["Orrin", "Vennick", "Arnley", "Marlow"];
         let notes: Vec<Note> = (0..1000)
             .map(|k| {
                 Note::parse(
@@ -1363,7 +1363,7 @@ mod tests {
         let config = Config::default();
         let mut s = State::default();
         s.traits.push("character".into());
-        s.add("affiliation", "[[House Orien]]");
+        s.add("affiliation", "[[House Orrin]]");
         s.add("living_status", "deceased");
         s.set("age", ">25");
         let start = std::time::Instant::now();
@@ -1389,11 +1389,11 @@ mod tests {
         let s = from_query(
             &ctx,
             &base,
-            "Character && affiliation == Firebrand Empire && age > 20 && age <= 40 && name contains a",
+            "Character && affiliation == Fernbrook Empire && age > 20 && age <= 40 && name contains a",
         )
         .unwrap();
         assert_eq!(s.traits, vec!["character".to_string()]);
-        assert_eq!(s.values("affiliation"), vec!["Firebrand Empire".to_string()]);
+        assert_eq!(s.values("affiliation"), vec!["Fernbrook Empire".to_string()]);
         assert_eq!(s.values("age"), vec![">20 <=40".to_string()]);
         assert_eq!(s.search, "a");
         assert_eq!(s.query, "");
@@ -1415,12 +1415,12 @@ mod tests {
         let s = from_query(
             &ctx,
             &base,
-            "Character && (affiliation == [[House Orien]] || affiliation == Firebrand Empire)",
+            "Character && (affiliation == [[House Orrin]] || affiliation == Fernbrook Empire)",
         )
         .unwrap();
         assert_eq!(
             s.values("affiliation"),
-            vec!["House Orien".to_string(), "Firebrand Empire".to_string()]
+            vec!["House Orrin".to_string(), "Fernbrook Empire".to_string()]
         );
         assert_eq!(s.query, "");
         // Every state the controls make reads back as itself.
@@ -1428,8 +1428,8 @@ mod tests {
             traits: vec!["character".into()],
             ..State::default()
         };
-        made.add("affiliation", "Firebrand Empire");
-        made.add("affiliation", "House Orien");
+        made.add("affiliation", "Fernbrook Empire");
+        made.add("affiliation", "House Orrin");
         made.add("living_status", "deceased");
         made.set("age", "20-30, >60");
         made.search = "y".into();
@@ -1448,20 +1448,20 @@ mod tests {
             ..State::default()
         };
         assert_eq!(run(&ctx, &s).results.len(), 4);
-        s.add("affiliation", "Firebrand Empire");
+        s.add("affiliation", "Fernbrook Empire");
         s.add("living_status", "deceased");
         let out = run(&ctx, &s);
         assert_eq!(out.results, vec![0]);
         let text: String = out.sentence.iter().map(|p| p.text.as_str()).collect();
         assert!(
-            text.contains("characters") && text.contains("Firebrand Empire") && text.contains("deceased"),
+            text.contains("characters") && text.contains("Fernbrook Empire") && text.contains("deceased"),
             "{text}"
         );
         // Options for a field ignore that field's own filter but keep the others.
         let opts = options(&ctx, &s, "affiliation");
         assert_eq!(
             opts,
-            vec!["Firebrand Empire".to_string(), "House Orien".to_string()]
+            vec!["Fernbrook Empire".to_string(), "House Orrin".to_string()]
         );
         // The query says the same thing.
         let q = to_query(&ctx, &s);
@@ -1475,8 +1475,8 @@ mod tests {
         assert_eq!(via, vec![0], "{q}");
     }
 
-    /// A link written as a path with display text (`[[Races/Leonin/Leonin|Leonin]]`) is the same
-    /// value as `[[Leonin]]`, in the chips and in the query they make.
+    /// A link written as a path with display text (`[[Races/Lowkin/Lowkin|Lowkin]]`) is the same
+    /// value as `[[Lowkin]]`, in the chips and in the query they make.
     #[test]
     fn path_links_match_by_name() {
         let mk =
@@ -1484,10 +1484,10 @@ mod tests {
         let ns = vec![
             mk(
                 "Duo",
-                "components: [character]\nrace: \"[[Races/Kyojin/Leonin/Leonin|Leonin]]\"",
+                "components: [character]\nrace: \"[[Races/Korrin/Lowkin/Lowkin|Lowkin]]\"",
             ),
-            mk("Ash", "components: [character]\nrace: \"[[Leonin]]\""),
-            mk("Bel", "components: [character]\nrace: \"[[Solaran]]\""),
+            mk("Ash", "components: [character]\nrace: \"[[Lowkin]]\""),
+            mk("Bel", "components: [character]\nrace: \"[[Sunfolk]]\""),
         ];
         let cfg = Config::default();
         let ctx = Ctx::new(&ns, None, &cfg);
@@ -1495,7 +1495,7 @@ mod tests {
             traits: vec!["character".into()],
             ..State::default()
         };
-        s.add("race", "Leonin");
+        s.add("race", "Lowkin");
         let mut got = run(&ctx, &s).results;
         got.sort();
         assert_eq!(got, vec![0, 1]);

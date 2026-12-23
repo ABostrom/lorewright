@@ -54,7 +54,7 @@ affiliation = "its.controlled_by"
 [fields]
 race = { query = 'character && location == "{location}"', field = "race" }
 qualities = { list = "qualities", n = 2 }
-name = { names = "{nothing}|imperial" }
+name = { names = "{nothing}|lowland" }
 "#,
     );
     w(
@@ -62,7 +62,7 @@ name = { names = "{nothing}|imperial" }
         "[axes]\nheight = [\"tall\", \"short\"]\ntemper = [\"quiet\", \"loud\"]\n",
     );
     w(
-        ".lorewright/names/imperial.toml",
+        ".lorewright/names/lowland.toml",
         "[parts]\nstart = [\"Ar\", \"Cal\", \"Ves\"]\nend = [\"an\", \"ix\", \"orra\"]\n[patterns]\nperson = [\"{start}{end}\"]\n[rules]\nforbid = [\"^Calan$\"]\n",
     );
     root
@@ -236,7 +236,7 @@ fn a_village_pipeline_pins_rerolls_and_fixes() {
     };
     w(
         ".lorewright/generators/village.toml",
-        "makes = [\"settlement\"]\n[from.region]\nprovince = \"it\"\n[fields]\nname = { names = \"imperial\", kind = \"person\" }\n",
+        "makes = [\"settlement\"]\n[from.region]\nprovince = \"it\"\n[fields]\nname = { names = \"lowland\", kind = \"person\" }\n",
     );
     w(
         ".lorewright/pipelines/hamlet.toml",
