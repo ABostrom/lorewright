@@ -36,7 +36,7 @@ PLUGIN_NOTE = {
     "publish": "Publish plugin", "lore-rules": "Lore rules",
     "rpg": "RPG world pack", "vault-rules": "Vault rules", "gm-notes": "GM notes",
     "history": "History plugin", "tasks": "Task board",
-    "system-map": "System map", "conversations": "Conversations",
+    "system-map": "System map", "conversations": "Conversations", "whiteboard": "Whiteboard",
 }
 GROUP = {
     "get": "read", "outline": "read", "context": "read", "stats": "read", "history": "read",
@@ -52,6 +52,7 @@ GROUP = {
     "claims": "knowledge", "lies": "knowledge", "believes": "knowledge",
     "who-knows": "knowledge", "view-as": "knowledge",
     "conversations": "knowledge", "conversation": "knowledge",
+    "whiteboards": "find", "whiteboard": "change",
     "timeline": "time", "when": "time", "between": "time", "alive": "time", "date": "time",
     "dates": "time", "calendar": "time",
     "maps": "maps", "trace": "maps", "here": "maps",

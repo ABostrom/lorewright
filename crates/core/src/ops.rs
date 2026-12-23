@@ -709,18 +709,28 @@ impl<'a> Ops<'a> {
             "renamed {old_stem} -> {new_name} ({touched} notes relinked)"
         ));
         // Plugins carry the new name into what they keep by note name, as part of this change.
-        if hook::listening(hook::NOTE_RENAMED) {
-            let vault = self.vault;
-            let cx = HookCx {
-                root: Some(&vault.root),
-                vault: Some(vault),
-                schema: self.schema,
-                files: &[rel, new_rel],
-                ..HookCx::new(hook::NOTE_RENAMED)
-            };
-            hook::event(&cx, self);
-        }
+        self.tell(hook::NOTE_RENAMED, &[(rel, new_rel)]);
         Ok(())
+    }
+
+    /// Tell the plugins that listen at `point` of notes with a new path, as part of this change.
+    fn tell(&mut self, point: &str, went: &[(String, String)]) {
+        if !hook::listening(point) {
+            return;
+        }
+        let vault = self.vault;
+        let files: Vec<String> = went
+            .iter()
+            .flat_map(|(old, new)| [old.clone(), new.clone()])
+            .collect();
+        let cx = HookCx {
+            root: Some(&vault.root),
+            vault: Some(vault),
+            schema: self.schema,
+            files: &files,
+            ..HookCx::new(point)
+        };
+        hook::event(&cx, self);
     }
 
     /// Refuse a field the note's traits don't have (or every note has, from `_common.toml`), unless
@@ -917,14 +927,15 @@ impl<'a> Ops<'a> {
             return Ok(());
         }
         let relinked = self.relink_moved(&moves)?;
-        for (rel, new_rel) in moves {
-            let text = self.text(&rel)?;
-            self.tx.delete(&rel);
-            self.tx.write(&new_rel, text);
+        for (rel, new_rel) in &moves {
+            let text = self.text(rel)?;
+            self.tx.delete(rel);
+            self.tx.write(new_rel, text);
             self.log.push(format!("moved {rel} -> {new_rel}"));
-            self.moved.push((rel, new_rel));
+            self.moved.push((rel.clone(), new_rel.clone()));
         }
         self.say_relinked(relinked);
+        self.tell(hook::NOTE_MOVED, &moves);
         Ok(())
     }
 
@@ -965,15 +976,16 @@ impl<'a> Ops<'a> {
             moves.push((rel.clone(), new_rel));
         }
         let relinked = self.relink_moved(&moves)?;
-        for (rel, new_rel) in moves {
-            let text = self.text(&rel)?;
-            self.tx.delete(&rel);
-            self.tx.write(&new_rel, text);
-            self.moved.push((rel, new_rel));
+        for (rel, new_rel) in &moves {
+            let text = self.text(rel)?;
+            self.tx.delete(rel);
+            self.tx.write(new_rel, text);
+            self.moved.push((rel.clone(), new_rel.clone()));
         }
         self.log
             .push(format!("moved {from} -> {to} ({} notes)", inside.len()));
         self.say_relinked(relinked);
+        self.tell(hook::NOTE_MOVED, &moves);
         Ok(())
     }
 

@@ -73,11 +73,19 @@ pub enum Kind {
         fade: Ends,
     },
     Label(Label),
-    /// The picture's name, and whether the panel makes it itself.
-    Image(SharedString, bool),
+    Image(Picture),
     Handle {
         of: Option<(String, Option<usize>)>,
     },
+}
+
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub name: SharedString,
+    /// The panel makes it itself.
+    pub blob: bool,
+    /// Whole and in proportion, and not stretched to its corners.
+    pub contain: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -316,10 +324,14 @@ impl Item {
                 wrap: p.flag("wrap"),
                 measured: Cell::new(None),
             }),
-            "image" => match p.text("blob") {
-                Some(blob) => Kind::Image(blob.to_string().into(), true),
-                None => Kind::Image(p.text("path")?.to_string().into(), false),
-            },
+            "image" => {
+                let blob = p.text("blob");
+                Kind::Image(Picture {
+                    name: blob.or_else(|| p.text("path"))?.to_string().into(),
+                    blob: blob.is_some(),
+                    contain: p.text("fit") == Some("contain"),
+                })
+            }
             "handle" => Kind::Handle {
                 of: p
                     .text("of")

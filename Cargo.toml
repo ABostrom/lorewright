@@ -25,6 +25,7 @@ members = [
     "crates/plugins/browser",
     "crates/plugins/calendar",
     "crates/plugins/conversations",
+    "crates/plugins/whiteboard",
     "crates/plugins/details",
     "crates/plugins/diagrams",
     "crates/plugins/export",

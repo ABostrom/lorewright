@@ -590,7 +590,8 @@ impl PanelView {
     }
 }
 
-/// The button Enter presses from the input `key`: one in its dialog, or beside it.
+/// The button Enter presses from the input `key`: one in its dialog, beside it, or in a row
+/// beside it as the buttons under a form are.
 fn enter_button(tree: &Node, key: &str) -> Option<String> {
     let is = |n: &&Node| n.kind == "button" && n.props.flag("enter");
     let mut dialogs = tree.walk().filter(|n| n.kind == "dialog");
@@ -600,7 +601,11 @@ fn enter_button(tree: &Node, key: &str) -> Option<String> {
         return Some(b.key.clone());
     }
     let mut around = tree.walk().filter(|n| n.children.iter().any(|c| c.key == key));
-    let found = around.find_map(|p| p.children.iter().find(is));
+    let found = around.find_map(|p| {
+        let rows = || p.children.iter().filter(|c| c.kind == "row");
+        let beside = p.children.iter().find(is);
+        beside.or_else(|| rows().flat_map(|r| &r.children).find(is))
+    });
     found.map(|b| b.key.clone())
 }
 
@@ -739,10 +744,12 @@ mod tests {
             row([input("a", ""), ok("add")]),
             row([input("b", ""), button("plain", "No")]),
             ok("elsewhere"),
+            column([input("e", ""), row([button("no", "Cancel"), ok("under")])]),
             dialog("d", "Name it", [column([input("c", "")]), row([ok("save")])]),
         ]);
         assert_eq!(enter_button(&tree, "a").as_deref(), Some("add"));
         assert_eq!(enter_button(&tree, "b"), None);
+        assert_eq!(enter_button(&tree, "e").as_deref(), Some("under"));
         assert_eq!(enter_button(&tree, "c").as_deref(), Some("save"));
     }
 
