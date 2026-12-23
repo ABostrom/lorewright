@@ -22,7 +22,8 @@ concurrency:
   group: mac-${{ github.event.workflow_run.head_branch || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  test:
+  # Not "test", the check that merging waits for: this one takes most of an hour.
+  mac-test:
     if: github.event_name == 'pull_request'
     runs-on: macos-26-intel
     steps:
