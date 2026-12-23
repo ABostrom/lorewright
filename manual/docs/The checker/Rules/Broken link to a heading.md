@@ -4,7 +4,9 @@ status: done
 area: "[[The checker]]"
 rule_id: broken-link-heading
 level: warning
-fixers: []
+fixers:
+  - link-to
+  - take-off
 covers:
   - crates/plugins/vault-rules/src/lib.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
@@ -21,4 +23,5 @@ the links to it. Only letters and digits are compared, so GitHub's `#second-part
 
 ## Fixing it
 
-Correct the link. The message offers the nearest heading when one is close.
+Correct the link, or pick one in the [[Problems]] panel (or name one to `lorewright fix`): `link-to`
+links to the nearest heading, when one is close, and `take-off` takes the link off and keeps the words.

@@ -767,37 +767,68 @@ mod name_tests {
 /// The name in `names` nearest to `want`, for "did you mean" hints: the same letters and digits
 /// (ignoring case, spaces and punctuation), else at most a couple of letters off.
 pub fn closest<'a>(want: &str, names: impl IntoIterator<Item = &'a str>) -> Option<String> {
-    let squash = |s: &str| -> String {
-        s.chars()
-            .filter(|c| c.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .collect()
-    };
-    let w = squash(want);
-    if w.is_empty() {
-        return None;
-    }
-    let mut best: Option<(usize, &str)> = None;
-    for n in names {
-        let d = if squash(n) == w {
-            0
-        } else {
-            edit_distance(&squash(n), &w)
-        };
-        if best.is_none_or(|(b, _)| d < b) {
-            best = Some((d, n));
-        }
-    }
-    let allowed = (w.chars().count() / 4).clamp(1, 3);
-    best.filter(|(d, _)| *d <= allowed).map(|(_, n)| n.to_string())
+    let names = Names::new(names);
+    let near = names.close(want, 1);
+    near.first().map(|&i| names.0[i].name.to_string())
 }
 
-fn edit_distance(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    if a.len().abs_diff(b.len()) > 3 {
-        return usize::MAX;
+/// Names ready to be compared with many misspelt ones ([`Names::close`]).
+pub struct Names<'a>(Vec<Known<'a>>);
+
+struct Known<'a> {
+    name: &'a str,
+    /// Its letters and digits, all small.
+    letters: Vec<char>,
+    marks: u64,
+}
+
+fn letters(s: &str) -> Vec<char> {
+    let kept = s.chars().filter(|c| c.is_alphanumeric());
+    kept.flat_map(char::to_lowercase).collect()
+}
+
+/// Which letters are there, one bit for each (some share one). Changing a letter changes two bits at
+/// most, which tells most names apart without comparing them.
+fn marks(letters: &[char]) -> u64 {
+    letters.iter().fold(0, |m, c| m | 1 << (*c as u32 % 64))
+}
+
+impl<'a> Names<'a> {
+    pub fn new(names: impl IntoIterator<Item = &'a str>) -> Self {
+        let known = names.into_iter().map(|name| {
+            let letters = letters(name);
+            let marks = marks(&letters);
+            Known { name, letters, marks }
+        });
+        Names(known.collect())
     }
+
+    /// Up to `most` names that `want` may be a slip for, by their place in the list, nearest first. Of
+    /// two as near, the earlier one is first.
+    pub fn close(&self, want: &str, most: usize) -> Vec<usize> {
+        let w = letters(want);
+        if w.is_empty() {
+            return Vec::new();
+        }
+        let (m, allowed) = (marks(&w), (w.len() / 4).clamp(1, 3));
+        let mut near: Vec<(usize, usize)> = Vec::new();
+        for (i, k) in self.0.iter().enumerate() {
+            if k.letters.len().abs_diff(w.len()) > allowed
+                || (k.marks ^ m).count_ones() as usize > 2 * allowed
+            {
+                continue;
+            }
+            let d = edit_distance(&k.letters, &w);
+            if d <= allowed {
+                near.push((d, i));
+            }
+        }
+        near.sort_unstable();
+        near.into_iter().take(most).map(|(_, i)| i).collect()
+    }
+}
+
+fn edit_distance(a: &[char], b: &[char]) -> usize {
     let mut before: Vec<usize> = Vec::new();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
@@ -817,6 +848,16 @@ fn edit_distance(a: &str, b: &str) -> usize {
 }
 
 impl Vault {
+    /// How a link is best written to lead to note `i`: its name, or its path where a link by the name leads to
+    /// another.
+    pub fn link_to(&self, i: usize) -> String {
+        let n = &self.notes[i];
+        match self.resolve(&n.stem) == Some(Target::Note(i)) {
+            true => n.stem.clone(),
+            false => crate::mdlink::without_md(&n.rel).to_string(),
+        }
+    }
+
     /// The note name nearest to `name`, for "did you mean" hints.
     pub fn suggest(&self, name: &str) -> Option<String> {
         closest(name, self.notes.iter().map(|n| n.stem.as_str()))

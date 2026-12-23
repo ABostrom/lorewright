@@ -4,7 +4,10 @@ status: done
 area: "[[The checker]]"
 rule_id: broken-link-body
 level: warning
-fixers: []
+fixers:
+  - link-to
+  - write-it
+  - take-off
 covers:
   - crates/plugins/vault-rules/src/lib.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
@@ -23,5 +26,15 @@ without an extension that names a file or a folder in the vault (`[terms](LICENS
 
 ## Fixing it
 
-Write the note (click the italic link), or leave it for later. Where the path is wrong, correct it. `lorewright missing` ranks the
+Write the note (click the italic link), or leave it for later. For the rest, pick one in the
+[[Problems]] panel, or name one to `lorewright fix`:
+
+| Fixer | Does |
+|---|---|
+| `link-to` | links to the note with the nearest name; `link-to-2` and `link-to-3` are the next nearest |
+| `write-it` | makes the note: say what kind, as in `write-it:town` |
+| `take-off` | takes the link off and keeps the words |
+
+A wrong path is corrected by `link-to`. The words you wrote stay as they were, unless they were the
+misspelled name itself. `lorewright missing` ranks the
 unwritten notes by how many links wait for them.

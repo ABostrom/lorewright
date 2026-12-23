@@ -159,7 +159,11 @@ impl Here {
             around.findings = a
                 .findings
                 .into_iter()
-                .map(|p| Found::new(p.kind, p.message, p.warning))
+                .map(|p| {
+                    let more = from_props(p.more);
+                    let word = |name| more.text(name).unwrap_or_default();
+                    Found::new(p.kind, p.message, p.warning).fix(word("id"), word("fix"))
+                })
                 .collect();
             around.views = serde_json::from_str(&a.views).unwrap_or_default();
             self.around = around;

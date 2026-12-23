@@ -102,7 +102,7 @@ fn it_shows_the_note_its_fields_and_its_links() {
     }
     assert!(!d.shows("PROBLEMS") && !d.shows("components"));
     d.set_findings(vec![
-        Found::new("one-way", "Mira doesn't list Edda", false),
+        Found::new("one-way", "Mira doesn't list Edda", false).fix("one-way:1", "Add Edda…"),
         Found::new("unwritten", "Nobody Yet has no note", true),
     ]);
     assert!(d.shows("PROBLEMS") && d.shows("one-way") && d.shows("Mira doesn't list Edda"));
@@ -113,6 +113,9 @@ fn it_shows_the_note_its_fields_and_its_links() {
         .map(|n| n.props.text("colour").unwrap().to_string())
         .collect();
     assert_eq!(colours, ["danger", "warning"]);
+    d.click("mend\tone-way:1");
+    let asked = format!("{:?}", d.asked());
+    assert!(asked.contains("fix") && asked.contains("one-way:1"), "{asked}");
 
     // A link to a note not written yet says what it would be made as.
     let link = |name: &str| {

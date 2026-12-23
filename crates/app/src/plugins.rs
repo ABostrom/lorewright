@@ -163,6 +163,7 @@ impl Host for LoreHost {
                     | LoreEvent::Said(_)
                     | LoreEvent::ShowNote { .. }
                     | LoreEvent::OpenTab(_)
+                    | LoreEvent::Mend(_)
                     | LoreEvent::TabClosed => HostEvent::Other,
                 },
                 cx,
@@ -184,6 +185,7 @@ impl Host for LoreHost {
                 .map(|n| n.rel.clone())
         };
         match what {
+            Ask::Fix(id) => lore.update(cx, |_, cx| cx.emit(LoreEvent::Mend(id))),
             Ask::NewNote { like } => crate::new_note::open(lore, like, window, cx),
             Ask::NewNamed(text) => crate::switcher::open_new_named(lore, &text, window, cx),
             Ask::NewIn(folder) => crate::switcher::open_new_in(lore, &folder, window, cx),
@@ -214,7 +216,7 @@ impl Host for LoreHost {
             .update(cx, |l, cx| l.run_gated(label, lorewright_core::Gate::Warn, f, cx))
     }
 
-    fn findings<'a>(&self, rel: &str, cx: &'a App) -> &'a [(&'static str, String, bool)] {
+    fn findings<'a>(&self, rel: &str, cx: &'a App) -> &'a [lorewright_plugin_ui::Problem] {
         self.lore
             .read(cx)
             .problems

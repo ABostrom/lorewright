@@ -9,9 +9,9 @@ use gpui_kit::{Action, App, KeyBinding, NoAction};
 use crate::editor::{GoToHeading, NoteFromSelection};
 use crate::{
     Back, CheckForUpdates, CloseTab, CommandPalette, CycleMode, DeleteNote, ExampleVault, Forward,
-    ImportNotes, NewNote, NewTab, NewVault, NextPanel, OpenPlugins, OpenSettings, OpenSwitcher, OpenVault,
-    PreviousPanel, QuickNewNote, Quit, RenameNote, Save, SearchNotes, SetUpVault, ToggleTopBar, UndoChange,
-    ZoomIn, ZoomOut, ZoomReset,
+    ImportNotes, NewNote, NewTab, NewVault, NextPanel, OpenPlugins, OpenProblems, OpenSettings, OpenSwitcher,
+    OpenVault, PreviousPanel, QuickNewNote, Quit, RenameNote, Save, SearchNotes, SetUpVault, ToggleTopBar,
+    UndoChange, ZoomIn, ZoomOut, ZoomReset,
 };
 
 pub struct Cmd {
@@ -96,6 +96,7 @@ pub const COMMANDS: &[Cmd] = &[
         CommandPalette
     ),
     cmd!("app.settings", "Settings", ["secondary-,"], OpenSettings),
+    cmd!("app.problems", "Problems", ["secondary-shift-m"], OpenProblems),
     cmd!("app.plugins", "Plugins", ["secondary-shift-x"], OpenPlugins),
     cmd!(
         "view.bigger",

@@ -92,6 +92,61 @@ impl Change {
     }
 }
 
+/// What a change does to one file, for showing it before it is made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Shown {
+    pub rel: String,
+    /// Its new path, when it is renamed or moved.
+    pub to: Option<String>,
+    /// It is made by the change.
+    pub new: bool,
+    /// It is deleted by the change.
+    pub gone: bool,
+    /// The lines that go (false) and come (true), in order.
+    pub lines: Vec<(bool, String)>,
+}
+
+impl Change {
+    /// The change file by file. A renamed one is a file with a new name, not one deleted and one made.
+    pub fn shown(&self) -> Vec<Shown> {
+        let edit = |rel: &str| self.edits.iter().find(|e| e.rel == rel);
+        let mut out = Vec::new();
+        for e in &self.edits {
+            if self
+                .moved
+                .iter()
+                .any(|(from, to)| *to == e.rel && edit(from).is_some())
+            {
+                continue;
+            }
+            let to = self
+                .moved
+                .iter()
+                .find(|(from, _)| *from == e.rel)
+                .map(|(_, to)| to);
+            let after = to.and_then(|to| edit(to)).unwrap_or(e).after.as_deref();
+            let before = e.before.as_deref();
+            let diff = similar::TextDiff::from_lines(before.unwrap_or(""), after.unwrap_or(""));
+            let lines = diff.iter_all_changes().filter_map(|c| {
+                let line = c.value().trim_end_matches(['\n', '\r']).to_string();
+                match c.tag() {
+                    similar::ChangeTag::Equal => None,
+                    tag => Some((tag == similar::ChangeTag::Insert, line)),
+                }
+            });
+            out.push(Shown {
+                rel: e.rel.clone(),
+                to: to.cloned(),
+                new: before.is_none(),
+                gone: after.is_none(),
+                lines: lines.collect(),
+            });
+        }
+        out
+    }
+}
+
 /// What [`Ops::mark`] remembers.
 pub struct Mark {
     staged: std::collections::BTreeMap<String, Option<String>>,
@@ -108,19 +163,21 @@ static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(!?)\[\[([^\[\]|#^\\]*)([#^][^\[\]|\\]*)?(\\?\|[^\[\]]*)?\]\]").unwrap());
 
 /// A wikilink as it is written: `![[target#anchor|shown]]`.
-struct Wikilink<'t> {
-    whole: &'t str,
-    bang: &'t str,
-    target: &'t str,
+pub(crate) struct Wikilink<'t> {
+    /// Where it starts in the text.
+    pub at: usize,
+    pub whole: &'t str,
+    pub bang: &'t str,
+    pub target: &'t str,
     /// With its `#` or `^`.
-    anchor: &'t str,
+    pub anchor: &'t str,
     /// With its `|`, and the `\` before that in a table.
-    shown: &'t str,
+    pub shown: &'t str,
 }
 
 /// `text` with each wikilink outside code as `with` gives it. Code in what a link shows is no more than
 /// that: ``[[Mill#Wheel|`wheel`]]`` is a link.
-fn each_link(text: &str, with: impl Fn(&Wikilink) -> String) -> String {
+pub(crate) fn each_link(text: &str, with: impl Fn(&Wikilink) -> String) -> String {
     let body = text.len() - crate::note::split_frontmatter(text).1.len();
     // The same text, byte for byte, but for the code: what is found there is found here.
     let seen = text[..body].to_string() + &crate::note::blank_code(&text[body..]);
@@ -130,6 +187,7 @@ fn each_link(text: &str, with: impl Fn(&Wikilink) -> String) -> String {
         let part = |n: usize| c.get(n).map_or("", |m| &text[m.range()]);
         out.push_str(&text[done..c.get_match().start()]);
         out.push_str(&with(&Wikilink {
+            at: c.get_match().start(),
             whole: part(0),
             bang: part(1),
             target: part(2).trim(),
@@ -292,12 +350,12 @@ impl<'a> Ops<'a> {
         ))
     }
 
-    fn stem(rel: &str) -> String {
+    pub(crate) fn stem(rel: &str) -> String {
         crate::note::stem_of(rel).to_string()
     }
 
     /// Stage new text for a note, bumping `updated:` if it changed and holds a day.
-    fn put(&mut self, rel: &str, text: String) -> Result<(), String> {
+    pub(crate) fn put(&mut self, rel: &str, text: String) -> Result<(), String> {
         let old = self.text(rel).ok();
         if old.as_deref() == Some(text.as_str()) {
             return Ok(());
@@ -480,7 +538,7 @@ impl<'a> Ops<'a> {
         out
     }
 
-    fn link_inverse(&mut self, note: &Note, field: &str, target: &str) -> Result<(), String> {
+    pub(crate) fn link_inverse(&mut self, note: &Note, field: &str, target: &str) -> Result<(), String> {
         let Ok(trel) = self.resolve(target) else {
             return Ok(());
         };
@@ -614,7 +672,7 @@ impl<'a> Ops<'a> {
         self.set_list(name, field, cur)
     }
 
-    fn set_list(&mut self, name: &str, field: &str, items: Vec<String>) -> Result<(), String> {
+    pub(crate) fn set_list(&mut self, name: &str, field: &str, items: Vec<String>) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let note = self.note(&rel)?;
         let old: Vec<String> = note.field(field).map(list_items).unwrap_or_default();

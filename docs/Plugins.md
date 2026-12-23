@@ -191,7 +191,14 @@ change as one transaction, so every action can be dry-run and undone:
 - the app's command palette lists the actions offered on the open note (`when` says where);
 - `lorewright actions [<note>]` lists them and `lorewright act <id> --note <n>` runs one;
 - a checker finding names the actions that mend it (`Finding::actions`), beside its field fixes,
-  which run as actions too (`action::for_finding`); `lorewright fix <id>=<action>` runs one.
+  which run as actions too (`action::for_finding`); `lorewright fix <id>=<action>` runs one, and the
+  app's Problems panel shows them all.
+
+A rule offers fixes with `Finding::fix(Fix::new(..))`: an `op` from `Fix::OPS` (`add`, `set`, `remove`,
+`relink`, `unlink`, `write`, `rename`, `retype`) on a note and field, with the words for its button.
+The first is taken for the sure answer; add `.guess()` when only a person can tell. The user sees the
+lines a fix changes before it is made. In a panel, a finding (`Found`)
+carries the words for its fix button in `fix`, and `Cx::mend` opens its fixes in Problems.
 
 Lineage's `link-kin-both-ways` is the first: the open note's one-way kin links written back.
 

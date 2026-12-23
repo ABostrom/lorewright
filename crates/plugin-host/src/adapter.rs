@@ -690,7 +690,7 @@ fn finding(f: out::checks::Finding) -> Finding {
             Some(Fix::new(
                 leak(&x.name),
                 x.note,
-                ["add", "set", "remove"].into_iter().find(|o| *o == x.op)?,
+                Fix::OPS.iter().copied().find(|o| *o == x.op)?,
                 x.field,
                 x.value,
             ))

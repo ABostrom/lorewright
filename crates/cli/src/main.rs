@@ -27,7 +27,7 @@ use lorewright_core::mdlink::md_links;
 use lorewright_core::note::{Note, links, wikilinks};
 use lorewright_core::ops::Ops;
 use lorewright_core::vault::Target;
-use lorewright_core::{Finding, Gate, Journal, Schema, Vault, check};
+use lorewright_core::{Gate, Journal, Schema, Vault, check};
 use serde_json::{Value as Json, json};
 
 #[derive(Parser)]
@@ -497,16 +497,16 @@ enum Cmd {
         out: Option<PathBuf>,
     },
     /// Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
-    /// fixer, `fix one-way-link:3f9a2c1b=unlist` picks one. `--all` mends every finding that has a
-    /// fixer, with its first, leaving out fixes that are only a guess. With --dry-run, shows the diff only.
+    /// fix, `fix one-way-link:3f9a2c1b=unlist` picks one, and `=write-it:settlement` answers what a fix
+    /// asks. `--all` mends every finding with a sure answer and leaves the ones where the fix is a guess.
+    /// With --dry-run, shows the diff only.
     #[command(
-        after_help = "Examples:\n  lorewright check --json\n  lorewright fix one-way-link:3f9a2c1b --dry-run\n  lorewright fix one-way-link:3f9a2c1b=unlist\n  lorewright fix --all --dry-run"
+        after_help = "Examples:\n  lorewright check --json\n  lorewright fix one-way-link:3f9a2c1b --dry-run\n  lorewright fix one-way-link:3f9a2c1b=unlist\n  lorewright fix broken-link-body:51c0d7e2=write-it:settlement\n  lorewright fix --all --dry-run"
     )]
     Fix {
-        /// Finding ids from `check --json`, each optionally `=<fixer>` (a fix or an action the
-        /// finding names).
+        /// Finding ids from `check --json`, each optionally `=<fix>` (one of the `fixes` it lists).
         ids: Vec<String>,
-        /// Every finding that has a fixer, with its first.
+        /// Every finding with a sure answer.
         #[arg(long)]
         all: bool,
     },
@@ -1153,54 +1153,53 @@ fn run(cli: Cli) -> Res<ExitCode> {
                 .as_ref()
                 .ok_or("no .types/ folder: nothing to check against")?;
             let findings = check(&cx.vault, schema);
-            // Each picked finding with the action that mends it (a field fix or a plugin's).
-            let mut picked: Vec<(Finding, lorewright_core::Action)> = Vec::new();
+            use lorewright_core::action::{self, Pick};
+            let mut picked: Vec<Pick> = Vec::new();
             for (kind, items) in &findings {
                 for f in items {
                     let id = f.id(kind);
                     let want = ids.iter().find_map(|w| {
                         let (i, fixer) = w
                             .split_once('=')
-                            .map(|(a, b)| (a, Some(b)))
-                            .unwrap_or((w.as_str(), None));
+                            .map_or((w.as_str(), None), |(a, b)| (a, Some(b)));
                         (i == id).then_some(fixer)
                     });
-                    let fixer = match (want, all) {
-                        (Some(x), _) => x,
-                        (None, true) if f.guess => continue,
-                        (None, true) => None,
-                        (None, false) => continue,
-                    };
-                    let offered = lorewright_core::action::for_finding(f);
-                    let action = match fixer {
-                        Some(name) => offered
-                            .into_iter()
-                            .find(|x| x.id == name)
-                            .ok_or(format!("{id} has no fixer called '{name}'"))?,
-                        None => match offered.into_iter().next() {
-                            Some(x) => x,
-                            None if all => continue,
-                            None => return Err(format!("{id} has no fixer: mend it by hand")),
+                    let pick = match want {
+                        Some(Some(name)) => Pick::named(f, name),
+                        Some(None) => match action::for_finding(f).first() {
+                            Some(first) => Pick::named(f, first.id),
+                            None => Err("nothing here can fix it: mend it by hand".into()),
+                        },
+                        None => match action::sure(f).filter(|_| all) {
+                            Some(sure) => Pick::named(f, sure.id),
+                            None => continue,
                         },
                     };
-                    picked.push((f.clone(), action));
+                    picked.push(pick.map_err(|e| format!("{id}: {e}"))?);
                 }
             }
             if picked.is_empty() {
                 return Err(if all {
-                    "nothing to fix".into()
+                    "nothing to fix by itself (check --json lists the fixes to pick from)".into()
                 } else {
                     "no finding with that id (run check --json)".into()
                 });
             }
-            let (vault, schema) = (&cx.vault, cx.schema.as_ref());
             change(&cx, "fix", move |ops| {
-                for (f, a) in &picked {
-                    let mut acx = lorewright_core::ActionCx::new(vault, schema, f_note(vault, f), a.id);
-                    acx.finding = Some(f);
-                    let said = lorewright_core::action::run(a, &acx, ops)?;
-                    ops.log.push(said);
+                let mut said = Vec::new();
+                if all {
+                    let (done, left) = action::mend(&picked, ops);
+                    if done.is_empty() {
+                        return Err(left.join("\n"));
+                    }
+                    said.extend(done);
+                    said.extend(left.into_iter().map(|l| format!("left alone: {l}")));
+                } else {
+                    for p in &picked {
+                        said.push(p.run(ops)?);
+                    }
                 }
+                ops.log.extend(said);
                 Ok(())
             })
         }
@@ -1518,11 +1517,6 @@ fn note_index(vault: &Vault, name: &str) -> Res<usize> {
         Some(Target::Note(i)) => Ok(i),
         _ => Err(format!("no note called '{t}'")),
     }
-}
-
-/// The note a finding is on, if it is on one.
-fn f_note(vault: &Vault, f: &Finding) -> Option<usize> {
-    vault.index_of(&f.rel)
 }
 
 fn find<'c>(cx: &'c Ctx, name: &str) -> Res<&'c Note> {
@@ -2585,12 +2579,14 @@ fn cmd_check(cx: &Ctx, summary: bool, only: &str) -> Res<ExitCode> {
                     items
                         .iter()
                         .map(|f| {
+                            let offered = lorewright_core::action::for_finding(f);
                             json!({
                                 "id": f.id(kind),
                                 "path": f.rel,
                                 "message": f.message,
                                 "guess": f.guess,
-                                "fixers": lorewright_core::action::for_finding(f).iter().map(|a| a.id).collect::<Vec<_>>(),
+                                "fixers": offered.iter().map(|a| a.id).collect::<Vec<_>>(),
+                                "fixes": offered.iter().map(|a| json!({"id": a.id, "does": a.label})).collect::<Vec<_>>(),
                             })
                         })
                         .collect::<Vec<_>>()

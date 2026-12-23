@@ -15,20 +15,23 @@ uses:
 
 ## Steps
 
-1. **See the counts.** The app's bottom bar shows problems; click for the list. Or:
+1. **See the counts.** The app's bottom bar shows how many problems there are. Click it for the list ([[Problems]]). Or:
 
    ```
    lorewright check --summary
    lorewright check --only "Places/Greyfen"     # one folder
    ```
 
-2. **Mend the mechanical ones.** One-way links have fixers. See them, then apply:
+2. **Mend what can be mended.** In [[Problems]], press the button beside a problem, look at what
+   changes, and make the change. **Fix those…** at the top does all that have one sure answer. The
+   same fixes on the command line:
 
    ```
-   lorewright check --json          # each finding has an id and its fixers
+   lorewright check --json          # each finding has an id and its fixes
    lorewright fix --all --dry-run
-   lorewright fix --all
+   lorewright fix --all             # only where there is one sure answer
    lorewright fix <id>=link-back    # one finding, a chosen fixer
+   lorewright fix <id>=write-it:town  # write the note a link is waiting for
    lorewright fix <id>=mark-draft   # or an action a plugin offers for it
    ```
 

@@ -156,28 +156,111 @@ pub fn for_finding(f: &Finding) -> Vec<Action> {
     out
 }
 
-/// A field fix as an action. Its id is the fix's name (`link-back`); `run` finds that fix on the
+/// The action that mends a finding by itself: its first, unless its fixes are a guess or the first
+/// one has something to ask.
+pub fn sure(f: &Finding) -> Option<Action> {
+    if f.guess || f.fixes.first().is_some_and(Fix::asks) {
+        return None;
+    }
+    for_finding(f).into_iter().next()
+}
+
+/// A finding and the action picked to mend it.
+#[derive(Clone, Debug)]
+pub struct Pick {
+    pub finding: Finding,
+    pub action: Action,
+}
+
+impl Pick {
+    /// The fix or action called `name` on this finding. One that asks something takes the answer after a
+    /// colon: `write-it:settlement`.
+    pub fn named(f: &Finding, name: &str) -> Result<Pick, String> {
+        let (id, answer) = name.split_once(':').map_or((name, None), |(a, b)| (a, Some(b)));
+        let mut finding = f.clone();
+        let fix = finding.fixes.iter_mut().find(|x| x.name == id);
+        match (fix, answer.map(str::trim).filter(|a| !a.is_empty())) {
+            (Some(fix), Some(answer)) if fix.asks() => fix.field = answer.into(),
+            (Some(fix), None) if fix.asks() => {
+                return Err(format!(
+                    "say what kind of note {} is, by its trait: {id}:<trait>",
+                    fix.value
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(format!(
+                    "'{id}' asks nothing, so leave out what follows its colon"
+                ));
+            }
+            _ => {}
+        }
+        let offered = for_finding(&finding);
+        let ids: Vec<&str> = offered.iter().map(|a| a.id).collect();
+        let none = || match ids[..] {
+            [] => "nothing here can fix it: mend it by hand".to_string(),
+            _ => format!("no fix called '{id}' (it has {})", ids.join(", ")),
+        };
+        let action = offered.iter().find(|a| a.id == id).cloned().ok_or_else(none)?;
+        Ok(Pick { finding, action })
+    }
+
+    /// Mend it in an open change, on the vault as the change has it so far.
+    pub fn run(&self, ops: &mut Ops) -> Result<String, String> {
+        // A field fix goes by names and needs no fresh look at the vault, which costs a copy of it.
+        let is_fix = self.finding.fixes.iter().any(|x| x.name == self.action.id);
+        let now = match is_fix {
+            true => std::borrow::Cow::Borrowed(ops.vault()),
+            false => ops.so_far(),
+        };
+        let note = now.index_of(&ops.follow(&self.finding.rel));
+        let mut cx = ActionCx::new(&now, ops.schema(), note, self.action.id);
+        cx.finding = Some(&self.finding);
+        run(&self.action, &cx, ops)
+    }
+}
+
+/// Mend many findings in one change. One that can't be mended is left as it is and doesn't stop the
+/// rest. Gives what was done, a line each, and what was left with why.
+pub fn mend(picks: &[Pick], ops: &mut Ops) -> (Vec<String>, Vec<String>) {
+    let (mut done, mut left) = (Vec::new(), Vec::new());
+    for p in picks {
+        let mark = ops.mark();
+        match p.run(ops) {
+            Ok(said) => done.push(said),
+            Err(why) => {
+                ops.back_to(mark);
+                left.push(format!("{}: {why}", stem(&p.finding.rel)));
+            }
+        }
+    }
+    (done, left)
+}
+
+/// A fix as an action. Its id is the fix's name (`link-back`); `run` finds that fix on the
 /// finding in its context.
 pub fn fix_action(fix: &Fix) -> Action {
-    let what = match fix.op {
-        "add" => format!(
-            "Add [[{}]] to {} on {}",
-            clean(&fix.value),
-            fix.field,
-            stem(&fix.rel)
-        ),
-        "remove" => format!(
-            "Take [[{}]] off {} on {}",
-            clean(&fix.value),
-            fix.field,
-            stem(&fix.rel)
-        ),
-        _ => format!("Set {} on {} to {}", fix.field, stem(&fix.rel), fix.value),
+    let (note, field, value) = (stem(&fix.rel), &fix.field, clean(&fix.value));
+    let label = match fix.op {
+        "add" => format!("Add {value} to {field} on {note}"),
+        "remove" => format!("Take {value} off {field} on {note}"),
+        "relink" => match value.split_once('#') {
+            Some((_, heading)) => format!("Link to “{heading}” instead"),
+            None => format!("Link to {value} instead"),
+        },
+        "unlink" => "Take the link off and keep the words".into(),
+        "write" if fix.asks() => format!("Write the note {value}"),
+        "write" => format!("Write the note {value}, a {field}"),
+        "rename" => format!("Rename it to {value}"),
+        "retype" if field.is_empty() => format!("Make it a {value}"),
+        "retype" if value.is_empty() => format!("Take the trait {field} off"),
+        "retype" => format!("Make it a {value}, not a {field}"),
+        _ if value.is_empty() => format!("Empty {field} on {note}"),
+        _ => format!("Set {field} on {note} to {value}"),
     };
     Action {
         id: fix.name,
-        label: what,
-        about: "a field edit that mends this finding",
+        label,
+        about: "an edit that mends this finding",
         when: &always,
         run: &run_fix,
     }
@@ -203,10 +286,17 @@ fn run_fix(cx: &ActionCx, ops: &mut Ops) -> Result<String, String> {
     Ok(fix_action(fix).label)
 }
 
-/// Apply one field fix to an open change.
+/// Apply one fix to an open change.
 pub fn apply_fix(fix: &Fix, ops: &mut Ops) -> Result<(), String> {
     let v = std::slice::from_ref(&fix.value);
+    let one = |s: &String| -> Vec<String> { Some(s.clone()).filter(|s| !s.is_empty()).into_iter().collect() };
     match fix.op {
+        "relink" => ops.relink(&fix.rel, &fix.field, &fix.value),
+        "unlink" => ops.unlink(&fix.rel, &fix.field),
+        "write" if fix.asks() => Err(format!("say what kind of note {} is", fix.value)),
+        "write" => ops.write_linked(&fix.rel, &fix.field, &fix.value).map(|_| ()),
+        "rename" => ops.rename(&fix.rel, &fix.value, false),
+        "retype" => ops.retype(&fix.rel, &one(&fix.value), &one(&fix.field)),
         "add" => ops.add(&fix.rel, &fix.field, v),
         "remove" => ops.remove(&fix.rel, &fix.field, v),
         _ => ops.set(&fix.rel, &fix.field, v),
