@@ -6,6 +6,7 @@ order: 2
 pages:
   - "[[Callouts and comments]]"
   - "[[Details]]"
+  - "[[Diagrams]]"
   - "[[Frontmatter]]"
   - "[[Hover previews]]"
   - "[[Link unlinked mentions]]"
@@ -38,7 +39,7 @@ its fields as a form in [[Details]], and keeps every change in one undoable jour
 ## Start here
 
 - Ideas: [[Vaults]], [[Notes]], [[Frontmatter]], [[Wikilinks]], [[Sections]],
-  [[Pictures and embeds]], [[Tags]], [[Callouts and comments]], [[Note names]],
+  [[Pictures and embeds]], [[Tags]], [[Callouts and comments]], [[Diagrams]], [[Note names]],
   [[Spelling]],
   [[Undo and the journal]].
 - Panels: [[Note editor]], [[Details]], [[Outliner]], [[New note dialog]], [[Note tabs]],
