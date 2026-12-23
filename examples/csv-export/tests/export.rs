@@ -10,7 +10,7 @@ const BUNDLE: &str = r#"{
   "traits": ["settlement", "old ruin"],
   "notes": [
     {"name": "Greyvale", "path": "Places/Greyvale.md", "traits": ["settlement"],
-     "fields": {"province": "Vasir", "leadership": ["Reeve Ammon", "Edda \"Ash\" Vey"]},
+     "fields": {"province": "Varne", "leadership": ["Reeve Aldan", "Edda \"Ash\" Vey"]},
      "text": "A town.\nBy the sea."},
     {"name": "Low Hold", "path": "Low Hold.md", "traits": ["settlement", "old ruin"],
      "fields": {"kind": "keep"}, "text": ""}
@@ -35,7 +35,7 @@ fn a_file_for_each_trait_with_a_column_for_each_field() {
     assert_eq!(
         files["settlement.csv"],
         "name,path,kind,leadership,province\r\n\
-         Greyvale,Places/Greyvale.md,,\"Reeve Ammon, Edda \"\"Ash\"\" Vey\",Vasir\r\n\
+         Greyvale,Places/Greyvale.md,,\"Reeve Aldan, Edda \"\"Ash\"\" Vey\",Varne\r\n\
          Low Hold,Low Hold.md,keep,,\r\n"
     );
     assert_eq!(
@@ -48,5 +48,5 @@ fn a_file_for_each_trait_with_a_column_for_each_field() {
 #[test]
 fn the_text_comes_when_asked_for() {
     let files = export(&[("text", "yes")]);
-    assert!(files["settlement.csv"].contains(",Vasir,\"A town.\nBy the sea.\"\r\n"));
+    assert!(files["settlement.csv"].contains(",Varne,\"A town.\nBy the sea.\"\r\n"));
 }

@@ -14,6 +14,10 @@ pub struct Field {
     pub to: Vec<String>,
     #[serde(default)]
     pub values: Vec<String>,
+    /// A plugin's setting that names the values, with commas between, as `<plugin>.<key>`: the columns
+    /// of a board are the statuses of its cards. `values` are for when that plugin is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values_from: Option<String>,
     /// How the field is generated (see `gen`): a picker, e.g. `gen = { table = { minor = 4, notable = 1 } }`.
     #[serde(default)]
     pub r#gen: Option<toml::Value>,
@@ -109,6 +113,28 @@ fn add_bundled(
     Ok(())
 }
 
+/// Give the fields that take their values from a setting ([`Field::values_from`]) the ones it names.
+fn name_values(traits: &mut BTreeMap<String, Trait>) {
+    let Some(setting) = crate::snapshot::current().setting else {
+        return;
+    };
+    for f in traits.values_mut().flat_map(|t| t.fields.values_mut()) {
+        let from = f.values_from.as_deref().and_then(|s| s.split_once('.'));
+        let named = from
+            .and_then(|(plugin, key)| setting(plugin, key))
+            .unwrap_or_default();
+        let mut values: Vec<String> = Vec::new();
+        for v in named.split(',').map(str::trim).filter(|v| !v.is_empty()) {
+            if !values.iter().any(|x| x.eq_ignore_ascii_case(v)) {
+                values.push(v.into());
+            }
+        }
+        if !values.is_empty() {
+            f.values = values;
+        }
+    }
+}
+
 /// The name a plugin gives its common fields.
 pub const COMMON: &str = "_common";
 
@@ -121,6 +147,7 @@ impl Schema {
         if !dir.is_dir() && world_pack() {
             let mut common = BTreeMap::new();
             add_bundled(&mut traits, &mut common)?;
+            name_values(&mut traits);
             return Ok(Schema { traits, common });
         }
         let mut entries: Vec<_> = std::fs::read_dir(dir)
@@ -142,6 +169,7 @@ impl Schema {
             .map(|c| c.fields)
             .unwrap_or_default();
         add_bundled(&mut traits, &mut common)?;
+        name_values(&mut traits);
         Ok(Schema { traits, common })
     }
 
@@ -295,5 +323,25 @@ mod tests {
             })
         );
         assert_eq!(s.traits["c"].colour, None);
+    }
+
+    #[test]
+    fn values_that_a_setting_names() {
+        let load = || {
+            let task = "name = \"card\"\n[fields]\nstatus = { type = \"enum\", values = [\"Open\"], values_from = \"cards.columns\" }\n";
+            let mut s = Schema::from_texts([task]).unwrap();
+            name_values(&mut s.traits);
+            s.traits["card"].fields["status"].values.clone()
+        };
+        assert_eq!(load(), ["Open"], "nobody has such a setting");
+        let known = crate::snapshot::Snapshot {
+            setting: Some(|plugin, key| {
+                (plugin == "cards" && key == "columns").then(|| "Now, Later,, now".into())
+            }),
+            ..Default::default()
+        };
+        crate::snapshot::with(std::sync::Arc::new(known), || {
+            assert_eq!(load(), ["Now", "Later"]);
+        });
     }
 }

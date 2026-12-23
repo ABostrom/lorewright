@@ -322,7 +322,15 @@ mod tests {
         now_shown(all().iter().filter(|o| o.plugin != "timeline").collect());
         let mut labels: Vec<_> = takers().iter().map(|t| t.label(0)).collect();
         labels.sort();
-        assert_eq!(labels, ["Show in browser", "Show in graph", "Show on map"]);
+        assert_eq!(
+            labels,
+            [
+                "Show in browser",
+                "Show in graph",
+                "Show on map",
+                "Show on the task board"
+            ]
+        );
         now_shown(all().iter().collect());
         let timeline = takers().into_iter().find(|t| t.view.0 == "TimelineView");
         assert_eq!(timeline.unwrap().label(3), "Show 3 on timeline");

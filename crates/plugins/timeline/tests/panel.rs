@@ -65,11 +65,11 @@ const MONTHS: &str = r#"
 name = "Thaw"
 days = 100
 [[month]]
-name = "Emberfall"
+name = "Elderfall"
 days = 100
 [[festival]]
 name = "Night of Ash"
-month = "Emberfall"
+month = "Elderfall"
 day = 1
 "#;
 

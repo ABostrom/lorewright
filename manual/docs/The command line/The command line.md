@@ -87,6 +87,8 @@ pages:
   - "[[lorewright init]]"
   - "[[lorewright pages]]"
   - "[[lorewright stale]]"
+  - "[[lorewright task]]"
+  - "[[lorewright tasks]]"
   - "[[lorewright uncovered]]"
 ---
 # The command line

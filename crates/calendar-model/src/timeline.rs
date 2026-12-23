@@ -753,7 +753,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// `450`, `400s`, `450 Emberfall 14`, `450 14 Emberfall` in an age (or on the absolute count).
+    /// `450`, `400s`, `450 Elderfall 14`, `450 14 Elderfall` in an age (or on the absolute count).
     fn years(&self, age: Option<usize>, first: &str, more: &[&str]) -> Result<(f64, f64), String> {
         let (n0, n1) = if let Some(d) = first.strip_suffix('s')
             && let Some(n) = number(d)

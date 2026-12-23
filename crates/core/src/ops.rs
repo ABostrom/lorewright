@@ -774,6 +774,12 @@ impl<'a> Ops<'a> {
             return Ok(format!("# {title}\n"));
         }
         let schema = self.schema.ok_or("no .types/ schema loaded")?;
+        // A trait with statuses of its own starts at the first of them.
+        let statuses = schema.field(traits, "status").map(|f| f.values.as_slice());
+        let first = match statuses {
+            Some([first, ..]) if !statuses.is_some_and(|s| s.iter().any(|v| v == "stub")) => first,
+            _ => "stub",
+        };
         let mut keys: Vec<(String, bool)> = Vec::new();
         let mut body: Vec<String> = Vec::new();
         for t in traits {
@@ -813,7 +819,7 @@ impl<'a> Ops<'a> {
         for (k, is_list) in keys {
             let v = match k.as_str() {
                 "components" => format!("[{}]", traits.join(", ")),
-                "status" => "stub".to_string(),
+                "status" => fm::quote(first),
                 "created" | "updated" => format!("'{}'", self.today),
                 _ if is_list => "[]".to_string(),
                 _ => "''".to_string(),
@@ -1286,11 +1292,11 @@ mod tests {
 
     #[test]
     fn sections_written() {
-        let body = "# Kheros\n\n## Title\n- Overseer\n\n## Description\nOld words.\n\n### Youth\nYoung.\n\n## Notes\nEnd.\n";
+        let body = "# Kester\n\n## Title\n- Overseer\n\n## Description\nOld words.\n\n### Youth\nYoung.\n\n## Notes\nEnd.\n";
         let r = section_edit(body, Some("Description"), "New words.", Write::Replace);
         assert_eq!(
             r,
-            "# Kheros\n\n## Title\n- Overseer\n\n## Description\nNew words.\n\n## Notes\nEnd.\n"
+            "# Kester\n\n## Title\n- Overseer\n\n## Description\nNew words.\n\n## Notes\nEnd.\n"
         );
         let a = section_edit(body, Some("title"), "- Reeve\n", Write::Append);
         assert!(

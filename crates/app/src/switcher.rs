@@ -108,7 +108,7 @@ fn score(name: &str, q: &str) -> Option<u32> {
     if n.contains(q) {
         return Some(3);
     }
-    // Initials and letters in order, from a word start: "lres" finds "Lion's Rest".
+    // Initials and letters in order, from a word start: "lres" finds "Lark's Rest".
     let first = q.chars().next()?;
     if !n.split([' ', '-', '(']).any(|w| w.starts_with(first)) || q.len() < 3 {
         return None;
@@ -445,9 +445,9 @@ fn open_full(
                 };
                 let picking = sw.read(cx).on_pick.is_some();
                 let placeholder = if picking {
-                    "Link the selection to a note, or make one (character: Tessa Orien)"
+                    "Link the selection to a note, or make one (character: Tessa Orrin)"
                 } else if new_first {
-                    "New note: its name, and its kind first if you like (character: Tessa Orien)"
+                    "New note: its name, and its kind first if you like (character: Tessa Orrin)"
                 } else {
                     "Go to a note…  (type trait: to filter, e.g. settlement: rest)"
                 };
