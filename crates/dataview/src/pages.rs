@@ -528,8 +528,8 @@ fn written(raw: &str, world: &World) -> Value {
         let lines: Vec<&str> = v.lines().skip(1).map(str::trim).collect();
         return Value::Str(lines.join(if fold { " " } else { "\n" }));
     }
-    if v.starts_with('-') && (raw.contains('\n') || v.starts_with("- ")) {
-        let items = v.lines().filter_map(|l| l.trim().strip_prefix('-'));
+    if lorewright_core::fm::bullet(v.lines().next().unwrap_or("")).is_some() {
+        let items = v.lines().filter_map(lorewright_core::fm::bullet);
         return some(items.map(|l| one(l.trim())).collect());
     }
     if raw.starts_with('\n') && v.contains(':') {

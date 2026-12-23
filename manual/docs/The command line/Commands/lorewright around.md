@@ -4,7 +4,7 @@ status: done
 summary: "Every note within n steps, by distance and trait"
 area: "[[The command line]]"
 plugin: "[[Graph]]"
-usage: "lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]"
+usage: "lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n] [--names]"
 group: find
 writes: "no"
 in_app: "[[Graph panel]]"
@@ -18,7 +18,7 @@ Every note within n steps, by distance and trait.
 ## Usage
 
 %% help: start %%
-`lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]`
+`lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n] [--names]`
 
 | Argument | What |
 |---|---|
@@ -29,7 +29,8 @@ Every note within n steps, by distance and trait.
 | `--fields <a,b>` | walk only these fields (`text` = links in the body) |
 | `--no-text` | don't walk links in the body |
 | `--through-hubs` | also walk through hub notes (realm, continent...) |
-| `--limit <n>` | at most n notes (default 300) |
+| `--limit <n>` | at most n notes (default 300, 0 for all) |
+| `--names` | only their names, one a line and all of them, nearest first |
 
 Notes tied by frontmatter fields all the way come first; those reached through some note's text are listed after them as "through text" (looser ties).
 %% help: end %%

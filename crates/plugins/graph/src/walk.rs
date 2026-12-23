@@ -42,10 +42,7 @@ impl Walk {
 
     /// May the walk step between `a` and `b` (either way)?
     pub fn step(&self, l: &Links, a: usize, b: usize) -> bool {
-        let Some(fields) = l.via.get(&(a.min(b), a.max(b))) else {
-            return false;
-        };
-        fields.iter().any(|f| {
+        l.linked_by(a, b, |f| {
             if f == BODY {
                 self.text
                     && self
@@ -60,7 +57,7 @@ impl Walk {
 
     /// May the walk go on from `i` (not a hub, not avoided)?
     fn through(&self, l: &Links, i: usize, wide: usize) -> bool {
-        !self.avoid.contains(&i) && (self.through_hubs || l.adj[i].len() <= wide)
+        !self.avoid.contains(&i) && (self.through_hubs || l.width(i) <= wide)
     }
 }
 
@@ -93,12 +90,7 @@ pub struct Hop {
 
 impl Hop {
     pub fn of(l: &Links, from: usize, to: usize) -> Hop {
-        let get = |a: usize, b: usize| -> Vec<String> {
-            l.out[a]
-                .get(&b)
-                .map(|s| s.iter().cloned().collect())
-                .unwrap_or_default()
-        };
+        let get = |a: usize, b: usize| l.through(a, b).map(str::to_string).collect::<Vec<_>>();
         Hop {
             from,
             to,
@@ -239,37 +231,33 @@ pub struct Ref {
 
 /// Every note that links to `to`, field links first, each with its sentence when in the text.
 pub fn refs(v: &Vault, l: &Links, to: usize) -> Vec<Ref> {
-    let mut out: Vec<Ref> = l.inc[to]
-        .iter()
-        .map(|(&from, fs)| Ref {
-            from,
-            fields: fs.iter().filter(|f| *f != BODY).cloned().collect(),
-            quote: fs.contains(BODY).then(|| quote(v, from, to)).flatten(),
-        })
-        .collect();
-    out.sort_by_key(|r| {
-        (
-            r.fields.is_empty(),
-            r.fields.first().cloned().unwrap_or_default(),
-            crate::first_trait(v, r.from),
-            v.notes[r.from].stem.to_lowercase(),
-        )
-    });
-    out
+    let all = l.inc(to).map(|from| (from, l.through(from, to), (from, to)));
+    listed(v, all)
 }
 
 /// Every note `from` links to, field links first, each with its sentence when in the text: what
 /// the note says about each.
 pub fn links_out(v: &Vault, l: &Links, from: usize) -> Vec<Ref> {
-    let mut out: Vec<Ref> = l.out[from]
-        .iter()
-        .map(|(&to, fs)| Ref {
-            from: to,
-            fields: fs.iter().filter(|f| *f != BODY).cloned().collect(),
-            quote: fs.contains(BODY).then(|| quote(v, from, to)).flatten(),
+    let all = l.out(from).map(|to| (to, l.through(from, to), (from, to)));
+    listed(v, all)
+}
+
+/// Each note with its fields, and the ends of the link that a sentence may be quoted for.
+fn listed<'l>(
+    v: &Vault,
+    all: impl Iterator<Item = (usize, impl Iterator<Item = &'l str>, (usize, usize))>,
+) -> Vec<Ref> {
+    let mut out: Vec<Ref> = all
+        .map(|(other, through, (from, to))| {
+            let (text, fields): (Vec<&str>, Vec<&str>) = through.partition(|f| *f == BODY);
+            Ref {
+                from: other,
+                fields: fields.into_iter().map(str::to_string).collect(),
+                quote: if text.is_empty() { None } else { quote(v, from, to) },
+            }
         })
         .collect();
-    out.sort_by_key(|r| {
+    out.sort_by_cached_key(|r| {
         (
             r.fields.is_empty(),
             r.fields.first().cloned().unwrap_or_default(),
@@ -298,12 +286,12 @@ pub struct Reach {
 /// Reference chains: the notes that link to `to`, the notes that link to those, and so on, `depth`
 /// deep. Each note once, at its nearest. Hubs are listed but not followed.
 pub fn ref_chains(v: &Vault, l: &Links, to: usize, depth: usize, walk: &Walk) -> Vec<Reach> {
-    spread(v, l, to, depth, walk, |x| l.inc[x].keys().copied().collect())
+    spread(v, l, to, depth, walk, |x| l.inc(x).collect())
 }
 
 /// Everything within `depth` steps of `c`, either way along each link.
 pub fn around(v: &Vault, l: &Links, c: usize, depth: usize, walk: &Walk) -> Vec<Reach> {
-    spread(v, l, c, depth, walk, |x| l.adj[x].iter().copied().collect())
+    spread(v, l, c, depth, walk, |x| l.near(x).collect())
 }
 
 fn spread(
@@ -341,7 +329,7 @@ fn spread(
             }
         }
         let mut step: Vec<(usize, usize, bool)> = found.into_iter().map(|(j, (x, f))| (j, x, f)).collect();
-        step.sort_by_key(|&(j, _, f)| (!f, crate::first_trait(v, j), v.notes[j].stem.to_lowercase()));
+        step.sort_by_cached_key(|&(j, _, f)| (!f, crate::first_trait(v, j), v.notes[j].stem.to_lowercase()));
         level.clear();
         for (j, x, f) in step {
             seen.insert(j);
@@ -390,7 +378,7 @@ pub fn chains(
             if x != a && (!walk.through(l, x, wide) || banned.contains(&x)) {
                 continue;
             }
-            for &j in &l.adj[x] {
+            for j in l.near(x) {
                 if (direct_used && x == a && j == b) || !walk.step(l, x, j) {
                     continue;
                 }
@@ -433,7 +421,7 @@ pub fn chains(
                 .filter(|w| Hop::of(l, w[0], w[1]).text_only())
                 .count()
         };
-        paths.sort_by_key(|p| {
+        paths.sort_by_cached_key(|p| {
             (
                 text_steps(p),
                 p.iter()
