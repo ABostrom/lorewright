@@ -10,6 +10,7 @@ pub mod footnotes;
 pub mod glob;
 pub mod hook;
 pub mod mdlink;
+pub mod merge;
 pub mod note;
 pub mod ops;
 pub mod query;

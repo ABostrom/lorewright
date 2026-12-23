@@ -5,12 +5,15 @@
 //! it away: a draft goes when its text is in the file, or when the user lets it go.
 //!
 //! A draft remembers the text it was typed over. When the file no longer says that, the two
-//! [clash](Clash) and nothing is written until the user picks one. Drafts that can't be written are
+//! are put together; when both changed the same words they [clash](Clash) and nothing is written until
+//! the user picks one. Drafts that can't be written are
 //! also kept on disk, so they're still there after a restart.
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Instant;
 
+use lorewright_core::merge::merged;
 use serde::{Deserialize, Serialize};
 
 /// What happened to a note's file while text was being typed over it.
@@ -39,6 +42,15 @@ pub struct Draft {
     /// Asked to save again while one was under way.
     #[serde(skip)]
     pub again: bool,
+    /// Since when another program's change has kept this from being written.
+    #[serde(skip)]
+    pub held_up: Option<Instant>,
+    /// It will be tried again in a moment.
+    #[serde(skip)]
+    pub in_line: bool,
+    /// The file's changes were put into this, and the editor may not show them yet.
+    #[serde(skip)]
+    pub unshown: bool,
 }
 
 impl Draft {
@@ -50,6 +62,9 @@ impl Draft {
             refused: None,
             saving: None,
             again: false,
+            held_up: None,
+            in_line: false,
+            unshown: false,
         }
     }
 
@@ -62,6 +77,23 @@ impl Draft {
             None => Some(Clash::Gone),
             Some(_) => Some(Clash::Changed),
         };
+        true
+    }
+
+    /// The file changed under the typing. Put the two together, if they changed different things: then this
+    /// rests on the file as it is now. False when the user has to choose.
+    pub fn joined(&mut self, disk: Option<&str>) -> bool {
+        let (Some(base), Some(disk), Some(Clash::Changed)) = (&self.base, disk, self.clash) else {
+            return false;
+        };
+        let Some(both) = merged(base, &self.text, disk) else {
+            return false;
+        };
+        self.text = both;
+        self.base = Some(disk.to_string());
+        self.unshown = true;
+        self.clash = None;
+        self.refused = None;
         true
     }
 
