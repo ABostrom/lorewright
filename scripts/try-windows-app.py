@@ -429,7 +429,7 @@ def part_pictures():
         time.sleep(1.5)
         shot("pasted-screenshot")
     keys("ctrl", "s")
-    print(note.read_text("utf-8")[-300:])
+    until("the screenshot isn't named after its note", lambda: "Greyfen picture" in note.read_text("utf-8"), 6)
 
     shelf = WORK / "Pictures to drag"
     shutil.rmtree(shelf, ignore_errors=True)
@@ -528,7 +528,7 @@ def part_import():
 
     command("Import from another")
     press("Markdown files")
-    press("Choose a folder")
+    press("Choose a folder", last=True)  # The line above the buttons starts the same way.
     file_window(away / "Harbours")
     see("Saltmere")
     shot("import-folder-preview")
@@ -628,7 +628,7 @@ def part_plugins():
 
     def tables():
         view("Table")
-        press("Pick a kind of note")
+        press("Pick a kind of note", box=(280, 90, 700, 125))
         press("character", box=(280, 90, 700, 700))
         shot("tables")
         # A field typed in the table reaches its note.

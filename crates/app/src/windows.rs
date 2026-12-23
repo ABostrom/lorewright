@@ -32,8 +32,9 @@ static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 
 #[cfg(windows)]
 fn handle(window: &gpui_kit::Window) -> Option<windows_sys::Win32::Foundation::HWND> {
-    use raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
-    match window.window_handle().ok()?.as_raw() {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    // By the trait's name, as GPUI's window has a handle of its own that is called the same.
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get() as _),
         _ => None,
     }
