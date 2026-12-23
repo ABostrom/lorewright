@@ -100,34 +100,53 @@ struct Page {
 }
 
 /// The vault as one run of queries sees it. Pages are read when first asked for.
+#[derive(Clone)]
 pub struct World<'a> {
     pub vault: &'a Vault,
     pub this: Option<usize>,
     /// The vault with what is kept from this reader, when something may be.
     pub whole: Option<&'a Vault>,
     pub now: Date,
+    read: Rc<Read>,
+}
+
+/// What has been read of a vault's pages, for every query put to the same vault.
+pub struct Read {
     pages: Vec<OnceCell<Page>>,
     inlinks: OnceCell<Vec<Vec<usize>>>,
+    by_path: OnceCell<Vec<usize>>,
+}
+
+impl Read {
+    pub fn new(vault: &Vault) -> Rc<Read> {
+        Rc::new(Read {
+            pages: vault.notes.iter().map(|_| OnceCell::new()).collect(),
+            inlinks: OnceCell::new(),
+            by_path: OnceCell::new(),
+        })
+    }
 }
 
 impl<'a> World<'a> {
-    pub fn new(vault: &'a Vault, this: Option<usize>, now: Date) -> World<'a> {
+    /// `read` is from [`Read::new`], of this same vault.
+    pub fn new(vault: &'a Vault, read: Rc<Read>, this: Option<usize>, now: Date) -> World<'a> {
         World {
             vault,
             this,
             whole: None,
             now,
-            pages: vault.notes.iter().map(|_| OnceCell::new()).collect(),
-            inlinks: OnceCell::new(),
+            read,
         }
     }
 
     /// Every note by its path, which is the order until a `SORT` says otherwise: the vault holds
     /// them in whatever order the disk gave.
-    pub fn by_path(&self) -> Vec<usize> {
-        let mut all: Vec<usize> = (0..self.vault.notes.len()).collect();
-        all.sort_by_cached_key(|&i| self.vault.notes[i].rel.to_lowercase());
-        all
+    pub fn by_path(&self) -> &[usize] {
+        self.read.by_path.get_or_init(|| {
+            let mut all: Vec<usize> = (0..self.vault.notes.len()).collect();
+            all.sort_by_cached_key(|&i| self.vault.notes[i].rel.to_lowercase());
+            all
+        })
     }
 
     pub fn find(&self, name: &str) -> Option<usize> {
@@ -154,7 +173,12 @@ impl<'a> World<'a> {
     }
 
     fn page(&self, i: usize) -> &Page {
-        self.pages[i].get_or_init(|| {
+        self.read.pages[i].get_or_init(|| {
+            // `[[#Part]]` in a page is a part of that page, whichever note asks.
+            let own = World {
+                this: Some(i),
+                ..self.clone()
+            };
             let mut note = self.vault.notes[i].clone();
             if note.body.contains("%%") {
                 // Line numbers stay as they are.
@@ -167,9 +191,9 @@ impl<'a> World<'a> {
             let mut fields: Vec<(String, Value)> = note
                 .meta
                 .iter()
-                .map(|(k, v)| (key(k), written(v, self)))
+                .map(|(k, v)| (key(k), written(v, &own)))
                 .collect();
-            let items = self.read_body(i, &note, &mut fields);
+            let items = own.read_body(i, &note, &mut fields);
             Page { note, fields, items }
         })
     }
@@ -240,9 +264,9 @@ impl<'a> World<'a> {
 
     /// The notes that link to each note.
     pub fn inlinks(&self, i: usize) -> &[usize] {
-        &self.inlinks.get_or_init(|| {
+        &self.read.inlinks.get_or_init(|| {
             let mut out = vec![Vec::new(); self.vault.notes.len()];
-            for j in self.by_path() {
+            for &j in self.by_path() {
                 for to in self.linked(j) {
                     if to != j {
                         out[to].push(j);

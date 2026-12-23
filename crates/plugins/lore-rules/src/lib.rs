@@ -6,7 +6,6 @@
 use std::collections::BTreeMap;
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
-use lorewright_core::fm::list_items;
 use lorewright_core::note::{links, scalar};
 use lorewright_core::vault::Target;
 use lorewright_plugin::{CheckRule, Info, Kind, Plugin};
@@ -33,19 +32,9 @@ impl Plugin for LoreRules {
 
 /// A note's aliases, as written.
 fn aliases(n: &lorewright_core::Note) -> Vec<String> {
-    n.field("aliases")
-        .map(|v| {
-            let items = list_items(v);
-            if items.is_empty() {
-                vec![v.to_string()]
-            } else {
-                items
-            }
-        })
-        .unwrap_or_default()
-        .into_iter()
-        .map(|a| scalar(&a).trim().to_string())
-        .filter(|a| !a.is_empty() && a != "[]")
+    let all = n.values("aliases").into_iter();
+    all.map(|a| scalar(&a).trim().to_string())
+        .filter(|a| !a.is_empty())
         .collect()
 }
 
@@ -184,6 +173,19 @@ mod tests {
             ("Town", "---\nprovince: \"[[Vale]]\"\n---\n"),
         ]);
         assert_eq!(found(&SelfLink, &v), ["Vale.md: province: [[Vale]] is this note"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_empty_line_in_a_list_is_no_alias() {
+        let empty = "---\naliases:\n- \n---\n";
+        let (v, root) = vault(&[
+            ("Larkford", empty),
+            ("Vel", empty),
+            ("Rook", "---\naliases: []\n---\n"),
+            ("Den", empty),
+        ]);
+        assert!(found(&AliasClash, &v).is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
 }

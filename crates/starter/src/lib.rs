@@ -8,6 +8,7 @@ pub use example::{EXAMPLE_FOLDER, example};
 use std::path::{Path, PathBuf};
 
 use lorewright_core::Vault;
+use lorewright_core::vault::{WHERE_NOTES_ARE, docs_of};
 use lorewright_plugin::Settings;
 
 struct Preset {
@@ -128,6 +129,12 @@ const RULES: &str = "\
 no-components = \"off\"
 ";
 
+/// Written for a vault with a `docs` folder that isn't where its notes are.
+const PLACE: &str = "\
+# Where the notes are: \".\" for this whole folder, \"docs\" for the docs folder alone.
+notes = \".\"
+";
+
 /// Whether the folder has traits of its own.
 pub fn has_traits(root: &Path) -> bool {
     root.join(".types").exists()
@@ -148,6 +155,15 @@ pub fn write(root: &Path, preset: &str, plain_notes: bool, dry_run: bool) -> Res
     }
     let why = |at: PathBuf| move |e: std::io::Error| format!("{}: {e}", at.display());
     let mut files = Vec::new();
+    let place = root.join(WHERE_NOTES_ARE);
+    if root.join("docs").is_dir() && docs_of(root) == root && !place.exists() {
+        if !dry_run {
+            let dir = root.join(".lorewright");
+            std::fs::create_dir_all(&dir).map_err(why(dir))?;
+            std::fs::write(&place, PLACE).map_err(why(place.clone()))?;
+        }
+        files.push(WHERE_NOTES_ARE.into());
+    }
     if !dry_run {
         std::fs::create_dir_all(&types).map_err(why(types.clone()))?;
     }
@@ -362,5 +378,23 @@ mod tests {
                 assert!(all.get(id).is_some_and(|p| p.info().on_by_default), "{id}");
             }
         }
+    }
+
+    #[test]
+    fn notes_stay_where_they_were_found() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("docs")).unwrap();
+        std::fs::write(d.path().join("docs/index.html"), "").unwrap();
+        std::fs::write(d.path().join("Soup.md"), "").unwrap();
+        let files = write(d.path(), "wiki", true, false).unwrap();
+        assert!(files.iter().any(|f| f == WHERE_NOTES_ARE), "{files:?}");
+        // Not even once a note lands in docs/.
+        std::fs::write(d.path().join("docs/README.md"), "").unwrap();
+        assert_eq!(docs_of(d.path()), d.path());
+
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("docs")).unwrap();
+        let files = write(d.path(), "wiki", true, false).unwrap();
+        assert!(!files.iter().any(|f| f == WHERE_NOTES_ARE), "{files:?}");
     }
 }

@@ -37,7 +37,7 @@ fn vault() -> Vault {
 fn ask(q: &str) -> String {
     let v = vault();
     let now = Date::read("2026-12-22T18:30").unwrap();
-    let world = World::new(&v, Some(0), now);
+    let world = World::new(&v, crate::pages::Read::new(&v), Some(0), now);
     match lang::query(q).and_then(|q| run::run(&q, &world)) {
         Ok(t) => t,
         Err(e) => format!("ERR {e}"),
@@ -47,7 +47,12 @@ fn ask(q: &str) -> String {
 /// One expression's value, on the same page.
 fn value(e: &str) -> String {
     let v = vault();
-    let world = World::new(&v, Some(0), Date::read("2026-12-22T18:30").unwrap());
+    let world = World::new(
+        &v,
+        crate::pages::Read::new(&v),
+        Some(0),
+        Date::read("2026-12-22T18:30").unwrap(),
+    );
     let row = Row {
         page: Some(0),
         ..Default::default()
@@ -298,4 +303,22 @@ fn dates_come_and_go() {
         Date::read("2026-12-22T18:05").unwrap().format("h:mm a"),
         "6:05 PM"
     );
+}
+
+#[test]
+fn one_reader_answers_each_note_as_its_own() {
+    let mut v = vault();
+    v.put("Inn.md", Some("door:: [[#Cellar]]\n# Cellar\n"));
+    let all = Reader::new(&v, Trust::Full);
+    let ask = |note: usize| all.draw("`= this.file.name` `= [[Inn]].door`", Some(note));
+    let (orcish, inn) = (
+        ask(v.index_of("Languages/Orcish.md").unwrap()),
+        ask(v.index_of("Inn.md").unwrap()),
+    );
+    assert!(
+        orcish.contains("Orcish") && inn.starts_with("Inn"),
+        "{orcish} {inn}"
+    );
+    // A page's link to a part of itself is the same link, whoever asks first.
+    assert_eq!(orcish.trim_start_matches("Orcish"), inn.trim_start_matches("Inn"));
 }

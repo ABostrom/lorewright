@@ -15,6 +15,9 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ## In short
 
 A vault is a folder. Notes live in its `docs/` folder when it has one, else anywhere in it.
+If your vault has a `docs/` folder that is only one of many, or that holds a website, write
+`notes = "."` in `.lorewright/vault.toml` and the whole folder is read. For a vault that comes from
+Obsidian, Lorewright works this out itself.
 Pictures and other files may sit anywhere in the folder (usually `images/` beside `docs/`).
 
 ## Details
