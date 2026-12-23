@@ -8,7 +8,11 @@ permissions:
   actions: read
 jobs:
   probe:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15, macos-14]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
@@ -39,12 +43,12 @@ jobs:
           for turn in first second; do
             rm -f "$log"; [ $turn = first ] && rm -rf "$cache"
             open "$app" --args "$PWD/manual"
-            for i in $(seq 60); do
+            for i in $(seq 15); do
               sleep 2
               n=$(find "$cache/plugins" -name '*.cwasm' -not -path '*/shipped/*' 2>/dev/null | wc -l)
               grep -q "first drawn after" "$log" 2>/dev/null && d=1 || d=0
               echo "TURN $turn $((i*2))s drawn $d compiled $n cpu $(ps -A -o %cpu,comm | grep 'MacOS/Lorewright$' | awk '{print $1}')"
-              [ $turn = second ] && [ $i = 12 ] && break
+              [ $turn = second ] && [ $i = 6 ] && break
             done
             cat "$log"
             screencapture -x $turn.png
