@@ -127,7 +127,7 @@ widgets! {
     "image": "A picture: a file of the vault's (`path`), or one the panel sent (`blob`); `fit`: contain, cover, none" ["path", "blob", "fit"];
     "progress": "How far along something is, 0 to 1; without `part`, that it is busy" ["part"];
     // Controls
-    "button" (keyed): "`style`: plain, primary, ghost, danger, link; `enter`: Enter presses it, from an input beside it or anywhere in its dialog" ["text", "icon", "style", "small", "disabled", "selected", "keys", "enter", "no-tab"];
+    "button" (keyed): "`style`: plain, primary, ghost, danger, link; `enter`: Enter presses it, from an input beside it or beside its row, or anywhere in its dialog" ["text", "icon", "style", "small", "disabled", "selected", "keys", "enter", "no-tab"];
     "switch" (keyed): "On or off" ["on", "text", "disabled", "no-tab"];
     "checkbox" (keyed): "On or off, in a list" ["on", "text", "disabled", "no-tab"];
     "choice" (keyed): "Buttons in a row, one of them on; children are options" ["value", "small", "disabled"];
@@ -148,7 +148,7 @@ widgets! {
     "item" (keyed): "One row; in a table it has a child per column, and may end with a context-menu; with `whole` its children go across all of them instead, for a heading between rows. `depth` and `open` make a tree (`open` only on rows that fold)" ["depth", "open", "strong", "whole"];
     // Drawing
     "canvas" (keyed): "Shapes the user pans and zooms; children are layers. See `canvas`" [
-        "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside", "max-scale", "fit", "focus-hover", "inset-left", "inset-top", "inset-right", "inset-bottom"];
+        "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside", "steady", "max-scale", "fit", "focus-hover", "inset-left", "inset-top", "inset-right", "inset-bottom"];
     "layer" (keyed): "One layer of a canvas; its shapes are asked for again when `rev` changes" ["rev", "space", "min-zoom", "max-zoom", "hidden"];
     "pin": "Widgets held at a point of a canvas: a card beside a place" ["x", "y", "at"];
     // Over everything

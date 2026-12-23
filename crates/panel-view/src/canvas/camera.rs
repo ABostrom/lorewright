@@ -56,6 +56,8 @@ pub struct Rules {
     pub most: f64,
     pub max_scale: f64,
     pub keep_inside: bool,
+    /// Another size leaves everything where it is on screen, once the user has touched it.
+    pub steady: bool,
     /// Pixels at the left, top, right and bottom that rulers cover.
     pub insets: [f64; 4],
 }
@@ -72,6 +74,7 @@ impl Rules {
             most: n("max-zoom", 40.).max(least),
             max_scale: n("max-scale", f64::INFINITY),
             keep_inside: node.props.flag("keep-inside"),
+            steady: node.props.flag("steady"),
             insets: ["left", "top", "right", "bottom"].map(|side| n(&format!("inset-{side}"), 0.).max(0.)),
         }
     }
@@ -167,6 +170,13 @@ impl View {
         }
     }
 
+    /// The user has clicked on it, so a steady one follows nothing from now on.
+    pub fn touch(&mut self) {
+        if self.rules.steady && self.ready() {
+            self.follow = Follow::Nothing;
+        }
+    }
+
     /// Whether the user or the panel has taken it away from the first view.
     pub fn moved(&self) -> bool {
         self.ready() && self.follow != Follow::First
@@ -180,10 +190,15 @@ impl View {
         let was = self.open();
         self.size = size;
         let (before, now) = (self.look, self.open());
-        // An axis in pixels keeps its start where it is; the rest keeps its middle.
-        if self.follow == Follow::Nothing && !self.rules.even() {
-            let k = if self.rules.zoom.x { 1 } else { 0 };
-            self.look.at[k] += ([now.w(), now.h()][k] - [was.w(), was.h()][k]) / 2.;
+        // An axis in pixels keeps its start where it is; the rest keeps its middle, unless it is steady.
+        if self.follow == Follow::Nothing {
+            for k in [0, 1] {
+                let scrolls = !self.rules.even() && [self.rules.zoom.y, self.rules.zoom.x][k];
+                if self.rules.steady || scrolls {
+                    let more = [now.w(), now.h()][k] - [was.w(), was.h()][k];
+                    self.look.at[k] += more / 2. / self.look.zoom[k];
+                }
+            }
         }
         self.settle();
         for (points, camera) in std::mem::take(&mut self.waiting) {
@@ -522,6 +537,19 @@ mod tests {
         assert!(tiny.open().w() > 0. && tiny.look.zoom[0] > 0.);
         tiny.pan_by([5., 5.]);
         assert!(tiny.look.at.iter().all(|n| n.is_finite()));
+    }
+
+    #[test]
+    fn a_steady_view_stays_when_something_opens_beside_it() {
+        let mut v = view(square().prop("steady", true), 200., 100.);
+        v.resize([400., 200.]);
+        assert_eq!(v.look.zoom, [20., 20.], "untouched, it is still fitted");
+        v.touch();
+        let was = v.map(Space::World).px([3., 4.]);
+        for size in [[300., 200.], [300., 120.], [400., 200.]] {
+            v.resize(size);
+            assert_eq!(v.map(Space::World).px([3., 4.]), was);
+        }
     }
 
     #[test]

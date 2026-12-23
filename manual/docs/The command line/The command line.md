@@ -86,6 +86,8 @@ pages:
   - "[[lorewright package]]"
   - "[[lorewright conversation]]"
   - "[[lorewright conversations]]"
+  - "[[lorewright whiteboard]]"
+  - "[[lorewright whiteboards]]"
   - "[[lorewright init]]"
   - "[[lorewright pages]]"
   - "[[lorewright stale]]"

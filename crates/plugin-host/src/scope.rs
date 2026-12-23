@@ -1,4 +1,5 @@
-//! Which files a packaged plugin's change may touch: notes, and the folders its manifest says it writes.
+//! Which files a packaged plugin's change may touch: notes, the canvases among them, and the folders its
+//! manifest says it writes.
 
 use std::path::Path;
 
@@ -31,6 +32,17 @@ pub fn checked(vault: &Vault, needs: &Needs, change: Change) -> Result<Change, S
     Ok(change)
 }
 
+/// Whether a path from the notes' folder is of a canvas a plugin may read and write as it does notes: the
+/// other kind of file people write in a vault, which can be at the top of one, where no folder is.
+pub fn is_canvas(vault: &Vault, rel: &str) -> bool {
+    !rel.starts_with("../") && has_ending(rel, &["canvas"]) && allowed(vault, &Needs::NONE, rel).is_ok()
+}
+
+fn has_ending(path: &str, endings: &[&str]) -> bool {
+    let of = Path::new(path).extension();
+    of.is_some_and(|x| endings.iter().any(|e| x.eq_ignore_ascii_case(e)))
+}
+
 fn allowed(vault: &Vault, needs: &Needs, rel: &str) -> Result<(), String> {
     let flat = vault.docs == vault.root;
     let (path, outside_notes) = match rel.strip_prefix("../") {
@@ -44,10 +56,7 @@ fn allowed(vault: &Vault, needs: &Needs, rel: &str) -> Result<(), String> {
     if !plain {
         return Err("that isn't an ordinary path in the vault".into());
     }
-    let note = !outside_notes
-        && Path::new(path)
-            .extension()
-            .is_some_and(|x| x.eq_ignore_ascii_case("md"));
+    let note = !outside_notes && has_ending(path, &["md", "canvas"]);
     let folder = needs
         .write
         .iter()
@@ -92,6 +101,7 @@ mod tests {
             "Edda.md",
             "People/Edda Vey.md",
             "New/Deep/Note.MD",
+            "Boards/Act two.canvas",
             "../maps/world.json",
         ] {
             assert!(ok(good), "{good}");
@@ -104,6 +114,8 @@ mod tests {
             "../mapsx/world.json",
             "../maps",
             "../README.md",
+            "../Act two.canvas",
+            ".obsidian/x.canvas",
             "../../outside.md",
             "People/run.sh",
             ".obsidian/x.md",

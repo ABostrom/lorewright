@@ -5255,6 +5255,7 @@ dependencies = [
  "lorewright-ties",
  "lorewright-timeline",
  "lorewright-vault-rules",
+ "lorewright-whiteboard",
  "lorewright-widget-gallery",
  "lorewright-writing-aids",
  "serde_json",
@@ -5510,6 +5511,21 @@ dependencies = [
  "lorewright-site",
  "serde_json",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "lorewright-whiteboard"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-drawing",
+ "lorewright-panel",
+ "lorewright-parts",
+ "lorewright-plugin",
+ "lorewright-plugin-host",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

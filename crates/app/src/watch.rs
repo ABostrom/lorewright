@@ -63,11 +63,15 @@ impl Watch {
     }
 }
 
-/// Whether the file at this path from the vault's root is a note or a trait. Hidden folders hold no notes.
+/// Whether the file at this path from the vault's root is a note, a board or a trait. Hidden folders hold
+/// neither notes nor boards.
 fn matters(path: &str) -> bool {
     match path.strip_prefix(".types/") {
         Some(_) => path.ends_with(".toml"),
-        None => path.ends_with(".md") && !path.split('/').any(|part| part.starts_with('.')),
+        None => {
+            [".md", ".canvas"].iter().any(|e| path.ends_with(e))
+                && !path.split('/').any(|part| part.starts_with('.'))
+        }
     }
 }
 
@@ -92,11 +96,13 @@ mod tests {
                 ".git/x.md".into(),
                 ".types/a.toml".into(),
                 format!("{notes}/A.md"),
+                format!("{notes}/B.canvas"),
+                format!("{notes}/c.png"),
             ];
             for f in &files {
                 std::fs::write(dir.path().join(f), "text").unwrap();
             }
-            let want = BTreeSet::from([files[1].clone(), files[2].clone()]);
+            let want = BTreeSet::from([files[1].clone(), files[2].clone(), files[3].clone()]);
             let mut seen = BTreeSet::new();
             for _ in 0..100 {
                 seen.append(&mut watch.take());

@@ -503,6 +503,7 @@ impl Board {
         if !matches!(self.gesture, Gesture::None) {
             return Vec::new();
         }
+        self.view.touch();
         let count = count.clamp(1, 255) as u8;
         // Keys are now about what was clicked, but only the keyboard's own moves are marked.
         let key = self.key_at(p);

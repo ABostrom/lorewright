@@ -1276,6 +1276,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-whiteboard"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-drawing",
+ "lorewright-panel",
+ "lorewright-parts",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lorewright-writing-aids"
 version = "0.1.0"
 dependencies = [
@@ -2335,6 +2348,14 @@ checksum = "d7d179596ff5ec0f6de4db64d54011bde6289cc49603d3a6e4ce3f329207ab88"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "whiteboard"
+version = "2.0.0"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-whiteboard",
 ]
 
 [[package]]

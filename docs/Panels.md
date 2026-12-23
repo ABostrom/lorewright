@@ -234,6 +234,9 @@ Rulers are layers of their own: `space: x` follows the view sideways and stays p
 `screen` stays put altogether. Say with `inset-top`, `inset-left` and so on how many pixels they cover,
 and the first view, `keep-inside` and the names of long bars keep clear of them.
 
+Where a click opens something beside the canvas, give the canvas `steady`. What it shows then stays where it
+is on screen, and the second click of a double click lands on the same shape.
+
 Split what changes often from what doesn't: a map's painted picture, its places and the editing
 handles are three layers, so moving a handle asks only for the last one again.
 
