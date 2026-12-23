@@ -1,0 +1,78 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='420' viewBox='0 0 760 420' font-family='-apple-system, Segoe UI, Helvetica, Arial, sans-serif'>
+<rect width='760' height='420' fill='#ffffff'/>
+<text x='16' y='26' font-size='16' font-weight='600' fill='#191919'>Lorewright peak memory against vault size</text>
+<text x='16' y='46' font-size='12' fill='#666666'>Maximum resident set size, median over datasets. Log scales.</text>
+<circle cx='75' cy='66' r='5' fill='#257de0'/>
+<text x='84' y='70' font-size='12' fill='#191919'>check</text>
+<circle cx='134' cy='66' r='5' fill='#f47230'/>
+<text x='143' y='70' font-size='12' fill='#191919'>query</text>
+<circle cx='193' cy='66' r='5' fill='#00b894'/>
+<text x='202' y='70' font-size='12' fill='#191919'>refs</text>
+<circle cx='245' cy='66' r='5' fill='#f2a600'/>
+<text x='254' y='70' font-size='12' fill='#191919'>around</text>
+<circle cx='311' cy='66' r='5' fill='#ee7fac'/>
+<text x='320' y='70' font-size='12' fill='#191919'>find</text>
+<circle cx='363' cy='66' r='5' fill='#008a17'/>
+<text x='372' y='70' font-size='12' fill='#191919'>grep -r (floor)</text>
+<line x1='70' x2='610' y1='364.0' y2='364.0' stroke='#e6e6e6'/>
+<text x='62' y='368.0' font-size='11' fill='#666666' text-anchor='end'>2</text>
+<line x1='70' x2='610' y1='317.5' y2='317.5' stroke='#e6e6e6'/>
+<text x='62' y='321.5' font-size='11' fill='#666666' text-anchor='end'>5</text>
+<line x1='70' x2='610' y1='282.4' y2='282.4' stroke='#e6e6e6'/>
+<text x='62' y='286.4' font-size='11' fill='#666666' text-anchor='end'>10</text>
+<line x1='70' x2='610' y1='247.2' y2='247.2' stroke='#e6e6e6'/>
+<text x='62' y='251.2' font-size='11' fill='#666666' text-anchor='end'>20</text>
+<line x1='70' x2='610' y1='200.8' y2='200.8' stroke='#e6e6e6'/>
+<text x='62' y='204.8' font-size='11' fill='#666666' text-anchor='end'>50</text>
+<line x1='70' x2='610' y1='165.6' y2='165.6' stroke='#e6e6e6'/>
+<text x='62' y='169.6' font-size='11' fill='#666666' text-anchor='end'>100</text>
+<line x1='70' x2='610' y1='130.5' y2='130.5' stroke='#e6e6e6'/>
+<text x='62' y='134.5' font-size='11' fill='#666666' text-anchor='end'>200</text>
+<line x1='70' x2='610' y1='84.0' y2='84.0' stroke='#e6e6e6'/>
+<text x='62' y='88.0' font-size='11' fill='#666666' text-anchor='end'>500</text>
+<text x='70.0' y='380' font-size='11' fill='#666666' text-anchor='middle'>200</text>
+<text x='177.4' y='380' font-size='11' fill='#666666' text-anchor='middle'>500</text>
+<text x='258.7' y='380' font-size='11' fill='#666666' text-anchor='middle'>1k</text>
+<text x='340.0' y='380' font-size='11' fill='#666666' text-anchor='middle'>2k</text>
+<text x='447.4' y='380' font-size='11' fill='#666666' text-anchor='middle'>5k</text>
+<text x='528.7' y='380' font-size='11' fill='#666666' text-anchor='middle'>10k</text>
+<text x='610.0' y='380' font-size='11' fill='#666666' text-anchor='middle'>20k</text>
+<text x='340.0' y='404' font-size='12' fill='#666666' text-anchor='middle'>notes in the vault</text>
+<text x='16' y='224.0' font-size='12' fill='#666666' transform='rotate(-90 16 224.0)' text-anchor='middle'>MB</text>
+<path d='M70.0,227.5 L258.7,214.9 L447.4,175.3 L610.0,118.0' fill='none' stroke='#257de0' stroke-width='2'/>
+<circle cx='70.0' cy='227.5' r='4' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>check: 200, 29.5</title></circle>
+<circle cx='258.7' cy='214.9' r='4' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>check: 1k, 37.8</title></circle>
+<circle cx='447.4' cy='175.3' r='4' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>check: 5k, 82.61</title></circle>
+<circle cx='610.0' cy='118.0' r='4' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>check: 20k, 255.8</title></circle>
+<path d='M70.0,268.3 L258.7,261.3 L447.4,236.8 L610.0,190.9' fill='none' stroke='#f47230' stroke-width='2'/>
+<circle cx='70.0' cy='268.3' r='4' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>query: 200, 13.2</title></circle>
+<circle cx='258.7' cy='261.3' r='4' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>query: 1k, 15.16</title></circle>
+<circle cx='447.4' cy='236.8' r='4' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>query: 5k, 24.57</title></circle>
+<circle cx='610.0' cy='190.9' r='4' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>query: 20k, 60.74</title></circle>
+<path d='M70.0,240.7 L258.7,228.3 L447.4,192.4 L610.0,138.0' fill='none' stroke='#00b894' stroke-width='2'/>
+<circle cx='70.0' cy='240.7' r='4' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>refs: 200, 22.73</title></circle>
+<circle cx='258.7' cy='228.3' r='4' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>refs: 1k, 29.05</title></circle>
+<circle cx='447.4' cy='192.4' r='4' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>refs: 5k, 59</title></circle>
+<circle cx='610.0' cy='138.0' r='4' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>refs: 20k, 172.4</title></circle>
+<path d='M70.0,243.8 L258.7,230.9 L447.4,193.4 L610.0,138.4' fill='none' stroke='#f2a600' stroke-width='2'/>
+<circle cx='70.0' cy='243.8' r='4' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>around: 200, 21.41</title></circle>
+<circle cx='258.7' cy='230.9' r='4' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>around: 1k, 27.62</title></circle>
+<circle cx='447.4' cy='193.4' r='4' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>around: 5k, 57.8</title></circle>
+<circle cx='610.0' cy='138.4' r='4' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>around: 20k, 170.9</title></circle>
+<path d='M70.0,240.2 L258.7,232.0 L447.4,204.8 L610.0,157.4' fill='none' stroke='#ee7fac' stroke-width='2'/>
+<circle cx='70.0' cy='240.2' r='4' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>find: 200, 22.97</title></circle>
+<circle cx='258.7' cy='232.0' r='4' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>find: 1k, 27.03</title></circle>
+<circle cx='447.4' cy='204.8' r='4' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>find: 5k, 46.21</title></circle>
+<circle cx='610.0' cy='157.4' r='4' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>find: 20k, 117.5</title></circle>
+<path d='M70.0,336.8 L258.7,336.9 L447.4,336.6 L610.0,318.4' fill='none' stroke='#008a17' stroke-width='2'/>
+<circle cx='70.0' cy='336.8' r='4' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>grep -r (floor): 200, 3.418</title></circle>
+<circle cx='258.7' cy='336.9' r='4' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>grep -r (floor): 1k, 3.414</title></circle>
+<circle cx='447.4' cy='336.6' r='4' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>grep -r (floor): 5k, 3.434</title></circle>
+<circle cx='610.0' cy='318.4' r='4' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>grep -r (floor): 20k, 4.918</title></circle>
+<text x='620' y='122.0' font-size='12' fill='#191919'>check</text>
+<text x='620' y='142.0' font-size='12' fill='#191919'>refs</text>
+<text x='620' y='156.0' font-size='12' fill='#191919'>around</text>
+<text x='620' y='170.0' font-size='12' fill='#191919'>find</text>
+<text x='620' y='194.9' font-size='12' fill='#191919'>query</text>
+<text x='620' y='322.4' font-size='12' fill='#191919'>grep -r (floor)</text>
+</svg>

@@ -97,9 +97,7 @@ impl Browser {
                     self.asking = None;
                     return;
                 }
-                cx.change("move", &format!("move to {to}"), |ops| {
-                    each(notes, |rel| ops.move_to(rel, to))
-                })
+                cx.change("move", &format!("move to {to}"), |ops| ops.move_all(notes, to))
             }
             What::Set => {
                 let Some((field, value)) = text.split_once(':') else {

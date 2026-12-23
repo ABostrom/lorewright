@@ -39,7 +39,7 @@ def run(profiles, sizes, seeds, per_family, out: Path, exe: str, arm_names=None,
         work: Path | None = None) -> list[dict]:
     out.mkdir(parents=True, exist_ok=True)
     tok = score.Tokens()
-    arm_names = arm_names or ["naive-grep", "grep", "lorewright", "lorewright-text"]
+    arm_names = arm_names or arms.METHODS
     meta = {"lorewright": lorewright_version(exe), "commit": git_commit(), "tokenizer": tok.name,
             "profiles": profiles, "sizes": sizes, "seeds": seeds, "per_family": per_family,
             "arms": arm_names, "python": platform.python_version(), "machine": platform.platform(),
@@ -53,13 +53,9 @@ def run(profiles, sizes, seeds, per_family, out: Path, exe: str, arm_names=None,
                     vault = tmp / f"{prof}-{size}-{seed}"
                     t = worldgen.write(worldgen.build(prof, seed, size), vault)
                     ts = tasks.make(t, per_family, seed)
-                    made = {"naive-grep": lambda: arms.Naive(vault), "grep": lambda: arms.Grep(vault),
-                            "lorewright": lambda: arms.Lorewright(vault, exe),
-                            "lorewright-text": lambda: arms.LorewrightText(vault, exe),
-                            "talon": lambda: arms.Talon(vault, arms.talon_exe())}
                     batch = []
                     for name in arm_names:
-                        arm = made[name]()
+                        arm = arms.make(name, vault, exe)
                         seen = set()
                         for i, task in enumerate(ts):
                             r = arm.run(task)
@@ -69,7 +65,8 @@ def run(profiles, sizes, seeds, per_family, out: Path, exe: str, arm_names=None,
                                    "arm": name, "family": task.family, "level": task.level, "task": i,
                                    "args": task.args, "precision": p, "recall": rc, "f1": f1,
                                    "calls": len(r.calls), "chars": sum(map(len, texts)),
-                                   "secs": sum(c.secs for c in r.calls), "failed": r.failed}
+                                   "secs": sum(c.secs for c in r.calls), "failed": r.failed,
+                                   "warned": r.warned or bool(r.failed)}
                             batch.append((row, texts))
                             if size == min(sizes) and seed == seeds[0] and task.family not in seen:
                                 seen.add(task.family)
@@ -120,7 +117,7 @@ def main(argv=None):
     ap.add_argument("--sizes", default="200,1000,5000")
     ap.add_argument("--seeds", default="1,2,3")
     ap.add_argument("--per-family", type=int, default=5)
-    ap.add_argument("--arms", default="naive-grep,grep,lorewright,lorewright-text")
+    ap.add_argument("--arms", default=",".join(arms.METHODS))
     ap.add_argument("--out", default="bench/results/latest")
     ap.add_argument("--work", help="where to write the vaults (default: a temp folder)")
     a = ap.parse_args(argv)

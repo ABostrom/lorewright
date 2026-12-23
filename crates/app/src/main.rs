@@ -14,6 +14,7 @@ mod highlight;
 mod hover;
 mod import;
 mod look;
+mod mac;
 mod new_note;
 mod note_actions;
 mod panels;
@@ -1146,7 +1147,7 @@ impl Render for Workspace {
                     .outline()
                     .xsmall()
                     .icon(IconName::Search)
-                    .label("Go to note…   Ctrl K")
+                    .label(format!("Go to note…   {}", commands::usual("note.go")))
                     .on_click(
                         cx.listener(|this, _, window, cx| switcher::open(this.lore.clone(), window, cx)),
                     ),
@@ -1156,7 +1157,7 @@ impl Render for Workspace {
                     .ghost()
                     .xsmall()
                     .icon(IconName::ChevronUp)
-                    .tooltip("Hide the top bar (Ctrl Shift B)")
+                    .tooltip(format!("Hide the top bar ({})", commands::usual("view.top_bar")))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_top_bar(cx))),
             );
 
@@ -1240,7 +1241,7 @@ impl Render for Workspace {
                         .ghost()
                         .xsmall()
                         .icon(IconName::ChevronDown)
-                        .tooltip("Show the top bar (Ctrl Shift B)")
+                        .tooltip(format!("Show the top bar ({})", commands::usual("view.top_bar")))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_top_bar(cx))),
                 )
             })
@@ -1386,6 +1387,7 @@ fn main() {
     let began = std::time::Instant::now();
     update::start();
     crashlog::init();
+    mac::find_programs();
     // So that a Dataview query's `date(today)` is today here.
     lorewright_dataview::set_zone(jiff::ZonedDateTime::now().offset().seconds());
     let start = std::env::args().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
@@ -1398,6 +1400,7 @@ fn main() {
             // Every command's keys, the user's own where set (Settings, Keyboard shortcuts).
             commands::bind(&config::keys(), cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
+            mac::init(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();

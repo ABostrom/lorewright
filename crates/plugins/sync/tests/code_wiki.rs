@@ -207,10 +207,14 @@ fn another_plugin_can_ask_how_every_page_stands() {
 #[test]
 fn answers_on_the_command_line() {
     let Some(desk) = Desk::new() else { return };
-    let full = format!(
-        "{}/Source/Turn/Turn.cpp",
-        desk.vault.root.parent().unwrap().display()
-    );
+    // By its real path, as git gives it: a Mac's folder for passing files is behind a link.
+    let game = desk.vault.root.parent().unwrap();
+    let game = if cfg!(unix) {
+        game.canonicalize().unwrap()
+    } else {
+        game.to_path_buf()
+    };
+    let full = format!("{}/Source/Turn/Turn.cpp", game.display());
     assert_eq!(
         desk.run("pages", &["Source\\Ball\\Ball.h", &full, "Source/Loose/Loose.cpp"]),
         Ok("Source/Ball/Ball.h  <- Ball\nSource/Turn/Turn.cpp  <- Odd, Turn\nSource/Loose/Loose.cpp  <- no page".into())

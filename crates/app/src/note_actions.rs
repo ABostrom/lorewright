@@ -108,7 +108,7 @@ pub fn rename(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     );
 }
 
-/// Move note `rel` to another folder. Links are by name, so none change.
+/// Move note `rel` to another folder. Links that name its folder are mended.
 pub fn move_note(lore: Entity<Lore>, rel: String, window: &mut Window, cx: &mut App) {
     let folder = rel
         .rsplit_once('/')
@@ -172,7 +172,7 @@ pub fn delete(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
             cx,
             |result, window, cx| {
                 let msg = match result {
-                    Ok(made) => format!("{}. Undo last change (Ctrl Alt Z) brings it back.", made.summary),
+                    Ok(made) => format!("{}. {}", made.summary, undo_hint()),
                     Err(e) => format!("Not deleted: {e}"),
                 };
                 window.push_notification(msg, cx);
@@ -190,7 +190,7 @@ pub fn delete(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
                     div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!("{detail} Undo last change (Ctrl Alt Z) brings it back.")),
+                        .child(format!("{detail} {}", undo_hint())),
                 )
             })
             .footer(
@@ -273,6 +273,11 @@ pub struct PaletteEntry {
     pub label: SharedString,
     pub keys: SharedString,
     pub run: Go,
+}
+
+fn undo_hint() -> String {
+    let keys = crate::commands::usual("change.undo");
+    format!("Undo last change ({keys}) brings it back.")
 }
 
 /// Ctrl Shift P: every action by name, with its keys. Choosing one runs it on the workspace.

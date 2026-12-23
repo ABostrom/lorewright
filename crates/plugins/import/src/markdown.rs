@@ -111,9 +111,7 @@ fn wikilinks(notes: &mut [Imported]) {
 /// A raw frontmatter value as items: a list's items, or a scalar as one (none if empty).
 pub(crate) fn values(raw: &str) -> Vec<String> {
     let raw = raw.trim();
-    let is_list =
-        (raw.starts_with('[') && !raw.starts_with("[[")) || raw.starts_with('-') || raw.contains('\n');
-    if is_list {
+    if lorewright_core::fm::is_list(raw) {
         list_items(raw)
     } else {
         let v = scalar(raw);

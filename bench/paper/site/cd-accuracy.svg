@@ -1,30 +1,38 @@
-<svg xmlns='http://www.w3.org/2000/svg' width='760' height='250' viewBox='0 0 760 250' font-family='-apple-system, Segoe UI, Helvetica, Arial, sans-serif'>
-<rect width='760' height='250' fill='#ffffff'/>
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='278' viewBox='0 0 760 278' font-family='-apple-system, Segoe UI, Helvetica, Arial, sans-serif'>
+<rect width='760' height='278' fill='#ffffff'/>
 <text x='16' y='26' font-size='16' font-weight='600' fill='#191919'>Critical difference diagram, mean F1</text>
 <text x='16' y='46' font-size='12' fill='#666666'>Average ranks over 360 problems; Nemenyi test, alpha 0.05.</text>
 <line x1='230.0' y1='110' x2='530.0' y2='110' stroke='#191919'/>
 <line x1='230.0' y1='110' x2='230.0' y2='104' stroke='#191919'/>
 <text x='230.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>1</text>
-<line x1='305.0' y1='110' x2='305.0' y2='104' stroke='#191919'/>
-<text x='305.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>2</text>
+<line x1='280.0' y1='110' x2='280.0' y2='104' stroke='#191919'/>
+<text x='280.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>2</text>
+<line x1='330.0' y1='110' x2='330.0' y2='104' stroke='#191919'/>
+<text x='330.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>3</text>
 <line x1='380.0' y1='110' x2='380.0' y2='104' stroke='#191919'/>
-<text x='380.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>3</text>
-<line x1='455.0' y1='110' x2='455.0' y2='104' stroke='#191919'/>
-<text x='455.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>4</text>
+<text x='380.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>4</text>
+<line x1='430.0' y1='110' x2='430.0' y2='104' stroke='#191919'/>
+<text x='430.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>5</text>
+<line x1='480.0' y1='110' x2='480.0' y2='104' stroke='#191919'/>
+<text x='480.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>6</text>
 <line x1='530.0' y1='110' x2='530.0' y2='104' stroke='#191919'/>
-<text x='530.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>5</text>
-<line x1='230.0' y1='76' x2='254.1' y2='76' stroke='#191919' stroke-width='2'/>
-<text x='260.1' y='80' font-size='12' fill='#666666'>CD = 0.321</text>
-<polyline points='352.8,110 352.8,170 220,170' fill='none' stroke='#191919'/>
-<text x='216' y='174' font-size='13' text-anchor='end' fill='#191919'>Lorewright (text) (2.64)</text>
-<polyline points='352.8,110 352.8,198 220,198' fill='none' stroke='#191919'/>
-<text x='216' y='202' font-size='13' text-anchor='end' fill='#191919'>Lorewright (JSON) (2.64)</text>
-<polyline points='368.2,110 368.2,226 220,226' fill='none' stroke='#191919'/>
-<text x='216' y='230' font-size='13' text-anchor='end' fill='#191919'>link-aware grep (2.84)</text>
-<polyline points='407.5,110 407.5,198 540,198' fill='none' stroke='#191919'/>
-<text x='544' y='202' font-size='13' fill='#191919'>literal grep (3.37)</text>
-<polyline points='418.6,110 418.6,170 540,170' fill='none' stroke='#191919'/>
-<text x='544' y='174' font-size='13' fill='#191919'>talon (3.52)</text>
-<line x1='348.8' y1='128' x2='372.2' y2='128' stroke='#191919' stroke-width='4'/>
-<line x1='403.5' y1='138' x2='422.6' y2='138' stroke='#191919' stroke-width='4'/>
+<text x='530.0' y='100' font-size='12' text-anchor='middle' fill='#191919'>7</text>
+<line x1='230.0' y1='76' x2='253.7' y2='76' stroke='#191919' stroke-width='2'/>
+<text x='259.7' y='80' font-size='12' fill='#666666'>CD = 0.475</text>
+<polyline points='361.9,110 361.9,170 220,170' fill='none' stroke='#191919'/>
+<text x='216' y='174' font-size='13' text-anchor='end' fill='#191919'>Lorewright (text) (3.64)</text>
+<polyline points='361.9,110 361.9,198 220,198' fill='none' stroke='#191919'/>
+<text x='216' y='202' font-size='13' text-anchor='end' fill='#191919'>Lorewright (JSON) (3.64)</text>
+<polyline points='361.9,110 361.9,226 220,226' fill='none' stroke='#191919'/>
+<text x='216' y='230' font-size='13' text-anchor='end' fill='#191919'>saved script (3.64)</text>
+<polyline points='361.9,110 361.9,254 220,254' fill='none' stroke='#191919'/>
+<text x='216' y='258' font-size='13' text-anchor='end' fill='#191919'>one-off script (3.64)</text>
+<polyline points='376.1,110 376.1,226 540,226' fill='none' stroke='#191919'/>
+<text x='544' y='230' font-size='13' fill='#191919'>link-aware grep (3.92)</text>
+<polyline points='413.4,110 413.4,198 540,198' fill='none' stroke='#191919'/>
+<text x='544' y='202' font-size='13' fill='#191919'>literal grep (4.67)</text>
+<polyline points='423.0,110 423.0,170 540,170' fill='none' stroke='#191919'/>
+<text x='544' y='174' font-size='13' fill='#191919'>talon (4.86)</text>
+<line x1='357.9' y1='128' x2='380.1' y2='128' stroke='#191919' stroke-width='4'/>
+<line x1='409.4' y1='138' x2='427.0' y2='138' stroke='#191919' stroke-width='4'/>
 </svg>
