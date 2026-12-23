@@ -62,20 +62,21 @@ def _head(w, h, title, subtitle):
             f"<text x='16' y='46' font-size='12' fill='{MUTED}'>{escape(subtitle)}</text>"]
 
 
-def _legend(series, x, y, width=None):
+def _legend(series, x, y, width=None, colours=SERIES):
     """One row of names, or as many as `width` needs."""
     out, x0 = [], x
     for i, s in enumerate(series):
         if width and x > x0 and x + 14 + 7 * len(s) > width:
             x, y = x0, y + 20
-        out.append(f"<circle cx='{x + 5}' cy='{y - 4}' r='5' fill='{SERIES[i]}'/>")
+        out.append(f"<circle cx='{x + 5}' cy='{y - 4}' r='5' fill='{colours[i]}'/>")
         out.append(f"<text x='{x + 14}' y='{y}' font-size='12' fill='{TEXT}'>{escape(s)}</text>")
         x += 24 + 7 * len(s)
     return out
 
 
-def dots(title, subtitle, rows, series, values, xlabel, log=True, lo=None, hi=None, width=760):
-    """rows: category names top to bottom. values[(row, series)] = (value, low, high) or None."""
+def dots(title, subtitle, rows, series, values, xlabel, log=True, lo=None, hi=None, width=760, colours=SERIES):
+    """rows: category names top to bottom. values[(row, series)] = (value, low, high) or None.
+    Pass `colours` to keep a series the colour it has in another chart that shows more of them."""
     left, right = max(150, 7 * max(map(len, rows)) + 24), 24
     row_h, top = max(30, 9 * len(series) + 8), 84 + 20 * (sum(24 + 7 * len(s) for s in series) // (width - left - 8))
     h = top + row_h * len(rows) + 46
@@ -83,7 +84,7 @@ def dots(title, subtitle, rows, series, values, xlabel, log=True, lo=None, hi=No
     lo = lo if lo is not None else min(min(v[0], v[1]) for v in vals)
     hi = hi if hi is not None else max(max(v[0], v[2]) for v in vals)
     ax = Axis(lo, hi, left, width - right, log)
-    out = _head(width, h, title, subtitle) + _legend(series, left, 70, width - 8)
+    out = _head(width, h, title, subtitle) + _legend(series, left, 70, width - 8, colours)
     y0, y1 = top, top + row_h * len(rows)
     for t in _ticks(ax.lo, ax.hi, log):
         x = ax(t)
@@ -100,8 +101,8 @@ def dots(title, subtitle, rows, series, values, xlabel, log=True, lo=None, hi=No
                 continue
             y = yc + (j - (n - 1) / 2) * 8
             if v[1] != v[2]:
-                out.append(f"<line x1='{ax(v[1]):.1f}' x2='{ax(v[2]):.1f}' y1='{y:.1f}' y2='{y:.1f}' stroke='{SERIES[j]}' stroke-width='2' stroke-linecap='round' opacity='0.55'/>")
-            out.append(f"<circle cx='{ax(v[0]):.1f}' cy='{y:.1f}' r='4.5' fill='{SERIES[j]}' stroke='{SURFACE}' stroke-width='2'><title>{escape(r)}, {escape(s)}: {v[0]:.4g} ({v[1]:.4g} to {v[2]:.4g})</title></circle>")
+                out.append(f"<line x1='{ax(v[1]):.1f}' x2='{ax(v[2]):.1f}' y1='{y:.1f}' y2='{y:.1f}' stroke='{colours[j]}' stroke-width='2' stroke-linecap='round' opacity='0.55'/>")
+            out.append(f"<circle cx='{ax(v[0]):.1f}' cy='{y:.1f}' r='4.5' fill='{colours[j]}' stroke='{SURFACE}' stroke-width='2'><title>{escape(r)}, {escape(s)}: {v[0]:.4g} ({v[1]:.4g} to {v[2]:.4g})</title></circle>")
     out.append("</svg>")
     return "\n".join(out)
 

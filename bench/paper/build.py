@@ -230,7 +230,8 @@ def build(res: Path, author: str):
     (res / "hard-by-group.svg").write_text(svg.dots(
         "Questions answered exactly right on the hard set, by kind of trap",
         f"{v['n_hard']} questions a method over {v['n_hard_vaults']} vaults; whiskers are 95% bootstrap intervals over vaults.",
-        names, [LABELS[a] for a in harms], vals, "per cent exactly right", log=False, lo=0, hi=100, width=900))
+        names, [LABELS[a] for a in harms], vals, "per cent exactly right", log=False, lo=0, hi=100, width=900,
+        colours=[svg.SERIES[ARMS.index(a)] for a in harms]))
     traps = [x for x in hard.RULES if any(q["trap"] == x for q in hrows)]
     body, passes = [], defaultdict(lambda: [0, 0, 0])
     for trap in sorted(traps, key=lambda x: names.index(group(x))):

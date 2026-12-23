@@ -177,7 +177,7 @@ class Grep:
             d += 1
             nxt = []
             for x in frontier:
-                for y in self._links(sh, x, fields_only=False):
+                for y in sorted(self._links(sh, x, fields_only=False)):  # in order, so a run can be repeated
                     if y.lower() == b.lower():
                         return d
                     if y.lower() not in seen:

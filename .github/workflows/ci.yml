@@ -31,4 +31,5 @@ jobs:
       - name: Benchmark suite tests (generator, scorer, stats; Lorewright answers exactly)
         run: |
           cargo build -p lorewright
+          python3 -c 'import yaml' || python3 -m pip install --break-system-packages pyyaml
           cd bench && python3 -m unittest discover -s tests -t . -v
