@@ -14,6 +14,7 @@ mod list;
 mod look;
 pub mod maths;
 mod over;
+pub mod rtl;
 pub mod runner;
 mod safe;
 pub mod store;
