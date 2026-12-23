@@ -395,6 +395,11 @@ impl NoteEditor {
         }
     }
 
+    /// The path of the note shown here.
+    pub fn shows(&self) -> Option<&String> {
+        self.rel.as_ref()
+    }
+
     /// Whether this panel is the one that follows the current note: the one used last, or the
     /// main one when no other has been.
     pub fn is_active(&self, cx: &App) -> bool {
@@ -408,7 +413,12 @@ impl NoteEditor {
     /// Back follow it), and the next note opened goes here.
     pub fn activate(&mut self, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
-        let note = self.note;
+        // Just after another vault opens, the note here is still the old one's.
+        let here = |l: &Lore, i: usize| {
+            let v = l.vault.as_ref();
+            v.and_then(|v| v.notes.get(i)).map(|n| &n.rel) == self.rel.as_ref()
+        };
+        let note = self.note.filter(|&i| here(self.lore.read(cx), i));
         self.lore.update(cx, |l, cx| {
             l.active_editor = Some(me);
             if let Some(i) = note

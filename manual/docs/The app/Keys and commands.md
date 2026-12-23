@@ -41,6 +41,7 @@ The app's named actions and their default keys. On a Mac, Ctrl reads Cmd.
 | Show or hide the top bar | Ctrl Shift B |
 | Check for updates | (palette, menu) |
 | Open vault | Ctrl O |
+| Switch to vault: (each one opened before) | (palette, menu) |
 | New vault, Try the example world, Set up this vault | (palette, menu) |
 | Quit | Ctrl Q |
 
