@@ -5,9 +5,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use lorewright_core::Vault;
+use lorewright_core::vault::OTHER_APP;
 
 /// What stands at the top of a vault or a project of its own.
-const MARKS: &[&str] = &[".types", ".lorewright", ".git", ".obsidian"];
+const MARKS: &[&str] = &[".types", ".lorewright", ".git", OTHER_APP];
 
 fn marked(folder: &Path) -> bool {
     MARKS.iter().any(|m| folder.join(m).exists())

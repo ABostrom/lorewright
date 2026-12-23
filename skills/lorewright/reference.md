@@ -661,11 +661,11 @@ The callout types the switched-on plugins give meaning to (`[!truth]`...)
 lorewright callouts [--css]
 ```
 
-- `--css`: Print an Obsidian CSS snippet that colours them instead
+- `--css`: Print a CSS snippet that colours them in other Markdown apps instead
 
 ```
 lorewright callouts
-lorewright callouts --css > .obsidian/snippets/lorewright.css
+lorewright callouts --css > callouts.css
 ```
 
 Changes: nothing (read only). From: built-in.
@@ -1292,7 +1292,7 @@ Changes: nothing (read only). From: plugin ties.
 
 ### family
 
-a family chart as a ```mermaid block (Obsidian draws it)
+a family chart as a ```mermaid block (many Markdown apps draw it)
 
 ```
 lorewright family <note> [--steps N]
@@ -1303,7 +1303,7 @@ Arguments:
   <note>      the person the chart is centred on
 Options:
   --steps N   how many links out from them to draw (default 3)
-Prints a ```mermaid block to paste into a note; Obsidian draws it, and Lorewright with the Diagrams plugin on.
+Prints a ```mermaid block to paste into a note; many Markdown apps draw it, and so does Lorewright with the Diagrams plugin on.
 ```
 
 ```
@@ -1576,7 +1576,7 @@ Copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in the wo
 lorewright dates migrate
 ```
 
-The old keys stay, for the Obsidian plugin
+The old keys stay, for a Timelines plugin that reads them
 
 ```
 lorewright dates migrate --dry-run

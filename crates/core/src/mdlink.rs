@@ -2,8 +2,8 @@
 //! that began as a folder of docs on GitHub are full of them.
 //!
 //! Like `[[Beta]]`, one names its note by file name: the folders in its path are for whoever reads
-//! the files elsewhere, but they must be right: see [`crate::Vault::led_to`]. The `.md` may be left out,
-//! as Obsidian allows (`[laws](Three%20laws)`). Links to web addresses and other files aren't between
+//! the files elsewhere, but they must be right: see [`crate::Vault::led_to`]. The `.md` may be left out
+//! (`[laws](Three%20laws)`). Links to web addresses and other files aren't between
 //! notes.
 
 use std::ops::Range;
@@ -405,7 +405,7 @@ pub(crate) fn in_table(text: &str, link: &Range<usize>) -> bool {
     text[start..link.start].contains('|') || text[link.end..end].contains('|')
 }
 
-/// Whether a link's `#anchor` stands for this heading. Obsidian writes the heading's words and
+/// Whether a link's `#anchor` stands for this heading. Some apps write the heading's words and
 /// GitHub a slug of them (`second-part`, with `-1` for a second one alike), so only letters and
 /// digits are compared.
 pub fn is_heading(anchor: &str, heading: &str) -> bool {

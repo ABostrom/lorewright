@@ -1,5 +1,5 @@
 //! Ctrl K: jump to any note by name, alias or trait. When nothing has the name typed, it offers to
-//! make the note (as Obsidian and Notion do); Ctrl N opens it ready to make one.
+//! make the note (as other note apps do); Ctrl N opens it ready to make one.
 
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
@@ -296,7 +296,7 @@ pub fn open_new(lore: Entity<Lore>, window: &mut Window, cx: &mut App) {
     open_with(lore, true, "", "", window, cx);
 }
 
-/// A link to a note not written yet was followed: offer to create it, as Obsidian does on click.
+/// A link to a note not written yet was followed: offer to create it.
 pub fn open_new_named(lore: Entity<Lore>, name: &str, window: &mut Window, cx: &mut App) {
     open_with(lore, true, name, "", window, cx);
 }

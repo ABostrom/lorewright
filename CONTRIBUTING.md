@@ -1,7 +1,7 @@
 # Contributing to Lorewright
 
 Thanks for helping. Lorewright is a desktop app, command line tool and website builder for
-Obsidian-style Markdown vaults, written in Rust.
+vaults of typed Markdown notes with `[[wikilinks]]`, written in Rust.
 
 ## Before you start
 

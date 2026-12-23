@@ -1,4 +1,4 @@
-//! Search inside notes: every line holding all the words asked for, like Obsidian's Ctrl Shift F.
+//! Search inside notes: every line holding all the words asked for.
 //!
 //! Words match anywhere in a line, ignoring case; `"two words"` in quotes must appear together.
 //! Lines in the frontmatter count too, so `province: aspen` finds notes by a field's value.
@@ -294,7 +294,7 @@ fn split_cells(row: &str) -> Vec<&str> {
     cells
 }
 
-/// A place where a note is named in plain text but not linked: Obsidian's "unlinked mentions".
+/// A place where a note is named in plain text but not linked: an unlinked mention.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mention {
     pub hit: Hit,

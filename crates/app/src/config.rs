@@ -1,4 +1,4 @@
-//! The app's own settings, kept in the user's config folder (never in `.obsidian`).
+//! The app's own settings, kept in the user's config folder (never in the vault).
 
 use std::path::{Path, PathBuf};
 

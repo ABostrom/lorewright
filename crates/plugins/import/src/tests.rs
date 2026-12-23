@@ -51,6 +51,7 @@ pub(crate) fn field<'a>(i: &'a Imported, k: &str) -> &'a [String] {
 
 #[test]
 fn markdown_reads_a_folder_with_its_frontmatter() {
+    let other_app = format!("{}/workspace.md", lorewright_core::vault::OTHER_APP);
     let src = folder(
         "md",
         &[
@@ -59,7 +60,7 @@ fn markdown_reads_a_folder_with_its_frontmatter() {
                 "---\ncomponents: [character]\nhouse: \"[[House Orrin]]\"\nfriends:\n  - \"[[Mara]]\"\n  - \"[[Tobin]]\"\nstatus: draft\n---\nA knight.\n",
             ),
             ("Loose thought.md", "No frontmatter at all.\n"),
-            (".obsidian/workspace.md", "not a note"),
+            (&other_app, "not a note"),
             (".trash/Old.md", "gone"),
         ],
     );

@@ -227,7 +227,7 @@ fn heading(line: &str) -> Option<(usize, &str)> {
         .then(|| (level, text.trim().trim_end_matches('#').trim_end()))
 }
 
-/// A heading as links compare them: Obsidian drops what a link can't hold.
+/// A heading as links compare them, without what a link can't hold.
 pub fn same(heading: &str) -> String {
     let kept: String = (heading.chars())
         .map(|c| match c {

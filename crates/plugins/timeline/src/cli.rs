@@ -122,7 +122,7 @@ struct DatesArgs {
 #[derive(Subcommand)]
 enum DatesCmd {
     /// Copy `aat-event-start-date` / `aat-event-end-date` into `date` / `end` in the world's own
-    /// form. The old keys stay, for the Obsidian plugin.
+    /// form. The old keys stay, for a Timelines plugin that reads them.
     Migrate,
 }
 

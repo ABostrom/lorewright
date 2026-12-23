@@ -18,7 +18,7 @@ keeps the people, places and events in them linked, checked and drawn as maps, t
 - **Built to be automated.** Everything the app does to your notes, a command line tool does too, with JSON in and
   out. A script or an AI agent drives it by [writing code](#scripts-and-ai-agents), so there is no MCP server to run.
 - **Your notes stay yours.** They are ordinary `.md` files in a folder on your computer, with YAML frontmatter
-  and `[[wikilinks]]`, and Obsidian can open the same folder. There is no account and nothing to pay.
+  and `[[wikilinks]]`, and other Markdown apps can open the same folder. There is no account and nothing to pay.
 
 It is open source under the MIT licence: use it, change it and ship it however you like.
 
@@ -46,7 +46,7 @@ Then, on the first screen:
   that mends its sea walls, and the company that profits when they fail. It has 33 short notes and a list of things to
   try. You can read it [here on GitHub](crates/starter/example/Index.md) too.
 - **New vault…** starts a world of your own.
-- **Open vault…** opens a folder of notes you already have, such as an Obsidian vault.
+- **Open vault…** opens a folder of notes you already have, such as a vault from another Markdown app.
 - **Import from another program…** brings a world in from World Anvil, Kanka, Notion, LegendKeeper or Word.
 
 It opens the same vault next time.
@@ -82,7 +82,7 @@ Ctrl below.
   the button on its tab bar.
 
 Your settings live in the app's own folder (`%APPDATA%\Lorewright`, or `~/.config/Lorewright` on Linux), not in the
-vault. Lorewright never reads or writes `.obsidian`, so both apps can share a folder.
+vault. Lorewright never reads or writes another app's settings folder, so two apps can share a vault.
 
 ## Scripts and AI agents
 
