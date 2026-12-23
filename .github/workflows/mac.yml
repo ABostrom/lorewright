@@ -14,6 +14,9 @@ on:
     paths:
       - .github/workflows/mac.yml
       - crates/app/src/mac.rs
+      # Tests that press keys, which a Mac has its own of.
+      - crates/app/src/typing_tests.rs
+      - crates/panel-view/tests/window.rs
       - scripts/*mac*
 permissions:
   contents: write

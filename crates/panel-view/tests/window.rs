@@ -974,12 +974,12 @@ fn cells_are_chosen_and_typed_in_as_in_a_spreadsheet(cx: &mut TestAppContext) {
     b.heard("chose 2b to 3c");
     b.click_with("0\ta", Modifiers::shift());
     b.heard("chose 2b to 0a");
-    b.keys("ctrl-end");
+    b.keys("secondary-end");
     b.heard("chose 5c to 5c");
     // The numbers down the side aren't cells.
     b.keys("home left");
     b.heard("chose 5a to 5a");
-    b.keys("ctrl-a");
+    b.keys("secondary-a");
     b.heard("chose 0a to 5c");
 
     // All that is typed goes in the cell, the letter that opened it and those typed before the box
@@ -999,7 +999,7 @@ fn cells_are_chosen_and_typed_in_as_in_a_spreadsheet(cx: &mut TestAppContext) {
     b.heard("chose 1a to 1a");
 
     b.cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("a\tb".into())));
-    b.keys("ctrl-v");
+    b.keys("secondary-v");
     b.heard("pasted  a\tb");
     // The corner is dragged to the rows it should fill.
     let (from, to) = (b.at("fill"), b.at("4\ta"));
