@@ -197,6 +197,11 @@ pub fn takers() -> Vec<Taker> {
     SHOWN.with_borrow(|shown| shown.iter().filter_map(taker).collect())
 }
 
+/// What a note reaches the app by for the panels shown in it.
+pub struct HostForNotes(pub Rc<crate::plugins::LoreHost>);
+
+impl gpui_kit::Global for HostForNotes {}
+
 /// What `offer`'s panel needs to be shown.
 pub fn env(offer: &Offer, host: &Rc<crate::plugins::LoreHost>) -> Env {
     Env {
@@ -212,6 +217,7 @@ pub fn env(offer: &Offer, host: &Rc<crate::plugins::LoreHost>) -> Env {
         } else {
             crate::config::panels_folder()
         },
+        inline: None,
     }
 }
 
@@ -322,7 +328,17 @@ mod tests {
         now_shown(all().iter().filter(|o| o.plugin != "timeline").collect());
         let mut labels: Vec<_> = takers().iter().map(|t| t.label(0)).collect();
         labels.sort();
-        assert_eq!(labels, ["Show in browser", "Show in graph", "Show on map"]);
+        assert_eq!(
+            labels,
+            [
+                "Show in browser",
+                "Show in graph",
+                "Show in table",
+                "Show on map",
+                "Show on the system map",
+                "Show on the task board"
+            ]
+        );
         now_shown(all().iter().collect());
         let timeline = takers().into_iter().find(|t| t.view.0 == "TimelineView");
         assert_eq!(timeline.unwrap().label(3), "Show 3 on timeline");

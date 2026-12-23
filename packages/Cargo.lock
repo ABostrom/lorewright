@@ -284,6 +284,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "diagrams"
+version = "2.0.0"
+dependencies = [
+ "lorewright-diagrams",
+ "lorewright-plugin-kit",
+]
+
+[[package]]
 name = "dirs"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -302,6 +310,26 @@ dependencies = [
  "option-ext",
  "redox_users",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "dugong"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04db08b0979aef80ffe4efeb277f9b6d9e46a006e1d903a5a025bc71f4ca56b6"
+dependencies = [
+ "dugong-graphlib",
+ "rustc-hash",
+]
+
+[[package]]
+name = "dugong-graphlib"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38722fa9efeb33230b2387ef119636cfcbd261ec012a4565797c6c7cc7eeae47"
+dependencies = [
+ "hashbrown",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -471,6 +499,7 @@ version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
+ "equivalent",
  "foldhash",
 ]
 
@@ -737,8 +766,29 @@ name = "lorewright-details"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-fields",
  "lorewright-panel",
  "lorewright-plugin",
+]
+
+[[package]]
+name = "lorewright-diagrams"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-drawing",
+ "lorewright-panel",
+ "lorewright-plugin",
+]
+
+[[package]]
+name = "lorewright-drawing"
+version = "0.1.0"
+dependencies = [
+ "dugong",
+ "lorewright-panel",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -750,6 +800,14 @@ dependencies = [
  "lorewright-site",
  "regex",
  "serde_json",
+]
+
+[[package]]
+name = "lorewright-fields"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-panel",
 ]
 
 [[package]]
@@ -954,6 +1012,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-note-block"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+]
+
+[[package]]
 name = "lorewright-outliner"
 version = "0.1.0"
 dependencies = [
@@ -1054,6 +1119,7 @@ dependencies = [
  "lorewright-calendar-model",
  "lorewright-core",
  "lorewright-dataview",
+ "lorewright-drawing",
  "lorewright-maths",
  "pulldown-cmark",
  "regex",
@@ -1083,6 +1149,55 @@ name = "lorewright-sync-api"
 version = "0.1.0"
 dependencies = [
  "lorewright-core",
+ "lorewright-plugin",
+ "serde",
+]
+
+[[package]]
+name = "lorewright-system-map"
+version = "0.1.0"
+dependencies = [
+ "lorewright-code-wiki-api",
+ "lorewright-core",
+ "lorewright-drawing",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-tasks-api",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lorewright-tables"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-fields",
+ "lorewright-note-block",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lorewright-tasks"
+version = "0.1.0"
+dependencies = [
+ "lorewright-core",
+ "lorewright-fields",
+ "lorewright-note-block",
+ "lorewright-panel",
+ "lorewright-plugin",
+ "lorewright-tasks-api",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lorewright-tasks-api"
+version = "0.1.0"
+dependencies = [
  "lorewright-plugin",
  "serde",
 ]
@@ -1711,6 +1826,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustc-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1898,6 +2019,30 @@ dependencies = [
  "fontdb",
  "sys-locale",
  "web-sys",
+]
+
+[[package]]
+name = "system-map"
+version = "2.0.0"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-system-map",
+]
+
+[[package]]
+name = "tables"
+version = "2.0.0"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-tables",
+]
+
+[[package]]
+name = "tasks"
+version = "2.0.0"
+dependencies = [
+ "lorewright-plugin-kit",
+ "lorewright-tasks",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
-<svg xmlns='http://www.w3.org/2000/svg' width='760' height='607' viewBox='0 0 760 607' font-family='-apple-system, Segoe UI, Helvetica, Arial, sans-serif'>
-<rect width='760' height='607' fill='#ffffff'/>
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='789' viewBox='0 0 760 789' font-family='-apple-system, Segoe UI, Helvetica, Arial, sans-serif'>
+<rect width='760' height='789' fill='#ffffff'/>
 <text x='16' y='26' font-size='16' font-weight='600' fill='#191919'>Median tokens read per task, by task family</text>
 <text x='16' y='46' font-size='12' fill='#666666'>All datasets and resamples; whiskers are 95% bootstrap intervals. Log scale.</text>
 <circle cx='155' cy='66' r='5' fill='#257de0'/>
@@ -7,133 +7,172 @@
 <circle cx='298' cy='66' r='5' fill='#f47230'/>
 <text x='307' y='70' font-size='12' fill='#191919'>Lorewright (JSON)</text>
 <circle cx='441' cy='66' r='5' fill='#00b894'/>
-<text x='450' y='70' font-size='12' fill='#191919'>link-aware grep</text>
-<circle cx='570' cy='66' r='5' fill='#f2a600'/>
-<text x='579' y='70' font-size='12' fill='#191919'>literal grep</text>
-<circle cx='678' cy='66' r='5' fill='#ee7fac'/>
-<text x='687' y='70' font-size='12' fill='#191919'>talon</text>
-<line x1='150.0' x2='150.0' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='150.0' y='577' font-size='11' fill='#666666' text-anchor='middle'>20</text>
-<line x1='208.3' x2='208.3' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='208.3' y='577' font-size='11' fill='#666666' text-anchor='middle'>50</text>
-<line x1='252.4' x2='252.4' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='252.4' y='577' font-size='11' fill='#666666' text-anchor='middle'>100</text>
-<line x1='296.5' x2='296.5' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='296.5' y='577' font-size='11' fill='#666666' text-anchor='middle'>200</text>
-<line x1='354.8' x2='354.8' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='354.8' y='577' font-size='11' fill='#666666' text-anchor='middle'>500</text>
-<line x1='398.9' x2='398.9' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='398.9' y='577' font-size='11' fill='#666666' text-anchor='middle'>1k</text>
-<line x1='443.0' x2='443.0' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='443.0' y='577' font-size='11' fill='#666666' text-anchor='middle'>2k</text>
-<line x1='501.3' x2='501.3' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='501.3' y='577' font-size='11' fill='#666666' text-anchor='middle'>5k</text>
-<line x1='545.4' x2='545.4' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='545.4' y='577' font-size='11' fill='#666666' text-anchor='middle'>10k</text>
-<line x1='589.5' x2='589.5' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='589.5' y='577' font-size='11' fill='#666666' text-anchor='middle'>20k</text>
-<line x1='647.8' x2='647.8' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='647.8' y='577' font-size='11' fill='#666666' text-anchor='middle'>50k</text>
-<line x1='691.9' x2='691.9' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='691.9' y='577' font-size='11' fill='#666666' text-anchor='middle'>100k</text>
-<line x1='736.0' x2='736.0' y1='84' y2='561' stroke='#e6e6e6'/>
-<text x='736.0' y='577' font-size='11' fill='#666666' text-anchor='middle'>200k</text>
-<text x='443.0' y='597' font-size='12' fill='#666666' text-anchor='middle'>tokens read per task (log scale)</text>
-<text x='140' y='114.5' font-size='12' fill='#191919' text-anchor='end'>lookup</text>
-<line x1='194.1' x2='197.2' y1='94.5' y2='94.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='195.7' cy='94.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>lookup, Lorewright (text): 41 (40 to 42)</title></circle>
-<line x1='214.4' x2='216.6' y1='102.5' y2='102.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='215.5' cy='102.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>lookup, Lorewright (JSON): 56 (55 to 57)</title></circle>
-<line x1='269.6' x2='274.3' y1='110.5' y2='110.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='272.9' cy='110.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>lookup, link-aware grep: 138 (131 to 141)</title></circle>
-<line x1='269.6' x2='274.3' y1='118.5' y2='118.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='272.9' cy='118.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>lookup, literal grep: 138 (131 to 141)</title></circle>
-<line x1='238.2' x2='239.0' y1='126.5' y2='126.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='238.2' cy='126.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>lookup, talon: 80 (80 to 81)</title></circle>
-<text x='140' y='167.5' font-size='12' fill='#191919' text-anchor='end'>refs</text>
-<line x1='259.0' x2='271.5' y1='147.5' y2='147.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='266.6' cy='147.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>refs, Lorewright (text): 125 (111 to 135)</title></circle>
-<line x1='289.1' x2='304.3' y1='155.5' y2='155.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='297.4' cy='155.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>refs, Lorewright (JSON): 203 (178 to 226)</title></circle>
-<line x1='253.0' x2='261.3' y1='163.5' y2='163.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='257.3' cy='163.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>refs, link-aware grep: 108 (101 to 115)</title></circle>
-<line x1='241.3' x2='254.3' y1='171.5' y2='171.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='247.8' cy='171.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>refs, literal grep: 93 (84 to 103)</title></circle>
-<line x1='328.2' x2='332.1' y1='179.5' y2='179.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='330.3' cy='179.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>refs, talon: 340 (329 to 350)</title></circle>
-<text x='140' y='220.5' font-size='12' fill='#191919' text-anchor='end'>path</text>
-<line x1='244.3' x2='247.1' y1='200.5' y2='200.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='245.7' cy='200.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>path, Lorewright (text): 90 (88 to 92)</title></circle>
-<line x1='282.7' x2='286.2' y1='208.5' y2='208.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='284.3' cy='208.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>path, Lorewright (JSON): 165 (161 to 170)</title></circle>
-<line x1='558.4' x2='602.9' y1='216.5' y2='216.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='577.1' cy='216.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>path, link-aware grep: 1.646e+04 (1.227e+04 to 2.47e+04)</title></circle>
-<line x1='558.4' x2='602.9' y1='224.5' y2='224.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='577.1' cy='224.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>path, literal grep: 1.646e+04 (1.227e+04 to 2.47e+04)</title></circle>
-<line x1='592.2' x2='637.9' y1='232.5' y2='232.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='614.2' cy='232.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>path, talon: 2.95e+04 (2.087e+04 to 4.277e+04)</title></circle>
-<text x='140' y='273.5' font-size='12' fill='#191919' text-anchor='end'>neighbourhood</text>
-<line x1='322.7' x2='335.3' y1='253.5' y2='253.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='328.6' cy='253.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>neighbourhood, Lorewright (text): 331 (302 to 368)</title></circle>
-<line x1='395.6' x2='407.0' y1='261.5' y2='261.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='400.6' cy='261.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>neighbourhood, Lorewright (JSON): 1027 (949 to 1135)</title></circle>
-<line x1='523.1' x2='532.3' y1='269.5' y2='269.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='526.7' cy='269.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>neighbourhood, link-aware grep: 7451 (7041 to 8143)</title></circle>
-<line x1='523.1' x2='532.3' y1='277.5' y2='277.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='526.7' cy='277.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>neighbourhood, literal grep: 7451 (7041 to 8143)</title></circle>
-<line x1='582.3' x2='617.3' y1='285.5' y2='285.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='597.0' cy='285.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>neighbourhood, talon: 2.249e+04 (1.786e+04 to 3.095e+04)</title></circle>
-<text x='140' y='326.5' font-size='12' fill='#191919' text-anchor='end'>filter</text>
-<line x1='194.1' x2='197.2' y1='306.5' y2='306.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='195.7' cy='306.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>filter, Lorewright (text): 41 (40 to 42)</title></circle>
-<line x1='219.9' x2='222.0' y1='314.5' y2='314.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='222.0' cy='314.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>filter, Lorewright (JSON): 62 (60 to 62)</title></circle>
-<line x1='462.9' x2='490.6' y1='322.5' y2='322.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='471.4' cy='322.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>filter, link-aware grep: 3123 (2735 to 4224)</title></circle>
-<line x1='462.9' x2='490.6' y1='330.5' y2='330.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='471.4' cy='330.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>filter, literal grep: 3123 (2735 to 4224)</title></circle>
-<line x1='263.5' x2='264.5' y1='338.5' y2='338.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='264.0' cy='338.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>filter, talon: 120 (119 to 121)</title></circle>
-<text x='140' y='379.5' font-size='12' fill='#191919' text-anchor='end'>ancestors</text>
-<line x1='242.8' x2='245.0' y1='359.5' y2='359.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='243.5' cy='359.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>ancestors, Lorewright (text): 87 (86 to 89)</title></circle>
-<line x1='261.8' x2='265.1' y1='367.5' y2='367.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='262.9' cy='367.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>ancestors, Lorewright (JSON): 118 (116 to 122)</title></circle>
-<line x1='334.1' x2='339.3' y1='375.5' y2='375.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='336.8' cy='375.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>ancestors, link-aware grep: 377 (361 to 392)</title></circle>
-<line x1='334.1' x2='339.3' y1='383.5' y2='383.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='336.8' cy='383.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>ancestors, literal grep: 377 (361 to 392)</title></circle>
-<line x1='282.7' x2='285.8' y1='391.5' y2='391.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='284.3' cy='391.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>ancestors, talon: 165 (161 to 169)</title></circle>
-<text x='140' y='432.5' font-size='12' fill='#191919' text-anchor='end'>missing</text>
-<line x1='396.2' x2='419.0' y1='412.5' y2='412.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='406.7' cy='412.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>missing, Lorewright (text): 1131 (958 to 1372)</title></circle>
-<line x1='411.0' x2='431.0' y1='420.5' y2='420.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='420.6' cy='420.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>missing, Lorewright (JSON): 1407 (1210 to 1655)</title></circle>
-<line x1='344.6' x2='355.6' y1='428.5' y2='428.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='352.1' cy='428.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>missing, link-aware grep: 479 (426 to 506)</title></circle>
-<line x1='420.8' x2='471.7' y1='436.5' y2='436.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='461.1' cy='436.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>missing, literal grep: 2658 (1412 to 3142)</title></circle>
-<line x1='666.7' x2='693.7' y1='444.5' y2='444.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='675.9' cy='444.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>missing, talon: 7.772e+04 (6.727e+04 to 1.029e+05)</title></circle>
-<text x='140' y='485.5' font-size='12' fill='#191919' text-anchor='end'>unlinked</text>
-<line x1='208.3' x2='216.6' y1='465.5' y2='465.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='212.0' cy='465.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>unlinked, Lorewright (text): 53 (50 to 57)</title></circle>
-<line x1='235.8' x2='243.5' y1='473.5' y2='473.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='239.8' cy='473.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>unlinked, Lorewright (JSON): 82 (77 to 87)</title></circle>
-<line x1='267.1' x2='270.5' y1='481.5' y2='481.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='269.1' cy='481.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>unlinked, link-aware grep: 130 (126 to 133)</title></circle>
-<line x1='253.0' x2='256.7' y1='489.5' y2='489.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='254.9' cy='489.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>unlinked, literal grep: 104 (101 to 107)</title></circle>
-<text x='140' y='538.5' font-size='12' fill='#191919' text-anchor='end'>phrase</text>
-<line x1='292.2' x2='314.2' y1='518.5' y2='518.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='301.4' cy='518.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>phrase, Lorewright (text): 216 (187 to 264)</title></circle>
-<line x1='336.3' x2='358.1' y1='526.5' y2='526.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='347.1' cy='526.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>phrase, Lorewright (JSON): 443 (374 to 527)</title></circle>
-<line x1='245.7' x2='266.1' y1='534.5' y2='534.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='256.7' cy='534.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>phrase, link-aware grep: 107 (90 to 124)</title></circle>
-<line x1='245.7' x2='266.1' y1='542.5' y2='542.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='256.7' cy='542.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>phrase, literal grep: 107 (90 to 124)</title></circle>
-<line x1='379.2' x2='402.1' y1='550.5' y2='550.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
-<circle cx='391.8' cy='550.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>phrase, talon: 894 (734 to 1052)</title></circle>
+<text x='450' y='70' font-size='12' fill='#191919'>saved script</text>
+<circle cx='549' cy='66' r='5' fill='#f2a600'/>
+<text x='558' y='70' font-size='12' fill='#191919'>one-off script</text>
+<circle cx='155' cy='86' r='5' fill='#ee7fac'/>
+<text x='164' y='90' font-size='12' fill='#191919'>link-aware grep</text>
+<circle cx='284' cy='86' r='5' fill='#008a17'/>
+<text x='293' y='90' font-size='12' fill='#191919'>literal grep</text>
+<circle cx='392' cy='86' r='5' fill='#6a4ce2'/>
+<text x='401' y='90' font-size='12' fill='#191919'>talon</text>
+<line x1='150.0' x2='150.0' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='150.0' y='759' font-size='11' fill='#666666' text-anchor='middle'>20</text>
+<line x1='208.3' x2='208.3' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='208.3' y='759' font-size='11' fill='#666666' text-anchor='middle'>50</text>
+<line x1='252.4' x2='252.4' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='252.4' y='759' font-size='11' fill='#666666' text-anchor='middle'>100</text>
+<line x1='296.5' x2='296.5' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='296.5' y='759' font-size='11' fill='#666666' text-anchor='middle'>200</text>
+<line x1='354.8' x2='354.8' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='354.8' y='759' font-size='11' fill='#666666' text-anchor='middle'>500</text>
+<line x1='398.9' x2='398.9' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='398.9' y='759' font-size='11' fill='#666666' text-anchor='middle'>1k</text>
+<line x1='443.0' x2='443.0' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='443.0' y='759' font-size='11' fill='#666666' text-anchor='middle'>2k</text>
+<line x1='501.3' x2='501.3' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='501.3' y='759' font-size='11' fill='#666666' text-anchor='middle'>5k</text>
+<line x1='545.4' x2='545.4' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='545.4' y='759' font-size='11' fill='#666666' text-anchor='middle'>10k</text>
+<line x1='589.5' x2='589.5' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='589.5' y='759' font-size='11' fill='#666666' text-anchor='middle'>20k</text>
+<line x1='647.8' x2='647.8' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='647.8' y='759' font-size='11' fill='#666666' text-anchor='middle'>50k</text>
+<line x1='691.9' x2='691.9' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='691.9' y='759' font-size='11' fill='#666666' text-anchor='middle'>100k</text>
+<line x1='736.0' x2='736.0' y1='104' y2='743' stroke='#e6e6e6'/>
+<text x='736.0' y='759' font-size='11' fill='#666666' text-anchor='middle'>200k</text>
+<text x='443.0' y='779' font-size='12' fill='#666666' text-anchor='middle'>tokens read per task (log scale)</text>
+<text x='140' y='143.5' font-size='12' fill='#191919' text-anchor='end'>lookup</text>
+<line x1='194.1' x2='197.2' y1='115.5' y2='115.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='195.7' cy='115.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>lookup, Lorewright (text): 41 (40 to 42)</title></circle>
+<line x1='214.4' x2='216.6' y1='123.5' y2='123.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='215.5' cy='123.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>lookup, Lorewright (JSON): 56 (55 to 57)</title></circle>
+<line x1='153.1' x2='156.1' y1='131.5' y2='131.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='156.1' cy='131.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>lookup, saved script: 22 (21 to 22)</title></circle>
+<line x1='209.6' x2='212.0' y1='139.5' y2='139.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='210.8' cy='139.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>lookup, one-off script: 52 (51 to 53)</title></circle>
+<line x1='269.6' x2='274.3' y1='147.5' y2='147.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='272.9' cy='147.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>lookup, link-aware grep: 138 (131 to 141)</title></circle>
+<line x1='269.6' x2='274.3' y1='155.5' y2='155.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='272.9' cy='155.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>lookup, literal grep: 138 (131 to 141)</title></circle>
+<line x1='238.2' x2='239.0' y1='163.5' y2='163.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='238.2' cy='163.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>lookup, talon: 80 (80 to 81)</title></circle>
+<text x='140' y='214.5' font-size='12' fill='#191919' text-anchor='end'>refs</text>
+<line x1='259.0' x2='271.5' y1='186.5' y2='186.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='266.6' cy='186.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>refs, Lorewright (text): 125 (111 to 135)</title></circle>
+<line x1='289.1' x2='304.3' y1='194.5' y2='194.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='297.4' cy='194.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>refs, Lorewright (JSON): 203 (178 to 226)</title></circle>
+<line x1='192.5' x2='205.7' y1='202.5' y2='202.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='198.7' cy='202.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>refs, saved script: 43 (39 to 48)</title></circle>
+<line x1='228.8' x2='241.3' y1='210.5' y2='210.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='236.6' cy='210.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>refs, one-off script: 78 (69 to 84)</title></circle>
+<line x1='235.8' x2='247.1' y1='218.5' y2='218.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='242.8' cy='218.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>refs, link-aware grep: 86 (77 to 92)</title></circle>
+<line x1='241.3' x2='254.3' y1='226.5' y2='226.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='247.8' cy='226.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>refs, literal grep: 93 (84 to 103)</title></circle>
+<line x1='328.2' x2='332.1' y1='234.5' y2='234.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='330.3' cy='234.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>refs, talon: 340 (329 to 350)</title></circle>
+<text x='140' y='285.5' font-size='12' fill='#191919' text-anchor='end'>path</text>
+<line x1='244.3' x2='247.1' y1='257.5' y2='257.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='245.7' cy='257.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>path, Lorewright (text): 90 (88 to 92)</title></circle>
+<line x1='282.7' x2='286.2' y1='265.5' y2='265.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='284.3' cy='265.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>path, Lorewright (JSON): 165 (161 to 170)</title></circle>
+<line x1='153.1' x2='156.1' y1='273.5' y2='273.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='153.1' cy='273.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>path, saved script: 21 (21 to 22)</title></circle>
+<line x1='280.7' x2='281.1' y1='281.5' y2='281.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='280.7' cy='281.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>path, one-off script: 156 (156 to 157)</title></circle>
+<line x1='559.3' x2='606.9' y1='289.5' y2='289.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='580.2' cy='289.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>path, link-aware grep: 1.728e+04 (1.245e+04 to 2.63e+04)</title></circle>
+<line x1='559.3' x2='606.9' y1='297.5' y2='297.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='580.2' cy='297.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>path, literal grep: 1.728e+04 (1.245e+04 to 2.63e+04)</title></circle>
+<line x1='592.2' x2='637.9' y1='305.5' y2='305.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='614.2' cy='305.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>path, talon: 2.95e+04 (2.087e+04 to 4.277e+04)</title></circle>
+<text x='140' y='356.5' font-size='12' fill='#191919' text-anchor='end'>neighbourhood</text>
+<line x1='322.7' x2='335.3' y1='328.5' y2='328.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='328.6' cy='328.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>neighbourhood, Lorewright (text): 331 (302 to 368)</title></circle>
+<line x1='395.6' x2='407.0' y1='336.5' y2='336.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='400.6' cy='336.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>neighbourhood, Lorewright (JSON): 1027 (949 to 1135)</title></circle>
+<line x1='280.7' x2='292.2' y1='344.5' y2='344.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='285.8' cy='344.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>neighbourhood, saved script: 169 (156 to 187)</title></circle>
+<line x1='328.2' x2='333.9' y1='352.5' y2='352.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='331.0' cy='352.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>neighbourhood, one-off script: 344 (329 to 360)</title></circle>
+<line x1='523.1' x2='532.3' y1='360.5' y2='360.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='526.7' cy='360.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>neighbourhood, link-aware grep: 7451 (7041 to 8143)</title></circle>
+<line x1='523.1' x2='532.3' y1='368.5' y2='368.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='526.7' cy='368.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>neighbourhood, literal grep: 7451 (7041 to 8143)</title></circle>
+<line x1='582.3' x2='617.3' y1='376.5' y2='376.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='597.0' cy='376.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>neighbourhood, talon: 2.249e+04 (1.786e+04 to 3.095e+04)</title></circle>
+<text x='140' y='427.5' font-size='12' fill='#191919' text-anchor='end'>filter</text>
+<line x1='194.1' x2='197.2' y1='399.5' y2='399.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='195.7' cy='399.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>filter, Lorewright (text): 41 (40 to 42)</title></circle>
+<line x1='219.9' x2='222.0' y1='407.5' y2='407.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='222.0' cy='407.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>filter, Lorewright (JSON): 62 (60 to 62)</title></circle>
+<line x1='171.4' x2='175.8' y1='415.5' y2='415.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='173.6' cy='415.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>filter, saved script: 29 (28 to 30)</title></circle>
+<circle cx='237.4' cy='423.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>filter, one-off script: 79 (79 to 79)</title></circle>
+<line x1='459.8' x2='487.7' y1='431.5' y2='431.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='468.3' cy='431.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>filter, link-aware grep: 2978 (2605 to 4036)</title></circle>
+<line x1='459.8' x2='487.7' y1='439.5' y2='439.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='468.3' cy='439.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>filter, literal grep: 2978 (2605 to 4036)</title></circle>
+<line x1='263.5' x2='264.5' y1='447.5' y2='447.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='264.0' cy='447.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>filter, talon: 120 (119 to 121)</title></circle>
+<text x='140' y='498.5' font-size='12' fill='#191919' text-anchor='end'>ancestors</text>
+<line x1='242.8' x2='245.0' y1='470.5' y2='470.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='243.5' cy='470.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>ancestors, Lorewright (text): 87 (86 to 89)</title></circle>
+<line x1='261.8' x2='265.1' y1='478.5' y2='478.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='262.9' cy='478.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>ancestors, Lorewright (JSON): 118 (116 to 122)</title></circle>
+<line x1='169.1' x2='175.8' y1='486.5' y2='486.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='171.4' cy='486.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>ancestors, saved script: 28 (27 to 30)</title></circle>
+<line x1='244.3' x2='247.1' y1='494.5' y2='494.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='245.7' cy='494.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>ancestors, one-off script: 90 (88 to 92)</title></circle>
+<line x1='334.1' x2='339.3' y1='502.5' y2='502.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='336.8' cy='502.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>ancestors, link-aware grep: 377 (361 to 392)</title></circle>
+<line x1='334.1' x2='339.3' y1='510.5' y2='510.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='336.8' cy='510.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>ancestors, literal grep: 377 (361 to 392)</title></circle>
+<line x1='282.7' x2='285.8' y1='518.5' y2='518.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='284.3' cy='518.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>ancestors, talon: 165 (161 to 169)</title></circle>
+<text x='140' y='569.5' font-size='12' fill='#191919' text-anchor='end'>missing</text>
+<line x1='396.2' x2='419.0' y1='541.5' y2='541.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='406.7' cy='541.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>missing, Lorewright (text): 1131 (958 to 1372)</title></circle>
+<line x1='411.0' x2='431.0' y1='549.5' y2='549.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='420.6' cy='549.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>missing, Lorewright (JSON): 1407 (1210 to 1655)</title></circle>
+<line x1='330.6' x2='344.0' y1='557.5' y2='557.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='339.8' cy='557.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>missing, saved script: 395 (342 to 422)</title></circle>
+<line x1='340.8' x2='352.3' y1='565.5' y2='565.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='348.7' cy='565.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>missing, one-off script: 454 (401 to 481)</title></circle>
+<line x1='344.6' x2='355.6' y1='573.5' y2='573.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='352.1' cy='573.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>missing, link-aware grep: 479 (426 to 506)</title></circle>
+<line x1='420.8' x2='471.7' y1='581.5' y2='581.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='461.1' cy='581.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>missing, literal grep: 2658 (1412 to 3142)</title></circle>
+<line x1='666.7' x2='693.7' y1='589.5' y2='589.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='675.9' cy='589.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>missing, talon: 7.772e+04 (6.727e+04 to 1.029e+05)</title></circle>
+<text x='140' y='640.5' font-size='12' fill='#191919' text-anchor='end'>unlinked</text>
+<line x1='208.3' x2='216.6' y1='612.5' y2='612.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='212.0' cy='612.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>unlinked, Lorewright (text): 53 (50 to 57)</title></circle>
+<line x1='235.8' x2='243.5' y1='620.5' y2='620.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='239.8' cy='620.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>unlinked, Lorewright (JSON): 82 (77 to 87)</title></circle>
+<line x1='153.1' x2='158.9' y1='628.5' y2='628.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='156.1' cy='628.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>unlinked, saved script: 22 (21 to 23)</title></circle>
+<line x1='262.9' x2='265.1' y1='636.5' y2='636.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='264.0' cy='636.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>unlinked, one-off script: 120 (118 to 122)</title></circle>
+<line x1='267.1' x2='270.5' y1='644.5' y2='644.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='269.1' cy='644.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>unlinked, link-aware grep: 130 (126 to 133)</title></circle>
+<line x1='253.0' x2='256.7' y1='652.5' y2='652.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='254.9' cy='652.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>unlinked, literal grep: 104 (101 to 107)</title></circle>
+<text x='140' y='711.5' font-size='12' fill='#191919' text-anchor='end'>phrase</text>
+<line x1='292.2' x2='314.2' y1='683.5' y2='683.5' stroke='#257de0' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='301.4' cy='683.5' r='4.5' fill='#257de0' stroke='#ffffff' stroke-width='2'><title>phrase, Lorewright (text): 216 (187 to 264)</title></circle>
+<line x1='336.8' x2='358.5' y1='691.5' y2='691.5' stroke='#f47230' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='347.5' cy='691.5' r='4.5' fill='#f47230' stroke='#ffffff' stroke-width='2'><title>phrase, Lorewright (JSON): 446 (377 to 530)</title></circle>
+<line x1='209.6' x2='228.8' y1='699.5' y2='699.5' stroke='#00b894' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='218.8' cy='699.5' r='4.5' fill='#00b894' stroke='#ffffff' stroke-width='2'><title>phrase, saved script: 59 (51 to 69)</title></circle>
+<line x1='241.3' x2='262.9' y1='707.5' y2='707.5' stroke='#f2a600' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='253.0' cy='707.5' r='4.5' fill='#f2a600' stroke='#ffffff' stroke-width='2'><title>phrase, one-off script: 101 (84 to 118)</title></circle>
+<line x1='245.7' x2='266.1' y1='715.5' y2='715.5' stroke='#ee7fac' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='256.7' cy='715.5' r='4.5' fill='#ee7fac' stroke='#ffffff' stroke-width='2'><title>phrase, link-aware grep: 107 (90 to 124)</title></circle>
+<line x1='245.7' x2='266.1' y1='723.5' y2='723.5' stroke='#008a17' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='256.7' cy='723.5' r='4.5' fill='#008a17' stroke='#ffffff' stroke-width='2'><title>phrase, literal grep: 107 (90 to 124)</title></circle>
+<line x1='379.2' x2='402.1' y1='731.5' y2='731.5' stroke='#6a4ce2' stroke-width='2' stroke-linecap='round' opacity='0.55'/>
+<circle cx='391.8' cy='731.5' r='4.5' fill='#6a4ce2' stroke='#ffffff' stroke-width='2'><title>phrase, talon: 894 (734 to 1052)</title></circle>
 </svg>

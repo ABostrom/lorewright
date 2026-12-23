@@ -23,6 +23,7 @@ use crate::state::{Lore, LoreEvent, find_again, name_of};
 use crate::wikilinks;
 use lorewright_panel_view::callouts::{self, Folds};
 
+mod embeds;
 mod live;
 
 actions!(note_editor, [GoToHeading, NoteFromSelection]);
@@ -100,6 +101,7 @@ pub struct NoteEditor {
     awaiting_check: bool,
     /// The callouts of this note folded or opened by hand in the preview.
     folds: Folds,
+    embeds: embeds::Embeds,
     _autosave: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -112,6 +114,13 @@ struct Drawn {
     /// The vault its Dataview queries were answered from, by its stamp; 0 when it has none.
     vault: u64,
     text: String,
+}
+
+/// The Markdown with its queries answered. The blocks that have panels stay as written, for
+/// [`NoteEditor::live_in`].
+fn as_answered(md: &str, vault: &lorewright_core::Vault, note: Option<usize>) -> String {
+    let reader = lorewright_dataview::Reader::new(vault, lorewright_core::visibility::Trust::Full);
+    reader.leaves_live().draw(md, note)
 }
 
 /// How long a draw of the preview waits for the plugins before it goes ahead with what it has.
@@ -289,6 +298,7 @@ impl NoteEditor {
             drawing: None,
             awaiting_check: false,
             folds: Folds::default(),
+            embeds: Default::default(),
             _autosave: None,
             _subs: subs,
         };
@@ -1283,7 +1293,7 @@ impl NoteEditor {
             let (tx, rx) = std::sync::mpsc::channel();
             let job = cx.background_spawn(async move {
                 let asked = match &vault {
-                    Some(v) => lorewright_dataview::draw(&source, v, note),
+                    Some(v) => as_answered(&source, v, note),
                     None => source.clone(),
                 };
                 let text = snapshot::with(plugins.clone(), || render::prepare(&asked));
@@ -1410,16 +1420,18 @@ impl NoteEditor {
         .detach();
     }
 
-    fn preview(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text = self.text(cx);
         let body = self.drawn_body(lorewright_core::note::split_frontmatter(&text).1, cx);
         let shown = self.shown(&body, cx);
+        self.begin_embeds();
+        let live = self.live_in(&shown.text, window, cx);
         let text: SharedString = shown.text.into();
         let view =
             TextView::markdown(("preview", self.note.unwrap_or(usize::MAX)), text.clone()).selectable(true);
         let scroll = self.preview_scroll.clone();
         let view = self
-            .dress(view, &shown.callouts, text, cx)
+            .dress(view, &shown.callouts, live, text, cx)
             // A footnote's number, or its way back, was clicked: bring its line into the upper part.
             .on_reveal(move |line, window, _| {
                 let seen = scroll.bounds();
@@ -1427,12 +1439,14 @@ impl NoteEditor {
                 scroll.set_offset(point(px(0.), to.clamp(-scroll.max_offset().y, px(0.))));
                 window.refresh();
             });
+        let views = self.type_views(window, cx);
+        self.end_embeds();
         div()
             .id("preview-scroll")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.preview_scroll)
-            .child(div().px_6().py_4().max_w(px(860.)).child(view))
+            .child(div().px_6().py_4().max_w(px(860.)).child(view).children(views))
     }
 
     /// Markdown as notes are written, made into Markdown a `TextView` can draw: links to notes,
@@ -1481,6 +1495,7 @@ impl NoteEditor {
         &self,
         view: TextView,
         callouts: &[callouts::Callout],
+        live: Vec<callouts::Live>,
         whole: SharedString,
         cx: &mut Context<Self>,
     ) -> TextView {
@@ -1495,42 +1510,12 @@ impl NoteEditor {
                 });
             }
         };
-        let fold = turn.clone();
-        // The text's links and pictures, which a callout's title has too.
-        let links = move |view: TextView| {
-            let (lore, me, fold, whole) = (lore.clone(), me.clone(), fold.clone(), whole.clone());
-            view.image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
-                Some(p) => ImageSource::from(p),
-                None => ImageSource::from(uri.to_string()),
-            })
-            .link_tooltip({
-                let lore = lore.clone();
-                move |url, _, cx| {
-                    let peek = crate::hover::Peek::in_note(&whole, url)
-                        .or_else(|| {
-                            wikilinks::target_of(url).and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
-                        })
-                        .unwrap_or_else(|| crate::hover::Peek {
-                            title: url.to_string(),
-                            about: "Opens in your browser".into(),
-                            excerpt: String::new(),
-                        });
-                    crate::hover::PeekCard::view(peek, cx)
-                }
-            })
-            .on_link_click(move |url, ev, window, cx| {
-                // A link in a callout's title doesn't fold it as well.
-                cx.stop_propagation();
-                if let Some(key) = wikilinks::fold_of(url) {
-                    return fold(&key, window, cx);
-                }
-                // Drawn whole, a note goes to its footnotes itself. A piece of it asks here.
-                if let Some(n) = url.strip_prefix("#fn-").and_then(|n| n.parse().ok()) {
-                    let _ = me.update(cx, |e, cx| e.live_footnote(n, window, cx));
-                    return;
-                }
+        // Go where a link in the text leads, or a box in a drawing.
+        let open: callouts::Open = {
+            let (lore, me) = (lore.clone(), me.clone());
+            Arc::new(move |url, tab, window, cx| {
                 // Ctrl click (Cmd on a Mac): open the note in a new tab.
-                if ev.modifiers().secondary(cx)
+                if tab
                     && let Some(target) = wikilinks::target_of(url)
                     && !target.starts_with('#')
                     && lore.update(cx, |l, cx| l.follow_in_tab(&target, cx))
@@ -1563,10 +1548,50 @@ impl NoteEditor {
                 }
             })
         };
+        let (fold, follow) = (turn.clone(), open.clone());
+        // The text's links and pictures, which a callout's title has too.
+        let links = move |view: TextView| {
+            let (lore, me, fold, whole) = (lore.clone(), me.clone(), fold.clone(), whole.clone());
+            let follow = follow.clone();
+            view.image_source(|uri| match wikilinks::image_path(uri.as_ref()) {
+                Some(p) => ImageSource::from(p),
+                None => ImageSource::from(uri.to_string()),
+            })
+            .link_tooltip({
+                let lore = lore.clone();
+                move |url, _, cx| {
+                    let peek = crate::hover::Peek::in_note(&whole, url)
+                        .or_else(|| {
+                            wikilinks::target_of(url).and_then(|t| crate::hover::Peek::of(lore.read(cx), &t))
+                        })
+                        .unwrap_or_else(|| crate::hover::Peek {
+                            title: url.to_string(),
+                            about: "Opens in your browser".into(),
+                            excerpt: String::new(),
+                        });
+                    crate::hover::PeekCard::view(peek, cx)
+                }
+            })
+            .on_link_click(move |url, ev, window, cx| {
+                // A link in a callout's title doesn't fold it as well.
+                cx.stop_propagation();
+                if let Some(key) = wikilinks::fold_of(url) {
+                    return fold(&key, window, cx);
+                }
+                // Drawn whole, a note goes to its footnotes itself. A piece of it asks here.
+                if let Some(n) = url.strip_prefix("#fn-").and_then(|n| n.parse().ok()) {
+                    let _ = me.update(cx, |e, cx| e.live_footnote(n, window, cx));
+                    return;
+                }
+                follow(url, ev.modifiers().secondary(cx), window, cx);
+            })
+        };
         let how = callouts::Dress {
             title: Arc::new(links.clone()),
             turn: Arc::new(turn),
+            open,
             other: crate::look::colour("callout"),
+            live: live.into(),
         };
         callouts::dress(links(view), callouts, how)
     }
@@ -1699,7 +1724,10 @@ impl Render for NoteEditor {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Menu)
-                    .tooltip("Go to a heading (Ctrl+Shift+O)")
+                    .tooltip(format!(
+                        "Go to a heading ({})",
+                        crate::commands::usual("note.heading")
+                    ))
                     .on_click(cx.listener(|this, _, window, cx| this.go_to_heading(window, cx))),
             )
             .child(
@@ -1739,14 +1767,17 @@ impl Render for NoteEditor {
             );
 
         let content = match mode {
-            Mode::Preview => div().size_full().child(self.preview(cx)).into_any_element(),
+            Mode::Preview => div()
+                .size_full()
+                .child(self.preview(window, cx))
+                .into_any_element(),
             Mode::Live => self.live_view(window, cx),
             Mode::Markdown => self.source(cx).into_any_element(),
             Mode::Split => h_flex()
                 .size_full()
                 .child(div().flex_1().h_full().min_w_0().child(self.source(cx)))
                 .child(div().w(px(1.)).h_full().bg(cx.theme().border))
-                .child(div().flex_1().h_full().min_w_0().child(self.preview(cx)))
+                .child(div().flex_1().h_full().min_w_0().child(self.preview(window, cx)))
                 .into_any_element(),
         };
 

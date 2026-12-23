@@ -1,0 +1,20 @@
+[package]
+name = "lorewright-system-map"
+description = "Lorewright plugin: a project's systems and what each uses, drawn from its notes"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-code-wiki-api = { path = "../code-wiki/api" }
+lorewright-core = { path = "../../core" }
+lorewright-drawing = { path = "../../drawing" }
+lorewright-panel = { path = "../../panel" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-tasks-api = { path = "../tasks/api" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+lorewright-tasks = { path = "../tasks" }
+tempfile = "3"

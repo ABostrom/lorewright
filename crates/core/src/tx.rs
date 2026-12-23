@@ -13,6 +13,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -214,6 +216,7 @@ impl<'a> Tx<'a> {
             errors_after,
             added,
             exact: false,
+            book: None,
         }
     }
 }
@@ -241,6 +244,8 @@ pub struct Plan {
     pub added: Vec<String>,
     /// Write exactly this text: an undo puts back what was there, so no plugin rewrites it.
     exact: bool,
+    /// The journal's folder for a change that is not to be in the journal itself, an undo.
+    book: Option<PathBuf>,
 }
 
 /// Whether every part of a path is an ordinary name, and none is the git repository.
@@ -252,6 +257,23 @@ fn plain_path(rel: &str) -> bool {
             let name = p.trim_end_matches(['.', ' ']).to_ascii_lowercase();
             !name.is_empty() && name != ".git" && !name.starts_with("git~")
         })
+}
+
+/// Whether there is a file whose name is written just so, on a disk that may not mind about case.
+fn spelled(path: &Path) -> bool {
+    let files = path.parent().and_then(|d| std::fs::read_dir(d).ok());
+    let same = |f: std::fs::DirEntry| Some(f.file_name().as_os_str()) == path.file_name();
+    files.into_iter().flatten().flatten().any(same)
+}
+
+/// Clear away the half-written files that a program left beside the note at `path`.
+fn sweep(path: &Path) {
+    let files = path.parent().and_then(|d| std::fs::read_dir(d).ok());
+    for f in files.into_iter().flatten().flatten() {
+        if f.file_name().to_string_lossy().ends_with(".lorewright-tmp") {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
 }
 
 /// Write `text` to `path` so a crash never leaves half a file, and so that a link never leads the
@@ -272,6 +294,12 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
             Err(e) => return Err(e),
         }
     };
+    // The file keeps who may read it.
+    if let Ok(was) = std::fs::symlink_metadata(path)
+        && was.is_file()
+    {
+        let _ = f.set_permissions(was.permissions());
+    }
     let done = (f.write_all(text.as_bytes()))
         .and_then(|()| f.sync_all())
         .and_then(|()| std::fs::rename(&tmp, path));
@@ -498,8 +526,64 @@ impl Ready {
     }
 }
 
+fn drop_empty_folders(docs: &Path, rel: &str) {
+    let mut dir = docs.join(rel).parent().map(Path::to_path_buf);
+    while let Some(d) = dir {
+        if d == docs || !d.starts_with(docs) || std::fs::remove_dir(&d).is_err() {
+            break;
+        }
+        dir = d.parent().map(Path::to_path_buf);
+    }
+}
+
+/// Make the edits on disk. If one can't be made, those before it are taken back: gives the error, and
+/// whether everything is as it was.
+fn put_edits(docs: &Path, edits: &[Edit]) -> Result<(), (std::io::Error, bool)> {
+    let put = |rel: &str, text: &Option<String>| match text {
+        Some(t) => write_atomic(&docs.join(rel), t),
+        None => match std::fs::remove_file(docs.join(rel)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            done => done,
+        },
+    };
+    // New files before old ones go, so that no text is ever nowhere. But where only the case of a name
+    // changes, a case-insensitive disk has one file for both, and the old name must go first.
+    let written: Vec<String> = (edits.iter().filter(|e| e.after.is_some()))
+        .map(|e| e.rel.clone())
+        .collect();
+    let mut order: Vec<&Edit> = edits.iter().collect();
+    order.sort_by_key(|e| match e.after {
+        None if case_twin(&e.rel, &written) => 0,
+        Some(_) => 1,
+        None => 2,
+    });
+    for (n, e) in order.iter().enumerate() {
+        if let Err(err) = put(&e.rel, &e.after) {
+            let mut back = true;
+            for d in order[..n].iter().rev() {
+                back &= put(&d.rel, &d.before).is_ok();
+            }
+            return Err((err, back));
+        }
+    }
+    // A folder left with nothing in it (its notes moved or deleted) goes too, as it would in
+    // any file manager's move. Only truly empty folders, and never docs/ itself.
+    for e in edits.iter().filter(|e| e.after.is_none()) {
+        drop_empty_folders(docs, &e.rel);
+    }
+    Ok(())
+}
+
 impl Plan {
     fn write(self, journal: Option<&Journal>) -> Result<Committed, TxError> {
+        let _writing = writing();
+        let book = journal.map(|j| j.dir.clone()).or_else(|| self.book.clone());
+        let book = book.map(|dir| Journal { dir });
+        let held = book.as_ref().map(|b| b.lock_file(Duration::from_secs(2)));
+        let _held = held.transpose()?;
+        if let Some(book) = &book {
+            book.take_back(&self.docs)?;
+        }
         let deleted: Vec<String> = self
             .edits
             .iter()
@@ -514,43 +598,24 @@ impl Plan {
                 return Err(TxError::Conflict(e.rel.clone()));
             }
         }
-        // Deletes first, then writes: on a case-insensitive disk a case-only rename must remove
-        // the old name before the new one is written, not after.
-        let mut order: Vec<&Edit> = self.edits.iter().collect();
-        order.sort_by_key(|e| e.after.is_some());
-        let mut done: Vec<&Edit> = Vec::new();
-        for e in order {
-            let path = self.docs.join(&e.rel);
-            let result = match &e.after {
-                Some(t) => write_atomic(&path, t),
-                None => std::fs::remove_file(&path),
-            };
-            if let Err(err) = result {
-                // Put back what was already written, then report.
-                for d in done.iter().rev() {
-                    let p = self.docs.join(&d.rel);
-                    let _ = match &d.before {
-                        Some(t) => write_atomic(&p, t),
-                        None => std::fs::remove_file(&p),
-                    };
-                }
-                return Err(TxError::Io(err));
-            }
-            done.push(e);
+        // Kept whole before a note is touched, so that a change cut short can be taken back. One file is
+        // written in one go, and needs no such care.
+        if let Some(book) = &book
+            && self.edits.len() > 1
+        {
+            book.begin(&self.label, &self.edits, &self.moved)?;
         }
-        // A folder left with nothing in it (its notes moved or deleted) goes too, as it would in
-        // any file manager's move. Only truly empty folders, and never docs/ itself.
-        for e in self.edits.iter().filter(|e| e.after.is_none()) {
-            let mut dir = self.docs.join(&e.rel).parent().map(Path::to_path_buf);
-            while let Some(d) = dir {
-                if d == self.docs || !d.starts_with(&self.docs) || std::fs::remove_dir(&d).is_err() {
-                    break;
-                }
-                dir = d.parent().map(Path::to_path_buf);
+        if let Err((err, back)) = put_edits(&self.docs, &self.edits) {
+            if let Some(book) = book.filter(|_| back) {
+                let _ = std::fs::remove_file(book.unfinished());
             }
+            return Err(err.into());
         }
-        if let Some(j) = journal {
-            j.record(&self.label, &self.edits, &self.moved)?;
+        match (journal, &book) {
+            (Some(_), Some(book)) if self.edits.len() > 1 => book.finish()?,
+            (Some(j), _) => j.record(&self.label, &self.edits, &self.moved)?,
+            (None, Some(book)) if self.edits.len() > 1 => std::fs::remove_file(book.unfinished())?,
+            _ => {}
         }
         Ok(Committed {
             label: self.label,
@@ -636,6 +701,47 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Whether this program holds a vault from [`Journal::lock`].
+static HELD: AtomicBool = AtomicBool::new(false);
+
+/// One change is written at a time in this program too.
+fn writing() -> MutexGuard<'static, ()> {
+    static WRITING: Mutex<()> = Mutex::new(());
+    WRITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A vault held for a change ([`Journal::lock`]).
+#[must_use]
+#[derive(Debug)]
+pub struct Lock {
+    file: Option<std::fs::File>,
+    /// What to tell the user about a change that was found unfinished.
+    pub taken_back: Option<String>,
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Where HELD is on, the lock that is dropped is the one that set it: no other has a file.
+        if self.file.is_some() {
+            HELD.store(false, Ordering::Release);
+        }
+    }
+}
+
+/// Before the notes at `root` are read: take back a change that a program left unfinished, unless one is
+/// being written right now. Gives what to say about it.
+pub fn take_back_unfinished(root: &Path) -> Option<String> {
+    let journal = Journal {
+        dir: Journal::dir_for(root),
+    };
+    if !journal.unfinished().exists() || HELD.load(Ordering::Acquire) {
+        return None;
+    }
+    let docs = crate::vault::docs_of(root);
+    let mut lock = journal.lock(&docs, Duration::ZERO).ok()?;
+    lock.taken_back.take()
+}
+
 impl Journal {
     pub fn open(dir: impl Into<PathBuf>) -> std::io::Result<Self> {
         let dir = dir.into();
@@ -645,6 +751,10 @@ impl Journal {
 
     /// The journal for a vault in the user's data folder: `<data>/Lorewright/journal/<vault key>`.
     pub fn for_vault(root: &Path) -> std::io::Result<Self> {
+        Journal::open(Journal::dir_for(root))
+    }
+
+    fn dir_for(root: &Path) -> PathBuf {
         let base = std::env::var_os("LOREWRIGHT_DATA")
             .map(PathBuf::from)
             .or_else(dirs::data_dir)
@@ -658,11 +768,129 @@ impl Journal {
         for b in canon.to_string_lossy().as_bytes() {
             h = (h ^ *b as u64).wrapping_mul(0x100000001b3);
         }
-        Journal::open(
-            base.join("Lorewright")
-                .join("journal")
-                .join(format!("{name}-{h:016x}")),
-        )
+        base.join("Lorewright")
+            .join("journal")
+            .join(format!("{name}-{h:016x}"))
+    }
+
+    /// Take the vault for a change, from reading the notes to writing them, waiting up to `wait` for a
+    /// program that has it. A change another program left unfinished is taken back first, and
+    /// [`Lock::taken_back`] says which. Held until dropped. A disk without file locks gives no
+    /// protection, and no trouble either.
+    pub fn lock(&self, docs: &Path, wait: Duration) -> Result<Lock, TxError> {
+        let _writing = writing();
+        let mut lock = self.lock_file(wait)?;
+        lock.taken_back = self.take_back(docs)?;
+        if lock.file.is_some() {
+            HELD.store(true, Ordering::Release);
+        }
+        Ok(lock)
+    }
+
+    fn lock_file(&self, wait: Duration) -> Result<Lock, TxError> {
+        use std::fs::TryLockError;
+        let none = Lock {
+            file: None,
+            taken_back: None,
+        };
+        if HELD.load(Ordering::Acquire) {
+            return Ok(none);
+        }
+        let Ok(file) = std::fs::File::create(self.dir.join("lock")) else {
+            return Ok(none);
+        };
+        let start = std::time::Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) if start.elapsed() >= wait => {
+                    let busy =
+                        "another change to this vault is still being written; nothing changed, try again";
+                    return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, busy).into());
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+                Err(TryLockError::Error(_)) => return Ok(none),
+            }
+        }
+        Ok(Lock {
+            file: Some(file),
+            taken_back: None,
+        })
+    }
+
+    /// Where a change is kept while it is being written.
+    fn unfinished(&self) -> PathBuf {
+        self.dir.join("unfinished")
+    }
+
+    fn begin(&self, label: &str, edits: &[Edit], moved: &[(String, String)]) -> std::io::Result<()> {
+        let entry = Entry {
+            id: self.ids().last().map_or(1, |id| id + 1),
+            at: now(),
+            label: label.to_string(),
+            edits: edits.to_vec(),
+            moved: moved.to_vec(),
+        };
+        let json = serde_json::to_string_pretty(&entry).map_err(std::io::Error::other)?;
+        write_atomic(&self.unfinished(), &json)
+    }
+
+    /// The change begun is all written: it is the newest entry now.
+    fn finish(&self) -> std::io::Result<()> {
+        let id = self.ids().last().map_or(1, |id| id + 1);
+        std::fs::rename(self.unfinished(), self.path(id))
+    }
+
+    /// Put the notes back as they were before a change that was cut short, if there is one. A file that
+    /// was edited since is left alone. Gives what to say about it.
+    fn take_back(&self, docs: &Path) -> std::io::Result<Option<String>> {
+        let kept = self.unfinished();
+        let Ok(json) = std::fs::read(&kept) else {
+            return Ok(None);
+        };
+        let Ok(entry) = serde_json::from_slice::<Entry>(&json) else {
+            // Nothing that can be read: put it aside, for a person to look at.
+            std::fs::rename(&kept, kept.with_extension("unreadable"))?;
+            return Ok(None);
+        };
+        let names = |gone: bool| -> Vec<String> {
+            let some = entry.edits.iter().filter(|e| e.after.is_none() == gone);
+            some.map(|e| e.rel.clone()).collect()
+        };
+        let (deleted, written) = (names(true), names(false));
+        let rels: Vec<String> = entry.edits.iter().map(|e| e.rel.clone()).collect();
+        let (mut back, mut edited) = (Vec::new(), Vec::new());
+        for e in entry.edits {
+            // Where only the case of a name changes, either name may read the one file there is: go by how
+            // the disk spells it.
+            let new_name = e.before.is_none() && case_twin(&e.rel, &deleted);
+            let old_name = e.after.is_none() && case_twin(&e.rel, &written);
+            let now = match new_name || old_name {
+                true if !spelled(&docs.join(&e.rel)) => None,
+                _ => read_disk(docs, &e.rel),
+            };
+            if now == e.before {
+                continue;
+            }
+            match now == e.after {
+                true => back.push(Edit::new(e.rel, e.after, e.before)),
+                false => edited.push(e.rel),
+            }
+        }
+        put_edits(docs, &back).map_err(|(e, _)| e)?;
+        for rel in &rels {
+            sweep(&docs.join(rel));
+            drop_empty_folders(docs, rel);
+        }
+        std::fs::remove_file(&kept)?;
+        let mut said = format!("a change was cut short and has been taken back: {}", entry.label);
+        if !edited.is_empty() {
+            said.push_str(&format!(
+                " (edited since, so left as they are: {})",
+                edited.join(", ")
+            ));
+        }
+        Ok(Some(said))
     }
 
     /// Its folder, where the app also keeps what else it remembers about the vault.
@@ -676,6 +904,13 @@ impl Journal {
 
     /// Entries, oldest first.
     pub fn entries(&self) -> Vec<Entry> {
+        (self.ids().into_iter())
+            .filter_map(|id| serde_json::from_slice(&std::fs::read(self.path(id)).ok()?).ok())
+            .collect()
+    }
+
+    /// The entries' numbers, oldest first.
+    fn ids(&self) -> Vec<u64> {
         let mut ids: Vec<u64> = std::fs::read_dir(&self.dir)
             .into_iter()
             .flatten()
@@ -683,9 +918,7 @@ impl Journal {
             .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json")?.parse().ok())
             .collect();
         ids.sort();
-        ids.into_iter()
-            .filter_map(|id| serde_json::from_slice(&std::fs::read(self.path(id)).ok()?).ok())
-            .collect()
+        ids
     }
 
     /// The renames and deletes of notes in the journal, oldest first. Entries hold whole files, so
@@ -804,6 +1037,7 @@ impl Journal {
             errors_after: 0,
             added: Vec::new(),
             exact: true,
+            book: Some(self.dir.clone()),
         };
         Ok((entry, plan))
     }
@@ -854,9 +1088,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn case_only_rename_keeps_the_note() {
-        // Stand-in for a case-insensitive disk: `b.md` is the same file as `B.md`.
+        // `b.md` is the same file as `B.md`, as on a Mac's disk, or by a stand-in for one.
         let (root, vault) = temp_vault("case");
-        std::os::unix::fs::symlink("B.md", root.join("docs/b.md")).unwrap();
+        if !root.join("docs/b.md").exists() {
+            std::os::unix::fs::symlink("B.md", root.join("docs/b.md")).unwrap();
+        }
         let journal = Journal::open(root.join("journal")).unwrap();
         let mut tx = Tx::new(&vault, "rename");
         tx.delete("B.md");
@@ -1009,6 +1245,51 @@ mod tests {
     }
 
     /// A change is held to the text it was worked out from, not to what is there when it is planned.
+    #[test]
+    fn a_change_cut_short_is_taken_back() {
+        let (root, vault) = temp_vault("cut-short");
+        let docs = vault.docs.clone();
+        let journal = Journal::open(root.join("journal")).unwrap();
+        let before = [("A.md", "a\n"), ("B.md", "b\n"), ("C.md", "c\n")];
+        let edit = |rel: &str, a: Option<&str>, b: Option<&str>| {
+            Edit::new(rel, a.map(String::from), b.map(String::from))
+        };
+        let edits = [
+            edit("A.md", Some("a\n"), None),
+            edit("New/Z.md", None, Some("a\n")),
+            edit("B.md", Some("b\n"), Some("b2\n")),
+            edit("C.md", Some("c\n"), Some("c2\n")),
+        ];
+        // However far it got, and whatever was edited since.
+        for done in 0..=edits.len() {
+            for (rel, text) in before {
+                std::fs::write(docs.join(rel), text).unwrap();
+            }
+            journal.begin("rename A to Z", &edits, &[]).unwrap();
+            put_edits(&docs, &edits[..done]).unwrap();
+            std::fs::write(docs.join("C.md"), "by hand\n").unwrap();
+            let said = journal.take_back(&docs).unwrap().unwrap();
+            assert!(said.contains("rename A to Z") && said.contains("C.md"), "{said}");
+            assert_eq!(read_disk(&docs, "A.md").as_deref(), Some("a\n"), "{done}");
+            assert_eq!(read_disk(&docs, "B.md").as_deref(), Some("b\n"), "{done}");
+            assert_eq!(read_disk(&docs, "C.md").as_deref(), Some("by hand\n"));
+            assert!(!docs.join("New").exists());
+            assert!(journal.take_back(&docs).unwrap().is_none() && journal.entries().is_empty());
+        }
+        // One that is finished is an entry, to undo as any other.
+        std::fs::write(docs.join("C.md"), "c\n").unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let mut tx = Tx::new(&vault, "two");
+        tx.write("B.md", "b3\n");
+        tx.write("C.md", "c3\n");
+        tx.plan(None).commit(Gate::Warn, Some(&journal)).unwrap();
+        assert!(!journal.unfinished().exists());
+        assert_eq!(journal.entries().len(), 1);
+        journal.undo(&Vault::open(&root).unwrap()).unwrap();
+        assert_eq!(read_disk(&docs, "C.md").as_deref(), Some("c\n"));
+        assert!(!journal.unfinished().exists());
+    }
+
     #[test]
     fn a_change_rests_on_what_it_first_read() {
         let (root, vault) = temp_vault("first-read");

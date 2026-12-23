@@ -1,0 +1,19 @@
+[package]
+name = "lorewright-tasks"
+description = "Lorewright plugin: tasks as notes, on a board of cards"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-fields = { path = "../../fields" }
+lorewright-note-block = { path = "../../note-block" }
+lorewright-panel = { path = "../../panel" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-tasks-api = { path = "api" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

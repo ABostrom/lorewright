@@ -108,8 +108,8 @@ macro_rules! widgets {
 widgets! {
     // Layout
     "row": "Children side by side; `wrap` onto more lines. `stack-under`: in fewer pixels than this they go one under another at full width, whatever their own `width`" ["wrap", "stack-under"];
-    "column": "Children one under another" [];
-    "scroll" (keyed): "Children one under another, scrolled when they don't fit; `axis`: y, x or both" ["axis"];
+    "column": "Children one under another; `fit` as for scroll" ["fit"];
+    "scroll" (keyed): "Children one under another, scrolled when they don't fit; `axis`: y, x or both. `fit`: only as tall as what is in it, up to the room there is" ["axis", "fit"];
     "stack": "Children on top of one another; each may be pinned with `at`: top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right" [];
     "split" (keyed): "Two children with a divider the user drags; `axis`: x or y; `size`: the first one's to start with" ["axis", "size"];
     "group" (keyed): "A titled section the user folds; `folded` to start with" ["title", "folded"];
@@ -132,7 +132,7 @@ widgets! {
     "checkbox" (keyed): "On or off, in a list" ["on", "text", "disabled", "no-tab"];
     "choice" (keyed): "Buttons in a row, one of them on; children are options" ["value", "small", "disabled"];
     "select" (keyed): "A drop-down; children are options" ["value", "placeholder", "disabled", "search", "small"];
-    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; `enter`: send on Enter alone, for a box that adds something; `clear`: a × that empties it; `mono`: fixed-width text; children are suggestions, shown as given: Enter sends the `value` of the one lit up (the first to start with), leaving the box sends what was typed" ["value", "placeholder", "mode", "live", "enter", "error", "disabled", "small", "focus", "clear", "mono"];
+    "input" (keyed): "A text box; `mode`: text, number, search, lines; `live`: send every change, not only Enter and leaving it; `enter`: send on Enter alone, for a box that adds something; `clear`: a × that empties it; `mono`: fixed-width text; `style`: plain has no box of its own, for one in a table's cell; children are suggestions, shown as given: Enter sends the `value` of the one lit up (the first to start with), leaving the box sends what was typed" ["value", "placeholder", "mode", "live", "enter", "error", "disabled", "small", "focus", "clear", "mono", "style"];
     "pick-note" (keyed): "A button that opens the note picker, searched as the user types, and sends the chosen note's path; `traits` offers only notes with one of them; `title` heads the picker" ["text", "icon", "style", "small", "disabled", "title", "traits", "no-tab"];
     "slider" (keyed): "A number between two ends" ["value", "min", "max", "step", "disabled"];
     "colour" (keyed): "A colour picker" ["value", "disabled"];
@@ -143,9 +143,9 @@ widgets! {
     "tab": "One tab of tabs: its contents are its children, needed only while it is on" ["value", "text", "icon"];
     // Lists: Lorewright asks for the rows on screen, see `Panel::rows`
     "list" (keyed): "`count` rows of `row-height`, or tiles side by side with `tile-width`; `select`: none, one or many; `selected`: the rows' keys. Dragging a chosen row carries every chosen one" ["count", "row-height", "tile-width", "select", "selected", "reveal", "rev", "columns"];
-    "table" (keyed): "A list with headings; children are columns" ["count", "row-height", "select", "selected", "reveal", "rev", "sort", "descending"];
-    "column-head": "One column of a table; children, such as a filter box, go under its heading. A sortable one needs a key, and a click on it is `Clicked` with that" ["value", "text", "sortable", "resizable", "end"];
-    "item" (keyed): "One row; in a table it has a child per column, and may end with a context-menu. `depth` and `open` make a tree (`open` only on rows that fold)" ["depth", "open", "strong"];
+    "table" (keyed): "A list with headings; children are columns. `select`: cells chooses cells rather than rows, as a spreadsheet does; `selected` is then two of them, the corners of what is chosen, each `<row's key>\t<column's value>`. See “Tables one types in” in docs/Panels.md" ["count", "row-height", "select", "selected", "reveal", "rev", "sort", "descending"];
+    "column-head": "One column of a table; children, such as a filter box, go under its heading. A sortable one needs a key, and a click on it is `Clicked` with that. `label`: its cells only name the row (a number), and with `select`: cells a click on one chooses the row's cells" ["value", "text", "sortable", "resizable", "end", "label"];
+    "item" (keyed): "One row; in a table it has a child per column, and may end with a context-menu; with `whole` its children go across all of them instead, for a heading between rows. `depth` and `open` make a tree (`open` only on rows that fold)" ["depth", "open", "strong", "whole"];
     // Drawing
     "canvas" (keyed): "Shapes the user pans and zooms; children are layers. See `canvas`" [
         "x0", "y0", "x1", "y1", "zoom", "min-zoom", "max-zoom", "pan", "pick", "hover", "cursor", "watch-camera", "keep-inside", "max-scale", "focus-hover", "inset-left", "inset-top", "inset-right", "inset-bottom"];

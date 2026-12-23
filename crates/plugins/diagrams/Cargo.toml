@@ -1,0 +1,12 @@
+[package]
+name = "lorewright-diagrams"
+description = "Lorewright plugin (experimental): Mermaid flowcharts and sequence diagrams drawn from ```mermaid blocks"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-drawing = { path = "../../drawing" }
+lorewright-panel = { path = "../../panel" }
+lorewright-plugin = { path = "../../plugin" }

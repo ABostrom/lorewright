@@ -1,0 +1,12 @@
+# Something to do. The Task board plugin shows these notes as cards.
+name = "task"
+
+[fields]
+status = { type = "enum", values = ["To do", "Doing", "Done"], values_from = "tasks.columns", note = "the column of the board it is in, the last being for what is done" }
+priority = { type = "enum", values = ["urgent", "high", "normal", "low"] }
+owner = { type = "text", note = "whose it is: a name, or a [[link]]" }
+about = { type = "list<link>", note = "the pages it is about, which then show it" }
+blocked_by = { type = "list<link>", to = ["task"], note = "tasks that have to be done first" }
+due = { type = "date", note = "the day it should be done by" }
+finished = { type = "date", note = "the day it was done, which the board fills in" }
+order = { type = "number", note = "its place in the column, once a card has been dragged there" }

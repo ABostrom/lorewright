@@ -4,6 +4,7 @@
 use std::sync::LazyLock;
 
 use lorewright_core::footnotes::{self, Footnotes};
+use lorewright_drawing::{Drawing, LANGUAGE, Leads, leads};
 use lorewright_maths::Formula;
 use pulldown_cmark::{Options, Parser, html};
 use regex::Regex;
@@ -17,6 +18,12 @@ static CALLOUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*>\s*\[!(\w+)
 
 static MATHS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("<code>(lorewright-maths-[0-9a-z]+)</code>").unwrap());
+static DRAWING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        "(?s)<pre><code class=\"language-{LANGUAGE}\">(.*?)</code></pre>"
+    ))
+    .unwrap()
+});
 /// How a formula's picture says black.
 const BLACK: &str = "rgba(0,0,0,1)";
 
@@ -145,9 +152,42 @@ pub fn without_title(md: &str, name: &str) -> String {
 
 /// The note body as HTML.
 pub fn to_html(md: &str, r: &dyn Resolver) -> String {
+    drawings(&maths(&words(md, r)), r)
+}
+
+/// The Markdown without the comments in its Mermaid blocks. They are notes to whoever wrote it, and in
+/// a block nothing draws they would be there to read. Each takes a line, and has no end mark for
+/// [`COMMENT`] to stop at.
+fn without_diagram_comments(md: &str) -> String {
+    if !md.contains("mermaid") {
+        return md.to_string();
+    }
+    // The fence of the Mermaid block we are in, or of any other code.
+    let mut fence: Option<(String, bool)> = None;
+    let kept = md.split('\n').filter(|line| {
+        let (_, inner) = lorewright_core::visibility::unquote(line);
+        let t = inner.trim();
+        let mark = t.chars().next().filter(|c| matches!(c, '`' | '~')).unwrap_or(' ');
+        let marks = t.len() - t.trim_start_matches(mark).len();
+        match &fence {
+            Some((f, _)) if t.starts_with(f.as_str()) && marks == t.len() => fence = None,
+            Some((_, mermaid)) => return !(*mermaid && t.starts_with("%%")),
+            None if marks >= 3 => {
+                let lang = t[marks..].split_whitespace().next().unwrap_or_default();
+                fence = Some((t[..marks].to_string(), lang.eq_ignore_ascii_case("mermaid")));
+            }
+            None => {}
+        }
+        true
+    });
+    kept.collect::<Vec<_>>().join("\n")
+}
+
+/// The body as HTML but for its maths and drawings, which stay as code.
+fn words(md: &str, r: &dyn Resolver) -> String {
     // Plugins may change the Markdown first (`render.body`) and draw their code blocks.
     let prepared = lorewright_core::render::prepare(md);
-    let md = lorewright_maths::mark(&prepared);
+    let md = lorewright_maths::mark(&without_diagram_comments(&prepared));
     let md = COMMENT.replace_all(&md, "");
     let md = BLOCK_ID.replace_all(&md, "");
     let md = lorewright_core::note::highlights(&links(&md, r), "<mark>", "</mark>");
@@ -227,7 +267,25 @@ pub fn to_html(md: &str, r: &dyn Resolver) -> String {
         }
         out.push_str("</ol>\n");
     }
-    maths(&out)
+    out
+}
+
+/// The code blocks that hold a drawing, as its picture.
+fn drawings(html: &str, r: &dyn Resolver) -> String {
+    let href = |key: &str| match leads(key)? {
+        Leads::Note(name) => {
+            let name = name.split('#').next().unwrap_or(name).trim();
+            Some(format!("#/n/{}", encode(&r.note(name)?)))
+        }
+        Leads::Web(url) => Some(url.to_string()),
+    };
+    DRAWING
+        .replace_all(html, |c: &regex::Captures| {
+            let code = c[1].replace("&lt;", "<").replace("&gt;", ">");
+            let code = code.replace("&quot;", "\"").replace("&amp;", "&");
+            Drawing::read(&code).map_or_else(String::new, |d| d.svg(&href))
+        })
+        .into_owned()
 }
 
 /// The formulas set aside, as pictures in the colour and size of the text round them.
@@ -265,7 +323,7 @@ fn to_html_inner(md: &str) -> String {
             None
         }
     }
-    to_html(md, &Done)
+    words(md, &Done)
 }
 
 #[cfg(test)]
@@ -314,6 +372,43 @@ mod tests {
         assert!(h.contains("callout-note"));
         assert!(h.contains("<a class=\"wl\" href=\"#/n/Greyvale\">Greyvale</a>"));
         assert!(h.contains("<p>After.</p>"));
+    }
+
+    #[test]
+    fn a_drawing_is_a_picture_whose_links_are_only_to_what_is_on_the_site() {
+        use lorewright_panel::{at, label};
+        let d = Drawing::new(
+            90.,
+            20.,
+            [
+                label(at(9, 9), "==A== [[x]] <b> & 100%% $$").key("note:Greyvale"),
+                label(at(9, 9), "Hidden").key("note:Vault").colour("link"),
+                label(at(9, 9), "Web").key("https://example.org"),
+            ],
+        );
+        let quoted = d.markdown().replace('\n', "\n> ");
+        for md in [d.markdown(), format!("> [!note] A\n> {quoted}\n\nEnd %%x%%")] {
+            let h = to_html(&md, &R);
+            assert!(h.contains("<a href=\"#/n/Greyvale\">"), "{h}");
+            assert!(h.contains(">==A== [[x]] &lt;b&gt; &amp; 100%% $$</text>"), "{h}");
+            assert!(h.contains("Hidden") && !h.contains("Vault"), "{h}");
+            assert!(h.contains("https://example.org") && !h.contains("<pre>"), "{h}");
+        }
+        assert_eq!(to_html("```lorewright-drawing\n{}\n```", &R).trim(), "");
+    }
+
+    #[test]
+    fn what_a_diagram_says_to_its_writer_is_nobody_elses() {
+        let md = "```mermaid\ngraph LR\n%% the mayor did it\nA-->B\n  %% and the clerk\nB-->C\n```\nA %%c%% b\n> ```mermaid\n> %% she knows\n> pie\n> ```\n```\n%% x\n```";
+        let h = to_html(md, &R);
+        for w in ["mayor", "clerk", "knows"] {
+            assert!(!h.contains(w), "{h}");
+        }
+        assert!(
+            h.contains("A--&gt;B\nB--&gt;C") && h.contains("pie") && h.contains("A  b"),
+            "{h}"
+        );
+        assert!(h.contains("%% x"), "{h}");
     }
 
     #[test]

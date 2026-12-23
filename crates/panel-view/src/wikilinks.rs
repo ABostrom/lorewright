@@ -197,6 +197,11 @@ fn links_in(
     s.into_owned()
 }
 
+/// The preview link that opens the note `target`.
+pub(crate) fn link_to(target: &str) -> String {
+    format!("{SCHEME}{}", encode(target))
+}
+
 /// The file an embedded image points at.
 pub fn image_path(uri: &str) -> Option<std::path::PathBuf> {
     uri.strip_prefix(IMAGE)

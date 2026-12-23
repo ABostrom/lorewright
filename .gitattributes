@@ -1,1 +1,3 @@
 *.wasm binary
+# The tests read these letter for letter, also where Git would give them Windows line endings.
+tests-fixture/** text eol=lf

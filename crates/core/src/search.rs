@@ -38,33 +38,149 @@ pub fn terms(query: &str) -> Vec<String> {
 }
 
 /// Every line, in vault order, that holds all of `query`'s terms. Stops after `limit` hits.
+///
+/// A phrase is also found as a reader sees it: across bold, in a link's shown words, and, when the
+/// phrase is all that is asked for, over the end of a line in a paragraph.
 pub fn search(vault: &Vault, query: &str, limit: usize) -> Vec<Hit> {
     let terms = terms(query);
     if terms.is_empty() {
         return Vec::new();
     }
+    let phrase = terms.iter().any(|t| t.contains(char::is_whitespace));
+    let wraps = phrase && terms.len() == 1;
     let mut hits = Vec::new();
+    let mut low = String::new();
+    // Whether a text may hold the words, before it is gone through line by line. Spaces are left
+    // out of both, as frontmatter's aren't kept as they were written.
+    // A phrase counts word by word, since what stands between them may not be shown.
+    let words = |t: &String| -> Vec<String> {
+        let words = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+        let words: Vec<String> = words.map(str::to_string).collect();
+        match words.is_empty() || !t.contains(char::is_whitespace) {
+            true => vec![t.split_whitespace().collect()],
+            false => words,
+        }
+    };
+    let tight: Vec<String> = terms.iter().flat_map(words).collect();
+    let mut may = |texts: &mut dyn Iterator<Item = &str>| {
+        low.clear();
+        texts.for_each(|t| fold_tight(t, &mut low));
+        tight.iter().all(|t| low.contains(t.as_str()))
+    };
     for (i, n) in vault.notes.iter().enumerate() {
-        // Not `std::fs`: a packaged plugin can't open a note at the top of a vault with no `docs/`.
-        let Some(text) = vault.read_file(&n.rel) else {
-            continue;
-        };
-        for (k, line) in text.lines().enumerate() {
+        let look = |number: usize, line: &str| {
             let (low, from) = fold(line);
-            if terms.iter().all(|t| low.contains(t.as_str())) {
-                let at = low.find(terms[0].as_str()).map_or(0, |b| from[b]);
-                hits.push(Hit {
-                    note: i,
-                    line: k + 1,
-                    text: snippet(line, at),
-                });
-                if hits.len() >= limit {
-                    return hits;
+            let found = terms.iter().all(|t| low.contains(t.as_str()));
+            (found || (phrase && marked(line) && holds(&as_read(line), &terms))).then(|| Hit {
+                note: i,
+                line: number,
+                text: snippet(line, low.find(terms[0].as_str()).map_or(0, |b| from[b])),
+            })
+        };
+        // Only its frontmatter needs the file: the text is held as it is written. The file is opened
+        // for the few notes whose fields may match, or whose lines aren't all in a field.
+        let lines: usize = n.meta.iter().map(|(_, v)| 1 + v.matches('\n').count()).sum();
+        let fields = || n.meta.iter().flat_map(|(k, v)| [k.as_str(), ":", v.as_str()]);
+        let has = n.has_frontmatter && (lines + 2 != n.body_line || may(&mut fields()));
+        // Not `std::fs`: a packaged plugin can't open a note at the top of a vault with no `docs/`.
+        if let Some(text) = has.then(|| vault.read_file(&n.rel)).flatten() {
+            let lines = text.lines().take(n.body_line - 1).enumerate();
+            hits.extend(lines.filter_map(|(k, line)| look(k + 1, line)));
+        }
+        if may(&mut std::iter::once(n.body.as_str())) {
+            let mut lines = n.body.lines().enumerate().peekable();
+            while let Some((k, line)) = lines.next() {
+                let number = n.body_line + k;
+                if let Some(hit) = look(number, line) {
+                    hits.push(hit);
+                } else if let Some((_, next)) = lines.peek().filter(|_| wraps)
+                    && runs_on(line, next)
+                    && !holds(&as_read(next), &terms)
+                    && holds(&format!("{} {}", as_read(line), as_read(next)), &terms)
+                {
+                    let both = format!("{} {}", line.trim(), next.trim());
+                    hits.push(Hit {
+                        note: i,
+                        line: number,
+                        text: snippet(&both, line.len()),
+                    });
                 }
             }
         }
+        if hits.len() >= limit {
+            hits.truncate(limit);
+            break;
+        }
     }
     hits
+}
+
+/// Every line, in vault order, that a regular expression matches, ignoring case unless it says
+/// otherwise (`(?-i)`). With `fields`, frontmatter lines too, as they are written.
+pub fn search_pattern(vault: &Vault, pattern: &str, fields: bool) -> Result<Vec<Hit>, String> {
+    let re = regex::RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .build()
+        .map_err(|e| format!("'{pattern}' isn't a regular expression: {e}"))?;
+    let mut hits = Vec::new();
+    for (i, n) in vault.notes.iter().enumerate() {
+        let look = |(line, text): (usize, &str)| {
+            re.find(text).map(|m| Hit {
+                note: i,
+                line,
+                text: snippet(text, m.start()),
+            })
+        };
+        if fields
+            && n.has_frontmatter
+            && let Some(text) = vault.read_file(&n.rel)
+        {
+            hits.extend((1..n.body_line).zip(text.lines()).skip(1).filter_map(look));
+        }
+        hits.extend((n.body_line..).zip(n.body.lines()).filter_map(look));
+    }
+    Ok(hits)
+}
+
+/// A line as a reader sees it: links as the words they show, and no marks for bold, italics, code
+/// or highlights. For looking in, not for showing.
+fn as_read(line: &str) -> String {
+    let words = crate::note::plain_links(line)
+        .replace("**", "")
+        .replace("__", "")
+        .replace("==", "");
+    words.replace(['*', '`'], "").trim().to_string()
+}
+
+fn holds(text: &str, terms: &[String]) -> bool {
+    let low = fold(text).0;
+    terms.iter().all(|t| low.contains(t.as_str()))
+}
+
+/// Whether a line has marks that a reader doesn't see.
+fn marked(line: &str) -> bool {
+    line.contains(['*', '_', '`', '=']) || line.contains("[[") || line.contains("](")
+}
+
+/// Whether `next` goes on with the paragraph that `line` is in.
+fn runs_on(line: &str, next: &str) -> bool {
+    let next = next.trim_start();
+    let starts =
+        next.starts_with(['#', '>', '|']) || ["- ", "* ", "+ ", "```"].iter().any(|m| next.starts_with(m));
+    !line.trim().is_empty() && !next.is_empty() && !starts && !line.starts_with('#')
+}
+
+/// Add `s` to `out` as [`fold`] writes it, without its spaces.
+fn fold_tight(s: &str, out: &mut String) {
+    for c in s.chars() {
+        if c.is_ascii() {
+            if !c.is_ascii_whitespace() && c != '\'' {
+                out.push(c.to_ascii_lowercase());
+            }
+        } else if !c.is_whitespace() && !matches!(c, '’' | '‘' | 'ʼ') {
+            out.extend(c.to_lowercase());
+        }
+    }
 }
 
 /// `s` lowercased without apostrophes, so "doesnt" finds "doesn't" and "larks" finds "Lark's";
@@ -255,9 +371,7 @@ impl AllNames {
                 }
                 let words = words.get_or_insert_with(|| {
                     ours.iter()
-                        .filter_map(|(n, _)| {
-                            regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(n))).ok()
-                        })
+                        .filter_map(|(n, _)| regex::Regex::new(&format!("(?i){}", whole(n))).ok())
                         .collect()
                 });
                 if words.iter().any(|w| w.is_match(other))
@@ -279,19 +393,35 @@ pub fn longer_names(vault: &Vault, i: usize) -> Vec<String> {
     AllNames::of(vault).longer(i)
 }
 
+/// A pattern for `name` as a whole word, in any case. One that ends in a mark ("Rook (elder)",
+/// "C++") ends there: a letter may not follow on, but neither must one have come before the mark.
+fn whole(name: &str) -> String {
+    let edge = |c: Option<char>| match c {
+        Some(c) if c.is_alphanumeric() || c == '_' => r"\b",
+        _ => r"\B",
+    };
+    let (first, last) = (edge(name.chars().next()), edge(name.chars().last()));
+    // Its words may stand on two lines.
+    let words: Vec<String> = name.split_whitespace().map(regex::escape).collect();
+    format!("{first}{}{last}", words.join(r"\s+"))
+}
+
 /// A pattern for any of `names` as whole words, or None when there are none.
 fn any_of(names: &[String]) -> Option<regex::Regex> {
     if names.is_empty() {
         return None;
     }
-    let alts: Vec<String> = names.iter().map(|n| regex::escape(n)).collect();
-    regex::Regex::new(&format!(r"(?i)\b(?:{})\b", alts.join("|"))).ok()
+    let alts: Vec<String> = names.iter().map(|n| whole(n)).collect();
+    regex::Regex::new(&format!("(?i)(?:{})", alts.join("|"))).ok()
 }
 
-/// `s` with every match of `re` (when there is one) turned into spaces, so positions stay put.
+/// What stands for each byte of a blanked piece. Not a space: `Lark's [[inn]] Rest` doesn't say Lark's Rest.
+const GONE: &str = "\u{1}";
+
+/// `s` with every match of `re` (when there is one) blanked, so positions stay put.
 fn blank<'a>(re: Option<&regex::Regex>, s: &'a str) -> std::borrow::Cow<'a, str> {
     match re {
-        Some(re) => re.replace_all(s, |c: &regex::Captures| " ".repeat(c[0].len())),
+        Some(re) => re.replace_all(s, |c: &regex::Captures| GONE.repeat(c[0].len())),
         None => std::borrow::Cow::Borrowed(s),
     }
 }
@@ -302,15 +432,36 @@ pub fn unlinked_mentions(vault: &Vault, i: usize, limit: usize) -> Vec<Mention> 
     unlinked_mentions_in(vault, &AllNames::of(vault), i, limit)
 }
 
+/// `body` with the lines of its code blocks blanked, in a quote or not. A link there would only spoil the
+/// code.
+fn without_fences(body: &str) -> std::borrow::Cow<'_, str> {
+    if !body.contains("```") && !body.contains("~~~") {
+        return body.into();
+    }
+    let mut out = String::with_capacity(body.len());
+    let mut fence: Option<&str> = None;
+    for line in body.split_inclusive('\n') {
+        let inner = crate::visibility::unquote(line).1.trim_start();
+        let opens = inner.starts_with("```") || inner.starts_with("~~~");
+        if fence.is_none() && !opens {
+            out.push_str(line);
+            continue;
+        }
+        fence = match fence {
+            Some(f) => Some(f).filter(|f| !inner.starts_with(f)),
+            None => Some(&inner[..3]),
+        };
+        let text = line.trim_end_matches('\n');
+        out.push_str(&GONE.repeat(text.len()));
+        out.push_str(&line[text.len()..]);
+    }
+    out.into()
+}
+
 /// As [`unlinked_mentions`], with every note's names read once beforehand ([`AllNames::of`]), for
 /// passes over many notes.
 pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usize) -> Vec<Mention> {
-    let names = names_of(vault, i);
-    if names.is_empty() {
-        return Vec::new();
-    }
-    let alts: Vec<String> = names.iter().map(|n| regex::escape(n)).collect();
-    let Ok(re) = regex::Regex::new(&format!(r"(?i)\b(?:{})\b", alts.join("|"))) else {
+    let Some(re) = any_of(&names_of(vault, i)) else {
         return Vec::new();
     };
     let links = regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern");
@@ -321,22 +472,36 @@ pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usiz
         if j == i || !re.is_match(&n.body) {
             continue;
         }
-        for (k, line) in n.body.lines().enumerate() {
-            if line.trim_start().starts_with('#') {
-                continue;
+        // Blank out links so a name inside one doesn't count, and other notes' longer names
+        // that hold this one ("Vel" in "Vel Harrow").
+        let plain = without_fences(&n.body);
+        let plain = links.replace_all(&plain, |c: &regex::Captures| GONE.repeat(c[0].len()));
+        let plain = blank(longer.as_ref(), &plain);
+        let mut from = 0;
+        let mut last = usize::MAX;
+        let mut lines = n.body.split('\n').enumerate().peekable();
+        let mut start = 0; // of the line `lines` is at
+        while let Some(m) = re.find_at(&plain, from) {
+            from = m.end();
+            while let Some((_, l)) = lines.peek()
+                && start + l.len() < m.start()
+            {
+                start += l.len() + 1;
+                lines.next();
             }
-            // Blank out links so a name inside one doesn't count, and other notes' longer names
-            // that hold this one ("Vel" in "Vel Harrow").
-            let plain = links.replace_all(line, |c: &regex::Captures| " ".repeat(c[0].len()));
-            let plain = blank(longer.as_ref(), &plain);
-            if let Some(m) = re.find(&plain) {
+            let Some(&(k, line)) = lines.peek() else { break };
+            // A blank line, or a heading, ends what a name can run on over.
+            let said = &n.body[m.start()..m.end()];
+            let broken = said.split('\n').skip(1).any(|l| l.trim().is_empty());
+            if k != last && !line.trim_start().starts_with('#') && !broken {
+                last = k;
                 out.push(Mention {
                     hit: Hit {
                         note: j,
                         line: n.body_line + k,
-                        text: snippet(line, m.start()),
+                        text: snippet(line, m.start() - start),
                     },
-                    said: line[m.start()..m.end()].to_string(),
+                    said: said.split_whitespace().collect::<Vec<_>>().join(" "),
                 });
                 if out.len() >= limit {
                     return out;
@@ -357,10 +522,10 @@ pub fn link_in_line(line: &str, said: &str, target: &str) -> Option<String> {
 /// [`longer_names`]).
 pub fn link_in_line_except(line: &str, said: &str, target: &str, longer: &[String]) -> Option<String> {
     let links = regex::Regex::new(r"!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)").expect("link pattern");
-    let plain = links.replace_all(line, |c: &regex::Captures| " ".repeat(c[0].len()));
+    let plain = links.replace_all(line, |c: &regex::Captures| GONE.repeat(c[0].len()));
     let longer = any_of(longer);
     let plain = blank(longer.as_ref(), &plain);
-    let re = regex::Regex::new(&format!(r"\b{}\b", regex::escape(said))).ok()?;
+    let re = regex::Regex::new(&whole(said)).ok()?;
     let m = re.find(&plain)?;
     let link = if said == target {
         format!("[[{target}]]")
@@ -377,12 +542,31 @@ pub fn link_in_line_except(line: &str, said: &str, target: &str, longer: &[Strin
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_name_broken_over_two_lines_is_found_and_linked() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("Old Mill.md"), "").unwrap();
+        let text = "By the Old\nMill they met.\n\nThe Old\n\nMill.\n";
+        std::fs::write(d.path().join("Two.md"), text).unwrap();
+        let v = Vault::open(d.path()).unwrap();
+        let found = unlinked_mentions(&v, v.index_of("Old Mill.md").unwrap(), 9);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].hit.line, found[0].said.as_str()), (1, "Old Mill"));
+        let mut ops = crate::ops::Ops::new(&v, None, "2026-01-01");
+        ops.link_mention("Two", 1, "Old Mill", "Old Mill").unwrap();
+        assert_eq!(
+            ops.text("Two.md").unwrap(),
+            text.replacen("Old\nMill", "[[Old Mill]]", 1)
+        );
+    }
+
     /// A packaged plugin in a vault with no `docs/` has no file for a note at the top, only
-    /// Lorewright to ask.
+    /// Lorewright to ask. The text is at hand either way.
     #[test]
     fn a_note_with_no_file_here_is_searched_too() {
         let gone = std::env::temp_dir().join("lorewright-search-no-such-folder");
-        let note = |rel: &str| crate::note::Note::parse(rel.into(), "The opponent waits.\n");
+        let text = "---\nrole: opponent\n---\nShe waits.\n";
+        let note = |rel: &str| crate::note::Note::parse(rel.into(), text);
         let mut v = Vault::assemble(
             gone.clone(),
             gone,
@@ -390,8 +574,33 @@ mod tests {
             vec![],
         );
         assert!(search(&v, "opponent", 10).is_empty());
-        v.or_read_from(|rel| Some(format!("{rel}: the opponent moves.")));
-        assert_eq!(search(&v, "opponent", 10).len(), 2);
+        assert_eq!(search(&v, "waits", 10).len(), 2);
+        v.or_read_from(|_| Some("---\nrole: opponent\n---\nShe waits.\n".into()));
+        let hits = search(&v, "role: opponent", 10);
+        assert_eq!(hits.iter().map(|h| h.line).collect::<Vec<_>>(), [2, 2]);
+    }
+
+    /// What frontmatter holds that isn't a field's is still in the file, so it is found.
+    #[test]
+    fn lines_beside_the_fields_are_searched() {
+        let root = std::env::temp_dir().join(format!("lw-search-beside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        let text =
+            "---\n# kept by the reeve\nsize:   town\nsize: hamlet\ntags:\n  - salt road\n---\n\nText.\n";
+        std::fs::write(root.join("docs/A.md"), text).unwrap();
+        std::fs::write(root.join("docs/B.md"), text.replace('\n', "\r\n")).unwrap();
+        let v = Vault::open(&root).unwrap();
+        let lines = |q: &str| search(&v, q, 10).iter().map(|h| h.line).collect::<Vec<_>>();
+        assert_eq!(lines("reeve"), [2, 2]);
+        assert_eq!(
+            lines("\"size:   town\""),
+            [3, 3],
+            "a value that a later line replaced"
+        );
+        assert_eq!(lines("\"- salt road\""), [6, 6]);
+        assert_eq!(lines("text"), [9, 9]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -410,6 +619,34 @@ mod tests {
             Some("| [[Ulbert\\|Old Lark]] | x |")
         );
         assert_eq!(link_in_line("[[Vellow]] only", "Vellow", "Vellow"), None);
+    }
+
+    #[test]
+    fn a_name_that_ends_in_a_mark_is_found() {
+        let mut v = Vault::empty();
+        v.put_many([
+            ("Rook (elder).md", Some("A bird.\n")),
+            ("C++.md", Some("A language.\n")),
+            (
+                "One.md",
+                Some("We saw Rook (elder) today, and he wrote C++, he said.\n"),
+            ),
+            ("Two.md", Some("Rook the elder. C+ and Rook (elder)ly.\n")),
+        ]);
+        for name in ["Rook (elder)", "C++"] {
+            let i = v.index_of(&format!("{name}.md")).unwrap();
+            let said = unlinked_mentions(&v, i, 10);
+            assert_eq!(said.len(), 1, "{name}");
+            assert_eq!(
+                (said[0].said.as_str(), said[0].hit.note),
+                (name, v.index_of("One.md").unwrap())
+            );
+        }
+        let line = "We saw Rook (elder) today.";
+        assert_eq!(
+            link_in_line(line, "Rook (elder)", "Rook (elder)").as_deref(),
+            Some("We saw [[Rook (elder)]] today.")
+        );
     }
 
     #[test]
@@ -448,6 +685,60 @@ mod tests {
             vec!["lark", "aspen plains", "gate"]
         );
         assert_eq!(terms("  "), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_pattern_finds_lines() {
+        let mut v = Vault::empty();
+        v.put_many([("A.md", Some("Built in 1204.\nBuilt later.\nMill 12\n"))]);
+        let lines = |p: &str| -> Vec<usize> {
+            let hits = search_pattern(&v, p, true).unwrap();
+            hits.iter().map(|h| h.line).collect()
+        };
+        assert_eq!(lines(r"\b\d{4}\b"), [1]);
+        assert_eq!(lines("^built|12$"), [1, 2, 3]);
+        assert_eq!(lines("(?-i)^built"), Vec::<usize>::new());
+        assert!(
+            search_pattern(&v, "(", true)
+                .unwrap_err()
+                .starts_with("'(' isn't")
+        );
+    }
+
+    #[test]
+    fn a_phrase_is_found_as_it_is_read() {
+        let mut v = Vault::empty();
+        v.put_many([
+            ("A.md", Some("The iron gate is shut.\n")),
+            ("B.md", Some("The **iron** gate is *shut*.\n")),
+            (
+                "C.md",
+                Some("---\nsize: 1\n---\nNorth of the iron\ngate is shut ground.\n"),
+            ),
+            ("D.md", Some("The [[Mill|iron]] [gate](Gate.md) is `shut`.\n")),
+            ("E.md", Some("The gate is iron and is shut.\n")),
+            (
+                "F.md",
+                Some("Made of iron\n\ngate is shut\n- iron\n- gate is shut\n"),
+            ),
+        ]);
+        let found = |q: &str| -> Vec<(char, usize)> {
+            let name = |h: &Hit| v.notes[h.note].stem.chars().next().unwrap();
+            search(&v, q, 100).iter().map(|h| (name(h), h.line)).collect()
+        };
+        assert_eq!(
+            found("\"iron gate is shut\""),
+            [('A', 1), ('B', 1), ('C', 4), ('D', 1)]
+        );
+        assert_eq!(
+            found("\"iron gate\" shut"),
+            [('A', 1), ('B', 1), ('D', 1)],
+            "lines, when it isn't all"
+        );
+        assert_eq!(
+            search(&v, "\"iron gate is shut\"", 100)[2].text,
+            "North of the iron gate is shut ground."
+        );
     }
 
     #[test]
@@ -501,7 +792,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("docs/B.md"),
-            "---\nprovince: Lark's Rest\n---\n# Lark's Rest roads\nThe road to [[Lark's Rest]] is long.\nTraders reach lark's rest by noon.\nSome call it the den city.\n",
+            "---\nprovince: Lark's Rest\n---\n# Lark's Rest roads\nThe road to [[Lark's Rest]] is long.\nTraders reach lark's rest by noon.\nSome call it the den city.\nLark's [[inn]] Rest. Lark's\n```\n```\nRest\n> ```mermaid\n> A[Lark's Rest]\n> ```\n",
         )
         .unwrap();
         let v = Vault::open(&root).unwrap();

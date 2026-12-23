@@ -28,17 +28,22 @@ pub struct MdLink {
 
 /// The Markdown links to notes in `text`, outside code.
 pub fn md_links(text: &str) -> Vec<MdLink> {
+    links(text, false)
+}
+
+/// The Markdown links to notes, or those to other files beside them (`![](img/a.png)`), outside code.
+fn links(text: &str, files: bool) -> Vec<MdLink> {
     if !text.contains("](") {
         return Vec::new();
     }
-    if !text.contains('`') && !text.contains("~~~") {
-        return scan(text, 0);
+    if !crate::note::may_have_code(text) {
+        return scan(text, 0, files);
     }
     let mut out = Vec::new();
     let mut at = 0;
     for (piece, is_code) in code_pieces(text) {
         if !is_code {
-            out.extend(scan(piece, at));
+            out.extend(scan(piece, at, files));
         }
         at += piece.len();
     }
@@ -46,7 +51,7 @@ pub fn md_links(text: &str) -> Vec<MdLink> {
 }
 
 /// The links in a piece of text with no code in it, which starts at `base`.
-fn scan(text: &str, base: usize) -> Vec<MdLink> {
+fn scan(text: &str, base: usize, files: bool) -> Vec<MdLink> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(off) = text[from..].find("](") {
@@ -62,7 +67,11 @@ fn scan(text: &str, base: usize) -> Vec<MdLink> {
         };
         let dest = dest.start..dest.start + path.len();
         let path = decode(path);
-        let Some(name) = note_name(&path) else { continue };
+        let name = match note_name(&path) {
+            Some(name) if !files => name,
+            None if files && !path.is_empty() && !path.contains(':') && !path.starts_with('/') => "",
+            _ => continue,
+        };
         let start = open - usize::from(text[..open].ends_with('!'));
         let shift = |r: Range<usize>| r.start + base..r.end + base;
         out.push(MdLink {
@@ -193,10 +202,15 @@ pub fn leads_out(rel: &str, path: &str) -> bool {
 /// `text` with its links to the note `old` leading to `new`, a note in the same folder. None when
 /// it has no such link.
 pub fn renamed(text: &str, old: &str, new: &str) -> Option<String> {
+    relinked(text, new, |l| l.name.eq_ignore_ascii_case(old))
+}
+
+/// The same for the links that `ours` picks out.
+pub(crate) fn relinked(text: &str, new: &str, ours: impl Fn(&MdLink) -> bool) -> Option<String> {
     let mut out = String::new();
     let mut at = 0;
     for l in md_links(text) {
-        if !l.name.eq_ignore_ascii_case(old) {
+        if !ours(&l) {
             continue;
         }
         let dest = &text[l.dest.clone()];
@@ -207,6 +221,57 @@ pub fn renamed(text: &str, old: &str, new: &str) -> Option<String> {
         at = l.dest.end - 3; // its own `.md`
     }
     (at > 0).then(|| out + &text[at..])
+}
+
+/// `text` with the whole path of its links to notes as `path` gives it for a link; one it gives none for
+/// stays. None when nothing changes.
+pub(crate) fn repathed(text: &str, path: impl Fn(&MdLink) -> Option<String>) -> Option<String> {
+    rewritten(text, md_links(text), path)
+}
+
+fn rewritten(text: &str, links: Vec<MdLink>, path: impl Fn(&MdLink) -> Option<String>) -> Option<String> {
+    let mut out = String::new();
+    let mut at = 0;
+    for l in links {
+        let Some(new) = path(&l).filter(|new| *new != l.path) else {
+            continue;
+        };
+        let angled = text[..l.dest.start].ends_with('<');
+        out.push_str(&text[at..l.dest.start]);
+        out.push_str(&if angled { new } else { encode(&new) });
+        at = l.dest.end;
+    }
+    (at > 0).then(|| out + &text[at..])
+}
+
+/// `text`, of a note that moves from `from` to `to`, with its links to pictures and other files leading
+/// where they led. `is_file` says whether there is one at a path from the notes' folder.
+pub(crate) fn files_kept(text: &str, from: &str, to: &str, is_file: impl Fn(&str) -> bool) -> Option<String> {
+    let path = |l: &MdLink| {
+        let mut at: Vec<&str> = from.split('/').collect();
+        at.pop();
+        for part in l.path.split('/') {
+            match part {
+                "" | "." => {}
+                ".." if at.last().is_some_and(|p| *p != "..") => _ = at.pop(),
+                p => at.push(p),
+            }
+        }
+        let file = at.join("/");
+        is_file(&file).then(|| between(to, &file))
+    };
+    rewritten(text, links(text, true), path)
+}
+
+/// The path from the note at `from` to the one at `to`, both from the notes' folder.
+pub(crate) fn between(from: &str, to: &str) -> String {
+    let mut dir: Vec<&str> = from.split('/').collect();
+    dir.pop();
+    let to: Vec<&str> = to.split('/').collect();
+    let same = (dir.iter().zip(&to[..to.len() - 1]))
+        .take_while(|(a, b)| a == b)
+        .count();
+    "../".repeat(dir.len() - same) + &to[same..].join("/")
 }
 
 /// `text` with its Markdown links to notes written as `[[wikilinks]]`. `heading` gives the heading

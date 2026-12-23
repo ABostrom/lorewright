@@ -302,7 +302,7 @@ fn a_new_one_has_its_people_and_stays_private() {
         "- A cook",
         "- \"[[Wren Marrin]]\"",
         "location: \"[[Carrow Top]]\"",
-        "publish: 'false'",
+        "publish: false",
         "## Opening",
     ] {
         assert!(text.contains(line), "{line}: {text}");

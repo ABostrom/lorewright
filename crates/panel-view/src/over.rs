@@ -18,6 +18,8 @@ use crate::view::{After, PanelView};
 
 #[derive(Default)]
 pub(crate) struct Over {
+    /// The card being dragged, by key: its place is left empty meanwhile.
+    pub lifted: Option<String>,
     /// The dialogs open now, by their widget's key.
     dialogs: HashMap<String, DialogId>,
     /// Dialogs and popovers the user has shut, each with the event that says so. They stay shut
@@ -408,7 +410,7 @@ fn detailed(o: &Node, text: String) -> PopupMenuItem {
     let (node, danger, label) = (o.clone(), o.props.flag("danger"), text.clone());
     PopupMenuItem::element(move |_, cx| {
         let theme = cx.theme();
-        let keys = node.props.text("keys").map(str::to_string);
+        let keys = node.props.text("keys").map(crate::keys::said);
         h_flex()
             .w_full()
             .gap_4()

@@ -1,0 +1,146 @@
+# The Mac app, for Apple and Intel Macs, added to each release after release.yml has published it.
+# Apart from it, so that a Mac machine that is slow to come, or fails, holds no release up.
+#
+# It is a beta: it is only tried on GitHub's Macs, which run the tests, install the app and open it on
+# the manual. It is signed "ad hoc" until there is an Apple Developer ID: scripts/package-mac.sh says
+# what that means and what to set.
+name: mac
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  # A change to what is only for Macs is tried before it goes in.
+  pull_request:
+    paths:
+      - .github/workflows/mac.yml
+      - crates/app/src/mac.rs
+      - scripts/*mac*
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: mac-${{ github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # Not "test", the check that merging waits for: this one takes most of an hour.
+  mac-test:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # A build from nothing takes most of an hour here.
+          cache-on-failure: true
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --no-fail-fast
+
+  app:
+    # Only after a release that went out: a push to main or a v* tag.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.event == 'push')
+    # GitHub has few machines with Apple's chip, and gives up on a job that has waited a quarter of
+    # an hour for one, so the long part is on Intel, which builds for both.
+    runs-on: macos-26-intel
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Version (the release's)
+        id: version
+        run: |
+          v="0.0.1-try.$GITHUB_RUN_NUMBER"
+          if [ -n "$RELEASE_RUN" ]; then
+            gh run download "$RELEASE_RUN" -R "$GITHUB_REPOSITORY" -n version
+            v=$(cat version.txt)
+          fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          # Stamp it into the build, so the app's log matches the installer.
+          perl -pi -e 's/^version = ".*"/version = "'"$v"'"/ and $done = 1 unless $done' Cargo.toml
+          grep -m1 '^version' Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # A build from nothing takes most of an hour here.
+          cache-on-failure: true
+      - name: The core as WebAssembly (for `lorewright site`)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip2 && sh scripts/build-web.sh
+      # For vpk, which makes the installer. The machine's own .NET isn't where vpk looks.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: scripts/package-mac.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: releases-mac
+          path: dist/releases-mac
+
+  open:
+    needs: app
+    # Every Mac must open it that comes when asked; one that doesn't come stops nothing.
+    strategy:
+      fail-fast: false
+      matrix:
+        # Not macos-26-intel: that machine takes 20 minutes to draw any app's icon, Apple's own too, and
+        # a window waits for it.
+        mac: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: releases-mac
+          path: dist/releases-mac
+      - name: Install it and open it on the manual
+        run: |
+          sudo installer -pkg dist/releases-mac/Lorewright-osx-Setup.pkg -target /
+          sleep 5; pkill -x Lorewright || true
+          scripts/try-mac-app.sh /Applications/Lorewright.app manual screen.png
+      # In the log too, small, for whoever can read logs but not download files.
+      - name: What it looked like
+        if: always() && github.event_name == 'pull_request'
+        run: |
+          [ -f screen.png ] || exit 0
+          sips -Z 1600 -s format jpeg -s formatOptions 60 screen.png --out screen.jpg >/dev/null
+          base64 -i screen.jpg | fold -w 4000 | sed 's/^/picture:/'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen-${{ matrix.mac }}
+          path: screen.png
+
+  publish:
+    needs: [app, open]
+    if: always() && github.event_name == 'workflow_run' && needs.app.result == 'success' && needs.open.result != 'failure'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.app.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: releases-mac
+          path: dist/releases-mac
+      - name: Add it to the release (installed copies pick it up)
+        run: |
+          # releases.osx.json last: it is what installed copies look for.
+          cd dist/releases-mac
+          gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" *.pkg *.zip *.nupkg --clobber
+          gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" releases.osx.json --clobber

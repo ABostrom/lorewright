@@ -149,6 +149,9 @@ impl Lore {
     pub fn open_vault(&mut self, root: &Path, cx: &mut Context<Self>) {
         // What was typed belongs to the vault that is open now.
         self.close(cx);
+        if let Some(what) = lorewright_core::tx::take_back_unfinished(root) {
+            self.say(what, cx);
+        }
         match Vault::open(root) {
             Ok(vault) => {
                 // Plugins first: they bring traits the schema loads, and checker rules.
@@ -229,6 +232,16 @@ impl Lore {
         settings.save(&root)?;
         self.plugins_changed(cx);
         Ok(())
+    }
+
+    /// After a plugin's setting changed: the types may take a field's values from it.
+    pub fn settings_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(root) = self.root() {
+            self.schema = Schema::load(&root.join(".types")).ok().map(Arc::new);
+            self.recheck_soon(cx);
+        }
+        cx.emit(LoreEvent::PluginSettings);
+        cx.notify();
     }
 
     /// After a plugin was switched, installed, updated or removed: let types, rules and panels follow.
@@ -483,6 +496,9 @@ impl Lore {
         // A file changed since we wrote it is read as it is now, so ours is no longer what's known.
         self.ours
             .retain(|f, print| print_of(&root.join(f)).is_ok_and(|now| now == *print));
+        if let Some(what) = lorewright_core::tx::take_back_unfinished(&root) {
+            self.say(what, cx);
+        }
         match Vault::open(&root) {
             Ok(v) => {
                 // Back and forward survive the reload: carry the history over by path, dropping

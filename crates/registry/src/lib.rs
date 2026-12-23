@@ -70,6 +70,10 @@ fn list() -> Vec<Entry> {
         // Experimental, off by default.
         Plain(&lorewright_stamp::STAMP),
         Plain(&lorewright_writing_aids::WRITING_AIDS),
+        Plain(&lorewright_tables::TABLES),
+        Plain(&lorewright_diagrams::DIAGRAMS),
+        Plain(&lorewright_tasks::TASK_BOARD),
+        Plain(&lorewright_system_map::SYSTEM_MAP),
         Plain(&lorewright_conversations::CONVERSATIONS),
         Plain(&lorewright_widget_gallery::WIDGET_GALLERY),
     ]

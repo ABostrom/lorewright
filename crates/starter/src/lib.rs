@@ -28,6 +28,7 @@ const PRESETS: &[Preset] = &[
             ("character", include_str!("../presets/lore/character.toml")),
             ("event", include_str!("../presets/lore/event.toml")),
             ("faction", include_str!("../presets/lore/faction.toml")),
+            ("house", include_str!("../presets/lore/house.toml")),
             ("region", include_str!("../presets/lore/region.toml")),
             ("settlement", include_str!("../presets/lore/settlement.toml")),
         ],
@@ -78,6 +79,11 @@ const PRESETS: &[Preset] = &[
                     "guilds",
                     "orders",
                 ],
+            ),
+            (
+                "house",
+                true,
+                &["houses", "house", "clans", "clan", "dynasties", "families"],
             ),
             ("event", true, &["events", "event", "battles", "wars"]),
             ("event", false, &["history"]),
@@ -324,6 +330,26 @@ mod tests {
                     let (there, inverse) = r.inverse.split_once('.').unwrap();
                     assert!(t.fields.contains_key(field), "{name}.{field}");
                     assert!(schema.traits[there].fields.contains_key(inverse), "{}", r.inverse);
+                }
+            }
+
+            // The lists each kind comes with find notes, and show fields those have.
+            for (name, t) in &schema.traits {
+                for v in &t.views {
+                    let spec = lorewright_note_block::Spec::read(&v.blocks["table"], &["columns"])
+                        .unwrap_or_else(|e| panic!("{name}, {}: {e}", v.title));
+                    let what = format!("{name}, {}", v.title);
+                    for from in &spec.from {
+                        let from = schema.traits.get(from).unwrap_or_else(|| panic!("{what}"));
+                        for via in &spec.via {
+                            assert!(from.fields[via].to.contains(name), "{what}: {via}");
+                        }
+                        let shown = lorewright_note_block::words(spec.own("columns"));
+                        for f in shown.iter().chain(spec.sort.iter().map(|s| &s.field)) {
+                            let known = from.fields.contains_key(f) || schema.common.contains_key(f);
+                            assert!(known, "{what}: {f}");
+                        }
+                    }
                 }
             }
 

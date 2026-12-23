@@ -37,6 +37,13 @@ size = { type = "enum", values = ["hamlet", "village", "town", "city"] }
 
 [relations]                              # see Two-way links
 province = { inverse = "region.settlements" }
+
+[[views]]                                # see Views on every note of a kind
+title = "Who lives here"
+table = """
+from: character
+via: home
+"""
 ```
 
 `place = true` says notes of this trait are places: a note made from one (New note from here,

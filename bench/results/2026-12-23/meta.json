@@ -1,0 +1,40 @@
+{
+ "lorewright": "lorewright 2.0.10-pre.156",
+ "commit": "d998bca (the published build v2.0.10-pre.156, linux-x64)",
+ "tokenizer": "o200k_base (gpt-tokenizer)",
+ "profiles": [
+  "fantasy-wiki",
+  "code-docs",
+  "team-wiki",
+  "research-notes",
+  "product-support"
+ ],
+ "sizes": [
+  200,
+  1000,
+  5000
+ ],
+ "seeds": [
+  1,
+  2,
+  3
+ ],
+ "per_family": 5,
+ "arms": [
+  "naive-grep",
+  "grep",
+  "one-off",
+  "saved-script",
+  "lorewright",
+  "lorewright-text",
+  "talon"
+ ],
+ "python": "3.13.18",
+ "machine": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+ "started": "2026-12-22 23:59:29",
+ "finished": "2026-12-23 00:06:50",
+ "talon": "talon 0.4.6 (lexical mode, --fast); its rows are from results/2026-12-22, the same version on the same vaults",
+ "note": "Run as five processes, one per profile, in parallel on one 4-core machine; seconds are affected by that.",
+ "skill_tokens": 5315,
+ "reference_tokens": 13742
+}

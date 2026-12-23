@@ -1,0 +1,10 @@
+[package]
+name = "lorewright-fields"
+description = "How a note's fields are edited by their type, for every panel that edits them"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
+lorewright-panel = { path = "../panel" }

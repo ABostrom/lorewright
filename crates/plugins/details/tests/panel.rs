@@ -276,7 +276,7 @@ fn boxes_save_what_fits_and_say_why_not() {
     d.set(&odd, "");
     assert!(!change(&mut d, EDDA).1.contains("thing"));
     d.set(&age, 41);
-    assert!(change(&mut d, EDDA).1.contains("age: '41'"));
+    assert!(change(&mut d, EDDA).1.contains("age: 41"));
 }
 
 #[test]

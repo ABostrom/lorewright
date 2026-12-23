@@ -21,3 +21,14 @@ spouse = { inverse = "character.spouse" }
 parents = { inverse = "character.children" }
 friends = { inverse = "character.friends" }
 rivals = { inverse = "character.rivals" }
+
+# Lists shown under every character, never written in the notes; the Tables plugin draws them. To switch
+# one off, put `off = true` under its title.
+[[views]]
+title = "What happened to them"
+table = """
+from: event
+via: participants
+sort: date
+columns: date, location
+"""

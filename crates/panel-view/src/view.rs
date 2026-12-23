@@ -14,7 +14,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use lorewright_core::Vault;
-use lorewright_panel::{Click, Event, Mods, Node, PanelSpec, Status, Value};
+use lorewright_panel::{Click, Event, Mods, Node, PanelSpec, Props, Status, Value};
 use lorewright_plugin_ui::{Handoff, HostEvent, MadeView, StatusButton, ViewId};
 
 use crate::canvas::{self, Canvas};
@@ -176,7 +176,8 @@ impl PanelView {
         cx.notify();
         let Some(world) = self.world.clone() else { return };
         let (role, plugin, root) = (self.spec.role, self.env.plugin, &world.vault.root);
-        let (left, keep) = match &self.env.keeps {
+        let keeps = self.env.keeps.as_ref().filter(|_| self.env.inline.is_none());
+        let (left, keep) = match keeps {
             Some(dir) => (
                 match afresh {
                     true => Left::default(),
@@ -184,7 +185,14 @@ impl PanelView {
                 },
                 store::keep(dir, root, role, plugin),
             ),
-            None => (Left::default(), Arc::new(|_: &Left| {}) as _),
+            None => {
+                let mut left = Left::default();
+                if let Some(block) = &self.env.inline {
+                    let props = Props::new().with("block", block.text.clone());
+                    left.shared = props.with("note", block.note.clone());
+                }
+                (left, Arc::new(|_: &Left| {}) as _)
+            }
         };
         self.controls.cameras = left.cameras.clone();
         let (runner, said) = Runner::start(role, self.spec.make, left, world, keep);
@@ -445,6 +453,9 @@ impl PanelView {
                 }
                 After::Menu { list, on, at } => self.open_context_menu(list, &on, at, window, cx),
             }
+        }
+        for l in self.lists.values_mut() {
+            l.grid.answered(seq);
         }
     }
 
@@ -716,6 +727,7 @@ impl Panel for PanelView {
 impl Render for PanelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tree = self.tree.clone();
+        let inline = self.env.inline.is_some();
         let failed = match &self.up {
             Up::Failed(why) => Some(why.clone()),
             _ => None,
@@ -728,6 +740,7 @@ impl Render for PanelView {
                 .child("Open a vault first.")
                 .into_any_element(),
             _ if !self.shown => Empty.into_any_element(),
+            _ if inline => self.draw(&tree, Place::inside_note(), window, cx),
             _ => self.draw(&tree, Place::root(), window, cx),
         };
         let me = cx.entity().downgrade();
@@ -739,9 +752,17 @@ impl Render for PanelView {
             .relative()
             .flex()
             .flex_col()
-            .size_full()
-            .overflow_hidden()
-            .bg(cx.theme().background)
+            .map(|d| match inline {
+                // The note it is in reads its own clicks and keys, and these are the panel's.
+                true => d
+                    .w_full()
+                    .cursor_default()
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }),
+                false => d.size_full().overflow_hidden().bg(cx.theme().background),
+            })
             .child(canvas_of(move |b, cx| {
                 let _ = me.update(cx, |v, cx| {
                     if v.bounds.size != b.size {

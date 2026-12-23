@@ -1,5 +1,6 @@
 //! Panels in a window: what the mouse and the keyboard do to them, and what they hear of it.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::prelude::v1::test;
 use std::rc::Rc;
@@ -11,8 +12,8 @@ use gpui_kit::*;
 use lorewright_core::check::{self, Finding, Rule};
 use lorewright_core::snapshot::{self, Snapshot};
 use lorewright_panel::{
-    Camera, Cx, Event, Node, Panel, PanelSpec, Shape, Value, at as pt, button, canvas, card, column, input,
-    layer, list, option, rect, row, select, space, stack, text,
+    Camera, Cx, Dock, Event, Node, Panel, PanelSpec, Shape, Value, at as pt, button, canvas, card, column,
+    input, layer, list, option, rect, row, scroll, select, space, stack, text,
 };
 use lorewright_panel_view::PanelView;
 use lorewright_plugin::Plugin;
@@ -118,13 +119,16 @@ impl Bench<'_> {
         })
     }
 
-    /// The gallery says at its foot what it heard last.
+    /// The gallery and the sheet say at their foot what they heard last.
     fn heard(&mut self, words: &str) {
-        let foot = self.view.read_with(self.cx, |v, _| {
+        assert_eq!(self.foot(), words);
+    }
+
+    fn foot(&mut self) -> String {
+        self.view.read_with(self.cx, |v, _| {
             let last = v.tree().walk().last().unwrap();
             last.props.text("text").unwrap_or_default().to_string()
-        });
-        assert_eq!(foot, words);
+        })
     }
 }
 
@@ -142,7 +146,11 @@ fn typing(cx: &mut TestAppContext) {
     b.click("live");
     b.keys("n");
     assert!(b.shows("6 letters"));
-    b.keys("ctrl-g");
+    b.keys(if cfg!(target_os = "macos") {
+        "cmd-g"
+    } else {
+        "ctrl-g"
+    });
     assert!(b.shows("A tree"), "on the next tab");
     // What was in the box came first.
     b.heard("Command next-tab");
@@ -283,7 +291,11 @@ fn choosing_rows(cx: &mut TestAppContext) {
     b.keys("shift-end");
     b.heard("Selected 9996 in rows");
     b.at("row-9999");
-    b.keys("ctrl-a");
+    b.keys(if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    });
     b.heard("Selected 10000 in rows");
 }
 
@@ -312,6 +324,72 @@ fn dragging_rows(cx: &mut TestAppContext) {
     b.cx.simulate_mouse_up(to, MouseButton::Left, none);
     b.settle();
     b.heard("Dropped row:1, row:2 on drop");
+}
+
+/// Two columns of cards, as tall as what is in them.
+struct Cards(Vec<&'static str>);
+
+impl Panel for Cards {
+    fn view(&mut self, _: &Cx) -> Node {
+        let stack = |at: usize, cards: Vec<Node>| {
+            let cards = scroll(&format!("cards-{at}"), cards).prop("fit", true);
+            let foot = button(format!("foot-{at}"), "Add");
+            let face = column([cards, foot]).key(format!("face-{at}")).prop("fit", true);
+            column([face])
+                .key(format!("column-{at}"))
+                .prop("accept", vec!["note".to_string()])
+                .grow()
+        };
+        let one = |n: usize| {
+            card([text("A card")])
+                .key(format!("card-{n}"))
+                .prop("drag", format!("note:{n}"))
+        };
+        column([
+            row([stack(0, vec![one(100)]), stack(1, (0..40).map(one).collect())])
+                .align("stretch")
+                .grow(),
+            text(self.0.join(", ")),
+        ])
+        .grow()
+    }
+
+    fn event(&mut self, event: Event, _: &mut Cx) {
+        if let Event::Dropped(d) = event {
+            assert_eq!(
+                (d.key.as_str(), d.items.as_slice()),
+                ("column-0", &["note:0".to_string()][..])
+            );
+            self.0.push("dropped");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn cards_in_columns_that_fit_them(cx: &mut TestAppContext) {
+    let spec = PanelSpec::new("cards", "Cards", Dock::Centre, &|_, _| {
+        Box::new(Cards(Vec::new()))
+    });
+    let mut b = open(spec, cx);
+    let (short, long) = (b.at("foot-0"), b.at("foot-1"));
+    assert!(
+        short.y < px(150.),
+        "one card, and the button right under it: {short:?}"
+    );
+    assert!(
+        long.y > px(600.) && long.y < px(800.),
+        "too many cards scroll, with the button in sight: {long:?}"
+    );
+    // Let go in the empty room under the short column.
+    let (from, to) = (b.at("card-0"), short + point(px(0.), px(300.)));
+    let none = Modifiers::default();
+    b.cx.simulate_mouse_down(from, MouseButton::Left, none);
+    b.cx.simulate_mouse_move(from + point(px(8.), px(8.)), MouseButton::Left, none);
+    b.cx.simulate_mouse_move(to, MouseButton::Left, none);
+    b.settle();
+    b.cx.simulate_mouse_up(to, MouseButton::Left, none);
+    b.settle();
+    assert!(b.shows("dropped"));
 }
 
 #[gpui_kit::test]
@@ -771,4 +849,149 @@ fn a_widget_from_a_later_version_shows_what_is_in_it(cx: &mut TestAppContext) {
     assert!(b.shows("hello"));
     b.click("go");
     assert!(b.shows("pressed go"));
+}
+
+/// A sheet of cells that takes what is typed, and says what it was told.
+#[derive(Default)]
+struct Sheet {
+    chosen: Vec<String>,
+    typing: Option<(String, String)>,
+    said: BTreeMap<String, String>,
+    heard: String,
+}
+
+const SHEET: PanelSpec = PanelSpec::new("sheet", "Sheet", lorewright_panel::Dock::Centre, &|_, _| {
+    Box::<Sheet>::default()
+});
+
+impl Panel for Sheet {
+    fn view(&mut self, _: &Cx) -> Node {
+        let head = |v: &str| Node::new("column-head").prop("value", v).prop("text", v);
+        let table = Node::new("table")
+            .key("sheet")
+            .prop("count", 6)
+            .prop("row-height", 28)
+            .prop("select", "cells")
+            .prop("selected", self.chosen.clone())
+            .child(head("#").prop("label", true))
+            .children(["a", "b", "c"].map(head));
+        column([table.grow(), text(self.heard.clone())])
+    }
+
+    fn rows(&mut self, _: &str, range: std::ops::Range<usize>, _: &Cx) -> Vec<Node> {
+        let cell = |cell: String| match self.typing.as_ref().filter(|(at, _)| *at == cell) {
+            Some((_, now)) => input(format!("edit {cell}"), now)
+                .prop("style", "plain")
+                .prop("focus", true),
+            None => text(self.said.get(&cell).cloned().unwrap_or_default()),
+        };
+        let row = |i: usize| {
+            let cells = ["a", "b", "c"].map(|c| cell(format!("{i}\t{c}")));
+            Node::new("item")
+                .key(i.to_string())
+                .child(text(format!("no. {i}")))
+                .children(cells)
+        };
+        range.map(row).collect()
+    }
+
+    fn keys(&mut self, _: &str, range: std::ops::Range<usize>, _: &Cx) -> Vec<String> {
+        range.map(|i| i.to_string()).collect()
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx) {
+        match event {
+            Event::Selected { keys, .. } => {
+                self.heard = format!("chose {}", keys.join(" to ").replace('\t', ""));
+                self.chosen = keys;
+                if let Some((cell, now)) = self.typing.take() {
+                    self.said.insert(cell, now);
+                    cx.focus("sheet");
+                }
+            }
+            Event::Changed {
+                key,
+                value,
+                done: true,
+                ..
+            } => {
+                let cell = key.trim_start_matches("edit ").to_string();
+                self.heard = format!("wrote {} in {}", words(&value), cell.replace('\t', ""));
+                self.said.insert(cell, words(&value));
+                self.typing = None;
+                cx.focus("sheet");
+            }
+            // Still typing: the box holds what is there so far.
+            Event::Changed { value, .. } => {
+                if let Some((_, now)) = &mut self.typing {
+                    *now = words(&value);
+                }
+            }
+            Event::Other { name, props, .. } => {
+                let said = |p: &str| props.text(p).unwrap_or_default().to_string();
+                if name == "typed" {
+                    self.typing = Some((said("cell"), said("text")));
+                }
+                let what = format!("{name} {} {}", said("cell").replace('\t', ""), said("text"));
+                self.heard = what.trim().to_string();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn words(v: &Value) -> String {
+    match v {
+        Value::Text(t) => t.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+#[gpui_kit::test]
+fn cells_are_chosen_and_typed_in_as_in_a_spreadsheet(cx: &mut TestAppContext) {
+    let mut b = open(SHEET, cx);
+    b.click("1\ta");
+    b.heard("chose 1a to 1a");
+    b.keys("right down");
+    b.heard("chose 2b to 2b");
+    b.keys("shift-down shift-right");
+    b.heard("chose 2b to 3c");
+    b.click_with("0\ta", Modifiers::shift());
+    b.heard("chose 2b to 0a");
+    b.keys("ctrl-end");
+    b.heard("chose 5c to 5c");
+    // The numbers down the side aren't cells.
+    b.keys("home left");
+    b.heard("chose 5a to 5a");
+    b.keys("ctrl-a");
+    b.heard("chose 0a to 5c");
+
+    // All that is typed goes in the cell, the letter that opened it and those typed before the box
+    // was there.
+    b.click("1\ta");
+    b.cx.simulate_keystrokes("m i l l");
+    b.settle();
+    b.cx.simulate_input("er");
+    b.keys("enter");
+    b.heard("wrote miller in 1a");
+    // Tab is done with a cell and goes on to the one beside it.
+    b.click("1\ta");
+    b.keys("x");
+    b.keys("tab");
+    b.heard("chose 1b to 1b");
+    b.keys("shift-tab");
+    b.heard("chose 1a to 1a");
+
+    b.cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("a\tb".into())));
+    b.keys("ctrl-v");
+    b.heard("pasted  a\tb");
+    // The corner is dragged to the rows it should fill.
+    let (from, to) = (b.at("fill"), b.at("4\ta"));
+    let none = Modifiers::default();
+    b.cx.simulate_mouse_down(from, MouseButton::Left, none);
+    b.cx.simulate_mouse_move(from + point(px(0.), px(20.)), MouseButton::Left, none);
+    b.cx.simulate_mouse_move(to, MouseButton::Left, none);
+    b.cx.simulate_mouse_up(to, MouseButton::Left, none);
+    b.settle();
+    b.heard("filled 4a");
 }
