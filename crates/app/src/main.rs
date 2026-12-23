@@ -190,6 +190,7 @@ impl Workspace {
         ] {
             let handle = slot.view.clone();
             let name = handle.panel_name(cx);
+            debug_assert!(plugin_panels::APPS_OWN.contains(&name), "{name} isn't listed");
             gpui_kit::component::dock::register_panel(cx, name, move |_, _, _| handle.clone());
         }
         // Extra note tabs come back from a saved layout on the note they showed.

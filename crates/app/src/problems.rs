@@ -170,7 +170,11 @@ impl Problems {
         if rows != self.rows {
             // Stay where the user is: only what is different is measured again.
             let same = rows.iter().zip(&self.rows).take_while(|(a, b)| a == b).count();
+            let top = self.list.logical_scroll_top();
             self.list.splice(same..self.rows.len(), rows.len() - same);
+            if top.item_ix <= same {
+                self.list.scroll_to(top);
+            }
             self.rows = rows;
         }
         self.list.remeasure();

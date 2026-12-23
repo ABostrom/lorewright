@@ -74,6 +74,15 @@ struct Seat {
 /// What a saved layout gets for each panel name: the panel, or the vacant one keeping its place.
 type InDock = Rc<RefCell<HashMap<&'static str, Arc<dyn BasePanelView>>>>;
 
+/// The panels that are the app's own. A saved layout's others are plugins', here or gone.
+pub const APPS_OWN: [&str; 5] = [
+    "NoteEditor",
+    "SettingsView",
+    "PluginsPage",
+    "Problems",
+    crate::editor::TAB_PANEL,
+];
+
 pub struct PluginPanels {
     host: Rc<LoreHost>,
     seats: Vec<Seat>,
@@ -126,12 +135,6 @@ impl PluginPanels {
     /// Before `layout` is loaded: a place for each panel in it that no plugin has now, such as a
     /// removed package's, so its tab isn't an error and is there if the package comes back.
     pub fn keep_places(&mut self, layout: &DockAreaState, cx: &mut App) {
-        const APPS_OWN: [&str; 4] = [
-            "NoteEditor",
-            "SettingsView",
-            "PluginsPage",
-            crate::editor::TAB_PANEL,
-        ];
         let docks = [&layout.left_dock, &layout.right_dock, &layout.bottom_dock];
         let mut look: Vec<&PanelState> = vec![&layout.center];
         look.extend(docks.into_iter().flatten().map(|d| d.panel()));
