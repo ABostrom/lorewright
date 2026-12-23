@@ -25,7 +25,7 @@ A family chart as a ```mermaid block (Obsidian draws it).
 | `<note>` | the person the chart is centred on |
 | `--steps <N>` | how many links out from them to draw (default 3) |
 
-Prints a ```mermaid block to paste into a note; Obsidian and Lorewright draw it.
+Prints a ```mermaid block to paste into a note; Obsidian draws it, and Lorewright with the Diagrams plugin on.
 %% help: end %%
 
 ## Examples
