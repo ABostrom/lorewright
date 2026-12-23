@@ -35,10 +35,10 @@ A date is written in the world's form (as `lorewright when` prints it) or names 
 
 ```
 lorewright calendar
-lorewright calendar day 2A 310 Harvest 15
-lorewright calendar month 2A 310 Harvest
-lorewright calendar add "2A 310 Harvest 15" 40 days
-lorewright calendar between "2A 310 Thaw 1" and "2A 310 Harvest 15"
+lorewright calendar day 212 Stormgate 15
+lorewright calendar month 212 Stormgate
+lorewright calendar add "212 Stormgate 15" 40 days
+lorewright calendar between "212 Stormgate 15" and "215 Lambing 1"
 ```
 
 ## Notes

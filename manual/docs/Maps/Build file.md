@@ -9,7 +9,7 @@ written_by: you
 see_also:
   - "[[lorewright build]]"
 covers:
-  - crates/build/src/lib.rs
+  - crates/plugins/map/data/src/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Build file
@@ -23,7 +23,7 @@ vault's own to run after the plugins' steps.
 
 ```toml
 [map]
-data = "maps/renascita.json"     # else the one maps/*.json with no "of"
+data = "maps/world.json"     # else the one maps/*.json with no "of"
 
 [[step]]
 name = "index"

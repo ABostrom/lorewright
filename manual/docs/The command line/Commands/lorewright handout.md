@@ -42,9 +42,9 @@ It holds the "For the players" callout and what follows it, with the GM's parts 
 ## Examples
 
 ```
-lorewright handout "The Khadi's Summons"
-lorewright handout "Magic in Thraysia" --out magic.png --style guide
-lorewright handout "The Khadi's Summons" --check
+lorewright handout "A Letter from Wren"
+lorewright handout "A Letter from Wren" --out letter.png --style aged
+lorewright handout "A Letter from Wren" --check
 ```
 
 ## Notes

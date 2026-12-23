@@ -38,7 +38,7 @@ Files go outside docs/ and nothing in the vault changes. The shapes are in docs/
 ```
 lorewright export
 lorewright export json --out ../lore-export
-lorewright export foundry --out ../pack --view "Player handbook" --audience public
+lorewright export foundry --out ../pack --where 'region || settlement' --audience public
 ```
 
 ## Notes

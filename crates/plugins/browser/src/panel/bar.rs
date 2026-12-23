@@ -72,10 +72,7 @@ impl Browser {
         let error = self.bar_error.as_ref().or_else(|| self.out.errors.get("query"));
         let text_in = self.bar.clone().unwrap_or_else(|| self.query.clone());
         let bar = input("query", text_in)
-            .prop(
-                "placeholder",
-                "Query: Character && house == [[House Medani]] && age > 16",
-            )
+            .prop("placeholder", "Query: settlement && size >= town")
             .prop("live", true)
             .prop("clear", true)
             .prop("mono", true)

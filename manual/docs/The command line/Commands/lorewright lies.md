@@ -29,7 +29,7 @@ Lies, who tells them and who believes them.
 
 ```
 lorewright lies
-lorewright lies --by "War Council"
+lorewright lies --by "Tobias Quill"
 ```
 
 ## Notes

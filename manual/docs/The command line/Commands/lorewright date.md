@@ -40,8 +40,8 @@ Writes back to the field the date came from where it can, else `date` / `end`
 ## Examples
 
 ```
-lorewright date set "The Sundering" "2A 450"
-lorewright date set "The Sundering" "2A 452" --end
+lorewright date set "The Drowning" "212 Stormgate 15"
+lorewright date set "The Drowning" "212 Stormgate 16" --end
 ```
 
 ## Notes

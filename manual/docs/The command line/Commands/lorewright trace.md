@@ -31,7 +31,7 @@ Follow the painted map from one point to another (map fractions "x,y"), along pi
 
 ```
 lorewright trace 0.31,0.40 0.36,0.52
-lorewright trace 0.2,0.3 0.4,0.5 --map "Lion's Rest"
+lorewright trace 0.2,0.3 0.4,0.5 --map Harrowmouth
 ```
 
 ## Notes

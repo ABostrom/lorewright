@@ -34,8 +34,8 @@ location = "in {}"
 age = "aged {}"
 ```
 
-With that, narrowing to deceased characters of House Orien in Lion's Rest reads "deceased characters
-of House Orien in Lion's Rest".
+With that, narrowing to deceased characters of the Tidewardens in Harrowmouth reads "deceased characters
+of the Tidewardens in Harrowmouth".
 
 ## Example
 

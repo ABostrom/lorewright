@@ -30,8 +30,8 @@ What happened between two dates or notes.
 ## Examples
 
 ```
-lorewright between "2A 400" "2A 500" --where event
-lorewright between "The Sundering" "The Long Peace"
+lorewright between 94 212 --where event
+lorewright between "The Drowning" "The Hanging of the Iron Gate"
 ```
 
 ## Notes

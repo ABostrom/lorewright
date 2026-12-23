@@ -26,7 +26,7 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 
 The skill lists the commands this vault's plugins add, so run `agents --write` again
 after switching or installing plugins. With `--json`, a failed command prints
-`{"error": "..."}` on stderr. Exit codes: `0` done, `1` a change refused or `check` found errors,
+`{"error": "..."}` on stderr. Exit codes: `0` done, `1` a change refused or `check` found anything (warnings too),
 `2` the command failed.
 
 A plugin command's `--help` comes from its `Command::help` (`about` is `"<args>: what it does"`).
@@ -45,7 +45,7 @@ date (`LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill` rewrites it).
 | `orphans [--only <path>]` | notes nothing links to |
 | `mentions <note> [--link] [--limit N]` | notes that name it (or an alias) in plain text without a link; `--link` links them all |
 | `stats` | counts by trait, status, folder; checker errors |
-| `check [--summary] [--only <path>]` | the checker: the core's rules (same output as check_vault.py), then plugins' rules |
+| `check [--summary] [--only <path>]` | the checker: the core's rules, then plugins' rules |
 | `check --profile` | how long reading the vault and each rule takes, slowest first ([Performance.md](Performance.md)) |
 | `callouts [--css]` | the callout types the switched-on plugins give meaning to; `--css` prints an Obsidian snippet that colours them |
 | `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
@@ -112,7 +112,7 @@ are written is in [Knowledge.md](Knowledge.md).
 
 ### Queries
 
-`Character && house == [[House Orien]] && age > 16`. A bare word is a trait test (`character`,
+`Character && location == [[Harrowmouth]] && born > 170`. A bare word is a trait test (`character`,
 `Settlement`) or a filled field (`province`). `Trait.field` tests both. Operators: `== != < <= > >=`,
 `contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers, enums
 in their schema order (`size >= town`). Pseudo-fields: `name`, `path`, `traits`, `body`, `links`, `tags` (the `tags:` field plus `#tag` words in the body, without the `#`).
@@ -123,11 +123,11 @@ The content browser saves views to `.lorewright/queries.toml` in the vault; the 
 
 ```
 lorewright views list                        # name and query of each saved view
-lorewright views run "Old Imperials"         # the notes, in the order the browser shows them
-lorewright views run "Old Imperials" --select role,age --json
+lorewright views run "Old wardens"         # the notes, in the order the browser shows them
+lorewright views run "Old wardens" --select role,age --json
 lorewright views save "Towns" 'settlement && size >= town'
 lorewright views rm "Towns"
-lorewright query --view "Old Imperials" --count
+lorewright query --view "Old wardens" --count
 ```
 
 The browser's columns, chips, default order and sentence wording per trait can be set in
@@ -149,7 +149,7 @@ The browser's columns, chips, default order and sentence wording per trait can b
 | `apply <plan.jsonl or ->` | many steps as one change (below) |
 
 `set`, `add`, `remove`, `move` and `retype` take `--where '<query>'` instead of a note to act on every
-match: `lorewright add tags reviewed --where 'waterway && continent == [[Pyrosia]]'`.
+match: `lorewright add tags reviewed --where 'waterway && kind == river'`.
 
 Two-way links stay in step: setting a settlement's `province` adds it to the new region's
 `settlements` and takes it out of the old one's. `updated:` is bumped on every note changed.
@@ -159,12 +159,12 @@ Two-way links stay in step: setting a settlement's `province` adds it to the new
 One JSON object a line; the whole file is one change (one undo):
 
 ```
-{"op":"new","traits":["settlement"],"name":"Ashwick","in":"Places","set":{"continent":"Pyrosia"}}
+{"op":"new","traits":["settlement"],"name":"Ashwick","in":"Places","set":{"province":"Greyfen"}}
 {"op":"set","note":"Ashwick","field":"size","values":["village"]}
-{"op":"add","where":"house == [[House Orien]]","field":"tags","items":["orien"]}
+{"op":"add","where":"affiliation contains [[Tidewardens]]","field":"tags","items":["warden"]}
 {"op":"rename","note":"Ashwick","to":"Ashwick Ford","alias":true}
-{"op":"move","note":"Ashwick Ford","folder":"Places/Pyrosia"}
-{"op":"retype","note":"Ashwick Ford","add":["landmark"]}
+{"op":"move","note":"Ashwick Ford","folder":"Places/Greyfen"}
+{"op":"retype","note":"Ashwick Ford","add":["region"]}
 {"op":"write","note":"Ashwick Ford","section":"History","text":"Built where the old ford was."}
 ```
 
@@ -185,7 +185,7 @@ plugins (`lorewright plugins` lists them); the map plugin's `maps` step has thre
 - Plugins' steps, such as `kin-pairs` (lineage: writes the missing side of one-way kin links).
   `lorewright plugins` lists them.
 
-`--steps place-maps,world-map` runs only those, `--note "Lion's Rest"` redraws only that map, `--dry-run`
+`--steps place-maps,world-map` runs only those, `--note Harrowmouth` redraws only that map, `--dry-run`
 writes nothing. A step that fails is left out and the others carry on; the build then says what failed
 and exits 2. The vault's scripts stop at the first one that fails. The world map is found in `maps/*.json` (or `[map] data = ...` in `build.toml`).
 
@@ -242,15 +242,15 @@ In the app, the Publish panel's **Sync automatically** pulls when the vault open
 
 ## Map
 
-A vault has a world map (`maps/renascita.json`, or `[map] data` in `.lorewright/build.toml`) and can
+A vault has a world map (`maps/world.json`, or `[map] data` in `.lorewright/build.toml`) and can
 give any place a map of its own: `maps/<Note>.json` in the same format, keyed by note name, with
 `"of": "<Note>"` and `"image"` pointing at its picture. A place's map sits under the map that has the
-place on it, so the world holds Lion's Rest, and Lion's Rest's map holds its districts and buildings.
+place on it, so the world holds Harrowmouth, and Harrowmouth's map holds its districts and buildings.
 
 ```
 lorewright maps list                         # every map, nested
-lorewright maps new "Lion's Rest" plan.jpg   # copy the picture to images/maps/, start maps/Lion's Rest.json
-lorewright maps place "Lion's Rest" "Old Gate" [--at x,y | --near x,y]
+lorewright maps new Harrowmouth plan.jpg   # copy the picture to images/maps/, start maps/Harrowmouth.json
+lorewright maps place Harrowmouth "Old Gate" [--at x,y | --near x,y]
 lorewright maps find "Old Gate"              # which maps it is on, and where
 lorewright maps fill 0.19,0.69 [--map <place>] [--spread 30] [--save "<Region>"]
 ```

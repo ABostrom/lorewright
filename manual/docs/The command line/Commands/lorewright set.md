@@ -34,8 +34,8 @@ Two-way links are kept in step. `set <note> <field> <values...>`, or `set <field
 
 ```
 lorewright set Ashwick size village
-lorewright set Ashwick province Vasir
-lorewright set continent Pyrosia --where 'settlement && province == [[Vasir]]'
+lorewright set Ashwick province Greyfen
+lorewright set controlled_by Tidewardens --where 'settlement && province == [[Greyfen]]'
 ```
 
 ## Notes

@@ -31,8 +31,8 @@ Prints a ```mermaid block to paste into a note; Obsidian and Lorewright draw it.
 ## Examples
 
 ```
-lorewright family "Kheros Medani"
-lorewright family "Kheros Medani" --steps 2
+lorewright family "Isolde Marrin"
+lorewright family "Isolde Marrin" --steps 2
 ```
 
 ## Notes

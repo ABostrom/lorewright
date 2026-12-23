@@ -35,6 +35,6 @@ become plain names. `--opt key=value` passes settings to a format.
 
 ```
 lorewright export json --out ../lore-export
-lorewright export foundry --out ../foundry-pack --view "Player handbook"
-lorewright export csv --out ../sheets --opt text=yes
+lorewright export foundry --out ../foundry-pack --where 'region || settlement'
+lorewright export csv --out ../sheets --opt text=yes      # with the csv-export example plugin
 ```

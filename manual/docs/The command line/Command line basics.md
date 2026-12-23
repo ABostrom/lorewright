@@ -43,7 +43,7 @@ nothing gets a did-you-mean.
 ## Examples
 
 ```
-lorewright --root ../Renascitur check --summary
-lorewright get "Lion's Rest" --fields province,size --json
-lorewright set "Lion's Rest" size city --dry-run
+lorewright --root "../Lorewright Example" check --summary
+lorewright get Harrowmouth --fields province,size --json
+lorewright set Harrowmouth size city --dry-run
 ```

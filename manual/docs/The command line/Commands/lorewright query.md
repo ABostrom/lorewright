@@ -34,8 +34,8 @@ Find notes. `Character && house == [[House Vey]] && age > 16`.
 
 ```
 lorewright query 'settlement && size >= town' --select province,size
-lorewright query 'character && house == ""' --count
-lorewright query --view "Old Imperials" --limit 10
+lorewright query 'character && spouse == ""' --count
+lorewright query --view "Towns" --limit 10
 ```
 
 ## Notes

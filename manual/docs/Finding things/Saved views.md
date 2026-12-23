@@ -33,5 +33,5 @@ the same views.
 ```
 lorewright views save "Towns" 'settlement && size >= town'
 lorewright views run "Towns" --select province,size --json
-lorewright export foundry --out ../pack --view "Player handbook"
+lorewright export foundry --out ../pack --view "Towns"
 ```

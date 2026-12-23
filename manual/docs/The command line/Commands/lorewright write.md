@@ -36,7 +36,7 @@ The text is the last argument, or stdin when it is `-` or left out. --append add
 
 ```
 lorewright write Ashwick --section History "Built where the old ford was."
-lorewright write Ashwick --section History --append "Flooded in 2A 412."
+lorewright write Ashwick --section History --append "Flooded in 212."
 cat body.md | lorewright write Ashwick --whole -
 ```
 

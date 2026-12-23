@@ -33,10 +33,10 @@ Read a note: its fields, or just some of them, or one section of its body.
 ## Examples
 
 ```
-lorewright get "Lion's Rest"
-lorewright get "Lion's Rest" --fields province,size
-lorewright get "Lion's Rest" --section History
-lorewright get "Lion's Rest" --body
+lorewright get Harrowmouth
+lorewright get Harrowmouth --fields province,size
+lorewright get Harrowmouth --section Overview
+lorewright get Harrowmouth --body
 ```
 
 ## Notes

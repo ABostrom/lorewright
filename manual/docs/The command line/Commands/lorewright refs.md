@@ -34,8 +34,8 @@ Field links come grouped by field; each text mention is quoted with its sentence
 ## Examples
 
 ```
-lorewright refs Vasir
-lorewright refs Vasir --depth 2 --where character
+lorewright refs Greyfen
+lorewright refs Greyfen --depth 2 --where character
 ```
 
 ## Notes

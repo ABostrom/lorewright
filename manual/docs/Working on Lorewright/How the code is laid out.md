@@ -30,17 +30,23 @@ A small core, a plugin host, plugins, and three front ends (desktop, CLI, websit
 | `crates/plugins/*/api`, `ties/graph`, `map/data` | what a plugin offers others: its contracts (contract crates) and models. No crate but the registry links a plugin itself |
 | `crates/pictures` | small copies of pictures for the website and the map panel |
 | `crates/gen` (`lorewright-gen`) | the generator engine: pickers, pipelines, names, validators, fixers |
-| `crates/build` (`lorewright-build`) | map files, nested maps, place maps, region fill, tracing |
+| `crates/starter` | what a new vault starts with: traits, suggestions for a folder of plain notes, and the example world |
+| `crates/exchange` | `export` and `import`: what a format is given and gives back |
+| `crates/dataview` | [[Dataview queries]] |
+| `crates/maths` | draws `$x^2$` |
+| `crates/sync`, `crates/source` | git: keeping a vault in step, and reading the code a vault documents |
+| `crates/mobile`, `mobile/` | the phone app, a prototype |
 | `crates/panel` | what a panel is made of, as data: widgets, events, the canvas |
 | `crates/plugin-wire` | the interface packages are built against (`wit/plugin.wit`) |
 | `crates/plugin-kit` | what a package's author depends on |
 | `crates/plugin-host` | runs packages in wasmtime; builds, packs and fetches them |
-| `packages/*`, `examples/*` | Lorewright's own plugins built as packages, and three written as somebody outside would |
+| `packages/*`, `examples/*` | Lorewright's own plugins built as packages, and two written as somebody outside would |
 | `plugins/*` | optional extras: plugins that don't come with Lorewright, published in the [[Plugin catalogue]] |
 | `crates/cli` (`lorewright`) | the command line |
-| `crates/app` (`lorewright-app`) | the desktop app: window, editor, Outliner, Details, content browser, settings, updates |
+| `crates/app` (`lorewright-app`) | the desktop app: window, editor, search, settings, updates |
 | `crates/site`, `crates/web` | `lorewright site` and the core as WebAssembly for the website |
+| `bench/` | the benchmark of search methods, and its paper |
 
 The rule for what stays in the core: notes, types, queries, transactions, the checker's engine, the
-editor and its panels, the plugin host and the site. Everything else is a plugin a vault can switch
+editor, the plugin host and the site. Everything else is a plugin a vault can switch
 off.

@@ -15,6 +15,9 @@ vault. On top of that, Lorewright knows what each note *is*: a town, a person, a
 gives you typed forms instead of raw YAML, links that stay true both ways, a checker that catches
 mistakes as you type, queries, maps, a timeline, family trees, generators, handouts and a website.
 
+It was built to be automated, too: everything it does to a note, a [[The command line|command]] does as
+well, and a script or an AI agent drives it by writing code
+([[Use Lorewright from scripts and agents]]).
 This manual is itself a Lorewright vault. Open the `manual` folder of the Lorewright repository in
 the app and every page here is a typed note: guides, concepts, panels, commands, plugins, files and
 checker rules, linked both ways and checked by the same checker it describes.
@@ -23,7 +26,7 @@ checker rules, linked both ways and checked by the same checker it describes.
 
 | Part | What's in it |
 |---|---|
-| [[Getting started]] | Install the app, open a vault, take the tour |
+| [[Getting started]] | Install the app, open a vault, take the tour, bring a world in from another program |
 | [[Writing notes]] | Notes, links, sections, pictures; the editor and its friends |
 | [[Traits and fields]] | Teaching Lorewright what your notes are: `.types/`, fields, two-way links |
 | [[Finding things]] | Go to note, search, the content browser, queries, saved views, the graph |
@@ -39,7 +42,7 @@ checker rules, linked both ways and checked by the same checker it describes.
 
 ## Start here
 
-New to Lorewright: [[Install Lorewright]], then [[Take the tour]].
+New to Lorewright: [[Install Lorewright]], choose **Try the example world**, then [[Take the tour]].
 
 Coming from Obsidian: [[Coming from Obsidian]] says what carries over and what's new.
 

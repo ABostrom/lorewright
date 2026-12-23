@@ -1,6 +1,6 @@
 //! Roles and their titles: a character's neutral `role` (`head`, `ruler`, `priest`) and `role_of`,
 //! worded for who they are and what the role is of by the vault's `.lorewright/roles.toml`
-//! ("Reeve of Old Ashstead"). [`wording`] is the maths; the plugin adds the CLI's `titles`.
+//! ("Reeve of Millford"). [`wording`] is the maths; the plugin adds the CLI's `titles`.
 
 use lorewright_plugin::{Command, CommandCx, Info, Kind, Plugin};
 
@@ -24,10 +24,10 @@ impl Plugin for RolesPlugin {
     }
 
     fn commands(&self) -> Vec<Command> {
-        vec![Command::new("titles", "[note]: characters' titles (\"Reeve of Old Ashstead\"); without a note, every character with a role", &cmd_titles).help(concat!(
+        vec![Command::new("titles", "[note]: characters' titles (\"Reeve of Millford\"); without a note, every character with a role", &cmd_titles).help(concat!(
                 "Arguments:\n",
                 "  [note]      a character; leave it out for every character with a role\n",
-                "How each role reads in its culture (\"Reeve of Old Ashstead\"), from role, role_of and the\n",
+                "How each role reads in its culture (\"Reeve of Millford\"), from role, role_of and the\n",
                 "vault's .lorewright/roles.toml.\n",
                 "Examples:\n",
                 "  lorewright titles\n",

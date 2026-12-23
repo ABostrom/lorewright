@@ -1,0 +1,10 @@
+# How the Saltreach names its people and places.
+[parts]
+given = ["Alder", "Bram", "Cass", "Dunstan", "Elsie", "Fenn", "Greta", "Hesper", "Ivo", "Jory", "Kit", "Lark", "Maud", "Nell", "Osric", "Petra", "Rafe", "Sable", "Tilda", "Wat"]
+family = ["Carter", "Dyker", "Eeler", "Fowler", "Heron", "Mercer", "Oakes", "Panner", "Reed", "Rusk", "Teal", "Withy"]
+start = ["Eel", "Gull", "Heron", "Marsh", "Mud", "Reed", "Salt", "Sluice", "Tern", "Willow"]
+end = ["by", "ford", "gate", "ham", "holm", "mere", "pans", "stead", "wick"]
+
+[patterns]
+person = ["{given} {family}"]
+place = ["{start}{end}"]

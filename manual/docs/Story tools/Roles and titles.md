@@ -1,7 +1,7 @@
 ---
 components: [concept]
 status: done
-summary: "role: head, held over Old Ashstead, reads as Reeve of Old Ashstead"
+summary: "role: head, held over Millford, reads as Reeve of Millford"
 area: "[[Story tools]]"
 see_also:
   - "[[Roles file]]"
@@ -16,7 +16,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 A character's `role` is a neutral key (`head`, `ruler`, `priest`, `steward`) and `role_of` the
 place or group it's held over. The words come from the vault's [[Roles file]], by culture and by the
-kind of note the role is of. So one key reads "Reeve" in one country and "Kadkhuda" in another,
+kind of note the role is of. So one key reads "Reeve" in one country and "Headman" in another,
 and changing a culture's word changes every title at once.
 
 ## Details
@@ -24,13 +24,13 @@ and changing a culture's word changes every title at once.
 - The most specific entry wins: culture, then the trait of what the role is of.
 - A person with no `culture:` takes it from what the role is of, walking up `parent_faction`,
   `controlled_by`, `enclave_of` and `province`.
-- A link's display text names the place: `role_of: "[[Khadiyat-e Zinnarat|Zinnarat]]"` reads
-  "Khadi of Zinnarat".
+- A link's display text names the place: `role_of: "[[Barony of Millford|Millford]]"` reads
+  "Baron of Millford".
 - Generators use the same words when they name a village's headperson.
 
 ## Examples
 
 ```
 lorewright titles                    # every character with a role
-lorewright titles "Ammon Vey"        # Reeve of Old Ashstead
+lorewright titles "Aldric Vey"        # Reeve of Millford
 ```
