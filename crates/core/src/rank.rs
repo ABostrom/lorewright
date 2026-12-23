@@ -337,12 +337,14 @@ impl Index {
             Some(text) => (text.as_str(), 1),
             None => (n.body.as_str(), n.body_line),
         };
+        let heads = crate::note::headings(&n.body);
+        let title = |line: usize| line >= n.body_line && heads.iter().any(|h| h.has(line - n.body_line));
         let mut best: Option<((f32, bool), usize, &str)> = None;
         for (line, l) in (first..).zip(text.lines()) {
             if !l.contains(char::is_alphanumeric) {
                 continue;
             }
-            let plain = line >= n.body_line && !l.starts_with('#');
+            let plain = line >= n.body_line && !l.starts_with('#') && !title(line);
             let worth = (self.says(l, asked), plain);
             if best.is_none_or(|(b, ..)| worth > b) {
                 best = Some((worth, line, l));

@@ -15,6 +15,8 @@ A section is a heading and everything under it up to the next heading of the sam
 
 ## Details
 
+- A heading starts with `#` to `######`, or is a line with `===` (as `#`) or `---` (as `##`) right
+  under it. Leave an empty line above a `---` that is only a rule.
 - A trait can list the sections its notes usually have (`body = [...]` in its `.types` file). A new
   note of that trait starts with them, empty ([[Traits]]).
 - **Ctrl Shift O** jumps to a heading of the open note.
