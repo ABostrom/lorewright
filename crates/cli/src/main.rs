@@ -624,7 +624,22 @@ fn stop_when_nobody_reads() {
     }));
 }
 
+/// Windows gives a program's first thread 1 MiB of stack, an eighth of what Linux and a Mac do, and a
+/// debug build needs more than that to put its commands together. So all have the same.
 fn main() -> ExitCode {
+    let work = std::thread::Builder::new().stack_size(8 << 20).spawn(start);
+    match work.map(std::thread::JoinHandle::join) {
+        Ok(Ok(code)) => code,
+        // It has already said why.
+        Ok(Err(_)) => ExitCode::from(101),
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn start() -> ExitCode {
     use clap::{CommandFactory, FromArgMatches};
     stop_when_nobody_reads();
     // The plugins' commands that declare their arguments join the built-in ones, so clap checks them
