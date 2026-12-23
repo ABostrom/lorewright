@@ -154,6 +154,72 @@ pub fn expand(md: &str) -> String {
     out.join("\n")
 }
 
+/// The `key:: value` lines of every callout as one line of words, apart from the callout's own text:
+/// `truth:: false` and `told_by:: [[Edda]] (lie)` read "Truth: false · Told by: [[Edda]] (lie)".
+/// Only for showing, after what the reader mustn't see has been cut: that looks for the lines as written.
+pub fn fields_in_words(md: &str) -> String {
+    if !(md.contains("[!") && md.contains("::")) {
+        return md.to_string();
+    }
+    let written: Vec<&str> = md.split('\n').collect();
+    let mut lines: Vec<Option<String>> = written.iter().map(|l| Some(l.to_string())).collect();
+    // The lines of fenced code, in a quote too.
+    let mut fenced = false;
+    let code: Vec<bool> = written
+        .iter()
+        .map(|l| {
+            let words = crate::visibility::unquote(l).1.trim_start();
+            let fence = words.starts_with("```") || words.starts_with("~~~");
+            fenced ^= fence;
+            fenced || fence
+        })
+        .collect();
+    for block in crate::visibility::blocks(md) {
+        let mut fields = block.fields(md);
+        // `Vec::new` in prose is not a field.
+        fields.retain(|(i, key, value)| {
+            !code[*i] && (value.is_empty() || written[*i].contains(&format!("{key}:: ")))
+        });
+        let Some(&(first, ..)) = fields.first() else {
+            continue;
+        };
+        let quotes = {
+            let line = written[first];
+            line[..line.len() - crate::visibility::unquote(line).1.len()]
+                .trim_end()
+                .to_string()
+        };
+        let words: Vec<String> = fields
+            .iter()
+            .filter(|(_, _, value)| !value.is_empty())
+            .map(|(_, key, value)| format!("{}: {value}", label(key)))
+            .collect();
+        for (i, ..) in &fields {
+            lines[*i] = None;
+        }
+        if words.is_empty() {
+            continue;
+        }
+        // A paragraph of its own, whatever stands above and below it.
+        let above = if first == block.lines.start + 1 {
+            String::new()
+        } else {
+            format!("{quotes}\n")
+        };
+        lines[first] = Some(format!("{above}{quotes} {}\n{quotes}", words.join(" · ")));
+    }
+    lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
+}
+
+/// A field's key as a heading says it: `told_by` is "Told by".
+fn label(key: &str) -> String {
+    let words = key.replace('_', " ");
+    let mut c = words.chars();
+    c.next()
+        .map(|first| first.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
 /// A body's Markdown as plugins want it shown: the `render.body` pipeline, then renderers.
 /// The website, exports and the editor's preview all start here.
 pub fn prepare(md: &str) -> String {
@@ -180,6 +246,28 @@ mod tests {
             return Err("can't".into());
         }
         Ok(format!("**{}**", code.to_uppercase()))
+    }
+
+    #[test]
+    fn a_callouts_fields_read_as_words() {
+        let md = "> [!claim] The gate was rotten ^rot\n> truth:: false\n> told_by:: [[Edda]] (lie)\n> seen_by::\n> They say so.\n\nx:: y";
+        assert_eq!(
+            fields_in_words(md),
+            "> [!claim] The gate was rotten ^rot\n> Truth: false · Told by: [[Edda]] (lie)\n>\n> They say so.\n\nx:: y"
+        );
+        // Under the callout's text, and in a callout inside another.
+        assert_eq!(
+            fields_in_words("> [!note] A\n> Words.\n> > [!claim] B\n> > truth:: open\n> about:: [[C]]"),
+            "> [!note] A\n> Words.\n> > [!claim] B\n> > Truth: open\n> >\n>\n> About: [[C]]\n>"
+        );
+        // Code and paths in prose are left alone.
+        for md in [
+            "> [!tip] A\n> Vec::new makes one",
+            "> [!tip] A\n> ```\n> truth:: false\n> ```",
+            "> truth:: false",
+        ] {
+            assert_eq!(fields_in_words(md), md);
+        }
     }
 
     #[test]

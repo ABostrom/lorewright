@@ -613,3 +613,30 @@ fn fit_shows_it_all_again() {
     assert_eq!(corner(0), (first("x0"), first("y0")));
     assert_eq!(corner(1), (first("x1"), first("y1")));
 }
+
+#[test]
+fn every_name_is_in_view_when_the_whole_strip_is() {
+    let dir = dir("room");
+    write(
+        &dir.0,
+        "docs/Events/The Relighting of the Harbour Lamps.md",
+        "---\ncomponents: [event]\ndate: 2A 470\n---\n",
+    );
+    let mut d = strip(&dir);
+    // Once for the strip to learn how wide it is.
+    camera(&mut d, 700., 1.);
+    let number = |p: &str| d.node("strip").props.number(p).unwrap();
+    let (from, to, room) = (number("x0"), number("x1"), number("inset-right"));
+    let wide = 1150. - number("inset-left");
+    assert!(room > 0. && room < wide / 2., "{room}");
+    let scale = (wide - room) / (to - from);
+    let mut seen = 0;
+    for s in d.shapes("strip") {
+        if s.kind == "label" && s.key.ends_with(".md") && !s.key.starts_with("age:") {
+            let end = (s.points[0].x - from) * scale + 9. + s.text.chars().count() as f64 * 6.;
+            assert!(end <= wide, "{} ends at {end} of {wide}", s.text);
+            seen += 1;
+        }
+    }
+    assert!(seen > 3);
+}
