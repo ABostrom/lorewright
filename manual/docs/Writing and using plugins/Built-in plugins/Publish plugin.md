@@ -8,8 +8,10 @@ kind: tool
 default: "on"
 panels:
   - "[[Publish and Pull]]"
+  - "[[Settle clashes]]"
 commands:
   - "[[lorewright publish]]"
+  - "[[lorewright settle]]"
   - "[[lorewright pull]]"
   - "[[lorewright status]]"
   - "[[lorewright sync]]"
@@ -26,8 +28,8 @@ verified_at: 1694191a79cb27494d0d8fdced85312450487024
 
 ## What it does
 
-The bottom bar's **Publish** button and the [[Publish and Pull]] panel, automatic [[Sync]], and
-`status`, `pull`, `publish` and `sync` on the command line. It asks [[Git and sync]] to do the work,
+The bottom bar's **Publish** button and the [[Publish and Pull]] panel, [[Settle clashes]], automatic
+[[Sync]], and `status`, `pull`, `publish`, `sync` and `settle` on the command line. It asks [[Git and sync]] to do the work,
 so another plugin's panel can stand in for it.
 
 Only the panel's "paste a GitHub address" box is GitHub's own: it adds a remote called `github`. To

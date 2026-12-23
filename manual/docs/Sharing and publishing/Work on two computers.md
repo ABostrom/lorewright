@@ -7,6 +7,7 @@ audience: everyone
 uses:
   - "[[Publish and Pull]]"
   - "[[Sync]]"
+  - "[[Settle clashes]]"
   - "[[lorewright sync]]"
 ---
 # Work on two computers
@@ -20,6 +21,7 @@ The vault is a git repository with a GitHub remote, and `git` is signed in on bo
 1. On each machine, open the [[Publish and Pull]] panel and turn on **Sync automatically**: it pulls
    when the vault opens and syncs every few minutes.
 2. Write. Every few minutes your saves are committed and pushed; the other machine pulls them.
-3. If both changed the same lines, the pull stops without changing anything and names the file.
-   Settle it in git, then **Sync now**.
+3. If both changed the same words, the pull stops without changing anything, and the bottom bar says
+   how many there are: "2 to settle". Click it, choose what to keep in [[Settle clashes]], and press
+   **Settle and sync**.
 4. A safety ref is kept before every pull: `lorewright sync --refs` lists them.

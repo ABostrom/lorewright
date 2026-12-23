@@ -12,6 +12,7 @@ commands:
   - "[[lorewright pull]]"
   - "[[lorewright publish]]"
   - "[[lorewright sync]]"
+  - "[[lorewright settle]]"
 covers:
   - crates/plugins/publish/src/panel.rs
 verified_at: 1694191a79cb27494d0d8fdced85312450487024
@@ -28,8 +29,9 @@ app (or by a Lorewright command), unticked when another program changed it.
 
 - **Publish** commits exactly the ticked files with your message and pushes. Pulls first if the
   remote moved on.
-- **Pull** brings in commits made elsewhere: a fast-forward, or a merge, or nothing at all if it
-  can't merge cleanly (it says which file clashes).
+- **Pull** brings in commits made elsewhere. Changes to different parts of one note are put
+  together. Where both sides changed the same words, nothing is brought in, and **Choose what to
+  keep** opens [[Settle clashes]].
 - **Sync automatically** pulls when the vault opens and runs a [[Sync]] round every few minutes.
   **Sync now** runs one at once.
 - Backups and leftovers never show: `.sync-backup*` folders, merge leftovers (`*.orig`,

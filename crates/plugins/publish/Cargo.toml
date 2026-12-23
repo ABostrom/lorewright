@@ -9,6 +9,7 @@ license.workspace = true
 lorewright-plugin = { path = "../../plugin" }
 lorewright-core = { path = "../../core" }
 lorewright-panel = { path = "../../panel" }
+lorewright-parts = { path = "../../parts" }
 lorewright-sync-api = { path = "../../sync/api" }
 serde.workspace = true
 serde_json.workspace = true

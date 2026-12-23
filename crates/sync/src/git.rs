@@ -8,6 +8,8 @@ use std::process::{Command, Stdio};
 
 use lorewright_sync_api as api;
 
+use crate::clash;
+
 /// One changed file, as `git status` reports it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
@@ -71,7 +73,7 @@ pub struct Status {
     pub changes: Vec<Change>,
 }
 
-fn git(root: &Path) -> Command {
+pub(crate) fn git(root: &Path) -> Command {
     let mut c = Command::new("git");
     // Names as they are, not `"caf\\303\\251.md"`.
     c.args(["-c", "core.quotepath=off", "-C"]).arg(root);
@@ -88,11 +90,11 @@ pub(crate) fn run(root: &Path, args: &[&str]) -> Result<String, String> {
     run_with(root, args, None)
 }
 
-fn run_with(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<String, String> {
+pub(crate) fn run_with(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<String, String> {
     finish(git(root), args, input)
 }
 
-fn finish(mut cmd: Command, args: &[&str], input: Option<&[u8]>) -> Result<String, String> {
+pub(crate) fn finish(mut cmd: Command, args: &[&str], input: Option<&[u8]>) -> Result<String, String> {
     cmd.args(args)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -375,7 +377,12 @@ pub struct Pulled {
 
 /// Bring in what the remote has: fast-forward when possible, otherwise merge. Local edits that
 /// aren't committed stay as they are; git refuses (and nothing changes) if the merge would touch them.
+/// Changes to the same note are put together ([`clash`]), and nothing changes either while somebody has
+/// to choose.
 pub fn pull(root: &Path) -> Result<Pulled, String> {
+    if clash::merging(root) {
+        return Err("A merge is half done in git. Finish it there, or take it back, and sync again.".into());
+    }
     fetch(root)?;
     let s = status(root)?;
     let (name, _) = s.remote.clone().ok_or("no remote")?;
@@ -392,29 +399,34 @@ pub fn pull(root: &Path) -> Result<Pulled, String> {
             line: format!("Brought in {} change(s).", s.behind),
         });
     }
-    match run(root, &["merge", "--no-edit", &theirs]) {
-        Ok(_) => Ok(Pulled {
-            commits: s.behind,
-            line: format!("Merged {} change(s) from {name}.", s.behind),
-        }),
+    let merged = Pulled {
+        commits: s.behind,
+        line: format!("Merged {} change(s) from {name}.", s.behind),
+    };
+    let met = clash::meet(root, &theirs)?;
+    if let Some(files) = clash::said(&met) {
+        return Err(format!(
+            "{files} changed both here and on {name}, so nothing was changed. Choose what to keep under \
+             Publish, or with `lorewright settle`."
+        ));
+    }
+    let done = if met.is_clean() {
+        run(root, &["merge", "--no-edit", &theirs]).map(drop)
+    } else {
+        met.finish(root, &format!("Merge changes from {name}"), &[])
+    };
+    match done {
+        Ok(()) => Ok(merged),
         Err(e) => {
-            // Name the files both sides changed, before the merge is undone.
-            let both: Vec<String> = run(root, &["diff", "--name-only", "--diff-filter=U"])
-                .unwrap_or_default()
-                .lines()
-                .map(str::to_string)
-                .collect();
             let _ = run(root, &["merge", "--abort"]);
-            if both.is_empty() {
-                Err(format!("Couldn't merge cleanly, so nothing was changed. {e}"))
-            } else {
-                Err(format!(
-                    "{} changed both here and on {name}, so nothing was changed. Settle {} in git \
-                     (or GitHub Desktop) and sync again.",
-                    both.join(", "),
-                    if both.len() == 1 { "it" } else { "them" }
-                ))
-            }
+            Err(match clash::unpublished(root, &s, &theirs) {
+                files if files.is_empty() => format!("Couldn't merge cleanly, so nothing was changed. {e}"),
+                files => format!(
+                    "{} changed on {name} too, and what you changed here isn't published yet, so nothing \
+                     was brought in. Publish it, and the two are put together.",
+                    files.join(", ")
+                ),
+            })
         }
     }
 }

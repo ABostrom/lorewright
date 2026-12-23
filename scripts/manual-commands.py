@@ -59,13 +59,14 @@ GROUP = {
     "build": "build", "types-rust": "build",
     "site": "share", "export": "share", "handout": "share", "handouts": "share",
     "status": "share", "pull": "share", "publish": "share", "sync": "share",
+    "settle": "share",
     "gen": "generate",
     "plugins": "plugins", "package": "plugins",
     "agents": "other", "commands": "other",
 }
 WRITES = {
     "set", "add", "remove", "rename", "move", "move-folder", "new", "write", "retype", "apply",
-    "undo", "fix", "act", "build", "gen", "maps", "date", "dates", "publish", "pull", "sync", "plugins",
+    "undo", "fix", "act", "build", "gen", "maps", "date", "dates", "publish", "pull", "sync", "settle", "plugins",
     "package", "views", "mentions", "site", "export", "handout", "handouts", "types-rust",
     "restore",
 }
@@ -86,7 +87,7 @@ PANEL = {
     "maps": "Map panel", "trace": "Map panel", "here": "Map panel",
     "gen": "Generate panel", "handout": "Handout panel", "handouts": "Handout panel",
     "status": "Publish and Pull", "pull": "Publish and Pull", "publish": "Publish and Pull",
-    "sync": "Publish and Pull", "plugins": "Plugins page", "package": "Plugins page",
+    "sync": "Publish and Pull", "settle": "Settle clashes", "plugins": "Plugins page", "package": "Plugins page",
     "versions": "Note history", "compare": "Note history", "restore": "Note history",
     "deleted": "Note history", "since": "Note history",
 }
@@ -117,6 +118,7 @@ SEE = {
     "gen": ["Generators", "Generator files"], "site": ["Website", "Hiding from the public"],
     "export": ["Exports"], "handout": ["Handouts"], "handouts": ["Print handouts for a session"],
     "status": ["Sync"], "pull": ["Sync"], "publish": ["Sync"], "sync": ["Sync", "Sync settings"],
+    "settle": ["Settle clashes", "Work on two computers"],
     "plugins": ["Plugins", "Plugins file"],
     "package": ["Packages", "Write a package", "Plugin catalogue"],
     "types-rust": ["Field types"], "stats": ["Command line basics"],
@@ -134,6 +136,7 @@ PLUGIN_CMD = {
     "handouts": "handout", "calendar": "calendar", "versions": "history", "compare": "history",
     "restore": "history", "deleted": "history", "since": "history",
     "status": "publish", "pull": "publish", "publish": "publish", "sync": "publish",
+    "settle": "publish",
     "timeline": "timeline", "when": "timeline", "between": "timeline", "alive": "timeline",
     "date": "timeline", "dates": "timeline", "maps": "map", "trace": "map", "here": "map",
     "gen": "generate",
@@ -180,6 +183,7 @@ EXAMPLES = {
     "pull": ["lorewright pull"],
     "publish": ["lorewright publish -m \"Ashwick's history\" \"docs/Places/Ashwick.md\""],
     "sync": ["lorewright sync -m \"Evening's writing\"", "lorewright sync --no-push", "lorewright sync --refs"],
+    "settle": ["lorewright settle", "lorewright settle Harrowmouth=theirs,both", "lorewright settle Greyfen=mine --theirs"],
     "timeline": ["lorewright timeline", "lorewright timeline --where event --from 100 --to 215"],
     "when": ["lorewright when \"The Drowning\""],
     "between": ["lorewright between 94 212 --where event", "lorewright between \"The Drowning\" \"The Hanging of the Iron Gate\""],

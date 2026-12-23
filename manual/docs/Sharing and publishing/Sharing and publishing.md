@@ -7,6 +7,7 @@ pages:
   - "[[Exports]]"
   - "[[Hiding from the public]]"
   - "[[Publish and Pull]]"
+  - "[[Settle clashes]]"
   - "[[Publish your wiki]]"
   - "[[Send your world to Foundry VTT]]"
   - "[[Sync settings]]"
