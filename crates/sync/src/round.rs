@@ -233,7 +233,7 @@ fn outgoing(root: &Path, remote: &str, branch: &str) -> Vec<String> {
     .unwrap_or_default()
 }
 
-/// "Edit Kaldar Range, Earthspur Beck and 3 more" from the files.
+/// "Edit Kelder Range, Eastspur Beck and 3 more" from the files.
 pub fn message_for(paths: &[String]) -> String {
     let names: Vec<&str> = paths
         .iter()
@@ -241,9 +241,7 @@ pub fn message_for(paths: &[String]) -> String {
         .filter_map(|p| p.rsplit('/').next())
         .map(|f| f.trim_end_matches(".md"))
         .collect();
-    let map = paths
-        .iter()
-        .any(|p| p.ends_with("renascita.json") || p.starts_with("maps/"));
+    let map = paths.iter().any(|p| p.starts_with("maps/"));
     match names.len() {
         0 if map => "Map edits".into(),
         0 => "Edits in Lorewright".into(),

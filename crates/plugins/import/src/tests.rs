@@ -56,7 +56,7 @@ fn markdown_reads_a_folder_with_its_frontmatter() {
         &[
             (
                 "People/Aldric Vey.md",
-                "---\ncomponents: [character]\nhouse: \"[[House Orien]]\"\nfriends:\n  - \"[[Mara]]\"\n  - \"[[Tobin]]\"\nstatus: draft\n---\nA knight.\n",
+                "---\ncomponents: [character]\nhouse: \"[[House Orrin]]\"\nfriends:\n  - \"[[Mara]]\"\n  - \"[[Tobin]]\"\nstatus: draft\n---\nA knight.\n",
             ),
             ("Loose thought.md", "No frontmatter at all.\n"),
             (".obsidian/workspace.md", "not a note"),
@@ -77,7 +77,7 @@ fn markdown_reads_a_folder_with_its_frontmatter() {
     let a = &got[1];
     assert_eq!(a.traits, ["character"], "its own components win");
     assert_eq!(a.folder, "People");
-    assert_eq!(field(a, "house"), ["[[House Orien]]"]);
+    assert_eq!(field(a, "house"), ["[[House Orrin]]"]);
     assert_eq!(field(a, "friends"), ["[[Mara]]", "[[Tobin]]"]);
     assert_eq!(field(a, "status"), ["draft"]);
     assert!(a.fields.iter().all(|(k, _)| k != "components"));
@@ -100,9 +100,9 @@ fn json_reads_an_export_and_makes_links_again() {
         "traits": ["settlement"],
         "notes": [{
             "name": "Greyvale", "path": "Places/Greyvale.md", "traits": ["settlement"],
-            "fields": {"province": "Vasir", "leadership": ["Reeve Ammon", "Nobody"], "size": "town", "year": 450, "climate": ""},
-            "links": {"province": ["Vasir"], "leadership": ["Reeve Ammon"]},
-            "text": "A town under [[Reeve Ammon|the reeve]]."
+            "fields": {"province": "Varne", "leadership": ["Reeve Aldan", "Nobody"], "size": "town", "year": 450, "climate": ""},
+            "links": {"province": ["Varne"], "leadership": ["Reeve Aldan"]},
+            "text": "A town under [[Reeve Aldan|the reeve]]."
         }]
     });
     let got = json::from_export(&doc, false).unwrap();
@@ -110,12 +110,12 @@ fn json_reads_an_export_and_makes_links_again() {
     assert_eq!(g.name, "Greyvale");
     assert_eq!(g.folder, "Places");
     assert_eq!(g.traits, ["settlement"]);
-    assert_eq!(field(g, "province"), ["[[Vasir]]"]);
-    assert_eq!(field(g, "leadership"), ["[[Reeve Ammon]]", "Nobody"]);
+    assert_eq!(field(g, "province"), ["[[Varne]]"]);
+    assert_eq!(field(g, "leadership"), ["[[Reeve Aldan]]", "Nobody"]);
     assert_eq!(field(g, "size"), ["town"]);
     assert_eq!(field(g, "year"), ["450"]);
     assert!(field(g, "climate").is_empty());
-    assert_eq!(g.body, "A town under [[Reeve Ammon|the reeve]].");
+    assert_eq!(g.body, "A town under [[Reeve Aldan|the reeve]].");
     assert_eq!(json::from_export(&doc, true).unwrap()[0].folder, "");
     assert!(json::from_export(&serde_json::json!({"notes": []}), false).is_err());
 

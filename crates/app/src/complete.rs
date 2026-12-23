@@ -102,7 +102,7 @@ pub fn outline(text: &str) -> Vec<Heading> {
         let hashes = t.chars().take_while(|&c| c == '#').count();
         if (1..=6).contains(&hashes) && t[hashes..].starts_with(' ') {
             let h = t[hashes..].trim().trim_end_matches('#').trim();
-            // Obsidian links to a heading by its text, so `## [[Ember Peaks]]` is `Ember Peaks`.
+            // Obsidian links to a heading by its text, so `## [[Elder Peaks]]` is `Elder Peaks`.
             let h = h
                 .replace("[[", "")
                 .replace("]]", "")
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn finds_headings() {
-        let text = "---\ntitle: x\n# not a heading\n---\n# One\ntext\n## Two ##\n```\n# code\n```\n#tag\n### [[Ember Peaks|The Peaks]]\n";
+        let text = "---\ntitle: x\n# not a heading\n---\n# One\ntext\n## Two ##\n```\n# code\n```\n#tag\n### [[Elder Peaks|The Peaks]]\n";
         assert_eq!(super::headings_of(text), vec!["One", "Two", "The Peaks"]);
         let o = super::outline(text);
         assert_eq!((o[0].line, o[0].level), (4, 1));

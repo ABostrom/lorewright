@@ -1442,7 +1442,7 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
     let mut out_links: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
     for t in links(&n.body) {
-        // A path-style link (`[[Races/Kyojin/Leonin/Leonin]]`) is listed by the note's name.
+        // A path-style link (`[[Races/Korrin/Lowkin/Lowkin]]`) is listed by the note's name.
         let (t, list) = match cx.vault.resolve(&t) {
             Some(Target::Note(j)) => (cx.vault.notes[j].stem.clone(), &mut out_links),
             Some(_) => (t, &mut out_links),

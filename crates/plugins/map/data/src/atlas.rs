@@ -1,18 +1,18 @@
 //! Every map in a vault, and how they nest.
 //!
-//! The world map is the vault's main map file (`maps/renascita.json`, or whatever `.lorewright/build.toml`
+//! The world map is the vault's main map file (`maps/world.json`, or whatever `.lorewright/build.toml`
 //! names). Any place can have a map of its own, in the same format, keyed by note name:
 //!
 //! ```json
 //! {
-//!   "of": "Lion's Rest",
-//!   "image": "../images/maps/Lion's Rest.jpg",
+//!   "of": "Lark's Rest",
+//!   "image": "../images/maps/Lark's Rest.jpg",
 //!   "features": { "Old Gate": { "kind": "point", "at": [0.41, 0.63] } }
 //! }
 //! ```
 //!
 //! saved as `maps/<Note>.json`. `of` names the place the map shows. A map's parent is the map that has
-//! that place on it, so the world map holds Lion's Rest, and Lion's Rest's map holds its districts and
+//! that place on it, so the world map holds Lark's Rest, and Lark's Rest's map holds its districts and
 //! buildings (which can have maps of their own in turn).
 
 use std::collections::BTreeMap;
@@ -51,7 +51,7 @@ fn read_head(text: Option<String>) -> Option<(Option<String>, Option<String>, Ve
     ))
 }
 
-/// The file name a map of `name` is kept under in `maps/`: `Lion's Rest.json`, with the characters a
+/// The file name a map of `name` is kept under in `maps/`: `Lark's Rest.json`, with the characters a
 /// file name can't hold turned into `-`.
 pub fn file_name(name: &str) -> String {
     let safe: String = name

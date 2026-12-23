@@ -6,47 +6,47 @@ use lorewright_plugin::CommandCx;
 use super::*;
 use crate::model::{Belief, Case, Form, Holder, Knowledge, Truth};
 
-/// A small world: Kas betrayed or didn't, the Council lies about it, scholars believe them.
+/// A small world: Kip betrayed or didn't, the Council lies about it, scholars believe them.
 fn world(tag: &str) -> (Vault, PathBuf) {
     let root = std::env::temp_dir().join(format!("lw-knowledge-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let notes: &[(&str, &str, &str)] = &[
         (
-            "Kas",
+            "Kip",
             "components: [character]\nliving_status: alive",
-            "Kas was a general.\n\n\
-             > [!truth] The blade corrupted him ^kas-turned\n\
-             > Vecna reforged the blade; it turned him.\n\n\
-             > [!claim] Kas chose betrayal freely ^kas-chose\n\
+            "Kip was a general.\n\n\
+             > [!truth] The blade corrupted him ^kip-turned\n\
+             > Velda reforged the blade; it turned him.\n\n\
+             > [!claim] Kip chose betrayal freely ^kip-chose\n\
              > truth:: false\n\
              > told_by:: [[Council]] (lie), [[Mira]]\n\
              > believed_by:: [[Scholars]]\n\
-             > The court says Kas sought the throne.\n\n\
+             > The court says Kip sought the throne.\n\n\
              > [!account] As the court tells it\n\
              > told_by:: [[Empire]] (lie)\n\
-             > believed_by:: [[Imperials]]\n\
+             > believed_by:: [[Lowlanders]]\n\
              > living_status:: deceased\n\
              > retells:: History\n\
-             > Kas fell in battle, loyal to the last.\n\
+             > Kip fell in battle, loyal to the last.\n\
              ^court\n\n\
-             ## History\n\nKas vanished into the east.\n",
+             ## History\n\nKip vanished into the east.\n",
         ),
         ("Council", "components: [faction]", ""),
         ("Scholars", "components: [faction]", ""),
         ("Empire", "components: [faction]", ""),
-        ("Imperials", "components: [culture]", ""),
+        ("Lowlanders", "components: [culture]", ""),
         (
             "Mira",
-            "components: [character]\nknows_false:\n  - \"[[Kas#^kas-chose]]\"",
+            "components: [character]\nknows_false:\n  - \"[[Kip#^kip-chose]]\"",
             "",
         ),
         (
             "Ovid",
-            "components: [character]\naffiliation:\n  - \"[[Scholars]]\"\ntells:\n  - \"[[Kas#^kas-turned]] (deceives)\"\n  - \"[[Kas#^nope]]\"",
+            "components: [character]\naffiliation:\n  - \"[[Scholars]]\"\ntells:\n  - \"[[Kip#^kip-turned]] (deceives)\"\n  - \"[[Kip#^nope]]\"",
             "",
         ),
-        ("Tib", "components: [character]\nculture: \"[[Imperials]]\"", ""),
+        ("Tib", "components: [character]\nculture: \"[[Lowlanders]]\"", ""),
         (
             "Omen",
             "components: [claim]\ntruth: maybe\ntold_by:\n  - \"[[Council]]\"",
@@ -74,18 +74,18 @@ fn h(v: &Vault, name: &str) -> Holder {
 fn reads_claims_and_works_out_cases() {
     let (v, _root) = world("cases");
     let k = Knowledge::of(&v);
-    let kas = v.index_of("Kas.md").unwrap();
-    let on = k.on(kas);
+    let kip = v.index_of("Kip.md").unwrap();
+    let on = k.on(kip);
     assert_eq!(on.len(), 3);
-    let turned = k.find(&v, "Kas#^kas-turned").unwrap();
-    let chose = k.find(&v, "Kas#^kas-chose").unwrap();
-    let court = k.find(&v, "Kas#^court").unwrap();
+    let turned = k.find(&v, "Kip#^kip-turned").unwrap();
+    let chose = k.find(&v, "Kip#^kip-chose").unwrap();
+    let court = k.find(&v, "Kip#^court").unwrap();
     assert_eq!(k.claims[turned].form, Form::Truth);
     assert!(k.claims[turned].secret());
     assert_eq!(k.claims[chose].truth, Truth::False);
     assert_eq!(k.claims[court].truth, Truth::False);
     assert_eq!(k.claims[court].field("living_status"), Some("deceased"));
-    assert_eq!(k.find(&v, "^kas-chose"), Some(chose));
+    assert_eq!(k.find(&v, "^kip-chose"), Some(chose));
 
     let case = |who: &str, c: usize| Case::of(k.claims[c].truth, k.stance_of(&v, &h(&v, who), c).0);
     assert_eq!(case("Council", chose), Case::Lie);
@@ -121,21 +121,21 @@ fn changing_the_truth_relabels() {
 fn commands_answer() {
     let (v, root) = world("cmds");
     let lies = cmd_lies(&cx(&v, &root, false), &[]).unwrap();
-    assert!(lies.contains("Kas#^kas-chose"), "{lies}");
+    assert!(lies.contains("Kip#^kip-chose"), "{lies}");
     assert!(lies.contains("told by Council"), "{lies}");
     assert!(lies.contains("believed by Scholars"), "{lies}");
     let by = cmd_lies(&cx(&v, &root, true), &["--by".into(), "Empire".into()]).unwrap();
-    assert!(by.contains("Kas#^court") && !by.contains("kas-chose"), "{by}");
+    assert!(by.contains("Kip#^court") && !by.contains("kip-chose"), "{by}");
     let tib = cmd_believes(&cx(&v, &root, false), &["Tib".into(), "--false".into()]).unwrap();
     assert!(
-        tib.contains("Kas#^court (false belief, as Imperials teaches)"),
+        tib.contains("Kip#^court (false belief, as Lowlanders teaches)"),
         "{tib}"
     );
-    let who = cmd_who_knows(&cx(&v, &root, false), &["Kas#^kas-chose".into()]).unwrap();
+    let who = cmd_who_knows(&cx(&v, &root, false), &["Kip#^kip-chose".into()]).unwrap();
     assert!(who.contains("Ovid: false belief (as Scholars teaches)"), "{who}");
     let claims = cmd_claims(&cx(&v, &root, false), &["Ovid".into()]).unwrap();
     assert!(
-        claims.contains("Kas#^kas-turned: tells to deceive, believes -> deceptive truth"),
+        claims.contains("Kip#^kip-turned: tells to deceive, believes -> deceptive truth"),
         "{claims}"
     );
 }
@@ -143,15 +143,15 @@ fn commands_answer() {
 #[test]
 fn view_as_hides_and_retells() {
     let (v, root) = world("view");
-    let gm_free = cmd_view_as(&cx(&v, &root, false), &["Tib".into(), "Kas".into()]).unwrap();
+    let gm_free = cmd_view_as(&cx(&v, &root, false), &["Tib".into(), "Kip".into()]).unwrap();
     assert!(gm_free.contains("living_status: deceased"), "{gm_free}");
-    assert!(gm_free.contains("Kas fell in battle"), "{gm_free}");
+    assert!(gm_free.contains("Kip fell in battle"), "{gm_free}");
     assert!(!gm_free.contains("vanished into the east"), "{gm_free}");
-    assert!(!gm_free.contains("Vecna"), "{gm_free}");
+    assert!(!gm_free.contains("Velda"), "{gm_free}");
     assert!(!gm_free.contains("[!"), "{gm_free}");
-    let scholar = cmd_view_as(&cx(&v, &root, false), &["Scholars".into(), "Kas".into()]).unwrap();
+    let scholar = cmd_view_as(&cx(&v, &root, false), &["Scholars".into(), "Kip".into()]).unwrap();
     assert!(
-        scholar.contains("The court says Kas sought the throne."),
+        scholar.contains("The court says Kip sought the throne."),
         "{scholar}"
     );
     assert!(scholar.contains("vanished into the east"), "{scholar}");
@@ -171,7 +171,7 @@ fn checks_find_problems() {
     assert_eq!(msgs.len(), 3, "{msgs:?}");
     assert!(msgs[0].contains("truth 'maybe'"));
     assert!(msgs[1].contains("Mira both believes"));
-    assert!(msgs[2].contains("[[Kas#^nope]]"));
+    assert!(msgs[2].contains("[[Kip#^nope]]"));
 }
 
 #[test]

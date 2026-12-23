@@ -25,7 +25,7 @@ pub enum Control {
 impl Control {
     pub fn of(def: Option<&Field>, raw: Option<&str>) -> Control {
         let c = Self::by_type(def, raw);
-        // A text field that holds links (`house: "[[House Medani]]"`) is edited as links.
+        // A text field that holds links (`house: "[[House Marlow]]"`) is edited as links.
         let links = raw.map(lorewright_core::note::links).unwrap_or_default();
         match c {
             Control::Text if links.len() == 1 => Control::Link(Vec::new()),
@@ -174,7 +174,7 @@ fn scalar_text(raw: &str) -> String {
     list_items(raw).into_iter().next().unwrap_or_default()
 }
 
-/// A link item's note name: `[[Vialux|the city]]` -> `Vialux`.
+/// A link item's note name: `[[Vellow|the city]]` -> `Vellow`.
 pub fn link_name(item: &str) -> String {
     let t = item.trim().trim_matches(|c| c == '"' || c == '\'');
     let inner = t.trim_start_matches("[[").trim_end_matches("]]");
@@ -200,7 +200,7 @@ pub fn name_in_link(vault: &Vault, rel: &str) -> String {
     }
 }
 
-/// What a link item shows: `[[Vialux|the city]]` -> `the city`.
+/// What a link item shows: `[[Vellow|the city]]` -> `the city`.
 pub fn link_shown(item: &str) -> String {
     match item.split_once('|') {
         Some((_, s)) => s.trim_end_matches("]]").trim().to_string(),
@@ -250,11 +250,11 @@ house = { type = "text" }
         assert_eq!(of("role", None), Control::List);
         assert_eq!(of("age", None), Control::Number);
         assert_eq!(of("born", None), Control::Date);
-        assert_eq!(of("house", Some("Medani")), Control::Text);
+        assert_eq!(of("house", Some("Marlow")), Control::Text);
         // A text field holding a link is edited as one.
-        assert_eq!(of("house", Some("\"[[House Medani]]\"")), Control::Link(vec![]));
-        assert_eq!(link_name("\"[[Vialux|the city]]\""), "Vialux");
-        assert_eq!(link_shown("[[Vialux|the city]]"), "the city");
-        assert_eq!(link_shown("[[Vialux]]"), "Vialux");
+        assert_eq!(of("house", Some("\"[[House Marlow]]\"")), Control::Link(vec![]));
+        assert_eq!(link_name("\"[[Vellow|the city]]\""), "Vellow");
+        assert_eq!(link_shown("[[Vellow|the city]]"), "the city");
+        assert_eq!(link_shown("[[Vellow]]"), "Vellow");
     }
 }

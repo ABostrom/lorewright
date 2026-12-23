@@ -1,4 +1,5 @@
-# What scripts/compare-packages.py runs. Notes are Renascitur's; `!` may change the vault.
+# What scripts/compare-packages.py runs. Notes are the example world's
+# (crates/starter/example); `!` may change the vault.
 plugins
 commands --json
 rules
@@ -12,72 +13,72 @@ check --json
 check --summary
 !fix --all
 # ties
-ties Ishna
-ties Ishna --json
-kin Ishna
-kin Ishna --up 4 --json
+ties "Edda Marrin"
+ties "Edda Marrin" --json
+kin "Edda Marrin"
+kin "Edda Marrin" --up 4 --json
 kin
 kin NoSuchNote
 kin --bogus
-relation Ishna Vecna
-path Ishna Vecna
-path Ishna Vecna --via affiliation
+relation "Edda Marrin" "Wren Marrin"
+path "Edda Marrin" "Isolde Marrin"
+path "Edda Marrin" "Isolde Marrin" --via affiliation
 sides
-sides "The Flamebound"
+sides Tidewardens
 tensions
 tensions --json
 # graph
-refs Vecna
-refs Vecna --depth 2 --json
-around Vecna --depth 2 --where character
-chains Ishna Vecna
-find "black sun"
-find Vecna --json --limit 5
+refs "Isolde Marrin"
+refs "Isolde Marrin" --depth 2 --json
+around "Isolde Marrin" --depth 2 --where character
+chains "Edda Marrin" "Isolde Marrin"
+find "sea walls"
+find "Isolde Marrin" --json --limit 5
 # lineage, roles, knowledge
-family Ishna
-family Vecna --json
+family "Edda Marrin"
+family "Isolde Marrin" --json
 titles
-titles "Kheros Medani" --json
-claims Vecna
+titles "Isolde Marrin" --json
+claims "The Drowning"
 lies
-believes Vecna
-who-knows "Vecna#^x"
-view-as Ishna Vecna
+believes "Salt Company"
+who-knows "The Drowning#^gate-rotten"
+view-as "Salt Company" "The Drowning"
 # timeline, calendar
 timeline
 timeline --json
-when Vecna
-between Ishna Vecna
-alive "1A 100"
-!date set Vecna "1A 100"
+when "The Drowning"
+between "The First Wall" "The Drowning"
+alive 212
+!date set "The Drowning" 212
 !dates migrate
 calendar
-calendar day "1A 100"
+calendar day 212
 # generate
 gen list
 gen nonsense
-gen village --seed 7
-!gen village --seed 7 --lock
-!gen village --seed 7 --at 0.42,0.55 --lock
-!gen village --seed 7 --save draft.json
+gen village --from Greyfen --seed 7
+!gen village --from Greyfen --seed 7 --lock
+!gen village --from Greyfen --seed 7 --at 0.42,0.55 --lock
+!gen village --from Greyfen --seed 7 --save draft.json
 gen --request nowhere.json
 # maps
 here 0.5,0.5
 trace 0.4,0.4 0.5,0.5
 maps list
-maps find "Magnus's Rest"
-!maps new Magisteria images/maps/renascita-map.jpg
-!maps place Renascita Vecna --at 0.5,0.5
+maps find Sedgeby
+!maps new Harrowmouth images/maps/saltreach.jpg
+!maps place "The Saltreach" "Isolde Marrin" --at 0.5,0.5
 !build
 !build --steps place-maps
 # handouts
 handouts
 handouts --json
-!handout "The Khadi's Summons" --out out/khadi.html
-!handout "The Khadi's Summons" --html
-!handout "Magic in Thraysia" --png
-handout "The Khadi's Summons" --check
-handout "The Khadi's Summons" --check --json
+!handout "A Letter from Wren" --out out/letter.html
+!handout "A Letter from Wren" --html
+!handout "A Letter from Wren" --png
+handout "A Letter from Wren" --check
+handout "A Letter from Wren" --check --json
 !handouts --export html
 # export, import, site
 !export json --out out
@@ -85,30 +86,30 @@ handout "The Khadi's Summons" --check --json
 !export json --out out --audience gm
 !export foundry --out out --audience gm --where character
 !export nonsense --out out
-!import markdown docs/Races
-!import markdown docs/Races --update
+!import markdown People
+!import markdown People --update
 !import json nowhere
 !site --out out
 !site --out out --public
 # saving, with every save hook on
 !plugins --on stamp,writing-aids,claim-tools
-!set Vecna status draft
+!set "Isolde Marrin" status draft
 !undo
-actions Vecna
+actions "Isolde Marrin"
 # publish, history (with --git; the second needs `lorewright plugins --on history` in the vault)
 status
 status --json
 sync --refs
 !publish --dry-run
 !sync --dry-run
-versions "Glyph Magic"
-versions "Glyph Magic" --limit 3 --json
-compare "Glyph Magic" 2
-compare "Glyph Magic" 3 1 --json
-!restore "Glyph Magic" 2
-!restore "Glyph Magic" 2 --dry-run
+versions Sedgeby
+versions Sedgeby --limit 3 --json
+compare Sedgeby 2
+compare Sedgeby 3 1 --json
+!restore Sedgeby 2
+!restore Sedgeby 2 --dry-run
 !restore --deleted NoSuchNote
-!restore --deleted "Divan-e Tilsim"
+!restore --deleted "The Lantern House"
 deleted
 deleted --json
 since "1 month ago"

@@ -15,24 +15,24 @@ impl std::ops::Drop for World {
     }
 }
 
-const KAS: &str = "---\ncomponents: [character]\nliving_status: alive\n---\n\
-    # Kas\n\nKas was a general.\n\n\
-    > [!truth] The blade corrupted him ^kas-turned\n\
+const KIP: &str = "---\ncomponents: [character]\nliving_status: alive\n---\n\
+    # Kip\n\nKip was a general.\n\n\
+    > [!truth] The blade corrupted him ^kip-turned\n\
     > It turned him.\n\n\
-    > [!claim] Kas chose betrayal freely ^kas-chose\n\
+    > [!claim] Kip chose betrayal freely ^kip-chose\n\
     > truth:: false\n\
     > told_by:: [[Council]] (lie), [[Mira]], [[The Beggar]]\n\
     > believed_by:: [[Scholars]]\n\
-    > The court says Kas sought the throne.\n";
+    > The court says Kip sought the throne.\n";
 
 fn open(tag: &str) -> (Driver, World) {
     let root = std::env::temp_dir().join(format!("lw-claims-panel-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("docs")).unwrap();
-    let mira = "---\ncomponents: [character]\nknows_false:\n  - \"[[Kas#^kas-chose]]\"\n---\n";
+    let mira = "---\ncomponents: [character]\nknows_false:\n  - \"[[Kip#^kip-chose]]\"\n---\n";
     let ovid = "---\ncomponents: [character]\naffiliation:\n  - \"[[Scholars]]\"\n---\n";
     for (name, text) in [
-        ("Kas", KAS),
+        ("Kip", KIP),
         ("Council", ""),
         ("Scholars", ""),
         ("Mira", mira),
@@ -72,12 +72,12 @@ fn card_saying(d: &Driver, words: &str) -> String {
 fn a_note_shows_its_claims_and_who_holds_them() {
     let (mut d, _w) = open("note");
     assert!(d.shows("Open a note to see its claims.") && d.find("draft").is_none());
-    d.open_note("Kas");
+    d.open_note("Kip");
     for words in [
         "SEE AS",
         "CLAIMS HERE",
-        "Kas chose betrayal freely",
-        "The court says Kas sought the throne.",
+        "Kip chose betrayal freely",
+        "The court says Kip sought the throne.",
         "tells to deceive, knows false",
         "The Beggar",
     ] {
@@ -85,7 +85,7 @@ fn a_note_shows_its_claims_and_who_holds_them() {
     }
     assert!(has(&d, "secret", "muted") && has(&d, "true", "success") && has(&d, "false", "danger"));
     assert!(has(&d, "lie", "danger") && has(&d, "false belief", "warning"));
-    // Mira tells it on Kas's note and knows it false on their own.
+    // Mira tells it on Kip's note and knows it false on their own.
     assert!(has(&d, "mixed", "danger"));
     let link = d.tree().walk().find(|n| n.kind == "note").unwrap();
     assert!(link.props.text("note").is_some());
@@ -93,12 +93,12 @@ fn a_note_shows_its_claims_and_who_holds_them() {
     // What a note holds elsewhere, by itself or as its group teaches.
     d.open_note("Ovid");
     assert!(d.shows("OVID HOLDS") && d.shows("as Scholars teaches"));
-    let held = card_saying(&d, "Kas chose betrayal freely");
+    let held = card_saying(&d, "Kip chose betrayal freely");
     d.click(&held);
     assert_eq!(
         d.asked(),
         [Request::OpenNote {
-            note: "Kas.md".into(),
+            note: "Kip.md".into(),
             tab: false,
             front: false
         }]
@@ -110,23 +110,23 @@ fn a_note_shows_its_claims_and_who_holds_them() {
 #[test]
 fn a_note_is_seen_as_a_holder_tells_it() {
     let (mut d, _w) = open("see");
-    d.open_note("Kas");
-    d.click("see\tKas.md\tnote:Scholars.md");
-    assert!(d.shows("KAS AS SCHOLARS TELLS IT") && d.shows("living_status: alive"));
-    assert!(d.shows("The court says Kas sought the throne.") && !d.shows("It turned him."));
+    d.open_note("Kip");
+    d.click("see\tKip.md\tnote:Scholars.md");
+    assert!(d.shows("KIP AS SCHOLARS TELLS IT") && d.shows("living_status: alive"));
+    assert!(d.shows("The court says Kip sought the throne.") && !d.shows("It turned him."));
     assert!(!d.shows("components:") && !d.shows("---") && d.find("draft").is_none());
-    let heading = d.tree().walk().find(|n| n.props.text("text") == Some("# Kas"));
+    let heading = d.tree().walk().find(|n| n.props.text("text") == Some("# Kip"));
     assert_eq!(heading.unwrap().props.text("style"), Some("strong"));
     // It is this note's view only, and still there on coming back.
     d.open_note("Ovid");
     assert!(d.shows("OVID HOLDS"));
-    d.open_note("Kas");
-    assert!(d.shows("KAS AS SCHOLARS TELLS IT"));
+    d.open_note("Kip");
+    assert!(d.shows("KIP AS SCHOLARS TELLS IT"));
     d.click("back");
     assert!(d.shows("CLAIMS HERE"));
     // A holder with no note of its own can be seen as, too.
-    d.click("see\tKas.md\tname:The Beggar");
-    assert!(d.shows("KAS AS THE BEGGAR TELLS IT"));
+    d.click("see\tKip.md\tname:The Beggar");
+    assert!(d.shows("KIP AS THE BEGGAR TELLS IT"));
 }
 
 #[test]
@@ -134,9 +134,9 @@ fn every_claim_is_listed_by_note() {
     let (mut d, _w) = open("every");
     d.open_note("Tib");
     d.set("show", "all");
-    assert!(d.shows("KAS") && d.shows("The blade corrupted him") && d.find("draft").is_none());
+    assert!(d.shows("KIP") && d.shows("The blade corrupted him") && d.find("draft").is_none());
     assert!(d.shows("1 lie"), "{:#?}", d.words());
-    let card = card_saying(&d, "Kas chose betrayal freely");
+    let card = card_saying(&d, "Kip chose betrayal freely");
     d.click(&card);
     // Its note opens, and the panel turns to it.
     assert_eq!(d.asked().len(), 1);
@@ -195,6 +195,6 @@ fn a_claim_is_added_to_the_open_note() {
     d.click("add-open\tTib.md");
     d.make_changes();
     assert!(d.shows("CLAIMS HERE") && d.shows("Tib is back"));
-    d.open_note("Kas");
+    d.open_note("Kip");
     assert!(!d.shows("Added at the end"));
 }
