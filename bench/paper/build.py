@@ -309,6 +309,9 @@ def build(res: Path, author: str):
             ("one-off script, first version", of("one-off"), said(ffresh, "one-off"), std_old("one-off"))]:
         body.append([label, score_of(first), score_of(fresh), score_of(std), med(std), num(sum(x["tokens"] for x in std))])
     t["repair"] = table(["method", "hard set", "30 fresh vaults", "standard set", "median tokens, standard set", "total tokens, standard set"], body)
+    v["ref_before"], v["ref_after"] = num(meta["reference_tokens"]), num(fmeta["reference_tokens"])
+    for rs, k in ((said(fhard, NAMES), "names"), (of("saved-script-full"), "full")):
+        v[f"hard_{k}_med"], v[f"hard_{k}_tot"] = med(rs), num(sum(x["tokens"] for x in rs))
     v["n_fresh"] = str(len({x["dataset"] for x in ffresh}))
     mids = lambda rs, f: stats.median([x["tokens"] for x in rs if x["family"] == f])
     for a, k in (("one-off", "one"), ("saved-script", "saved")):

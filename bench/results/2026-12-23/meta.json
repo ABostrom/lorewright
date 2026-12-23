@@ -35,5 +35,6 @@
  "finished": "2026-12-23 00:06:50",
  "talon": "talon 0.4.6 (lexical mode, --fast); its rows are from results/2026-12-22, the same version on the same vaults",
  "note": "Run as five processes, one per profile, in parallel on one 4-core machine; seconds are affected by that.",
- "skill_tokens": 5315
+ "skill_tokens": 5315,
+ "reference_tokens": 13742
 }
