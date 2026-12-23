@@ -71,14 +71,14 @@ const KINDS: &[(NewClaim, &str, &str, &str)] = &[
 ];
 
 /// Names a holder for as long as it is the same one, whatever its index becomes.
-fn holder_key(v: &Vault, h: &Holder) -> String {
+pub(crate) fn holder_key(v: &Vault, h: &Holder) -> String {
     match h {
         Holder::Note(i) => format!("note:{}", v.notes[*i].rel),
         Holder::Name(n) => format!("name:{n}"),
     }
 }
 
-fn case_colour(c: Case) -> &'static str {
+pub(crate) fn case_colour(c: Case) -> &'static str {
     match c {
         Case::Lie => "danger",
         Case::FalseBelief | Case::Partly => "warning",
@@ -88,7 +88,7 @@ fn case_colour(c: Case) -> &'static str {
     }
 }
 
-fn truth_colour(t: Truth) -> &'static str {
+pub(crate) fn truth_colour(t: Truth) -> &'static str {
     match t {
         Truth::True => "success",
         Truth::False => "danger",

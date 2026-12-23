@@ -136,7 +136,7 @@ a heading that no cell of is chosen.
 | presses Enter or double-clicks | `Opened` with the cell |
 | types on a cell, or presses F2 | `Other`, `typed`, with the `cell`, and `text` when something was typed |
 | presses Ctrl V | `Other`, `pasted`, with the `text`, a tab between cells |
-| drags the corner of what is chosen | `Other`, `filled`, with the `cell` it was dragged to |
+| drags the corner of what is chosen | `Other`, `filled`, with the `cell` it was dragged to (`fills: false` on the table takes the corner away) |
 
 To let a cell be typed in, put an `input` there with `focus` and `style` set to `plain`, and with `text` as
 its value if there was any. What is typed before the box is there isn't lost. When it is done, take the

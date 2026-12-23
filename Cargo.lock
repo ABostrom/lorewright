@@ -4923,7 +4923,9 @@ dependencies = [
  "lorewright-core",
  "lorewright-knowledge-api",
  "lorewright-panel",
+ "lorewright-parts",
  "lorewright-plugin",
+ "serde",
  "serde_json",
 ]
 

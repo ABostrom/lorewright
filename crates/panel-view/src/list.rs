@@ -466,6 +466,7 @@ impl PanelView {
             per,
             clicks_choose: matches!(select, Select::One | Select::Many),
             cells: select == Select::Cells,
+            fills: node.props.get("fills") != Some(&lorewright_panel::Value::Flag(false)),
             menu: node.children.iter().any(|c| c.kind == "context-menu"),
             gap: pixels(node, "gap").unwrap_or(px(TILE_GAP)).max(px(0.)),
             columns: columns.clone(),
@@ -951,6 +952,8 @@ pub(crate) struct Look {
     clicks_choose: bool,
     /// Its cells are chosen one by one.
     pub cells: bool,
+    /// What is chosen has a corner to drag, to fill the cells under it.
+    pub fills: bool,
     /// The list has a menu for its rows.
     menu: bool,
     /// The room between tiles.

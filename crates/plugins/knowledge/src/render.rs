@@ -3,11 +3,12 @@
 //! overrides and retold sections).
 
 use lorewright_core::vault::{Target, Vault};
+use lorewright_core::visibility::{self, Trust};
 
 use crate::model::{Belief, Claim, Form, Holder, Knowledge, Stance, linked_items};
 
 /// Keys on an account that say who tells it, rather than which fields it changes.
-const ACCOUNT_KEYS: &[&str] = &[
+pub(crate) const ACCOUNT_KEYS: &[&str] = &[
     "truth",
     "told_by",
     "believed_by",
@@ -71,7 +72,14 @@ fn sections(body: &str) -> Vec<(String, String, Vec<String>)> {
     out
 }
 
-pub fn view_as(v: &Vault, k: &Knowledge, h: &Holder, n: usize) -> String {
+/// A note as somebody would read it.
+pub struct Telling {
+    /// The fields, as the note writes them.
+    pub fields: Vec<(String, String)>,
+    pub body: String,
+}
+
+pub fn telling(v: &Vault, k: &Knowledge, h: &Holder, n: usize) -> Telling {
     let note = &v.notes[n];
     let mut fields: Vec<(String, String)> = note.meta.clone();
     // (section title, retold text)
@@ -106,6 +114,14 @@ pub fn view_as(v: &Vault, k: &Knowledge, h: &Holder, n: usize) -> String {
     // Callouts in the note: kept as plain text, dropped, or moved into the section they retell.
     let lines: Vec<&str> = note.body.lines().collect();
     let mut keep: Vec<Option<String>> = lines.iter().map(|l| Some(l.to_string())).collect();
+    // What only the GM reads (a "Behind the screen" section) goes, but for a claim they hold in it.
+    for h in visibility::hidden(&note.body) {
+        for i in h.lines {
+            if let Some(slot) = keep.get_mut(i).filter(|_| h.from >= Trust::Shared) {
+                *slot = None;
+            }
+        }
+    }
     for ci in k.on(n) {
         let c = &k.claims[ci];
         if c.form == Form::Note {
@@ -152,17 +168,6 @@ pub fn view_as(v: &Vault, k: &Knowledge, h: &Holder, n: usize) -> String {
     }
 
     let mut out = String::new();
-    if !fields.is_empty() {
-        out.push_str("---\n");
-        for (key, val) in &fields {
-            if val.contains('\n') {
-                out.push_str(&format!("{key}:{val}\n"));
-            } else {
-                out.push_str(&format!("{key}: {val}\n"));
-            }
-        }
-        out.push_str("---\n");
-    }
     for (head, _, lines) in out_sections {
         if !head.is_empty() {
             out.push_str(&head);
@@ -180,5 +185,24 @@ pub fn view_as(v: &Vault, k: &Knowledge, h: &Holder, n: usize) -> String {
             out.push('\n');
         }
     }
+    Telling { fields, body: out }
+}
+
+/// [`telling`] as the note's text would be.
+pub fn view_as(v: &Vault, k: &Knowledge, h: &Holder, n: usize) -> String {
+    let Telling { fields, body } = telling(v, k, h, n);
+    let mut out = String::new();
+    if !fields.is_empty() {
+        out.push_str("---\n");
+        for (key, val) in &fields {
+            if val.contains('\n') {
+                out.push_str(&format!("{key}:{val}\n"));
+            } else {
+                out.push_str(&format!("{key}: {val}\n"));
+            }
+        }
+        out.push_str("---\n");
+    }
+    out.push_str(&body);
     out
 }

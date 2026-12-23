@@ -32,4 +32,6 @@ truth), then the claims elsewhere that the note's person or group holds.
 - **Every claim** lists the whole vault's claims, note by note, with each one's truth and how many
   hold it as a lie, a false belief or the truth.
 
+For a grid of every claim against everybody, switch on [[Who knows what]] (experimental).
+
 A site built for yourself (without `--public`) shows each note's claims too.
