@@ -118,6 +118,13 @@ def reaches(host, port=443):
     return subprocess.run(look, capture_output=True, timeout=120).returncode == 0
 
 
+def addresses():
+    """Where this machine and the phone each find GitHub, for the log."""
+    here = sorted({a[4][0] for a in socket.getaddrinfo("api.github.com", 443, socket.AF_INET)})
+    phone = adb("shell", "ping -c 1 -W 2 api.github.com 2>&1 | head -1", check=False).decode(errors="replace").strip()
+    print(f"api.github.com is {', '.join(here)} here; the phone says: {phone}", flush=True)
+
+
 def online():
     """A phone that has only just started may not have its connection yet, and now and then an
     emulator starts with one that leads nowhere: then switch it off and on."""
@@ -142,7 +149,6 @@ def who_reaches_what():
         except OSError as e:
             here = f"no ({e})"
         print(f"{host}: this machine {here}, the phone {'yes' if reaches(host) else 'no'}")
-    print(adb("shell", "ip addr; ip route show table all | head -20; getprop | grep -i dns", check=False).decode(errors="replace"))
 
 
 def open_vault():
@@ -158,6 +164,7 @@ def open_vault():
             time.sleep(3)  # the last answer is still on screen
     log = adb("logcat", "-d", "-s", "RustStdoutStderr").decode(errors="replace").splitlines()
     print("Why:", *[line for line in log if "https://" in line], sep="\n")
+    addresses()
     who_reaches_what()
     shot("failed")
     at_fault = "The phone does, so look at the app" if reaches("api.github.com") else "Nor can the phone: run the job again"
@@ -189,6 +196,7 @@ time.sleep(1)
 type_in(VAULT)
 shot("1-first-screen")
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+addresses()
 open_vault()
 shot("2-home")
 search_and_read("3")

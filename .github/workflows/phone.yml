@@ -82,6 +82,8 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       # Android's plain image: in Google's, Play services restart themselves soon after the first start,
       # and Android closes every app whose web view is using their fonts.
+      # The phone asks public name servers: with the address some of GitHub's machines have for
+      # api.github.com, it is refused, though the machine itself gets through.
       - name: Try it in an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -90,6 +92,8 @@ jobs:
           arch: x86_64
           profile: pixel_7
           disable-animations: true
+          # The first five are the action's own.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 1.1.1.1,8.8.8.8
           working-directory: mobile
           script: python3 try-apk.py lorewright.apk
       - uses: actions/upload-artifact@v4
