@@ -167,8 +167,3 @@ impl Rule for GroupCircles {
         }
     }
 }
-
-/// `1 system`, `2 systems`.
-fn count(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
-}

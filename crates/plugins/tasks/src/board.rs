@@ -176,11 +176,6 @@ impl Card {
         };
         place.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     }
-
-    /// It should have been done before today.
-    pub fn late(&self) -> bool {
-        !self.task.done && date(&self.task.due).is_some() && self.task.due < lorewright_core::ops::today()
-    }
 }
 
 /// The nearer day first, and none at all last.
@@ -249,30 +244,4 @@ fn lines_but(note: &Note, not: &[usize]) -> String {
     let kept = (note.body.lines().enumerate()).filter(|(i, l)| !not.contains(i) && l.trim_end() != title);
     let kept: Vec<&str> = kept.map(|(_, l)| l).collect();
     kept.join("\n").trim().to_string()
-}
-
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-/// `2026-12-24` as year, month and day.
-pub fn date(day: &str) -> Option<(&str, usize, usize)> {
-    let mut parts = day.split('-');
-    let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
-    let shape = (y.len(), m.len(), d.len()) == (4, 2, 2) && parts.next().is_none();
-    let (_, m, d): (u32, usize, usize) = (y.parse().ok()?, m.parse().ok()?, d.parse().ok()?);
-    (shape && (1..=12).contains(&m) && (1..=31).contains(&d)).then_some((y, m, d))
-}
-
-/// A day in as few words as will do: `24 Dec`, with the year if it isn't this one. Anything else is
-/// shown as it is.
-pub fn day(when: &str) -> String {
-    let Some((y, m, d)) = date(when) else {
-        return when.to_string();
-    };
-    let month = MONTHS[m - 1];
-    match lorewright_core::ops::today().starts_with(y) {
-        true => format!("{d} {month}"),
-        false => format!("{d} {month} {y}"),
-    }
 }

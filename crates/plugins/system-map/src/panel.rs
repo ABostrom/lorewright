@@ -4,39 +4,41 @@
 use std::collections::BTreeSet;
 
 use lorewright_code_wiki_api::Stands;
-use lorewright_core::query;
+use lorewright_fields::name_in_link;
 use lorewright_panel::{
     Answer, Click, Cx, Dock, Event, Node, Panel, PanelSpec, Props, Saved, Shape, Slot, Takes, Value, at,
-    button, canvas, choice, column, divider, icon, icon_button, input, layer, note, nothing, option, row,
-    scroll, space, text,
+    button, canvas, choice, column, icon_button, layer, note, nothing, option, row, space, text,
+};
+use lorewright_parts::{
+    Narrow, UNDO, bar, beside, count, foot, head, in_new_tab, name_of, open_note, page, section, side, sign,
+    undo, undone,
 };
 use lorewright_plugin::contract::Seat;
 use lorewright_plugin::{Job, JobCx};
-use lorewright_tasks_api::{FINISH, One, Task};
+use lorewright_tasks_api::{self as tasks, FINISH, One, Task};
 use serde::{Deserialize, Serialize};
 
+use crate::draw;
 use crate::facts::{self, Code, Fact, short};
 use crate::model::{Fields, Systems, title};
 use crate::plan::{self, Plan};
-use crate::{count, draw};
 
 const MAP: &str = "map";
 /// How many changed files a page lists.
 const MOST: usize = 12;
-/// With less room than this, what is known of a system goes under the map.
-const NARROW: f32 = 620.;
 
 pub fn spec() -> PanelSpec {
     PanelSpec::new("system-map.map", "System map", Dock::Centre, &|_, saved| {
         Box::new(MapPanel {
             // What another version wrote is no reason not to open.
             kept: serde_json::from_str(&saved.own).unwrap_or_default(),
-            query: saved.shared.text("query").unwrap_or_default().into(),
+            narrow: Narrow::new(saved.shared.text("query").unwrap_or_default()),
             ..Default::default()
         })
     })
     .tip("The project's systems, what each uses, and which need work")
     .icon("workflow")
+    .keys(&UNDO)
     .slots(vec![Slot::new("Everything", Dock::Centre).order(4)])
     .takes(Takes::new(
         "on the system map",
@@ -72,14 +74,12 @@ struct Now {
     tasks: Option<Vec<Task>>,
     mentions: bool,
     plan: Plan,
-    /// Why the query isn't one.
-    wrong: Option<String>,
 }
 
 #[derive(Default)]
 struct MapPanel {
     kept: Kept,
-    query: String,
+    narrow: Narrow,
     /// None until the repository has been read once.
     code: Option<Code>,
     /// It is being read, and must be once more after.
@@ -96,18 +96,10 @@ impl Now {
         let tasks = facts::tasks(&Seat::new(cx.vault, cx.schema));
         let code = of.code.as_ref().unwrap_or(&Code::Off);
         let facts = facts::facts(cx.vault, &systems, code, tasks.as_deref().unwrap_or_default());
-        let (query, wrong) = match of.query.trim() {
-            "" => (None, None),
-            q => match query::parse(q) {
-                Ok(q) => (Some(q), None),
-                // A query being put right leaves the map as it is.
-                Err(why) => (None, Some(why)),
-            },
-        };
+        let fits = of.narrow.fits(cx.schema);
         let wanted = |s: &usize| {
             let note = &cx.vault.notes[systems.all[*s].index];
-            (!of.kept.needs_work || facts[*s].needs_work())
-                && (query.as_ref()).is_none_or(|q| query::matches(q, note, cx.schema))
+            (!of.kept.needs_work || facts[*s].needs_work()) && fits(note, &|| words_on(&systems, *s))
         };
         let shown: BTreeSet<usize> = (0..systems.all.len()).filter(wanted).collect();
         let mentions = of.kept.mentions.unwrap_or(!systems.says_uses());
@@ -118,7 +110,6 @@ impl Now {
             tasks,
             mentions,
             plan,
-            wrong,
         })
     }
 }
@@ -171,7 +162,7 @@ impl MapPanel {
 
     fn bar(&self, now: &Now) -> Node {
         let shown = if self.kept.needs_work { "work" } else { "all" };
-        row([
+        bar([
             choice(
                 "shown",
                 shown,
@@ -183,20 +174,11 @@ impl MapPanel {
                 .icon("spline")
                 .selected(now.mentions)
                 .tip("Also draw, as dashed arrows, the systems a page only links to in its text"),
-            input("query", &self.query)
-                .prop("placeholder", "Narrow: a query, e.g. tags == gameplay")
-                .prop("small", true)
-                .prop("clear", true)
-                .maybe("error", now.wrong.clone())
-                .prop("min-width", 140)
-                .grow(),
+            self.narrow.view("query", "tags == gameplay"),
             icon_button("look", "refresh-cw", "Look at the code again")
                 .small()
                 .disabled(self.reading),
         ])
-        .prop("wrap", true)
-        .prop("pad-x", 12)
-        .prop("pad-y", 8)
     }
 
     fn foot(&self, now: &Now) -> Node {
@@ -223,23 +205,13 @@ impl MapPanel {
             false => means,
         };
         let small = |t: String| text(t).small().muted();
-        row([small(said.join(" · ")), space().grow(), small(means)])
-            .prop("wrap", true)
-            .prop("pad-x", 12)
-            .prop("pad-y", 6)
+        foot([small(said.join(" · ")), space().grow(), small(means)])
     }
 
     /// What is known of one system.
     fn about(&self, now: &Now, s: usize, cx: &Cx) -> Node {
         let of = &now.systems.all[s];
-        let head = row([
-            Node::new("text")
-                .prop("text", of.name.as_str())
-                .style("heading3")
-                .grow(),
-            button(format!("open:{}", of.note), "Open page").small(),
-            icon_button("shut", "x", "Close").small().style("ghost"),
-        ]);
+        let head = head(&of.name, [open_note(&of.note)]);
         let inside = now.systems.around(of.inside).map(|g| &now.systems.groups[g]);
         let inside: Vec<&str> = inside.map(|g| g.name.as_str()).collect();
         let inside =
@@ -249,7 +221,7 @@ impl MapPanel {
         col.extend(inside);
         let code = self.code.as_ref().unwrap_or(&Code::Off);
         col.extend(code.page(&of.note).and_then(|p| behind(p, code)));
-        if let Some(tasks) = &now.tasks
+        if let Some(open) = &now.tasks
             && !now.facts[s].tasks.is_empty()
         {
             let board = (cx.takers().iter().any(|t| t.role == BOARD)).then(|| {
@@ -261,22 +233,20 @@ impl MapPanel {
             col.push(row([section("Open tasks"), space().grow()]
                 .into_iter()
                 .chain(board)));
-            col.extend(now.facts[s].tasks.iter().map(|&t| task(&tasks[t])));
+            col.extend(now.facts[s].tasks.iter().map(|&t| tasks::line(&open[t])));
         }
         // One that uses this and is used by it is in both lists.
         let to = |part: &str, list: &[usize]| -> Vec<Node> {
             let all = list.iter().flat_map(|&t| {
                 let there = &now.systems.all[t];
                 let word = now.facts[t].word.as_ref().filter(|w| w.loud);
-                let go = button(format!("go:{part}:{}", there.note), &there.name)
-                    .style("link")
-                    .small();
+                let go = button(format!("go:{part}:{}", there.note), &there.name).style("link");
                 let why = match part {
                     "uses" => of.why.get(&t),
                     "used-by" => there.why.get(&s),
                     _ => None,
                 };
-                let line = row([go, space().grow()].into_iter().chain(word.map(sign)));
+                let line = row([go, space().grow()].into_iter().chain(word.map(loud)));
                 [line]
                     .into_iter()
                     .chain(why.map(|w| text(w.as_str()).small().muted()))
@@ -288,12 +258,9 @@ impl MapPanel {
             .collect();
         let pages = of.pages.iter().map(|&p| {
             let there = &cx.vault.notes[p];
-            let link = note(&there.rel)
-                .prop("text", title(cx.vault, p))
-                .small()
-                .prop("lines", 1);
+            let link = note(&there.rel).prop("text", title(cx.vault, p)).prop("lines", 1);
             let word = code.page(&there.rel).map(facts::word).filter(|w| w.loud);
-            row([link, space().grow()].into_iter().chain(word.as_ref().map(sign)))
+            row([link, space().grow()].into_iter().chain(word.as_ref().map(loud)))
         });
         for (title, rows) in [
             ("Uses", to("uses", &of.uses)),
@@ -310,17 +277,13 @@ impl MapPanel {
                 col.push(column(rows).gap(2.));
             }
         }
-        // The key has the note, so that another system starts at the top.
-        scroll(&format!("about:{}", of.note), col)
-            .pad(12.)
-            .gap(6.)
-            .width(300.)
+        side(&of.note, col)
     }
 
     fn clicked(&mut self, click: &Click, cx: &mut Cx) {
         if click.key == MAP {
             let note = draw::note(&click.shape).map(String::from);
-            match (&note, click.count, click.middle) {
+            match (&note, click.count, in_new_tab(click)) {
                 (Some(n), _, true) => cx.open_as(n, true, false),
                 (Some(n), 2, _) => cx.open_as(n, false, true),
                 _ => self.choose(note),
@@ -348,14 +311,14 @@ impl MapPanel {
             }
             ("board", note) => {
                 if let Some(n) = cx.vault.notes.iter().find(|n| n.rel == note) {
-                    cx.hand(BOARD, format!("about == [[{}]]", n.stem));
+                    cx.hand(BOARD, format!("about == [[{}]]", name_in_link(cx.vault, &n.rel)));
                 }
             }
             ("checked", note) => {
                 let Some(stamp) = self.code.as_ref().and_then(Code::commit) else {
                     return;
                 };
-                let label = format!("system map: {} checked", stem(note));
+                let label = format!("{}: checked", name_of(note));
                 if let Err(why) = cx.change("change", &label, |ops| ops.set(note, "verified_at", &[stamp])) {
                     cx.say_error(why);
                 }
@@ -371,7 +334,10 @@ impl MapPanel {
             .ask(&Seat::new(cx.vault, cx.schema), &one)
             .map_err(|e| e.to_string())
             .and_then(|fields| {
-                cx.change("change", &format!("{} is done", stem(note)), |ops| {
+                // As the board says it, for Undo.
+                let status = fields.set.iter().find(|(f, _)| f == "status");
+                let to = status.map_or("Done", |(_, to)| to.as_str());
+                cx.change("change", &format!("{} to {to}", name_of(note)), |ops| {
                     for (field, value) in &fields.set {
                         ops.set(note, field, std::slice::from_ref(value))?;
                     }
@@ -392,21 +358,16 @@ impl MapPanel {
 /// The Task board's panel, which can be handed a query.
 const BOARD: &str = "tasks.board";
 
-fn stem(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md")
-}
-
-fn section(title: &str) -> Node {
-    text(title).style("strong").muted().prop("pad-y", 2)
-}
-
 /// A few words in the colour of what asks for work.
-fn sign(w: &facts::Word) -> Node {
-    row([
-        icon("triangle-alert").prop("size", 12).colour("warning"),
-        text(&w.text).small().colour("warning").prop("lines", 1),
-    ])
-    .gap(4.)
+fn loud(w: &facts::Word) -> Node {
+    sign("triangle-alert", w.text.as_str(), "warning")
+}
+
+/// What is known of a system in words, for those one looks for.
+fn words_on(systems: &Systems, s: usize) -> Vec<String> {
+    let of = &systems.all[s];
+    let inside = systems.around(of.inside).map(|g| systems.groups[g].name.clone());
+    std::iter::once(of.name.clone()).chain(inside).collect()
 }
 
 /// What is wrong between a page and its code, with a way to say it has been put right.
@@ -447,38 +408,6 @@ fn behind(p: &Stands, code: &Code) -> Option<Node> {
     )
 }
 
-/// An open task as a line, with a box to tick: as the board's own panel beside a page has it.
-fn task(t: &Task) -> Node {
-    let mut about = vec![t.status.clone()];
-    if !t.priority.is_empty() && t.priority != "normal" {
-        let mut letters = t.priority.chars();
-        let first = letters.next().map(|c| c.to_uppercase().to_string());
-        about.push(first.unwrap_or_default() + letters.as_str());
-    }
-    if !t.owner.is_empty() {
-        about.push(t.owner.clone());
-    }
-    if !t.waiting_for.is_empty() {
-        let names: Vec<&str> = t.waiting_for.iter().map(|w| stem(w)).collect();
-        about.push(format!("waits for {}", names.join(", ")));
-    }
-    let tick = Node::new("checkbox")
-        .key(format!("tick:{}", t.note))
-        .prop("on", false)
-        .tip("Done")
-        .prop("pad-y", 3);
-    row([
-        tick,
-        column([
-            note(&t.note).prop("text", t.name.as_str()).colour("text"),
-            text(about.join(" · ")).small().muted(),
-        ])
-        .gap(2.)
-        .grow(),
-    ])
-    .align("start")
-}
-
 impl Panel for MapPanel {
     fn view(&mut self, cx: &Cx) -> Node {
         if self.now.is_none() {
@@ -495,7 +424,7 @@ impl Panel for MapPanel {
             );
         }
         let map = if now.plan.boxes.is_empty() {
-            nothing(if self.kept.needs_work && self.query.trim().is_empty() {
+            nothing(if self.kept.needs_work && self.narrow.is_empty() {
                 "Nothing needs work."
             } else {
                 "No system matches."
@@ -512,12 +441,7 @@ impl Panel for MapPanel {
         };
         let chosen = self.kept.chosen.as_ref().and_then(|n| now.systems.named(n));
         let about = chosen.map(|s| self.about(now, s, cx));
-        let line = about.is_some().then(|| divider().prop("axis", "y"));
-        let middle = row([map].into_iter().chain(line).chain(about))
-            .prop("stack-under", NARROW)
-            .align("stretch")
-            .grow();
-        column([self.bar(now), middle, self.foot(now)]).gap(0.).grow()
+        page(self.bar(now), beside(map, about), Some(self.foot(now)))
     }
 
     fn layer(&mut self, _: &str, _: &str, _: &Cx) -> Vec<Shape> {
@@ -543,16 +467,14 @@ impl Panel for MapPanel {
             Event::Changed {
                 key,
                 value: Value::Text(to),
+                done,
                 ..
             } => match key.as_str() {
                 "shown" => {
                     self.kept.needs_work = to == "work";
                     self.renew_and_show(cx);
                 }
-                "query" if to != self.query => {
-                    self.query = to;
-                    self.renew_and_show(cx);
-                }
+                "query" if self.narrow.typed(to, done) => self.renew_and_show(cx),
                 _ => {}
             },
             Event::Changed {
@@ -565,7 +487,7 @@ impl Panel for MapPanel {
                 }
             }
             Event::Query(query) | Event::View { query, .. } => {
-                self.query = query;
+                self.narrow = Narrow::new(query);
                 self.kept.needs_work = false;
                 self.renew_and_show(cx);
             }
@@ -589,6 +511,10 @@ impl Panel for MapPanel {
                     self.renew(cx);
                 }
             }
+            Event::Command { name, .. } if name == "undo" => undo(cx),
+            Event::Done {
+                key, result: Ok(a), ..
+            } if key == "undo" => undone(cx, &a),
             Event::Done { result: Err(why), .. } => cx.say_error(why),
             _ => cx.same(),
         }
@@ -596,6 +522,6 @@ impl Panel for MapPanel {
 
     fn save(&self) -> Saved {
         let own = serde_json::to_string(&self.kept).unwrap_or_default();
-        Saved::own(own).with(Props::new().with("query", self.query.as_str()))
+        Saved::own(own).with(Props::new().with("query", self.narrow.text()))
     }
 }

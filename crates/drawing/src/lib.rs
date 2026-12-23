@@ -24,6 +24,8 @@
 
 #[cfg(feature = "layout")]
 pub mod layout;
+#[cfg(feature = "layout")]
+pub mod look;
 mod svg;
 pub mod text;
 

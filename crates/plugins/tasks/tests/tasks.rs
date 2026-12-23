@@ -6,7 +6,7 @@ use std::path::Path;
 use lorewright_core::action::{self, ActionCx};
 use lorewright_core::ops::{Ops, today};
 use lorewright_core::{Schema, Vault, check};
-use lorewright_panel::{Driver, Event, PanelSpec, Props, Request, Saved};
+use lorewright_panel::{Click, Driver, Event, PanelSpec, Props, Request, Saved};
 use lorewright_plugin::contract::Seat;
 use lorewright_plugin::note_view::{Block, DRAW};
 use lorewright_plugin::{CommandCx, Plugin, Plugins, Settings};
@@ -280,6 +280,28 @@ fn the_board_narrows_to_what_is_asked_for() {
         d.set("whose", "");
         d.set("query", "tags == saves");
         assert_eq!(column(&d, 0), ["Fix the weather"]);
+        // Words find what is written on a card.
+        d.set("query", "saves urgent");
+        assert!(column(&d, 0).len() <= 1);
+        d.set("query", "FIX weather");
+        assert_eq!(column(&d, 0), ["Fix the weather"]);
+        d.asked();
+        d.click("for-note");
+        let asked = d.asked();
+        let copied = asked.iter().find_map(|r| match r {
+            Request::Copy(t) => Some(t.clone()),
+            _ => None,
+        });
+        let block = copied
+            .expect("a block")
+            .replace("```board\n", "")
+            .replace("```\n", "");
+        assert!(block.contains("name contains"), "{block}");
+        assert!(
+            asked
+                .iter()
+                .any(|r| matches!(r, Request::Say { error: false, .. }))
+        );
         // One that isn't a query yet leaves the cards there and says why.
         d.set("query", "tags ==");
         assert_eq!(column(&d, 0).len(), 4);
@@ -751,5 +773,32 @@ fn finishing_by_contract_writes_what_the_command_does() {
         // It is done now, so there is nothing more to write.
         let again = FINISH.ask(&Seat::new(&w.vault(), None), &one).unwrap();
         assert!(again.set.is_empty() && again.clear.is_empty());
+    });
+}
+
+#[test]
+fn a_ctrl_click_opens_the_note_in_a_tab_and_ctrl_z_takes_back() {
+    let w = World::new();
+    w.on(|| {
+        let mut d = w.board();
+        d.asked();
+        let mods = lorewright_panel::Mods {
+            ctrl: true,
+            ..Default::default()
+        };
+        let card = "card:Tasks/Fix the weather.md";
+        d.click_as(card, Click::on(card).mods(mods));
+        let asked = d.asked();
+        assert!(
+            matches!(&asked[..], [Request::OpenNote { tab: true, .. }]),
+            "{asked:?}"
+        );
+        assert!(d.find("card").is_none(), "the card stays shut");
+        d.send(Event::command("undo", "", ""));
+        assert!(matches!(&d.asked()[..], [Request::Undo { .. }]));
+        d.done("undo", Ok("Fix the weather to Done"));
+        assert!(
+            (d.asked().iter()).any(|r| matches!(r, Request::Say { line, .. } if line.starts_with("Undid: ")))
+        );
     });
 }

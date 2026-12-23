@@ -5,7 +5,10 @@ use std::collections::HashMap;
 
 use lorewright_panel::{
     Click, Cx, Dock, Event, Node, Panel, PanelSpec, Saved, Shape, Slot, Value, at, button, canvas, choice,
-    column, divider, layer, note, option, row, scroll, select, space, text,
+    column, layer, note, option, row, scroll, select, space, text,
+};
+use lorewright_parts::{
+    UNDO, bar, beside, foot, in_new_tab, name_of, page, side as at_the_side, undo, undone,
 };
 use lorewright_plugin::contract::Seat;
 use serde::{Deserialize, Serialize};
@@ -17,8 +20,6 @@ use crate::side::{self, Form, Shown};
 use crate::write::{self, Text, Typed};
 
 const BOARD: &str = "board";
-/// With less room than this, what is beside the board goes under it.
-const NARROW: f32 = 640.;
 /// Hearing it as everybody at once.
 const ALL: &str = "*";
 
@@ -37,6 +38,7 @@ pub fn spec() -> PanelSpec {
     )
     .tip("A conversation as a board: who hears each line, and what they learn")
     .icon("messages-square")
+    .keys(&UNDO)
     .slots(vec![Slot::new("Everything", Dock::Centre).order(5)])
 }
 
@@ -182,7 +184,7 @@ impl Talk {
             .who
             .as_deref()
             .filter(|w| now.whole.people.iter().any(|p| p.name == *w));
-        row([
+        bar([
             choice(
                 "mode",
                 if self.kept.script { "script" } else { "board" },
@@ -204,9 +206,6 @@ impl Talk {
                 .icon("plus")
                 .disabled(now.whole.parts.is_empty()),
         ])
-        .prop("wrap", true)
-        .prop("pad-x", 12)
-        .prop("pad-y", 8)
     }
 
     fn foot(&self, now: &Now) -> Node {
@@ -214,15 +213,12 @@ impl Talk {
         if !now.whole.location.is_empty() {
             said = format!("{said} · at {}", now.whole.location);
         }
-        row([
+        foot([
             note(&now.whole.note)
                 .prop("text", now.whole.name.as_str())
                 .small(),
             text(said).small().muted(),
         ])
-        .prop("wrap", true)
-        .prop("pad-x", 12)
-        .prop("pad-y", 6)
     }
 
     /// Everything one after another, as it would be read out.
@@ -331,7 +327,7 @@ impl Talk {
         } else {
             ("all".into(), shown.everyone())
         };
-        scroll(&format!("about:{key}"), rows).pad(12.).gap(7.).width(310.)
+        at_the_side(&key, rows)
     }
 
     /// With no conversation to show: those there are, and a way to start one.
@@ -421,7 +417,7 @@ impl Talk {
                 let Some(rel) = self.kept.note.clone() else { return };
                 self.then = None;
                 self.choose(None);
-                let done = cx.change("change", "conversation: a line taken out", |ops| {
+                let done = cx.change("change", &self.named("a line taken out"), |ops| {
                     write::edit(ops, &rel, |text, above| text.remove(line - above))
                 });
                 if let Err(why) = done {
@@ -461,9 +457,22 @@ impl Talk {
                     );
                 }
             }
+            // Two on anything else open its note, as on any board.
+            Some(Spot::Part(_)) if click.count == 2 || in_new_tab(click) => {
+                if let Some(rel) = &self.kept.note {
+                    let tab = in_new_tab(click);
+                    cx.open_as(rel, tab, !tab);
+                }
+            }
             Some(spot) => self.go(spot, cx),
             None => self.choose(None),
         }
+    }
+
+    /// What a change is called, for Undo.
+    fn named(&self, what: &str) -> String {
+        let note = self.kept.note.as_deref().unwrap_or_default();
+        format!("{}: {what}", name_of(note))
     }
 
     /// Choose a line or a part, or follow a choice to where it leads.
@@ -516,7 +525,7 @@ impl Talk {
                     false => write::name(vault, &now.who),
                 };
                 let stranger = !self.is_in_it(&now.who);
-                cx.change("save", "conversation: a line", |ops| {
+                cx.change("save", &self.named("a line"), |ops| {
                     let at = write::edit(ops, &rel, |text, above| {
                         let at = line - above;
                         if *new {
@@ -536,16 +545,18 @@ impl Talk {
                     Ok(())
                 })
             }
-            Form::Way { from, to, label } => cx.change("save", "conversation: a choice", |ops| {
+            Form::Way { from, to, label } => cx.change("save", &self.named("a choice"), |ops| {
                 write::edit(ops, &rel, |text, above| text.add_way(from - above, to, label))
             }),
-            Form::Part { from, name, label } => cx.change("save", &format!("conversation: {name}"), |ops| {
-                let at = write::edit(ops, &rel, |text, above| {
-                    Ok(text.add_part(from - above, name, label)? + above)
-                })?;
-                then = Some(Spot::Part(at));
-                Ok(())
-            }),
+            Form::Part { from, name, label } => {
+                cx.change("save", &self.named(&format!("the part {name}")), |ops| {
+                    let at = write::edit(ops, &rel, |text, above| {
+                        Ok(text.add_part(from - above, name, label)? + above)
+                    })?;
+                    then = Some(Spot::Part(at));
+                    Ok(())
+                })
+            }
         };
         match done {
             Ok(()) => (self.wrong, self.saving, self.then) = (None, true, then),
@@ -583,11 +594,11 @@ impl Panel for Talk {
                 .prop("max-zoom", 6)
                 .grow()
         };
-        let middle = row([main, divider().prop("axis", "y"), self.beside(now)])
-            .prop("stack-under", NARROW)
-            .align("stretch")
-            .grow();
-        column([self.bar(now), middle, self.foot(now)]).gap(0.).grow()
+        page(
+            self.bar(now),
+            beside(main, Some(self.beside(now))),
+            Some(self.foot(now)),
+        )
     }
 
     fn layer(&mut self, _: &str, _: &str, _: &Cx) -> Vec<Shape> {
@@ -634,6 +645,10 @@ impl Panel for Talk {
                     Err(why) => self.wrong = Some(why),
                 }
             }
+            Event::Command { name, .. } if name == "undo" => undo(cx),
+            Event::Done {
+                key, result: Ok(a), ..
+            } if key == "undo" => undone(cx, &a),
             Event::Done { result: Err(why), .. } => cx.say_error(why),
             _ => cx.same(),
         }
