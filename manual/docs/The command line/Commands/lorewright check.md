@@ -30,7 +30,7 @@ Check notes against the trait schemas.
 
 ```
 lorewright check --summary
-lorewright check --only "Places/Vasir"
+lorewright check --only "Places/Greyfen"
 lorewright check --json
 lorewright check --profile
 ```

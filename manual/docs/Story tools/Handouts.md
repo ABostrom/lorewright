@@ -51,8 +51,8 @@ Chrome or Chromium, or `LOREWRIGHT_BROWSER`), so Lorewright carries no PDF libra
 ## Examples
 
 ```
-lorewright handouts --campaign Zahirah
-lorewright handout "The Khadi's Summons"
-lorewright handout "Magic in Thraysia" --out magic.png --style guide
-lorewright handouts --from "Session 2" --export pdf
+lorewright handouts
+lorewright handout "A Letter from Wren"
+lorewright handout "A Letter from Wren" --out letter.png --style aged
+lorewright handouts --from "Session 2" --export pdf      # the ones a session's note links to
 ```

@@ -33,7 +33,7 @@ The vault's handout notes (or a campaign's, or the ones a session links to), and
 
 ```
 lorewright handouts
-lorewright handouts --campaign Zahirah --export png
+lorewright handouts --campaign "The Broken Wall" --export png
 lorewright handouts --from "Session 2" --export pdf
 ```
 

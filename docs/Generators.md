@@ -31,7 +31,7 @@ Each field in `[fields]` has one picker:
 | `copy = "its.province"` | from the starting note (`its`), the map point (`here.region`), or a note this draft links to (`spouse.surname`). `one = true` takes one of many |
 | `query = '...'`, `field = "race"` | from the notes a query finds (never the draft itself; `not = ["{spouse}", "{friends}"]` leaves those out too) |
 | `group = "cultures"`, `of = ["{controlled_by}", "{continent}"]` | the first value that is, or belongs to, one of a list's `[groups]` names that group |
-| `names = "imperial"` | a name from a grammar; `kind = "family|person"` tries kinds in turn; `parts = { family = "{surname}" }` fixes parts |
+| `names = "marsh"` | a name from a grammar; `kind = "family|person"` tries kinds in turn; `parts = { family = "{surname}" }` fixes parts |
 | `value = "..."` | exactly this (placeholders filled) |
 | `range = [16, "{its.age} - 18"]` | a whole number; bounds may be sums of fields and `min(a, b)` / `max(a, b)` (blank arguments skipped), capped by `min`/`max` keys |
 | `on = "{field}", cases = {...}` | a switch: the first case that matches decides, even if it picks nothing |
@@ -84,6 +84,9 @@ Locking in puts the first draft on the world map at that point. `lorewright here
 facts for a point.
 
 ## Pipelines
+
+The example world has a small, complete set to start from: a village, its people, their names and the
+pipeline that chains them (`crates/starter/example/.lorewright`).
 
 ```toml
 description = "A village, its headperson and a few villagers"
@@ -148,18 +151,18 @@ it is held over. `.lorewright/roles.toml` turns that into words:
 [head]
 word = "Headman"
 female = "Headwoman"
-[head.Thraysian.settlement]
-word = "Kadkhuda"
+[head.Marshfolk.settlement]
+word = "Reeve"
 ```
 
-The most specific entry wins: culture, then the trait of what the role is `of`. A Thraysian
-settlement's head reads "Kadkhuda of Deh-e Zarin". `lorewright titles [note]` prints them.
+The most specific entry wins: culture, then the trait of what the role is `of`. The head of
+a Marshfolk settlement reads "Reeve of Millford". `lorewright titles [note]` prints them.
 
 A person with no `culture:` takes it from what the role is of, walking up its `parent_faction`,
 `controlled_by`, `enclave_of` and `province`. `[cultures]` in roles.toml names which notes count as a
-culture (`Imperial = ["Firebrand Empire"]`), and a note's own name works as a key too
-(`[ruler."Velkhar Dominion"]`). A link's display text names the place: `role_of: "[[Khadiyat-e
-Zinnarat|Zinnarat]]"` reads "Khadi of Zinnarat".
+culture (`Marshfolk = ["The Greyfen League"]`), and a note's own name works as a key too
+(`[ruler."Salt Company"]`). A link's display text names the place: `role_of: "[[Barony of
+Millford|Millford]]"` reads "Baron of Millford".
 
 ## Extending, in Rust
 

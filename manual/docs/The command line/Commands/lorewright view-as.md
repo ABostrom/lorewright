@@ -31,7 +31,7 @@ The note as the holder would read it: claims they hold as plain text, secrets an
 ## Examples
 
 ```
-lorewright view-as "Imperial scholars" Kas
+lorewright view-as "Salt Company" "The Drowning"
 ```
 
 ## Notes

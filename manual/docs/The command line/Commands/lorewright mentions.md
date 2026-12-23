@@ -35,8 +35,8 @@ With --all, every note named somewhere without a link, most-mentioned first: the
 ## Examples
 
 ```
-lorewright mentions "Saffron River"
-lorewright mentions "Saffron River" --link
+lorewright mentions "River Carrow"
+lorewright mentions "River Carrow" --link
 ```
 
 ## Notes

@@ -35,6 +35,9 @@ step "cargo clippy --workspace --all-targets -- -D warnings" cargo clippy --work
 [ "$quick" = 1 ] && { echo "All quick checks passed."; exit 0; }
 step "cargo test --workspace" cargo test --workspace
 step "scripts/check-examples.sh" scripts/check-examples.sh
+step "build the CLI" cargo build -p lorewright
+step "the manual's command pages" python3 scripts/manual-commands.py --check
+step "the commands the README and the manual show" python3 scripts/manual-examples.py
 
 # release.yml builds the core as WebAssembly for `lorewright site`.
 if command -v wasm-bindgen >/dev/null && rustup target list --installed 2>/dev/null | grep -q wasm32-unknown-unknown; then
@@ -44,7 +47,7 @@ else
 fi
 
 if [ "$e2e" = 1 ]; then
-  step "build the CLI and the app" cargo build -p lorewright -p lorewright-app
+  step "build the app" cargo build -p lorewright-app
   step "end-to-end: web" node tests/e2e/web.mjs
   step "end-to-end: desktop" node tests/e2e/desktop.mjs
 fi

@@ -6,16 +6,13 @@ edits in one change, **10 s** for a full check of 10,000 notes.
 ## Measuring
 
 ```
-python scripts/big-vault.py ../Renascitur /tmp/big 15     # ~10k notes: the real vault, 15 times
+python scripts/big-vault.py ../my-vault /tmp/big 15       # copies of a real vault, to make about 10,000 notes
 lorewright --root /tmp/big check --profile                # load, .types and each rule, slowest first
-cargo run --release -p lorewright-core --example timing -- /tmp/big
 ```
 
 `big-vault.py` copies every note N times under `copyN/`, renaming each copy and pointing its links
 at the same copy, so the link graph keeps its real shape. `check --profile` (also `--json`) times
-reading the vault and each checker rule. The `timing` example times the core's hot paths: a full
-check, one edit as the app saves it, one gated edit as a command makes it, and a thousand edits in
-one transaction. It plans, never writes.
+reading the vault and each checker rule.
 
 ## Where it stands (19 Dec, 10,275 notes, 4 cores, release build)
 
@@ -31,7 +28,7 @@ What changed:
 
 - **Links are scanned, not matched by a regex.** Every rule reads links. The shared regex was the
   biggest cost in one thread and made threads queue for its cache. The scanner gives identical
-  results across the whole Renascitur vault (a test keeps the odd cases).
+  results across a whole real vault (a test keeps the odd cases).
 - **Rules run side by side.** They only read the vault, so a check runs them across the cores;
   the web build has no threads and runs them in turn.
 - **A transaction updates its copy of the vault once.** It used to rebuild the name index for every

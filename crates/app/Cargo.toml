@@ -40,6 +40,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 futures = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+tempfile = "3"
 lorewright-import = { path = "../plugins/import" }
 gpui-kit = { version = "1", features = ["test-support"] }
 

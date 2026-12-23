@@ -28,5 +28,5 @@ A section is a heading and everything under it up to the next heading of the sam
 
 ```
 lorewright outline Ashwick
-lorewright write Ashwick --section History --append "Flooded in 2A 412."
+lorewright write Ashwick --section History --append "Flooded in 212."
 ```

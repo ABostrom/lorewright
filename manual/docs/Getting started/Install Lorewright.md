@@ -13,9 +13,9 @@ next: "[[Open a vault]]"
 ## Before you start
 
 Builds are published on GitHub at
-[ABostrom/lorewright](https://github.com/ABostrom/lorewright/releases). The
-**latest** pre-release is built from every change to the main branch; tagged releases are the
-stable ones.
+[ABostrom/lorewright](https://github.com/ABostrom/lorewright/releases). Take the one at the **top** of
+that page and open its **Assets**: it is built from the newest change. The one GitHub labels *Latest*
+is the last numbered release, which is older.
 
 ## Steps
 
@@ -25,7 +25,8 @@ for you alone (no administrator prompt), adds a Start menu entry and keeps itsel
 **More info**, then **Run anyway**. If there is no **Run anyway**, Smart App Control is on, and it
 blocks unsigned programs.
 
-**Windows, portable.** Download `Lorewright-windows-x64.zip`, unzip it anywhere and run
+**Windows, portable.** Download
+[`Lorewright-windows-x64.zip`](https://github.com/ABostrom/lorewright/releases/download/latest/Lorewright-windows-x64.zip), unzip it anywhere and run
 `Lorewright.exe`. A portable copy never updates itself; download a new zip when you want one.
 
 **Linux.** Download `Lorewright.AppImage`, allow it to run and open it:
@@ -40,8 +41,9 @@ keeps itself up to date where it is. If it says it needs FUSE, install your syst
 `--appimage-extract-and-run`. It needs a graphics driver with Vulkan or OpenGL, which desktop systems come with.
 
 **The command line.** The Windows app ships the tool beside it as `lorewright-cli.exe`
-(`%LOCALAPPDATA%\Lorewright\current\lorewright-cli.exe` for an installed copy). On Linux, download
-`lorewright-linux-x64.tar.gz`, unpack it and put `lorewright` on your `PATH` (a link to it will do), leaving the `packages` folder
+(in `%LOCALAPPDATA%\Lorewright\current` for an installed copy). Add that folder to your `PATH`, and type
+`lorewright-cli` wherever this manual says `lorewright`. On Linux, download
+[`lorewright-linux-x64.tar.gz`](https://github.com/ABostrom/lorewright/releases/download/latest/lorewright-linux-x64.tar.gz), unpack it and put `lorewright` on your `PATH` (a link to it will do), leaving the `packages` folder
 beside it: those are its plugins. Check it with:
 
 ```

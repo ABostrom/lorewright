@@ -15,6 +15,8 @@ keeps the people, places and events in them linked, checked and drawn as maps, t
 - **Links go both ways.** Give a town its region and the region lists the town. Rename a note and every
   link, and its pin on the map, follows.
 - **It tells you what's wrong.** Broken links, one-sided family ties and a person filed as a place show up as you write.
+- **Built to be automated.** Everything the app does to your notes, a command line tool does too, with JSON in and
+  out. A script or an AI agent drives it by [writing code](#scripts-and-ai-agents), so there is no MCP server to run.
 - **Your notes stay yours.** They are ordinary `.md` files in a folder on your computer, with YAML frontmatter
   and `[[wikilinks]]`, and Obsidian can open the same folder. There is no account and nothing to pay.
 
@@ -22,14 +24,21 @@ It is open source under the MIT licence: use it, change it and ship it however y
 
 ## Try it
 
-**Windows:** run `Lorewright-win-Setup.exe` from the newest
-[release](https://github.com/ABostrom/lorewright/releases). It keeps itself up to date. Windows may
-say it "protected your PC", because the installer isn't signed yet: choose **More info**, then **Run anyway**.
-To run it without installing, unzip `Lorewright-windows-x64.zip` from the **Latest build** release and start `Lorewright.exe`.
+Take the newest build: the one at the **top** of the [releases page](https://github.com/ABostrom/lorewright/releases),
+under its **Assets**. (Not the one GitHub labels *Latest*: that is the last numbered release, which is older and has
+no Linux app.)
 
-**Linux:** download `Lorewright.AppImage` from the same release, allow it to run (`chmod +x Lorewright.AppImage`)
-and open it. It keeps itself up to date too, and runs on Ubuntu 22.04, Debian 12, Fedora 36 or newer. The command
-line tool is `lorewright-linux-x64.tar.gz`. There is no Mac version yet.
+**Windows:** run `Lorewright-win-Setup.exe`. It keeps itself up to date. Windows may say it "protected your PC",
+because the installer isn't signed yet: choose **More info**, then **Run anyway**. To run it without installing,
+unzip [`Lorewright-windows-x64.zip`](https://github.com/ABostrom/lorewright/releases/download/latest/Lorewright-windows-x64.zip)
+and start `Lorewright.exe`.
+
+**Linux:** download `Lorewright.AppImage`, allow it to run (`chmod +x Lorewright.AppImage`)
+and open it. It keeps itself up to date too, and runs on Ubuntu 22.04, Debian 12, Fedora 36 or newer.
+
+There is no Mac version yet. The command line tool comes with the Windows app, and is
+[a download of its own](https://github.com/ABostrom/lorewright/releases/download/latest/lorewright-linux-x64.tar.gz)
+on Linux: see [Scripts and AI agents](#scripts-and-ai-agents).
 
 Then, on the first screen:
 
@@ -38,8 +47,9 @@ Then, on the first screen:
   try. You can read it [here on GitHub](crates/starter/example/Index.md) too.
 - **New vault…** starts a world of your own.
 - **Open vault…** opens a folder of notes you already have, such as an Obsidian vault.
+- **Import from another program…** brings a world in from World Anvil, Kanka, Notion, LegendKeeper or Word.
 
-It remembers the vault next time. `lorewright init` starts one from a command line.
+It opens the same vault next time.
 
 **The manual** is itself a Lorewright vault. Start at [manual/docs/Lorewright.md](manual/docs/Lorewright.md),
 open the [`manual/`](manual/) folder in the app, or build it as a website with
@@ -52,7 +62,9 @@ open the [`manual/`](manual/) folder in the app, or build it as a website with
   (Ctrl E cycles). Edits save themselves a moment after you stop typing; Ctrl S saves at
   once. Wikilinks in the preview are clickable.
 - **Right, Details:** the note's traits, fields (links clickable), checker problems and what links to it.
-- **Bottom, Content Browser:** click traits to narrow the list (they combine), search by name.
+- **Views**, in the top bar: Map, Timeline, Family, Claims, Graph, Calendar, Handout, Generate and Publish.
+- **Bottom, Content Browser:** every note, as pictures or a table. It starts closed: the small button at the left of the
+  bottom bar opens it. Click traits to narrow the list (they combine), or type a query.
 - **Ctrl K** (or Ctrl P): jump to any note by name or alias. `settlement: rest` filters by trait.
   When nothing has the name you typed, it offers to create the note (`settlement: Ashford` makes a
   settlement). **Ctrl N** opens it ready to create one.
@@ -60,46 +72,86 @@ open the [`manual/`](manual/) folder in the app, or build it as a website with
 - **F2** renames the current note (links everywhere and its places on the maps follow). Delete is in
   the command palette, **Ctrl Shift P**, which lists every action with its keys.
 - **Undo last change** (Ctrl Alt Z): every save is journalled outside the vault, so changes can be
-  undone even after a restart. `lorewright history` and `lorewright undo` use the same journal
-  (on Windows the command line tool ships as `lorewright-cli.exe`).
-- Alt Left / Alt Right: back and forward. Panels can be dragged, resized and hidden (status bar buttons).
+  undone even after a restart. `lorewright history` and `lorewright undo` use the same journal.
+- Alt Left / Alt Right: back and forward. Drag a panel's tab to move it, its edge to resize it, and hide a side with
+  the button on its tab bar.
 
-Settings live in the app's own folder (`%APPDATA%\Lorewright`); `.obsidian` is never read or written.
+Your settings live in the app's own folder (`%APPDATA%\Lorewright`, or `~/.config/Lorewright` on Linux), not in the
+vault. Lorewright never reads or writes `.obsidian`, so both apps can share a folder.
+
+## Scripts and AI agents
+
+Lorewright was built to be automated from the start. The command line tool, `lorewright`, reads and changes a vault
+through the same code as the app, so a script gets the same two-way links, the same checks and the same undo. If the
+app is open on the vault, it shows the change as it lands.
+
+In the example world's folder:
+
+```sh
+lorewright context Harrowmouth                                    # a note's fields, headings and links, in one call
+lorewright query 'settlement && size >= town' --select province   # typed questions
+lorewright find who paid for the gate                             # plain ones
+lorewright set Sedgeby size city --dry-run                        # see a change before you make it
+lorewright check --summary                                        # what is wrong, and where
+```
+
+Add `--json` to any of them. For something bigger, write code: read what you need, work out the changes, and send
+them as one plan, which is checked as a whole and undone as a whole.
+
+```python
+import json, subprocess
+
+def lorewright(*args, **more):
+    done = subprocess.run(["lorewright", *args, "--json"], capture_output=True, text=True, encoding="utf-8", **more)
+    return json.loads(done.stdout or done.stderr)
+
+# A ferry landing for every region that has a town.
+towns = lorewright("query", "settlement && size >= town", "--select", "province")
+regions = {town["province"].strip("[]") for town in towns}
+plan = [{"op": "new", "traits": ["settlement"], "name": f"{region} Landing", "in": "Places",
+         "set": {"province": region, "size": "hamlet"}} for region in sorted(regions)]
+print(lorewright("apply", "-", input="\n".join(map(json.dumps, plan))))
+```
+
+**There is no MCP server, because an agent doesn't need one.** It runs commands and writes scripts like that one,
+and reads only what it asked for. `lorewright agents --write` puts a skill in the vault that teaches Claude Code,
+Codex, Gemini CLI and others every command the vault has, its plugins' included
+([what it looks like](skills/lorewright/SKILL.md)).
+
+**Getting the tool.** On Windows it comes with the app, as `lorewright-cli.exe` in
+`%LOCALAPPDATA%\Lorewright\current`: add that folder to your `PATH`, and type `lorewright-cli` where these examples
+say `lorewright`. On Linux, unpack
+[`lorewright-linux-x64.tar.gz`](https://github.com/ABostrom/lorewright/releases/download/latest/lorewright-linux-x64.tar.gz)
+and put `lorewright` on your `PATH`. The manual has
+[a guide for scripts and agents](manual/docs/The%20command%20line/Use%20Lorewright%20from%20scripts%20and%20agents.md) and a page for every command.
 
 ## What's inside
 
-- `lorewright-core`: loads a vault, reads `.types/`, runs structural checks.
-- `lorewright` CLI: read, query and change the vault from scripts and AI agents (`get`, `context`,
-  `query`, `set`/`add`/`remove` with `--where`, `rename`, `move`, `new`, `retype`, `apply`, `missing`,
-  `--json`, `--dry-run`). See [docs/CLI.md](docs/CLI.md). `lorewright commands --json` describes
-  every command for agents, and `lorewright agents --write` installs a skill for Claude, Codex and
-  Gemini in a vault ([skills/lorewright/](skills/lorewright/SKILL.md)).
-- Transactions (`lorewright_core::tx`): every write is planned in memory, checked, written atomically
-  (temp file + rename), refused if the file changed on disk meanwhile, and journalled for undo.
-- `lorewright-app`: the desktop app (GPUI + gpui-component): editor, Outliner, Details, content
-  browser (list or picture tiles, queries, saved queries), and Map, Graph and Timeline views.
-- `lorewright build`: the map at the top of each placed note, the World Map note, place-map images.
-- `lorewright site`: the vault as a website with a browser app (`lorewright-site`, and
-  `lorewright-web`, the core as WebAssembly: `scripts/build-web.sh`). `--public` keeps a wiki's
-  hiding rules.
-- Plugins (`crates/plugins/*`, switched per vault in `.lorewright/plugins.toml`): Graph, Timeline,
-  Lineage (family trees), Knowledge (claims, lies, beliefs), Generate, Publish and Sync (git),
-  Handouts, Export (JSON, Foundry VTT) and lore rules. See [docs/Plugins.md](docs/Plugins.md).
-  Anyone can write their own, in Rust, and share it: [docs/Packages.md](docs/Packages.md).
-- Speed: a full check of 10,000 notes takes about 30 ms; see [docs/Performance.md](docs/Performance.md).
+- **The core** (`crates/core`): notes, types, queries, the checker's engine, and transactions. Every change is planned
+  in memory, checked, written atomically, refused if the file changed on disk meanwhile, and journalled for undo.
+- **The desktop app** (`crates/app`), written in Rust with GPUI: the window, the editor, search and settings.
+- **The command line tool** (`crates/cli`): see [docs/CLI.md](docs/CLI.md).
+- **Plugins** (`crates/plugins`), switched on or off for each vault. Maps, Timeline, Calendar, Family, Claims, Graph,
+  Generate, Handouts, Publish, the website, imports, exports and even the Outliner are plugins:
+  [docs/Plugins.md](docs/Plugins.md). You can write your own in Rust and share it: [docs/Packages.md](docs/Packages.md).
+- **The website** (`crates/site`, `crates/web`): `lorewright site` writes the vault as a website with a map, search and
+  family trees; `--public` leaves out what your readers shouldn't see.
+
+A full check of 10,000 notes takes about 30 ms: [docs/Performance.md](docs/Performance.md).
 
 ## Develop
 
+You need the latest stable Rust (1.100 or newer), and on Linux
+`libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev`.
+
 ```
+cargo run -p lorewright-app -- crates/starter/example                     # the app, on the example world
+cargo run -p lorewright -- --root crates/starter/example check --summary  # the command line tool
 cargo test --workspace
 scripts/ci-local.sh [--e2e]          # what CI runs, plus the end-to-end tests (docs/Testing.md)
-scripts/release-local.sh             # build the Windows installer on Linux and publish a pre-release
-cargo run -p lorewright -- --root crates/starter/example check --summary
-cargo run -p lorewright-app -- crates/starter/example
 ```
 
-Rust 2024 edition, latest stable Rust (1.100+; GPUI needs it). On Linux the app needs
-`libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev`.
+GitHub Actions builds every change to `main` for Windows and Linux.
 
 ## Contributing
 

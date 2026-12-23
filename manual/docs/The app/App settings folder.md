@@ -20,9 +20,12 @@ Everything that is yours rather than the vault's:
   vault and the last note open in each vault;
 - `layout.json`: the window layout and saved workspaces;
 - `dictionaries/`: Hunspell dictionaries you added ([[Spelling]]);
-- the undo journal ([[Undo and the journal]]);
-- plugins you installed, under `%LOCALAPPDATA%\Lorewright\plugins` ([[Packages]]);
+- on Windows, the undo journal ([[Undo and the journal]]). On Linux it is in
+  `~/.local/share/Lorewright/journal`;
 - crash logs.
+
+Plugins you installed are beside it, in `%LOCALAPPDATA%\Lorewright\plugins` on Windows and
+`~/.local/share/Lorewright/plugins` on Linux ([[Packages]]).
 
 Nothing here is ever written into a vault, and `.obsidian` is never read.
 
