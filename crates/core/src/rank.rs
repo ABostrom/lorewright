@@ -408,7 +408,6 @@ mod tests {
 
     /// The names a search gives: of the notes with a line, then of the near ones.
     fn names(v: &Vault, query: &str) -> (Vec<String>, Vec<String>) {
-        // Only what is in memory: these notes have no files, so `search` finds no line in them.
         let found = find(v, &Index::new(v, true), query, 10, &|_| true);
         let of = |hits: &[Hit]| hits.iter().map(|h| v.notes[h.note].stem.clone()).collect();
         (of(&found.lines), of(&found.close))
@@ -472,13 +471,13 @@ mod tests {
         let v = vault(&[("Harbour.md", "Boats.\n"), ("Inn.md", "Ale by the lighthouse.\n")]);
         assert_eq!(names(&v, "harbuor").1, ["Harbour"]);
         assert_eq!(names(&v, "lightouse").1, ["Inn"]);
-        assert_eq!(names(&v, "lighth").1, ["Inn"]);
+        assert_eq!(names(&v, "lighth").0, ["Inn"]);
         assert!(names(&v, "zeppelin").1.is_empty());
         // Not a slip for "the", which says nothing.
         assert!(names(&v, "thew").1.is_empty());
         assert!(names(&v, "").1.is_empty());
         // Nothing but common words is still a question.
-        assert_eq!(names(&v, "by the").1, ["Inn"]);
+        assert_eq!(names(&v, "the by of").1, ["Inn"]);
     }
 
     #[test]

@@ -17,21 +17,25 @@ type Res = Result<String, String>;
 
 pub fn commands() -> Vec<Command> {
     vec![
-        Command::new("refs", "<note> [--depth n] [--where q | --view v] [--limit n]: who links to it, by field, with the sentence for each mention; --depth 2+ follows who links to those", &run_refs).help(concat!(
+        Command::new("refs", "<note> [<note>...] [--depth n] [--where q | --view v] [--limit n] [--names]: who links to it, by field, with the sentence for each mention; several notes: who links to all of them; --depth 2+ follows who links to those", &run_refs).help(concat!(
                 "Arguments:\n",
                 "  <note>        the note being referred to\n",
+                "  <note>...     with more than one, only the notes that link to every one of them\n",
                 "Options:\n",
                 "  --depth n     1 (default): who links to it; 2 or 3: also who links to those\n",
                 "  --where q     list only referrers this query matches (the walk still goes through anything)\n",
                 "  --view v      the same, with a saved view\n",
-                "  --limit n     at most n referrers (default 200)\n",
+                "  --limit n     at most n referrers (default 200, 0 for all)\n",
+                "  --names       only their names, one a line and all of them: the cheapest answer to read\n",
                 "Field links come grouped by field; each text mention is quoted with its sentence and heading.\n",
                 "The quickest way to learn what the vault says about something.\n",
                 "Examples:\n",
                 "  lorewright refs Greyvale\n",
+                "  lorewright refs Greyvale --names\n",
+                "  lorewright refs Greyvale \"House Vey\" --names\n",
                 "  lorewright refs Greyvale --depth 2 --where character --json"
             )),
-        Command::new("around", "<note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]: every note within n steps, by distance and trait", &run_around).help(concat!(
+        Command::new("around", "<note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n] [--names]: every note within n steps, by distance and trait", &run_around).help(concat!(
                 "Arguments:\n",
                 "  <note>            where to start\n",
                 "Options:\n",
@@ -41,11 +45,12 @@ pub fn commands() -> Vec<Command> {
                 "  --fields a,b      walk only these fields (`text` = links in the body)\n",
                 "  --no-text         don't walk links in the body\n",
                 "  --through-hubs    also walk through hub notes (realm, continent...)\n",
-                "  --limit n         at most n notes (default 300)\n",
+                "  --limit n         at most n notes (default 300, 0 for all)\n",
+                "  --names           only their names, one a line and all of them, nearest first\n",
                 "Notes tied by frontmatter fields all the way come first; those reached through some\n",
                 "note's text are listed after them as \"through text\" (looser ties).\n",
                 "Examples:\n",
-                "  lorewright around \"Lord Ashen\" --depth 2 --where character\n",
+                "  lorewright around \"Lord Ashen\" --depth 2 --where character --names\n",
                 "  lorewright around \"Millford\" --fields province,inside --json"
             )),
         Command::new("chains", "<a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]: the ways a and b are linked, shortest first, quoting text links", &run_chains).help(concat!(
@@ -65,14 +70,16 @@ pub fn commands() -> Vec<Command> {
                 "  lorewright chains \"Lord Ashen\" \"Millford\"\n",
                 "  lorewright chains \"Lord Ashen\" \"Millford\" --no-text --max 3 --json"
             )),
-        Command::new("find", "<words> [--where q | --view v] [--limit n] [--body]: every line holding all the words, best notes first, with its heading; if no line has them all, the notes that come nearest", &run_find).help(concat!(
+        Command::new("find", "<words> [--where q | --view v] [--limit n] [--body] [--names] [--regex]: every line holding all the words, best notes first, with its heading; if no line has them all, the notes that come nearest", &run_find).help(concat!(
                 "Arguments:\n",
                 "  <words>       words to find in a line, case ignored (\"salt road\" in quotes: a whole phrase)\n",
                 "Options:\n",
                 "  --where q     only in notes this query matches\n",
                 "  --view v      the same, with a saved view\n",
                 "  --body        only the text, not frontmatter fields\n",
-                "  --limit n     at most n lines (default 60)\n",
+                "  --limit n     at most n lines (default 60, 0 for all)\n",
+                "  --names       only the names of the notes with such a line, one a line and all of them\n",
+                "  --regex       the words are one regular expression, tried on each line (case ignored)\n",
                 "Lines come grouped by note, the best match first, each under the heading it sits beneath; a\n",
                 "frontmatter hit shows as its field. Apostrophes don't matter: larks finds Lark's. When no\n",
                 "line has all the words, up to ten notes that come nearest follow instead (`close` in the\n",
@@ -83,13 +90,15 @@ pub fn commands() -> Vec<Command> {
                 "  lorewright find \"salt road\"\n",
                 "  lorewright find toll bridge --where settlement\n",
                 "  lorewright find ferry --body --json\n",
+                "  lorewright find \"salt road\" --names\n",
+                "  lorewright find --regex \"built in 1[0-9]{3}\"\n",
                 "  lorewright find who betrayed the reeve"
             )),
     ]
 }
 
 const VALUED: &[&str] = &["depth", "where", "view", "limit", "fields", "max", "len", "avoid"];
-const SWITCHES: &[&str] = &["no-text", "through-hubs", "short", "body"];
+const SWITCHES: &[&str] = &["no-text", "through-hubs", "short", "body", "names", "regex"];
 
 /// Split words into plain arguments, `--flag value` options and `--switch`es.
 fn parse<'a>(
@@ -101,6 +110,10 @@ fn parse<'a>(
     let mut opts = BTreeMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if a == "--" {
+            plain.extend(it.by_ref().map(String::as_str));
+            break;
+        }
         let Some(f) = a.strip_prefix("--") else {
             plain.push(a.as_str());
             continue;
@@ -131,8 +144,32 @@ fn number(o: &BTreeMap<&str, &str>, f: &str, default: usize, usage: &str) -> Res
         .unwrap_or(Ok(default))
 }
 
-fn note(v: &Vault, name: &str) -> Result<usize, String> {
-    walk::find(v, name).ok_or_else(|| format!("no note called '{name}'"))
+/// `--limit n`, where 0 is all of them. With `--names` that is what it is unless it is given: a list
+/// of names is read as the whole answer.
+fn limit(o: &BTreeMap<&str, &str>, default: usize, usage: &str) -> Result<usize, String> {
+    let default = if o.contains_key("names") { 0 } else { default };
+    Ok(match number(o, "limit", default, usage)? {
+        0 => usize::MAX,
+        n => n,
+    })
+}
+
+/// The answer to `--names`: each name once, in the order found, one a line or as a JSON list.
+fn names_only(cx: &CommandCx, notes: impl IntoIterator<Item = usize>, limit: usize) -> String {
+    let mut seen = BTreeSet::new();
+    let all: Vec<&str> = (notes.into_iter())
+        .filter(|i| seen.insert(*i))
+        .map(|i| name(cx.vault, i))
+        .collect();
+    if all.len() > limit {
+        cx.warn(format!("{limit} of {}: --limit 0 for all", all.len()));
+    }
+    let shown = &all[..all.len().min(limit)];
+    if cx.json {
+        json!(shown).to_string()
+    } else {
+        shown.join("\n")
+    }
 }
 
 /// `--where` and `--view` as one test on a note; `None` when neither was given.
@@ -156,11 +193,12 @@ fn narrowing(cx: &CommandCx, o: &BTreeMap<&str, &str>) -> Result<Option<(String,
         return Ok(None);
     }
     let text = parts.join(" && ");
-    let e = query::parse(&text)?;
-    Ok(Some((text, e)))
+    let plan = query::plan(query::parse(&text)?, cx.vault, cx.schema);
+    plan.doubts.into_iter().for_each(|d| cx.warn(d));
+    Ok(Some((text, plan.expr)))
 }
 
-fn walk_of(v: &Vault, o: &BTreeMap<&str, &str>) -> Result<Walk, String> {
+fn walk_of(cx: &CommandCx, o: &BTreeMap<&str, &str>) -> Result<Walk, String> {
     let mut w = Walk::all();
     w.text = !o.contains_key("no-text");
     w.through_hubs = o.contains_key("through-hubs");
@@ -174,7 +212,7 @@ fn walk_of(v: &Vault, o: &BTreeMap<&str, &str>) -> Result<Walk, String> {
     }
     if let Some(a) = o.get("avoid") {
         for name in a.split(',').filter(|x| !x.trim().is_empty()) {
-            w.avoid.insert(note(v, name)?);
+            w.avoid.insert(cx.find(name)?);
         }
     }
     Ok(w)
@@ -197,13 +235,20 @@ fn fields_json(fs: &[String]) -> Json {
 }
 
 fn run_refs(cx: &CommandCx, args: &[String]) -> Res {
-    let usage = "usage: lorewright refs <note> [--depth n] [--where q | --view v] [--limit n]";
-    let (p, o) = parse(args, &["depth", "where", "view", "limit"], usage)?;
-    let [target] = p[..] else { return Err(usage.into()) };
+    let usage =
+        "usage: lorewright refs <note> [<note>...] [--depth n] [--where q | --view v] [--limit n] [--names]";
+    let (p, o) = parse(args, &["depth", "where", "view", "limit", "names"], usage)?;
+    let [target, others @ ..] = &p[..] else {
+        return Err(usage.into());
+    };
     let v = cx.vault;
-    let to = note(v, target)?;
+    let to = cx.find(target)?;
+    let others: Vec<usize> = others.iter().map(|n| cx.find(n)).collect::<Result<_, _>>()?;
     let depth = number(&o, "depth", 1, usage)?.max(1);
-    let limit = number(&o, "limit", 200, usage)?;
+    if depth > 1 && !others.is_empty() {
+        return Err("--depth follows the links to one note, not to several".into());
+    }
+    let limit = limit(&o, 200, usage)?;
     let narrow = narrowing(cx, &o)?;
     let keep = |i: usize| {
         narrow
@@ -211,9 +256,16 @@ fn run_refs(cx: &CommandCx, args: &[String]) -> Res {
             .is_none_or(|(_, e)| query::matches(e, &v.notes[i], cx.schema))
     };
     let l = Links::of(v);
+    if o.contains_key("names") && depth == 1 {
+        let mut from: Vec<usize> = (l.inc(to))
+            .filter(|&i| others.iter().all(|&t| l.points(i, t)) && keep(i))
+            .collect();
+        from.sort_by_cached_key(|&i| name(v, i).to_lowercase());
+        return Ok(names_only(cx, from, limit));
+    }
     let direct: Vec<walk::Ref> = walk::refs(v, &l, to)
         .into_iter()
-        .filter(|r| keep(r.from))
+        .filter(|r| others.iter().all(|&t| l.points(r.from, t)) && keep(r.from))
         .collect();
     let further: Vec<Reach> = if depth > 1 {
         walk::ref_chains(v, &l, to, depth, &Walk::all())
@@ -223,6 +275,10 @@ fn run_refs(cx: &CommandCx, args: &[String]) -> Res {
     } else {
         Vec::new()
     };
+    if o.contains_key("names") {
+        let all = (direct.iter().map(|r| r.from)).chain(further.iter().map(|r| r.i));
+        return Ok(names_only(cx, all, limit));
+    }
     if cx.json {
         let refs: Vec<Json> = direct
             .iter()
@@ -237,16 +293,19 @@ fn run_refs(cx: &CommandCx, args: &[String]) -> Res {
                        "dist": r.dist, "via": name(v, r.via)})
             }))
             .collect();
-        return Ok(
-            json!({"note": name(v, to), "narrowed_by": narrow.map(|n| n.0), "refs": refs}).to_string(),
-        );
+        return Ok({
+            let mut j = json!({"note": name(v, to), "narrowed_by": narrow.map(|n| n.0), "refs": refs});
+            if !others.is_empty() {
+                j["and"] = json!(others.iter().map(|&t| name(v, t)).collect::<Vec<_>>());
+            }
+            j.to_string()
+        });
     }
-    let mut out = format!(
-        "{}: linked from {} note{}",
-        labelled(v, to),
-        direct.len(),
-        plural(direct.len())
-    );
+    let mut all = labelled(v, to);
+    for &t in &others {
+        all.push_str(&format!(" and {}", labelled(v, t)));
+    }
+    let mut out = format!("{all}: linked from {} note{}", direct.len(), plural(direct.len()));
     if let Some((q, _)) = &narrow {
         out.push_str(&format!(" matching {q}"));
     }
@@ -301,7 +360,7 @@ fn run_refs(cx: &CommandCx, args: &[String]) -> Res {
 }
 
 fn run_around(cx: &CommandCx, args: &[String]) -> Res {
-    let usage = "usage: lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n]";
+    let usage = "usage: lorewright around <note> [--depth n] [--where q | --view v] [--fields a,b] [--no-text] [--through-hubs] [--limit n] [--names]";
     let (p, o) = parse(
         args,
         &[
@@ -312,21 +371,22 @@ fn run_around(cx: &CommandCx, args: &[String]) -> Res {
             "no-text",
             "through-hubs",
             "limit",
+            "names",
         ],
         usage,
     )?;
     let [centre] = p[..] else { return Err(usage.into()) };
     let v = cx.vault;
-    let c = note(v, centre)?;
+    let c = cx.find(centre)?;
     let depth = number(&o, "depth", 1, usage)?.max(1);
-    let limit = number(&o, "limit", 300, usage)?;
+    let limit = limit(&o, 300, usage)?;
     let narrow = narrowing(cx, &o)?;
     let keep = |i: usize| {
         narrow
             .as_ref()
             .is_none_or(|(_, e)| query::matches(e, &v.notes[i], cx.schema))
     };
-    let w = walk_of(v, &o)?;
+    let w = walk_of(cx, &o)?;
     let l = Links::of(v);
     let all = walk::around(v, &l, c, depth, &w);
     let hubs: Vec<&str> = all
@@ -335,6 +395,15 @@ fn run_around(cx: &CommandCx, args: &[String]) -> Res {
         .map(|r| name(v, r.i))
         .collect();
     let shown: Vec<&Reach> = all.iter().filter(|r| keep(r.i)).collect();
+    if o.contains_key("names") {
+        if !hubs.is_empty() {
+            cx.warn(format!(
+                "not walked through (--through-hubs): {}",
+                hubs.join(", ")
+            ));
+        }
+        return Ok(names_only(cx, shown.iter().map(|r| r.i), limit));
+    }
     if cx.json {
         let notes: Vec<Json> = shown
             .iter()
@@ -426,12 +495,32 @@ fn run_chains(cx: &CommandCx, args: &[String]) -> Res {
     )?;
     let [a, b] = p[..] else { return Err(usage.into()) };
     let v = cx.vault;
-    let (a, b) = (note(v, a)?, note(v, b)?);
+    let (a, b) = (cx.find(a)?, cx.find(b)?);
     let max = number(&o, "max", 5, usage)?.max(1);
     let len = number(&o, "len", 6, usage)?.max(1);
-    let w = walk_of(v, &o)?;
+    let w = walk_of(cx, &o)?;
     let l = Links::of(v);
     let found = walk::chains(v, &l, a, b, &w, max, len);
+    // The hubs are gone round because they join everything; when that hides a shorter way, say so.
+    let shorter = (!w.through_hubs)
+        .then(|| {
+            let w = Walk {
+                through_hubs: true,
+                ..w.clone()
+            };
+            let len = found.first().map_or(len, |f| f.len().saturating_sub(2));
+            walk::chains(v, &l, a, b, &w, 1, len).pop()
+        })
+        .flatten();
+    if let Some(s) = &shorter {
+        let by: Vec<&str> = s[1..s.len() - 1].iter().map(|&i| name(v, i)).collect();
+        cx.warn(format!(
+            "through a hub it is {} step{}, by way of {} (--through-hubs)",
+            s.len() - 1,
+            plural(s.len() - 1),
+            by.join(", ")
+        ));
+    }
     let hop_quote = |h: &Hop| -> Option<(usize, usize, String)> {
         if !h.text_only() {
             return None;
@@ -512,7 +601,7 @@ enum Place {
 }
 
 fn place(text: &str, line: usize) -> Place {
-    let mut in_fm = text.starts_with("---");
+    let mut in_fm = lorewright_core::note::split_frontmatter(text).0.is_some();
     let mut field = String::new();
     let mut heading = String::new();
     let mut fence = false;
@@ -548,16 +637,20 @@ fn place(text: &str, line: usize) -> Place {
 const CLOSE: usize = 10;
 
 fn run_find(cx: &CommandCx, args: &[String]) -> Res {
-    let usage = "usage: lorewright find <words> [--where q | --view v] [--limit n] [--body]";
-    let (p, o) = parse(args, &["where", "view", "limit", "body"], usage)?;
+    let usage =
+        "usage: lorewright find <words> [--where q | --view v] [--limit n] [--body] [--names] [--regex]";
+    let (p, o) = parse(args, &["where", "view", "limit", "body", "names", "regex"], usage)?;
     if p.is_empty() {
         return Err(usage.into());
     }
     // The shell has already taken the quotes off: a word with a space in it was a phrase.
+    let regex = o.contains_key("regex");
     let query: String = p
         .iter()
         .map(|w| {
-            if w.contains(char::is_whitespace) {
+            if regex || w.contains('"') {
+                w.to_string()
+            } else if w.contains(char::is_whitespace) {
                 format!("\"{w}\"")
             } else {
                 w.to_string()
@@ -566,7 +659,7 @@ fn run_find(cx: &CommandCx, args: &[String]) -> Res {
         .collect::<Vec<_>>()
         .join(" ");
     let v = cx.vault;
-    let limit = number(&o, "limit", 60, usage)?;
+    let limit = limit(&o, 60, usage)?;
     let body_only = o.contains_key("body");
     let narrow = narrowing(cx, &o)?;
     let keep = |i: usize| {
@@ -576,8 +669,28 @@ fn run_find(cx: &CommandCx, args: &[String]) -> Res {
     };
     let mut texts: BTreeMap<usize, String> = BTreeMap::new();
     let mut hits: Vec<(usize, usize, Place, String)> = Vec::new();
-    let index = rank::Index::new(v, !body_only);
-    let found = rank::find(v, &index, &query, limit.min(CLOSE), &keep);
+    let found = if regex {
+        let mut lines = lorewright_core::search::search_pattern(v, &query, !body_only)?;
+        lines.retain(|h| keep(h.note));
+        lines.sort_by_cached_key(|h| (name(v, h.note).to_lowercase(), h.note, h.line));
+        rank::Found {
+            lines,
+            ..Default::default()
+        }
+    } else {
+        let index = rank::Index::new(v, !body_only);
+        rank::find(v, &index, &query, limit.min(CLOSE), &keep)
+    };
+    if o.contains_key("names") {
+        let lines = found.lines.iter();
+        let lines = lines.filter(|h| !body_only || h.line >= v.notes[h.note].body_line);
+        let notes: Vec<usize> = lines.map(|h| h.note).collect();
+        if notes.is_empty() && !found.close.is_empty() {
+            let close: Vec<&str> = found.close.iter().map(|h| name(v, h.note)).collect();
+            cx.warn(format!("no line has all of that; nearest: {}", close.join(", ")));
+        }
+        return Ok(names_only(cx, notes, limit));
+    }
     for h in found.lines {
         let text =
             (texts.entry(h.note)).or_insert_with(|| v.read_file(&v.notes[h.note].rel).unwrap_or_default());

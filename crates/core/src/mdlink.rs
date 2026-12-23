@@ -31,7 +31,7 @@ pub fn md_links(text: &str) -> Vec<MdLink> {
     if !text.contains("](") {
         return Vec::new();
     }
-    if !text.contains('`') && !text.contains("~~~") {
+    if !crate::note::may_have_code(text) {
         return scan(text, 0);
     }
     let mut out = Vec::new();
@@ -193,10 +193,15 @@ pub fn leads_out(rel: &str, path: &str) -> bool {
 /// `text` with its links to the note `old` leading to `new`, a note in the same folder. None when
 /// it has no such link.
 pub fn renamed(text: &str, old: &str, new: &str) -> Option<String> {
+    relinked(text, new, |l| l.name.eq_ignore_ascii_case(old))
+}
+
+/// The same for the links that `ours` picks out.
+pub(crate) fn relinked(text: &str, new: &str, ours: impl Fn(&MdLink) -> bool) -> Option<String> {
     let mut out = String::new();
     let mut at = 0;
     for l in md_links(text) {
-        if !l.name.eq_ignore_ascii_case(old) {
+        if !ours(&l) {
             continue;
         }
         let dest = &text[l.dest.clone()];

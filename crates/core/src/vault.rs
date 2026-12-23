@@ -147,23 +147,26 @@ impl Vault {
         } else {
             root.to_path_buf()
         };
-        let mut notes = Vec::new();
-        // By name, as Windows lists them: other disks give files in any order, and lists of notes
-        // that say nothing of their own order would change with it.
-        let walker = WalkDir::new(&docs).sort_by_file_name();
-        let walker = walker.into_iter().filter_entry(|e| {
-            let name = e.file_name().to_string_lossy();
-            match e.file_type().is_dir() {
-                true => e.depth() == 0 || !is_hidden(&name),
-                false => docs != root || e.depth() > 1 || !FOR_AGENTS.contains(&name.as_ref()),
-            }
-        });
+        let mut paths = Vec::new();
+        // In the order of their names and not the disk's: which of two notes with one name comes first
+        // must not hang on the computer.
+        let walker = WalkDir::new(&docs)
+            .sort_by_file_name()
+            .into_iter()
+            .filter_entry(|e| {
+                let name = e.file_name().to_string_lossy();
+                match e.file_type().is_dir() {
+                    true => e.depth() == 0 || !is_hidden(&name),
+                    false => docs != root || e.depth() > 1 || !FOR_AGENTS.contains(&name.as_ref()),
+                }
+            });
         for entry in walker.filter_map(Result::ok) {
             let p = entry.path();
             if entry.file_type().is_file() && p.extension().is_some_and(|x| x == "md") {
-                notes.push(Note::load(&docs, p)?);
+                paths.push(p.to_path_buf());
             }
         }
+        let notes = load_all(&docs, &paths)?;
         let mut by_stem: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, n) in notes.iter().enumerate() {
             by_stem.entry(n.stem.to_lowercase()).or_default().push(i);
@@ -256,32 +259,30 @@ impl Vault {
     /// Resolve a link target the way Obsidian does: an attachment by file name, else a note by name,
     /// narrowed by any path given.
     pub fn resolve(&self, target: &str) -> Option<Target> {
-        let t = target.replace('\\', "/");
-        let base = t.rsplit('/').next().unwrap_or(&t);
-        let ext = match base.rfind('.') {
-            Some(i) if i > 0 => base[i..].to_lowercase(),
-            _ => String::new(),
-        };
+        let base = target.rsplit(['/', '\\']).next().unwrap_or(target);
+        let mut key = base.to_lowercase();
         // A dot in the name is not always an extension: `[[v1.2.0]]` or `[[Dr. Vel]]` name notes.
         // An attachment by that file name wins, as in Obsidian; otherwise look for a note.
-        if !ext.is_empty() && ext != ".md" && self.files.contains(&base.to_lowercase()) {
+        if key.rfind('.').is_some_and(|i| i > 0 && &key[i..] != ".md") && self.files.contains(&key) {
             return Some(Target::File);
         }
-        let key = base.strip_suffix(".md").unwrap_or(base).to_lowercase();
-        let hits = self.by_stem.get(&key)?;
-        if t.contains('/') {
-            let want = t.to_lowercase();
-            let want = want.strip_suffix(".md").unwrap_or(&want).to_string();
-            hits.iter()
-                .copied()
-                .find(|&i| {
-                    let rel = self.notes[i].rel.to_lowercase();
-                    rel.strip_suffix(".md").unwrap_or(&rel).ends_with(&want)
-                })
-                .map(Target::Note)
-        } else {
-            hits.first().copied().map(Target::Note)
+        if base.ends_with(".md") {
+            key.truncate(key.len() - ".md".len());
         }
+        let hits = self.by_stem.get(&key)?;
+        if base.len() == target.len() {
+            return hits.first().copied().map(Target::Note);
+        }
+        let want = target.replace('\\', "/").to_lowercase();
+        let want = want.strip_suffix(".md").unwrap_or(&want);
+        hits.iter()
+            .copied()
+            .find(|&i| {
+                let rel = self.notes[i].rel.to_lowercase();
+                let rest = rel.strip_suffix(".md").unwrap_or(&rel).strip_suffix(want);
+                rest.is_some_and(|r| r.is_empty() || r.ends_with('/') || want.starts_with('/'))
+            })
+            .map(Target::Note)
     }
 
     /// Notes a frontmatter field links to.
@@ -407,34 +408,122 @@ impl Vault {
         out
     }
 
+    /// Hand `with` each note that note `i` links to, in its frontmatter and then its text, once for
+    /// every link.
+    pub fn each_linked(&self, i: usize, mut with: impl FnMut(usize)) {
+        let n = &self.notes[i];
+        let texts = n.meta.iter().map(|(_, v)| v.as_str()).chain([n.body.as_str()]);
+        for text in texts {
+            self.each_linked_in(i, text, &mut with);
+        }
+    }
+
+    /// Hand `with` each note that a piece of note `i`'s text links to, once for every link.
+    pub fn each_linked_in(&self, i: usize, text: &str, mut with: impl FnMut(usize)) {
+        crate::note::each_wikilink(text, |t| {
+            if let Some(Target::Note(j)) = self.resolve(t) {
+                with(j);
+            }
+        });
+        for l in crate::mdlink::md_links(text) {
+            if let Some(j) = self.led_to(i, &l) {
+                with(j);
+            }
+        }
+    }
+
+    /// The note that a Markdown link in note `i` leads to. Its folders tell apart notes with one name,
+    /// read from the note's own folder first; where they lead nowhere, the name alone finds it.
+    pub(crate) fn led_to(&self, i: usize, link: &crate::mdlink::MdLink) -> Option<usize> {
+        let hits = self.by_stem.get(&link.name.to_lowercase())?;
+        if hits.len() < 2 {
+            return hits.first().copied();
+        }
+        let rel = &self.notes[i].rel;
+        let mut at: Vec<&str> = rel.split('/').collect();
+        at.pop();
+        let mut rest: Vec<&str> = Vec::new();
+        for part in link.path.split(['/', '\\']) {
+            match part {
+                "" | "." => {}
+                ".." => _ = at.pop(),
+                p => rest.push(p),
+            }
+        }
+        let folders = rest.len();
+        let shorter: Vec<String> = (0..folders).map(|k| rest[k..].join("/")).collect();
+        let rest = rest.join("/");
+        let from_here = at
+            .into_iter()
+            .chain([rest.as_str()])
+            .collect::<Vec<_>>()
+            .join("/");
+        let ends = |j: usize, path: &str| {
+            let rel = self.notes[j].rel.to_lowercase();
+            let before = rel.strip_suffix(&path.to_lowercase());
+            before.is_some_and(|b| b.is_empty() || b.ends_with('/'))
+        };
+        let exact = hits
+            .iter()
+            .find(|&&j| self.notes[j].rel.eq_ignore_ascii_case(&from_here));
+        // `../docs/Y/Bell.md` goes by the folder the notes are in, which is no part of their paths.
+        let named = || {
+            shorter
+                .iter()
+                .find_map(|path| hits.iter().find(|&&j| ends(j, path)))
+        };
+        exact.or_else(named).or(hits.first()).copied()
+    }
+
     /// Notes whose frontmatter or body links to note `i`.
     pub fn backlinks(&self, i: usize) -> Vec<usize> {
-        let mut out = Vec::new();
-        for (j, n) in self.notes.iter().enumerate() {
-            if j == i {
-                continue;
-            }
-            let mut hit = false;
-            for (_, v) in &n.meta {
-                if crate::note::links(v)
-                    .iter()
-                    .any(|t| self.resolve(t) == Some(Target::Note(i)))
-                {
-                    hit = true;
-                    break;
+        (0..self.notes.len())
+            .filter(|&j| {
+                let mut hit = false;
+                if j != i {
+                    self.each_linked(j, |to| hit |= to == i);
                 }
-            }
-            if !hit {
-                hit = crate::note::links(&n.body)
-                    .iter()
-                    .any(|t| self.resolve(t) == Some(Target::Note(i)));
-            }
-            if hit {
-                out.push(j);
-            }
+                hit
+            })
+            .collect()
+    }
+
+    /// For each note, whether any other note links to it: [`Vault::backlinks`] for all of them, in
+    /// one pass.
+    pub fn linked_to(&self) -> Vec<bool> {
+        let mut out = vec![false; self.notes.len()];
+        for i in 0..self.notes.len() {
+            self.each_linked(i, |to| out[to] |= to != i);
         }
         out
     }
+}
+
+/// The notes at `paths`, in that order. A big vault is read by several threads: every command starts
+/// here, so this is most of what a short one costs.
+fn load_all(docs: &Path, paths: &[PathBuf]) -> std::io::Result<Vec<Note>> {
+    let threads = match std::thread::available_parallelism() {
+        Ok(n) if !cfg!(target_family = "wasm") => n.get().min(8).min(paths.len() / 250),
+        _ => 1,
+    };
+    if threads < 2 {
+        return paths.iter().map(|p| Note::load(docs, p)).collect();
+    }
+    let read = |part: &[PathBuf]| -> std::io::Result<Vec<Note>> {
+        part.iter().map(|p| Note::load(docs, p)).collect()
+    };
+    let parts: Vec<std::io::Result<Vec<Note>>> = std::thread::scope(|s| {
+        let parts = paths.chunks(paths.len().div_ceil(threads));
+        let running: Vec<_> = parts.map(|part| s.spawn(move || read(part))).collect();
+        let done = running.into_iter().map(|t| t.join());
+        done.map(|r| r.unwrap_or_else(|why| std::panic::resume_unwind(why)))
+            .collect()
+    });
+    let mut notes = Vec::with_capacity(paths.len());
+    for part in parts {
+        notes.extend(part?);
+    }
+    Ok(notes)
 }
 
 /// Why `name` can't be a note's name, if it can't: it must work as a file name on Windows,
@@ -569,14 +658,20 @@ fn edit_distance(a: &str, b: &str) -> usize {
     if a.len().abs_diff(b.len()) > 3 {
         return usize::MAX;
     }
+    let mut before: Vec<usize> = Vec::new();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
         let mut cur = vec![i + 1];
         for (j, cb) in b.iter().enumerate() {
             let sub = prev[j] + usize::from(ca != cb);
-            cur.push(sub.min(prev[j + 1] + 1).min(cur[j] + 1));
+            let mut least = sub.min(prev[j + 1] + 1).min(cur[j] + 1);
+            // Two letters the wrong way round are one slip.
+            if i > 0 && j > 0 && *ca == b[j - 1] && a[i - 1] == *cb {
+                least = least.min(before[j - 1] + 1);
+            }
+            cur.push(least);
         }
-        prev = cur;
+        before = std::mem::replace(&mut prev, cur);
     }
     prev[b.len()]
 }
@@ -608,6 +703,34 @@ mod closest_tests {
 #[cfg(test)]
 mod resolve_tests {
     use super::{Target, Vault};
+
+    #[test]
+    fn a_markdown_link_reads_its_folders_where_two_notes_share_a_name() {
+        let d = tempfile::tempdir().unwrap();
+        for (rel, text) in [
+            ("A/Vel.md", ""),
+            ("B/Vel.md", ""),
+            ("AB/Vel.md", ""),
+            ("One.md", "[x](B/Vel.md)"),
+            ("B/Near.md", "[x](Vel.md) and [y](../A/Vel.md)"),
+            ("Two.md", "[[B/Vel]]"),
+            ("Lost.md", "[x](docs/elsewhere/Near.md)"),
+        ] {
+            let p = d.path().join("docs").join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+        let v = Vault::open(d.path()).unwrap();
+        let to = |rel: &str| {
+            let mut out: Vec<&str> = Vec::new();
+            v.each_linked(v.index_of(rel).unwrap(), |j| out.push(&v.notes[j].rel));
+            out
+        };
+        assert_eq!(to("One.md"), ["B/Vel.md"]);
+        assert_eq!(to("B/Near.md"), ["B/Vel.md", "A/Vel.md"]);
+        assert_eq!(to("Two.md"), ["B/Vel.md"]);
+        assert_eq!(to("Lost.md"), ["B/Near.md"]);
+    }
 
     #[test]
     fn what_is_there_for_agents_is_not_a_note() {

@@ -686,7 +686,7 @@ impl GraphPanel {
 
     /// Every trait round the note with its count, hidden or not; click one to hide or show it.
     fn legend(&self, v: &Vault, c: usize) -> Node {
-        let linked = &self.links.adj[c];
+        let linked: Vec<usize> = self.links.near(c).collect();
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for &j in linked.iter().filter(|&&j| self.keeps(j)) {
             *counts.entry(first_trait(v, j)).or_default() += 1;
@@ -739,14 +739,13 @@ impl GraphPanel {
     /// Where every note goes: the open one, the notes linked to it round a circle, and the notes
     /// one step further round a wider one.
     fn dots(&self, v: &Vault, c: usize) -> Vec<Dot> {
-        let adj = &self.links.adj;
+        let near = |i: usize| self.links.near(i);
         let shown = |j: usize| self.keeps(j) && !self.hidden.contains(&first_trait(v, j));
         let on = |r: f64, a: f64| at(r * a.cos(), r * a.sin());
 
-        let mut inner: Vec<(String, usize)> = adj[c]
-            .iter()
-            .filter(|&&j| shown(j))
-            .map(|&j| (first_trait(v, j), j))
+        let mut inner: Vec<(String, usize)> = near(c)
+            .filter(|&j| shown(j))
+            .map(|j| (first_trait(v, j), j))
             .collect();
         inner.sort_by_cached_key(|(t, j)| (t.clone(), v.notes[*j].stem.to_lowercase()));
 
@@ -785,12 +784,7 @@ impl GraphPanel {
             // In the order of the notes that lead to them, so each sits near its own.
             let mut outer: Vec<(usize, usize)> = Vec::new();
             for &(_, j) in &inner {
-                outer.extend(
-                    adj[j]
-                        .iter()
-                        .filter(|&&k| shown(k) && seen.insert(k))
-                        .map(|&k| (j, k)),
-                );
+                outer.extend(near(j).filter(|&k| shown(k) && seen.insert(k)).map(|k| (j, k)));
             }
             outer.truncate(OUTER_MAX);
             let step = TAU / outer.len().max(1) as f64;
@@ -808,13 +802,13 @@ impl GraphPanel {
     /// lights its own links, and brings out those the rings don't draw: to other notes in the
     /// picture that didn't lead to it.
     fn link_shapes(&self, v: &Vault, c: usize, dots: &[Dot]) -> Vec<Shape> {
-        let adj = &self.links.adj;
+        let near = |i: usize| self.links.near(i);
         let pos: BTreeMap<usize, Point> = dots.iter().map(|d| (d.i, d.at)).collect();
         let few = dots.iter().filter(|d| d.ring == 1).count() <= FIELD_LABELS_UPTO;
         // A hub's every link would bury the picture in words: then only its line to the middle.
         let busy: BTreeSet<usize> = pos
             .keys()
-            .filter(|&&i| adj[i].iter().filter(|k| pos.contains_key(k)).count() > FIELD_LABELS_UPTO)
+            .filter(|&&i| near(i).filter(|k| pos.contains_key(k)).count() > FIELD_LABELS_UPTO)
             .copied()
             .collect();
 
@@ -860,7 +854,7 @@ impl GraphPanel {
             }
         }
         for &a in pos.keys() {
-            for &b in adj[a].iter().filter(|b| a < **b && pos.contains_key(b)) {
+            for b in near(a).filter(|b| a < *b && pos.contains_key(b)) {
                 if drawn.insert((a, b)) {
                     add(a, b, 0);
                 }
@@ -941,11 +935,11 @@ impl GraphPanel {
                 out.push(name);
             }
 
-            let linked = self.links.adj[d.i].iter().filter(|k| shown.contains(k));
+            let linked = self.links.near(d.i).filter(|k| shown.contains(k));
             let spot = circle(d.at, radius)
                 .key(&n.rel)
                 .fill(format!("trait:{}", first_trait(v, d.i)))
-                .prop("near", keys(linked.map(|&k| &v.notes[k].rel)))
+                .prop("near", keys(linked.map(|k| &v.notes[k].rel)))
                 .prop("cursor", "pointer");
             // The open note has a ring round it, and the one pointed at gets one.
             if d.i == c {
