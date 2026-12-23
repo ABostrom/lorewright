@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use lorewright_core::note::shorten;
 use lorewright_drawing::layout::{Chart, End, Group, Node, Rect, Tie, Way};
 use lorewright_drawing::text;
 use lorewright_panel::Point;
@@ -56,6 +57,8 @@ pub struct Line {
     /// Drawn only while an end is pointed at or chosen.
     pub quiet: bool,
     pub points: Vec<Point>,
+    /// The middle of its words, where the layout has kept room for them.
+    pub words: Option<Point>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -87,7 +90,7 @@ impl Plan {
         self.frames
             .extend(p.frames.into_iter().map(|(g, r)| (g, moved(r))));
         self.lines.extend(p.lines.into_iter().map(|mut l| {
-            for at in &mut l.points {
+            for at in l.points.iter_mut().chain(&mut l.words) {
                 at.x += x;
                 at.y += y;
             }
@@ -103,6 +106,7 @@ impl Plan {
             ends: Some((from, to)),
             quiet,
             points: facing(&a, &b),
+            words: None,
         })
     }
 
@@ -198,14 +202,14 @@ pub fn plan(systems: &Systems, facts: &[Fact], shown: &BTreeSet<usize>, mentions
         all: shown,
         frames: frames.collect(),
     };
-    let few = shown.all.len() <= FEW;
+    let few = shown.few();
     let whole = |way: Way| match few {
         true => packed(&shown.parts(shown.all, None), way),
         false => shown.by_frames(way),
     };
     let (down, right) = (whole(Way::Down), whole(Way::Right));
-    // Down, as most such maps are drawn, unless sideways shows it a good deal larger.
-    let mut out = match apparent(&right) * 1.25 < apparent(&down) {
+    // Down, as most such maps are drawn, unless sideways shows it larger.
+    let mut out = match apparent(&right) * 1.1 < apparent(&down) {
         true => right,
         false => down,
     };
@@ -270,6 +274,11 @@ impl Shown<'_> {
         self.all.contains(&t) && !within(s, self.framed(t)) && !within(t, self.framed(s))
     }
 
+    /// Few enough to be laid out as one, with room for the words on every arrow.
+    fn few(&self) -> bool {
+        self.all.len() <= FEW
+    }
+
     /// Who uses whom among `here`.
     fn ties(&self, here: &BTreeSet<usize>) -> Vec<(usize, usize)> {
         let uses = |&s: &usize| self.systems.all[s].uses.iter().map(move |&t| (s, t));
@@ -327,7 +336,11 @@ impl Shown<'_> {
         for &(from, to) in ties {
             if let (Some(a), Some(b)) = (end(from), end(to)) {
                 lines.push(Some((from, to, Kind::Uses)));
-                drawn.push(tie(a, b));
+                let why = systems.all[from].why.get(&to).filter(|_| self.few());
+                drawn.push(Tie {
+                    label: why.map_or((0., 0.), |w| room(&on_an_arrow(w))),
+                    ..tie(a, b)
+                });
                 joined.extend([from, to]);
             }
         }
@@ -426,6 +439,7 @@ impl Shown<'_> {
                         ends: Some((a, b)),
                         quiet: false,
                         points: facing(from, to),
+                        words: None,
                     });
                 }
             }
@@ -503,7 +517,7 @@ impl Shown<'_> {
 /// The room between a frame and what is in it, as the layout has it.
 const EDGE: f64 = 12.;
 
-fn whole(width: f64, height: f64) -> Rect {
+pub fn whole(width: f64, height: f64) -> Rect {
     Rect {
         x0: 0.,
         y0: 0.,
@@ -591,12 +605,16 @@ impl Part {
         let ties = self.chart.ties.iter().zip(&p.ties);
         let lines = self.lines.iter().zip(ties).filter_map(|(l, (tie, route))| {
             let (from, to, kind) = (*l)?;
-            let bends = through_the_gaps(&route.points, of(tie.from), of(tie.to), way, &rects);
+            let bends = match route.label {
+                Some(at) => past_the_words(&route.points, at, of(tie.from), of(tie.to), way),
+                None => through_the_gaps(&route.points, of(tie.from), of(tie.to), way, &rects),
+            };
             Some(Line {
                 kind,
                 ends: Some((from, to)),
                 quiet: false,
                 points: lorewright_drawing::curve(&bends),
+                words: route.label,
             })
         });
         let lines: Vec<Line> = lines.collect();
@@ -692,6 +710,59 @@ fn through_the_gaps(
         None => [*last, points[points.len() - 1]],
     });
     out
+}
+
+/// The same for a line with words on it: level where they are, so that they lie on it.
+fn past_the_words(
+    points: &[Point],
+    words: Point,
+    from: Option<Rect>,
+    to: Option<Rect>,
+    way: Way,
+) -> Vec<Point> {
+    let sideways = matches!(way, Way::Right | Way::Left);
+    let along = |r: Rect| if sideways { (r.x0, r.x1) } else { (r.y0, r.y1) };
+    let across = |r: Rect| match sideways {
+        true => (r.y0 + r.y1) / 2.,
+        false => (r.x0 + r.x1) / 2.,
+    };
+    let split = |p: Point| if sideways { (p.x, p.y) } else { (p.y, p.x) };
+    let point = |along: f64, across: f64| match sideways {
+        true => Point { x: along, y: across },
+        false => Point { x: across, y: along },
+    };
+    let [start, first, .., last, end] = points else {
+        return points.to_vec();
+    };
+    let out = from.map_or(split(*start), |r| (along(r).1, across(r)));
+    let into = to.map_or(split(*end), |r| (along(r).0, across(r)));
+    if out.0 >= into.0 {
+        return points.to_vec();
+    }
+    let (first, last, level) = (split(*first).0, split(*last).0, split(words).1);
+    vec![
+        point(out.0, out.1),
+        point(first, out.1),
+        point(first, level),
+        point(last, level),
+        point(last, into.1),
+        point(into.0, into.1),
+    ]
+}
+
+/// The words that fit on an arrow, in lines.
+pub fn on_an_arrow(why: &str) -> Vec<String> {
+    /// The most letters. The rest is in the arrow's tip and beside the map.
+    const MOST: usize = 40;
+    /// Longer ones go on in a second line.
+    const WIDE: f64 = 130.;
+    text::wrap(&shorten(why, MOST), SMALL, WIDE)
+}
+
+/// The room the words on an arrow take, with their edge.
+pub fn room(lines: &[String]) -> (f64, f64) {
+    let (wide, tall) = text::room(lines, SMALL);
+    (wide + 14., tall + 5.)
 }
 
 /// Whether a line with only level and upright stretches comes to a box, or too near it.

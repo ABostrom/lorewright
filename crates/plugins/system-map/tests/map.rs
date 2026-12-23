@@ -498,8 +498,12 @@ fn a_big_map_has_one_line_between_two_parts_and_the_rest_when_pointed_at() {
     }
     let notes: Vec<(&str, &str)> = notes.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     let w = World::of(&notes);
+    let page = w.root().join("docs/Systems/Core 0.md");
+    let text = std::fs::read_to_string(&page).unwrap() + "\n## Talks to\n\n- [[Ship 0]]: steers it\n";
+    std::fs::write(page, text).unwrap();
     w.on(|| {
         let mut d = w.panel();
+        assert_eq!(words(&d), [("steers it".to_string(), true)]);
         let count = |d: &Driver| {
             let (quiet, drawn): (Vec<_>, Vec<_>) = (d.shapes("map").into_iter())
                 .filter(|s| s.kind == "line")
@@ -516,6 +520,127 @@ fn a_big_map_has_one_line_between_two_parts_and_the_rest_when_pointed_at() {
         assert!((0.6..2.6).contains(&shape), "{shape}");
         // The chosen one's own lines stay: four it uses, four that use it.
         d.send(click("Core 0"));
+        assert_eq!(words(&d), [("steers it".to_string(), false)]);
         assert_eq!(count(&d), (18, 112));
+    });
+}
+
+/// Two groups that use each other, said in lists in the pages' text, and one system left out.
+fn talking() -> World {
+    let w = World::of(&[
+        (
+            "Systems/Weather",
+            "components: [system]\npart_of: World\ndepends_on: \"[[Tides]]\"",
+        ),
+        ("Systems/Tides", "components: [system]\npart_of: World"),
+        ("Systems/Harbour", "components: [system]\npart_of: Ashore"),
+        ("Systems/Quests", "components: [system]\npart_of: Ashore"),
+        ("Systems/Audio", "components: [system]"),
+    ]);
+    let write = |name: &str, body: &str| {
+        let file = w.root().join(format!("docs/Systems/{name}.md"));
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(file, text + body).unwrap();
+    };
+    write(
+        "Weather",
+        "
+Unlike [[Audio]], it has a list.
+
+## Talks to
+
+- **[[Harbour|The harbour]]**: tells **it** of `storms`,
+  and when [[Tides|the tide]] turns
+- [[Tides]] - asks how high the water is
+- never calls [[Audio]]
+- [[Nobody]]: isn't a page
+
+```
+- [[Audio]]: only an example
+```
+
+## Later
+
+- [[Quests]]: may ask one day
+",
+    );
+    write(
+        "Harbour",
+        "\n## talks to\n\n* [[Tides]], [[Weather]] and [[Quests]]: opens and shuts\n",
+    );
+    w
+}
+
+/// The words on the arrows, and whether they wait until one end is pointed at.
+fn words(d: &Driver) -> Vec<(String, bool)> {
+    let all = d.shapes("map").into_iter().filter(|s| s.kind == "label");
+    all.filter(|s| !s.props.texts("near").is_empty() && s.key.is_empty())
+        .map(|s| (s.text.clone(), s.props.flag("only-near")))
+        .collect()
+}
+
+#[test]
+fn a_list_on_a_page_says_what_it_uses_and_why() {
+    let w = talking();
+    w.on(|| {
+        let json: serde_json::Value = serde_json::from_str(&w.try_run(&["Weather"], true).unwrap()).unwrap();
+        assert_eq!(json["uses"], serde_json::json!(["Harbour", "Tides"]));
+        assert_eq!(
+            json["why"],
+            serde_json::json!({
+                "Harbour": "tells it of storms, and when the tide turns",
+                "Tides": "asks how high the water is",
+            })
+        );
+        assert_eq!(json["mentions"], serde_json::json!(["Audio", "Quests"]));
+        let whole = w.run(&["Tides"]);
+        let used_by = "Used by: Harbour (opens and shuts), Weather (asks how high the water is)";
+        assert!(whole.contains(used_by), "{whole}");
+        let chart = w.run(&["--mermaid"]);
+        assert!(chart.contains("-->|\"asks how high the water is\"| "), "{chart}");
+
+        // Every arrow has its words, cut where they are long and whole beside the map.
+        let mut d = w.panel();
+        let on_arrows: Vec<(String, bool)> = words(&d);
+        assert!(on_arrows.iter().all(|(_, quiet)| !quiet), "{on_arrows:?}");
+        assert_eq!(
+            on_arrows.iter().filter(|(t, _)| t == "opens and shuts").count(),
+            3
+        );
+        assert!(on_arrows.iter().any(|(t, _)| t.ends_with('…')));
+        d.send(click("Weather"));
+        assert!(d.shows("tells it of storms, and when the tide turns"));
+        assert!(d.shows("opens and shuts"));
+
+        w.set("talks-to", "Later");
+        let json: serde_json::Value = serde_json::from_str(&w.try_run(&["Weather"], true).unwrap()).unwrap();
+        assert_eq!(json["uses"], serde_json::json!(["Quests", "Tides"]));
+    });
+}
+
+#[test]
+fn a_system_with_no_links_and_groups_that_use_each_other_are_found() {
+    let w = talking();
+    w.on(|| {
+        let found = |kind: &str| -> Vec<(String, String)> {
+            let all = check::check(&w.vault(), &w.schema().unwrap());
+            let mine = all.iter().filter(|(k, _)| k.contains(kind));
+            mine.flat_map(|(_, f)| f.iter().map(|f| (f.rel.clone(), f.message.clone())))
+                .collect()
+        };
+        let alone = found("system with no links");
+        assert_eq!(alone.len(), 1, "{alone:?}");
+        assert_eq!(alone[0].0, "Systems/Audio.md");
+        // Off until it is asked for.
+        assert!(found("groups that use each other").is_empty());
+        std::fs::create_dir_all(w.root().join(".lorewright")).unwrap();
+        let rules = "[rules]\ngroups-that-use-each-other = \"warning\"\n";
+        std::fs::write(w.root().join(".lorewright/rules.toml"), rules).unwrap();
+        let groups = found("groups that use each other");
+        assert_eq!(groups.len(), 1, "{groups:?}");
+        assert_eq!(
+            groups[0].1,
+            "Ashore, World use each other: Harbour uses Tides, Weather uses Harbour"
+        );
     });
 }

@@ -18,7 +18,7 @@ use lorewright_plugin::config::{Setting, SettingKind};
 use lorewright_plugin::contract::Use;
 use lorewright_plugin::{CheckRule, Command, Info, Job, Kind, Plugin};
 
-use model::{DEPENDS_ON, Fields, PART_OF, Systems};
+use model::{DEPENDS_ON, Fields, PART_OF, Systems, TALKS_TO};
 
 pub struct SystemMap;
 
@@ -65,7 +65,7 @@ impl Plugin for SystemMap {
     }
 
     fn check_rules(&self) -> Vec<&'static dyn CheckRule> {
-        vec![&Circles]
+        vec![&Circles, &Alone, &GroupCircles]
     }
 
     fn settings(&self) -> Vec<Setting> {
@@ -75,6 +75,8 @@ impl Plugin for SystemMap {
             ),
             Setting::new("depends-on", "Fields for what a system uses", SettingKind::Text, DEPENDS_ON)
                 .help("fields that link to other systems, with commas between: each link is an arrow"),
+            Setting::new("talks-to", "Headings for what a system uses, and why", SettingKind::Text, TALKS_TO)
+                .help("a list under one says it line by line, `- [[Tides]]: asks how high the water is`: an arrow with words on it"),
             Setting::new("part-of", "Field for what a system belongs to", SettingKind::Text, PART_OF)
                 .help("a link to a bigger system or another page, or a plain word: a frame on the map"),
         ]
@@ -102,6 +104,66 @@ impl Rule for Circles {
         for i in systems.circles {
             let why = format!("{} leads back to this note", fields.part_of);
             out.push(Finding::new(&cx.vault.notes[i].rel, why));
+        }
+    }
+}
+
+/// A system that uses nothing and that nothing uses.
+struct Alone;
+
+impl Rule for Alone {
+    fn kind(&self) -> &'static str {
+        "system with no links"
+    }
+
+    fn default_level(&self) -> Level {
+        Level::Warning
+    }
+
+    fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        // A setting that can't be read is told once, by the rule above.
+        let Ok(systems) = Systems::read(cx.vault, Some(cx.schema), &Fields::set()) else {
+            return;
+        };
+        // Where no page says what it uses, there is nothing to be left out of.
+        if !systems.says_uses() {
+            return;
+        }
+        for s in &systems.all {
+            if s.uses.is_empty() && s.used_by.is_empty() && s.holds.is_none() {
+                let why = "it says nothing of what it uses, and no other system says it uses this one";
+                out.push(Finding::new(&s.note, why));
+            }
+        }
+    }
+}
+
+/// Groups that use each other, so that none can be changed or understood without the rest.
+struct GroupCircles;
+
+impl Rule for GroupCircles {
+    fn kind(&self) -> &'static str {
+        "groups that use each other"
+    }
+
+    /// Many projects have such groups and are well as they are.
+    fn default_level(&self) -> Level {
+        Level::Off
+    }
+
+    fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
+        let Ok(systems) = Systems::read(cx.vault, Some(cx.schema), &Fields::set()) else {
+            return;
+        };
+        let name = |s: usize| &systems.all[s].name;
+        for round in systems.group_circles() {
+            let groups: Vec<&str> = (round.iter().map(|(g, _)| systems.groups[*g].name.as_str())).collect();
+            let steps = round
+                .iter()
+                .map(|(_, (s, t))| format!("{} uses {}", name(*s), name(*t)));
+            let steps: Vec<String> = steps.collect();
+            let why = format!("{} use each other: {}", groups.join(", "), steps.join(", "));
+            out.push(Finding::new(&systems.all[round[0].1.0].note, why));
         }
     }
 }
