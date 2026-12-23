@@ -254,9 +254,9 @@ await test("generates two villagers and locks them in", async () => {
   await clickText("household");
   // The button, not the words "lock it in" in the panel's first line.
   const top = (await waitFor("household")).y + 10;
-  await waitFor("Lock it in", 15000, { below: top });
+  await waitFor("Create notes", 15000, { below: top });
   // No screenshot here: each run draws new names.
-  await clickText("Lock it in", { below: top });
+  await clickText("Create notes", { below: top });
   const end = Date.now() + 8000;
   let after = before;
   while (Date.now() < end && after === before) { await sleep(300); after = readdirSync(join(vault, "docs", "Societies")).length; }
@@ -339,9 +339,9 @@ await test("shows a note's saved versions and puts one back", async () => {
   await openView("History");
   await clickText("This note");
   await clickText("First draft");
-  await waitFor("Put back");
+  await waitFor("Restore");
   await sleep(500);
-  await clickText("Put back");
+  await clickText("Restore");
   const end = Date.now() + 5000;
   while (Date.now() < end && readFileSync(file, "utf8").includes("ferry")) await sleep(200);
   assert(!readFileSync(file, "utf8").includes("ferry"), "the old version was never put back");
@@ -363,7 +363,7 @@ await test("right-click on selected words makes them a claim", async () => {
   key("shift+End");
   await sleep(300);
   x("click", "3");
-  await clickText("Make it a false claim");
+  await clickText("Mark as false claim");
   const end = Date.now() + 5000;
   while (Date.now() < end && !readFileSync(file, "utf8").includes("> [!claim] A market town")) await sleep(200);
   const text = readFileSync(file, "utf8");
@@ -476,10 +476,10 @@ await test("the History and Publish panels read git through the app", async () =
   await clickText("Greyvale", { before: 330 });
   await openView("History");
   await clickText("First draft", { right: 340 });
-  await waitFor("Put back", 15000, { right: 340 });
+  await waitFor("Restore", 15000, { right: 340 });
   await sleep(500);
   grab("desktop-new-history");
-  await clickText("Put back", { right: 340 });
+  await clickText("Restore", { right: 340 });
   const end = Date.now() + 5000;
   while (Date.now() < end && readFileSync(file, "utf8").includes("sank")) await sleep(200);
   assert(!readFileSync(file, "utf8").includes("sank"), "the old version was never put back");

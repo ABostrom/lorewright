@@ -30,6 +30,6 @@ Three tabs for the open note:
 
 ## Using it
 
-The **Narrow** box takes a query or a saved view: only matching notes are listed (the walk still
+The **Filter** box takes a query or a saved view: only matching notes are listed (the walk still
 passes through others). The [[Content Browser]]'s **Show in graph** fills it. Click a note to open
-it. See [[Trace how two notes are linked]].
+it. See [[Find links between two notes]].

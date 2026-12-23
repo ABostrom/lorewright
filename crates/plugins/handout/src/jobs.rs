@@ -31,10 +31,10 @@ pub struct Linked {
 
 pub fn jobs() -> Vec<Job> {
     vec![
-        Job::new(EXPORT, "Writing a handout", &|cx, json| {
+        Job::new(EXPORT, "Exporting a handout", &|cx, json| {
             export_note(cx, &read(json)?)
         }),
-        Job::new(EXPORT_LINKED, "Writing handout PDFs", &|cx, json| {
+        Job::new(EXPORT_LINKED, "Exporting handout PDFs", &|cx, json| {
             export_linked(cx, &read(json)?)
         }),
     ]

@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "The vault's conversations, and who is in them"
+summary: "The vault's conversations and their characters"
 area: "[[The command line]]"
 plugin: "[[Conversations]]"
 usage: "lorewright conversations [--with <who>]"
@@ -19,7 +19,7 @@ The vault's conversations, and who is in them.
 
 | Argument | What |
 |---|---|
-| `--with <who>` | Only those this person or group is in |
+| `--with <who>` | Only conversations with this person or group |
 %% help: end %%
 
 ## Examples

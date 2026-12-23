@@ -21,7 +21,7 @@ Work with one branching conversation.
 
 `lorewright conversation learns <note> [--who <who>]`
 
-What everybody has learned by the end, and what they missed.
+What each character learns and misses.
 
 | Argument | What |
 |---|---|
@@ -32,15 +32,15 @@ What everybody has learned by the end, and what they missed.
 
 `lorewright conversation new <title> [--present <who>] [--listening <who>] [--location <place>] [--part <name>]`
 
-Start a conversation: a note with who is there, and an empty first part.
+Create a conversation note with its characters and an empty first part.
 
 | Argument | What |
 |---|---|
-| `<title>` | What to call it |
+| `<title>` | The name |
 | `--present <who>` | Somebody who is there; give it again for another |
 | `--listening <who>` | Somebody who hears it without the others knowing; give it again for another |
-| `--location <place>` | Where it takes place |
-| `--part <name>` | What the first part is called (default Opening) |
+| `--location <place>` | The location |
+| `--part <name>` | The first part's name (default Opening) |
 
 *It changes the vault.*
 
@@ -48,7 +48,7 @@ Start a conversation: a note with who is there, and an empty first part.
 
 `lorewright conversation read <note> [--as <who>]`
 
-Every part: its lines, who hears each, what they give away, and the ways on.
+Every part, with its lines, their listeners, what they reveal, and the choices.
 
 | Argument | What |
 |---|---|

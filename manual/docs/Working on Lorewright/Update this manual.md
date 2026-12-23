@@ -9,7 +9,7 @@ uses:
   - "[[Code wiki]]"
   - "[[Types folder]]"
 ---
-# Keep this manual up to date
+# Update this manual
 
 ## Before you start
 

@@ -23,7 +23,7 @@ pub fn commands() -> Vec<Command> {
     vec![
         Command::new(
             "systems",
-            "[<note>] [--needs-work] [--where q] [--mermaid]: a project's systems, what each uses, and which are behind",
+            "[<note>] [--needs-work] [--where q] [--mermaid]: list a project's systems, their dependencies, and outdated pages",
             &run,
         )
         .group("System map")
@@ -31,8 +31,8 @@ pub fn commands() -> Vec<Command> {
     ]
 }
 
-/// The project's systems: what each belongs to and uses, how its page stands against its code, and how
-/// many tasks are open. With a note, all there is to know about that one.
+/// The project's systems, with their parents, dependencies, outdated pages and open tasks. With a note, the
+/// details of one system.
 #[derive(Parser)]
 #[command(
     name = "systems",

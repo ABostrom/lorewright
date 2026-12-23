@@ -628,7 +628,7 @@ def part_plugins():
 
     def tables():
         view("Table")
-        press("Pick a kind of note", box=(280, 90, 700, 125))
+        press("Choose a type", box=(280, 90, 700, 125))
         press("character", box=(280, 90, 700, 700))
         shot("tables")
         # A field typed in the table reaches its note.

@@ -25,7 +25,7 @@ pub fn spec() -> PanelSpec {
             said: String::new(),
         })
     })
-    .tip("Pages behind their code, and code no page covers")
+    .tip("Outdated pages, and code without a page")
     .icon("book-open")
 }
 
@@ -101,7 +101,7 @@ impl CodePanel {
         let open = note(&b.page.note).prop("text", b.page.name.as_str());
         let checked = button(format!("checked:{}", b.page.note), "Mark as checked")
             .small()
-            .tip("The page is right for the code as it is now: write today's commit in verified_at. Undo takes it back.");
+            .tip("Writes the current commit to verified_at");
         card([
             row([open, space().grow(), checked]),
             small(&about),
@@ -125,7 +125,7 @@ impl Panel for CodePanel {
             Some(Err(why)) => {
                 return column([
                     nothing(why).grow(),
-                    row([button("look", "Look again").small()]).pad(8.),
+                    row([button("look", "Refresh").small()]).pad(8.),
                 ])
                 .grow();
             }
@@ -149,7 +149,7 @@ impl Panel for CodePanel {
             "tab",
             &self.tab,
             [
-                tab("behind", named("Behind", now.behind.len()), [behind]),
+                tab("behind", named("Outdated", now.behind.len()), [behind]),
                 tab(
                     "uncovered",
                     named("Not covered", now.uncovered.len()),
@@ -162,7 +162,7 @@ impl Panel for CodePanel {
                 .style("small")
                 .muted(),
             space().grow(),
-            icon_button("look", "refresh-cw", "Look at the code again").disabled(self.reading),
+            icon_button("look", "refresh-cw", "Refresh").disabled(self.reading),
         ]);
         let said = (!self.said.is_empty()).then(|| text(&self.said).style("small").pad(8.));
         column([all.grow()].into_iter().chain(said).chain([foot.pad(8.)])).grow()

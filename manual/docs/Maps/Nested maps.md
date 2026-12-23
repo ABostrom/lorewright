@@ -4,7 +4,7 @@ status: done
 summary: A city's map inside the world map, a district's inside the city's
 area: "[[Maps]]"
 see_also:
-  - "[[Give a place its own map]]"
+  - "[[Add a map to a place]]"
 covers:
   - crates/plugins/map/data/src/atlas.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05

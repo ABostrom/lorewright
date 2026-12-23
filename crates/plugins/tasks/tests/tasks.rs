@@ -174,7 +174,7 @@ fn cards_stand_in_their_columns_the_most_pressing_first() {
             "saves",
             "Mira",
             "1/2",
-            "Waits for Draw the pier",
+            "Blocked by Draw the pier",
             "3 Feb 2020",
         ] {
             assert!(d.shows(shown), "{shown}");
@@ -344,7 +344,7 @@ fn an_open_card_can_be_changed_all_over() {
         let n = "Tasks/Fix the weather.md";
         // Its text, without the title or the lines to tick, and none from a block of code.
         assert!(d.shows("It is lost.") && !d.shows("# Fix the weather"));
-        assert!(d.shows("To tick off: 1 of 2"));
+        assert!(d.shows("Checklist: 1 of 2"));
         let boxes = (d.tree().walk())
             .filter(|n| n.kind == "checkbox")
             .map(|b| b.key.clone());
@@ -352,7 +352,7 @@ fn an_open_card_can_be_changed_all_over() {
         assert_eq!(boxes.len(), 2);
         d.set(&boxes[1], true);
         w.make(&mut d);
-        assert!(d.shows("To tick off: 2 of 2"));
+        assert!(d.shows("Checklist: 2 of 2"));
         d.set(&format!("priority:{n}"), "low");
         w.make(&mut d);
         d.set(&format!("field:due:{n}"), "2020-01-01");
@@ -371,7 +371,7 @@ fn an_open_card_can_be_changed_all_over() {
         ] {
             assert_eq!(text(&d, "Fix the weather", field), value, "{field}");
         }
-        assert!(d.shows("Waits for Name the pier"));
+        assert!(d.shows("Blocked by Name the pier"));
         // Leaving a box as it was changes nothing.
         d.set(&format!("field:due:{n}"), "2020-01-01");
         assert!(d.asked().is_empty());
@@ -491,7 +491,7 @@ fn a_block_says_which_columns_and_in_what_order() {
             ("wher: x", "did you mean “where”"),
         ] {
             let d = in_note(&w, wrong, "Old/Tide engine.md");
-            assert!(d.shows("This board can't be shown") && d.shows(why), "{wrong}");
+            assert!(d.shows("Can't show this board") && d.shows(why), "{wrong}");
         }
     });
 }

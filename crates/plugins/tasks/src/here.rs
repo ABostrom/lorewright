@@ -17,7 +17,7 @@ pub fn spec() -> PanelSpec {
     PanelSpec::new("tasks.here", "Page tasks", Dock::Right, &|_, _| {
         Box::new(HerePanel::default())
     })
-    .tip("What is still to be done on the open page")
+    .tip("Open tasks for the current page")
     .icon("list-todo")
     .keys(&UNDO)
     .slots(vec![Slot::new("Everything", Dock::Right).order(9)])
@@ -36,7 +36,7 @@ fn line(c: &Card) -> Node {
 impl Panel for HerePanel {
     fn view(&mut self, cx: &Cx) -> Node {
         let Some(page) = cx.note else {
-            return nothing("Open a note to see what is still to be done on it.");
+            return nothing("Open a note to see its tasks.");
         };
         let board = Board::read(cx.vault, cx.schema);
         let (done, open): (Vec<&Card>, Vec<&Card>) = board.about(&page.rel).partition(|c| c.task.done);
@@ -46,7 +46,7 @@ impl Panel for HerePanel {
                 .small()
                 .style("ghost")
                 .icon("square-kanban")
-                .tip("Show this page's tasks on the board"),
+                .tip("Open the board for this page"),
         ]);
         let add = input(
             format!("name:{}", page.rel),
@@ -73,9 +73,9 @@ impl Panel for HerePanel {
         let named = |key: &str, title: &str, cards: Vec<&Card>| {
             (!cards.is_empty()).then(|| group(key, title, cards.into_iter().map(line)))
         };
-        let rows = named("first", "This waits for", first)
+        let rows = named("first", "Blocked by", first)
             .into_iter()
-            .chain(named("after", "Waiting for this", after))
+            .chain(named("after", "Blocking", after))
             .chain(open.iter().map(|c| line(c)))
             .chain([add])
             .chain(done);

@@ -35,7 +35,7 @@ never prose.
   there ([[Map points]]), and locking in places the first draft on the map.
 - **Conflicts** are checked after every change (no name, a child older than its parent allows, a
   place on water...), each with fixers. The vault checker runs on the staged notes too.
-- **Gaps in the lore**: when a picker comes up empty ("no surnames for Marshfolk"), the gap is
+- **Missing information**: when a picker comes up empty ("no surnames for Marshfolk"), the gap is
   recorded and shown. `lorewright gen village --each region` lists every gap across the vault: a
   to-do list of lore still to settle, not something to fill in by guessing.
 - **Reproducible**: each draft's seed comes from the run's seed and the draft's place in the

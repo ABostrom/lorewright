@@ -48,7 +48,7 @@ pub fn links(vault: &Vault, paths: &[String]) -> Vec<String> {
     paths.iter().map(link).collect()
 }
 
-/// Make a task, and say its path.
+/// Create a task, and say its path.
 pub fn add(ops: &mut Ops, board: &Board, new: &New) -> Result<String, String> {
     let title = tidy(new.title);
     if title.is_empty() {

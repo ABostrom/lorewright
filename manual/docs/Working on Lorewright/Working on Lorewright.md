@@ -6,7 +6,7 @@ order: 13
 pages:
   - "[[Build from source]]"
   - "[[How the code is laid out]]"
-  - "[[Keep this manual up to date]]"
+  - "[[Update this manual]]"
   - "[[Publish a release]]"
   - "[[Run the tests]]"
   - "[[Speed]]"
@@ -21,4 +21,4 @@ the same core compiled to WebAssembly.
 ## Start here
 
 [[Build from source]], [[How the code is laid out]], [[Run the tests]], [[Speed]],
-[[Publish a release]], and for this manual itself, [[Keep this manual up to date]].
+[[Publish a release]], and for this manual itself, [[Update this manual]].

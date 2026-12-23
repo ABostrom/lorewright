@@ -1,10 +1,10 @@
 ---
 components: [panel]
 status: done
-summary: Choose what to keep when a note changed on two computers
+summary: Resolve notes changed in the same place on two computers
 area: "[[Sharing and publishing]]"
 plugin: "[[Publish plugin]]"
-opens_with: '"to settle" in the bottom bar, Choose what to keep in Publish, or the Views menu'
+opens_with: '"to resolve" in the bottom bar, Resolve conflicts in Publish, or the Views menu'
 dock: centre
 on_web: "no"
 commands:
@@ -14,7 +14,7 @@ covers:
   - crates/plugins/publish/src/settle.rs
   - crates/sync/src/clash.rs
 ---
-# Settle clashes
+# Resolve sync conflicts
 
 ## What it shows
 
@@ -30,14 +30,14 @@ and the words that differ marked.
   chooses it too.
 - **Mine everywhere** and **Theirs everywhere** choose for the whole note.
 - **How the note will read** shows the note with your choices in it.
-- A note deleted on one side offers **Keep it** and **Delete it**. A picture or another file is kept
+- A note deleted on one side offers **Keep** and **Delete**. A picture or another file is kept
   whole, one or the other.
-- **Settle and sync** is ready once every spot has a choice. It brings everything in and pushes it.
+- **Resolve and sync** is ready once every spot has a choice. It brings everything in and pushes it.
 
-## Changing your mind
+## Change a resolution
 
-Nothing in the vault changes until you press **Settle and sync**, and clashes can wait as long as
-you like. Both versions are kept: open Settle clashes from the **Views** menu, click a note under
-**Settled lately**, choose something else, and press **Change the note**. What you wrote in it since
+Nothing in the vault changes until you press **Resolve and sync**, and conflicts can wait as long as
+you like. Both versions are kept: open **Resolve conflicts** from the **Views** menu, click a note under
+**Recently resolved**, choose something else, and press **Change the note**. What you wrote in it since
 stays. That is a change like any other, so Ctrl Alt Z takes it back. The list keeps the last 30, on
 this computer.

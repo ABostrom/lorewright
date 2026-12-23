@@ -28,7 +28,7 @@ lorewright mentions "Greyvale" --names         # says the name without linking i
 lorewright refs "One note" --names            # who links to it (two: who links to both)
 lorewright refs "One note"                    # the same with the field, or the sentence, of each link
 lorewright around "One note" --depth 2 --names # everything within two links of it
-lorewright chains "One note" "Another"        # how they are linked; --count: only how far apart
+lorewright chains "One note" "Second note"        # how they are linked; --count: only how far apart
 lorewright find "two words" --names           # notes with these words; without --names, the lines
 lorewright find who betrayed the reeve        # no such line? the notes that come nearest
 lorewright around "One note" --depth 1        # the rest is often one link from the best match
@@ -86,10 +86,10 @@ on stderr, or `{"error": "..."}` with `--json`.
 
 `lorewright commands <group>` says in a line each what these do, `<command> --help` how.
 
-- Start here: `commands`, `init`, `agents`
+- Getting started: `commands`, `init`, `agents`
 - Read and find: `get`, `outline`, `context`, `query`, `missing`, `orphans`, `mentions`, `stats`, `views list|run|save|rm`
 - Change notes: `set`, `add`, `remove`, `rename`, `move`, `move-folder`, `new`, `write`, `retype`, `apply`, `history`, `undo`, `actions`, `act`
-- Check and mend: `check`, `plugins`, `rules`, `callouts`, `settings`, `hooks`, `types-rust`, `fix`
+- Check and fix: `check`, `plugins`, `rules`, `callouts`, `settings`, `hooks`, `types-rust`, `fix`
 - Build: `build`
 - Packages: `package new|build|pack|install|uninstall|list|catalogue|get|update`
 - Maps: `here`, `trace`, `maps list|new|place|find|fill`

@@ -7,7 +7,7 @@ audience: everyone
 uses:
   - "[[Vaults]]"
   - "[[Traits]]"
-next: "[[Take the tour]]"
+next: "[[Tour]]"
 ---
 # Open a vault
 
@@ -45,4 +45,4 @@ lorewright --root "D:\Worlds\Saltreach" stats
 
 ## What next
 
-[[Take the tour]].
+[[Tour]].

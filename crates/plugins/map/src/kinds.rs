@@ -11,7 +11,7 @@ pub const KINDS: &[(&str, &str)] = &[
     ("range", "Mountains"),
     ("waterway", "Rivers and seas"),
     ("other", "Other"),
-    ("unwritten", "No note yet"),
+    ("unwritten", "No note"),
 ];
 
 /// The kind of a note with these traits.

@@ -261,7 +261,7 @@ These are the Publish plugin's commands: switch it off (`lorewright plugins --of
 | Command | What it does |
 |---|---|
 | `status` | Branch, remote, commits ahead/behind, and each changed file (`--json` too). |
-| `pull` | Fetch and bring in the remote's commits: fast-forward, or a merge. Changes to the same note are put together. Where both sides changed the same words, nothing is brought in until you say what to keep (`settle`). |
+| `pull` | Fetch and bring in the remote's commits: fast-forward, or a merge. Changes to the same note are put together. Where both sides changed the same words, nothing is brought in until the conflicts are resolved (`settle`). |
 | `publish -m "<message>" <files…>` | Commit exactly these files (new, changed or deleted) and push. Anything else that changed stays uncommitted. Pulls first if the remote moved on. Without files, pushes what is already committed. |
 | `sync [-m "<message>"] [--no-push] [<files…>]` | One safe round: move stale `.git/*.lock` files aside, fetch, pull if behind (keeping a safety ref under `refs/lorewright/before-sync/` first), commit only the files named, then push. It never force-pushes, and holds the push while the checker reports errors or the pull could not merge. Offline, it commits and waits. |
 | `settle` | List what changed on both sides, with both versions of each spot (`--json` too). Changes nothing. |
@@ -271,7 +271,7 @@ These are the Publish plugin's commands: switch it off (`lorewright plugins --of
 The remote is the one `.lorewright/sync.toml` names (`remote = "origin"`), else the GitHub one (called `github`, or any on github.com), else the branch's upstream, else `origin`. Any git host works; only the app's "paste a GitHub address" box is GitHub's own.
 It uses your own `git` and its sign-in. The app's **Publish** button (bottom bar) does the same.
 
-In the app, the Publish panel's **Sync automatically** pulls when the vault opens and runs a sync round every few minutes (`.lorewright/sync.toml`: `auto`, `every_minutes`, `commit`, `push`). A round commits only the notes saved in the app since the last one; edits made in other programs wait for Publish. **Sync now** runs a round at once. When both sides changed the same words, the bottom bar says "2 to settle": click it to choose what to keep.
+In the app, the Publish panel's **Sync automatically** pulls when the vault opens and runs a sync round every few minutes (`.lorewright/sync.toml`: `auto`, `every_minutes`, `commit`, `push`). A round commits only the notes saved in the app since the last one; edits made in other programs wait for Publish. **Sync now** runs a round at once. When both sides changed the same words, the bottom bar says "2 to resolve": click it to choose what to keep.
 
 ## Map
 
@@ -302,7 +302,7 @@ app, a place with a map of its own wears a ring (double-click it, or **Open <pla
 breadcrumb goes back up, opening a note moves the view to the map it is on (a note that isn't on a
 map, such as a person or an event, shows the first placed note a field marked `place = true` in the types
 links to, such as `location`, `inside` or `province`), and in edit mode
-**Give <place> a map…** and **Fill <place> from a click** do what `maps new` and `maps fill` do.
+**Add a map for <place>…** and **Fill <place>** do what `maps new` and `maps fill` do.
 A building or district made by **Generate** inside a town that has a map is pinned on it.
 
 `lorewright site` writes every map too (hidden places' maps are left off with `--public`): the web
@@ -366,7 +366,7 @@ frontmatter and folder (`--opt trait=<trait>` for files with no `components:`, `
 file them where their trait usually lives, `--opt wikilinks=yes` to write their `[text](Note.md)` links
 as `[[Note|text]]`; either way they count as links); `json` reads the `lore.json` that `export json` writes;
 `worldanvil` reads a World Anvil world export in JSON, zipped or not (its secrets go behind the screen; see the
-manual's "Bring a world from World Anvil");
+manual's "Import from World Anvil");
 `kanka` reads a campaign exported from Kanka as JSON, the zip or its folder (`--opt <kind>=<trait>`, such as
 `item=artifact`, to choose a kind's trait, `--opt unpublished=yes` for `publish: false` on every note).
 `notion` reads a Markdown & CSV export (the zip or its folder), `legendkeeper` a `.lk` file, and `word` a

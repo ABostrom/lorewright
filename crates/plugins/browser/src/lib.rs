@@ -19,7 +19,7 @@ impl Plugin for Browser {
         Info::new(
             "browser",
             "Content Browser",
-            "Notes by trait, narrowed by clicking or a typed query, as tiles or a table; saved views",
+            "Browse notes by trait and query, as tiles or a table, with saved views",
             Kind::View,
         )
     }

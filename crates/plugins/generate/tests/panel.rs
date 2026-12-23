@@ -132,7 +132,7 @@ fn it_offers_what_the_open_note_can_start() {
     let p = w.reopen("");
     assert!(p.shows("Open a note to start from it"));
     assert!(
-        !p.shows("Need another note open"),
+        !p.shows("Unavailable for this note"),
         "with none open, all may be tried"
     );
 
@@ -141,7 +141,7 @@ fn it_offers_what_the_open_note_can_start() {
     assert!(p.shows("A village and who lives there (makes: village, folk)"));
     assert_eq!(label(&p, "run:village"), "village");
     assert_eq!(label(&p, "run:gen:village"), "village alone");
-    assert!(p.shows("Need another note open"));
+    assert!(p.shows("Unavailable for this note"));
     assert!(p.shows("Starts from a settlement: open one first. Somebody"));
     assert!(p.node("run:gen:villager").props.flag("disabled"));
     assert!(!p.node("run:village").props.flag("disabled"));
@@ -311,7 +311,7 @@ fn at_a_point() {
     assert!(p.shows("Last clicked on the map: 0.250, 0.500"));
     assert!(p.node("run:village").props.flag("disabled"));
     p.click("at-point");
-    assert_eq!(label(&p, "at-point"), "Making it at the map point");
+    assert_eq!(label(&p, "at-point"), "Using the map point");
     p.click("run:gen:village");
     let made = names(&p);
     p.asked();

@@ -75,7 +75,7 @@ fn a_note_shows_its_claims_and_who_holds_them() {
     d.open_note("Kip");
     for words in [
         "SEE AS",
-        "CLAIMS HERE",
+        "CLAIMS IN THIS NOTE",
         "Kip chose betrayal freely",
         "The court says Kip sought the throne.",
         "tells to deceive, knows false",
@@ -123,7 +123,7 @@ fn a_note_is_seen_as_a_holder_tells_it() {
     d.open_note("Kip");
     assert!(d.shows("KIP AS SCHOLARS TELLS IT"));
     d.click("back");
-    assert!(d.shows("CLAIMS HERE"));
+    assert!(d.shows("CLAIMS IN THIS NOTE"));
     // A holder with no note of its own can be seen as, too.
     d.click("see\tKip.md\tname:The Beggar");
     assert!(d.shows("KIP AS THE BEGGAR TELLS IT"));
@@ -155,7 +155,7 @@ fn a_claim_is_added_to_the_open_note() {
     let (mut d, _w) = open("add");
     d.open_note("Tib");
     d.click("add-false\tTib.md");
-    assert!(d.shows("Type what is claimed first") && d.asked().is_empty());
+    assert!(d.shows("Enter the claim first") && d.asked().is_empty());
     for (key, title, wrote) in [
         (
             "add-false",
@@ -194,7 +194,7 @@ fn a_claim_is_added_to_the_open_note() {
     assert_eq!(d.panel().save().own, "Tib is back");
     d.click("add-open\tTib.md");
     d.make_changes();
-    assert!(d.shows("CLAIMS HERE") && d.shows("Tib is back"));
+    assert!(d.shows("CLAIMS IN THIS NOTE") && d.shows("Tib is back"));
     d.open_note("Kip");
     assert!(!d.shows("Added at the end"));
 }

@@ -393,14 +393,14 @@ impl Workspace {
         }
         self.checking = true;
         let channel = config::channel().name();
-        let id = tasks::start(CHECK_LABEL, format!("Asking GitHub ({channel} channel)"), cx);
+        let id = tasks::start(CHECK_LABEL, format!("Checking GitHub ({channel} channel)"), cx);
         cx.spawn(async move |this, cx| {
             let found = cx.background_spawn(async { update::check() }).await;
             let outcome: Result<String, String> = match found {
                 update::Check::Store => Ok("The Microsoft Store keeps this copy up to date".into()),
-                update::Check::NotInstalled => Ok("Not installed, so this copy doesn't update itself".into()),
+                update::Check::NotInstalled => Ok("Updates are only for installed copies".into()),
                 update::Check::UpToDate(v) => Ok(format!("Up to date ({v}, {channel})")),
-                update::Check::Failed(e) => Err(format!("Couldn't ask GitHub: {e}")),
+                update::Check::Failed(e) => Err(format!("Couldn't reach GitHub: {e}")),
                 update::Check::Available(um, info) => {
                     let v = update::version_of(&info);
                     cx.update(|cx| tasks::progress(id, format!("Downloading {v}"), Some(0.), cx));
@@ -704,7 +704,7 @@ impl Workspace {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Saves where every panel sits now. Using an existing name updates it."),
+                            .child("Saves the panel layout. An existing name is replaced."),
                     )
                 })
                 .footer({
@@ -900,7 +900,7 @@ impl Workspace {
             .xsmall()
             .icon(IconName::LayoutDashboard)
             .label("Views")
-            .tooltip("Open a view: Map, Timeline, Generate and the rest")
+            .tooltip("Open a view")
             .dropdown_menu(move |mut menu, _, _| {
                 for (panel, title) in views.iter().copied() {
                     let this = this.clone();
@@ -923,7 +923,7 @@ impl Workspace {
             .xsmall()
             .label(label)
             .dropdown_caret(true)
-            .tooltip("Swap to another vault opened on this computer")
+            .tooltip("Switch to a recent vault")
             .dropdown_menu(move |menu, _, _| {
                 vaults::items(
                     menu.action_context(focus.clone()).min_w(px(260.)),
@@ -944,7 +944,7 @@ impl Workspace {
         })
     }
 
-    /// Swap to a vault opened here before.
+    /// Switch to a vault opened here before.
     fn swap_to(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.lore.read(cx).root();
         if open.is_some_and(|o| config::same_vault(&o, root)) {
@@ -1049,7 +1049,7 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Make the vault here".into()),
+            prompt: Some("Create vault here".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
@@ -1423,7 +1423,7 @@ impl Render for Workspace {
                         1 => "1 problem".to_string(),
                         n => format!("{n} problems"),
                     })
-                    .tooltip("What the checker found, and how to fix it")
+                    .tooltip("Problems found by the checker")
                     .on_click(
                         cx.listener(|this, _, window, cx| this.show_view(ViewKind::Problems, window, cx)),
                     ),
@@ -1450,7 +1450,7 @@ impl Render for Workspace {
                     .xsmall()
                     .icon(IconName::TriangleAlert)
                     .label(format!("{} isn't saved", state::name_of(&rel)))
-                    .tooltip("It changed outside while you were typing. Click to pick which text to keep")
+                    .tooltip("Changed outside Lorewright. Click to choose a version")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.lore.update(cx, |l, cx| l.show_draft(&rel, cx))
                     })),

@@ -8,7 +8,7 @@ use lorewright_panel::*;
 
 pub fn spec() -> PanelSpec {
     PanelSpec::new("calendar", "Calendar", Dock::Centre, &make)
-        .tip("The world's calendar: a month at a time, with festivals, moons and what happened each day")
+        .tip("The world's calendar, with festivals, moons and events")
         .icon("calendar")
         .was(&["CalendarView"])
 }

@@ -82,8 +82,8 @@ impl NewNote {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Its name"));
-        let folder = cx.new(|cx| InputState::new(window, cx).placeholder("The top of the vault"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
+        let folder = cx.new(|cx| InputState::new(window, cx).placeholder("Vault root"));
         let (offered, chosen) = {
             let l = lore.read(cx);
             let from_traits = from
@@ -184,7 +184,7 @@ impl NewNote {
     fn make(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.name.read(cx).value().trim().to_string();
         if name.is_empty() {
-            self.error = Some("Give it a name".into());
+            self.error = Some("Enter a name".into());
             cx.notify();
             return;
         }
@@ -315,8 +315,7 @@ impl Render for NewNote {
             .gap_2()
             .child(Input::new(&self.name))
             .when(has_kinds, |d| {
-                d.child(label("What it is (the first one decides its folder)"))
-                    .child(traits)
+                d.child(label("Traits (the first sets the folder)")).child(traits)
             })
             .when_some(from_stem, |d, stem| {
                 d.child(
@@ -324,7 +323,7 @@ impl Render for NewNote {
                         Button::new("use-from")
                             .xsmall()
                             .map(|b| if self.use_from { b.primary() } else { b.outline() })
-                            .label(format!("Fill in from {stem}"))
+                            .label(format!("Copy fields from {stem}"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.use_from = !this.use_from;
                                 this.suggest_folder(window, cx);
@@ -349,7 +348,7 @@ impl Render for NewNote {
                 h_flex().justify_end().child(
                     Button::new("make-note")
                         .primary()
-                        .label("Make the note")
+                        .label("Create note")
                         .on_click(cx.listener(|this, _, window, cx| this.make(window, cx))),
                 ),
             )

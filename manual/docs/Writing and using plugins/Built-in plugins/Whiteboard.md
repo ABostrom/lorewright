@@ -14,7 +14,7 @@ rules: []
 files: []
 build_steps: []
 traits: []
-summary: A free canvas for notes, cards and arrows, kept as .canvas files that other apps open too
+summary: A free canvas for notes, cards and arrows, saved as .canvas files
 covers:
   - crates/plugins/whiteboard/**
 verified_at: ba1b71023786a0a86e655228585dec8081bf27e9
@@ -45,9 +45,9 @@ opens here, and the other way round, and anything Lorewright doesn't know in a f
   round them. **Group** then puts a frame round what is chosen.
 - **Opening.** Double-click a note's card to open the note, or Ctrl-click it for a new tab.
 
-Beside the board is what you clicked: its words, its colour and its arrows. **Linked, and on this board** lists
-the cards whose notes are linked with this one but have no arrow yet, and **Draw the arrow** adds it.
-**Make it a note** turns a card of words into a note, named by its first line.
+Beside the board is what you clicked: its words, its colour and its arrows. **Linked notes on this board** lists
+the cards whose notes are linked with this one but have no arrow yet, and **Add arrow** adds it.
+**Convert to note** turns a card of words into a note, named by its first line.
 
 Ctrl+Z takes back each change. Delete takes a card off the board, and never deletes the note.
 

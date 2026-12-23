@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Each page behind its code, with the files that changed since it was verified"
+summary: "Each outdated page, with the files that changed since it was verified"
 area: "[[The command line]]"
 usage: "lorewright stale"
 group: other

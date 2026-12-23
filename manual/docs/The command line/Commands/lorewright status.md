@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "What has changed in the vault's git repository, and how far it is from the remote"
+summary: "The vault's uncommitted changes, and commits ahead of and behind the remote"
 area: "[[The command line]]"
 plugin: "[[Publish plugin]]"
 usage: "lorewright status"

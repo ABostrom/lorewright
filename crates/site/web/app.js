@@ -276,7 +276,7 @@ function brender() {
   $("#bsent").querySelectorAll("[data-open]").forEach((a) => (a.onclick = () => { bopen = bopen === a.dataset.open ? null : a.dataset.open; brender(); }));
   // The open field: chips to pick from, or a range / contains box.
   let opts = "";
-  if (bopen === "+fields") opts = `<span class="muted">Narrow by</span>` + out.columns.map((c) => `<a class="chip" data-field="${esc(c.field)}">${esc(c.label)}</a>`).join("");
+  if (bopen === "+fields") opts = `<span class="muted">Filter by</span>` + out.columns.map((c) => `<a class="chip" data-field="${esc(c.field)}">${esc(c.label)}</a>`).join("");
   else if (bopen === "traits") opts = `<span class="muted">Showing</span>` + [...new Set(notes.flatMap((n) => n.t))].sort().map((t) => `<a class="chip ${bstate.traits.includes(t) ? "on" : ""}" data-trait="${esc(t)}">${esc(label(t))}</a>`).join("") + `<a class="chip" data-done>Done</a>`;
   else if (bopen) {
     const kind = JSON.parse(wasm.kind(JSON.stringify(bstate), bopen));
@@ -463,8 +463,8 @@ function bviews() {
     ...vault.map((v, k) => `<div class="f"><a data-vv="${k}" title="${esc(v.query)}">${esc(v.name)}</a>
       <span class="acts"><a data-vcl="${k}" title="Copy into your own views to change it">Clone</a></span></div>`),
     ...mine.map((v, k) => `<div class="f"><a data-mv="${k}" title="${esc(v.query || v.q || "")}">${esc(v.name)}</a>
-      <span class="acts"><a data-upd="${k}" title="Write the current view over this one">Update</a> <a data-ren="${k}">Rename</a> <a data-cln="${k}">Clone</a> <a data-del="${k}">×</a></span></div>`),
-  ].join("") : `<span class="muted">None yet. Narrow, then Save view.</span>`;
+      <span class="acts"><a data-upd="${k}" title="Replace with the current view">Update</a> <a data-ren="${k}">Rename</a> <a data-cln="${k}">Clone</a> <a data-del="${k}">×</a></span></div>`),
+  ].join("") : `<span class="muted">No saved views.</span>`;
   const load = (v) => { bstate = { traits: [], filters: [], search: "", query: "", mode: bstate.mode, ...(v.state || { query: v.query || v.q || "" }) }; $("#bname").value = bstate.search; $("#bqin").value = bstate.query; bopen = null; brender(); };
   el.querySelectorAll("[data-vv]").forEach((a) => (a.onclick = () => load(vault[+a.dataset.vv])));
   el.querySelectorAll("[data-mv]").forEach((a) => (a.onclick = () => load(mine[+a.dataset.mv])));
@@ -748,7 +748,7 @@ function showTimeline(params) {
     <a class="chip" href="#/timeline?lanes=${mode}&list=1">As a list</a> <span class="muted">${tl.marks.length} on the strip · wheel zooms, drag pans</span></div>
     <div class="tools"><input id="tlq" placeholder="Narrow with a query: event && status == canon" value="${esc(q)}">${q ? `<a class="chip" href="#/browse?q=${encodeURIComponent(q)}">Show in browser</a><a class="chip" href="#/timeline?lanes=${mode}">Clear</a>` : ""}${qerr ? `<span class="err">${esc(qerr)}</span>` : ""}</div>
     <div id="tl" class="tl"><svg id="tl-svg"></svg><div id="tl-tip" class="tl-tip" hidden></div></div>
-    ${loose ? `<div class="tools"><span class="muted">Not placed yet:</span> ${loose}</div>` : ""}`;
+    ${loose ? `<div class="tools"><span class="muted">Undated:</span> ${loose}</div>` : ""}`;
   $("#tlq").onchange = (e) => { const v = e.target.value.trim(); location.hash = `#/timeline?lanes=${mode}${v ? "&q=" + encodeURIComponent(v) : ""}`; };
   if (params.get("list")) return showTimelineList(params);
   const wrap = $("#tl"), svg = $("#tl-svg"), tip = $("#tl-tip");

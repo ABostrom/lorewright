@@ -268,7 +268,7 @@ impl Problems {
             let (_, left) = action::mend(&picks, &mut ops);
             let change = ops.into_change();
             if change.is_empty() {
-                return Err(left.first().cloned().unwrap_or("This changes nothing.".into()));
+                return Err(left.first().cloned().unwrap_or("No changes.".into()));
             }
             Ok((change.shown(), change, left))
         });
@@ -311,7 +311,7 @@ impl Problems {
                     Ok(_) => {
                         this.said = Some(Ok(match &what {
                             What::One(_) => format!("Done: {label}"),
-                            What::Sure => "Done: every problem with a sure answer".into(),
+                            What::Sure => "Done: all certain fixes".into(),
                         }));
                         if let What::One(id) = what {
                             this.mended.insert(id);
@@ -454,9 +454,9 @@ impl Problems {
         let quiet = |line: String| div().text_xs().text_color(muted).child(line).into_any_element();
         let mut body: Vec<AnyElement> = Vec::new();
         match &open.preview {
-            Preview::Unpicked => body.push(quiet("Pick one to see what it changes.".into())),
-            Preview::Asks(name) => body.push(quiet(format!("You choose what kind of note {name} is."))),
-            Preview::Working => body.push(quiet("Working out the change…".into())),
+            Preview::Unpicked => body.push(quiet("Choose a fix to preview it.".into())),
+            Preview::Asks(name) => body.push(quiet(format!("Choose a type for {name}."))),
+            Preview::Working => body.push(quiet("Loading preview…".into())),
             Preview::Failed(why) => body.push(
                 div()
                     .text_xs()
@@ -478,7 +478,7 @@ impl Problems {
             Preview::Asks(name) => {
                 let name = name.clone();
                 Button::new("mend-ask")
-                    .label("Choose its kind…")
+                    .label("Choose a type…")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let lore = this.lore.clone();
                         this.close(cx);
@@ -487,7 +487,7 @@ impl Problems {
             }
             preview => Button::new("mend-make")
                 .debug_selector(|| "mend-make".into())
-                .label("Make this change")
+                .label("Apply")
                 .disabled(open.writing || !matches!(preview, Preview::Ready { .. }))
                 .on_click(cx.listener(|this, _, _, cx| this.make(cx))),
         };
@@ -514,12 +514,7 @@ impl Problems {
                     .flex_wrap()
                     .justify_between()
                     .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child("You can undo it afterwards"),
-                    )
+                    .child(div().text_xs().text_color(muted).child("Can be undone"))
                     .child(
                         h_flex()
                             .gap_2()
@@ -622,7 +617,7 @@ impl Render for Problems {
         let (muted, danger) = (theme.muted_foreground, theme.danger);
         let told = match (count, self.sure) {
             (0, _) if checking => "Checking…".to_string(),
-            (0, _) => "No problems. Every rule that is on is happy.".to_string(),
+            (0, _) => "No problems.".to_string(),
             (_, 0) => String::new(),
             (_, 1) => "1 has a sure answer".to_string(),
             (_, n) => format!("{n} have a sure answer"),
@@ -647,8 +642,8 @@ impl Render for Problems {
                         .xsmall()
                         .outline()
                         .label(match self.sure {
-                            1 => "Fix it…".to_string(),
-                            n => format!("Fix those {n}…"),
+                            1 => "Fix…".to_string(),
+                            n => format!("Fix {n}…"),
                         })
                         .on_click(cx.listener(|this, _, _, cx| this.show(What::Sure, cx))),
                 )

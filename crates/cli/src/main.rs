@@ -69,13 +69,13 @@ enum Cmd {
         /// Only this command (`get`, `maps place`), in full, or a group's (`graph`, `timeline`), a line each.
         name: Vec<String>,
     },
-    /// Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off.
+    /// Create a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off.
     /// The folder may hold notes already, in docs/ or at its top level; they stay where they are.
     #[command(
         after_help = "Presets:\n  lore  character, event, faction, house, region, settlement\n  wiki  page, decision, guide, for documentation and notes on software\n\nExamples:\n  lorewright init\n  lorewright init --preset wiki --type page\n  lorewright --root ../handbook init --preset wiki --dry-run"
     )]
     Init {
-        /// What the vault is for: lore or wiki.
+        /// The preset: lore or wiki.
         #[arg(long, default_value = "lore", value_name = "lore|wiki")]
         preset: String,
         /// Give this trait to every note that has none (`lorewright undo` takes it back).
@@ -120,7 +120,7 @@ enum Cmd {
         #[arg(long)]
         profile: bool,
     },
-    /// Read a note: its fields, or just some of them, or one section of its body.
+    /// Read a note: all fields, chosen fields, or one section of its body.
     #[command(
         after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --fields province.ruler --names\n  lorewright get \"Aldric Vey\" --fields parents --follow 3 --names\n  lorewright get Millford Greyvale \"House Vey\" --fields status\n  lorewright get Millford --section History\n  lorewright get Millford --section History --brief\n  lorewright get Millford --section History --limit 20000 --from 212"
     )]
@@ -160,7 +160,7 @@ enum Cmd {
         /// The note's name.
         note: String,
     },
-    /// Everything around a note in one go: fields, outline, links out, links in.
+    /// A note's fields, outline, outgoing links and incoming links.
     #[command(after_help = "Examples:\n  lorewright context Millford --json")]
     Context {
         /// The note's name.
@@ -312,7 +312,7 @@ enum Cmd {
         /// The text (Markdown). `-` or left out: read it from stdin.
         text: Option<String>,
     },
-    /// Add or drop traits.
+    /// Add or remove traits.
     #[command(
         after_help = "Examples:\n  lorewright retype Millford --add landmark\n  lorewright retype --drop feature --where 'region && feature'"
     )]
@@ -344,7 +344,7 @@ enum Cmd {
         /// The JSON-lines file, or `-` for stdin.
         file: String,
     },
-    /// Link targets with no note yet, most-linked first: the to-do list.
+    /// Link targets with no note, most-linked first.
     #[command(after_help = "Examples:\n  lorewright missing --limit 10 --json\n  lorewright missing --names")]
     Missing {
         /// How many to list (30 unless given, 0: all).
@@ -413,7 +413,7 @@ enum Cmd {
         #[arg(long, conflicts_with_all = ["on", "off"])]
         check: bool,
     },
-    /// Every checker rule, its id and how loud it is in this vault (.lorewright/rules.toml).
+    /// Every checker rule, its id and its level in this vault (.lorewright/rules.toml).
     #[command(
         after_help = "Set levels in .lorewright/rules.toml, by id, as off, warning or error:\n  [rules]\n  broken-link-body = \"off\"\n\nExamples:\n  lorewright rules --json"
     )]
@@ -451,7 +451,7 @@ enum Cmd {
     /// A command a plugin adds (`lorewright plugins` lists them).
     #[command(external_subcommand)]
     Plugin(Vec<String>),
-    /// Bring generated parts up to date: runs each switched-on plugin's build steps
+    /// Update generated content: runs each switched-on plugin's build steps
     /// (`lorewright plugins` lists them), then the vault's own (.lorewright/build.toml), as one
     /// checked change.
     #[command(after_help = "Examples:\n  lorewright build --dry-run\n  lorewright build --steps scripts")]
@@ -496,7 +496,7 @@ enum Cmd {
         #[arg(long, value_name = "path")]
         out: Option<PathBuf>,
     },
-    /// Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
+    /// Fix checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first
     /// fix, `fix one-way-link:3f9a2c1b=unlist` picks one, and `=write-it:settlement` answers what a fix
     /// asks. `--all` mends every finding with a sure answer and leaves the ones where the fix is a guess.
     /// With --dry-run, shows the diff only.

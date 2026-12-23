@@ -42,8 +42,8 @@ checker rules, linked both ways and checked by the same checker it describes.
 
 ## Start here
 
-New to Lorewright: [[Install Lorewright]], choose **Try the example world**, then [[Take the tour]].
+New to Lorewright: [[Install Lorewright]], choose **Try the example world**, then [[Tour]].
 
-With notes in another app already: [[Coming from another Markdown app]] says what carries over and what's new.
+With notes in another app already: [[Switching from another Markdown app]] says what carries over and what's new.
 
 Writing scripts or letting an AI agent work on a vault: [[Use Lorewright from scripts and agents]].

@@ -23,7 +23,7 @@ pub fn spec() -> PanelSpec {
     PanelSpec::new("history", "History", Dock::Right, &|cx, saved| {
         Box::new(HistoryPanel::new(cx, saved))
     })
-    .tip("Every saved version of the open note, deleted notes, and what changed lately")
+    .tip("Versions of the open note, deleted notes and recent changes")
     .icon("rotate-ccw-clock")
     .was(&["HistoryView"])
 }
@@ -41,7 +41,7 @@ pub fn jobs() -> Vec<Job> {
             answer(api::SINCE.ask(&cx.seat(), &given(json)?))
         }),
         job("compare", "Comparing versions", &compare),
-        job("put-back", "Putting a note back", &put_back),
+        job("put-back", "Restoring a note", &put_back),
     ]
 }
 
@@ -236,7 +236,7 @@ impl HistoryPanel {
                     self.picked = None;
                     what
                 }
-                Err(why) => format!("Not put back: {why}"),
+                Err(why) => format!("Not restored: {why}"),
             };
             return;
         }
@@ -359,7 +359,7 @@ impl HistoryPanel {
         let small = |t: &str| text(t).style("small").muted();
         let c = match &p.differs {
             None => return column([small("Comparing…")]).pad(8.),
-            Some(c) if c.is_empty() => return column([small("The same as the note now.")]).pad(8.),
+            Some(c) if c.is_empty() => return column([small("Same as the current note.")]).pad(8.),
             Some(c) => c,
         };
         let value = |v: &Option<String>, colour: &str| {
@@ -381,10 +381,10 @@ impl HistoryPanel {
         });
         // Notes are prose, which a fixed width only makes longer.
         let lines = column(lines.map(|l| l.style("small"))).gap(2.);
-        let back = button("restore", format!("Put back version {}", p.version.n))
+        let back = button("restore", format!("Restore version {}", p.version.n))
             .small()
             .disabled(self.putting.is_some())
-            .tip("Make the note as it was then. Undo takes it back; nothing is committed.");
+            .tip("Restores this version without committing it");
         let head = small(&format!("VERSION {} -> NOW", p.version.n));
         let all = column([head].into_iter().chain(fields).chain([lines, row([back])]));
         // A line down the side ties it to its version.
@@ -471,11 +471,11 @@ impl Panel for HistoryPanel {
                         text(&d.name).prop("lines", 1),
                         text(about).style("small").muted().prop("lines", 1),
                     ];
-                    let back = button(format!("back:{}", d.path), "Bring back")
+                    let back = button(format!("back:{}", d.path), "Restore")
                         .small()
                         .style("ghost")
                         .disabled(self.putting.is_some())
-                        .tip("Write the note again as it was before it was deleted. Undo takes it back.");
+                        .tip("Restores the note as it was before deletion");
                     let row = row([column(words).gap(0.).grow(), back]).grow();
                     item(format!("deleted:{}", d.path), [row]).prop("pad-x", 8)
                 };
@@ -616,7 +616,7 @@ mod tests {
             EDDA,
             &[version(1, "ccc"), version(2, "bbb"), version(3, "aaa")],
         );
-        assert!(d.shows("Put back version 3"));
+        assert!(d.shows("Restore version 3"));
         d.click("restore");
         let (key, json) = started(&mut d).remove(0);
         let ask: PutBack = given(&json).unwrap();
@@ -627,7 +627,7 @@ mod tests {
         assert_eq!(ask.label, "history: restore Edda to version 3");
         assert!(d.node("restore").props.flag("disabled"));
         d.done("put-back", Err("the checker found an error"));
-        assert!(d.shows("Not put back: the checker found an error"));
+        assert!(d.shows("Not restored: the checker found an error"));
         d.click("restore");
         d.done("put-back", Ok(""));
         assert!(d.shows("Edda is back as it was in version 3 (2026-12-01). Undo takes it back."));

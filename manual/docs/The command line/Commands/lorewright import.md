@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Bring notes in from a folder or file"
+summary: "Import notes from a folder or file"
 area: "[[The command line]]"
 usage: "lorewright import [<importer>] [<source>] [--opt <key=value>] [--update]"
 group: other

@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Read a note: its fields, or just some of them, or one section of its body"
+summary: "Read a note: all fields, chosen fields, or one section of its body"
 area: "[[The command line]]"
 usage: "lorewright get <note>... [--fields <a,b>] [--names] [--follow <levels>] [--section <heading>] [--body] [--brief] [--limit <characters>] [--from <line>]"
 group: read

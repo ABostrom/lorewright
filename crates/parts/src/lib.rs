@@ -156,7 +156,7 @@ pub fn as_tab() -> Node {
 
 /// What stands in place of a view that can't be shown.
 pub fn cant_show(what: &str, why: &str) -> Node {
-    text(format!("This {what} can't be shown: {why}"))
+    text(format!("Can't show this {what}: {why}"))
         .colour("warning")
         .pad(12.)
 }
@@ -170,7 +170,7 @@ pub fn copy_block(what: &str) -> Node {
 /// Copy a block, and say so.
 pub fn copied(cx: &mut Cx, what: &str, lang: &str, says: &str) {
     cx.copy(format!("```{lang}\n{says}```\n"));
-    cx.say(format!("Copied. Paste it in any note, and the {what} is there."));
+    cx.say(format!("Copied. Paste the {what} into a note."));
 }
 
 // ---- Undo ----

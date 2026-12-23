@@ -21,7 +21,7 @@ Work with one whiteboard. A card is named by its id, its note, or how its text b
 
 `lorewright whiteboard add <board> [--note <note>] [--text <words>] [--url <address>] [--area <name>] [--group <name>] [--colour <colour>] [--at <x,y>]`
 
-Put a card on it: a note, words, a web page, or an empty group.
+Add a card: a note, text, a web page, or an empty group.
 
 | Argument | What |
 |---|---|
@@ -40,14 +40,14 @@ Put a card on it: a note, words, a web page, or an empty group.
 
 `lorewright whiteboard join <board> <from> <to> [--label <words>] [--colour <colour>]`
 
-Draw an arrow from one card to another, or say something else on the one there is.
+Add an arrow between two cards, or change its label.
 
 | Argument | What |
 |---|---|
 | `<board>` | The board's name |
 | `<from>` | The card it starts from |
 | `<to>` | The card it points to |
-| `--label <words>` | What it says |
+| `--label <words>` | The label |
 | `--colour <colour>` | red, orange, yellow, green, cyan, purple or one like #6fb36f |
 
 *It changes the vault.*
@@ -56,11 +56,11 @@ Draw an arrow from one card to another, or say something else on the one there i
 
 `lorewright whiteboard new <name>`
 
-Start an empty board.
+Create an empty whiteboard.
 
 | Argument | What |
 |---|---|
-| `<name>` | What to call it |
+| `<name>` | The name |
 
 *It changes the vault.*
 
@@ -68,7 +68,7 @@ Start an empty board.
 
 `lorewright whiteboard read <board>`
 
-Its groups with the cards in them, and its arrows.
+A whiteboard's groups, cards and arrows.
 
 | Argument | What |
 |---|---|
@@ -78,7 +78,7 @@ Its groups with the cards in them, and its arrows.
 
 `lorewright whiteboard remove <board> <card>`
 
-Take a card off, with its arrows.
+Remove a card and its arrows.
 
 | Argument | What |
 |---|---|

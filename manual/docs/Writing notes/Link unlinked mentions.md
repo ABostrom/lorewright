@@ -13,7 +13,7 @@ uses:
 ## Steps
 
 **In the app**: open the note. At the bottom of [[Details]], **Unlinked mentions** lists each note
-that names it (or one of its aliases) in plain text, with the sentence. **Link it** turns that
+that names it (or one of its aliases) in plain text, with the sentence. **Link** turns that
 mention into a link.
 
 **From the command line**:

@@ -1,14 +1,14 @@
 ---
 components: [command]
 status: done
-summary: "Mend checker findings by id (from check --json): fix one-way-link:3f9a2c1b uses its first fix, fix one-way-link:3f9a2c1b=unlist picks one, and =write-it:settlement answers what a fix asks"
+summary: "Fix checker findings by id (from check --json): fix one-way-link:3f9a2c1b uses its first fix, fix one-way-link:3f9a2c1b=unlist picks one, and =write-it:settlement answers what a fix asks"
 area: "[[The command line]]"
 usage: "lorewright fix [<ids>...] [--all]"
 group: check
 writes: "yes"
 see_also:
   - "[[One-way link]]"
-  - "[[Keep a vault clean]]"
+  - "[[Fix vault problems]]"
 ---
 # lorewright fix
 
@@ -39,4 +39,4 @@ lorewright fix one-way-link:3f9a2c1b=unlist
 
 ## Notes
 
-See [[One-way link]], [[Keep a vault clean]].
+See [[One-way link]], [[Fix vault problems]].

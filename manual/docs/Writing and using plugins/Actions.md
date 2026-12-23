@@ -30,7 +30,7 @@ undo it afterwards ([[Undo and the journal]]).
   started, and shows in the bottom bar. If a note it changes was edited meanwhile, nothing is written
   and you're offered **Run again**.
 - **As fixes**: a checker finding can name the actions that mend it, beside its field fixes (which
-  run as actions too). `lorewright fix <id>=<action>` runs one ([[Keep a vault clean]]).
+  run as actions too). `lorewright fix <id>=<action>` runs one ([[Fix vault problems]]).
 - **Plugins never write notes themselves.** An action lists the edits it wants (set, add, remove,
   write the body, create a note), and Lorewright checks and makes them ([[Write a package]]).
 

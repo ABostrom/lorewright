@@ -156,14 +156,14 @@ impl Panels {
 const OWN: &[WorkspaceSpec] = &[
     WorkspaceSpec {
         name: workspace::WRITING,
-        about: "Outliner, note, details; the content browser tucked away",
+        about: "Outliner, note and details, with the content browser collapsed",
         note: DockPlacement::Center,
         open: [true, true, false],
         sizes: SIZES,
     },
     WorkspaceSpec {
         name: workspace::EVERYTHING,
-        about: "Every main panel on screen at once, each in its own tab",
+        about: "All main panels, each in its own tab",
         note: DockPlacement::Center,
         open: [true, true, true],
         sizes: SIZES,

@@ -38,7 +38,7 @@ no page covers), `stale` (every page behind its code, with the files).
 It reads the repository through [[Code repository]]: file names and git history only, never contents. A wiki in its own repository inside the code names the code's root in
 `.lorewright/repo.toml` (`root = "../.."`).
 
-It has a panel too: **Behind** has the pages whose code
+It has a panel too: **Outdated** has the pages whose code
 changed since they were checked, each with a button that stamps it with the commit checked out, and **Not
 covered** the source files no page covers. Which folders it looks in is a setting.
 

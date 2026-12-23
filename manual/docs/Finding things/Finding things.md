@@ -6,7 +6,7 @@ order: 4
 pages:
   - "[[Content Browser]]"
   - "[[Dataview queries]]"
-  - "[[Find anything]]"
+  - "[[Search a vault]]"
   - "[[Go to note]]"
   - "[[Graph panel]]"
   - "[[Queries]]"
@@ -18,7 +18,7 @@ pages:
   - "[[System map blocks]]"
   - "[[Whiteboard blocks]]"
   - "[[Tables panel]]"
-  - "[[Trace how two notes are linked]]"
+  - "[[Find links between two notes]]"
   - "[[Browse settings]]"
   - "[[Saved views file]]"
 ---
@@ -36,5 +36,5 @@ Four ways in, from quickest to deepest:
 
 ## Start here
 
-[[Find anything]] walks through all four. [[Trace how two notes are linked]] goes deep on the
+[[Search a vault]] walks through all four. [[Find links between two notes]] goes deep on the
 fourth.

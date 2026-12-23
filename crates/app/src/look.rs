@@ -75,7 +75,7 @@ pub struct Look {
 /// better on the themes' backgrounds; comments, meant to recede, at 3:1).
 pub const ROLES: &[(&str, &str, &str, &str)] = &[
     ("missing", "Link to a missing note", "#EB6262", "#BB1818"),
-    ("problem", "Wrong kind of note, bad value", "#F0B442", "#7B540A"),
+    ("problem", "Wrong type or invalid value", "#F0B442", "#7B540A"),
     ("tag", "Tags", "#D9A441", "#785718"),
     ("callout", "Callouts", "#E2713A", "#9A4217"),
     ("comment", "Comments", "#7D7066", "#7D7066"),

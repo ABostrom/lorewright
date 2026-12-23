@@ -38,10 +38,10 @@ this one.
   - **Add a branch** / **Add another piece** for a river's tributary or a region in two parts;
   - **Follow the map** draws a line between two clicks along the painted river or road
     ([[lorewright trace]]);
-  - **Fill <place> from a click** outlines a painted region from one click ([[Region fill]]);
+  - **Fill <place>** outlines a painted region from one click ([[Region fill]]);
   - a note not yet on the map gets **Place <note> as a point / line / area**; **Take off the
     map** removes one;
-  - **Give <place> a map…** starts a map of its own from a picture ([[Give a place its own map]]);
+  - **Add a map for <place>…** starts a map of its own from a picture ([[Add a map to a place]]);
   - **Save** writes the map file and redraws the moved places' [[Place maps]]. **Undo** /
     **Redo** work while editing.
 

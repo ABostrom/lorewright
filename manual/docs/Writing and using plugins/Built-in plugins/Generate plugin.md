@@ -14,7 +14,7 @@ rules: []
 files: []
 build_steps: []
 traits: []
-summary: Draft villages, people and buildings from the vault's generators, then lock them in
+summary: Draft villages, people and buildings from the vault's generators, then create the notes
 covers:
   - crates/plugins/generate/**
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05

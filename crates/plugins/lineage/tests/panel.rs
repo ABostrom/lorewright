@@ -254,9 +254,9 @@ fn kin_are_listed_and_added() {
     p.click("add:child");
     let typed = |p: &mut Driver, text: &str| p.send(Event::changed("kin-name", text.into(), false));
     typed(&mut p, "zz");
-    assert!(p.shows("No one by that name."));
+    assert!(p.shows("No matches."));
     typed(&mut p, "bram");
-    assert!(p.shows("No one by that name."), "a parent already");
+    assert!(p.shows("No matches."), "a parent already");
     typed(&mut p, "i");
     assert!(p.shows("Gil as Eve's child"));
     p.asked();
@@ -338,7 +338,7 @@ fn a_house_goes_by_generations() {
         .collect();
     assert_eq!(bold, ["Eve"]);
     p.open_note("Gil");
-    assert!(p.shows("Not of a house"));
+    assert!(p.shows("No house. Open"));
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn a_title_passes_from_holder_to_holder() {
     p.open_note("Reeve");
     assert!(p.shows("REEVE") && p.shows("Gil"));
     p.open_note("Finn");
-    assert!(p.shows("No titles here"));
+    assert!(p.shows("No titles. Open"));
 }
 
 #[test]

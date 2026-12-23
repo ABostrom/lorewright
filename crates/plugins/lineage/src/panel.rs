@@ -406,7 +406,7 @@ impl FamilyPanel {
                 })),
         );
         if nobody {
-            out.push(small("No one by that name."));
+            out.push(small("No matches."));
         }
         out
     }
@@ -451,10 +451,7 @@ impl FamilyPanel {
             v.linked(c, "titles")
         };
         if titles.is_empty() {
-            return vec![
-                text("No titles here: open a title (a note with holders), or someone whose titles are filled in.")
-                    .muted(),
-            ];
+            return vec![text("No titles. Open a title, or a character with titles.").muted()];
         }
         let mut out = Vec::new();
         for t in titles {
@@ -462,7 +459,7 @@ impl FamilyPanel {
             let holders = v.linked(t, "holders");
             let current = v.linked(t, "current_holder");
             if holders.is_empty() {
-                out.push(small("No holders listed yet."));
+                out.push(small("No holders."));
             }
             for (k, &h) in holders.iter().enumerate() {
                 let tie = match k.checked_sub(1).map(|p| holders[p]) {
@@ -489,15 +486,12 @@ impl FamilyPanel {
     /// A house's members, generation by generation.
     fn house(&self, v: &Vault, c: usize) -> Vec<Node> {
         let Some(h) = house_of(v, c) else {
-            return vec![
-                text("Not of a house: open a house, or someone with a house or a house among their affiliations.")
-                    .muted(),
-            ];
+            return vec![text("No house. Open a house, or a character with one.").muted()];
         };
         let inside = crate::ties::members(&crate::full(v), h);
         let mut out = vec![flow([person(v, h), small(format!("{} members", inside.len()))])];
         if inside.is_empty() {
-            out.push(text("No one names this house in their house or affiliation fields yet.").muted());
+            out.push(text("No members. Set house or affiliation on a character.").muted());
         }
         for (g, list) in generations(&self.family, v, &inside) {
             out.push(section(&format!("Generation {}", g + 1)));

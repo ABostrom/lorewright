@@ -246,7 +246,7 @@ impl MapPanel {
             match crate::fill::fill(p, at, self.spread, 0.35) {
                 Ok(f) => {
                     self.said = format!(
-                        "Filled {name}: {} corners. Drag them to tidy it, or Undo and click again",
+                        "Filled {name}: {} corners. Drag them to adjust, or undo and try again",
                         f.corners.len()
                     );
                     self.sheet.fill(&name, f.corners);

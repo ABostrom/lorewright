@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Add or drop traits"
+summary: "Add or remove traits"
 area: "[[The command line]]"
 usage: "lorewright retype [<note>] [--add <a,b>] [--drop <a,b>] [--where <query>]"
 group: change

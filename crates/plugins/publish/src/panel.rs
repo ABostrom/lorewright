@@ -21,7 +21,7 @@ pub fn spec() -> PanelSpec {
     PanelSpec::new("sync", "Publish", Dock::Centre, &|cx, _: Saved| {
         Box::new(PublishPanel::new(cx))
     })
-    .tip("Publish your changes to GitHub, or pull in changes made elsewhere")
+    .tip("Publish your changes to GitHub, or pull changes")
     .icon("github")
     .slots(vec![
         Slot::new("Everything", Dock::Right)
@@ -54,7 +54,7 @@ pub fn jobs() -> Vec<Job> {
                 .map(|report| Done { line: report.moved() });
             tell(done)
         }),
-        job("look", "Looking for changes", &|cx, _| {
+        job("look", "Checking for changes", &|cx, _| {
             answer(api::LOOK.ask(&cx.seat(), &Look { fetch: true }))
         }),
         job("automatic", "Changing how it syncs", &automatic),
@@ -221,10 +221,10 @@ impl PublishPanel {
             None => format!("Branch {}: no remote yet", s.branch),
         };
         let stands = match (s.ahead, s.behind) {
-            (0, 0) => "In step with it.".to_string(),
-            (a, 0) => format!("{a} commit(s) here not published yet."),
-            (0, b) => format!("{b} change(s) there to bring in."),
-            (a, b) => format!("{a} commit(s) to publish, {b} to bring in."),
+            (0, 0) => "Up to date.".to_string(),
+            (a, 0) => format!("{a} commit(s) to publish."),
+            (0, b) => format!("{b} change(s) to pull."),
+            (a, b) => format!("{a} commit(s) to publish, {b} to pull."),
         };
         let pull = match s.behind {
             0 => "Pull".to_string(),
@@ -297,11 +297,11 @@ impl PublishPanel {
         [
             wrapped([
                 text(format!("{all} file(s) changed, {n} ticked to publish")),
-                button("tick-all", "Tick all").small().style("ghost"),
-                button("tick-none", "Untick all").small().style("ghost"),
+                button("tick-all", "Select all").small().style("ghost"),
+                button("tick-none", "Clear all").small().style("ghost"),
             ]),
             row([
-                boxed("message", &self.message, "What changed (optional)"),
+                boxed("message", &self.message, "Commit message (optional)"),
                 button("publish", label)
                     .style("primary")
                     .disabled(self.busy().is_some() || s.remote.is_none() || nothing),
@@ -339,8 +339,8 @@ impl PublishPanel {
 /// What waits for the user to choose, and the way there.
 fn clashes(c: &Clashing) -> Node {
     let title = format!("{} file(s) changed both here and elsewhere", c.files.len());
-    let line = "Nothing is lost, and nothing is brought in or published until you choose what to keep.";
-    let go = button("clashes", "Choose what to keep").small().style("primary");
+    let line = "Sync is paused until the conflicts are resolved.";
+    let go = button("clashes", "Resolve conflicts").small().style("primary");
     Node::new("callout")
         .prop("level", "warning")
         .prop("title", title)
@@ -384,7 +384,7 @@ impl Panel for PublishPanel {
                 page.push(text(hint).style("small").muted());
                 page.push(column(s.changes.iter().map(|c| self.file(c))).gap(2.));
             }
-            _ => page.push(text("Looking…").muted()),
+            _ => page.push(text("Checking…").muted()),
         }
         scroll("page", page).pad(16.).gap(12.)
     }
@@ -477,7 +477,7 @@ mod tests {
     fn open(state: &State) -> Driver {
         let make = spec().make;
         let mut d = Driver::open(make, Vault::empty(), None).of("publish");
-        assert!(d.shows("Looking…"));
+        assert!(d.shows("Checking…"));
         share(&mut d, state);
         d
     }
@@ -501,7 +501,7 @@ mod tests {
     fn publishes_the_files_ticked() {
         let mut d = open(&state());
         assert!(d.shows("Branch main → origin (https://github.com/a/b.git)"));
-        assert!(d.shows("In step with it."));
+        assert!(d.shows("Up to date."));
         assert!(d.shows("2 file(s) changed, 1 ticked to publish"));
         assert!(d.find("address").is_none(), "it is on GitHub already");
         d.click("file:docs/Old.md");
@@ -548,7 +548,7 @@ mod tests {
         s.status.as_mut().unwrap().ahead = 3;
         share(&mut d, &s);
         assert!(d.shows("Publish 3 commit(s)") && !off(&d, "publish"));
-        assert!(d.shows("3 commit(s) here not published yet."));
+        assert!(d.shows("3 commit(s) to publish."));
     }
 
     #[test]
@@ -556,7 +556,7 @@ mod tests {
         let mut s = state();
         s.status.as_mut().unwrap().behind = 2;
         let mut d = open(&s);
-        assert!(d.shows("2 change(s) there to bring in.") && d.shows("Pull (2)"));
+        assert!(d.shows("2 change(s) to pull.") && d.shows("Pull (2)"));
         let button = d.panel().status().unwrap();
         assert_eq!(
             (button.text.as_str(), button.loud),

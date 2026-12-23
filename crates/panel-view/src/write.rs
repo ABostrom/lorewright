@@ -127,7 +127,7 @@ fn ask(
                     .child(
                         Button::new("leave")
                             .small()
-                            .label("Don't change it")
+                            .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
@@ -135,7 +135,7 @@ fn ask(
                             .debug_selector(|| "anyway".into())
                             .small()
                             .danger()
-                            .label("Change it anyway")
+                            .label("Change anyway")
                             .on_click(move |_, window, cx| go(window, cx)),
                     ),
             )

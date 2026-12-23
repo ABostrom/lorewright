@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off"
+summary: "Create a vault: a few traits in .types/, and for a wiki the worldbuilding plugins switched off"
 area: "[[The command line]]"
 usage: "lorewright init [--preset <lore|wiki>] [--type <trait>]"
 group: other
@@ -18,7 +18,7 @@ Start a vault: a few traits in .types/, and for a wiki the worldbuilding plugins
 
 | Argument | What |
 |---|---|
-| `--preset <lore\|wiki>` | What the vault is for: lore or wiki (default lore) |
+| `--preset <lore\|wiki>` | The preset: lore or wiki (default lore) |
 | `--type <trait>` | Give this trait to every note that has none (`lorewright undo` takes it back) |
 
 The folder may hold notes already, in docs/ or at its top level; they stay where they are

@@ -1,7 +1,7 @@
 ---
 components: [command]
 status: done
-summary: "Notes deleted in the vault's history and not back since"
+summary: "Notes deleted in the vault's history and not restored"
 area: "[[The command line]]"
 usage: "lorewright deleted"
 group: other

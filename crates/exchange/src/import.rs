@@ -452,10 +452,10 @@ pub fn trait_of<'c>(chosen: &'c BTreeMap<String, String>, folder: &str) -> Optio
 }
 
 pub(crate) fn command() -> Command {
-    Command::new("import", "<importer> <source> [--opt key=value] [--update]: bring notes in from a folder or file (markdown, json, kanka, worldanvil, notion, legendkeeper, word, or an importer a plugin adds)", &run_import).effect(Effect::Writes).args(Args::new(&ImportArgs::command))
+    Command::new("import", "<importer> <source> [--opt key=value] [--update]: import notes from a folder or file (markdown, json, kanka, worldanvil, notion, legendkeeper, word, or an importer a plugin adds)", &run_import).effect(Effect::Writes).args(Args::new(&ImportArgs::command))
 }
 
-/// Bring notes in from a folder or file. Everything goes in as one change: checked first, refused if
+/// Import notes from a folder or file. Everything goes in as one change: checked first, refused if
 /// it adds checker errors (unless --force), and `lorewright undo` takes it back.
 #[derive(Parser)]
 #[command(

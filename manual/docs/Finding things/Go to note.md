@@ -20,7 +20,7 @@ apostrophes are ignored, so `wardens rest` finds Warden's Rest.
 ## Using it
 
 - **Enter** opens the note.
-- **Narrow by trait**: `settlement: ash` looks among settlements only.
+- **Filter by trait**: `settlement: ash` looks among settlements only.
 - **Create**: when nothing has the name you typed, it offers to make it. `settlement: Ashwick`
   makes a settlement.
 - The website has the same box (Ctrl K).

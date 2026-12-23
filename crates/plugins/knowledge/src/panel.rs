@@ -1,7 +1,7 @@
 //! The Claims panel, as plain data: for the open note, every claim written in it (its truth, and
 //! who tells, believes or doubts it, marked lie, false belief or truth), then the claims elsewhere
 //! that the note's person or group holds. "See as" shows the note as one of its holders would tell
-//! it, "Every claim" lists the whole vault's, and "Add" writes a new one into the open note.
+//! it, "All claims" lists the whole vault's, and "Add" writes a new one into the open note.
 
 use std::collections::BTreeMap;
 
@@ -13,7 +13,7 @@ use crate::write::{NewClaim, with_claim};
 
 pub fn spec() -> PanelSpec {
     PanelSpec::new("claims", "Claims", Dock::Right, &make)
-        .tip("The open note's claims: what is true, and who lies or is fooled")
+        .tip("Claims in the open note, and each person's stance")
         .icon("scale")
         .slots(vec![
             Slot::new("Everything", Dock::Right)
@@ -54,19 +54,19 @@ const KINDS: &[(NewClaim, &str, &str, &str)] = &[
         NewClaim::False,
         "add-false",
         "Lie or rumour",
-        "A claim that isn't true (truth:: false)",
+        "A false claim (truth:: false)",
     ),
     (
         NewClaim::Secret,
         "add-secret",
         "Secret",
-        "A true thing only the GM knows ([!truth])",
+        "A truth hidden from players ([!truth])",
     ),
     (
         NewClaim::Open,
         "add-open",
         "Open question",
-        "Not settled either way (truth:: open)",
+        "An undecided claim (truth:: open)",
     ),
 ];
 
@@ -199,7 +199,7 @@ fn of_note(cx: &Cx, k: &Knowledge, n: usize) -> Vec<Node> {
         );
     }
     if !on.is_empty() {
-        out.push(small("CLAIMS HERE").muted());
+        out.push(small("CLAIMS IN THIS NOTE").muted());
     }
     for ci in on {
         let c = &k.claims[ci];
@@ -317,7 +317,7 @@ impl Claims {
         });
         let mut form = column([
             input("draft", self.draft.clone())
-                .prop("placeholder", "What is claimed or kept secret")
+                .prop("placeholder", "New claim or secret")
                 .prop("live", true)
                 .small(),
             row([small("Add as").muted()])
@@ -340,7 +340,7 @@ impl Claims {
     fn add(&mut self, kind: NewClaim, rel: &str, cx: &mut Cx) {
         let said = self.draft.trim().to_string();
         if said.is_empty() {
-            self.said = "Type what is claimed first, then pick what it is.".into();
+            self.said = "Enter the claim first, then choose its kind.".into();
             return;
         }
         let Some(i) = cx.vault.index_of(rel) else {
@@ -380,7 +380,7 @@ impl Panel for Claims {
     fn view(&mut self, cx: &Cx) -> Node {
         let page = self.page(cx);
         let on = if self.all { "all" } else { "note" };
-        let mut show = [tab("note", "This note", []), tab("all", "Every claim", [])];
+        let mut show = [tab("note", "This note", []), tab("all", "All claims", [])];
         show[usize::from(self.all)].children = vec![column(page).gap(0.).grow()];
         tabs("show", on, show).grow()
     }
