@@ -1014,7 +1014,7 @@ impl PanelView {
         let b = self.styled_button(node, at, cx);
         let b = match node.props.text("keys") {
             // The key itself is the panel's to answer; the button only says it.
-            Some(keys) => b.child(div().ml_1().text_xs().opacity(0.6).child(keys.to_string())),
+            Some(keys) => b.child(div().ml_1().text_xs().opacity(0.6).child(crate::keys::said(keys))),
             None => b,
         };
         b.on_click(cx.listener(move |v, ev: &ClickEvent, _, cx| {

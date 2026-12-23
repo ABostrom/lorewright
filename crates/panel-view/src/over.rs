@@ -410,7 +410,7 @@ fn detailed(o: &Node, text: String) -> PopupMenuItem {
     let (node, danger, label) = (o.clone(), o.props.flag("danger"), text.clone());
     PopupMenuItem::element(move |_, cx| {
         let theme = cx.theme();
-        let keys = node.props.text("keys").map(str::to_string);
+        let keys = node.props.text("keys").map(crate::keys::said);
         h_flex()
             .w_full()
             .gap_4()

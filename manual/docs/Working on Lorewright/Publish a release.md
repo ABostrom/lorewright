@@ -31,5 +31,10 @@ after the Windows app. The script below doesn't make the Linux app.
 3. Where the machine can build but not publish: `--no-publish` builds into `dist/`; copy `dist/` and
    the script to a machine signed in to `gh` and run `--publish-only` there.
 
+The Mac app has its own workflow, `mac.yml`: when a release is out it builds the app with
+`scripts/package-mac.sh`, installs it, opens it on this manual, and adds it to that release. If that
+fails, the release simply has no Mac app. `scripts/package-mac.sh` says how to sign it once there is
+an Apple Developer ID.
+
 The Windows app is cross-compiled for `x86_64-pc-windows-gnu`; GPUI's Direct3D shaders are compiled
 by Microsoft's `fxc.exe` under Wine and cached.
