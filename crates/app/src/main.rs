@@ -232,11 +232,12 @@ impl Workspace {
         ];
         subs.extend([
             cx.subscribe_in(&lore, window, |this: &mut Self, _, ev: &LoreEvent, window, cx| {
-                // A saved query shows its results in the content browser, so make sure it's open,
-                // and opening a note brings the note panel back if it was closed.
+                // The Mac's menu bar lists the vaults opened here.
                 if matches!(ev, LoreEvent::VaultOpened) {
                     mac::menus(cx);
                 }
+                // A saved query shows its results in the content browser, so make sure it's open,
+                // and opening a note brings the note panel back if it was closed.
                 if matches!(ev, LoreEvent::VaultOpened | LoreEvent::PluginsChanged) {
                     this.use_plugin_settings(matches!(ev, LoreEvent::VaultOpened), window, cx);
                 }
@@ -968,6 +969,8 @@ impl Workspace {
         self.lore.update(cx, |l, cx| l.open_vault(root, cx));
         if let Some(e) = self.lore.read(cx).error.clone() {
             window.push_notification(e, cx);
+            // Still in the old vault: the main panel shows the note being read there.
+            self.lore.update(cx, |_, cx| cx.emit(LoreEvent::NoteOpened));
         }
         if !same {
             // Once the note panels have heard of the vault.
