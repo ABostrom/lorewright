@@ -176,7 +176,8 @@ impl Vault {
         // Attachments resolve anywhere in the repo (images/ sits beside docs/).
         let mut files = BTreeSet::new();
         let mut attachments = HashMap::new();
-        let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
+        let walker = WalkDir::new(root).sort_by_file_name();
+        let walker = walker.into_iter().filter_entry(|e| {
             if !e.file_type().is_dir() || e.depth() == 0 {
                 return true;
             }
