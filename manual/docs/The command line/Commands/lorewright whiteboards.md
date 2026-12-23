@@ -25,8 +25,9 @@ The vault's whiteboards, and what is on them.
 ## Examples
 
 ```
+lorewright plugins --on whiteboard
 lorewright whiteboards
-lorewright whiteboards --with "Edda Vey" --json
+lorewright whiteboards --with "Tobias Quill" --json
 ```
 
 ## Notes

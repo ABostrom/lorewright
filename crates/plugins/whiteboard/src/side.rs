@@ -3,11 +3,12 @@
 use lorewright_core::Vault;
 use lorewright_core::note::{opening, shorten};
 use lorewright_panel::{
-    Node, button, choice, column, heading, icon_button, input, markdown, option, row, scroll, space, text,
+    Node, button, choice, column, heading, icon_button, input, markdown, option, row, space, text,
 };
 
+use lorewright_parts::{count, head, section, side};
+
 use crate::canvas::{Board, COLOURS, Kind, Obj};
-use crate::count;
 use crate::draw::title;
 use crate::files::{Leads, leads};
 
@@ -20,23 +21,6 @@ pub enum Form {
 
 fn small(t: impl Into<String>) -> Node {
     text(t).small().muted()
-}
-
-fn section(t: &str) -> Node {
-    text(t).style("strong").muted().prop("pad-y", 5)
-}
-
-fn head(title: &str, more: Option<Node>) -> Node {
-    let name = heading(3, title).prop("lines", 2).grow();
-    row([name]
-        .into_iter()
-        .chain(more)
-        .chain([icon_button("shut", "x", "Close").small()]))
-}
-
-fn frame(key: String, children: Vec<Node>) -> Node {
-    // The key has what is chosen, so that something else starts at the top.
-    scroll(&key, children).pad(12.).gap(6.).width(300.)
 }
 
 pub fn form(of: &Form, wrong: Option<&str>) -> Node {
@@ -61,7 +45,7 @@ pub fn form(of: &Form, wrong: Option<&str>) -> Node {
             .prop("enter", true)
             .disabled(name.trim().is_empty()),
     ]));
-    frame("side:form".into(), col)
+    side("form", col)
 }
 
 /// The colours as squares to click, the one it has with a line round it.
@@ -119,7 +103,7 @@ fn several(board: &Board, ids: &[String]) -> Node {
         .map(|o| o.text("color"));
     let first = colour.next();
     let same = first.filter(|f| colour.all(|c| c == *f));
-    let mut col = vec![head(&format!("{} chosen", ids.len()), None)];
+    let mut col = vec![head(&format!("{} chosen", ids.len()), [])];
     col.push(small("Drag one of them to move them all"));
     col.extend(colours(same));
     if cards > 0 {
@@ -127,7 +111,7 @@ fn several(board: &Board, ids: &[String]) -> Node {
         col.push(row([button("group", "Put a group round them").small()]));
     }
     col.extend(off("Take them off the board"));
-    frame("side:many".into(), col)
+    side("many", col)
 }
 
 fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
@@ -139,7 +123,7 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
     };
     let mut col = match n.kind() {
         Kind::Text(t) => vec![
-            head("Card", None),
+            head("Card", []),
             lines("text", t).prop("placeholder", "Write something"),
             row([button("into-note", "Make it a note")
                 .small()
@@ -148,7 +132,7 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
                 .tip("A note called what its first line says, with the rest as its text")]),
         ],
         Kind::Group(name) => vec![
-            head("Group", None),
+            head("Group", []),
             input(format!("label:{id}"), name)
                 .prop("live", true)
                 .prop("placeholder", "What it is called"),
@@ -161,7 +145,7 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
             }),
         ],
         Kind::Link(url) => vec![
-            head(crate::draw::site(url), Some(button("open", "Open").small())),
+            head(crate::draw::site(url), [button("open", "Open").small()]),
             input(format!("url:{id}"), url).prop("placeholder", "https://"),
         ],
         Kind::File(file, _) => match leads(vault, file) {
@@ -171,7 +155,7 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
                 let what: Vec<String> = (of.traits.first().cloned().into_iter()).chain(folder).collect();
                 let opens = opening(&of.body, None);
                 let mut col = vec![
-                    head(&of.stem, Some(button("open", "Open note").small())),
+                    head(&of.stem, [button("open", "Open note").small()]),
                     small(what.join(" · ")),
                 ];
                 if !opens.is_empty() {
@@ -182,20 +166,20 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
             Leads::File(path) => vec![
                 head(
                     path.rsplit('/').next().unwrap_or(&path),
-                    Some(button("open", "Open").small()),
+                    [button("open", "Open").small()],
                 ),
                 small(path.as_str()),
             ],
             Leads::Nowhere => vec![
                 head(
                     file.rsplit('/').next().unwrap_or(file).trim_end_matches(".md"),
-                    None,
+                    [],
                 ),
                 small(format!("{file} isn't in the vault")),
             ],
         },
         Kind::Other(kind) => vec![
-            head("Card", None),
+            head("Card", []),
             small(format!(
                 "A card of the kind '{kind}', which Lorewright can't show. It is kept as it is"
             )),
@@ -244,7 +228,7 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
         }));
     }
     col.extend(off("Take it off the board"));
-    frame(format!("side:{id}"), col)
+    side(id, col)
 }
 
 /// The notes on the board that this card's note links to or that link to it, with no arrow between them yet,
@@ -287,7 +271,7 @@ pub fn linked<'a>(vault: &Vault, board: &'a Board, n: &Obj) -> Vec<(&'a Obj, boo
 fn arrow(vault: &Vault, board: &Board, e: &Obj) -> Node {
     let id = e.id();
     let mut col = vec![
-        head("Arrow", None),
+        head("Arrow", []),
         input(format!("label:{id}"), e.text("label"))
             .prop("live", true)
             .prop("placeholder", "What it says"),
@@ -318,5 +302,5 @@ fn arrow(vault: &Vault, board: &Board, e: &Obj) -> Node {
     ]));
     col.extend(colours(Some(e.text("color"))));
     col.extend(off("Take it off the board"));
-    frame(format!("side:{id}"), col)
+    side(id, col)
 }

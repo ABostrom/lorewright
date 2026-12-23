@@ -93,7 +93,14 @@ A note it shows stays in the vault, and so do the cards in a group
 ## Examples
 
 ```
-lorewright whiteboard <command>
+lorewright plugins --on whiteboard
+lorewright whiteboard new "The next chapter"
+lorewright whiteboard add "The next chapter" --area "To settle"
+lorewright whiteboard add "The next chapter" --note "Tobias Quill"
+lorewright whiteboard add "The next chapter" --text "Who has the key?" --colour yellow --group "To settle"
+lorewright whiteboard join "The next chapter" "Tobias Quill" "Who has the key?" --label "asks"
+lorewright whiteboard read "The next chapter"
+lorewright whiteboard remove "The next chapter" "Who has the key?"
 ```
 
 ## Notes

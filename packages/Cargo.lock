@@ -1278,6 +1278,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-drawing",
  "lorewright-panel",
+ "lorewright-parts",
  "lorewright-plugin",
  "serde",
  "serde_json",

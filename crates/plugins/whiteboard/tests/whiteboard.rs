@@ -6,7 +6,7 @@ use std::path::Path;
 use lorewright_core::ops::Ops;
 use lorewright_core::tx::Gate;
 use lorewright_core::{Schema, Vault, check};
-use lorewright_panel::{Click, Drag, Driver, Event, Mods, Point, Request, Shape, at};
+use lorewright_panel::{Camera, Click, Drag, Driver, Event, Mods, Point, Request, Shape, at};
 use lorewright_plugin::{CommandCx, Plugin, Plugins, Settings};
 use lorewright_whiteboard::WHITEBOARD;
 use serde_json::Value as Json;
@@ -418,6 +418,36 @@ fn dropped_notes_become_cards() {
         let now = w.read(BOARD);
         assert_eq!(now.matches("docs/People/Tobias.md").count(), 2);
         assert_eq!(now.matches("docs/Places/Mill.md").count(), 2);
+    });
+}
+
+/// It would open over the card, and the second click of two would be on the side.
+#[test]
+fn the_side_waits_for_a_second_click_where_it_opens() {
+    let w = World::new();
+    w.on(|| {
+        let mut d = w.board();
+        let camera = |x| {
+            let mut c = Camera::default();
+            (c.x, c.y, c.zoom_x, c.zoom_y) = (x, 100., 1., 1.);
+            Event::camera(CANVAS, c, 1000., 700.)
+        };
+        let mill = d.shape(CANVAS, "card:mill").points[0];
+        let click = |count| {
+            let mut c = Click::on(CANVAS);
+            (c.shape, c.at, c.count) = ("card:mill".into(), at(mill.x + 5., mill.y + 5.), count);
+            Event::Clicked(c)
+        };
+        d.send(camera(mill.x - 400.));
+        d.send(click(1));
+        assert!(!d.shows("Colour"));
+        d.send(Event::tick("side"));
+        assert!(d.shows("Colour"));
+        d.send(Event::command("let-go", "", ""));
+        // Nothing to wait for on the other side of the board.
+        d.send(camera(mill.x + 400.));
+        d.send(click(1));
+        assert!(d.shows("Colour"));
     });
 }
 

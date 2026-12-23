@@ -28,10 +28,6 @@ const CARD: (f64, f64) = (240., 100.);
 const NOTE: (f64, f64) = (260., 120.);
 const GROUP: (f64, f64) = (560., 320.);
 
-fn count(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
-}
-
 impl Plugin for Whiteboard {
     fn info(&self) -> Info {
         Info::new(

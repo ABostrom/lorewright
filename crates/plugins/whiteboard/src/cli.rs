@@ -7,7 +7,9 @@ use serde_json::json;
 use crate::canvas::{Board, Kind, Obj, Rect, colour};
 use crate::draw::title;
 use crate::files::{self, Leads, leads};
-use crate::{CARD, GROUP, NOTE, count};
+use lorewright_parts::count;
+
+use crate::{CARD, GROUP, NOTE};
 
 type Res = Result<String, String>;
 
@@ -15,8 +17,8 @@ const HEADING: &str = "Whiteboard";
 
 pub const RECIPES: &str = "\
 lorewright whiteboard read \"The next chapter\"                         # its cards, groups and arrows, as text
-lorewright whiteboard add \"The next chapter\" --note \"Edda Vey\"        # put a note on it, where there is room
-lorewright whiteboard join \"The next chapter\" \"Edda Vey\" \"Mill\" --label \"owns\"   # draw an arrow";
+lorewright whiteboard add \"The next chapter\" --note \"Tobias Quill\"        # put a note on it, where there is room
+lorewright whiteboard join \"The next chapter\" \"Tobias Quill\" \"Mill\" --label \"owns\"   # draw an arrow";
 
 pub fn commands() -> Vec<Command> {
     vec![
@@ -42,7 +44,7 @@ pub fn commands() -> Vec<Command> {
 #[derive(Parser)]
 #[command(
     name = "whiteboards",
-    after_help = "Examples:\n  lorewright whiteboards\n  lorewright whiteboards --with \"Edda Vey\" --json"
+    after_help = "Examples:\n  lorewright whiteboards\n  lorewright whiteboards --with \"Tobias Quill\" --json"
 )]
 struct ListArgs {
     /// Only those this note is on.
@@ -54,7 +56,7 @@ struct ListArgs {
 #[derive(Parser)]
 #[command(
     name = "whiteboard",
-    after_help = "Examples:\n  lorewright whiteboard read \"The next chapter\"\n  lorewright whiteboard new \"The next chapter\"\n  lorewright whiteboard add \"The next chapter\" --note \"Edda Vey\"\n  lorewright whiteboard add \"The next chapter\" --text \"Who has the key?\" --colour yellow --group \"To settle\"\n  lorewright whiteboard join \"The next chapter\" \"Edda Vey\" \"Who has the key?\" --label \"asks\"\n  lorewright whiteboard remove \"The next chapter\" \"Who has the key?\""
+    after_help = "Examples:\n  lorewright whiteboard read \"The next chapter\"\n  lorewright whiteboard new \"The next chapter\"\n  lorewright whiteboard add \"The next chapter\" --note \"Tobias Quill\"\n  lorewright whiteboard add \"The next chapter\" --text \"Who has the key?\" --colour yellow --group \"To settle\"\n  lorewright whiteboard join \"The next chapter\" \"Tobias Quill\" \"Who has the key?\" --label \"asks\"\n  lorewright whiteboard remove \"The next chapter\" \"Who has the key?\""
 )]
 struct OneArgs {
     #[command(subcommand)]

@@ -1,28 +1,34 @@
 //! The Whiteboard panel: the board, and beside it what is chosen on it. Every change is written to the
 //! board's file as one step the user can undo, on the file as it is by then.
 
+use std::time::Duration;
+
 use lorewright_core::Vault;
 use lorewright_core::ops::Ops;
 use lorewright_core::vault::name_problem;
 use lorewright_panel::{
     Camera, Click, Cx, Dock, Drag, Event, Node, Panel, PanelSpec, Point, Request, Saved, Shape, Slot, Value,
-    at, button, canvas, column, dialog, divider, icon_button, layer, menu, nothing, option, pick_note, row,
-    select, space, text,
+    at, button, canvas, column, dialog, icon_button, layer, menu, nothing, option, pick_note, row, select,
+    space, text,
 };
+use lorewright_parts::{UNDO, bar, beside, count, foot, in_new_tab, page, undo, undone};
 use serde::{Deserialize, Serialize};
 
 use crate::canvas::{Board, Heads, Kind, Rect, Side};
 use crate::draw::{Drawn, Hit, Moving, Scene, hit};
 use crate::files::{self, Leads, leads};
 use crate::side::{self, Form};
-use crate::{CARD, GROUP, NOTE, count};
+use crate::{CARD, GROUP, NOTE};
 
-/// With less room than this, what is chosen goes under the board.
-const NARROW: f32 = 640.;
 /// Cards are put on whole tens, so that they line up.
 const GRID: f64 = 10.;
 /// How far from the edge a card is brought in from under the side.
 const EDGE: f64 = 16.;
+/// How wide the side is, and how narrow a panel has it underneath.
+const SIDE: f64 = 310.;
+const NARROW: f64 = 640.;
+/// As long as a double click takes.
+const TWO_CLICKS: Duration = Duration::from_millis(350);
 const LEAST: (f64, f64) = (60., 40.);
 
 pub fn spec() -> PanelSpec {
@@ -37,11 +43,13 @@ pub fn spec() -> PanelSpec {
     .icon("presentation")
     .slots(vec![Slot::new("Everything", Dock::Centre).order(6)])
     .keys(&[
-        ("ctrl-z", "undo"),
+        UNDO[0],
+        UNDO[1],
         ("delete", "remove"),
         ("backspace", "remove"),
         ("escape", "let-go"),
         ("ctrl-a", "all"),
+        ("cmd-a", "all"),
     ])
 }
 
@@ -79,6 +87,10 @@ struct Whiteboard {
     arrows_rev: u64,
     /// What is on screen, in the board's units. New cards go in the middle of it.
     seen: Option<Rect>,
+    /// How many pixels one unit of the board takes.
+    zoom: f64,
+    /// The side is to open, but not until a second click could have come: it would land on the side.
+    waits: bool,
     /// The side has just opened, maybe over the card it is about.
     opened: bool,
     form: Option<Form>,
@@ -531,7 +543,7 @@ impl Whiteboard {
                 self.finish_typing(cx);
                 self.choose(Vec::new());
             }
-            ("open", _) => self.open_card(&one, click.mods.ctrl, cx),
+            ("open", _) => self.open_card(&one, in_new_tab(click), cx),
             ("into-note", _) => self.make_note(cx),
             ("remove", _) => self.remove(cx),
             ("cut", id) => {
@@ -590,7 +602,22 @@ impl Whiteboard {
         self.edit("new arrow", cx, |board| board.join(a, b, None));
     }
 
+    /// Whether the side would open where a click was.
+    fn under_side(&self, at: Point) -> bool {
+        self.seen
+            .is_some_and(|s| s.w * self.zoom < NARROW || at.x > s.right() - SIDE / self.zoom)
+    }
+
     fn on_board(&mut self, click: &Click, cx: &mut Cx) {
+        let shut = self.chosen.is_empty() && self.form.is_none();
+        self.click_board(click, cx);
+        if shut && !self.chosen.is_empty() && click.count == 1 && self.under_side(click.at) {
+            self.waits = true;
+            cx.after("side", TWO_CLICKS);
+        }
+    }
+
+    fn click_board(&mut self, click: &Click, cx: &mut Cx) {
         self.finish_typing(cx);
         self.form = None;
         let id = match hit(&click.shape) {
@@ -610,7 +637,7 @@ impl Whiteboard {
             if !self.chosen.contains(&id) {
                 self.choose(vec![id]);
             }
-        } else if click.middle || click.mods.ctrl {
+        } else if in_new_tab(click) {
             self.open_card(&id, true, cx);
         } else if click.count == 2 && is_card {
             self.choose(vec![id.clone()]);
@@ -803,11 +830,7 @@ impl Whiteboard {
                 button("card", "Card").small().icon("plus").style("primary"),
             ]);
         }
-        row(out)
-            .prop("wrap", true)
-            .gap(8.)
-            .prop("pad-x", 12)
-            .prop("pad-y", 8)
+        bar(out)
     }
 
     fn foot(&self, board: &Board, vault: &Vault) -> Node {
@@ -831,10 +854,7 @@ impl Whiteboard {
         }
         let small = |t: String| text(t).small().muted();
         let hint = "Double click for a new card. Drag a note here from any list";
-        row([small(said.join(" · ")), space().grow(), small(hint.into())])
-            .prop("wrap", true)
-            .prop("pad-x", 12)
-            .prop("pad-y", 6)
+        foot([small(said.join(" · ")), space().grow(), small(hint.into())])
     }
 
     fn sure(&self) -> Option<Node> {
@@ -920,18 +940,12 @@ impl Panel for Whiteboard {
             .grow(),
         };
         let about = form.or_else(|| {
-            let open = self.open.as_ref()?;
+            let open = self.open.as_ref().filter(|_| !self.waits)?;
             side::about(cx.vault, &open.board, &self.chosen)
         });
-        let line = about.is_some().then(|| divider().prop("axis", "y"));
-        let middle = row([main].into_iter().chain(line).chain(about))
-            .prop("stack-under", NARROW)
-            .align("stretch")
-            .grow();
         let foot = self.open.as_ref().map(|o| self.foot(&o.board, cx.vault));
-        column([self.bar(), middle].into_iter().chain(foot).chain(self.sure()))
-            .gap(0.)
-            .grow()
+        let page = page(self.bar(), beside(main, about), foot);
+        column([page].into_iter().chain(self.sure())).gap(0.).grow()
     }
 
     fn layer(&mut self, _: &str, layer: &str, cx: &Cx) -> Vec<Shape> {
@@ -977,8 +991,9 @@ impl Panel for Whiteboard {
             } => {
                 let (w, h) = (width as f64 / camera.zoom_x, height as f64 / camera.zoom_y);
                 let seen = Rect::new(camera.x - w / 2., camera.y - h / 2., w, h);
-                self.seen = Some(seen);
-                if std::mem::take(&mut self.opened)
+                (self.seen, self.zoom) = (Some(seen), camera.zoom_x);
+                if !self.waits
+                    && std::mem::take(&mut self.opened)
                     && let [id] = self.chosen.as_slice()
                     && let Some(n) = self.open.as_ref().and_then(|o| o.board.node(id))
                     && let Some((x, y)) = seen.shift_to_hold(&n.rect().grown(EDGE))
@@ -1068,7 +1083,7 @@ impl Panel for Whiteboard {
                 "undo" => {
                     self.finish_typing(cx);
                     if !self.ahead() {
-                        cx.request(Request::Undo { key: "undo".into() });
+                        undo(cx);
                     }
                 }
                 "remove" => self.remove(cx),
@@ -1082,6 +1097,7 @@ impl Panel for Whiteboard {
                     self.choose(Vec::new());
                 }
             },
+            Event::Tick { key, .. } if key == "side" => self.waits = false,
             Event::Dismissed { key, .. } if key == "sure" => self.deleting = false,
             Event::Done { key, result, .. } if key == "save" => {
                 self.written(result.map(|_| ()), cx);
@@ -1099,6 +1115,9 @@ impl Panel for Whiteboard {
                     self.wrong = Some(why);
                 }
             },
+            Event::Done {
+                key, result: Ok(a), ..
+            } if key == "undo" => undone(cx, &a),
             Event::Done { result: Err(why), .. } => cx.say_error(why),
             _ => cx.same(),
         }
