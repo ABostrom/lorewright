@@ -30,6 +30,7 @@ everyone who opens it gets the same:
 | `roles.toml` | the words for each role | [[Roles file]] |
 | `handouts.toml`, `handouts/*.css` | paper size, handout styles | [[Handout settings]] |
 | `generators/`, `pipelines/`, `lists/`, `names/` | generator rules | [[Generator files]] |
+| `continuity.toml` | date rules of the vault's own | [[Continuity file]] |
 | `repo.toml` | where the code is, for a wiki that documents code | [[Repository file]] |
 
 None is required. A vault with no `.lorewright/` folder gets every default.

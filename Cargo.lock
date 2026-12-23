@@ -4710,6 +4710,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorewright-continuity"
+version = "0.1.0"
+dependencies = [
+ "lorewright-calendar-model",
+ "lorewright-core",
+ "lorewright-plugin",
+ "lorewright-ties-graph",
+ "serde",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "lorewright-conversations"
 version = "0.1.0"
 dependencies = [
@@ -5228,6 +5241,7 @@ dependencies = [
  "lorewright-browser",
  "lorewright-calendar",
  "lorewright-code-wiki",
+ "lorewright-continuity",
  "lorewright-conversations",
  "lorewright-core",
  "lorewright-details",

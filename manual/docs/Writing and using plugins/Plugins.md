@@ -62,6 +62,7 @@ And these switched off, for you to try:
 | [[System map]] | view | experimental: a project's systems and what each uses, drawn from its notes; System map panel; `systems`; three rules; the `system` trait |
 | [[Conversations]] | view | experimental: branching conversations, who hears each line and what they learn; Conversation panel; `conversations`, `conversation`; five rules; the `conversation` trait |
 | [[Beliefs]] | view | experimental: each person's beliefs, doubts and lies in a grid, and the vault as one of them knows it; Beliefs panel; `knowledge`, `knows`, `stance` |
+| [[Continuity]] | rules | experimental: checks for dates and links that contradict each other, such as somebody at an event after their death; [[Continuity file]] |
 | [[Whiteboard]] | view | experimental: a free canvas for notes, cards and arrows, as `.canvas` files; Whiteboard panel; `whiteboards`, `whiteboard`; a rule for cards of missing files |
 | [[History plugin\|Note history]] | tool | experimental: every saved version of a note, from git |
 | `claim-tools` | tool | experimental: right-click selected words to make them a claim, a secret or an open question |
