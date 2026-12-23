@@ -73,6 +73,22 @@ Lorewright main c945926 (recall: search-by-meaning 0.1.0 built from plugins/); f
 | talon (lexical) | 0.080 | 0.070 | 1.0 | 18 | 0.04 |
 | bge-small (reference) | 0.730 | 0.785 | 1.0 | 55 | 0.08 |
 
+## HotpotQA: pairs with a link between them, and pairs without
+
+HotpotQA's questions were made from pairs of pages joined by a hyperlink, so most pairs are linked here too. Following links can only help where the pair is linked.
+
+| Both in the first ten | linked pairs (169) | unlinked pairs (31) |
+|---|---|---|
+| Search by meaning | 0.680 | 0.710 |
+| Ranked find | 0.710 | 0.839 |
+| Meaning + find | 0.722 | 0.839 |
+| Meaning + links | 0.893 | 0.742 |
+| Find + links | 0.988 | 0.774 |
+| grep | 0.533 | 0.548 |
+| talon (hybrid) | 0.112 | 0.161 |
+| talon (lexical) | 0.077 | 0.097 |
+| bge-small (reference) | 0.740 | 0.677 |
+
 ## Cost per question
 
 | Method | calls | tokens (median) | seconds (median) | set-up seconds (total) |
