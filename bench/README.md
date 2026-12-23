@@ -28,6 +28,11 @@ level, arguments, a plain-English question and the exact answer). Methods are co
 problems (a dataset resample x a task family) by average rank, the Friedman and Nemenyi tests and
 critical difference diagrams.
 
+The archive has two more parts, built by the same command: the **hard set** (30 vaults, 2,940 questions, nearly
+all with a trap: odd ways to write a link, links inside code, names that collide, loops, questions
+whose answer is none) and **cases** written by hand. [archive/README.md](archive/README.md) says how to run your
+own tool on any of it and how to add a case.
+
 The write-up is [paper/paper.md](paper/paper.md); `python3 paper/build.py results/<date>` fills its
 numbers from a results folder and writes the site in `paper/site/`.
 
@@ -37,33 +42,31 @@ numbers from a results folder and writes the site in `paper/site/`.
 ArguAna, SciDocs and FiQA from BEIR, and HotpotQA with its paragraph links kept) into vaults and
 compares search by meaning, ranked `find`, their fusion, search followed by links, grep, talon
 (hybrid, on a local model server: `python3 -m lwbench.sidecar`) and a bge-small reference. Results:
-[results/2026-12-22-meaning/MEANING.md](results/2026-12-22-meaning/MEANING.md); paper Section 6.
+[results/2026-12-22-meaning/MEANING.md](results/2026-12-22-meaning/MEANING.md); paper Section 7.
 The sets are fetched from Hugging Face, not kept here (see each set's licence).
 
 A second suite times Lorewright's commands and measures their peak memory as vaults grow.
 
-## Latest results (22 Dec 2026)
+## Latest results
 
-Full report: [results/2026-12-22/REPORT.md](results/2026-12-22/REPORT.md); write-up:
-[paper/paper.md](paper/paper.md). 15 datasets x 3 resamples = 45 vaults, 405 problems, 1,833
-questions per method, tokens counted with o200k_base.
+[results/2026-12-23](results/2026-12-23/REPORT.md), Lorewright 2.0.10-pre.156:
 
-- **Accuracy.** Lorewright answered every question exactly. Link-aware grep: mean F1 0.953, all of
-  its misses but three from running out of its 400-command budget on `path` in bigger vaults.
-  Literal grep: 0.898 (it also loses links written in another case, and mentions on a line that
-  links the note). Ranked
-  over problems, Lorewright and link-aware grep are not significantly different on accuracy; both
-  beat literal grep (Friedman, Nemenyi, alpha 0.05).
-- **Cost.** Lorewright (text) ranks first, significantly cheaper than every other method. Per
-  question link-aware grep read a median 3.8x the tokens (95% CI 3.6x to 4.0x, Wilcoxon p < 0.0001),
-  24x in total, with 30x the commands. Multi-hop questions about 20x, paths 178x, two-field
-  filters 72x; grep is cheaper when only names are wanted (`refs`, `phrase`, `missing`, #192).
-- **Budget.** Given 1,600 commands link-aware grep finds every path at 1,000 notes but only 16 of 25
-  at 5,000, after about 93k tokens; Lorewright answers each in one command of about 90 tokens.
-- **Speed.** Every command grows more slowly than the vault; all but `chains` (1.1 s) answer in
-  under a second at 20,000 notes. Graph commands use about four times the memory (#193).
-- **Defects found by the archive:** `mentions` counted names inside longer names (#191), and links
-  to names with a dot (`[[v1.2.0]]`) did not resolve (#247).
+| method | standard set: mean F1 | median tokens per question | hard set: exactly right |
+|---|---|---|---|
+| Lorewright (text) | 1.000 | 85 | 83% |
+| saved script (written once, 1,100 tokens) | 1.000 | 28 | 64% |
+| one-off script | 1.000 | 103 | 66% |
+| link-aware grep | 0.953 | 346 | 69% |
+| literal grep | 0.898 | 358 | 62% |
+| talon (8 of 9 families) | 0.846 | 323 | not run |
+
+On tidy notes a correct script is as accurate as Lorewright, and one that is kept costs less to read.
+On the hard set nothing is close to perfect: Lorewright gets 9 of the 57 traps wrong every time
+([HARD.md](results/2026-12-23/HARD.md)), and almost no wrong answer from any method came with a warning.
+
+Those scripts were written before the set was run. Revised with the results in hand, the saved script
+reaches 81% (only its reading of links changed, 6 more lines) and 96% (93 lines, with PyYAML):
+[HARD-revised.md](results/2026-12-23/HARD-revised.md), paper Section 6.3.
 
 ## Running it
 
@@ -73,9 +76,11 @@ Needs Python 3.10+ (standard library only) and a Lorewright CLI: this workspace'
 ```sh
 cd bench
 python3 -m lwbench quick                       # small check, ~10 s; fails if Lorewright is wrong
-python3 -m lwbench run  --out results/mine     # accuracy and cost: 3 profiles x 200/1000/5000 x 3 seeds
+python3 -m lwbench run  --out results/mine     # accuracy and cost: 5 profiles x 200/1000/5000 x 3 seeds
 python3 -m lwbench perf --out results/mine     # speed and memory at 200/1000/5000/20000 notes
 python3 -m lwbench report results/mine         # REPORT.md and SVG charts
+python3 -m lwbench archive --out data          # every vault of the archive, with questions and answers
+python3 -m lwbench try --data data --only Hard --methods lorewright-text,one-off,grep   # the hard set
 python3 -m unittest discover -s tests -t .     # the suite's own tests (CI runs these)
 ```
 
@@ -94,7 +99,9 @@ a process forked from Python counts Python's own memory as its high-water mark).
 | `lwbench/profiles.py` | the kinds of knowledge base: note kinds, link fields (with inverses), names and sentences |
 | `lwbench/worldgen.py` | builds a seeded vault as a graph, writes it as notes and `.types/`, and writes `truth.json` from the graph |
 | `lwbench/tasks.py` | nine task families in three levels, each instance carrying its true answer |
-| `lwbench/arms.py` | the ways of answering: `lorewright`, link-aware `grep`, literal `naive-grep` |
+| `lwbench/arms.py` | the ways of answering: `lorewright`, link-aware `grep`, literal `naive-grep`, `one-off` scripts, a `saved-script` (`vault_helper.py`), `talon` |
+| `lwbench/hard.py`, `reference.py` | the hard set, and a second reader that checks its answers (needs PyYAML) |
+| `lwbench/archive.py`, `trial.py` | builds the archive; runs methods, or your own tool, on it and scores answers |
 | `lwbench/score.py` | precision / recall / F1, and token counting |
 | `lwbench/stats.py` | medians, bootstrap CIs, Wilcoxon signed-rank, log-log slopes (no dependencies) |
 | `lwbench/run.py`, `perf.py`, `report.py`, `svg.py` | the runs, the report and its charts |
@@ -134,6 +141,9 @@ results folder shows one transcript per family per arm.
   tool walks links one note at a time).
 - `naive-grep` (literal grep): the same without those three allowances. It differs only on `refs`,
   `missing` and `unlinked`; on the other six families it runs the same commands.
+- `one-off`: one script per question, paid for each time: a single pipeline where that will do, else a Python
+  program that reads every link in one pass.
+- `saved-script`: one helper file that answers every family, written once; its text is a one-time cost.
 - `lorewright`: the CLI with `--json` (wordier than its text output, so its cost is, if anything,
   overstated).
 

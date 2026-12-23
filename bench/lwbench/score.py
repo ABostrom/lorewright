@@ -20,7 +20,9 @@ def _norm(x):
 
 
 def prf(answer, truth) -> tuple[float, float, float]:
-    """(precision, recall, f1). Both empty is a perfect score."""
+    """(precision, recall, f1). Both empty is a perfect score; no answer at all (None) scores 0."""
+    if answer is None:
+        return 0.0, 0.0, 0.0
     a, t = _norm(answer), _norm(truth)
     if isinstance(t, frozenset):
         if not isinstance(a, frozenset):
