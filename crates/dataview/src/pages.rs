@@ -168,7 +168,7 @@ impl<'a> World<'a> {
         if self.find(&n.stem) == Some(i) {
             n.stem.clone()
         } else {
-            n.rel.trim_end_matches(".md").to_string()
+            n.rel.strip_suffix(".md").unwrap_or(&n.rel).to_string()
         }
     }
 

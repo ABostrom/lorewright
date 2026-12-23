@@ -82,7 +82,7 @@ impl Job {
 
 /// `R/Places/Ashford.md` -> `Ashford`.
 pub fn name_of(rel: &str) -> &str {
-    rel.rsplit('/').next().unwrap_or(rel).trim_end_matches(".md")
+    lorewright_core::note::stem_of(rel)
 }
 
 impl Lore {

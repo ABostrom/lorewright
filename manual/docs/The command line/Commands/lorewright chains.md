@@ -4,7 +4,7 @@ status: done
 summary: "The ways a and b are linked, shortest first, quoting text links"
 area: "[[The command line]]"
 plugin: "[[Graph]]"
-usage: "lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]"
+usage: "lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short] [--count] [--names]"
 group: find
 writes: "no"
 in_app: "[[Graph panel]]"
@@ -18,7 +18,7 @@ The ways a and b are linked, shortest first, quoting text links.
 ## Usage
 
 %% help: start %%
-`lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short]`
+`lorewright chains <a> <b> [--max n] [--len n] [--fields a,b] [--no-text] [--through-hubs] [--avoid x,y] [--short] [--count] [--names]`
 
 | Argument | What |
 |---|---|
@@ -31,6 +31,8 @@ The ways a and b are linked, shortest first, quoting text links.
 | `--through-hubs` | also walk through hub notes (realm, continent...) |
 | `--avoid <x,y>` | never pass through these notes |
 | `--short` | don't quote the sentence behind each text step |
+| `--count` | only how many links apart they are, hubs and any length included, or `none` |
+| `--names` | only the notes on the way, one a line (the shortest way; more with --max) |
 
 Shortest chains first, fewest text-only steps leading. `-province->` is a field link out, `<-settlements-` one in, `-text->` a link in the body.
 %% help: end %%

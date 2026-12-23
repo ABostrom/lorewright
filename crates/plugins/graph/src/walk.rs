@@ -149,14 +149,14 @@ pub fn quote(v: &Vault, from: usize, to: usize) -> Option<String> {
         if let Some(h) = heads.next_if(|h| h.line <= k) {
             below = h.line + h.lines;
             heading = title(&h);
-            if h.text.lines().any(|t| !hits(v, t, to).is_empty()) {
+            if h.text.lines().any(|t| !hits(v, from, t, to).is_empty()) {
                 return Some(format!("heading: {heading}"));
             }
         }
         if k < below {
             continue;
         }
-        if let Some(&at) = hits(v, line, to).first() {
+        if let Some(&at) = hits(v, from, line, to).first() {
             let s = sentence(line, at);
             // Plain words: links as their text, no bold or code marks.
             let s = plain_links(&s)
@@ -181,7 +181,7 @@ pub fn quote(v: &Vault, from: usize, to: usize) -> Option<String> {
 }
 
 /// Byte offsets of the start of each link in `line` that leads to `to`.
-fn hits(v: &Vault, line: &str, to: usize) -> Vec<usize> {
+fn hits(v: &Vault, from: usize, line: &str, to: usize) -> Vec<usize> {
     let mut out = Vec::new();
     let mut i = 0;
     while let Some(off) = line[i..].find("[[") {
@@ -197,7 +197,7 @@ fn hits(v: &Vault, line: &str, to: usize) -> Vec<usize> {
     let md = lorewright_core::mdlink::md_links(line);
     out.extend(
         md.iter()
-            .filter(|l| v.resolve(&l.name) == Some(Target::Note(to)))
+            .filter(|l| v.led_to(from, l) == Some(to))
             .map(|l| l.range.start),
     );
     out.sort_unstable();
@@ -370,6 +370,9 @@ pub fn chains(
     max: usize,
     max_len: usize,
 ) -> Vec<Vec<usize>> {
+    if a == b {
+        return vec![vec![a]];
+    }
     let wide = hub_size(v);
     let mut found: Vec<Vec<usize>> = Vec::new();
     let mut banned: BTreeSet<usize> = BTreeSet::new();

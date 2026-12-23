@@ -125,12 +125,7 @@ pub fn deleted(root: &Path, vault: &Vault) -> Result<Vec<Deleted>, String> {
             let Some(path) = from_top(&prefix, file).filter(|p| is_note(&docs, p)) else {
                 continue;
             };
-            let name = path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&path)
-                .trim_end_matches(".md")
-                .to_string();
+            let name = lorewright_core::note::stem_of(&path).to_string();
             let here = matches!(
                 vault.resolve(&name),
                 Some(lorewright_core::vault::Target::Note(_))

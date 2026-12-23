@@ -266,11 +266,7 @@ impl<'a> Ops<'a> {
     }
 
     fn stem(rel: &str) -> String {
-        rel.rsplit('/')
-            .next()
-            .unwrap_or(rel)
-            .trim_end_matches(".md")
-            .to_string()
+        crate::note::stem_of(rel).to_string()
     }
 
     /// Stage new text for a note, bumping `updated:` if it changed and holds a day.
@@ -636,7 +632,8 @@ impl<'a> Ops<'a> {
     pub fn rename(&mut self, name: &str, new_name: &str, keep_alias: bool) -> Result<(), String> {
         let rel = self.resolve(name)?;
         let old_stem = Self::stem(&rel);
-        let new_name = new_name.trim().trim_end_matches(".md");
+        let new_name = new_name.trim();
+        let new_name = new_name.strip_suffix(".md").unwrap_or(new_name);
         if let Some(why) = crate::vault::name_problem(new_name) {
             return Err(why);
         }
@@ -660,11 +657,8 @@ impl<'a> Ops<'a> {
             let Ok(text) = self.text(&r) else { continue };
             let relink = |c: &regex::Captures| {
                 let target = c[2].trim();
-                let base = target
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(target)
-                    .trim_end_matches(".md");
+                let base = target.rsplit('/').next().unwrap_or(target);
+                let named = [base, base.trim_end_matches(".md")];
                 // Folders above the notes' own (`docs/Y/Bell`) are no part of their paths.
                 let ends = target.match_indices(['/', '\\']).map(|(i, _)| &target[i + 1..]);
                 let to = [target]
@@ -674,7 +668,7 @@ impl<'a> Ops<'a> {
                         Some(Target::Note(i)) => Some(i),
                         _ => None,
                     });
-                if base.eq_ignore_ascii_case(&old_stem) && !elsewhere(to) {
+                if named.iter().any(|n| n.eq_ignore_ascii_case(&old_stem)) && !elsewhere(to) {
                     let display = c.get(4).map_or("", |m| m.as_str());
                     let anchor = c.get(3).map_or("", |m| m.as_str());
                     format!("{}[[{new_name}{anchor}{display}]]", &c[1])
@@ -684,9 +678,10 @@ impl<'a> Ops<'a> {
             };
             let out = each_link(&text, relink);
             let from = self.vault.index_of(&r);
+            // One whose path leads nowhere never led here.
             let ours = |l: &crate::mdlink::MdLink| {
                 l.name.eq_ignore_ascii_case(&old_stem)
-                    && !elsewhere(from.and_then(|i| self.vault.led_to(i, l)))
+                    && from.is_none_or(|i| me.is_none() || self.vault.led_to(i, l) == me)
             };
             let out = crate::mdlink::relinked(&out, new_name, ours).unwrap_or(out);
             if out != text {
@@ -849,7 +844,8 @@ impl<'a> Ops<'a> {
                 let same = || c[0].to_string();
                 let target = c[2].trim();
                 let named = target.rsplit(['/', '\\']).next().unwrap_or(target);
-                if !stems.contains(&named.trim_end_matches(".md").to_lowercase()) {
+                let named = named.to_lowercase();
+                if !stems.contains(&named) && !stems.contains(named.trim_end_matches(".md")) {
                     return same();
                 }
                 let Some(Target::Note(j)) = was.resolve(target) else {
@@ -862,7 +858,7 @@ impl<'a> Ops<'a> {
                 }
                 let path = match target.ends_with(".md") {
                     true => to.as_str(),
-                    false => to.trim_end_matches(".md"),
+                    false => to.strip_suffix(".md").unwrap_or(&to),
                 };
                 let rest = |n: usize| c.get(n).map_or("", |m| m.as_str());
                 format!("{}[[{path}{}{}]]", &c[1], rest(3), rest(4))
@@ -874,12 +870,18 @@ impl<'a> Ops<'a> {
                 }
                 let to = &was.notes[was.led_to(i, l)?].rel;
                 let to_will = moved(to).unwrap_or_else(|| to.clone());
+                // As it was written, with its `.md` or without.
+                let bare = crate::mdlink::without_md(&l.path).len() == l.path.len();
+                let as_was = |path: String| match bare {
+                    true => crate::mdlink::without_md(&path).to_string(),
+                    false => path,
+                };
                 // From the note's own folder, as Markdown has it, or from the notes' folder.
-                if l.path.starts_with('.') || crate::mdlink::between(&from, to) == l.path {
-                    return Some(crate::mdlink::between(&from_will, &to_will));
+                if l.path.starts_with('.') || as_was(crate::mdlink::between(&from, to)) == l.path {
+                    return Some(as_was(crate::mdlink::between(&from_will, &to_will)));
                 }
                 let finds = will.led_to(k, l).is_some_and(|n| will.notes[n].rel == to_will);
-                (!finds || (l.path.contains('/') && moved(to).is_some())).then_some(to_will)
+                (!finds || (l.path.contains('/') && moved(to).is_some())).then(|| as_was(to_will))
             };
             let out = crate::mdlink::repathed(&out, path).unwrap_or(out);
             let is_file = |rel: &str| self.vault.docs.join(rel).is_file();
@@ -1235,7 +1237,7 @@ impl<'a> Ops<'a> {
             return String::new();
         };
         let last = d.rsplit('/').next().unwrap_or("");
-        if file.trim_end_matches(".md") == last {
+        if crate::note::stem_of(file) == last {
             d.rsplit_once('/').map(|(p, _)| p).unwrap_or("").to_string()
         } else {
             d.to_string()

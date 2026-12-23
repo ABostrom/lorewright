@@ -300,21 +300,21 @@ impl Vault {
     /// narrowed by any path given.
     pub fn resolve(&self, target: &str) -> Option<Target> {
         let base = target.rsplit(['/', '\\']).next().unwrap_or(target);
-        let mut key = base.to_lowercase();
+        let key = base.to_lowercase();
         // A dot in the name is not always an extension: `[[v1.2.0]]` or `[[Dr. Vel]]` name notes.
         // An attachment by that file name wins, as in Obsidian; otherwise look for a note.
         if key.rfind('.').is_some_and(|i| i > 0 && &key[i..] != ".md") && self.files.contains(&key) {
             return Some(Target::File);
         }
-        if base.ends_with(".md") {
-            key.truncate(key.len() - ".md".len());
-        }
-        let hits = self.by_stem.get(&key)?;
+        // `[[Docker.md]]` is the note Docker or, where there is none, the one in `Docker.md.md`.
+        let bare = key.strip_suffix(".md").filter(|k| self.by_stem.contains_key(*k));
+        let short = bare.is_some();
+        let hits = self.by_stem.get(bare.unwrap_or(&key))?;
         if base.len() == target.len() {
             return hits.first().copied().map(Target::Note);
         }
         let want = target.replace('\\', "/").to_lowercase();
-        let want = want.strip_suffix(".md").unwrap_or(&want);
+        let want = want.strip_suffix(".md").filter(|_| short).unwrap_or(&want);
         hits.iter()
             .copied()
             .find(|&i| {
@@ -429,23 +429,41 @@ impl Vault {
         hits.iter().copied().find(|&i| self.notes[i].rel == rel)
     }
 
-    /// What a note's text links to that isn't written, each once: its `[[links]]`, then its Markdown
-    /// links, but not ones to files outside the notes' folder.
+    /// What a note's text links to that isn't there, each once: its `[[links]]`, then its Markdown links,
+    /// but not ones to files outside the notes' folder. Where a Markdown link's path is wrong and there is a
+    /// note of that name elsewhere, it is the path (`../R/Bell`), and otherwise the name.
     pub fn unwritten(&self, note: &Note) -> Vec<String> {
-        let ours = |l: &crate::mdlink::MdLink| !crate::mdlink::leads_out(&note.rel, &l.path);
-        let md = crate::mdlink::md_links(&note.body);
         let mut out: Vec<String> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        let named = crate::note::wikilinks(&note.body);
-        for t in named
-            .into_iter()
-            .chain(md.into_iter().filter(ours).map(|l| l.name))
-        {
-            if seen.insert(t.to_lowercase()) && self.resolve(&t).is_none() {
+        let mut add = |t: String| {
+            if seen.insert(t.to_lowercase()) {
                 out.push(t);
+            }
+        };
+        let named = crate::note::wikilinks(&note.body).into_iter();
+        named.filter(|t| self.resolve(t).is_none()).for_each(&mut add);
+        let me = self.index_of(&note.rel);
+        for l in crate::mdlink::md_links(&note.body) {
+            if crate::mdlink::leads_out(&note.rel, &l.path) {
+                continue;
+            }
+            if !self.by_stem.contains_key(&l.name.to_lowercase()) {
+                let bare = crate::mdlink::without_md(&l.path).len() == l.path.len();
+                if !(bare && self.is_other_file(&l.path)) {
+                    add(l.name);
+                }
+            } else if me.is_some_and(|i| self.led_to(i, &l).is_none()) {
+                add(crate::mdlink::without_md(&l.path).to_string());
             }
         }
         out
+    }
+
+    /// Whether a path without an extension is a file (`LICENSE`) or a folder.
+    fn is_other_file(&self, path: &str) -> bool {
+        let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+        let folder = |rel: &str| rel.to_lowercase().split('/').rev().skip(1).any(|f| f == name);
+        self.files.contains(&name) || self.notes.iter().any(|n| folder(&n.rel))
     }
 
     /// Hand `with` each note that note `i` links to, in its frontmatter and then its text, once for
@@ -472,47 +490,55 @@ impl Vault {
         }
     }
 
-    /// The note that a Markdown link in note `i` leads to. Its folders tell apart notes with one name,
-    /// read from the note's own folder first; where they lead nowhere, the name alone finds it.
-    pub(crate) fn led_to(&self, i: usize, link: &crate::mdlink::MdLink) -> Option<usize> {
+    /// The note that a Markdown link in note `i` leads to. A bare name is found wherever the note is, one
+    /// in this folder first. A path has to be right, from this folder or, without `./` or `../`, from the
+    /// notes' folder or any below it. It may name the notes' own folder: `../docs/Y/Bell.md`.
+    pub fn led_to(&self, i: usize, link: &crate::mdlink::MdLink) -> Option<usize> {
         let hits = self.by_stem.get(&link.name.to_lowercase())?;
-        if hits.len() < 2 {
-            return hits.first().copied();
-        }
-        let rel = &self.notes[i].rel;
-        let mut at: Vec<&str> = rel.split('/').collect();
-        at.pop();
-        let mut rest: Vec<&str> = Vec::new();
-        for part in link.path.split(['/', '\\']) {
+        let path = link.path.replace('\\', "/").to_lowercase();
+        let path = crate::mdlink::without_md(&path);
+        let rel = |j: usize| crate::mdlink::without_md(&self.notes[j].rel).to_lowercase();
+        let at = |path: &str| hits.iter().copied().find(|&j| rel(j) == path);
+        let home = match self.docs == self.root {
+            true => None,
+            false => self.docs.file_name().map(|n| n.to_string_lossy().to_lowercase()),
+        };
+        let below_home = |path: &str| {
+            let rest = path.strip_prefix(home.as_deref()?)?.strip_prefix('/')?;
+            Some(rest.to_string())
+        };
+
+        let here = self.notes[i].rel.to_lowercase();
+        let mut folder: Vec<&str> = here.split('/').collect();
+        folder.pop();
+        let mut above = 0;
+        for part in path.split('/') {
             match part {
                 "" | "." => {}
-                ".." => _ = at.pop(),
-                p => rest.push(p),
+                ".." if folder.pop().is_none() => above += 1,
+                ".." => {}
+                p => folder.push(p),
             }
         }
-        let folders = rest.len();
-        let shorter: Vec<String> = (0..folders).map(|k| rest[k..].join("/")).collect();
-        let rest = rest.join("/");
-        let from_here = at
-            .into_iter()
-            .chain([rest.as_str()])
-            .collect::<Vec<_>>()
-            .join("/");
-        let ends = |j: usize, path: &str| {
-            let rel = self.notes[j].rel.to_lowercase();
-            let before = rel.strip_suffix(&path.to_lowercase());
-            before.is_some_and(|b| b.is_empty() || b.ends_with('/'))
+        let from_here = folder.join("/");
+        let relative = match above {
+            0 => at(&from_here),
+            1 => below_home(&from_here).and_then(|p| at(&p)),
+            _ => None,
         };
-        let exact = hits
-            .iter()
-            .find(|&&j| self.notes[j].rel.eq_ignore_ascii_case(&from_here));
-        // `../docs/Y/Bell.md` goes by the folder the notes are in, which is no part of their paths.
-        let named = || {
-            shorter
-                .iter()
-                .find_map(|path| hits.iter().find(|&&j| ends(j, path)))
-        };
-        exact.or_else(named).or(hits.first()).copied()
+        if path.starts_with('.') || (relative.is_some() && !path.starts_with('/')) {
+            return relative;
+        }
+        let top = path.trim_start_matches('/');
+        let from_top = at(top).or_else(|| below_home(top).and_then(|p| at(&p)));
+        if from_top.is_some() || path.starts_with('/') {
+            return from_top;
+        }
+        if !top.contains('/') {
+            return hits.first().copied();
+        }
+        let end = format!("/{top}");
+        hits.iter().copied().find(|&j| rel(j).ends_with(&end))
     }
 
     /// Notes whose frontmatter or body links to note `i`.
@@ -755,6 +781,11 @@ mod resolve_tests {
             ("B/Near.md", "[x](Vel.md) and [y](../A/Vel.md)"),
             ("Two.md", "[[B/Vel]]"),
             ("Lost.md", "[x](docs/elsewhere/Near.md)"),
+            (
+                "Paths.md",
+                "[a](Near) [b](../docs/B/Near.md) [c](D/Deep) [d](/docs/One.md) [e](One) [f](./Near) [g](https://x.org/Near)",
+            ),
+            ("C/D/Deep.md", "[a](../../B/Near) [b](One.md) [c](../One.md)"),
         ] {
             let p = d.path().join("docs").join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -769,7 +800,54 @@ mod resolve_tests {
         assert_eq!(to("One.md"), ["B/Vel.md"]);
         assert_eq!(to("B/Near.md"), ["B/Vel.md", "A/Vel.md"]);
         assert_eq!(to("Two.md"), ["B/Vel.md"]);
-        assert_eq!(to("Lost.md"), ["B/Near.md"]);
+        // A path has to be right.
+        assert_eq!(to("Lost.md"), [""; 0]);
+        assert_eq!(
+            v.unwritten(&v.notes[v.index_of("Lost.md").unwrap()]),
+            ["docs/elsewhere/Near"]
+        );
+        assert_eq!(
+            to("Paths.md"),
+            ["B/Near.md", "B/Near.md", "C/D/Deep.md", "One.md", "One.md"]
+        );
+        assert_eq!(to("C/D/Deep.md"), ["B/Near.md", "One.md"]);
+    }
+
+    #[test]
+    fn a_name_may_end_in_md() {
+        let mut v = Vault::empty();
+        v.put_many([
+            ("A/Docker.md.md", Some("")),
+            ("Docker.md", Some("")),
+            ("Plan.md.md", Some("")),
+            (
+                "One.md",
+                Some("[[Docker]] [[Docker.md]] [x](Docker.md) [y](Docker) [z](A/Docker.md.md) [[Plan.md]]"),
+            ),
+        ]);
+        let mut out = Vec::new();
+        v.each_linked(v.index_of("One.md").unwrap(), |j| {
+            out.push(v.notes[j].rel.as_str())
+        });
+        let real = "Docker.md";
+        assert_eq!(out, [real, real, "Plan.md.md", real, real, "A/Docker.md.md"]);
+    }
+
+    #[test]
+    fn a_link_to_a_file_or_folder_is_no_missing_note() {
+        let mut v = Vault::empty();
+        v.put_many([
+            ("Guide/Start.md", Some("")),
+            (
+                "One.md",
+                Some("[a](LICENSE) [b](Guide) [c](Nowhere) [d](../README) [e](../x/Start.md) [f](x/Start)"),
+            ),
+        ]);
+        v.set_files(vec!["LICENSE".into()]);
+        assert_eq!(
+            v.unwritten(&v.notes[v.index_of("One.md").unwrap()]),
+            ["Nowhere", "x/Start"]
+        );
     }
 
     #[test]

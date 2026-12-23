@@ -149,12 +149,7 @@ impl Note {
         body_line: usize,
         body: String,
     ) -> Self {
-        let stem = rel
-            .rsplit('/')
-            .next()
-            .unwrap_or(&rel)
-            .trim_end_matches(".md")
-            .to_string();
+        let stem = stem_of(&rel).to_string();
         let traits = meta
             .iter()
             .find(|(k, _)| k == "components")
@@ -264,6 +259,12 @@ fn body_tags(body: &str) -> Vec<&str> {
         }
     }
     out
+}
+
+/// The name of the note at a path: `Docker` at `Tools/Docker.md`, and `Docker.md` at `Docker.md.md`.
+pub fn stem_of(rel: &str) -> &str {
+    let file = rel.rsplit('/').next().unwrap_or(rel);
+    file.strip_suffix(".md").unwrap_or(file)
 }
 
 fn rel_path(root: &Path, path: &Path) -> String {

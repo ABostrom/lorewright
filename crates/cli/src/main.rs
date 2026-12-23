@@ -23,7 +23,8 @@ use part::Part;
 
 use clap::{Parser, Subcommand};
 use lorewright_core::fm::list_items;
-use lorewright_core::note::{Note, links};
+use lorewright_core::mdlink::md_links;
+use lorewright_core::note::{Note, links, wikilinks};
 use lorewright_core::ops::Ops;
 use lorewright_core::vault::Target;
 use lorewright_core::{Finding, Gate, Journal, Schema, Vault, check};
@@ -121,7 +122,7 @@ enum Cmd {
     },
     /// Read a note: its fields, or just some of them, or one section of its body.
     #[command(
-        after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --fields province.ruler --names\n  lorewright get Millford Greyvale \"House Vey\" --fields status\n  lorewright get Millford --section History\n  lorewright get Millford --section History --brief\n  lorewright get Millford --section History --limit 20000 --from 212"
+        after_help = "Examples:\n  lorewright get Millford --json\n  lorewright get Millford --fields province,size\n  lorewright get Millford --fields province.ruler --names\n  lorewright get \"Aldric Vey\" --fields parents --follow 3 --names\n  lorewright get Millford Greyvale \"House Vey\" --fields status\n  lorewright get Millford --section History\n  lorewright get Millford --section History --brief\n  lorewright get Millford --section History --limit 20000 --from 212"
     )]
     Get {
         /// The note's name, an alias or its path. Case and apostrophes are forgiven. Several notes
@@ -134,6 +135,9 @@ enum Cmd {
         /// Only what those fields hold, one a line: the names of the notes they link to.
         #[arg(long, requires = "fields", conflicts_with_all = ["section", "body", "brief", "limit", "from"])]
         names: bool,
+        /// Follow those fields from note to note, this many links far; 0 goes on to the end.
+        #[arg(long, value_name = "levels", requires = "fields", conflicts_with_all = ["section", "body", "brief", "limit", "from"])]
+        follow: Option<usize>,
         /// Show only this section of the body (heading text).
         #[arg(long, value_name = "heading")]
         section: Option<String>,
@@ -876,6 +880,13 @@ fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Get {
             note,
             fields,
+            names,
+            follow: Some(levels),
+            ..
+        } => cmd_get_follow(&cx, &note, &fields, levels, names),
+        Cmd::Get {
+            note,
+            fields,
             names: true,
             ..
         } => cmd_get_names(&cx, &note, &fields),
@@ -883,6 +894,7 @@ fn run(cli: Cli) -> Res<ExitCode> {
             note,
             fields,
             names: _,
+            follow: _,
             section,
             body,
             brief,
@@ -1580,6 +1592,55 @@ fn cmd_get_names(cx: &Ctx, names: &[String], fields: &[String]) -> Res<ExitCode>
     Ok(ExitCode::SUCCESS)
 }
 
+/// Where fields lead, link after link: `province` to the region, and on to the region's own province.
+fn cmd_get_follow(
+    cx: &Ctx,
+    names: &[String],
+    fields: &[String],
+    levels: usize,
+    only_names: bool,
+) -> Res<ExitCode> {
+    let mut all = Vec::new();
+    for name in names {
+        let n = find(cx, name)?;
+        let i = cx.vault.index_of(&n.rel).ok_or("note not found")?;
+        all.push((n, find::follow(cx, i, fields, levels)));
+    }
+    if only_names {
+        let found = all.iter().flat_map(|(_, found)| found);
+        print_names(cx, found.map(|r| r.name.as_str()), usize::MAX);
+    } else if cx.json {
+        let one = |(n, found): &(&Note, Vec<find::Reached>)| {
+            let found: Vec<Json> = (found.iter())
+                .map(|r| json!({"name": r.name, "field": r.field, "from": r.from, "level": r.level}))
+                .collect();
+            json!({"name": n.stem, "path": n.rel, "follow": found})
+        };
+        let mut all: Vec<Json> = all.iter().map(one).collect();
+        println!(
+            "{}",
+            if all.len() > 1 {
+                Json::Array(all)
+            } else {
+                all.remove(0)
+            }
+        );
+    } else {
+        for (n, found) in &all {
+            println!("{} ({})", n.stem, n.rel);
+            for r in found {
+                let from = if r.level == 1 {
+                    String::new()
+                } else {
+                    format!(" (from {})", r.from)
+                };
+                println!("{} {}: {}{from}", r.level, r.field, r.name);
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_get(cx: &Ctx, names: &[String], fields: &[String], show: &Shown) -> Res<ExitCode> {
     let answer = |name: &String| get(cx, name, fields, show);
     let all: Vec<GetAnswer> = names.iter().map(answer).collect::<Res<_>>()?;
@@ -1703,9 +1764,14 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
     let i = cx.vault.index_of(&n.rel).ok_or("note vanished")?;
     let mut out_links: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
-    for t in links(&n.body) {
+    let named = wikilinks(&n.body).into_iter().map(|t| (cx.vault.resolve(&t), t));
+    let md = md_links(&n.body).into_iter();
+    let md = md.map(|l| (cx.vault.led_to(i, &l).map(Target::Note), l.name));
+    let there: Vec<_> = named.chain(md.filter(|(to, _)| to.is_some())).collect();
+    let not = cx.vault.unwritten(n).into_iter().map(|t| (None, t));
+    for (to, t) in there.into_iter().filter(|(to, _)| to.is_some()).chain(not) {
         // A path-style link (`[[Races/Korrin/Lowkin/Lowkin]]`) is listed by the note's name.
-        let (t, list) = match cx.vault.resolve(&t) {
+        let (t, list) = match to {
             Some(Target::Note(j)) => (cx.vault.notes[j].stem.clone(), &mut out_links),
             Some(_) => (t, &mut out_links),
             None => (t, &mut missing),

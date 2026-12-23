@@ -161,7 +161,7 @@ impl Browser {
 }
 
 fn stem(rel: &str) -> &str {
-    rel.rsplit('/').next().unwrap_or(rel).trim_end_matches(".md")
+    lorewright_core::note::stem_of(rel)
 }
 
 /// Do it to every note, saying which one it failed on.
