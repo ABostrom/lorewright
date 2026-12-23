@@ -110,7 +110,7 @@ pub fn indicator(ws: WeakEntity<Workspace>, cx: &App) -> impl IntoElement + use<
                 // How the last one went, and when: "Up to date (1.0.1-pre.102, latest) · 12:31".
                 Some(t) if !t.detail.is_empty() => format!("{} · {}", t.detail, clock(t.started_at)),
                 Some(t) => format!("{} · {}", t.label, clock(t.started_at)),
-                None => "No tasks".to_string(),
+                None => "Nothing running".to_string(),
             }))
             .into_any_element()
     };

@@ -27,6 +27,7 @@ A field's definition in `.types/<trait>.toml` takes:
 | `type` | what it holds ([[Field types]]) |
 | `to` | for links: the traits a target must have; the checker reports others ([[Wrong target]]) |
 | `values` | for enums: the allowed values, in order (queries compare them in this order) |
+| `values_from` | for enums: a plugin's setting that holds the values, as `<plugin>.<setting>`; `values` are for when that plugin is off |
 | `note` | a hint shown beside the field |
 | `inherit` | `true`: a note made from another copies this field from it, when both have it (a tavern made from a town is in the town's province) |
 | `place` | `true`: the field says where the note is (`location`, `inside`); see [[Types folder]] |

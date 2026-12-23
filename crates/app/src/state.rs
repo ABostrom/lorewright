@@ -231,6 +231,16 @@ impl Lore {
         Ok(())
     }
 
+    /// After a plugin's setting changed: the types may take a field's values from it.
+    pub fn settings_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(root) = self.root() {
+            self.schema = Schema::load(&root.join(".types")).ok().map(Arc::new);
+            self.recheck_soon(cx);
+        }
+        cx.emit(LoreEvent::PluginSettings);
+        cx.notify();
+    }
+
     /// After a plugin was switched, installed, updated or removed: let types, rules and panels follow.
     pub fn plugins_changed(&mut self, cx: &mut Context<Self>) {
         if let Some(root) = self.root() {

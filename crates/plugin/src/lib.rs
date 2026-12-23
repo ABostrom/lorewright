@@ -1730,6 +1730,7 @@ impl Plugins {
             hooks,
             renderers,
             completers: owned(&on, |p| p.completions()),
+            setting: Some(config::value),
             host: None,
         };
         Installed {

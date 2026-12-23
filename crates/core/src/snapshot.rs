@@ -34,6 +34,8 @@ pub struct Snapshot {
     pub hooks: Vec<hook::Installed>,
     pub renderers: Vec<(&'static str, Renderer)>,
     pub completers: Vec<(&'static str, Completer)>,
+    /// Reads a running plugin's setting, by its id and the setting's key.
+    pub setting: Option<fn(&str, &str) -> Option<String>>,
     /// The plugin host's own part (exporters, contracts, settings...). The core only carries it,
     /// so that it is swapped together with the rest.
     pub host: Option<Arc<dyn Any + Send + Sync>>,

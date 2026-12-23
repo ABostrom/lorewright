@@ -470,6 +470,21 @@ impl<'a> Cx<'a> {
         self.change_as(key, label, false, f)
     }
 
+    /// [`Cx::change`], staying on the note that is open: one the change makes isn't opened.
+    pub fn change_here(
+        &mut self,
+        key: &str,
+        label: &str,
+        f: impl FnOnce(&mut Ops) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.change_as(key, label, false, f)?;
+        if let Some(Request::Change { change, .. }) = self.requests.last_mut() {
+            // The app goes to the first note a change says it made.
+            change.created.clear();
+        }
+        Ok(())
+    }
+
     /// [`Cx::change`] when a dialog of the panel's own has said what it breaks and the user agreed:
     /// they aren't asked again.
     pub fn change_warned(
