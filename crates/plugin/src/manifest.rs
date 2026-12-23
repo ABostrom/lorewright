@@ -294,6 +294,9 @@ pub struct PanelEntry {
     pub keys: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub was: Vec<String>,
+    /// The language of the code blocks it stands in for in notes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub block: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub takes: Option<Takes>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -429,6 +432,7 @@ impl Manifest {
                         .map(|(a, b)| (a.to_string(), b.to_string()))
                         .collect(),
                     was: strings(s.was),
+                    block: s.block.into(),
                     takes: s.takes,
                     slots: s.slots,
                 })

@@ -1,5 +1,6 @@
 //! Panels in a window: what the mouse and the keyboard do to them, and what they hear of it.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::prelude::v1::test;
 use std::rc::Rc;
@@ -118,13 +119,16 @@ impl Bench<'_> {
         })
     }
 
-    /// The gallery says at its foot what it heard last.
+    /// The gallery and the sheet say at their foot what they heard last.
     fn heard(&mut self, words: &str) {
-        let foot = self.view.read_with(self.cx, |v, _| {
+        assert_eq!(self.foot(), words);
+    }
+
+    fn foot(&mut self) -> String {
+        self.view.read_with(self.cx, |v, _| {
             let last = v.tree().walk().last().unwrap();
             last.props.text("text").unwrap_or_default().to_string()
-        });
-        assert_eq!(foot, words);
+        })
     }
 }
 
@@ -837,4 +841,149 @@ fn a_widget_from_a_later_version_shows_what_is_in_it(cx: &mut TestAppContext) {
     assert!(b.shows("hello"));
     b.click("go");
     assert!(b.shows("pressed go"));
+}
+
+/// A sheet of cells that takes what is typed, and says what it was told.
+#[derive(Default)]
+struct Sheet {
+    chosen: Vec<String>,
+    typing: Option<(String, String)>,
+    said: BTreeMap<String, String>,
+    heard: String,
+}
+
+const SHEET: PanelSpec = PanelSpec::new("sheet", "Sheet", lorewright_panel::Dock::Centre, &|_, _| {
+    Box::<Sheet>::default()
+});
+
+impl Panel for Sheet {
+    fn view(&mut self, _: &Cx) -> Node {
+        let head = |v: &str| Node::new("column-head").prop("value", v).prop("text", v);
+        let table = Node::new("table")
+            .key("sheet")
+            .prop("count", 6)
+            .prop("row-height", 28)
+            .prop("select", "cells")
+            .prop("selected", self.chosen.clone())
+            .child(head("#").prop("label", true))
+            .children(["a", "b", "c"].map(head));
+        column([table.grow(), text(self.heard.clone())])
+    }
+
+    fn rows(&mut self, _: &str, range: std::ops::Range<usize>, _: &Cx) -> Vec<Node> {
+        let cell = |cell: String| match self.typing.as_ref().filter(|(at, _)| *at == cell) {
+            Some((_, now)) => input(format!("edit {cell}"), now)
+                .prop("style", "plain")
+                .prop("focus", true),
+            None => text(self.said.get(&cell).cloned().unwrap_or_default()),
+        };
+        let row = |i: usize| {
+            let cells = ["a", "b", "c"].map(|c| cell(format!("{i}\t{c}")));
+            Node::new("item")
+                .key(i.to_string())
+                .child(text(format!("no. {i}")))
+                .children(cells)
+        };
+        range.map(row).collect()
+    }
+
+    fn keys(&mut self, _: &str, range: std::ops::Range<usize>, _: &Cx) -> Vec<String> {
+        range.map(|i| i.to_string()).collect()
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx) {
+        match event {
+            Event::Selected { keys, .. } => {
+                self.heard = format!("chose {}", keys.join(" to ").replace('\t', ""));
+                self.chosen = keys;
+                if let Some((cell, now)) = self.typing.take() {
+                    self.said.insert(cell, now);
+                    cx.focus("sheet");
+                }
+            }
+            Event::Changed {
+                key,
+                value,
+                done: true,
+                ..
+            } => {
+                let cell = key.trim_start_matches("edit ").to_string();
+                self.heard = format!("wrote {} in {}", words(&value), cell.replace('\t', ""));
+                self.said.insert(cell, words(&value));
+                self.typing = None;
+                cx.focus("sheet");
+            }
+            // Still typing: the box holds what is there so far.
+            Event::Changed { value, .. } => {
+                if let Some((_, now)) = &mut self.typing {
+                    *now = words(&value);
+                }
+            }
+            Event::Other { name, props, .. } => {
+                let said = |p: &str| props.text(p).unwrap_or_default().to_string();
+                if name == "typed" {
+                    self.typing = Some((said("cell"), said("text")));
+                }
+                let what = format!("{name} {} {}", said("cell").replace('\t', ""), said("text"));
+                self.heard = what.trim().to_string();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn words(v: &Value) -> String {
+    match v {
+        Value::Text(t) => t.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+#[gpui_kit::test]
+fn cells_are_chosen_and_typed_in_as_in_a_spreadsheet(cx: &mut TestAppContext) {
+    let mut b = open(SHEET, cx);
+    b.click("1\ta");
+    b.heard("chose 1a to 1a");
+    b.keys("right down");
+    b.heard("chose 2b to 2b");
+    b.keys("shift-down shift-right");
+    b.heard("chose 2b to 3c");
+    b.click_with("0\ta", Modifiers::shift());
+    b.heard("chose 2b to 0a");
+    b.keys("ctrl-end");
+    b.heard("chose 5c to 5c");
+    // The numbers down the side aren't cells.
+    b.keys("home left");
+    b.heard("chose 5a to 5a");
+    b.keys("ctrl-a");
+    b.heard("chose 0a to 5c");
+
+    // All that is typed goes in the cell, the letter that opened it and those typed before the box
+    // was there.
+    b.click("1\ta");
+    b.cx.simulate_keystrokes("m i l l");
+    b.settle();
+    b.cx.simulate_input("er");
+    b.keys("enter");
+    b.heard("wrote miller in 1a");
+    // Tab is done with a cell and goes on to the one beside it.
+    b.click("1\ta");
+    b.keys("x");
+    b.keys("tab");
+    b.heard("chose 1b to 1b");
+    b.keys("shift-tab");
+    b.heard("chose 1a to 1a");
+
+    b.cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("a\tb".into())));
+    b.keys("ctrl-v");
+    b.heard("pasted  a\tb");
+    // The corner is dragged to the rows it should fill.
+    let (from, to) = (b.at("fill"), b.at("4\ta"));
+    let none = Modifiers::default();
+    b.cx.simulate_mouse_down(from, MouseButton::Left, none);
+    b.cx.simulate_mouse_move(from + point(px(0.), px(20.)), MouseButton::Left, none);
+    b.cx.simulate_mouse_move(to, MouseButton::Left, none);
+    b.cx.simulate_mouse_up(to, MouseButton::Left, none);
+    b.settle();
+    b.heard("filled 4a");
 }

@@ -1,0 +1,38 @@
+# A family with a name to keep: a noble house, a clan, a dynasty.
+name = "house"
+body = ["Overview", "Standing", "History"]
+colour = { dark = "#C495E0", light = "#8635B6" }
+
+[fields]
+head = { type = "link", to = ["character"] }
+seat = { type = "link", to = ["settlement"], note = "where it is ruled from" }
+sworn_to = { type = "link", to = ["faction", "house"] }
+allied_houses = { type = "list<link>", to = ["house"] }
+rival_houses = { type = "list<link>", to = ["house"] }
+
+# Lists shown under every house, never written in the notes; the Tables plugin draws them. To switch
+# one off, put `off = true` under its title.
+[[views]]
+title = "Members"
+table = """
+from: character
+via: house
+columns: location, living_status, spouse
+"""
+
+[[views]]
+title = "What they hold"
+table = """
+from: settlement
+via: controlled_by
+columns: size, province
+"""
+
+[[views]]
+title = "What happened to them"
+table = """
+from: event
+via: participants
+sort: date
+columns: date, location
+"""

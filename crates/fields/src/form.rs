@@ -1,5 +1,4 @@
-//! The form's logic, apart from how it is drawn: which fields a note has, how each is edited, and
-//! whether what was typed fits.
+//! Which fields a note has, how each is edited, and whether what was typed fits.
 
 use lorewright_core::fm::list_items;
 use lorewright_core::note::Note;
@@ -170,7 +169,7 @@ fn is_date(s: &str) -> bool {
 }
 
 /// A scalar field's value as typed: no quotes.
-fn scalar_text(raw: &str) -> String {
+pub(crate) fn scalar_text(raw: &str) -> String {
     list_items(raw).into_iter().next().unwrap_or_default()
 }
 

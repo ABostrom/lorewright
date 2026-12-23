@@ -1,0 +1,15 @@
+[package]
+name = "lorewright-tables"
+description = "Lorewright plugin: notes in a table, edited like a spreadsheet, in a tab or in a note"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-fields = { path = "../../fields" }
+lorewright-note-block = { path = "../../note-block" }
+lorewright-panel = { path = "../../panel" }
+lorewright-plugin = { path = "../../plugin" }
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "lorewright-note-block"
+description = "What a live block in a note says: which notes it shows, and in what order and groups"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../core" }
