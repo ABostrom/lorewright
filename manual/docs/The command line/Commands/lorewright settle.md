@@ -27,7 +27,7 @@ Choose what to keep where a file changed both here and on the remote.
 | `--mine` | keep this side's version of everything not named |
 | `--theirs` | take the other side's version of everything not named |
 
-Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history.
+Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history. Exits 1 if it couldn't be pushed.
 
 *It runs git.*
 %% help: end %%

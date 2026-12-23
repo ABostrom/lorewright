@@ -164,7 +164,8 @@ fn new_index(root: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = dir.canonicalize().map_err(|e| e.to_string())?;
+    // Not `canonicalize`: on Windows that starts with `\\?\`, and git can't write to such a path.
+    let dir = std::path::absolute(dir).map_err(|e| e.to_string())?;
     Ok(dir.join(format!("index-{}-{n}", std::process::id())))
 }
 

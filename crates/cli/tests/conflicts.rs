@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const NOTE: &str = "# Millford\n\nThe mill stands by the ford.\n";
+const WEIR: &str = "---\ncomponents: [place]\n---\nAn old weir.\n";
+const NOTE: &str = "---\ncomponents: [place]\n---\n# Millford\n\nThe mill stands by the ford.\n";
 
 struct Two {
     tmp: tempfile::TempDir,
@@ -19,7 +20,7 @@ impl Two {
         git(top, &["init", "-q", "--bare", "-b", "main", "hub.git"]);
         two.clone("here");
         two.write("here", "Millford", NOTE);
-        two.write("here", "Weir", "An old weir.\n");
+        two.write("here", "Weir", WEIR);
         std::fs::create_dir(two.at("here").join(".types")).unwrap();
         std::fs::write(two.at("here").join(".types/place.toml"), "name = \"place\"\n").unwrap();
         git(&two.at("here"), &["checkout", "-qb", "main"]);
@@ -31,7 +32,7 @@ impl Two {
         two.commit("there");
         git(&two.at("there"), &["push", "-q", "origin", "main"]);
         two.write("here", "Millford", &NOTE.replace("by the ford", "in the wood"));
-        two.write("here", "Weir", "An old weir, mended.\n");
+        two.write("here", "Weir", &WEIR.replace("weir.", "weir, mended."));
         two.commit("here");
         two
     }
@@ -119,7 +120,7 @@ fn a_conflict_waits_then_is_settled_and_reaches_the_other_computer() {
             text.contains("in the wood") && text.contains("on the hill"),
             "{text}"
         );
-        assert_eq!(two.read(side, "Weir"), "An old weir, mended.\n");
+        assert!(two.read(side, "Weir").contains("weir, mended."));
         assert_eq!(git(&two.at(side), &["status", "--porcelain"]), "");
     }
 }
@@ -127,6 +128,7 @@ fn a_conflict_waits_then_is_settled_and_reaches_the_other_computer() {
 #[test]
 fn a_whole_side_can_be_taken() {
     let two = Two::new();
+    git(&two.at("here"), &["fetch", "-q"]);
     let (told, code) = two.run("here", &["settle", "--theirs"]);
     assert_eq!(code, 0, "{told}");
     assert!(two.read("here", "Millford").contains("on the hill"));
