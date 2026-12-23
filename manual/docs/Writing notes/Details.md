@@ -37,7 +37,8 @@ From the top:
 
    A field no trait defines is still shown, edited by what it holds. A link to a note not yet
    written is in italics: click it to create the note, as the kind of note the field takes.
-3. **Problems**: what the checker reports on this note ([[The checker]]).
+3. **Problems**: what the checker reports on this note ([[The checker]]). The button under one shows
+   how it can be mended, in the [[Problems]] panel.
 4. **Linked from**: every note that links here, through a field or in its text.
 5. **Unlinked mentions**: notes that name this one (or an alias) in plain text without a link.
    **Link it** turns one into a link ([[Link unlinked mentions]]).

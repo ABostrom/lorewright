@@ -5,6 +5,7 @@ summary: What the checker reports, every rule, and how to fix findings
 order: 5
 pages:
   - "[[Keep a vault clean]]"
+  - "[[Problems]]"
   - "[[Rules file]]"
   - "[[Alias clash]]"
   - "[[Broken link in a field]]"
@@ -29,8 +30,8 @@ pages:
 The checker reads the whole vault and reports what is wrong or unfinished: broken links, links to
 the wrong kind of note, links that only go one way, two notes with one name. It runs:
 
-- **live in the app**, after every save: the bottom bar's problem count, and each note's Problems
-  in [[Details]];
+- **live in the app**, after every save: the bottom bar's problem count, the [[Problems]] panel it opens,
+  and each note's own in [[Details]];
 - **as a gate on every change**: a change that would add errors is refused ([[Transactions]]);
 - **on the command line**: `lorewright check` ([[lorewright check]]), with fixes from `lorewright fix`
   ([[lorewright fix]]);
@@ -43,7 +44,7 @@ and their rules never hold up a change: only a check runs them.
 
 ## Start here
 
-[[Keep a vault clean]]. The rules: [[File name]], [[No components]], [[Unknown component]],
+[[Keep a vault clean]], in the [[Problems]] panel or on the command line. The rules: [[File name]], [[No components]], [[Unknown component]],
 [[Duplicate name]], [[Wrong target]], [[One-way link]], [[Broken link in a field]],
 [[Broken link in the text]], [[Broken link to a heading]], [[Alias clash]], [[Self link]], [[Stale map pin]],
 [[Unknown truth]], [[Mixed stance]], [[Unknown claim]].

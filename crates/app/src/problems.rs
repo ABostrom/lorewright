@@ -696,3 +696,7 @@ impl Render for Problems {
             )
     }
 }
+
+#[cfg(test)]
+#[path = "problems_tests.rs"]
+mod tests;

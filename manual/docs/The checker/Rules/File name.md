@@ -4,7 +4,8 @@ status: done
 area: "[[The checker]]"
 rule_id: file-name
 level: error
-fixers: []
+fixers:
+  - rename-it
 covers:
   - crates/plugins/vault-rules/src/lib.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
@@ -20,4 +21,5 @@ wouldn't reach it.
 
 ## Fixing it
 
-Rename it with a straight apostrophe (F2, or `lorewright rename`). Links follow. See [[Note names]].
+The fixer `rename-it` renames it with straight ones: in the [[Problems]] panel, or with
+`lorewright fix`. Or rename it yourself (F2, or `lorewright rename`). Links follow. See [[Note names]].

@@ -725,21 +725,22 @@ Changes: files outside the notes, only with --out; otherwise nothing. From: buil
 
 ### fix
 
-Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first fixer, `fix one-way-link:3f9a2c1b=unlist` picks one
+Mend checker findings by id (from `check --json`): `fix one-way-link:3f9a2c1b` uses its first fix, `fix one-way-link:3f9a2c1b=unlist` picks one, and `=write-it:settlement` answers what a fix asks
 
 ```
 lorewright fix [<ids>...] [--all]
 ```
 
-`--all` mends every finding that has a fixer, with its first, leaving out fixes that are only a guess. With --dry-run, shows the diff only
+`--all` mends every finding with a sure answer and leaves the ones where the fix is a guess. With --dry-run, shows the diff only
 
-- `<ids>`: Finding ids from `check --json`, each optionally `=<fixer>` (a fix or an action the finding names) (repeatable)
-- `--all`: Every finding that has a fixer, with its first
+- `<ids>`: Finding ids from `check --json`, each optionally `=<fix>` (one of the `fixes` it lists) (repeatable)
+- `--all`: Every finding with a sure answer
 
 ```
 lorewright check --json
 lorewright fix one-way-link:3f9a2c1b --dry-run
 lorewright fix one-way-link:3f9a2c1b=unlist
+lorewright fix broken-link-body:51c0d7e2=write-it:settlement
 lorewright fix --all --dry-run
 ```
 
