@@ -32,6 +32,9 @@ with `lorewright plugins --on diagrams`.
 - **Links**: a box with the class `internal-link` opens the note it is named after, as in Obsidian. A
   click opens it, and Ctrl (Cmd on a Mac) opens it in a new tab. `click Mill "https://..."` makes a box open
   a web page.
+- **A name and a description**: only the first line of a linked box is the note's name, so
+  `Mill["Millford Mill<br>grinds flour"]` opens Millford Mill. Don't break the name itself with `<br>`: a long
+  one wraps by itself.
 - **In Live mode** a click anywhere else on the picture shows its text to edit.
 - **Too wide** for the page, a picture is made smaller, though never so small that its words can't be
   read: then it scrolls sideways.
