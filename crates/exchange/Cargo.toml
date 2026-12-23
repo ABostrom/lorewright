@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 lorewright-core = { path = "../core" }
 lorewright-dataview = { path = "../dataview" }
+lorewright-drawing = { path = "../drawing", default-features = false }
 lorewright-plugin = { path = "../plugin" }
 lorewright-source = { path = "../source" }
 lorewright-site = { path = "../site" }

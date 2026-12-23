@@ -14,6 +14,8 @@ pages:
   - "[[Search]]"
   - "[[Table blocks]]"
   - "[[Board blocks]]"
+  - "[[Conversation blocks]]"
+  - "[[System map blocks]]"
   - "[[Tables panel]]"
   - "[[Trace how two notes are linked]]"
   - "[[Browse settings]]"

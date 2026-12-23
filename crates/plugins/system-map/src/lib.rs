@@ -3,8 +3,9 @@
 //!
 //! [`model`] reads the systems from the notes, [`facts`] asks other plugins which are behind their code
 //! and what is still to be done on them, [`plan`] says where everything goes and [`draw`] draws it.
-//! [`panel`] and [`cli`] show it.
+//! [`panel`] and [`cli`] show it, and [`block`] is the map inside a note.
 
+mod block;
 mod cli;
 mod draw;
 mod facts;
@@ -13,10 +14,11 @@ mod panel;
 mod plan;
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
+use lorewright_core::visibility::Trust;
 use lorewright_panel::PanelSpec;
 use lorewright_plugin::config::{Setting, SettingKind};
-use lorewright_plugin::contract::Use;
-use lorewright_plugin::{CheckRule, Command, Info, Job, Kind, Plugin};
+use lorewright_plugin::contract::{Contract, Use};
+use lorewright_plugin::{CheckRule, Command, Info, Job, Kind, Plugin, note_view};
 
 use model::{DEPENDS_ON, Fields, PART_OF, Systems, TALKS_TO};
 
@@ -46,6 +48,20 @@ impl Plugin for SystemMap {
 
     fn uses(&self) -> Vec<Use> {
         facts::uses()
+    }
+
+    fn contracts(&self) -> Vec<Contract> {
+        vec![
+            Contract::new(
+                note_view::NAME,
+                note_view::VERSION,
+                "Draws a system-map block as a picture",
+            )
+            .answer(&note_view::DRAW, |seat, block| {
+                let whole = seat.reader == Trust::Full;
+                block::picture(&block.text, seat.vault, seat.schema, block.note.clone(), whole)
+            }),
+        ]
     }
 
     fn panels(&self) -> Vec<PanelSpec> {

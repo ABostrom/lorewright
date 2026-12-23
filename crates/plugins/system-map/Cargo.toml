@@ -10,6 +10,7 @@ lorewright-code-wiki-api = { path = "../code-wiki/api" }
 lorewright-core = { path = "../../core" }
 lorewright-drawing = { path = "../../drawing" }
 lorewright-fields = { path = "../../fields" }
+lorewright-note-block = { path = "../../note-block" }
 lorewright-panel = { path = "../../panel" }
 lorewright-parts = { path = "../../parts" }
 lorewright-plugin = { path = "../../plugin" }
@@ -18,5 +19,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+lorewright-dataview = { path = "../../dataview" }
 lorewright-tasks = { path = "../tasks" }
 tempfile = "3"

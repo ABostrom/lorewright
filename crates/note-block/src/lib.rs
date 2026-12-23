@@ -47,6 +47,15 @@ pub struct Spec {
     pub own: BTreeMap<String, String>,
 }
 
+fn unknown(key: &str, shared: &[&str], own: &[&str]) -> String {
+    let known = shared.iter().chain(own).copied();
+    let help = match closest(key, known.clone()) {
+        Some(near) => format!("did you mean “{near}”?"),
+        None => format!("the keys are {}", known.collect::<Vec<_>>().join(", ")),
+    };
+    format!("there is no key “{key}”: {help}")
+}
+
 /// Words with commas between, without the empty ones.
 pub fn words(list: &str) -> Vec<String> {
     list.split(',')
@@ -59,6 +68,11 @@ impl Spec {
     /// Read a block's text. `own` are the keys the view has besides the shared ones. A line that is
     /// no key says so, rather than showing something else than was meant.
     pub fn read(text: &str, own: &[&str]) -> Result<Spec, String> {
+        Spec::read_some(text, SHARED, own)
+    }
+
+    /// The same for a view that has only some of the shared keys: a map has no order to sort by.
+    pub fn read_some(text: &str, shared: &[&str], own: &[&str]) -> Result<Spec, String> {
         let mut s = Spec::default();
         let lines = text.lines().map(str::trim);
         for line in lines.filter(|l| !l.is_empty() && !l.starts_with('#')) {
@@ -69,6 +83,7 @@ impl Spec {
             };
             let (key, value) = (key.trim().to_lowercase(), value.trim());
             match key.as_str() {
+                k if SHARED.contains(&k) && !shared.contains(&k) => return Err(unknown(k, shared, own)),
                 "title" => s.title = value.into(),
                 "from" => s.from = words(value),
                 "where" => {
@@ -83,15 +98,7 @@ impl Spec {
                 k if own.contains(&k) => {
                     s.own.insert(key, value.into());
                 }
-                k => {
-                    let known = SHARED.iter().chain(own).copied();
-                    let near = closest(k, known.clone());
-                    let help = match near {
-                        Some(near) => format!("did you mean “{near}”?"),
-                        None => format!("the keys are {}", known.collect::<Vec<_>>().join(", ")),
-                    };
-                    return Err(format!("there is no key “{k}”: {help}"));
-                }
+                k => return Err(unknown(k, shared, own)),
             }
         }
         Ok(s)
@@ -421,6 +428,12 @@ mod tests {
                 .contains("a key and a value")
         );
         assert!(Spec::read("where: (", &[]).is_err());
+        let only = |text| Spec::read_some(text, &["title", "where"], &["near"]);
+        assert!(only("title: Kin\nnear: 1").is_ok());
+        assert_eq!(
+            only("group: rank").unwrap_err(),
+            "there is no key “group”: the keys are title, where, near"
+        );
         let text = "title: Kin\nfrom: a, b\nvia: house\nwhere: age > 3\nsort: age down\ngroup: rank\ncolumns: x, y\n";
         let s = Spec::read(text, &["columns"]).unwrap();
         assert_eq!(s.text(), text);

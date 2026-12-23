@@ -4,9 +4,10 @@
 //! [`read`] takes the note's text apart, [`hear`] works out who is there, who hears each line and what
 //! everybody has learned by the end (asking Knowledge, when it is on, what is true and what they already
 //! believe), and [`write`] changes the text. [`panel`] is the board, which [`board`] sets out and draws,
-//! with [`side`] beside it, and [`cli`] is the commands. The app never writes a word of dialogue: people do, or their
+//! with [`side`] beside it, [`block`] is a conversation inside another note, and [`cli`] is the commands. The app never writes a word of dialogue: people do, or their
 //! agents.
 
+mod block;
 mod board;
 mod cli;
 mod hear;
@@ -20,8 +21,8 @@ use lorewright_core::visibility::{Hidden, Trust};
 use lorewright_knowledge_api::{CLAIMS, HOLDS};
 use lorewright_panel::PanelSpec;
 use lorewright_plugin::config::{Setting, SettingKind};
-use lorewright_plugin::contract::{Seat, Use};
-use lorewright_plugin::{CheckRule, Command, Hides, Info, Kind, Plugin};
+use lorewright_plugin::contract::{Contract, Seat, Use};
+use lorewright_plugin::{CheckRule, Command, Hides, Info, Kind, Plugin, note_view};
 
 use hear::{Claims, Fault};
 
@@ -44,6 +45,19 @@ impl Plugin for Conversations {
 
     fn types(&self) -> Vec<&'static str> {
         vec![include_str!("../types/conversation.toml")]
+    }
+
+    fn contracts(&self) -> Vec<Contract> {
+        vec![
+            Contract::new(
+                note_view::NAME,
+                note_view::VERSION,
+                "Draws a conversation block as a picture",
+            )
+            .answer(&note_view::DRAW, |seat, block| {
+                block::draw(&block.text, seat, block.note.clone(), seat.reader == Trust::Full)
+            }),
+        ]
     }
 
     fn panels(&self) -> Vec<PanelSpec> {
