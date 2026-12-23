@@ -300,11 +300,11 @@ fn what_somebody_holds_comes_with_the_group_they_have_it_from() {
         };
         // His own, and what his faction teaches; by path as well as by name.
         assert_eq!(
-            one(ask("Ovid.md", Trust::Full), "Kas#^kas-chose"),
+            one(ask("Ovid.md", Trust::Full), "Kip#^kip-chose"),
             ("believes".into(), Some("Scholars".into()))
         );
         assert_eq!(
-            one(ask("Council", Trust::Full), "Kas#^kas-chose"),
+            one(ask("Council", Trust::Full), "Kip#^kip-chose"),
             ("knows false".into(), None)
         );
         assert!(ask("Nobody", Trust::Full).is_empty());
