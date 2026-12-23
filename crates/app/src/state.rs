@@ -378,13 +378,24 @@ impl Lore {
         });
     }
 
+    /// Where a link in the open note leads.
+    pub fn led_to(&self, vault: &Vault, target: &str) -> Option<Target> {
+        Self::led_from(self.current, vault, target)
+    }
+
+    /// Where a link in note `from` leads.
+    pub fn led_from(from: Option<usize>, vault: &Vault, target: &str) -> Option<Target> {
+        let from = from.filter(|&i| i < vault.notes.len());
+        from.map_or_else(|| vault.resolve(target), |i| vault.resolve_from(i, target))
+    }
+
     /// Open a link target (`Name`, `Folder/Name`, `Name#Heading`). Returns false if it isn't a note.
     pub fn follow(&mut self, target: &str, cx: &mut Context<Self>) -> bool {
         let target = target.split(['#', '^', '|']).next().unwrap_or(target).trim();
         let Some(vault) = &self.vault else {
             return false;
         };
-        match vault.resolve(target) {
+        match self.led_to(vault, target) {
             Some(Target::Note(i)) => {
                 self.open_note(i, cx);
                 true
@@ -396,7 +407,7 @@ impl Lore {
     /// Open a link target in a new tab. Returns false if it isn't a note.
     pub fn follow_in_tab(&mut self, target: &str, cx: &mut Context<Self>) -> bool {
         let target = target.split(['#', '^', '|']).next().unwrap_or(target).trim();
-        match self.vault.as_ref().and_then(|v| v.resolve(target)) {
+        match self.vault.as_ref().and_then(|v| self.led_to(v, target)) {
             Some(Target::Note(i)) => {
                 cx.emit(LoreEvent::OpenTab(i));
                 true

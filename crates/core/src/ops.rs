@@ -699,9 +699,11 @@ impl<'a> Ops<'a> {
                         Some(Target::Note(i)) => Some(i),
                         _ => None,
                     });
-                // `[[../Hills/Bell]]` starts from this note's folder, and is only this one if it leads here.
-                let ours = match from.filter(|_| target.starts_with("./") || target.starts_with("../")) {
-                    Some(i) => me.is_some() && self.vault.resolve_from(i, target) == me.map(Target::Note),
+                // `[[Bell]]` and `[[../Hills/Bell]]` hang on the folder of the note they are in.
+                let near =
+                    target.starts_with("./") || target.starts_with("../") || !target.contains(['/', '\\']);
+                let ours = match from.filter(|_| near && me.is_some()) {
+                    Some(i) => self.vault.resolve_from(i, target) == me.map(Target::Note),
                     None => !elsewhere(to),
                 };
                 if ours && named.iter().any(|n| called(n)) {
@@ -874,8 +876,8 @@ impl<'a> Ops<'a> {
                 let target = l.target;
                 let named = target.rsplit(['/', '\\']).next().unwrap_or(target);
                 let named = folded(named);
-                let relative = target.starts_with("./") || target.starts_with("../");
-                if !(relative && from_new.is_some())
+                // What a moved note's own bare links mean can change with its folder.
+                if from_new.is_none()
                     && !stems.contains(&named)
                     && !stems.contains(named.trim_end_matches(".md"))
                 {

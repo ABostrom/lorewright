@@ -224,17 +224,10 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         let asked = queries.draw(&render::without_title(&body, &n.stem), Some(i));
         let below = schema.as_ref().map(|s| queries.views(s, i)).unwrap_or_default();
         let h = to_html(&(asked + &below), &links);
-        let mut targets = lorewright_core::note::links(&body);
-        for (_, v) in &n.meta {
-            targets.extend(lorewright_core::note::links(v));
+        let mut o: Vec<usize> = Vec::new();
+        for text in n.meta.iter().map(|(_, v)| v).chain([&body]) {
+            vault.each_linked_in(i, text, |j| o.extend(shown.get(&j).filter(|_| j != i)));
         }
-        let mut o: Vec<usize> = targets
-            .iter()
-            .filter_map(|t| match vault.resolve(t) {
-                Some(Target::Note(j)) if j != i => shown.get(&j).copied(),
-                _ => None,
-            })
-            .collect();
         o.sort_unstable();
         o.dedup();
         let img = h
