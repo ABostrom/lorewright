@@ -4,8 +4,11 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const href = (name) => "#/n/" + encodeURIComponent(name);
+// A note's address is its name or, where that leads to another note of the same name, its path.
+const address = (i) => notes[i].a ?? notes[i].n;
+const hrefOf = (i) => href(address(i));
 
-let site, notes, byName, backlinks, wasm = null;
+let site, notes, byName, byAddress, twins, backlinks, wasm = null;
 
 // ---------- frontmatter ----------
 function parseFm(fm) {
@@ -33,16 +36,34 @@ function field(n, key) {
   const f = n._f.find(([k]) => k === key);
   return f ? f[1] : null;
 }
-function linkify(text) {
+function linkify(text, from) {
   return esc(text).replace(/\[\[([^\]]+?)\]\]/g, (_, inner) => {
     const [t0, shown] = inner.split("|");
     const t = t0.replace(/\\$/, "");
-    const i = resolve(t.split("#")[0]);
+    const i = resolve(t.split("#")[0], from);
     const label = esc(shown ?? t);
-    return i == null ? `<span class="wl-missing">${label}</span>` : `<a href="${href(notes[i].n)}">${label}</a>`;
+    return i == null ? `<span class="wl-missing">${label}</span>` : `<a href="${hrefOf(i)}">${label}</a>`;
   });
 }
-const resolve = (name) => byName.get(String(name).trim().toLowerCase());
+// The note a name, an alias or a path leads to. Where notes share the name, a link in the note `from`
+// means the one that note is known to link to.
+function resolve(name, from) {
+  name = String(name).trim();
+  const low = name.toLowerCase().replace(/^(\.\.?\/)+/, ""), last = low.slice(low.lastIndexOf("/") + 1);
+  const same = twins.get(last);
+  if (same && from != null) {
+    const linked = same.filter((i) => notes[from].o.includes(i));
+    if (linked.length === 1) return linked[0];
+  }
+  if (byAddress.has(name)) return byAddress.get(name);
+  if (byName.has(low) || low === last) return byName.get(low);
+  const ends = (i) => ("/" + notes[i].p.toLowerCase()).endsWith("/" + low + ".md");
+  const i = same ? same.find(ends) : byName.get(last);
+  return i != null && ends(i) ? i : undefined;
+}
+// Where a note is, for telling it from others of its name.
+const where = (i) => (twins.has(notes[i].n.toLowerCase()) ? notes[i].p.split("/").slice(0, -1).join(" › ") || "at the top" : "");
+const about = (i) => [notes[i].t.join(", "), where(i)].filter(Boolean).join(" · ");
 
 // ---------- colours ----------
 function colour(t) {
@@ -64,7 +85,7 @@ function tree(filter) {
   });
   const draw = (d, depth) =>
     Object.keys(d.dirs).sort().map((k) => `<details${filter || depth < 1 ? " open" : ""}><summary>${esc(k)}</summary>${draw(d.dirs[k], depth + 1)}</details>`).join("") +
-    d.notes.sort((a, b) => notes[a].n.localeCompare(notes[b].n)).map((i) => `<a data-i="${i}" href="${href(notes[i].n)}">${esc(notes[i].n)}</a>`).join("");
+    d.notes.sort((a, b) => notes[a].n.localeCompare(notes[b].n)).map((i) => `<a data-i="${i}" href="${hrefOf(i)}">${esc(notes[i].n)}</a>`).join("");
   $("#tree").innerHTML = `<div class="tree">${draw(root, 0)}</div>`;
 }
 
@@ -105,13 +126,13 @@ function setupFind() {
   let sel = 0, list = [];
   const draw = () => {
     box.hidden = !list.length;
-    box.innerHTML = list.map((i, k) => `<a class="${k === sel ? "on" : ""}" href="${href(notes[i].n)}"><span>${esc(notes[i].n)}</span><span class="muted">${esc(notes[i].t.join(", "))}</span></a>`).join("");
+    box.innerHTML = list.map((i, k) => `<a class="${k === sel ? "on" : ""}" href="${hrefOf(i)}"><span>${esc(notes[i].n)}</span><span class="muted">${esc(about(i))}</span></a>`).join("");
   };
   input.oninput = () => { sel = 0; list = input.value.trim() ? search(input.value) : []; draw(); };
   input.onkeydown = (e) => {
     if (e.key === "ArrowDown") { sel = Math.min(sel + 1, list.length - 1); draw(); e.preventDefault(); }
     if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); draw(); e.preventDefault(); }
-    if (e.key === "Enter" && list.length) { location.hash = href(notes[list[sel]].n); input.value = ""; list = []; draw(); input.blur(); }
+    if (e.key === "Enter" && list.length) { location.hash = hrefOf(list[sel]); input.value = ""; list = []; draw(); input.blur(); }
     if (e.key === "Escape") { input.value = ""; list = []; draw(); input.blur(); }
   };
   input.onblur = () => setTimeout(() => (box.hidden = true), 150);
@@ -129,16 +150,16 @@ function showNote(i) {
     <div style="display:flex;align-items:center;gap:10px"><h1>${esc(n.n)}</h1>
       <span style="margin-left:auto"></span>
       ${noteLinks(i)}
-      <a class="chip" href="#/g/${encodeURIComponent(n.n)}">Graph</a>
-      ${editable ? `<a class="chip" href="#/e/${encodeURIComponent(n.n)}">Edit</a>` : ""}</div>
+      <a class="chip" href="#/g/${encodeURIComponent(address(i))}">Graph</a>
+      ${editable ? `<a class="chip" href="#/e/${encodeURIComponent(address(i))}">Edit</a>` : ""}</div>
     <div class="traits">${n.t.map((t) => `<a class="chip" href="#/browse?t=${t}" style="border-color:${colour(t)}">${esc(t)}</a>`).join("")}</div>
     ${n.h}</div>`;
   const fields = parseFm(n.fm).filter(([k]) => k !== "components" && !k.startsWith("aat-") && k !== "timelines");
   const shown = fields.filter(([, v]) => items(v).length);
   $("#right").innerHTML = `<div class="side">
-    <h4>DETAILS</h4><div class="fields">${shown.map(([k, v]) => `<span class="k">${esc(k)}</span><span>${items(v).map((x) => `<div>${linkify(x)}</div>`).join("")}</span>`).join("")}</div>
+    <h4>DETAILS</h4><div class="fields">${shown.map(([k, v]) => `<span class="k">${esc(k)}</span><span>${items(v).map((x) => `<div>${linkify(x, i)}</div>`).join("")}</span>`).join("")}</div>
     ${familyHtml(n)}${claimsHtml(n)}
-    <h4>LINKED FROM (${backlinks[i].length})</h4>${backlinks[i].map((j) => `<a href="${href(notes[j].n)}">${esc(notes[j].n)}</a>`).join("")}
+    <h4>LINKED FROM (${backlinks[i].length})</h4>${backlinks[i].map((j) => `<a href="${hrefOf(j)}">${esc(notes[j].n)}${where(j) ? ` <span class="muted">${esc(where(j))}</span>` : ""}</a>`).join("")}
     <h4>PATH</h4><span class="muted">${esc(n.p)}</span></div>`;
   document.querySelectorAll(".tree a.on").forEach((a) => a.classList.remove("on"));
   const a = document.querySelector(`.tree a[data-i="${i}"]`);
@@ -151,7 +172,7 @@ function showNote(i) {
 function noteLinks(i) {
   const out = [];
   const at = mapPlace(i);
-  if (at != null) out.push(`<a class="chip" href="#/map?n=${encodeURIComponent(notes[i].n)}" title="${at === i ? "On the map" : "Shown at " + esc(notes[at].n)}">Map</a>`);
+  if (at != null) out.push(`<a class="chip" href="#/map?n=${encodeURIComponent(address(i))}" title="${at === i ? "On the map" : "Shown at " + esc(notes[at].n)}">Map</a>`);
   const day = calendarDay(i);
   if (day) out.push(`<a class="chip" href="#/calendar?y=${day[0]}&m=${day[1]}" title="Its day on the calendar">Calendar</a>`);
   if (notes[i].x && notes[i].x.handout) out.push(`<a class="chip" href="${esc(notes[i].x.handout)}" target="_blank" rel="noopener" title="The handout as the players get it: print it from the page that opens">Print handout</a>`);
@@ -161,14 +182,14 @@ function noteLinks(i) {
 function familyHtml(n) {
   const fam = n.x && n.x.fam;
   if (!fam || !fam.length) return "";
-  return `<h4>FAMILY</h4><div class="fields">${fam.map(([j, word]) => `<span class="k">${esc(word)}</span><span><a href="${href(notes[j].n)}">${esc(notes[j].n)}</a></span>`).join("")}</div>`;
+  return `<h4>FAMILY</h4><div class="fields">${fam.map(([j, word]) => `<span class="k">${esc(word)}</span><span><a href="${hrefOf(j)}">${esc(notes[j].n)}</a></span>`).join("")}</div>`;
 }
 // Claims, only on a GM site (the public one never carries them): each claim's truth and who
 // tells, believes or doubts it, with the case that makes (a lie, a false belief...).
 function claimsHtml(n) {
   const claims = n.x && n.x.claims;
   if (!claims || !claims.length) return "";
-  const who = (name) => { const j = resolve(name); return j == null ? esc(name) : `<a href="${href(notes[j].n)}">${esc(name)}</a>`; };
+  const who = (name) => { const j = resolve(name); return j == null ? esc(name) : `<a href="${hrefOf(j)}">${esc(name)}</a>`; };
   return `<h4>CLAIMS (${claims.length})</h4>` + claims.map((c) => `<div class="claim"><div><b>${esc(c.title || c.claim)}</b> <span class="muted">${esc(c.truth)}${c.secret ? " · secret" : ""}</span></div>
     ${c.holders.map((h) => `<div class="muted">${who(h.holder)}: ${esc(h.stance)} <i>(${esc(h.case)})</i></div>`).join("")}</div>`).join("");
 }
@@ -287,14 +308,14 @@ function brender() {
   // Results.
   const shown = out.results.slice(0, bstate.mode === "grid" ? 600 : 2000);
   if (bstate.mode === "grid") {
-    $("#bres").innerHTML = `<div class="tiles">${shown.map((i) => `<a class="tile ${bpick.has(i) ? "sel" : ""}" data-i="${i}" href="${href(notes[i].n)}"><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].th || notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div></a>`).join("")}</div>`;
+    $("#bres").innerHTML = `<div class="tiles">${shown.map((i) => `<a class="tile ${bpick.has(i) ? "sel" : ""}" data-i="${i}" href="${hrefOf(i)}"><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><div class="pic" ${notes[i].img ? `style="background-image:url('${notes[i].th || notes[i].img}')"` : ""}>${notes[i].img ? "" : esc(mono(notes[i].n))}</div><div class="nm">${esc(notes[i].n)}</div></a>`).join("")}</div>`;
   } else {
     const arrow = (f) => (out.sort.field === f ? (out.sort.desc ? " ▾" : " ▴") : "");
     $("#bres").innerHTML = `<table class="btable"><thead><tr><th data-sort="name">Name${arrow("name")}</th>${out.columns.map((c) => `<th data-sort="${esc(c.field)}">${esc(c.label)}${arrow(c.field)}</th>`).join("")}</tr>
       <tr class="filt"><td></td>${out.columns.map((c) => c.kind === "number" || c.kind === "text"
         ? `<td><input data-box="${esc(c.field)}" class="${out.errors[c.field] ? "bad" : ""}" value="${esc(bvalues(c.field).join(", "))}" placeholder="${c.kind === "number" ? ">25, 20-30" : "contains…"}"></td>`
         : `<td><a class="chip" data-open="${esc(c.field)}">${bvalues(c.field).length === 0 ? "Any" : bvalues(c.field).length === 1 ? esc(bvalues(c.field)[0]) : bvalues(c.field).length + " chosen"} ▾</a></td>`).join("")}</tr></thead>
-      <tbody>${shown.map((i, k) => `<tr data-i="${i}" class="${bpick.has(i) ? "sel" : ""}"><td><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><a href="${href(notes[i].n)}">${esc(notes[i].n)}</a></td>${out.cells[k].map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      <tbody>${shown.map((i, k) => `<tr data-i="${i}" class="${bpick.has(i) ? "sel" : ""}"><td><button class="peekb" data-peek="${i}" title="Details here, without opening" aria-label="Details">i</button><a href="${hrefOf(i)}">${esc(notes[i].n)}</a></td>${out.cells[k].map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     $("#bres").querySelectorAll("[data-sort]").forEach((th) => (th.onclick = () => {
       const f = th.dataset.sort; bstate.sort = { field: f, desc: out.sort.field === f ? !out.sort.desc : false }; brender();
     }));
@@ -315,7 +336,7 @@ function brender() {
     bselect(bsel === i ? null : i);
   }));
   $("#bres").querySelectorAll("[data-i]").forEach((el) => {
-    const i = +el.dataset.i, to = href(notes[i].n);
+    const i = +el.dataset.i, to = hrefOf(i);
     el.onclick = (e) => {
       if (e.target.closest("button")) return;
       e.preventDefault();
@@ -363,11 +384,11 @@ function bmenu(x, y) {
   const q = ix.map((i) => `name == "${notes[i].n.replace(/"/g, '\\"')}"`).join(" || ");
   const items = [];
   if (one) {
-    items.push(["Open", () => (location.hash = href(one.n))]);
-    items.push(["Open in new tab", () => window.open(href(one.n), "_blank")]);
+    items.push(["Open", () => (location.hash = hrefOf(ix[0]))]);
+    items.push(["Open in new tab", () => window.open(hrefOf(ix[0]), "_blank")]);
   }
   items.push([one ? "Copy link" : `Copy ${n} links`, () => {
-    navigator.clipboard.writeText(ix.map((i) => `[[${notes[i].n}]]`).join("\n")).then(() => toast(n === 1 ? "Link copied." : `${n} links copied.`), () => toast("Couldn't copy: the browser said no."));
+    navigator.clipboard.writeText(ix.map((i) => `[[${address(i)}]]`).join("\n")).then(() => toast(n === 1 ? "Link copied." : `${n} links copied.`), () => toast("Couldn't copy: the browser said no."));
   }]);
   items.push(null);
   items.push([one ? "Show on timeline" : `Show ${n} on timeline`, () => (location.hash = "#/timeline?q=" + encodeURIComponent(q))]);
@@ -421,7 +442,7 @@ function bdetails(out) {
       const shown = v.replace(/^\[\[|\]\]$/g, "").split("|").pop();
       return c.kind === "link" || c.kind === "enum" ? `<a class="ph" data-nf="${esc(c.field)}" data-nv="${esc(shown)}">${esc(shown)}</a>` : esc(shown);
     }).join(", ")}</span>`).join("")}</div>
-    ${first ? `<p>${first}</p>` : ""}<p><a class="chip" href="${href(n.n)}">Open note</a></p>
+    ${first ? `<p>${first}</p>` : ""}<p><a class="chip" href="${hrefOf(bsel)}">Open note</a></p>
     ${like.length ? `<h4>MORE LIKE THIS</h4>${like.map(([j, shared]) => `<a class="like" data-like="${j}">${esc(notes[j].n)}<br><span class="muted">${esc(shared.map((s) => "same " + label(s).toLowerCase()).join(", "))}</span></a>`).join("")}` : ""}</div>`;
   $("#right").querySelectorAll("[data-nf]").forEach((a) => (a.onclick = () => { badd(a.dataset.nf, a.dataset.nv); brender(); }));
   $("#right").querySelectorAll("[data-like]").forEach((a) => (a.onclick = () => { bsel = +a.dataset.like; bpick = new Set([bsel]); brender(); }));
@@ -467,7 +488,7 @@ function browseBasic(params) {
   const toggle = (t) => { const s = new Set(picked); s.has(t) ? s.delete(t) : s.add(t); return url(s, name); };
   $("#main").innerHTML = `<div class="browse"><div class="facets">${traits.map((t) => `<a class="f ${picked.has(t) ? "on" : ""}" href="${toggle(t)}">${esc(label(t))}</a>`).join("")}</div>
     <div style="flex:1;min-width:0"><div class="tools"><input id="bname" placeholder="Search names…" value="${esc(name)}"><span class="muted">${list.length} notes</span></div>
-    ${list.slice(0, 1000).map((i) => `<a class="row" href="${href(notes[i].n)}"><span style="width:260px;flex-shrink:0">${esc(notes[i].n)}</span><span class="t">${esc(notes[i].t.join(", "))}</span></a>`).join("")}</div></div>`;
+    ${list.slice(0, 1000).map((i) => `<a class="row" href="${hrefOf(i)}"><span style="width:260px;flex-shrink:0">${esc(notes[i].n)}</span><span class="t">${esc(notes[i].t.join(", "))}</span></a>`).join("")}</div></div>`;
   $("#bname").onkeydown = (e) => { if (e.key === "Enter") location.hash = url(picked, e.target.value); };
 }
 
@@ -478,7 +499,7 @@ let zoom = 0.25;
 const allMaps = () => site.maps || (site.map ? [site.map] : []);
 const mapOf = (name) => allMaps().findIndex((m) => m.of && m.of.toLowerCase() === String(name).toLowerCase());
 const mapTrail = (k) => { const out = []; for (let at = k; at != null && !out.includes(at); at = allMaps()[at].parent) out.unshift(at); return out; };
-const mapHref = (k, n) => `#/map?m=${k}${n != null ? "&n=" + encodeURIComponent(notes[n].n) : ""}`;
+const mapHref = (k, n) => `#/map?m=${k}${n != null ? "&n=" + encodeURIComponent(address(n)) : ""}`;
 // Every note placed on some map.
 let placedSet = null;
 const placed = () => (placedSet ??= new Set(allMaps().flatMap((m) => Object.keys(m.features).map(resolve)).filter((i) => i != null)));
@@ -489,7 +510,7 @@ function mapPlace(i) {
   for (const f of site.place_fields) {
     const v = field(notes[i], f);
     if (!v) continue;
-    for (const t of items(v)) { const j = resolve(t.replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0]); if (j != null && placed().has(j)) return j; }
+    for (const t of items(v)) { const j = resolve(t.replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0], i); if (j != null && placed().has(j)) return j; }
   }
   return null;
 }
@@ -528,7 +549,7 @@ function showMap(focus, which) {
     const label = (p) => p.i === focus || (p.point ? zoom >= 0.35 : zoom >= 0.6);
     $("#mapin").style.width = w + "px";
     $("#mapin").innerHTML = `<img src="${m.image}" width="${w}" height="${h}" alt="">` + pins.filter((p) => !hidden.has(p.kind) || (p.i === focus && p.i != null)).map((p) =>
-      `<a class="pin ${p.i === focus && p.i != null ? "on" : ""} ${p.inner != null ? "ring" : ""}" ${p.inner != null ? `data-inner="${p.inner}"` : ""} style="left:${p.at[0] * w}px;top:${p.at[1] * h}px" ${p.i != null ? `href="${href(notes[p.i].n)}"` : ""} title="${esc(p.name)}"><i style="background:${p.c};${p.point ? "" : "border-radius:2px"}"></i>${label(p) ? `<span>${esc(p.name)}</span>` : ""}</a>`).join("");
+      `<a class="pin ${p.i === focus && p.i != null ? "on" : ""} ${p.inner != null ? "ring" : ""}" ${p.inner != null ? `data-inner="${p.inner}"` : ""} style="left:${p.at[0] * w}px;top:${p.at[1] * h}px" ${p.i != null ? `href="${hrefOf(p.i)}"` : ""} title="${esc(p.name)}"><i style="background:${p.c};${p.point ? "" : "border-radius:2px"}"></i>${label(p) ? `<span>${esc(p.name)}</span>` : ""}</a>`).join("");
     $("#zoomv").textContent = Math.round(zoom * 100) + "%";
   };
   // Where this map sits (world › city › district), and the way into the open note's own map.
@@ -537,7 +558,7 @@ function showMap(focus, which) {
   const into = own > 0 && own !== k ? `<a class="chip on" href="${mapHref(own)}">Open ${esc(maps[own].name)}'s map</a>` : "";
   const here = maps.map((mm, j) => j).filter((j) => maps[j].parent === k);
   const inside = here.length ? `<span class="muted">Maps here:</span> ${here.map((j) => `<a href="${mapHref(j)}">${esc(maps[j].name)}</a>`).join(", ")}` : "";
-  const standIn = asked != null && focus !== asked ? `<span class="muted">${esc(notes[asked].n)} isn't on the map: shown at</span> <a href="${href(notes[focus].n)}">${esc(notes[focus].n)}</a>` : "";
+  const standIn = asked != null && focus !== asked ? `<span class="muted">${esc(notes[asked].n)} isn't on the map: shown at</span> <a href="${hrefOf(focus)}">${esc(notes[focus].n)}</a>` : "";
   $("#main").innerHTML = `<div class="tools">${crumbs ? `<span class="crumbs">${crumbs}</span>` : ""}${into}${standIn}<button class="ghost" id="zout">−</button><button class="ghost" id="zin">+</button><button class="ghost" id="zfit">Fit</button><span class="muted" id="zoomv"></span><span class="muted">${pins.length} places</span>${inside}</div><div class="mapbox"><div class="mapwrap" id="mapwrap"><div class="map" id="mapin"></div></div><div class="mapkey" id="mapkey">${keyHtml()}</div></div>`;
   if (narrow.matches && localStorage.getItem("lw.mapKey") !== "open") $("#mapkey").classList.add("shut");
   $("#mapkey").onclick = (e) => {
@@ -680,12 +701,12 @@ function showTimelineList(params) {
   const keep = (e) => !only.size || e.tags.some((t) => only.has(t));
   const span = (e) => (e.s == null ? "—" : e.e != null && e.e !== e.s ? `${e.s}–${e.e}` : `${e.s}`);
   const link = (t) => { const s = new Set(only); s.has(t) ? s.delete(t) : s.add(t); return "#/timeline" + (s.size ? "?tag=" + [...s].join(",") : ""); };
-  const row = (e) => `<a class="row" href="${href(notes[e.i].n)}"><span class="y">${span(e)}</span><span style="flex:1">${esc(notes[e.i].n)}</span><span class="muted">${esc(e.tags.join(", "))}</span></a>`;
+  const row = (e) => `<a class="row" href="${hrefOf(e.i)}"><span class="y">${span(e)}</span><span style="flex:1">${esc(notes[e.i].n)}</span><span class="muted">${esc(e.tags.join(", "))}</span></a>`;
   let html = `<div class="tools">${Object.keys(tags).sort().map((t) => `<a class="chip ${only.has(t) ? "on" : ""}" href="${link(t)}">${esc(t)} ${tags[t]}</a>`).join("")}</div>`;
   for (const era of eras) {
     const list = era.list.filter(keep).sort(key);
     if (!list.length && only.size) continue;
-    html += `<a class="era row" href="${href(notes[era.i].n)}">${esc(notes[era.i].n)} <span class="muted">${era.s != null ? span(era) : "years not set"} · ${list.length} events</span></a>` + list.map(row).join("");
+    html += `<a class="era row" href="${hrefOf(era.i)}">${esc(notes[era.i].n)} <span class="muted">${era.s != null ? span(era) : "years not set"} · ${list.length} events</span></a>` + list.map(row).join("");
   }
   const rest = loose.filter(keep).sort(key);
   if (rest.length) html += `<div class="era muted">In no age yet</div>` + rest.map(row).join("");
@@ -821,7 +842,7 @@ function showTimeline(params) {
         top.appendChild(el("rect", { x: x0, y: 0, width: Math.max(x1 - x0, 2), height: BAND - 2, fill: "url(#tl-hatch)", style: "color:#fff" }));
         body.insertBefore(el("rect", { x: x0, y: BAND + SCALE, width: Math.max(x1 - x0, 2), height: H, fill: "url(#tl-hatch)", class: "tl-vague" }), body.firstChild);
       }
-      const t = el("a", { href: a.note != null ? href(notes[a.note].n) : "#/timeline" });
+      const t = el("a", { href: a.note != null ? hrefOf(a.note) : "#/timeline" });
       const label = a.vague ? `${a.name} · order only` : a.name;
       const room = Math.floor((Math.min(x1, W) - Math.max(x0, LEFT) - 14) / 7.5);
       if (room >= 3) {
@@ -906,7 +927,7 @@ function showCalendar(params) {
   const cells = Array(c.weekdays.length ? c.lead : 0).fill(`<div class="cal-day empty"></div>`).concat(c.days.map((d) => `<div class="cal-day ${d.today ? "today" : ""}">
       <div class="cal-num"><b>${d.day}</b><span class="cal-moons">${d.moons.filter((m) => one || m.phase === "new" || m.phase === "full").map((m) => `<span title="${esc(m.moon + ": " + m.phase)}">${esc(m.glyph)}</span>`).join("")}</span></div>
       ${d.festivals.map((f) => `<div class="cal-fest">${esc(f)}</div>`).join("")}
-      ${d.notes.map((j) => `<a href="${href(notes[j].n)}">${esc(notes[j].n)}</a>`).join("")}</div>`));
+      ${d.notes.map((j) => `<a href="${hrefOf(j)}">${esc(notes[j].n)}</a>`).join("")}</div>`));
   $("#main").innerHTML = `<div class="tools"><a class="chip" href="${step(-1)}" aria-label="The month before">‹</a><b class="cal-title">${esc(c.name)} · ${esc(c.year_text)}</b><a class="chip" href="${step(1)}" aria-label="The month after">›</a>
     <span style="margin-left:auto"></span>${today}<a class="chip on">Month</a><a class="chip" href="${link(c.year, c.month, "year")}">Year</a></div>
     <div class="cal-grid" style="--cols:${cols}">${c.weekdays.map((w) => `<div class="cal-wd">${esc(w)}</div>`).join("")}${cells.join("")}</div>
@@ -930,15 +951,15 @@ function showGraph(c) {
     a += step / 2; return p;
   });
   for (const p of nodes) svg += `<line x1="${W / 2}" y1="${H / 2}" x2="${p.x}" y2="${p.y}" stroke="#55555f"/>`;
-  for (const p of nodes) svg += `<a href="${href(notes[p.j].n)}"><circle cx="${p.x}" cy="${p.y}" r="5" fill="${colour(first(p.j))}"/><text x="${p.x + (p.left ? -9 : 9)}" y="${p.y + 4}" text-anchor="${p.left ? "end" : "start"}">${esc(notes[p.j].n)}</text></a>`;
+  for (const p of nodes) svg += `<a href="${hrefOf(p.j)}"><circle cx="${p.x}" cy="${p.y}" r="5" fill="${colour(first(p.j))}"/><text x="${p.x + (p.left ? -9 : 9)}" y="${p.y + 4}" text-anchor="${p.left ? "end" : "start"}">${esc(notes[p.j].n)}</text></a>`;
   svg += `<circle cx="${W / 2}" cy="${H / 2}" r="9" fill="${colour(first(c))}" stroke="#fff" stroke-width="2"/><text x="${W / 2 + 14}" y="${H / 2 + 5}" style="font-size:16px;font-weight:700">${esc(notes[c].n)}</text>`;
-  $("#main").innerHTML = `<div class="tools"><a class="chip" href="${href(notes[c].n)}">Back to the note</a><span class="muted">${near.length} linked</span></div><svg class="graph" viewBox="0 0 ${W} ${H}">${svg}</svg>` + groupedLinks(near);
+  $("#main").innerHTML = `<div class="tools"><a class="chip" href="${hrefOf(c)}">Back to the note</a><span class="muted">${near.length} linked</span></div><svg class="graph" viewBox="0 0 ${W} ${H}">${svg}</svg>` + groupedLinks(near);
 }
 // The graph's neighbours as a list by trait: readable however many there are, and on a phone.
 function groupedLinks(near) {
   const groups = new Map();
   for (const j of near) { const t = notes[j].t[0] || "note"; if (!groups.has(t)) groups.set(t, []); groups.get(t).push(j); }
-  return `<div class="glist">` + [...groups].map(([t, list]) => `<section><h4 style="color:${colour(t)}">${esc(label(t))} <span class="muted">${list.length}</span></h4>${list.map((j) => `<a href="${href(notes[j].n)}">${esc(notes[j].n)}</a>`).join("")}</section>`).join("") + `</div>`;
+  return `<div class="glist">` + [...groups].map(([t, list]) => `<section><h4 style="color:${colour(t)}">${esc(label(t))} <span class="muted">${list.length}</span></h4>${list.map((j) => `<a href="${hrefOf(j)}">${esc(notes[j].n)}</a>`).join("")}</section>`).join("") + `</div>`;
 }
 function showNoteSide(i) {
   $("#right").innerHTML = `<div class="side"><h4>TRAITS</h4>${notes[i].t.map((t) => `<span style="color:${colour(t)}">${esc(t)}</span>`).join("<br>")}</div>`;
@@ -969,14 +990,14 @@ function setup() {
 async function edit(i) {
   const n = notes[i], cfg = repo();
   if (!cfg.token) { setup(); return; }
-  const path = "docs/" + n.p;
+  const path = (site.folder ?? "docs/") + n.p;
   $("#right").innerHTML = "";
   $("#main").innerHTML = `<p class="muted">Loading ${esc(path)} from ${esc(cfg.repo)}…</p>`;
   let file;
   try { file = await gh(`repos/${cfg.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(cfg.branch)}`); }
   catch (e) { $("#main").innerHTML = `<p style="color:var(--missing)">Couldn't load the note: ${esc(e.message)}</p>`; return; }
   const text = b64decode(file.content);
-  $("#main").innerHTML = `<div class="tools"><strong>${esc(n.n)}</strong><input id="msg" value="edit(${esc(n.n)}): from Lorewright web"><button id="save">Save to GitHub</button><a class="chip" href="${href(n.n)}">Cancel</a></div>
+  $("#main").innerHTML = `<div class="tools"><strong>${esc(n.n)}</strong><input id="msg" value="edit(${esc(n.n)}): from Lorewright web"><button id="save">Save to GitHub</button><a class="chip" href="${hrefOf(i)}">Cancel</a></div>
     <div class="editor"><div class="flip"><a class="chip on" data-flip="write">Write</a><a class="chip" data-flip="preview">Preview</a></div><textarea id="src" spellcheck="true"></textarea><div class="note" id="pv"></div></div>`;
   document.querySelectorAll("[data-flip]").forEach((a) => (a.onclick = () => {
     $(".editor").classList.toggle("preview", a.dataset.flip === "preview");
@@ -995,7 +1016,7 @@ async function edit(i) {
       const m = /^---\n([\s\S]*?)\n---\n?/.exec(src.value);
       n.fm = m ? m[1] : ""; n._f = null; n.h = $("#pv").innerHTML;
       toast("Saved to GitHub. The site picks it up on its next build.");
-      location.hash = href(n.n);
+      location.hash = hrefOf(i);
     } catch (e) { toast("Not saved: " + e.message); $("#save").disabled = false; }
   };
 }
@@ -1113,7 +1134,7 @@ function showMissing(name) {
   close = close.slice(0, 8);
   $("#main").innerHTML = `<div class="note missing-page"><h1>${esc(name)}</h1>
     <p class="muted">There is no page called “${esc(name)}” on this site. It may not be written yet, or it may have been renamed.</p>
-    ${close.length ? `<h3>Did you mean</h3><ul>${close.map((i) => `<li><a href="${href(notes[i].n)}">${esc(notes[i].n)}</a> <span class="muted">${esc(notes[i].t.join(", "))}</span></li>`).join("")}</ul>` : ""}
+    ${close.length ? `<h3>Did you mean</h3><ul>${close.map((i) => `<li><a href="${hrefOf(i)}">${esc(notes[i].n)}</a> <span class="muted">${esc(notes[i].t.join(", "))}</span></li>`).join("")}</ul>` : ""}
     <p><a href="#/">Home</a> · <a href="#/browse">Browse everything</a></p></div>`;
   $("#right").innerHTML = "";
 }
@@ -1144,17 +1165,21 @@ function route() {
 async function main() {
   site = await (await fetch("vault.json")).json();
   notes = site.notes;
-  byName = new Map();
+  byName = new Map(); byAddress = new Map(); twins = new Map();
   backlinks = notes.map(() => []);
   notes.forEach((n, i) => {
-    if (!byName.has(n.n.toLowerCase())) byName.set(n.n.toLowerCase(), i);
+    const name = n.n.toLowerCase();
+    if (n.a == null || !byName.has(name)) byName.set(name, i);
+    byAddress.set(address(i), i);
+    twins.set(name, [...(twins.get(name) ?? []), i]);
     n.o.forEach((j) => backlinks[j].push(i));
   });
+  for (const [name, same] of twins) if (same.length < 2) twins.delete(name);
   notes.forEach((n, i) => n.aliases.forEach((a) => { if (!byName.has(a.toLowerCase())) byName.set(a.toLowerCase(), i); }));
   try {
     const mod = await import("./lorewright_web.js");
     await mod.default();
-    mod.load(JSON.stringify(notes.map((n) => [n.p, n.fm])), JSON.stringify(Object.fromEntries([...byName].map(([k, i]) => [k, notes[i].n]))));
+    mod.load(JSON.stringify(notes.map((n) => [n.p, n.fm])), JSON.stringify(Object.fromEntries([...byName].map(([k, i]) => [k, address(i)]))));
     if (mod.setup) mod.setup(JSON.stringify(site.browse || {}), JSON.stringify(site.types || []));
     wasm = mod;
   } catch (e) { console.info("Lorewright: running without WebAssembly", e); }
