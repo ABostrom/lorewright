@@ -369,7 +369,9 @@ impl Scene<'_> {
     }
 
     pub fn cards(&self) -> Vec<Shape> {
-        self.board.cards().flat_map(|n| self.one(n)).collect()
+        // What is chosen goes over the rest, so that it is never lost under another.
+        let (over, under): (Vec<_>, Vec<_>) = self.board.cards().partition(|n| self.is_chosen(n.id()));
+        under.into_iter().chain(over).flat_map(|n| self.one(n)).collect()
     }
 
     fn one(&self, n: &Obj) -> Vec<Shape> {

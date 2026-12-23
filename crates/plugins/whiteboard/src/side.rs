@@ -139,7 +139,7 @@ fn card(vault: &Vault, board: &Board, n: &Obj) -> Node {
             small(match board.inside(id).len() {
                 0 => "Nothing is in it yet. Drag cards on to it".into(),
                 n => format!(
-                    "{} in it. Dragged by its name or its edge, it takes them along",
+                    "{} in it. Drag it by its name or its edge, and all of it goes along",
                     count(n, "card")
                 ),
             }),
