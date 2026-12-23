@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use walkdir::WalkDir;
 
-use crate::note::Note;
+use crate::note::{Note, folded};
 
 /// Files at the top of a repository that tell AI agents how to work in it. `lorewright agents --write`
 /// writes two of them, and in a vault with no `docs/` they lie among the notes without being any.
@@ -48,6 +48,23 @@ fn is_hidden(name: &str) -> bool {
 pub fn docs_of(root: &Path) -> PathBuf {
     let docs = root.join("docs");
     if docs.is_dir() { docs } else { root.to_path_buf() }
+}
+
+/// The notes by name. Where some share one, a note at the top of the vault comes first, as in Obsidian,
+/// and the rest go by their paths: a vault being changed must answer as it will once it is read again.
+fn by_name(notes: &[Note]) -> HashMap<String, Vec<usize>> {
+    let mut out: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, n) in notes.iter().enumerate() {
+        out.entry(folded(&n.stem)).or_default().push(i);
+    }
+    for same in out.values_mut().filter(|same| same.len() > 1) {
+        let place = |i: usize| (notes[i].rel.contains('/'), notes[i].rel.split('/'));
+        same.sort_by(|&a, &b| {
+            let ((a_low, a), (b_low, b)) = (place(a), place(b));
+            a_low.cmp(&b_low).then_with(|| a.cmp(b))
+        });
+    }
+    out
 }
 
 impl Vault {
@@ -110,7 +127,7 @@ impl Vault {
         self.files.clear();
         self.attachments.clear();
         for f in files {
-            let name = f.rsplit('/').next().unwrap_or(&f).to_lowercase();
+            let name = folded(f.rsplit('/').next().unwrap_or(&f));
             self.attachments
                 .entry(name.clone())
                 .or_insert_with(|| self.root.join(&f));
@@ -121,7 +138,7 @@ impl Vault {
     /// A file was just made at `path`: links reach it without reading the whole vault again.
     pub fn add_file(&mut self, path: &Path) {
         if let Some(name) = path.file_name() {
-            let name = name.to_string_lossy().to_lowercase();
+            let name = folded(&name.to_string_lossy());
             self.attachments
                 .entry(name.clone())
                 .or_insert_with(|| path.to_path_buf());
@@ -132,10 +149,7 @@ impl Vault {
 
     fn index_names(&mut self) {
         self.stamp = new_stamp();
-        self.by_stem.clear();
-        for (i, n) in self.notes.iter().enumerate() {
-            self.by_stem.entry(n.stem.to_lowercase()).or_default().push(i);
-        }
+        self.by_stem = by_name(&self.notes);
     }
 
     /// Where a file is on disk, by its path from docs/; `../maps/world.json` is beside docs/.
@@ -169,10 +183,7 @@ impl Vault {
             }
         }
         let notes = load_all(&docs, &paths)?;
-        let mut by_stem: HashMap<String, Vec<usize>> = HashMap::new();
-        for (i, n) in notes.iter().enumerate() {
-            by_stem.entry(n.stem.to_lowercase()).or_default().push(i);
-        }
+        let by_stem = by_name(&notes);
         // Attachments resolve anywhere in the repo (images/ sits beside docs/).
         let mut files = BTreeSet::new();
         let mut attachments = HashMap::new();
@@ -186,7 +197,7 @@ impl Vault {
         });
         for entry in walker.filter_map(Result::ok) {
             if entry.file_type().is_file() {
-                let name = entry.file_name().to_string_lossy().to_lowercase();
+                let name = folded(&entry.file_name().to_string_lossy());
                 attachments
                     .entry(name.clone())
                     .or_insert_with(|| entry.path().to_path_buf());
@@ -253,16 +264,22 @@ impl Vault {
         self.stamp = new_stamp();
     }
 
-    /// Notes sharing a name (case-insensitive), in load order.
+    /// Notes sharing a name (case-insensitive), the one a bare link finds first.
     pub fn name_groups(&self) -> impl Iterator<Item = &Vec<usize>> {
         self.by_stem.values()
+    }
+
+    /// The notes of this name, the one a bare link finds first.
+    pub(crate) fn named(&self, name: &str) -> impl Iterator<Item = &Note> {
+        let hits = self.by_stem.get(&folded(name));
+        hits.into_iter().flatten().map(|&i| &self.notes[i])
     }
 
     /// Resolve a link target the way Obsidian does: an attachment by file name, else a note by name,
     /// narrowed by any path given.
     pub fn resolve(&self, target: &str) -> Option<Target> {
         let base = target.rsplit(['/', '\\']).next().unwrap_or(target);
-        let key = base.to_lowercase();
+        let key = folded(base);
         // A dot in the name is not always an extension: `[[v1.2.0]]` or `[[Dr. Vel]]` name notes.
         // An attachment by that file name wins, as in Obsidian; otherwise look for a note.
         if key.rfind('.').is_some_and(|i| i > 0 && &key[i..] != ".md") && self.files.contains(&key) {
@@ -272,19 +289,35 @@ impl Vault {
         let bare = key.strip_suffix(".md").filter(|k| self.by_stem.contains_key(*k));
         let short = bare.is_some();
         let hits = self.by_stem.get(bare.unwrap_or(&key))?;
+        // From no note in particular, `../` can only be left out: see [`Vault::resolve_from`].
+        let mut target = target;
+        while let Some(rest) = target.strip_prefix("../").or_else(|| target.strip_prefix("./")) {
+            target = rest;
+        }
         if base.len() == target.len() {
             return hits.first().copied().map(Target::Note);
         }
-        let want = target.replace('\\', "/").to_lowercase();
+        let want = folded(&target.replace('\\', "/"));
         let want = want.strip_suffix(".md").filter(|_| short).unwrap_or(&want);
         hits.iter()
             .copied()
             .find(|&i| {
-                let rel = self.notes[i].rel.to_lowercase();
+                let rel = folded(&self.notes[i].rel);
                 let rest = rel.strip_suffix(".md").unwrap_or(&rel).strip_suffix(want);
                 rest.is_some_and(|r| r.is_empty() || r.ends_with('/') || want.starts_with('/'))
             })
             .map(Target::Note)
+    }
+
+    /// [`resolve`](Self::resolve) for a link in note `i`, whose folder `[[../Hills/Oak]]` starts from.
+    pub fn resolve_from(&self, i: usize, target: &str) -> Option<Target> {
+        let to = self.resolve(target);
+        let relative = target.starts_with("./") || target.starts_with("../");
+        if !relative || to == Some(Target::File) {
+            return to;
+        }
+        let at = self.at_path(i, crate::note::stem_of(target), target);
+        at.map(Target::Note)
     }
 
     /// Notes a frontmatter field links to.
@@ -292,7 +325,7 @@ impl Vault {
         let raw = self.notes[note].field(field).unwrap_or("");
         crate::note::links(raw)
             .iter()
-            .filter_map(|t| match self.resolve(t) {
+            .filter_map(|t| match self.resolve_from(note, t) {
                 Some(Target::Note(i)) => Some(i),
                 _ => None,
             })
@@ -302,7 +335,7 @@ impl Vault {
     /// Where an attachment (image, pdf...) linked by file name lives on disk.
     pub fn attachment(&self, target: &str) -> Option<&Path> {
         let t = target.replace('\\', "/");
-        let base = t.rsplit('/').next().unwrap_or(&t).to_lowercase();
+        let base = folded(t.rsplit('/').next().unwrap_or(&t));
         self.attachments.get(&base).map(PathBuf::as_path)
     }
 
@@ -386,7 +419,7 @@ impl Vault {
     /// The index of the note with this vault-relative path.
     pub fn index_of(&self, rel: &str) -> Option<usize> {
         let file = rel.rsplit('/').next().unwrap_or(rel);
-        let stem = file.strip_suffix(".md").unwrap_or(file).to_lowercase();
+        let stem = folded(file.strip_suffix(".md").unwrap_or(file));
         let hits = self.by_stem.get(&stem)?;
         hits.iter().copied().find(|&i| self.notes[i].rel == rel)
     }
@@ -403,13 +436,14 @@ impl Vault {
             }
         };
         let named = crate::note::wikilinks(&note.body).into_iter();
-        named.filter(|t| self.resolve(t).is_none()).for_each(&mut add);
         let me = self.index_of(&note.rel);
+        let found = |t: &str| me.map_or_else(|| self.resolve(t), |i| self.resolve_from(i, t));
+        named.filter(|t| found(t).is_none()).for_each(&mut add);
         for l in crate::mdlink::md_links(&note.body) {
             if crate::mdlink::leads_out(&note.rel, &l.path) {
                 continue;
             }
-            if !self.by_stem.contains_key(&l.name.to_lowercase()) {
+            if !self.by_stem.contains_key(&folded(&l.name)) {
                 let bare = crate::mdlink::without_md(&l.path).len() == l.path.len();
                 if !(bare && self.is_other_file(&l.path)) {
                     add(l.name);
@@ -423,8 +457,8 @@ impl Vault {
 
     /// Whether a path without an extension is a file (`LICENSE`) or a folder.
     fn is_other_file(&self, path: &str) -> bool {
-        let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
-        let folder = |rel: &str| rel.to_lowercase().split('/').rev().skip(1).any(|f| f == name);
+        let name = folded(path.rsplit('/').next().unwrap_or(path));
+        let folder = |rel: &str| folded(rel).split('/').rev().skip(1).any(|f| f == name);
         self.files.contains(&name) || self.notes.iter().any(|n| folder(&n.rel))
     }
 
@@ -441,7 +475,7 @@ impl Vault {
     /// Hand `with` each note that a piece of note `i`'s text links to, once for every link.
     pub fn each_linked_in(&self, i: usize, text: &str, mut with: impl FnMut(usize)) {
         crate::note::each_wikilink(text, |t| {
-            if let Some(Target::Note(j)) = self.resolve(t) {
+            if let Some(Target::Note(j)) = self.resolve_from(i, t) {
                 with(j);
             }
         });
@@ -456,21 +490,25 @@ impl Vault {
     /// in this folder first. A path has to be right, from this folder or, without `./` or `../`, from the
     /// notes' folder or any below it. It may name the notes' own folder: `../docs/Y/Bell.md`.
     pub fn led_to(&self, i: usize, link: &crate::mdlink::MdLink) -> Option<usize> {
-        let hits = self.by_stem.get(&link.name.to_lowercase())?;
-        let path = link.path.replace('\\', "/").to_lowercase();
+        self.at_path(i, &link.name, &link.path)
+    }
+
+    fn at_path(&self, i: usize, name: &str, path: &str) -> Option<usize> {
+        let hits = self.by_stem.get(&folded(name))?;
+        let path = folded(&path.replace('\\', "/"));
         let path = crate::mdlink::without_md(&path);
-        let rel = |j: usize| crate::mdlink::without_md(&self.notes[j].rel).to_lowercase();
+        let rel = |j: usize| folded(crate::mdlink::without_md(&self.notes[j].rel));
         let at = |path: &str| hits.iter().copied().find(|&j| rel(j) == path);
         let home = match self.docs == self.root {
             true => None,
-            false => self.docs.file_name().map(|n| n.to_string_lossy().to_lowercase()),
+            false => self.docs.file_name().map(|n| folded(&n.to_string_lossy())),
         };
         let below_home = |path: &str| {
             let rest = path.strip_prefix(home.as_deref()?)?.strip_prefix('/')?;
             Some(rest.to_string())
         };
 
-        let here = self.notes[i].rel.to_lowercase();
+        let here = folded(&self.notes[i].rel);
         let mut folder: Vec<&str> = here.split('/').collect();
         folder.pop();
         let mut above = 0;
@@ -773,6 +811,68 @@ mod resolve_tests {
             ["B/Near.md", "B/Near.md", "C/D/Deep.md", "One.md", "One.md"]
         );
         assert_eq!(to("C/D/Deep.md"), ["B/Near.md", "One.md"]);
+    }
+
+    #[test]
+    fn accents_are_the_same_however_they_are_written() {
+        let (one, two) = ("S\u{f6}nke", "So\u{308}nke");
+        let mut v = Vault::empty();
+        let (mac, pc) = (format!("Hills/{two}.md"), format!("Hills/{one}rn.md"));
+        let links = format!("[[{one}]] [[Hills/{one}]] [x]({one}.md) [[{two}rn]] [y](Hills/{two}rn)");
+        v.put_many([
+            (mac.as_str(), Some("")),
+            (pc.as_str(), Some("")),
+            ("One.md", Some(&links)),
+        ]);
+        let mut out = Vec::new();
+        v.each_linked(v.index_of("One.md").unwrap(), |j| {
+            out.push(v.notes[j].rel.clone())
+        });
+        assert_eq!(out.iter().collect::<Vec<_>>(), [&mac, &mac, &pc, &mac, &pc]);
+        v.set_files(vec![format!("{two}.png")]);
+        assert_eq!(v.resolve(&format!("{one}.png")), Some(Target::File));
+        assert!(crate::mdlink::is_heading(one, two));
+    }
+
+    #[test]
+    fn the_note_at_the_top_comes_first() {
+        let mut v = Vault::empty();
+        v.put_many([
+            ("A/README.md", Some("")),
+            ("README.md", Some("")),
+            ("B/One.md", Some("")),
+        ]);
+        let at = |v: &Vault, t: &str| match v.resolve(t) {
+            Some(Target::Note(i)) => v.notes[i].rel.clone(),
+            other => panic!("{t}: {other:?}"),
+        };
+        assert_eq!(at(&v, "README"), "README.md");
+        assert_eq!(at(&v, "A/README"), "A/README.md");
+        v.put("README.md", None);
+        assert_eq!(at(&v, "README"), "A/README.md");
+        // However it came to be there.
+        v.put("A/B/README.md", Some(""));
+        assert_eq!(at(&v, "README"), "A/B/README.md");
+    }
+
+    #[test]
+    fn a_wikilink_may_start_from_its_own_folder() {
+        let mut v = Vault::empty();
+        v.put_many([
+            ("Hills/Oak.md", Some("")),
+            ("Vales/Oak.md", Some("")),
+            (
+                "Vales/One.md",
+                Some("[[../Hills/Oak]] [[./Oak]] [[../Oak]] [[../Hills/Oak.md]] [[../Sea/Oak]]"),
+            ),
+        ]);
+        let i = v.index_of("Vales/One.md").unwrap();
+        let mut out = Vec::new();
+        v.each_linked(i, |j| out.push(v.notes[j].rel.as_str()));
+        assert_eq!(out, ["Hills/Oak.md", "Vales/Oak.md", "Hills/Oak.md"]);
+        assert_eq!(v.unwritten(&v.notes[i]), ["../Oak", "../Sea/Oak"]);
+        // Without the note it is in, the rest of the path has to do.
+        assert_eq!(v.resolve("../Hills/Oak"), v.resolve("Hills/Oak"));
     }
 
     #[test]

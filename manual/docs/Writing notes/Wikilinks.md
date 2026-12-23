@@ -15,7 +15,9 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 
 ## In short
 
-`[[Note]]` links to the note called Note, wherever it lives. Case doesn't matter.
+`[[Note]]` links to the note called Note, wherever it lives. Case doesn't matter, and nor does
+how an accented letter is stored (a Mac may write it in a file's name as two characters). Where notes share a name, the
+one at the top of the vault comes first.
 
 ## Details
 
@@ -23,6 +25,8 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 |---|---|
 | `[[Ashwick]]` | the note Ashwick |
 | `[[Ashwick\|the ford town]]` | shown as "the ford town" (write `\|` inside a table) |
+| `[[Places/Ashwick]]` | the Ashwick in the Places folder, where two notes share the name |
+| `[[../Places/Ashwick]]` | the same, starting from this note's own folder |
 | `[[Ashwick#History]]` | its History section |
 | `[[Ashwick#^old-ford]]` | the paragraph or callout with block id `^old-ford` |
 | `![[map.jpg]]` | a picture, shown in place ([[Pictures and embeds]]) |

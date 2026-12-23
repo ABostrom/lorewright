@@ -1764,7 +1764,9 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
     let i = cx.vault.index_of(&n.rel).ok_or("note vanished")?;
     let mut out_links: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
-    let named = wikilinks(&n.body).into_iter().map(|t| (cx.vault.resolve(&t), t));
+    let named = wikilinks(&n.body)
+        .into_iter()
+        .map(|t| (cx.vault.resolve_from(i, &t), t));
     let md = md_links(&n.body).into_iter();
     let md = md.map(|l| (cx.vault.led_to(i, &l).map(Target::Note), l.name));
     let there: Vec<_> = named.chain(md.filter(|(to, _)| to.is_some())).collect();
@@ -1823,7 +1825,7 @@ fn cmd_context(cx: &Ctx, name: &str) -> Res<ExitCode> {
 
 fn cmd_missing(cx: &Ctx, limit: usize, names: bool) -> Res<ExitCode> {
     let mut counts: BTreeMap<String, (String, usize, Vec<String>)> = BTreeMap::new();
-    for n in &cx.vault.notes {
+    for (i, n) in cx.vault.notes.iter().enumerate() {
         let fm: String = n
             .meta
             .iter()
@@ -1831,8 +1833,10 @@ fn cmd_missing(cx: &Ctx, limit: usize, names: bool) -> Res<ExitCode> {
             .collect::<Vec<_>>()
             .join("\n");
         let mut seen = Vec::new();
-        for t in cx.vault.unwritten(n).into_iter().chain(links(&fm)) {
-            if cx.vault.resolve(&t).is_some() || seen.contains(&t.to_lowercase()) {
+        let fields = links(&fm).into_iter();
+        let fields = fields.filter(|t| cx.vault.resolve_from(i, t).is_none());
+        for t in cx.vault.unwritten(n).into_iter().chain(fields) {
+            if seen.contains(&t.to_lowercase()) {
                 continue;
             }
             seen.push(t.to_lowercase());

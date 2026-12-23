@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::check::check_errors;
 use crate::hook::{self, HookCx};
 use crate::note::Note;
+use crate::note::folded;
 use crate::types::Schema;
 use crate::vault::Vault;
 
@@ -231,9 +232,7 @@ impl<'a> Tx<'a> {
 /// Whether `rel` differs from one of `deleted` only in letter case: the same file on a
 /// case-insensitive disk (Windows, macOS).
 fn case_twin(rel: &str, deleted: &[String]) -> bool {
-    deleted
-        .iter()
-        .any(|d| d != rel && d.to_lowercase() == rel.to_lowercase())
+    deleted.iter().any(|d| d != rel && folded(d) == folded(rel))
 }
 
 /// A worked-out transaction: look at it, then commit it or drop it.
