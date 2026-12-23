@@ -288,6 +288,10 @@ pub fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
 fn parse_meta(fm: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for line in fm.split('\n') {
+        // A comment is no part of the field above it.
+        if line.starts_with('#') {
+            continue;
+        }
         match key_line(line) {
             Some((key, val)) => {
                 let val = val.to_string();
@@ -303,6 +307,11 @@ fn parse_meta(fm: &str) -> Vec<(String, String)> {
                     last.1.push_str(line);
                 }
             }
+        }
+    }
+    for (_, v) in &mut out {
+        if let std::borrow::Cow::Owned(tidy) = crate::fm::tidy(v) {
+            *v = tidy;
         }
     }
     out
@@ -349,18 +358,15 @@ pub fn links(text: &str) -> Vec<String> {
     out
 }
 
-/// Hand `with` each of a text's [`links`], in the same order. For going through a whole vault, where
+/// Hand `with` the target of each of a text's [`wikilinks`]. For going through a whole vault, where
 /// most links are looked at once and a string for each would cost more than the looking.
-pub fn each_link(text: &str, mut with: impl FnMut(&str)) {
+pub fn each_wikilink(text: &str, mut with: impl FnMut(&str)) {
     each_inner(text, |inner| {
         let t = target_of(inner);
         if !t.is_empty() {
             with(t);
         }
     });
-    for l in crate::mdlink::md_links(text) {
-        with(&l.name);
-    }
 }
 
 /// The target in what stands inside a `[[...]]`.
@@ -373,12 +379,7 @@ fn target_of(inner: &str) -> &str {
 /// The targets of the `[[wikilinks]]` alone.
 pub fn wikilinks(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    each_inner(text, |inner| {
-        let t = target_of(inner);
-        if !t.is_empty() {
-            out.push(t.to_string());
-        }
-    });
+    each_wikilink(text, |t| out.push(t.to_string()));
     out
 }
 
@@ -394,10 +395,15 @@ fn each_inner(text: &str, with: impl FnMut(&str)) {
     if !text.contains("[[") {
         return;
     }
-    if text.contains('`') || text.contains("~~~") {
+    if may_have_code(text) {
         return scan_links(&without_code(text), with);
     }
     scan_links(text, with)
+}
+
+/// Whether [`code_pieces`] could find any code in the text: a quick look.
+pub(crate) fn may_have_code(text: &str) -> bool {
+    text.contains('`') || text.contains("~~~") || text.contains("\n    ") || text.contains("\n\t")
 }
 
 /// The text with every code block and inline code span blanked out (link scanning only).
@@ -459,16 +465,27 @@ pub fn prose_lines(body: &str) -> impl Iterator<Item = ProseLine<'_>> {
 }
 
 /// The text cut into pieces that alternate between prose and code, in order: `(piece, is_code)`.
-/// Code is a fenced block (```` ``` ```` or `~~~`, fence lines included) or an inline span (a run
-/// of n backticks up to the next run of exactly n on the same line). Joined, the pieces are the
+/// Code is a fenced block (```` ``` ```` or `~~~`, fence lines included), lines indented by four
+/// spaces or a tab after a blank one, or an inline span (a run of n backticks up to the next run of
+/// exactly n on the same line). Joined, the pieces are the
 /// text again.
 pub fn code_pieces(text: &str) -> Vec<(&str, bool)> {
     let mut out: Vec<(&str, bool)> = Vec::new();
     let mut start = 0; // start of the current prose piece
     let mut fence: Option<(usize, &str)> = None; // where a fenced block began, and its fence
     let mut at = 0;
+    let mut indented = Indented::default();
     for line in text.split_inclusive('\n') {
         let t = line.trim_start();
+        if fence.is_none() && indented.is_code(line) {
+            if start < at {
+                out.push((&text[start..at], false));
+            }
+            at += line.len();
+            out.push((&text[at - line.len()..at], true));
+            start = at;
+            continue;
+        }
         if let Some((from, f)) = fence {
             if t.starts_with(f) {
                 out.push((&text[from..at + line.len()], true));
@@ -534,6 +551,48 @@ pub fn code_pieces(text: &str) -> Vec<(&str, bool)> {
     out
 }
 
+/// Tells the lines of indented code blocks from others, going down a text. Under a list item or a
+/// footnote an indented line is more of it, however deep, so nothing there counts as code.
+#[derive(Default)]
+struct Indented {
+    /// The line above was blank, or code, with text somewhere above that.
+    may_start: bool,
+    /// Something came before.
+    begun: bool,
+    /// Under a list item or a footnote.
+    in_item: bool,
+}
+
+impl Indented {
+    fn is_code(&mut self, line: &str) -> bool {
+        if line.trim().is_empty() {
+            self.may_start = self.begun;
+            return false;
+        }
+        let deep = line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t');
+        if deep && self.may_start && !self.in_item {
+            return true;
+        }
+        let t = line.trim_start();
+        let number = t.trim_start_matches(|c: char| c.is_ascii_digit());
+        let item = |s: &str, marks: &[char]| {
+            let rest = s.strip_prefix(marks);
+            rest.is_some_and(|r| r.trim_end().is_empty() || r.starts_with([' ', '\t']))
+        };
+        if item(t, &['-', '*', '+'])
+            || (number.len() < t.len() && item(number, &['.', ')']))
+            || t.starts_with("[^")
+        {
+            self.in_item = true;
+        } else if self.may_start && !line.starts_with([' ', '\t']) {
+            self.in_item = false;
+        }
+        self.begun = true;
+        self.may_start = t.starts_with('#');
+        false
+    }
+}
+
 /// The text with `prose` applied to every piece outside code and `code` to every piece of code
 /// (see [`code_pieces`]). Wikilinks and embeds in code are examples, not links: renderers use
 /// this to leave them as written.
@@ -542,7 +601,7 @@ pub fn map_outside_code(
     mut prose: impl FnMut(&str) -> String,
     mut code: impl FnMut(&str) -> String,
 ) -> String {
-    if !text.contains('`') && !text.contains("~~~") {
+    if !may_have_code(text) {
         return prose(text);
     }
     let mut out = String::with_capacity(text.len());
@@ -666,6 +725,27 @@ fn scan_links(text: &str, mut with: impl FnMut(&str)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_in_an_indented_code_block_is_no_link() {
+        for (text, want) in [
+            (
+                "Text.\n\n    [[A]]\n    [[B]]\n\n    [[C]]\n\nThen [[D]].\n",
+                vec!["D"],
+            ),
+            ("# Head\n\t[x](A.md)\n[[B]]", vec!["B"]),
+            // Text that runs on, a list's own paragraph, a footnote's, and a field's list.
+            ("Text\n    [[A]]", vec!["A"]),
+            ("- one\n\n    [[A]]\n\n        [[B]]\n", vec!["A", "B"]),
+            ("1. one\n\n    [[A]]\n\nEnd.\n\n    [[B]]\n", vec!["A"]),
+            ("[^1]: one\n\n    [[A]]", vec!["A"]),
+            ("\n    - \"[[A]]\"", vec!["A"]),
+        ] {
+            assert_eq!(links(text), want, "{text:?}");
+            let whole: String = code_pieces(text).iter().map(|p| p.0).collect();
+            assert_eq!(whole, text);
+        }
+    }
 
     #[test]
     fn highlights_are_marked_outside_code_and_links() {

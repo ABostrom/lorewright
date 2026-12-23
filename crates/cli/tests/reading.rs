@@ -142,6 +142,28 @@ fn several_notes_are_read_at_once() {
 }
 
 #[test]
+fn a_name_may_begin_with_a_dash() {
+    let v = Vault::new();
+    v.put(
+        "docs/-Vel.md",
+        "---\ncomponents: [settlement]\npeople: 5\n---\nTo [[Stoke]].\n",
+    );
+    assert!(v.says(&["get", "-Vel"]).contains("people"));
+    assert!(v.says(&["get", "-Vel", "--fields", "people"]).contains('5'));
+    v.says(&["set", "-Vel", "people", "6"]);
+    assert_eq!(v.lines(&["query", "people == 6", "--names"]), ["-Vel"]);
+    v.says(&["refs", "--", "-Vel"]);
+    assert_eq!(v.run(&["get", "-Nobody"]).status.code(), Some(2));
+}
+
+#[test]
+fn a_phrase_may_come_with_its_quotes() {
+    let v = Vault::new();
+    assert_eq!(v.lines(&["find", "\"up the road\"", "--names"]), ["Millford"]);
+    assert_eq!(v.lines(&["find", "up the road", "--names"]), ["Millford"]);
+}
+
+#[test]
 fn a_name_two_notes_share_is_said() {
     let v = Vault::new();
     v.put(

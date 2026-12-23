@@ -18,6 +18,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 |---|---|
 | Unit and integration tests | `cargo test --workspace` |
 | Everything CI runs (fmt, clippy `-D warnings`, tests, the web build) | `scripts/ci-local.sh` |
+| The commands the README and this manual show | `scripts/manual-examples.py` ([[Keep this manual up to date]]) |
 | Plus the end-to-end tests | `scripts/ci-local.sh --e2e` |
 
 `ci-local.sh` stops at the first failure and names the step. Use it whenever GitHub Actions can't

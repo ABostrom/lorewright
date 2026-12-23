@@ -24,12 +24,12 @@ The wording of each role key ([[Roles and titles]]).
 word = "Headman"
 female = "Headwoman"
 
-[head.Thraysian.settlement]       # a Thraysian settlement's head
-word = "Kadkhuda"
+[head.Marshfolk.settlement]       # the head of a Marshfolk settlement
+word = "Reeve"
 
-[ruler."Velkhar Dominion"]        # a note's own name works as a key
-word = "Dominar"
+[ruler."Salt Company"]            # a note's own name works as a key
+word = "Factor"
 
 [cultures]                        # which notes count as a culture
-Imperial = ["Firebrand Empire"]
+Marshfolk = ["The Greyfen League"]
 ```

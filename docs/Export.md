@@ -7,8 +7,8 @@ formats are plugins', two of them from the Export formats plugin (`crates/plugin
 
 ## The three questions every export answers
 
-1. **Which notes.** All of them, a query (`--where 'character && living_status == alive'`), or a saved view
-   (`--view "House Orien"`). The same query language as the content browser.
+1. **Which notes.** All of them, a query (`--where 'character && living_status == living'`), or a saved view
+   (`--view "Towns"`). The same query language as the content browser.
 2. **For whom.** `--audience public` (the default) or `--audience gm`.
    - *public* follows the wiki's hiding rules exactly as the site does: no notes under `Story/`,
      none with `publish: false`, no "Behind the screen" callouts, no `%% comments %%`. It also cuts
@@ -48,7 +48,7 @@ Later formats, in order of likely use:
 
 ```
 lorewright export json    --out ../lore-export
-lorewright export foundry --out ../foundry-pack --view "Player handbook" --audience public
+lorewright export foundry --out ../foundry-pack --where 'region || settlement' --audience public
 ```
 
 For Foundry: copy the `foundry` folder into your Foundry `Data` folder (for example
@@ -72,10 +72,10 @@ The bundle is `lore.json`'s shape, plus each note's text as HTML:
   "notes": [
     {
       "name": "Greyvale", "path": "Places/Greyvale.md", "traits": ["settlement"],
-      "fields": {"province": "Vasir", "leadership": ["Reeve Ammon"]},
-      "links": {"leadership": ["Reeve Ammon"]},
-      "text": "A town under [[Reeve Ammon|the reeve]].",
-      "html": "<p>A town under <a class=\"wl\" href=\"#/n/Reeve%20Ammon\">the reeve</a>.</p>"
+      "fields": {"province": "Greyfen", "leadership": ["Reeve Aldric"]},
+      "links": {"leadership": ["Reeve Aldric"]},
+      "text": "A town under [[Reeve Aldric|the reeve]].",
+      "html": "<p>A town under <a class=\"wl\" href=\"#/n/Reeve%20Aldric\">the reeve</a>.</p>"
     }
   ]
 }

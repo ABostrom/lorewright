@@ -21,7 +21,7 @@ Every command this vault has (built-in and plugins'), one line each; with --json
 
 | Argument | What |
 |---|---|
-| `<name>...` | Only this command (`get`, `maps place`): its full help |
+| `<name>...` | Only this command (`get`, `maps place`), in full, or a group's (`graph`, `timeline`), a line each |
 
 The place for an AI agent (or a script) to start
 %% help: end %%

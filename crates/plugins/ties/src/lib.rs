@@ -147,6 +147,10 @@ fn parse<'a>(
     let mut opts = BTreeMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if a == "--" {
+            plain.extend(it.by_ref().map(String::as_str));
+            break;
+        }
         if let Some(f) = a.strip_prefix("--") {
             let (f, v) = match f.split_once('=') {
                 Some((f, v)) => (f, Some(v)),

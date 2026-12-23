@@ -214,10 +214,12 @@ fn a_page_is_marked_as_checked_in_the_panel() {
         panic!("{asked:?}");
     };
     let after = change.edits[0].after.clone().unwrap();
-    assert!(after.contains(&format!("verified_at: {}", desk.now)), "{after}");
     // Saved, it is looked at again, and is up to date.
-    std::fs::write(desk.vault.root.join("Ball.md"), after).unwrap();
+    std::fs::write(desk.vault.root.join("Ball.md"), &after).unwrap();
     let vault = Vault::open(&desk.vault.root).unwrap();
+    // The value, not the line: a commit whose short name is all digits is written in quotes.
+    let ball = vault.notes.iter().find(|n| n.stem == "Ball").unwrap();
+    assert_eq!(ball.value("verified_at"), Some(desk.now.as_str()), "{after}");
     panel.change_vault(vault.clone());
     let desk = Desk { vault, ..desk };
     desk.work(&mut panel);

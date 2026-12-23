@@ -110,6 +110,10 @@ fn parse<'a>(
     let mut opts = BTreeMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if a == "--" {
+            plain.extend(it.by_ref().map(String::as_str));
+            break;
+        }
         let Some(f) = a.strip_prefix("--") else {
             plain.push(a.as_str());
             continue;
@@ -644,7 +648,7 @@ fn run_find(cx: &CommandCx, args: &[String]) -> Res {
     let query: String = p
         .iter()
         .map(|w| {
-            if regex {
+            if regex || w.contains('"') {
                 w.to_string()
             } else if w.contains(char::is_whitespace) {
                 format!("\"{w}\"")

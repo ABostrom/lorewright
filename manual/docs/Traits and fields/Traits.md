@@ -44,5 +44,5 @@ notes have, and which links go both ways.
 ```yaml
 components: [region, feature]
 kind: [forest]
-continent: "[[Pyrosia]]"
+part_of: "[[The Saltreach]]"
 ```

@@ -442,7 +442,7 @@ lorewright new <traits> <name> [--in <folder>] [--set <field=value>] [--from <no
 - `<traits>`: Comma-separated traits; the first decides the template's body
 - `<name>`: The new note's name
 - `--in <folder>`: Folder under docs/. Without it (or --from), where notes of its first trait mostly live
-- `--set <field=value>`: field=value, one or more (`--set race=Leonin house="House Medani"`); lists split on ';' (repeatable)
+- `--set <field=value>`: field=value, one or more (`--set size=village province="The High Downs"`); lists split on ';' (repeatable)
 - `--from <note>`: Make it in the context of this note: a character from a house gets the house and affiliation, a settlement from a region gets the province and continent, and the folder is where that kind of note already lives nearest it
 
 ```
@@ -1308,7 +1308,7 @@ Changes: nothing (read only). From: plugin lineage.
 
 ### titles
 
-characters' titles ("Reeve of Old Ashstead"); without a note, every character with a role
+characters' titles ("Reeve of Millford"); without a note, every character with a role
 
 ```
 lorewright titles [note]
@@ -1317,7 +1317,7 @@ lorewright titles [note]
 ```
 Arguments:
   [note]      a character; leave it out for every character with a role
-How each role reads in its culture ("Reeve of Old Ashstead"), from role, role_of and the
+How each role reads in its culture ("Reeve of Millford"), from role, role_of and the
 vault's .lorewright/roles.toml.
 ```
 
@@ -1821,3 +1821,22 @@ lorewright site --out public --public --repo owner/name
 ```
 
 Changes: files outside the notes. From: plugin site.
+
+## Anything bigger, as a script
+
+These commands are the whole interface, so there is no server to connect to: read with `--json`, work out
+the changes in code, and send them as one `apply`.
+
+```python
+import json, subprocess
+
+def lorewright(*args, stdin=None):
+    done = subprocess.run(["lorewright", *args, "--json"], input=stdin, capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        raise SystemExit(done.stdout + done.stderr)
+    return json.loads(done.stdout)
+
+notes = lorewright("query", "!tags")
+steps = [{"op": "add", "note": n["name"], "field": "tags", "items": ["to-sort"]} for n in notes]
+print(lorewright("apply", "-", "--dry-run", stdin="\n".join(map(json.dumps, steps))))
+```

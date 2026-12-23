@@ -273,7 +273,7 @@ enum Cmd {
         /// Folder under docs/. Without it (or --from), where notes of its first trait mostly live.
         #[arg(long = "in", default_value = "")]
         folder: String,
-        /// field=value, one or more (`--set race=Leonin house="House Medani"`); lists split on ';'.
+        /// field=value, one or more (`--set size=village province="The High Downs"`); lists split on ';'.
         #[arg(long = "set", num_args = 1.., value_name = "field=value")]
         sets: Vec<String>,
         /// Make it in the context of this note: a character from a house gets the house and
@@ -614,10 +614,17 @@ fn main() -> ExitCode {
             first.split(". ").next().unwrap_or(first)
         ));
     }
-    let matches = command.after_help(extra).get_matches();
+    let command = command.after_help(extra);
+    let mut words: Vec<String> = std::env::args().collect();
+    let matches = command.clone().try_get_matches_from(&words).or_else(|e| {
+        let unknown = e.kind() == clap::error::ErrorKind::UnknownArgument;
+        words = unknown.then(|| with_dashed_names(&words)).flatten().ok_or(e)?;
+        command.try_get_matches_from(&words)
+    });
+    let matches = matches.unwrap_or_else(|e| e.exit());
     let parsed = if matches.subcommand_name().is_some_and(|n| declared.contains(&n)) {
         // Its words are good; `run` gets them as they are, like any plugin command's.
-        Cli::try_parse()
+        Cli::try_parse_from(&words)
     } else {
         Cli::from_arg_matches(&matches)
     };
@@ -649,6 +656,32 @@ fn switches_here(words: Vec<String>) -> lorewright_plugin::Settings {
     };
     let root = words.iter().enumerate().find_map(after);
     lorewright_plugin::Settings::load(Path::new(root.as_deref().unwrap_or("."))).unwrap_or_default()
+}
+
+/// The words again where one of them is taken for an option and is the name of a note (`get -Vel`), with
+/// the `--` that says so. None where no note is called that.
+fn with_dashed_names(words: &[String]) -> Option<Vec<String>> {
+    let root = words
+        .iter()
+        .position(|w| w == "--root")
+        .and_then(|i| words.get(i + 1));
+    let vault = Vault::open(Path::new(root.map_or(".", String::as_str))).ok()?;
+    let dashed = |w: &String| w.starts_with('-') && !w.starts_with("--");
+    let at = words
+        .iter()
+        .position(|w| dashed(w) && vault.resolve(w).is_some())?;
+    let mut out = words.to_vec();
+    if out[at..].iter().any(|w| w.starts_with("--")) {
+        // The options after it would be names too, so it goes last: right where it is the only one.
+        if !["get", "outline", "context", "mentions"].contains(&words[at - 1].as_str()) {
+            return None;
+        }
+        let name = out.remove(at);
+        out.extend(["--".to_string(), name]);
+    } else {
+        out.insert(at, "--".into());
+    }
+    Some(out)
 }
 
 /// A plugin's command reaches us as raw words, so the global options written after its name

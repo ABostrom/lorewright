@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::Serialize;
 
-use lorewright_core::note::{each_link, links};
+use lorewright_core::note::links;
 use lorewright_core::query;
 use lorewright_core::vault::{Target, Vault};
 
@@ -99,11 +99,8 @@ impl<'v> Graph<'v> {
             {
                 let f = field.to_lowercase();
                 for v in query::values(note, field) {
-                    each_link(&v, |t| {
-                        if let Some(Target::Note(j)) = vault.resolve(t)
-                            && j != i
-                            && !out[i].iter().any(|(g, k)| *k == j && *g == f)
-                        {
+                    vault.each_linked_in(i, &v, |j| {
+                        if j != i && !out[i].iter().any(|(g, k)| *k == j && *g == f) {
                             out[i].push((f.clone(), j));
                             inc[j].push((f.clone(), i));
                         }

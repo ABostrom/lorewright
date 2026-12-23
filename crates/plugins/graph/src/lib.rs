@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use lorewright_core::vault::{Target, Vault};
+use lorewright_core::vault::Vault;
 use lorewright_plugin::{Info, Kind, Plugin};
 
 mod cli;
@@ -40,7 +40,8 @@ lorewright refs "One note"                    # the same with the field, or the 
 lorewright around "One note" --depth 2 --names # everything within two links of it
 lorewright chains "One note" "Another"        # how two notes are connected
 lorewright find "two words" --names           # notes with these words; without --names, the lines
-lorewright find who betrayed the reeve        # no such line? the notes that come nearest"#
+lorewright find who betrayed the reeve        # no such line? the notes that come nearest
+lorewright around "One note" --depth 1        # the rest of an answer is often one link from the best match"#
     }
 }
 
@@ -114,10 +115,8 @@ impl Links {
         for (i, n) in v.notes.iter().enumerate() {
             let fields = n.meta.iter().map(|(k, val)| (k.as_str(), val.as_str()));
             for (field, text) in fields.chain([(BODY, n.body.as_str())]) {
-                lorewright_core::note::each_link(text, |t| {
-                    if let Some(Target::Note(j)) = v.resolve(t)
-                        && j != i
-                    {
+                v.each_linked_in(i, text, |j| {
+                    if j != i {
                         let next = names.len() as u16;
                         let id = *ids.entry(field).or_insert(next);
                         // Past sixty thousand different fields, a link is only a link.

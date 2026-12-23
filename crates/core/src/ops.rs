@@ -677,16 +677,21 @@ impl<'a> Ops<'a> {
             .checked_sub(1)
             .filter(|&k| k < lines.len())
             .ok_or("that line isn't there any more")?;
-        let body = lines[k].trim_end_matches(['\n', '\r']);
-        let end = &lines[k][body.len()..];
         let longer = match self.vault.resolve(target) {
             Some(Target::Note(i)) => crate::search::longer_names(self.vault, i),
             _ => Vec::new(),
         };
-        let fixed = crate::search::link_in_line_except(body, said, target, &longer)
+        // A name may be broken over this line and the next.
+        let two = lines[k..].iter().take(2).copied().collect::<String>();
+        let linked = |written: &str| {
+            let body = written.trim_end_matches(['\n', '\r']);
+            let fixed = crate::search::link_in_line_except(body, said, target, &longer)?;
+            Some(fixed + &written[body.len()..])
+        };
+        let (new, taken) = (linked(lines[k]).map(|l| (l, 1)))
+            .or_else(|| linked(&two).map(|l| (l, 2)))
             .ok_or_else(|| format!("'{said}' isn't on that line any more"))?;
-        let new_line = format!("{fixed}{end}");
-        lines[k] = &new_line;
+        lines.splice(k..lines.len().min(k + taken), [new.as_str()]);
         let out: String = lines.concat();
         self.log
             .push(format!("linked {said} to [[{target}]] in {}", Self::stem(&rel)));

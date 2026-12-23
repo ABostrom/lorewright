@@ -3,7 +3,7 @@ components: [command]
 status: done
 summary: "Notes that name this one (or an alias) in plain text without linking it"
 area: "[[The command line]]"
-usage: "lorewright mentions [<note>] [--all] [--first] [--link] [--limit <n>]"
+usage: "lorewright mentions [<note>] [--all] [--first] [--link] [--names] [--limit <n>]"
 group: find
 writes: "yes"
 in_app: "[[Details]]"
@@ -17,7 +17,7 @@ Notes that name this one (or an alias) in plain text without linking it.
 ## Usage
 
 %% help: start %%
-`lorewright mentions [<note>] [--all] [--first] [--link] [--limit <n>]`
+`lorewright mentions [<note>] [--all] [--first] [--link] [--names] [--limit <n>]`
 
 | Argument | What |
 |---|---|
@@ -25,7 +25,8 @@ Notes that name this one (or an alias) in plain text without linking it.
 | `--all` | Every note in the vault, counted: how often each is named without a link. Counts only mentions written with a capital, so a note called Nature isn't credited with "nature" |
 | `--first` | Only the first mention in each note, written with a capital, and only in notes that don't link it anywhere yet (the wiki habit: link a name the first time a note uses it) |
 | `--link` | Turn every mention listed into a link |
-| `--limit <n>` | How many to list (default 50) |
+| `--names` | Only the names of the notes, one a line and all of them |
+| `--limit <n>` | How many to list (50 unless given, 0: all) |
 
 With --all, every note named somewhere without a link, most-mentioned first: the links still to make
 
@@ -35,8 +36,8 @@ With --all, every note named somewhere without a link, most-mentioned first: the
 ## Examples
 
 ```
-lorewright mentions "Saffron River"
-lorewright mentions "Saffron River" --link
+lorewright mentions "River Carrow"
+lorewright mentions "River Carrow" --link
 ```
 
 ## Notes

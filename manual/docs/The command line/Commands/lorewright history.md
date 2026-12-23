@@ -20,7 +20,7 @@ List recent changes made through Lorewright (newest first).
 
 | Argument | What |
 |---|---|
-| `--limit <n>` | How many changes to list (default 20) |
+| `--limit <n>` | How many changes to list (0: all) (default 20) |
 %% help: end %%
 
 ## Examples

@@ -15,7 +15,7 @@ Run it from the folder holding `docs/` and `.types/`, or with `--root <path>`.
 ## Read: ask for as little as answers the question
 
 ```
-lorewright query 'settlement && province == [[Greyvale]] && population > 500' --select size,controlled_by
+lorewright query 'settlement && province == [[Greyvale]] && status != canon' --select size,controlled_by
 lorewright query settlement --count                      # or --count-by <field>, --sort -<field> --limit 5
 lorewright get Millford --fields province,size         # several notes at once: get A B C
 lorewright outline Millford                    # its sections and their sizes, before reading a long note
@@ -29,6 +29,7 @@ lorewright around "One note" --depth 2 --names # everything within two links of 
 lorewright chains "One note" "Another"        # how two notes are connected
 lorewright find "two words" --names           # notes with these words; without --names, the lines
 lorewright find who betrayed the reeve        # no such line? the notes that come nearest
+lorewright around "One note" --depth 1        # the rest of an answer is often one link from the best match
 ```
 
 `--names` prints only names, one a line and all of them. Use it whenever the names are the answer:
@@ -53,7 +54,7 @@ It checks each change, keeps paired links in step and can undo it.
 
 ```
 lorewright new settlement Ashford --set province=Greyvale size=village
-lorewright new character "Mira Vey" --from "House Vey"   # links and folder from context
+lorewright new character "Mira Vey" --from Millford   # links and folder from context
 lorewright set Ashford province Greyvale              # the region's settlements list follows
 lorewright add Ashford tags river market
 lorewright write Ashford --section History "What to say there."
@@ -71,11 +72,12 @@ lorewright undo
   `apply` (`apply --help` lists its ops): one check, one undo.
 - A change that would add checker errors is refused (exit 1). Mend the cause (`check --json`, then
   `fix <id>`); don't `--force`.
+- More than that is a script: the end of [reference.md](reference.md) has one to start from.
 - Don't invent. Fill a field only with what the notes, or the person you work for, say.
 
 ## Exit codes
 
-`0` done. `1` a change was refused, or `check` found something. `2` the command failed: `error: ...`
+`0` done. `1` a change was refused, or `check` found anything, warnings included. `2` the command failed: `error: ...`
 on stderr, or `{"error": "..."}` with `--json`.
 
 ## Every command

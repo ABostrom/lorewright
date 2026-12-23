@@ -31,7 +31,7 @@ pub fn md_links(text: &str) -> Vec<MdLink> {
     if !text.contains("](") {
         return Vec::new();
     }
-    if !text.contains('`') && !text.contains("~~~") {
+    if !crate::note::may_have_code(text) {
         return scan(text, 0);
     }
     let mut out = Vec::new();

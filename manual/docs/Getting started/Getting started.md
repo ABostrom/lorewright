@@ -17,7 +17,7 @@ pages:
 
 ## Overview
 
-Lorewright runs on Windows as a desktop app, and on Windows and Linux as a command-line tool. A
+Lorewright runs on Windows and Linux, as a desktop app and as a command-line tool. A
 vault is any folder of Markdown notes; Lorewright adds nothing to it until you ask, and never reads
 or writes Obsidian's `.obsidian` folder, so both apps can share a vault.
 

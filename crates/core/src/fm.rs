@@ -109,6 +109,90 @@ pub fn list_items(raw: &str) -> Vec<String> {
     vec![scalar(raw).to_string()]
 }
 
+/// A field's raw text without its YAML comments, and with quotes that hold an escaped one written the
+/// other way: `'What''s left'` is `"What's left"`. So what reads a value need know nothing of either.
+pub(crate) fn tidy(raw: &str) -> std::borrow::Cow<'_, str> {
+    if matches!(raw.trim(), "null" | "Null" | "NULL" | "~") {
+        return String::new().into(); // YAML for nothing
+    }
+    let block = raw.starts_with(['|', '>']);
+    if block || !(raw.contains('#') || raw.contains("''") || raw.contains("\\\"")) {
+        return raw.into();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for line in raw.split('\n') {
+        if line.trim_start().starts_with("# ") {
+            continue;
+        }
+        let line = match comment_start(line) {
+            // `#river` is more likely a tag that wants quotes.
+            Some(i) if line[i..].starts_with("# ") => line[..i].trim_end(),
+            _ => line,
+        };
+        out.push(requoted(line));
+    }
+    out.join("\n").into()
+}
+
+/// `line` with each quoted part that holds an escaped quote put in the other kind of quotes, where it
+/// has none of those.
+fn requoted(line: &str) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for (from, to) in quoted(line) {
+        let inner = &line[from + 1..to - 1];
+        let plain = match line.as_bytes()[from] {
+            b'\'' => inner.replace("''", "'"),
+            _ => inner.replace("\\\"", "\""),
+        };
+        let other = if line.as_bytes()[from] == b'\'' { '"' } else { '\'' };
+        if plain != inner && !plain.contains([other, '\\']) {
+            out.push_str(&line[at..from]);
+            out.push(other);
+            out.push_str(&plain);
+            out.push(other);
+            at = to;
+        }
+    }
+    out + &line[at..]
+}
+
+/// Where the quoted parts of a line are, quotes included. A quote opens one only where a value may
+/// start: the apostrophe in `Lion's Rest` is a letter like any other.
+fn quoted(line: &str) -> Vec<(usize, usize)> {
+    let b = line.as_bytes();
+    let mut out = Vec::new();
+    let (mut i, mut fresh) = (0, true);
+    while i < b.len() {
+        let q = b[i];
+        if !(fresh && matches!(q, b'"' | b'\'')) {
+            fresh = match q {
+                b' ' | b'\t' => fresh || matches!(b.get(i.wrapping_sub(1)), Some(b'-' | b':' | b',')),
+                b'[' | b'{' | b',' => true,
+                _ => false,
+            };
+            i += 1;
+            continue;
+        }
+        let from = i;
+        i += 1;
+        while i < b.len() && b[i] != q {
+            i += if q == b'"' && b[i] == b'\\' { 2 } else { 1 };
+            // `''` is a quote inside single quotes.
+            while q == b'\'' && b[i.min(b.len())..].starts_with(b"''") {
+                i += 2;
+            }
+        }
+        if i >= b.len() {
+            break; // never closed: no quote
+        }
+        i += 1;
+        out.push((from, i));
+        fresh = false;
+    }
+    out
+}
+
 /// The note's frontmatter as (key, raw value) in order, using the same rules as the parser.
 fn field_spans(fm: &str) -> Vec<(String, usize, usize)> {
     // (key, start line, end line exclusive)
@@ -126,10 +210,12 @@ fn field_spans(fm: &str) -> Vec<(String, usize, usize)> {
             }
         }
     }
-    // A trailing blank line belongs to no field.
-    if let Some(last) = spans.last_mut() {
-        while last.2 > last.1 + 1 && lines[last.2 - 1].trim().is_empty() {
-            last.2 -= 1;
+    // A blank line after the last field belongs to none, nor does a comment before the next.
+    let fields = spans.len();
+    for (k, span) in spans.iter_mut().enumerate() {
+        let stays = |l: &str| l.starts_with('#') || (k + 1 == fields && l.trim().is_empty());
+        while span.2 > span.1 + 1 && stays(lines[span.2 - 1]) {
+            span.2 -= 1;
         }
     }
     spans
@@ -137,19 +223,11 @@ fn field_spans(fm: &str) -> Vec<(String, usize, usize)> {
 
 /// Where a ` # comment` starts, outside any quotes.
 fn comment_start(v: &str) -> Option<usize> {
-    let mut quote: Option<char> = None;
-    let mut prev = ' ';
-    for (i, c) in v.char_indices() {
-        match quote {
-            Some(q) if c == q => quote = None,
-            Some(_) => {}
-            None if c == '"' || c == '\'' => quote = Some(c),
-            None if c == '#' && prev.is_whitespace() => return Some(i),
-            None => {}
-        }
-        prev = c;
-    }
-    None
+    let quoted = quoted(v);
+    let bare = |i: &usize| !quoted.iter().any(|(a, b)| (a..b).contains(&i));
+    let starts = |i: &usize| *i == 0 || v[..*i].ends_with(char::is_whitespace);
+    let mut marks = v.match_indices('#').map(|(i, _)| i);
+    marks.find(|i| bare(i) && starts(i))
 }
 
 /// Whether the text is written with Windows line ends (CRLF).
@@ -184,6 +262,9 @@ pub fn get(text: &str, key: &str) -> Option<String> {
     for l in &lines[a + 1..b] {
         out.push('\n');
         out.push_str(l);
+    }
+    if let std::borrow::Cow::Owned(tidy) = tidy(&out) {
+        out = tidy;
     }
     Some(out)
 }
@@ -299,6 +380,42 @@ mod tests {
         assert_eq!(
             set("Text.\r\n", "size", &one),
             "---\r\nsize: city\r\n---\r\nText.\r\n"
+        );
+    }
+
+    #[test]
+    fn a_comment_is_no_part_of_a_field() {
+        let text = "---\ncomponents: [module]\n# see: \"[[Vel]]\"\nowner: Lion's Rest # since 'spring'\nlist:\n  # the first\n  - a # one\n  - 'b # not one'\n# for the next\nsize: town\nnotes: |\n  # kept\n---\n";
+        let n = crate::note::Note::parse("A.md".into(), text);
+        assert_eq!(n.traits, ["module"]);
+        assert_eq!(n.value("owner"), Some("Lion's Rest"));
+        assert_eq!(n.values("list"), ["a", "b # not one"]);
+        assert_eq!(n.field("notes"), Some("|\n  # kept"));
+        assert_eq!(get(text, "owner").unwrap(), "Lion's Rest");
+        // Setting a field leaves the comment for the next one.
+        let out = set(text, "list", &Value::List(vec!["c".into()]));
+        assert!(out.contains("list:\n  - c\n# for the next\nsize: town"), "{out}");
+    }
+
+    #[test]
+    fn an_escaped_quote_is_read_as_one() {
+        let text =
+            "---\na: '[[What''s Left]]'\nb: \"The \\\"Old\\\" Mill\"\nc: ''\nd: ['[[It''s]]', x]\n---\n";
+        let n = crate::note::Note::parse("A.md".into(), text);
+        assert_eq!(links(n.field("a").unwrap()), ["What's Left"]);
+        assert_eq!(n.value("b"), Some("The \"Old\" Mill"));
+        assert_eq!(n.field("c"), Some("''"));
+        assert_eq!(n.values("d"), ["[[It's]]", "x"]);
+        let empty = crate::note::Note::parse("B.md".into(), "---\na: null\nb: ~\nc: 'null'\n---\n");
+        assert_eq!(
+            ["a", "b", "c"].map(|k| empty.value(k)),
+            [None, None, Some("null")]
+        );
+        // What is written comes back as it was given.
+        let given = Value::Scalar("Who's there: Vel".into());
+        assert_eq!(
+            scalar(&get(&set(text, "e", &given), "e").unwrap()),
+            "Who's there: Vel"
         );
     }
 

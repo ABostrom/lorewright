@@ -27,12 +27,12 @@ Graph's Narrow box, the timeline's narrowing, generators and exports.
 | `Character.house` | that have the trait and the field |
 | `size == town`, `size != town` | with that value (`== ''` means empty, `!= ''` filled) |
 | `age > 16`, `age <= 40` | numbers as numbers; enums in their `values` order: `size >= town` |
-| `house == [[House Orien]]` | links compare by target, whatever the display text |
-| `affiliation contains [[The Ember Court]]` | a list holding it; text holding the words |
+| `location == [[Harrowmouth]]` | links compare by target, whatever the display text |
+| `affiliation contains [[Tidewardens]]` | a list holding it; text holding the words |
 | `size in [town, city]` | one of these |
-| `house.seat == [[Vasir]]` | whose `house` links to a note with that seat |
-| `links_to == [[Vasir]]` | that link to it, in a field or in the text |
-| `linked_from == [[Vasir]]` | that it links to |
+| `house.seat == [[Harrowmouth]]` | whose `house` links to a note with that seat |
+| `links_to == [[Harrowmouth]]` | that link to it, in a field or in the text |
+| `linked_from == [[Harrowmouth]]` | that it links to |
 | `links_in >= 10` | that at least ten notes link to |
 | `a && b`, `a \|\| b`, `!a`, `( )` | and, or, not, grouping |
 
@@ -47,21 +47,21 @@ its text), `links_to` (those and the ones in its fields), `links_in` (how many n
 On the command line, a trait, field or note that the vault doesn't have is said beside the answer, with
 the nearest name there is.
 
-Values may be bare words, several words, or quoted: `location == Lion's Rest`,
-`name == "The Ashen Omen"`.
+Values may be bare words, several words, or quoted: `location == Harrowmouth`,
+`name == "The Salt Charter"`.
 
 ## Examples
 
 ```
-settlement && province == [[Vasir]] && size >= town
-character && living_status == deceased && !house
-event && body contains "siege"
-path contains "Story/" || tags contains secret
+settlement && province == [[Greyfen]] && size >= town
+character && living_status == deceased && !location
+event && body contains "tide"
+path contains "History/" || tags contains secret
 ```
 
 ```
 lorewright query 'settlement && size >= town' --select province,size --limit 20
-lorewright query 'character && house == ""' --count
+lorewright query 'character && spouse == ""' --count
 lorewright query settlement --count-by province
 lorewright query character --sort -links_in --select links_in --limit 10
 ```

@@ -3,15 +3,14 @@ components: [panel]
 status: done
 summary: Every note as tiles or a table, narrowed by clicks or a query, saved as views
 area: "[[Finding things]]"
-opens_with: the bottom dock; click its tab, or the button beside it
+opens_with: the small button at the left of the bottom bar
 dock: bottom
 on_web: "yes"
 commands:
   - "[[lorewright query]]"
   - "[[lorewright views]]"
 covers:
-  - crates/app/src/browser.rs
-  - crates/app/src/browser/**
+  - crates/plugins/browser/src/**
   - crates/core/src/browse.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
@@ -22,7 +21,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 - **Left**: TRAITS (with counts), SAVED VIEWS and TAGS. Click a trait to show only those notes;
   traits combine.
 - **Top**: the QUERY bar, a sentence that reads the current narrowing back in words ("deceased
-  characters of House Orien"), and chips for the fields worth narrowing by.
+  characters of the Tidewardens"), and chips for the fields worth narrowing by.
 - **Middle**: the results, as **Grid** (picture tiles: each note's first picture, else its place
   map) or **Table** (a column per field, each with its own filter box, sortable by clicking the
   heading).

@@ -636,9 +636,18 @@ pub fn needs_plan(e: &Expr) -> bool {
         Expr::Not(a) => needs_plan(a),
         Expr::Trait(_) | Expr::Among { .. } => false,
         Expr::Has { field, trait_ } | Expr::Cmp { field, trait_, .. } => {
-            trait_.is_some() || matches!(field.as_str(), "links_in" | "linked_from")
+            trait_.is_some()
+                || matches!(field.as_str(), "links_in" | "linked_from" | "links_to")
+                || in_folder(e)
         }
     }
+}
+
+/// Whether a test names a note by its folder too, as one must where two notes share a name:
+/// `owner == [[Old/Vel]]`.
+fn in_folder(e: &Expr) -> bool {
+    let Expr::Cmp { value, .. } = e else { return false };
+    value.iter().any(|v| links(v).iter().any(|l| l.contains('/')))
 }
 
 /// How many other notes link to each note.
@@ -769,8 +778,13 @@ impl<'v> Known<'v> {
                 match field.as_str() {
                     "links_in" => self.by_count(e),
                     "linked_from" => self.linked_from(e),
+                    "links_to" => self.links_to(e, None),
                     _ => e,
                 }
+            }
+            Expr::Cmp { field, .. } if in_folder(&e) => {
+                let field = field.clone();
+                self.links_to(e, Some(&field))
             }
             _ => e,
         }
@@ -884,6 +898,33 @@ impl<'v> Known<'v> {
                 Op::Gt => count[i] > *w,
                 Op::Ge => count[i] >= *w,
             })
+        })
+    }
+
+    /// The notes that link to the ones named, in `field` or anywhere. As it is where a name is of no
+    /// note yet, or the test isn't for a link.
+    fn links_to(&self, e: Expr, field: Option<&str>) -> Expr {
+        let Expr::Cmp { op, value, .. } = &e else { return e };
+        let note = |v: &String| match self.vault.resolve(links(v).first()?) {
+            Some(Target::Note(i)) => Some(i),
+            _ => None,
+        };
+        let wanted: Option<Vec<usize>> = value.iter().map(note).collect();
+        let (Some(wanted), Op::Eq | Op::Ne | Op::In | Op::Contains) = (wanted, *op) else {
+            return e;
+        };
+        let not = *op == Op::Ne;
+        self.among(e, |i, n| {
+            let mut hit = false;
+            match field {
+                Some(f) => {
+                    let own = n.meta.iter().find(|(k, _)| k.eq_ignore_ascii_case(f));
+                    let text = own.map_or("", |(_, v)| v);
+                    self.vault.each_linked_in(i, text, |j| hit |= wanted.contains(&j));
+                }
+                None => self.vault.each_linked(i, |j| hit |= wanted.contains(&j)),
+            }
+            hit != not
         })
     }
 

@@ -401,7 +401,9 @@ fn whole(name: &str) -> String {
         _ => r"\B",
     };
     let (first, last) = (edge(name.chars().next()), edge(name.chars().last()));
-    format!("{first}{}{last}", regex::escape(name))
+    // Its words may stand on two lines.
+    let words: Vec<String> = name.split_whitespace().map(regex::escape).collect();
+    format!("{first}{}{last}", words.join(r"\s+"))
 }
 
 /// A pattern for any of `names` as whole words, or None when there are none.
@@ -441,22 +443,35 @@ pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usiz
         if j == i || !re.is_match(&n.body) {
             continue;
         }
-        for (k, line) in n.body.lines().enumerate() {
-            if line.trim_start().starts_with('#') {
-                continue;
+        // Blank out links so a name inside one doesn't count, and other notes' longer names
+        // that hold this one ("Vel" in "Vel Harrow").
+        let plain = links.replace_all(&n.body, |c: &regex::Captures| " ".repeat(c[0].len()));
+        let plain = blank(longer.as_ref(), &plain);
+        let mut from = 0;
+        let mut last = usize::MAX;
+        let mut lines = n.body.split('\n').enumerate().peekable();
+        let mut start = 0; // of the line `lines` is at
+        while let Some(m) = re.find_at(&plain, from) {
+            from = m.end();
+            while let Some((_, l)) = lines.peek()
+                && start + l.len() < m.start()
+            {
+                start += l.len() + 1;
+                lines.next();
             }
-            // Blank out links so a name inside one doesn't count, and other notes' longer names
-            // that hold this one ("Vel" in "Vel Harrow").
-            let plain = links.replace_all(line, |c: &regex::Captures| " ".repeat(c[0].len()));
-            let plain = blank(longer.as_ref(), &plain);
-            if let Some(m) = re.find(&plain) {
+            let Some(&(k, line)) = lines.peek() else { break };
+            // A blank line, or a heading, ends what a name can run on over.
+            let said = &n.body[m.start()..m.end()];
+            let broken = said.split('\n').skip(1).any(|l| l.trim().is_empty());
+            if k != last && !line.trim_start().starts_with('#') && !broken {
+                last = k;
                 out.push(Mention {
                     hit: Hit {
                         note: j,
                         line: n.body_line + k,
-                        text: snippet(line, m.start()),
+                        text: snippet(line, m.start() - start),
                     },
-                    said: line[m.start()..m.end()].to_string(),
+                    said: said.split_whitespace().collect::<Vec<_>>().join(" "),
                 });
                 if out.len() >= limit {
                     return out;
@@ -496,6 +511,24 @@ pub fn link_in_line_except(line: &str, said: &str, target: &str, longer: &[Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_broken_over_two_lines_is_found_and_linked() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("Old Mill.md"), "").unwrap();
+        let text = "By the Old\nMill they met.\n\nThe Old\n\nMill.\n";
+        std::fs::write(d.path().join("Two.md"), text).unwrap();
+        let v = Vault::open(d.path()).unwrap();
+        let found = unlinked_mentions(&v, v.index_of("Old Mill.md").unwrap(), 9);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].hit.line, found[0].said.as_str()), (1, "Old Mill"));
+        let mut ops = crate::ops::Ops::new(&v, None, "2026-01-01");
+        ops.link_mention("Two", 1, "Old Mill", "Old Mill").unwrap();
+        assert_eq!(
+            ops.text("Two.md").unwrap(),
+            text.replacen("Old\nMill", "[[Old Mill]]", 1)
+        );
+    }
 
     /// A packaged plugin in a vault with no `docs/` has no file for a note at the top, only
     /// Lorewright to ask. The text is at hand either way.

@@ -7,8 +7,9 @@ use walkdir::WalkDir;
 
 use crate::note::Note;
 
-/// Folders that never hold notes. `.obsidian` is Obsidian's and is never read.
-pub const SKIP_DIRS: &[&str] = &[".obsidian", ".smart-connections", ".trash"];
+/// Files at the top of a repository that tell AI agents how to work in it. `lorewright agents --write`
+/// writes two of them, and in a vault with no `docs/` they lie among the notes without being any.
+const FOR_AGENTS: &[&str] = &["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
 
 #[derive(Clone)]
 pub struct Vault {
@@ -37,8 +38,10 @@ pub enum Target {
     Note(usize),
 }
 
-fn is_skipped(name: &str) -> bool {
-    SKIP_DIRS.contains(&name)
+/// Hidden folders never hold notes: `.obsidian` is Obsidian's, `.trash` what was deleted, `.claude` and
+/// `.agents` an agent's skills.
+fn is_hidden(name: &str) -> bool {
+    name.starts_with('.')
 }
 
 impl Vault {
@@ -146,7 +149,11 @@ impl Vault {
         };
         let mut paths = Vec::new();
         let walker = WalkDir::new(&docs).into_iter().filter_entry(|e| {
-            !(e.file_type().is_dir() && e.depth() > 0 && is_skipped(&e.file_name().to_string_lossy()))
+            let name = e.file_name().to_string_lossy();
+            match e.file_type().is_dir() {
+                true => e.depth() == 0 || !is_hidden(&name),
+                false => docs != root || e.depth() > 1 || !FOR_AGENTS.contains(&name.as_ref()),
+            }
         });
         for entry in walker.filter_map(Result::ok) {
             let p = entry.path();
@@ -167,7 +174,7 @@ impl Vault {
                 return true;
             }
             let n = e.file_name().to_string_lossy();
-            !(is_skipped(&n) || n.starts_with('.') || n == "node_modules" || n == "__pycache__")
+            !(is_hidden(&n) || n == "node_modules" || n == "__pycache__")
         });
         for entry in walker.filter_map(Result::ok) {
             if entry.file_type().is_file() {
@@ -266,7 +273,8 @@ impl Vault {
             .copied()
             .find(|&i| {
                 let rel = self.notes[i].rel.to_lowercase();
-                rel.strip_suffix(".md").unwrap_or(&rel).ends_with(want)
+                let rest = rel.strip_suffix(".md").unwrap_or(&rel).strip_suffix(want);
+                rest.is_some_and(|r| r.is_empty() || r.ends_with('/') || want.starts_with('/'))
             })
             .map(Target::Note)
     }
@@ -400,12 +408,58 @@ impl Vault {
         let n = &self.notes[i];
         let texts = n.meta.iter().map(|(_, v)| v.as_str()).chain([n.body.as_str()]);
         for text in texts {
-            crate::note::each_link(text, |t| {
-                if let Some(Target::Note(j)) = self.resolve(t) {
-                    with(j);
-                }
-            });
+            self.each_linked_in(i, text, &mut with);
         }
+    }
+
+    /// Hand `with` each note that a piece of note `i`'s text links to, once for every link.
+    pub fn each_linked_in(&self, i: usize, text: &str, mut with: impl FnMut(usize)) {
+        crate::note::each_wikilink(text, |t| {
+            if let Some(Target::Note(j)) = self.resolve(t) {
+                with(j);
+            }
+        });
+        for l in crate::mdlink::md_links(text) {
+            if let Some(j) = self.led_to(i, &l) {
+                with(j);
+            }
+        }
+    }
+
+    /// The note that a Markdown link in note `i` leads to. Its folders tell apart notes with one name,
+    /// read from the note's own folder first; where they lead nowhere, the name alone finds it.
+    fn led_to(&self, i: usize, link: &crate::mdlink::MdLink) -> Option<usize> {
+        let hits = self.by_stem.get(&link.name.to_lowercase())?;
+        if hits.len() < 2 {
+            return hits.first().copied();
+        }
+        let rel = &self.notes[i].rel;
+        let mut at: Vec<&str> = rel.split('/').collect();
+        at.pop();
+        let mut rest: Vec<&str> = Vec::new();
+        for part in link.path.split(['/', '\\']) {
+            match part {
+                "" | "." => {}
+                ".." => _ = at.pop(),
+                p => rest.push(p),
+            }
+        }
+        let rest = rest.join("/");
+        let from_here = at
+            .into_iter()
+            .chain([rest.as_str()])
+            .collect::<Vec<_>>()
+            .join("/");
+        let ends = |j: usize, path: &str| {
+            let rel = self.notes[j].rel.to_lowercase();
+            let before = rel.strip_suffix(&path.to_lowercase());
+            before.is_some_and(|b| b.is_empty() || b.ends_with('/'))
+        };
+        let exact = hits
+            .iter()
+            .find(|&&j| self.notes[j].rel.eq_ignore_ascii_case(&from_here));
+        let named = || hits.iter().find(|&&j| ends(j, &rest));
+        exact.or_else(named).or(hits.first()).copied()
     }
 
     /// Notes whose frontmatter or body links to note `i`.
@@ -636,6 +690,61 @@ mod closest_tests {
 #[cfg(test)]
 mod resolve_tests {
     use super::{Target, Vault};
+
+    #[test]
+    fn a_markdown_link_reads_its_folders_where_two_notes_share_a_name() {
+        let d = tempfile::tempdir().unwrap();
+        for (rel, text) in [
+            ("A/Vel.md", ""),
+            ("B/Vel.md", ""),
+            ("AB/Vel.md", ""),
+            ("One.md", "[x](B/Vel.md)"),
+            ("B/Near.md", "[x](Vel.md) and [y](../A/Vel.md)"),
+            ("Two.md", "[[B/Vel]]"),
+            ("Lost.md", "[x](docs/elsewhere/Near.md)"),
+        ] {
+            let p = d.path().join("docs").join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+        let v = Vault::open(d.path()).unwrap();
+        let to = |rel: &str| {
+            let mut out: Vec<&str> = Vec::new();
+            v.each_linked(v.index_of(rel).unwrap(), |j| out.push(&v.notes[j].rel));
+            out
+        };
+        assert_eq!(to("One.md"), ["B/Vel.md"]);
+        assert_eq!(to("B/Near.md"), ["B/Vel.md", "A/Vel.md"]);
+        assert_eq!(to("Two.md"), ["B/Vel.md"]);
+        assert_eq!(to("Lost.md"), ["B/Near.md"]);
+    }
+
+    #[test]
+    fn what_is_there_for_agents_is_not_a_note() {
+        let notes = |files: &[&str]| {
+            let d = tempfile::tempdir().unwrap();
+            for f in files {
+                let p = d.path().join(f);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(p, "# Text\n").unwrap();
+            }
+            let vault = Vault::open(d.path()).unwrap();
+            let mut names: Vec<String> = vault.notes.iter().map(|n| n.rel.clone()).collect();
+            names.sort();
+            names
+        };
+        let flat = [
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".claude/skills/lorewright/SKILL.md",
+            ".agents/skills/lorewright/SKILL.md",
+            "Index.md",
+            "People/GEMINI.md",
+        ];
+        assert_eq!(notes(&flat), ["Index.md", "People/GEMINI.md"]);
+        // With the notes in a folder of their own, a note there may have any name.
+        assert_eq!(notes(&["AGENTS.md", "docs/AGENTS.md"]), ["AGENTS.md"]);
+    }
 
     #[test]
     fn a_dot_in_a_note_name_is_not_an_extension() {

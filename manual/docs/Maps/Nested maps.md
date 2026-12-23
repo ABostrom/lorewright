@@ -6,7 +6,7 @@ area: "[[Maps]]"
 see_also:
   - "[[Give a place its own map]]"
 covers:
-  - crates/build/src/atlas.rs
+  - crates/plugins/map/data/src/atlas.rs
 verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ---
 # Nested maps
@@ -14,7 +14,7 @@ verified_at: ebcd98f44aef4a7f5fe939a9888cb0e894c9de05
 ## In short
 
 Any placed note can have a map of its own (`maps/<Note>.json`). That map sits under the map that
-has the note on it: the world holds Lion's Rest, Lion's Rest's map holds its districts, a
+has the note on it: the world holds Harrowmouth, Harrowmouth's map holds its districts, a
 district's map holds its buildings.
 
 ## Details

@@ -1,6 +1,6 @@
 <svg xmlns='http://www.w3.org/2000/svg' width='760' height='420' viewBox='0 0 760 420' font-family='-apple-system, Segoe UI, Helvetica, Arial, sans-serif'>
 <rect width='760' height='420' fill='#ffffff'/>
-<text x='16' y='26' font-size='16' font-weight='600' fill='#191919'>Token ratio, careful grep / Lorewright (text), by vault size</text>
+<text x='16' y='26' font-size='16' font-weight='600' fill='#191919'>Token ratio, link-aware grep / Lorewright (text), by vault size</text>
 <text x='16' y='46' font-size='12' fill='#666666'>Median of the per-task ratio for each level of task. Log scales.</text>
 <circle cx='75' cy='66' r='5' fill='#257de0'/>
 <text x='84' y='70' font-size='12' fill='#191919'>simple</text>

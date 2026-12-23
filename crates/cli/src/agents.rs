@@ -702,8 +702,31 @@ pub fn reference_md(list: &[Entry], globals: &[ArgInfo]) -> String {
             ));
         }
     }
+    s.push_str(SCRIPT);
     s
 }
+
+/// How to do more than one command can, at the end of the reference.
+const SCRIPT: &str = r#"
+## Anything bigger, as a script
+
+These commands are the whole interface, so there is no server to connect to: read with `--json`, work out
+the changes in code, and send them as one `apply`.
+
+```python
+import json, subprocess
+
+def lorewright(*args, stdin=None):
+    done = subprocess.run(["lorewright", *args, "--json"], input=stdin, capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        raise SystemExit(done.stdout + done.stderr)
+    return json.loads(done.stdout)
+
+notes = lorewright("query", "!tags")
+steps = [{"op": "add", "note": n["name"], "field": "tags", "items": ["to-sort"]} for n in notes]
+print(lorewright("apply", "-", "--dry-run", stdin="\n".join(map(json.dumps, steps))))
+```
+"#;
 
 /// The block written into AGENTS.md / GEMINI.md, between markers so a rerun replaces it.
 pub fn pointer_block(skill_dir: &str) -> String {
@@ -855,11 +878,12 @@ lorewright undo
   `apply` (`apply --help` lists its ops): one check, one undo.
 - A change that would add checker errors is refused (exit 1). Mend the cause (`check --json`, then
   `fix <id>`); don't `--force`.
+- More than that is a script: the end of [reference.md](reference.md) has one to start from.
 - Don't invent. Fill a field only with what the notes, or the person you work for, say.
 
 ## Exit codes
 
-`0` done. `1` a change was refused, or `check` found something. `2` the command failed: `error: ...`
+`0` done. `1` a change was refused, or `check` found anything, warnings included. `2` the command failed: `error: ...`
 on stderr, or `{"error": "..."}` with `--json`.
 "#;
 
