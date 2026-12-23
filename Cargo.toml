@@ -48,6 +48,8 @@ members = [
     "crates/plugins/code-wiki/api",
     "crates/plugins/stamp",
     "crates/plugins/sync",
+    "crates/plugins/tasks",
+    "crates/plugins/tasks/api",
     "crates/plugins/ties",
     "crates/plugins/ties/api",
     "crates/plugins/ties/graph",

@@ -58,6 +58,7 @@ And these switched off, for you to try:
 |---|---|---|
 | [[RPG world pack]] | world | 34 traits for a tabletop world |
 | [[Code wiki]] | world | for a wiki about a codebase: which code a page covers, and whether it has moved on |
+| [[Task board]] | view | experimental: tasks as cards on a board; Tasks and Page tasks panels; `tasks`, `task`; two rules; the `task` trait |
 | [[History plugin\|Note history]] | tool | experimental: every saved version of a note, from git |
 | `claim-tools` | tool | experimental: right-click selected words to make them a claim, a secret or an open question |
 | `stamp` | tool | experimental: keeps each note's `updated:` date current |
