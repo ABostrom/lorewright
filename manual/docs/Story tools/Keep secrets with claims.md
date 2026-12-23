@@ -24,6 +24,8 @@ uses:
 4. **See as** the Salt Company: the note as they'd tell it, secrets gone, the claim told as fact.
 5. Put shared beliefs on the group: everyone with that `affiliation`, `race` or `culture` inherits
    them.
+6. To see everybody at once and change what they hold with a click, switch on [[Who knows what]]
+   (experimental).
 
 ```
 lorewright lies

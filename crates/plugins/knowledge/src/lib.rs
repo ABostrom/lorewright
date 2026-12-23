@@ -11,11 +11,16 @@ use lorewright_plugin::contract::{Contract, Seat};
 use lorewright_plugin::{Action, ActionCx, Callout, CheckRule, Command, CommandCx, Info, Kind, Plugin};
 use serde_json::{Value, json};
 
+pub mod beliefs;
+pub mod board;
+pub mod grid;
 pub mod model;
 pub mod panel;
 pub mod render;
+pub mod stance;
 pub mod write;
 
+pub use beliefs::BELIEFS;
 use model::{Case, Claim, Holder, Knowledge, Stance};
 
 pub struct KnowledgePlugin;
@@ -546,15 +551,19 @@ fn cmd_believes(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     Ok(out)
 }
 
+fn claim_named(v: &Vault, k: &Knowledge, name: &str) -> Result<usize, String> {
+    k.find(v, name).ok_or_else(|| {
+        format!("no claim '{name}' (claims are named Note#^block-id, or by a claim note's name)")
+    })
+}
+
 fn cmd_who_knows(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let [name] = args else {
         return Err("usage: lorewright who-knows <Note#^id>".into());
     };
     let v = cx.vault;
     let k = Knowledge::of(v);
-    let ci = k.find(v, name).ok_or_else(|| {
-        format!("no claim '{name}' (claims are named Note#^block-id, or by a claim note's name)")
-    })?;
+    let ci = claim_named(v, &k, name)?;
     if cx.json {
         return Ok(claim_json(v, &k, ci).to_string());
     }

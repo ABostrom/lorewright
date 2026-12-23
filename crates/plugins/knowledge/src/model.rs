@@ -93,6 +93,16 @@ impl Stance {
         deceive: false,
     };
 
+    /// What a member takes from a group that holds this: a group telling a claim doesn't make every
+    /// member a teller.
+    pub fn as_taught(self) -> Stance {
+        Stance {
+            tells: false,
+            deceive: false,
+            ..self
+        }
+    }
+
     /// The stance a bracketed word gives (`(lie)`, `(believes)`, `(doubts)`...), on top of `base`.
     /// None for a word it doesn't know.
     pub fn with_word(mut self, word: &str) -> Option<Stance> {
@@ -318,7 +328,7 @@ pub struct Knowledge {
 }
 
 /// Fields on a claim that list holders, and the stance each gives before any bracketed word.
-const CLAIM_FIELDS: &[(&str, Stance)] = &[
+pub(crate) const CLAIM_FIELDS: &[(&str, Stance)] = &[
     (
         "told_by",
         Stance {
@@ -429,7 +439,7 @@ pub fn split_target(t: &str) -> (&str, Option<&str>) {
     }
 }
 
-fn holder(v: &Vault, name: &str) -> Holder {
+pub(crate) fn holder(v: &Vault, name: &str) -> Holder {
     match v.resolve(split_target(name).0) {
         Some(Target::Note(i)) => Holder::Note(i),
         _ => Holder::Name(name.to_string()),
@@ -437,7 +447,7 @@ fn holder(v: &Vault, name: &str) -> Holder {
 }
 
 /// `> ` stripped from a callout line, or None for a line outside one.
-fn quoted(line: &str) -> Option<&str> {
+pub(crate) fn quoted(line: &str) -> Option<&str> {
     let t = line.trim_start();
     let t = t.strip_prefix('>')?;
     Some(t.strip_prefix(' ').unwrap_or(t))
@@ -460,7 +470,7 @@ fn block_id(line: &str) -> (&str, Option<String>) {
 }
 
 /// `key:: value` (Dataview style), or None.
-fn field_line(line: &str) -> Option<(String, String)> {
+pub(crate) fn field_line(line: &str) -> Option<(String, String)> {
     let (k, val) = line.split_once("::")?;
     let k = k.trim();
     if k.is_empty()
@@ -762,13 +772,7 @@ impl Knowledge {
         if let Holder::Note(h) = holder {
             for g in Self::sources(v, *h) {
                 if let Some(s) = own.get(&Holder::Note(g)) {
-                    // A group telling a claim doesn't make every member a teller.
-                    let s = Stance {
-                        tells: false,
-                        deceive: false,
-                        ..*s
-                    };
-                    return (s, Some(g));
+                    return (s.as_taught(), Some(g));
                 }
             }
         }
