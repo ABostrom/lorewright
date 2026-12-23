@@ -1,4 +1,4 @@
-//! Maths in notes, as Obsidian writes it: `$x^2$` in a line, `$$x^2$$` on its own. [`mark`] sets it
+//! Maths in notes: `$x^2$` in a line, `$$x^2$$` on its own. [`mark`] sets it
 //! aside so that nothing else reads its `_`, `*` and `[[` as Markdown, and [`draw`] makes the picture.
 
 use std::collections::HashMap;
@@ -57,7 +57,7 @@ impl Formula {
 }
 
 /// Markdown with each formula as a piece of code that stands for it ([`Formula::of_code`]). Prices
-/// (`$5 and $10`) aren't formulas: as in Obsidian, one starts and ends on something other than a
+/// (`$5 and $10`) aren't formulas: one starts and ends on something other than a
 /// space, and no digit follows it.
 pub fn mark(md: &str) -> String {
     if !md.contains('$') {

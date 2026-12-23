@@ -164,7 +164,7 @@ EXAMPLES = {
     "stats": ["lorewright stats", "lorewright stats --json"],
     "plugins": ["lorewright plugins", "lorewright plugins --on rpg", "lorewright plugins --off graph,timeline"],
     "rules": ["lorewright rules"],
-    "callouts": ["lorewright callouts", "lorewright callouts --css > .obsidian/snippets/lorewright.css"],
+    "callouts": ["lorewright callouts", "lorewright callouts --css > callouts.css"],
     "package": ["lorewright package new word-count", "lorewright package install word-count", "lorewright package list", "lorewright package pack word-count --out catalogue", "lorewright package update"],
     "build": ["lorewright build", "lorewright build --steps place-maps,world-map", "lorewright build --note Harrowmouth", "lorewright build --dry-run"],
     "site": ["lorewright site --out site", "lorewright site --out site --public --repo you/your-world"],

@@ -350,7 +350,7 @@ impl FamilyPanel {
                 button("copy-mermaid", "Copy as Mermaid")
                     .style("ghost")
                     .small()
-                    .tip("A chart for a ```mermaid block: Obsidian draws it, names link to notes"),
+                    .tip("A chart for a ```mermaid block: many Markdown apps draw it, names link to notes"),
             );
         }
         if tree {

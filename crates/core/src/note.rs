@@ -186,7 +186,7 @@ impl Note {
         self.traits.iter().any(|t| t.eq_ignore_ascii_case(kind))
     }
 
-    /// The note's tags, as Obsidian reads them: the `tags:` field (a list, or one value with
+    /// The note's tags: the `tags:` field (a list, or one value with
     /// commas or spaces) and `#tag` words in the body. Without the `#`, in first-seen spelling,
     /// each once whatever its case.
     pub fn tags(&self) -> Vec<String> {
@@ -373,7 +373,7 @@ pub fn parse_components(raw: &str) -> Vec<String> {
 /// at once, and a shared regex makes them queue for its cache.
 ///
 /// Links inside code are examples, not links: fenced blocks (```` ``` ```` or `~~~`) and inline
-/// code spans are skipped, as Obsidian does.
+/// code spans are skipped.
 pub fn links(text: &str) -> Vec<String> {
     let mut out = wikilinks(text);
     out.extend(crate::mdlink::md_links(text).into_iter().map(|l| l.name));
@@ -747,7 +747,7 @@ pub fn blank_code(text: &str) -> String {
     })
 }
 
-/// The text with every Obsidian `==highlight==` between `open` and `close` instead. Code, links,
+/// The text with every `==highlight==` between `open` and `close` instead. Code, links,
 /// tags and addresses are left alone, and a highlight never runs on into another block or cell.
 pub fn highlights(text: &str, open: &str, close: &str) -> String {
     if !text.contains("==") {

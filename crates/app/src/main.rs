@@ -1181,7 +1181,7 @@ impl Render for Workspace {
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child("A vault is a folder of Markdown notes on your own computer. An Obsidian vault opens as it is."),
+                        .child("A vault is a folder of Markdown notes on your own computer. One from another Markdown app opens as it is."),
                 )
                 .when_some(error, |d, e| d.child(div().text_sm().text_color(theme.danger).child(e)))
                 .child(

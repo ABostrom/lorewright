@@ -17,7 +17,7 @@ use serde_json::Value as Json;
 const BOARD: &str = "docs/Boards/The gate.canvas";
 const CANVAS: &str = "board:Boards/The gate.canvas";
 
-/// As Obsidian writes one, with the repository's folder open in it.
+/// As another app writes one, with the repository's folder open in it.
 const GATE: &str = r##"{
 	"nodes":[
 		{"id":"known","type":"group","x":-20,"y":-40,"width":600,"height":220,"label":"What they know"},

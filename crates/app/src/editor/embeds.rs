@@ -191,7 +191,8 @@ impl NoteEditor {
     /// The views the note's kinds carry, under a line that says they aren't written in it.
     pub(super) fn type_views(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let text = self.views_text(cx)?;
-        let shown = self.shown(&text, cx);
+        let scroll = self.preview_scroll.clone();
+        let shown = self.shown_in(&text, &scroll, window, cx);
         let live = self.live_in(&shown.text, window, cx);
         let text: SharedString = shown.text.into();
         let id = ("type-views", self.note.unwrap_or(usize::MAX));

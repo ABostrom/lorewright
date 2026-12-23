@@ -43,7 +43,7 @@ pub fn quote(v: &str) -> String {
 }
 
 /// Whether a value is a number, a yes or no, or a date just as YAML writes one. In quotes it would be
-/// text, and Obsidian would show a number, a checkbox or a date as words. `007` and `1.10` would come
+/// text, and a form would show a number, a checkbox or a date as words. `007` and `1.10` would come
 /// back from YAML as something else, so those are text.
 fn is_plain(v: &str) -> bool {
     let whole = |v: &str| v.parse::<i64>().is_ok_and(|n| n.to_string() == v);

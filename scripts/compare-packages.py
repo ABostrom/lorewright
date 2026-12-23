@@ -32,7 +32,10 @@ def run(vault, line, packages):
 
 
 def copy(vault, to):
-    shutil.copytree(vault, to, ignore=shutil.ignore_patterns(".obsidian", *([] if a.git else [".git"])))
+    # Hidden folders that aren't Lorewright's, git's or an agent's belong to other apps.
+    ours = {".types", ".lorewright", ".github", ".claude", ".agents", *([".git"] if a.git else [])}
+    others = lambda folder, names: [n for n in names if n.startswith(".") and n not in ours and (Path(folder) / n).is_dir()]
+    shutil.copytree(vault, to, ignore=others)
     return to
 
 

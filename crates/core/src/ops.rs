@@ -1371,8 +1371,8 @@ impl<'a> Ops<'a> {
 }
 
 /// A folder under docs/ as given by a person or a script: `/` or `\\` between parts, an optional
-/// `docs/` in front. Refused if it would leave docs/ (`..`), name a hidden folder (`.obsidian`,
-/// `.git`, `.lorewright`), or hold characters no file name can.
+/// `docs/` in front. Refused if it would leave docs/ (`..`), name a hidden folder (`.git`,
+/// `.lorewright`), or hold characters no file name can.
 fn folder_arg(folder: &str) -> Result<String, String> {
     let f = folder.trim().replace('\\', "/");
     let f = f.trim_matches('/');
@@ -1883,7 +1883,13 @@ mod tests {
     fn folders_stay_inside_docs() {
         assert_eq!(folder_arg("docs\\Places\\Towns/").unwrap(), "Places/Towns");
         assert_eq!(folder_arg("  ").unwrap(), "");
-        for bad in ["../outside", "Places/../..", ".obsidian", "a/.git", "Time: Lost"] {
+        for bad in [
+            "../outside",
+            "Places/../..",
+            crate::vault::OTHER_APP,
+            "a/.git",
+            "Time: Lost",
+        ] {
             assert!(folder_arg(bad).is_err(), "{bad}");
         }
     }

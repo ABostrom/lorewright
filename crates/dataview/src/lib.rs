@@ -1,5 +1,5 @@
-//! [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) queries in a note, for vaults that
-//! come from Obsidian with some: ` ```dataview ` blocks and `` `= this.field` ``.
+//! Dataview queries in a note, for vaults that
+//! come from another Markdown app with some: ` ```dataview ` blocks and `` `= this.field` ``.
 //!
 //! The other blocks that are views of the vault, which plugins draw (a table of notes:
 //! [`lorewright_core::render::LiveBlock`]), and the views a kind of note carries
@@ -198,9 +198,9 @@ fn draw_at(md: &str, world: &World, live: &[LiveBlock], reader: Trust) -> String
                         .map(|md| without_kept(&md, world))
                         .unwrap_or_else(|why| trouble(&format!("This {lang}"), &why, whole, before)),
                     None => match lang.as_str() {
-                        "dataviewjs" => Err(
-                            "it is DataviewJS, which runs JavaScript, and only Obsidian can do that".into(),
-                        ),
+                        "dataviewjs" => {
+                            Err("it is DataviewJS, which runs JavaScript, and Lorewright doesn't".into())
+                        }
                         _ => lang::query(&code).and_then(|q| run::run(&q, world)),
                     }
                     .unwrap_or_else(|why| trouble("This Dataview query", &why, whole, before)),

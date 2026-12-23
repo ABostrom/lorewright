@@ -5,10 +5,12 @@
 pub mod look;
 pub mod render;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use lorewright_core::note::Note;
+use lorewright_core::mdlink::{as_wikilinks, without_md};
+use lorewright_core::note::{Note, folded};
 use lorewright_core::vault::{Target, Vault};
 use lorewright_core::visibility::Trust;
 use serde::Serialize;
@@ -108,8 +110,11 @@ pub struct Map {
 struct NoteOut {
     /// Name.
     n: String,
-    /// Path under docs/.
+    /// Path under the notes' folder.
     p: String,
+    /// Its address, where its name leads to another note: its path without the `.md`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    a: Option<String>,
     /// Traits.
     t: Vec<String>,
     /// Frontmatter as written.
@@ -136,6 +141,8 @@ struct Site<'a> {
     public: bool,
     repo: Option<&'a str>,
     branch: &'a str,
+    /// The notes' folder in the repository: `docs/`, or nothing where they are at its top.
+    folder: String,
     notes: Vec<NoteOut>,
     /// The world map first, then maps of single places.
     maps: Vec<serde_json::Value>,
@@ -160,15 +167,57 @@ pub struct Summary {
 struct SiteLinks<'a> {
     vault: &'a Vault,
     shown: &'a HashMap<usize, usize>,
+    /// The notes whose names lead to another, and the paths that lead to them instead.
+    paths: &'a HashMap<usize, String>,
+    /// The note whose links are being read.
+    at: Cell<usize>,
     files: std::cell::RefCell<BTreeMap<String, std::path::PathBuf>>,
+}
+
+impl SiteLinks<'_> {
+    fn address(&self, i: usize) -> String {
+        let name = || self.vault.notes[i].stem.clone();
+        self.paths.get(&i).cloned().unwrap_or_else(name)
+    }
+}
+
+/// The addresses of notes whose names lead to another note. A name leads to the one a bare link finds
+/// first, of those on the site; the rest are found by path. Names that are one note's stay as they are,
+/// and so do links to them from elsewhere.
+fn paths(vault: &Vault, shown: &[usize]) -> HashMap<usize, String> {
+    let mut same: HashMap<String, Vec<usize>> = HashMap::new();
+    for &i in shown {
+        same.entry(folded(&vault.notes[i].stem)).or_default().push(i);
+    }
+    let mut out = HashMap::new();
+    for (name, notes) in same.iter().filter(|(_, notes)| notes.len() > 1) {
+        let first = match vault.resolve(name) {
+            Some(Target::Note(i)) if notes.contains(&i) => i,
+            _ => notes[0],
+        };
+        for &i in notes.iter().filter(|&&i| i != first) {
+            out.insert(i, without_md(&vault.notes[i].rel).to_string());
+        }
+    }
+    out
 }
 
 impl Resolver for SiteLinks<'_> {
     fn note(&self, target: &str) -> Option<String> {
-        match self.vault.resolve(target) {
-            Some(Target::Note(i)) if self.shown.contains_key(&i) => Some(self.vault.notes[i].stem.clone()),
-            _ => None,
-        }
+        // A whole path is that note's, though others deeper down end the same way.
+        let whole = |i: &&usize| without_md(&self.vault.notes[**i].rel) == target;
+        let i = match target
+            .contains('/')
+            .then(|| self.shown.keys().find(whole))
+            .flatten()
+        {
+            Some(&i) => i,
+            None => match self.vault.resolve_from(self.at.get(), target) {
+                Some(Target::Note(i)) => i,
+                _ => return None,
+            },
+        };
+        self.shown.contains_key(&i).then(|| self.address(i))
     }
     fn file(&self, target: &str) -> Option<String> {
         let path = self.vault.attachment(target)?;
@@ -201,9 +250,12 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         })
         .collect();
     let shown: HashMap<usize, usize> = shown_list.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+    let paths = paths(vault, &shown_list);
     let links = SiteLinks {
         vault,
         shown: &shown,
+        paths: &paths,
+        at: Cell::new(0),
         files: Default::default(),
     };
 
@@ -221,7 +273,12 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         } else {
             n.body.clone()
         };
-        let asked = queries.draw(&render::without_title(&body, &n.stem), Some(i));
+        links.at.set(i);
+        // A Markdown link says by its path which of the notes with one name it means.
+        let read = as_wikilinks(&render::without_title(&body, &n.stem), |l| {
+            Some(paths.get(&vault.led_to(i, l)?)?.clone())
+        });
+        let asked = queries.draw(&read, Some(i));
         let below = schema.as_ref().map(|s| queries.views(s, i)).unwrap_or_default();
         let h = to_html(&(asked + &below), &links);
         let mut o: Vec<usize> = Vec::new();
@@ -246,6 +303,7 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         notes.push(NoteOut {
             n: n.stem.clone(),
             p: n.rel.clone(),
+            a: paths.get(&i).cloned(),
             t: n.traits.clone(),
             fm: frontmatter(n),
             h,
@@ -314,6 +372,10 @@ pub fn export(vault: &Vault, out: &Path, opts: &Options, maps: Vec<Map>) -> Resu
         public: opts.public,
         repo: opts.repo.as_deref(),
         branch: &opts.branch,
+        folder: match vault.docs.strip_prefix(&vault.root) {
+            Ok(p) if p != Path::new("") => format!("{}/", p.to_string_lossy().replace('\\', "/")),
+            _ => String::new(),
+        },
         notes,
         maps,
         browse: lorewright_core::browse::Config::load(&vault.root),

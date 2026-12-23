@@ -25,4 +25,4 @@ uses:
    lorewright family "Isolde Marrin" --steps 3
    ```
 
-5. Paste the Mermaid chart into the house's note to see it in Obsidian too.
+5. Paste the Mermaid chart into the house's note to see it in other Markdown apps too.

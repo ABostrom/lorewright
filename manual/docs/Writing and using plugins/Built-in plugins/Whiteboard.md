@@ -14,7 +14,7 @@ rules: []
 files: []
 build_steps: []
 traits: []
-summary: A free canvas for notes, cards and arrows, kept as .canvas files that Obsidian opens too
+summary: A free canvas for notes, cards and arrows, kept as .canvas files that other apps open too
 covers:
   - crates/plugins/whiteboard/**
 verified_at: ba1b71023786a0a86e655228585dec8081bf27e9
@@ -26,8 +26,8 @@ verified_at: ba1b71023786a0a86e655228585dec8081bf27e9
 Gives you a free canvas to think on. Put notes, words, pictures and web pages where you like, draw arrows
 between them and say what each arrow means. It is experimental: still being tried out.
 
-A board is a `.canvas` file, the open JSON Canvas format that Obsidian's own Canvas uses. A board made in
-one opens in the other, and anything Lorewright doesn't know in a file stays as it was.
+A board is a `.canvas` file, the open JSON Canvas format. A board made in another app that uses it
+opens here, and the other way round, and anything Lorewright doesn't know in a file stays as it was.
 
 ## The board
 

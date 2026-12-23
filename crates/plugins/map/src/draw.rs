@@ -1,6 +1,6 @@
 //! The map drawing behind `lorewright build`'s `maps` step: `place-maps` (a crop of the world map
-//! at the top of every placed note), `world-map` (a note with a pin for every placed note, for
-//! Obsidian's Leaflet plugin) and `map-report` (where the map and the notes disagree). Where the
+//! at the top of every placed note), `world-map` (a note with a pin for every placed note, as a
+//! `leaflet` block that a Leaflet plugin draws) and `map-report` (where the map and the notes disagree). Where the
 //! files are comes from `[map]` in `.lorewright/build.toml` (see [`crate::Config`]).
 
 use std::collections::BTreeMap;

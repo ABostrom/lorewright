@@ -35,7 +35,7 @@ factions and places `founded:` and `dissolved:`. Which fields count is set in th
 
 - An event with only an `era:` sits somewhere in that age. An event with `part_of:` (a battle in a
   war) nests inside its parent.
-- Obsidian Timelines' `aat-event-start-date` and `aat-event-end-date` are read as plain years;
+- A Timelines plugin's `aat-event-start-date` and `aat-event-end-date` are read as plain years;
   `lorewright dates migrate` copies them into `date` / `end` in world form.
 - Different tellings of when something happened are drawn as ghosts beside the mark
   ([[Claims and truth]]).

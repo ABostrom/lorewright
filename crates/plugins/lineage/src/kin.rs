@@ -64,10 +64,10 @@ pub fn told(seat: &Seat, of: Of) -> Result<Vec<Kinfolk>, String> {
         .collect())
 }
 
-/// A family chart in Mermaid, which Obsidian draws inside a ```` ```mermaid ```` block: everyone
+/// A family chart in Mermaid, for a ```` ```mermaid ```` block: everyone
 /// within `steps` parent, child or partner links of `i`, couples joined at a small dot their
 /// children hang from. Secret ties (from `[!truth]` callouts) are dotted and labelled. Each name
-/// is a link to its note in Obsidian.
+/// is a link to its note.
 pub fn mermaid(f: &Family, v: &Vault, i: usize, steps: usize) -> String {
     // Who's in it: a walk of `steps` links out.
     let depth = f.near(i, steps);

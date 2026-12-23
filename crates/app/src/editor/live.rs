@@ -316,7 +316,8 @@ impl NoteEditor {
         }
         let source = blocks::dedent(self.live.source(i));
         let drawn = self.drawn_block(&source, &mut to.missing, cx);
-        let shown = self.shown(&self.live.footnotes.raise(&drawn), cx);
+        let scroll = self.live.scroll.clone();
+        let shown = self.shown_in(&self.live.footnotes.raise(&drawn), &scroll, window, cx);
         let md = shown.text;
         // The words of a footnote nothing refers to aren't drawn.
         if md.trim().is_empty() || footnotes::is_written(&md) {

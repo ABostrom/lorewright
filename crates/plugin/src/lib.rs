@@ -174,7 +174,7 @@ pub trait Plugin: Sync {
     }
 
     /// Callout types the plugin gives meaning to (`[!truth]`), so the editor can colour them, the
-    /// insert menu can offer them and `lorewright callouts --css` can style them in Obsidian. The
+    /// insert menu can offer them and `lorewright callouts --css` can style them elsewhere. The
     /// notes stay plain Markdown: a callout type is only a name.
     fn callouts(&self) -> Vec<Callout> {
         Vec::new()
@@ -194,7 +194,7 @@ pub trait Plugin: Sync {
         Vec::new()
     }
 
-    /// Sources for `lorewright import <name>`: an Obsidian folder, an export's `lore.json`... An
+    /// Sources for `lorewright import <name>`: a folder of notes, an export's `lore.json`... An
     /// importer only reads its source and returns notes as data; the import plugin makes them one
     /// checked, undoable change.
     fn importers(&self) -> Vec<Importer> {
@@ -478,7 +478,7 @@ pub struct Callout {
     pub about: &'static str,
     /// `#RRGGBB`.
     pub colour: &'static str,
-    /// A Lucide icon name, as Obsidian takes it (`eye-off`).
+    /// A Lucide icon name (`eye-off`).
     pub icon: &'static str,
 }
 
@@ -517,10 +517,15 @@ pub fn callout(name: &str) -> Option<Callout> {
     callouts().into_iter().find(|c| c.name.eq_ignore_ascii_case(name))
 }
 
-/// An Obsidian CSS snippet giving each callout type its colour and icon.
+/// The older name of [`callout_css`], kept for plugins built for 2.x.
+#[deprecated(note = "use `callout_css`")]
 pub fn obsidian_css(list: &[Callout]) -> String {
-    let mut out =
-        String::from("/* Lorewright callouts: put in .obsidian/snippets/ and switch on in Appearance. */\n");
+    callout_css(list)
+}
+
+/// A CSS snippet giving each callout type its colour and icon in Markdown apps that take one.
+pub fn callout_css(list: &[Callout]) -> String {
+    let mut out = String::from("/* Lorewright callouts: a CSS snippet for Markdown apps that take one. */\n");
     for c in list {
         let hex = c.colour.trim_start_matches('#');
         let byte = |i: usize| {

@@ -2,8 +2,8 @@
 //! that began as a folder of docs on GitHub are full of them.
 //!
 //! Like `[[Beta]]`, one names its note by file name: the folders in its path are for whoever reads
-//! the files elsewhere, but they must be right: see [`crate::Vault::led_to`]. The `.md` may be left out,
-//! as Obsidian allows (`[laws](Three%20laws)`). Links to web addresses and other files aren't between
+//! the files elsewhere, but they must be right: see [`crate::Vault::led_to`]. The `.md` may be left out
+//! (`[laws](Three%20laws)`). Links to web addresses and other files aren't between
 //! notes.
 
 use std::ops::Range;
@@ -165,7 +165,7 @@ fn has_md(path: &str) -> bool {
 }
 
 /// A path without the `.md` it may end in.
-pub(crate) fn without_md(path: &str) -> &str {
+pub fn without_md(path: &str) -> &str {
     let stem = path.len().checked_sub(3).filter(|&i| path.is_char_boundary(i));
     match stem {
         Some(i) if path[i..].eq_ignore_ascii_case(".md") => &path[..i],
@@ -315,6 +315,16 @@ pub(crate) fn between(from: &str, to: &str) -> String {
 /// a link's anchor stands for, by note name and anchor; without one the anchor stays as it is.
 /// A link around an image, or with brackets in its words, can't be written that way and stays.
 pub fn to_wikilinks(text: &str, heading: impl Fn(&str, &str) -> Option<String>) -> String {
+    as_wikilinks(text, |l| {
+        Some(match &l.anchor {
+            Some(a) => format!("{}#{}", l.name, heading(&l.name, a).unwrap_or_else(|| a.clone())),
+            None => l.name.clone(),
+        })
+    })
+}
+
+/// The same for the links that `to` gives a target for, by name or by path; the others stay.
+pub fn as_wikilinks(text: &str, to: impl Fn(&MdLink) -> Option<String>) -> String {
     let mut out = String::new();
     let mut at = 0;
     for l in md_links(text) {
@@ -323,14 +333,13 @@ pub fn to_wikilinks(text: &str, heading: impl Fn(&str, &str) -> Option<String>) 
         if shown.contains(['[', ']', '|', '\n']) {
             continue;
         }
-        let mut target = l.name.clone();
-        if let Some(a) = &l.anchor {
-            target = format!("{target}#{}", heading(&l.name, a).unwrap_or_else(|| a.clone()));
-        }
+        let Some(target) = to(&l) else { continue };
         out.push_str(&text[at..l.range.start]);
         // An embed isn't a link: `![x](Beta.md)` shows nothing on GitHub, so its `!` goes.
         let row = in_table(text, &l.range);
         out.push_str(&match shown {
+            // A path reads as the name at its end.
+            "" if target.contains('/') => format!("[[{target}|{}]]", l.name),
             s if s.is_empty() || s == target => format!("[[{target}]]"),
             s if row => format!("[[{target}\\|{s}]]"),
             s => format!("[[{target}|{s}]]"),
@@ -348,7 +357,7 @@ fn in_table(text: &str, link: &Range<usize>) -> bool {
     text[start..link.start].contains('|') || text[link.end..end].contains('|')
 }
 
-/// Whether a link's `#anchor` stands for this heading. Obsidian writes the heading's words and
+/// Whether a link's `#anchor` stands for this heading. Some apps write the heading's words and
 /// GitHub a slug of them (`second-part`, with `-1` for a second one alike), so only letters and
 /// digits are compared.
 pub fn is_heading(anchor: &str, heading: &str) -> bool {

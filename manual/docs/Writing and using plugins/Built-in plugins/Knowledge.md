@@ -35,7 +35,7 @@ verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 The [[Claims and truth]] format: `[!truth]`, `[!claim]` and `[!account]` callouts, stances on
 holders, common beliefs through groups. The [[Claims panel]], five commands, three checker rules,
 and the `claim` and `account` traits. The editor draws its three callout types in its own colour;
-`lorewright callouts --css` does the same for Obsidian.
+`lorewright callouts --css` does the same for other Markdown apps.
 
 ## Switching it off
 

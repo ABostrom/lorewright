@@ -31,6 +31,10 @@ The site has:
 - on a site built for yourself (no `--public`): each note's claims and a **Print handout** button
   on handouts.
 
+A note's address is its name (`#/n/Millford`). Where notes share a name, such as a README in every
+folder, the name leads to the one at the top of the vault, or else the first; each of the others has
+its path for an address (`#/n/Mill%2FREADME`), and links go to the one they mean.
+
 `--public` builds the reader's version ([[Hiding from the public]]). `--repo owner/name` adds an
 **Edit** button: a reader with a GitHub token (kept in their browser) can save a note straight to
 that repository's `--branch` (default `master`).

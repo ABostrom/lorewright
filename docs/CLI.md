@@ -54,7 +54,7 @@ date (`LOREWRIGHT_BLESS=1 cargo test -p lorewright shipped_skill` rewrites it).
 | `stats` | counts by trait, status, folder; checker errors |
 | `check [--summary] [--only <path>]` | the checker: the core's rules, then plugins' rules |
 | `check --profile` | how long reading the vault and each rule takes, slowest first ([Performance.md](Performance.md)) |
-| `callouts [--css]` | the callout types the switched-on plugins give meaning to; `--css` prints an Obsidian snippet that colours them |
+| `callouts [--css]` | the callout types the switched-on plugins give meaning to; `--css` prints a CSS snippet that colours them in other Markdown apps |
 | `rules` | every checker rule, its id and its level in this vault (`.lorewright/rules.toml`) |
 | `plugins [--on a,b] [--off c]` | the plugins the CLI has, on or off for this vault (`.lorewright/plugins.toml`), and the commands they add |
 | `history`, `undo [--forget]` | the journal; `--forget` drops the newest step without writing (when its files were edited since) |
@@ -85,7 +85,7 @@ Ties plugin (on unless a vault switches it off) and the `family` chart from Line
 | `path <a> <b> [--via f,g]` | the shortest chain of links either way that says something: it steps round realm, continent, era and very wide notes, and adds the shortest of all when that is shorter |
 | `sides <faction> [<faction>]` | who stands with it (affiliation, house, parent factions); with two, who stands with both and kin across |
 | `tensions` | partners, kin and friends on rival sides, with the rivalry |
-| `family <note> [--steps N]` | (lineage plugin) a family chart as a ```` ```mermaid ```` block to paste into a note: Obsidian draws it, couples joined at a dot, names linking to notes; `N` links out (3) |
+| `family <note> [--steps N]` | (lineage plugin) a family chart as a ```` ```mermaid ```` block to paste into a note: many Markdown apps draw it, couples joined at a dot, names linking to notes; `N` links out (3) |
 
 Kin comes from `parents`/`father`/`mother`, `children` and `spouse`/`partners`, read both ways.
 
@@ -205,7 +205,7 @@ plugins (`lorewright plugins` lists them); the map plugin's `maps` step has thre
 
 - `place-maps`: a crop of the world map at the top of every placed note (`images/maps/places/<Note> map.jpg`
   and a `%% map: start %%` block under the frontmatter).
-- `world-map`: `docs/World Map.md`, a pin for every placed note (Obsidian's Leaflet plugin).
+- `world-map`: `docs/World Map.md`, a pin for every placed note (a `leaflet` block, which a Leaflet plugin draws).
 - `map-report`: places on the map with no note, and notes whose `province` the map disagrees with.
 - `scripts`: the vault's own steps from `.lorewright/build.toml` (`[[step]] name = "..." run = "..."`).
 - Plugins' steps, such as `kin-pairs` (lineage: writes the missing side of one-way kin links).
@@ -356,7 +356,7 @@ entries plus an `import.js` macro. `public` (the default) follows the wiki's hid
 ## Import
 
 `import <importer> <source> [--opt key=value] [--update]` brings notes in from a file or folder:
-`markdown` reads a folder of `.md` files (an Obsidian vault, a notes folder), keeping each file's
+`markdown` reads a folder of `.md` files (a vault from another app, a notes folder), keeping each file's
 frontmatter and folder (`--opt trait=<trait>` for files with no `components:`, `--opt flat=yes` to
 file them where their trait usually lives, `--opt wikilinks=yes` to write their `[text](Note.md)` links
 as `[[Note|text]]`; either way they count as links); `json` reads the `lore.json` that `export json` writes;

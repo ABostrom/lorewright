@@ -35,8 +35,9 @@ fn notes_in_docs(files: &BTreeMap<String, String>) -> bool {
     if !under("docs/") || files.contains_key(lorewright_core::vault::WHERE_NOTES_ARE) {
         return false;
     }
-    let obsidian_above = under(".obsidian/") && !under("docs/.obsidian/");
-    under(".types/") || !(obsidian_above || (!note_in(true) && note_in(false)))
+    let other = lorewright_core::vault::OTHER_APP;
+    let other_app_above = under(&format!("{other}/")) && !under(&format!("docs/{other}/"));
+    under(".types/") || !(other_app_above || (!note_in(true) && note_in(false)))
 }
 
 impl State {

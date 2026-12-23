@@ -10,7 +10,7 @@ see_also:
 # Lorewright
 
 Lorewright is an editor for worlds kept as plain Markdown notes. Every note stays an ordinary `.md`
-file with YAML frontmatter and `[[wikilinks]]`, so Obsidian, git and any text editor still read the
+file with YAML frontmatter and `[[wikilinks]]`, so other Markdown apps, git and any text editor still read the
 vault. On top of that, Lorewright knows what each note *is*: a town, a person, a war. That knowledge
 gives you typed forms instead of raw YAML, links that stay true both ways, a checker that catches
 mistakes as you type, queries, maps, a timeline, family trees, generators, handouts and a website.
@@ -44,6 +44,6 @@ checker rules, linked both ways and checked by the same checker it describes.
 
 New to Lorewright: [[Install Lorewright]], choose **Try the example world**, then [[Take the tour]].
 
-Coming from Obsidian: [[Coming from Obsidian]] says what carries over and what's new.
+With notes in another app already: [[Coming from another Markdown app]] says what carries over and what's new.
 
 Writing scripts or letting an AI agent work on a vault: [[Use Lorewright from scripts and agents]].

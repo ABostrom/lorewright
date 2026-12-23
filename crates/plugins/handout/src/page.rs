@@ -244,7 +244,7 @@ pub fn html(vault: &Vault, h: &Handout, style: &str, title: bool, paper: Paper) 
     )
 }
 
-/// One newline is a line break on the page, as Obsidian shows it (a letter's signature lines stay
+/// One newline is a line break on the page (a letter's signature lines stay
 /// apart). Code blocks are left alone.
 fn hard_breaks(md: &str) -> String {
     let lines: Vec<&str> = md.split('\n').collect();

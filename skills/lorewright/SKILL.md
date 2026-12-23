@@ -1,6 +1,6 @@
 ---
 name: lorewright
-description: Read, search, link and edit a Lorewright vault (an Obsidian-style wiki of typed Markdown notes under docs/, with schemas in .types/) through the `lorewright` command line. Use it for any question about the vault's notes (people, places, factions, events, links, maps, timeline) and for every change to them.
+description: Read, search, link and edit a Lorewright vault (a wiki of typed Markdown notes with [[wikilinks]] under docs/, with schemas in .types/) through the `lorewright` command line. Use it for any question about the vault's notes (people, places, factions, events, links, maps, timeline) and for every change to them.
 ---
 
 # Working in a Lorewright vault

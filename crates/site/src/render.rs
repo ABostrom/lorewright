@@ -1,4 +1,4 @@
-//! A note's markdown as HTML: wikilinks, embeds and callouts the way Obsidian shows them, and the
+//! A note's markdown as HTML: wikilinks, embeds and callouts, and the
 //! public filter (the wiki's hiding rules). Pure text in, text out, so the browser app can use it too.
 
 use std::sync::LazyLock;
@@ -10,7 +10,7 @@ use pulldown_cmark::{Options, Parser, html};
 use regex::Regex;
 
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)%%.*?%%").unwrap());
-/// An Obsidian block id at a line's end (`^flood`): a link target, not something to read.
+/// A block id at a line's end (`^flood`): a link target, not something to read.
 static BLOCK_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)[ \t]+\^[A-Za-z0-9-]+[ \t]*$").unwrap());
 static EMBED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[\[([^\[\]]+?)\]\]").unwrap());
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\[\]]+?)\]\]").unwrap());

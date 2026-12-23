@@ -21,7 +21,7 @@ in the folder (and its sub-folders) is a note. See [[Vaults]].
 1. Start Lorewright. The first time, it offers four ways in:
    - **New vault…** asks for a folder, then what the vault is for: a world or a wiki. That gives it a
      few traits to start with, and opens the [[New note dialog]] for the first note.
-   - **Open vault…** opens a folder of notes you have, an Obsidian vault included. If the notes are in
+   - **Open vault…** opens a folder of notes you have, one from another Markdown app included. If the notes are in
      a `docs/` folder, pick the folder that holds `docs/`, not `docs/` itself.
    - **Try the example world** puts a small made-up world in your Documents folder, as
      `Lorewright Example`, and opens it. Its first note lists things to try.

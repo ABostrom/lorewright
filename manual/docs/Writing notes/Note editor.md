@@ -46,7 +46,7 @@ The open note, in one of four modes (**Ctrl E** cycles them):
 - **Pictures**: paste one, or drop picture files on the note ([[Pictures and embeds]]).
 - **Spelling**: misspelled words are underlined in Markdown and Split; right-click one to correct it
   ([[Spelling]]).
-- **Edits from elsewhere**: when the file changes on disk (Obsidian, git, the command line), the
+- **Edits from elsewhere**: when the file changes on disk (another app, git, the command line), the
   editor shows the new text and your cursor keeps its place.
 - **Edits from elsewhere while you type**: changes in different places are put together, and a note
   that a command renames is followed. When both changed the same words, your typing stays, and a bar
