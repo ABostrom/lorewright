@@ -344,7 +344,9 @@ impl wit::vault::Host for State {
 
     fn text(&mut self, path: String) -> Option<String> {
         let seat = self.lent().ok().filter(|s| s.reader == Trust::Full)?;
-        seat.vault.index_of(&path)?;
+        if seat.vault.index_of(&path).is_none() && !crate::scope::is_canvas(seat.vault, &path) {
+            return None;
+        }
         seat.vault.read_file(&path)
     }
 

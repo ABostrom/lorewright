@@ -230,6 +230,7 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 | Point | Kind | When |
 |---|---|---|
 | `note.renamed` | event | as a note is renamed (`files`: old path, new path; `cx.renamed()` has the names); edits join the rename's own change, one undo for both |
+| `note.moved` | event | as notes are moved to other folders (`files`: the old and new path of each in turn; `cx.moved()` has the pairs, here and at `note.renamed`); the edits join as there |
 | `note.before-save` | gate | before any save is written; `Err(reason)` refuses the whole change. In the app this and `note.saving` get one second together, then the save goes ahead as typed |
 | `note.saving` | pipeline | each saved note's new text, as it is written (after the checker looked: keep it small); not asked by undo |
 | `note.saved` | event | after a save (in the app: in the background); edits made into the `Ops` are one more checked, undoable change |
@@ -237,7 +238,7 @@ Plugins step in at named points (`lorewright hooks` lists them, with who answers
 | `publish.before` | gate | before `publish` or a sync pushes (Git and sync's own point) |
 | `publish.done` | event | after `publish` or a sync pushed (Git and sync's own point) |
 
-The first five are the core's (`hook::POINTS`). The others belong to the plugin that owns the
+The first six are the core's (`hook::POINTS`). The others belong to the plugin that owns the
 run: a plugin declares them with `points()` and fires them itself, and any plugin
 hooks in by name. A gate's point says what a breaking handler counts as (`.refusing()` for one
 where a wrong yes can't be taken back):
@@ -540,6 +541,7 @@ One at a time, each as its own change:
 | Roles | tool | moved: `crates/plugins/roles` (the role wording that was `core::roles`: `role` + `role_of` + `.lorewright/roles.toml` give "Reeve of Millford"), and the CLI's `titles` |
 | Knowledge | tool + view | new, `crates/plugins/knowledge`: claims and stances, the cases worked out, five CLI commands, three checker rules, the Claims panel |
 | Conversations | view | new, `crates/plugins/conversations` (experimental, off by default): a branching conversation as an ordinary note with a `conversation` trait. `read.rs` takes the text apart, `hear.rs` follows everybody along every way at once to say who hears each line and what they always, or only sometimes, learn, and asks Knowledge what is true and what they already hold. The `conversations` and `conversation` commands and five rules. The Conversation panel is the board: `board.rs` sets it out with `crates/drawing` and draws it on the canvas, `side.rs` is what stands beside it, and `write.rs` changes the note's text and nothing round it. The format is on its page in the manual |
+| Whiteboard | view | new, `crates/plugins/whiteboard` (experimental, off by default): a free canvas of notes, cards, pictures and groups with arrows between them. A board is a `.canvas` file among the notes, in the open JSON Canvas format that Obsidian uses: `canvas.rs` reads and writes it, a card to a line, and keeps what it doesn't know. `files.rs` finds the boards and keeps cards on their notes at `note.renamed` and `note.moved`. The Whiteboard panel is `panel.rs`, drawn by `draw.rs` with `side.rs` beside it. The `whiteboards` and `whiteboard` commands and one rule |
 | Calendars | tool + view | new, `crates/plugins/calendar`: weekdays, festivals and moons on any day, date maths (`lorewright calendar`), and the Calendar panel (month and year). Reads the same calendar file as the timeline, through `crates/calendar-model`. See [Calendar](Calendar.md) |
 | Generate panel | tool + view | moved: `crates/plugins/generate` (the panel, old and 2.0, the `gen` command, and putting made places on the maps, which it asks of whichever plugin answers `lorewright.places`). The engine stays in `lorewright-gen` |
 | Checker rules | rules | hook done; core keeps the structural rules, `lore-rules` is the first pack |

@@ -357,7 +357,8 @@ mod tests {
                     "TimelineView",
                     "tasks.board",
                     "system-map.map",
-                    "conversations.board"
+                    "conversations.board",
+                    "whiteboard.board"
                 ],
                 None
             )]

@@ -1,0 +1,19 @@
+[package]
+name = "lorewright-whiteboard"
+description = "Lorewright plugin: a free canvas of notes, cards and arrows, kept as JSON Canvas files"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-core = { path = "../../core" }
+lorewright-drawing = { path = "../../drawing" }
+lorewright-panel = { path = "../../panel" }
+lorewright-parts = { path = "../../parts" }
+lorewright-plugin = { path = "../../plugin" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+lorewright-plugin-host = { path = "../../plugin-host" }
+tempfile = "3"
