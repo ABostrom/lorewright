@@ -29,8 +29,8 @@ Who stands with it; with two, who stands with both and kin across.
 ## Examples
 
 ```
-lorewright sides "Firebrand Empire"
-lorewright sides "Firebrand Empire" "Velkhar Dominion"
+lorewright sides Tidewardens
+lorewright sides Tidewardens "Salt Company"
 ```
 
 ## Notes

@@ -14,8 +14,8 @@ plugin: "[[Vault rules]]"
 
 ## What it finds
 
-A note whose name uses curly apostrophes or quotes (`Lion’s Rest`). It would sit beside
-`Lion's Rest` as a second note for the same place, and links typed with a straight apostrophe
+A note whose name uses curly apostrophes or quotes (`Warden’s Rest`). It would sit beside
+`Warden's Rest` as a second note for the same place, and links typed with a straight apostrophe
 wouldn't reach it.
 
 ## Fixing it

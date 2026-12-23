@@ -4,8 +4,8 @@ A panel is plain data. It returns a tree of widgets, Lorewright draws it, and wh
 comes back as events. The panel never touches the window, so it can't slow typing or take the app
 down, and anyone's panel can stand in for a bundled one.
 
-Everything here is in `crates/panel` (`lorewright-panel`). It is an alpha: until 2.0.0 is frozen, a
-panel that can't be written well with it is a reason to change it. Say so rather than work round it.
+Everything here is in `crates/panel` (`lorewright-panel`). All of 2.x only adds
+to it. If a panel can't be written well with it, open an issue rather than work round it.
 
 ## A panel
 

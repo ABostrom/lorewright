@@ -64,22 +64,22 @@ lorewright get Millford --section History
 Make and change notes:
 ```
 lorewright new settlement Ashford --set province=Greyvale size=village --dry-run
-lorewright new character "Mira Vey" --from "House Vey"        # links and folder from context
+lorewright new character "Mira Vey" --from Millford        # links and folder from context
 lorewright write Ashford --section History "What to say there."
 lorewright set Ashford province Greyvale                      # the region's settlements list follows
 lorewright add Ashford tags river market
 lorewright set status draft --where 'settlement && status == stub' --dry-run
 lorewright rename Ashford "Ash Ford" --alias                  # every link is rewritten
-lorewright retype Ashford --add landmark
+lorewright retype Ashford --add region
 lorewright undo                                               # take the last change back
 ```
 
 Many changes as one (`lorewright apply --help` lists every op):
 ```
 lorewright apply - <<'EOF'
-{"op":"new","traits":["settlement"],"name":"Ashwick"}
+{"op":"new","traits":["settlement"],"name":"Ashwick","in":"Places"}
 {"op":"set","note":"Ashwick","field":"province","values":["Greyvale"]}
-{"op":"write","note":"Ashwick","text":"What there is to say."}
+{"op":"write","note":"Ashwick","whole":true,"text":"What there is to say."}
 {"op":"add","where":"settlement && status == stub","field":"tags","items":["new"]}
 EOF
 ```
@@ -91,6 +91,22 @@ lorewright check --only Places --json        # each finding has an id and its fi
 lorewright fix <id> --dry-run                # or fix <id>=<fixer>, or fix --all
 ```
 
+Anything bigger, as a script. These commands are the whole interface, so there is no server to connect
+to: read with `--json`, work out the changes in code, and send them as one `apply`:
+```python
+import json, subprocess
+
+def lorewright(*args, stdin=None):
+    done = subprocess.run(["lorewright", *args, "--json"], input=stdin, capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        raise SystemExit(done.stdout + done.stderr)
+    return json.loads(done.stdout)
+
+notes = lorewright("query", "settlement && !tags")
+steps = [{"op": "add", "note": n["name"], "field": "tags", "items": ["to-sort"]} for n in notes]
+print(lorewright("apply", "-", "--dry-run", stdin="\n".join(map(json.dumps, steps))))
+```
+
 With the Graph plugin on:
 ```
 lorewright refs "One note" --json            # who links to it, and the sentence for each mention
@@ -98,11 +114,12 @@ lorewright around "One note" --depth 2           # everything within two links o
 lorewright chains "One note" "Another"       # how two notes are connected
 lorewright find "two words"                  # every line with these words, best notes first
 lorewright find who betrayed the reeve       # no such line? the notes that come nearest
+lorewright around "One note" --depth 1 --json    # the rest of an answer is often one link from the best match
 ```
 
 ## Queries
 
-`settlement && province == [[Greyvale]] && population > 500`. A bare word is a trait test
+`settlement && province == [[Greyvale]] && status != canon`. A bare word is a trait test
 (`character`) or a filled field (`status`); `Trait.field` tests both. Operators: `== != < <= > >=`,
 `contains`, `in [a, b]`, `&& || !` and brackets. Links compare by target, numbers as numbers,
 enums in their schema's order (`size >= town`). `field == ''` finds notes with no value.
@@ -111,7 +128,7 @@ list`) are named queries: `--view <name>` wherever `--where` is taken.
 
 ## Output and exit codes
 
-- `0`: done. `1`: a change was refused, or `check` found errors. `2`: the command failed
+- `0`: done. `1`: a change was refused, or `check` found anything, warnings included. `2`: the command failed
   (`error: ...` on stderr; with `--json`, `{"error": "..."}` on stderr).
 - Read commands print short text, or one JSON value with `--json`.
 
@@ -216,7 +233,7 @@ One line each; `lorewright <command> --help` or [reference.md](reference.md) for
 
 ### Roles (plugin)
 
-- `lorewright titles [note]`: characters' titles ("Reeve of Old Ashstead"); without a note, every character with a role
+- `lorewright titles [note]`: characters' titles ("Reeve of Millford"); without a note, every character with a role
 
 ### Knowledge (plugin)
 

@@ -17,7 +17,7 @@ verified_at: 41063f88b6a3cfb474625111c105da96c676bedf
 
 ## In short
 
-When a settlement says `province: "[[Vasir]]"`, Vasir's `settlements:` list should hold the
+When a settlement says `province: "[[Greyfen]]"`, Greyfen's `settlements:` list should hold the
 settlement. A trait declares that pairing in `[relations]`, and from then on every change keeps
 both sides in step.
 

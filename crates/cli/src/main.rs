@@ -255,7 +255,7 @@ enum Cmd {
         /// Folder under docs/. Without it (or --from), where notes of its first trait mostly live.
         #[arg(long = "in", default_value = "")]
         folder: String,
-        /// field=value, one or more (`--set race=Leonin house="House Medani"`); lists split on ';'.
+        /// field=value, one or more (`--set size=village province="The High Downs"`); lists split on ';'.
         #[arg(long = "set", num_args = 1.., value_name = "field=value")]
         sets: Vec<String>,
         /// Make it in the context of this note: a character from a house gets the house and
@@ -547,8 +547,22 @@ impl Ctx {
     }
 }
 
+/// Leave quietly when whoever reads our output has had enough, as in `lorewright stats | head -1`:
+/// `println!` panics then, and its message would read as Lorewright having crashed.
+fn stop_when_nobody_reads() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let said = info.payload_as_str().unwrap_or_default();
+        if said.starts_with("failed printing to stdout") {
+            std::process::exit(0);
+        }
+        usual(info);
+    }));
+}
+
 fn main() -> ExitCode {
     use clap::{CommandFactory, FromArgMatches};
+    stop_when_nobody_reads();
     // The plugins' commands that declare their arguments join the built-in ones, so clap checks them
     // and writes their help; the others are named under them.
     let mut extra = String::from(

@@ -17,15 +17,15 @@ uses:
    the picture. Or:
 
    ```
-   lorewright maps new "Lion's Rest" "C:\Pictures\lions-rest-plan.jpg"
+   lorewright maps new Harrowmouth "C:\Pictures\harrowmouth-plan.jpg"
    ```
 
-   The picture is copied to `images/maps/` and `maps/Lion's Rest.json` is started with
-   `"of": "Lion's Rest"`.
+   The picture is copied to `images/maps/` and `maps/Harrowmouth.json` is started with
+   `"of": Harrowmouth`.
 2. **Go in**: double-click the ringed place. Place its districts and buildings as on the world map.
 
    ```
-   lorewright maps place "Lion's Rest" "Old Gate" --at 0.41,0.63
+   lorewright maps place Harrowmouth "Old Gate" --at 0.41,0.63
    lorewright maps find "Old Gate"
    ```
 

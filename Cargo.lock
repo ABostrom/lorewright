@@ -4645,6 +4645,7 @@ dependencies = [
  "serde_json",
  "spellbook",
  "sys-locale",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "velopack",
  "windows-sys 0.61.2",

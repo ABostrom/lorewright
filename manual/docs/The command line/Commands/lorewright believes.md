@@ -31,8 +31,8 @@ Includes what their faction, race or culture teaches them.
 ## Examples
 
 ```
-lorewright believes "Imperial scholars"
-lorewright believes "Imperial scholars" --false
+lorewright believes "Salt Company"
+lorewright believes "Salt Company" --false
 ```
 
 ## Notes

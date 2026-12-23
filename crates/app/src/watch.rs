@@ -26,7 +26,7 @@ impl Watch {
                 .paths
                 .iter()
                 .map(|p| from_root(&roots, p))
-                .filter(|s| !s.contains("/.git") && (s.ends_with(".md") || s.ends_with(".toml")))
+                .filter(|s| matters(s))
                 .collect();
             if ev.need_rescan() {
                 // The system lost track of what changed: no file by this name is ever ours.
@@ -38,8 +38,12 @@ impl Watch {
         })
         .map_err(|e| log::warn!("file watching off: {e}"))
         .ok()?;
-        for dir in ["docs", ".types"] {
-            let p = root.join(dir);
+        // Without a docs/ folder the notes are anywhere in the vault.
+        let folders = match root.join("docs").is_dir() {
+            true => vec![root.join("docs"), root.join(".types")],
+            false => vec![root.to_path_buf()],
+        };
+        for p in folders {
             if p.is_dir()
                 && let Err(e) = watcher.watch(&p, RecursiveMode::Recursive)
             {
@@ -59,7 +63,49 @@ impl Watch {
     }
 }
 
+/// Whether the file at this path from the vault's root is a note or a trait. Hidden folders hold no notes.
+fn matters(path: &str) -> bool {
+    match path.strip_prefix(".types/") {
+        Some(_) => path.ends_with(".toml"),
+        None => path.ends_with(".md") && !path.split('/').any(|part| part.starts_with('.')),
+    }
+}
+
 fn from_root(roots: &[Option<PathBuf>], path: &Path) -> String {
     let inside = roots.iter().flatten().find_map(|r| path.strip_prefix(r).ok());
     inside.unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_is_noticed_wherever_the_notes_are() {
+        for notes in ["docs/People", "People"] {
+            let dir = tempfile::tempdir().unwrap();
+            for d in [notes, ".types", ".git"] {
+                std::fs::create_dir_all(dir.path().join(d)).unwrap();
+            }
+            let watch = Watch::start(dir.path()).unwrap();
+            let files = [
+                ".git/x.md".into(),
+                ".types/a.toml".into(),
+                format!("{notes}/A.md"),
+            ];
+            for f in &files {
+                std::fs::write(dir.path().join(f), "text").unwrap();
+            }
+            let want = BTreeSet::from([files[1].clone(), files[2].clone()]);
+            let mut seen = BTreeSet::new();
+            for _ in 0..100 {
+                seen.append(&mut watch.take());
+                if seen == want {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            assert_eq!(seen, want, "{notes}");
+        }
+    }
 }

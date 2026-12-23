@@ -28,6 +28,11 @@ jobs:
           path: plugins/search-by-meaning/model.bin
           key: model-${{ hashFiles('plugins/search-by-meaning/fetch.py') }}
       - run: scripts/check-examples.sh
+      - name: The commands the README and the manual show still work
+        run: |
+          cargo build -p lorewright
+          python3 scripts/manual-commands.py --check
+          python3 scripts/manual-examples.py
       - name: Benchmark suite tests (generator, scorer, stats; Lorewright answers exactly)
         run: |
           cargo build -p lorewright

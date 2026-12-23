@@ -19,7 +19,7 @@ uses:
 
    ```
    lorewright check --summary
-   lorewright check --only "Places/Vasir"     # one folder
+   lorewright check --only "Places/Greyfen"     # one folder
    ```
 
 2. **Mend the mechanical ones.** One-way links have fixers. See them, then apply:
@@ -43,5 +43,5 @@ uses:
    ```
 
    `lorewright rules` lists every rule, its id and its level here.
-5. **Keep it green on GitHub**: run `lorewright check` in the vault's workflow; it exits non-zero
-   when there are errors.
+5. **Keep it green on GitHub**: run `lorewright check` in the vault's workflow; it exits 1 when
+   it finds anything, warnings included, so switch off the rules you don't mean to follow.

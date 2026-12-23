@@ -45,7 +45,7 @@ Shows the draft and its conflicts; nothing is written until --lock. Keep a draft
 
 ```
 lorewright gen list
-lorewright gen village --from Vasir --seed 7 --save draft.json
+lorewright gen village --from Greyfen --seed 7 --save draft.json
 lorewright gen --request draft.json --reroll village.0/folk.1 --save draft.json
 lorewright gen --request draft.json --lock
 lorewright gen village --each region
