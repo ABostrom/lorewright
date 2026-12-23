@@ -556,9 +556,10 @@ impl Package {
         .map_err(from_problem)
     }
 
-    /// What all its rules find. They run in one call, so that they can share their work.
+    /// What its rules find, those that this check runs. They run in one call, so that they can share their work.
     fn check(&self, cx: &Cx) -> Result<HashMap<String, Result<Vec<Finding>, String>>, Broken> {
-        let rules: Vec<String> = self.manifest.rules.iter().map(|r| r.kind.clone()).collect();
+        let kinds = self.manifest.rules.iter().map(|r| &r.kind);
+        let rules: Vec<String> = kinds.filter(|k| cx.runs(k)).cloned().collect();
         let call = Call::new(cx.vault, Some(cx.schema), CHECK);
         let found = self.call(&call, |p, s| p.checks()?.call_run(s, &rules))?;
         Ok(found

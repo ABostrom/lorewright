@@ -38,6 +38,8 @@ pub struct Cx<'a> {
     pub schema: &'a Schema,
     /// Work shared between rules in one check: see [`Cx::shared`].
     pub memo: Memo,
+    /// The kinds of the rules this check runs, or none where nobody said.
+    asked: Option<Vec<&'static str>>,
 }
 
 impl<'a> Cx<'a> {
@@ -46,7 +48,14 @@ impl<'a> Cx<'a> {
             vault,
             schema,
             memo: Memo::default(),
+            asked: None,
         }
+    }
+
+    /// Whether this check runs the rule of this kind: a change runs only those at the error level, and a vault
+    /// can switch any off. For a plugin that works out all its rules in one go.
+    pub fn runs(&self, kind: &str) -> bool {
+        self.asked.as_ref().is_none_or(|kinds| kinds.contains(&kind))
     }
 
     /// Build a value once per check and hand every rule the same one. A plugin whose rules all
@@ -360,17 +369,18 @@ pub fn run_timed(
     schema: &Schema,
 ) -> (Findings, Vec<Timing>) {
     let start = std::time::Instant::now();
-    let cx = Cx::new(vault, schema);
-    let mut times = vec![Timing {
-        part: "setup",
-        took: start.elapsed(),
-        found: 0,
-    }];
     let active: Vec<(&'static dyn Rule, Level)> = rules
         .iter()
         .map(|&r| (r, level_of(r, levels)))
         .filter(|(_, level)| *level != Level::Off)
         .collect();
+    let mut cx = Cx::new(vault, schema);
+    cx.asked = Some(active.iter().map(|(r, _)| r.kind()).collect());
+    let mut times = vec![Timing {
+        part: "setup",
+        took: start.elapsed(),
+        found: 0,
+    }];
     let results = run_rules(&active, &cx);
     let mut out: Findings = BTreeMap::new();
     for ((r, level), (mut found, took)) in active.iter().zip(results) {
