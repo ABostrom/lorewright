@@ -37,6 +37,10 @@ pub struct Part {
     pub name: String,
     /// The line of the body, from 1, its heading is on.
     pub line: usize,
+    /// How deep its heading is, or 0 where there is none.
+    pub level: usize,
+    /// The last line before the next heading, whatever that one is.
+    pub end: usize,
     pub steps: Vec<Step>,
     pub ways: Vec<Way>,
 }
@@ -69,6 +73,9 @@ pub struct Say {
     pub overheard: Vec<String>,
     pub text: String,
     pub tells: Vec<Tells>,
+    /// The lines that go on with its words, and those that say what it gives away.
+    pub more: Vec<usize>,
+    pub told: Vec<usize>,
 }
 
 /// One thing a line gives away.
@@ -122,6 +129,7 @@ pub fn read(stem: &str, body: &str, talks: impl Fn(&str) -> bool) -> Script {
             comment ^= marks % 2 == 1;
             continue;
         }
+        let begun = parts.len() > 1;
         let part = parts.last_mut().expect("there is always one");
         if text.is_empty() {
             open = false;
@@ -130,10 +138,12 @@ pub fn read(stem: &str, body: &str, talks: impl Fn(&str) -> bool) -> Script {
         if let Some((level, heading)) = under.map(|h| (h.level, h.text)).or_else(|| heading(text)) {
             open = false;
             // The first `# Heading` is the note's title.
-            if level > 1 || parts.len() > 1 {
+            if level > 1 || begun {
+                part.end = l.number - 1;
                 parts.push(Part {
                     name: heading.into(),
                     line: l.number,
+                    level,
                     ..Default::default()
                 });
             }
@@ -145,7 +155,10 @@ pub fn read(stem: &str, body: &str, talks: impl Fn(&str) -> bool) -> Script {
                         _ => None,
                     });
                     match said {
-                        Some(say) => say.tells.extend(tells(value)),
+                        Some(say) => {
+                            say.told.push(l.number);
+                            say.tells.extend(tells(value));
+                        }
                         None => {
                             let why = "tells:: comes before anybody in this part has spoken";
                             script.lost.push((l.number, why.into()));
@@ -171,11 +184,15 @@ pub fn read(stem: &str, body: &str, talks: impl Fn(&str) -> bool) -> Script {
             });
         } else {
             match part.steps.last_mut() {
-                Some(Step::Say(say)) if open => add(&mut say.text, text),
+                Some(Step::Say(say)) if open => {
+                    say.more.push(l.number);
+                    add(&mut say.text, text);
+                }
                 _ => part.steps.push(Step::Text(plain_links(text))),
             }
         }
     }
+    parts.last_mut().expect("there is always one").end = body.lines().count();
     // A heading nobody speaks under is a part only when something leads to it: `## Notes` is not one.
     let led_to: HashSet<String> = (parts.iter().flat_map(|p| &p.ways))
         .filter_map(|w| match &w.to {
@@ -183,8 +200,15 @@ pub fn read(stem: &str, body: &str, talks: impl Fn(&str) -> bool) -> Script {
             To::Note(_) => None,
         })
         .collect();
-    let spoken = |p: &Part| !p.ways.is_empty() || p.steps.iter().any(|s| !matches!(s, Step::Text(_)));
-    parts.retain(|p| spoken(p) || led_to.contains(&same(&p.name)));
+    let said = |p: &Part| !p.ways.is_empty() || p.steps.iter().any(|s| !matches!(s, Step::Text(_)));
+    let begun = |p: &Part| said(p) || led_to.contains(&same(&p.name));
+    if parts.iter().any(begun) {
+        parts.retain(begun);
+    } else {
+        // Nobody has spoken yet: it will start under the first heading.
+        let first = parts.len().min(2) - 1;
+        parts = parts.into_iter().skip(first).take(1).collect();
+    }
     script.parts = parts;
     script
 }
@@ -226,8 +250,22 @@ pub fn field(line: &str) -> Option<(&'static str, &str)> {
 
 /// `**Name:** words`, `**Name** (how): words` or `**Name (how):** words`.
 pub fn speech(line: &str) -> Option<Say> {
+    let (name, how, text) = spoken(line)?;
+    let who = names(name).into_iter().next()?;
+    let mut say = Say {
+        who,
+        how: plain_links(how.trim()),
+        text: plain_links(text.trim()),
+        ..Default::default()
+    };
+    addressed(how, &mut say);
+    Some(say)
+}
+
+/// The name, what stands in the brackets and the words of a line somebody says, as they are written.
+pub fn spoken(line: &str) -> Option<(&str, &str, &str)> {
     let (bold, rest) = line.strip_prefix("**")?.split_once("**")?;
-    let (name, how, text) = match bold.trim_end().strip_suffix(':') {
+    Some(match bold.trim_end().strip_suffix(':') {
         Some(name) => {
             let (name, how) = bracketed(name.trim());
             (name, how, rest)
@@ -242,16 +280,7 @@ pub fn speech(line: &str) -> Option<Say> {
                 }
             }
         }
-    };
-    let who = names(name).into_iter().next()?;
-    let mut say = Say {
-        who,
-        how: plain_links(how.trim()),
-        text: plain_links(text.trim()),
-        ..Default::default()
-    };
-    addressed(how, &mut say);
-    Some(say)
+    })
 }
 
 /// `Name (how)` as its two halves.
@@ -485,6 +514,11 @@ mod tests {
     fn a_conversation_needs_no_headings() {
         let s = read("Chat", "**A:** Hi.\n\n**B:** Hi.\n", |_| false);
         assert_eq!((s.parts.len(), s.parts[0].name.as_str()), (1, START));
+        let s = read("Chat", "# Chat\n\n## Opening\n\n## Notes\n", |_| false);
+        assert_eq!(
+            (s.parts.len(), s.parts[0].name.as_str(), s.parts[0].end),
+            (1, "Opening", 4)
+        );
         let s = read("Chat", "tells:: nothing yet\n\n**A:** Hi.\n", |_| false);
         assert_eq!(s.lost.len(), 1);
     }

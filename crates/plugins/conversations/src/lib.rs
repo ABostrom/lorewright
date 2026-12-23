@@ -3,16 +3,22 @@
 //!
 //! [`read`] takes the note's text apart, [`hear`] works out who is there, who hears each line and what
 //! everybody has learned by the end (asking Knowledge, when it is on, what is true and what they already
-//! believe), and [`cli`] is the commands. The app never writes a word of dialogue: people do, or their
+//! believe), and [`write`] changes the text. [`panel`] is the board, which [`board`] sets out and draws,
+//! with [`side`] beside it, and [`cli`] is the commands. The app never writes a word of dialogue: people do, or their
 //! agents.
 
+mod board;
 mod cli;
 mod hear;
+mod panel;
 mod read;
+mod side;
+mod write;
 
 use lorewright_core::check::{Cx, Finding, Level, Rule};
 use lorewright_core::visibility::{Hidden, Trust};
 use lorewright_knowledge_api::{CLAIMS, HOLDS};
+use lorewright_panel::PanelSpec;
 use lorewright_plugin::config::{Setting, SettingKind};
 use lorewright_plugin::contract::{Seat, Use};
 use lorewright_plugin::{CheckRule, Command, Hides, Info, Kind, Plugin};
@@ -31,13 +37,17 @@ impl Plugin for Conversations {
             ID,
             "Conversations",
             "Branching conversations between several people: who hears each line, and what each of them learns from it",
-            Kind::Tool,
+            Kind::View,
         )
         .experimental()
     }
 
     fn types(&self) -> Vec<&'static str> {
         vec![include_str!("../types/conversation.toml")]
+    }
+
+    fn panels(&self) -> Vec<PanelSpec> {
+        vec![panel::spec()]
     }
 
     fn commands(&self) -> Vec<Command> {
