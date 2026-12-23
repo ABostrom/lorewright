@@ -8,14 +8,16 @@
 //! Both versions stay in git's history, and `settled.json` in its folder says what was chosen, so that
 //! one can choose again.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Mutex, PoisonError};
 
 use lorewright_core::merge::{self, Pick};
 use lorewright_sync_api::{Choice, Clash, Clashing, Settled, Side};
 use serde::{Deserialize, Serialize};
 
-use crate::git::{Status, finish, git, run, run_with};
+use crate::git::{Status, answer, finish, git, in_git, prefix, run, run_with};
 
 /// How many settled clashes are remembered.
 const KEPT: usize = 30;
@@ -27,6 +29,13 @@ const FILES: [&str; 2] = ["100644", "100755"];
 struct Blob {
     mode: String,
     oid: String,
+}
+
+impl Blob {
+    /// Not a link or another repository.
+    fn is_file(&self) -> bool {
+        FILES.contains(&self.mode.as_str())
+    }
 }
 
 /// A file git couldn't merge: how it was before both changed it, and the two versions. None where there
@@ -71,42 +80,55 @@ impl Drop for Met {
     }
 }
 
-/// A place in git's own folder.
-fn in_git(root: &Path, name: &str) -> Result<PathBuf, String> {
-    let at = run(root, &["rev-parse", "--git-path", name])?;
-    Ok(root.join(at.trim_end_matches(['\n', '\r'])))
-}
-
 /// Whether somebody is in the middle of a merge of their own.
 pub fn merging(root: &Path) -> bool {
     in_git(root, "MERGE_HEAD").is_ok_and(|p| p.exists())
 }
 
-fn commit(root: &Path, name: &str) -> Result<String, String> {
-    let sha = run(root, &["rev-parse", "--verify", &format!("{name}^{{commit}}")])?;
-    Ok(sha.trim().to_string())
+/// The commits to merge: what is committed here, and what `theirs` names.
+fn both(root: &Path, theirs: &str) -> Result<(String, String), String> {
+    let theirs = format!("{theirs}^{{commit}}");
+    let said = run(root, &["rev-parse", "HEAD^{commit}", &theirs])?;
+    let (head, theirs) = said.trim().split_once('\n').ok_or("git named no commits")?;
+    Ok((head.trim().into(), theirs.trim().into()))
+}
+
+/// What clashed when a vault was last looked at. It is the same for the same two commits, and working
+/// it out again takes git a while.
+static KNOWN: Mutex<BTreeMap<PathBuf, (String, Option<Clashing>)>> = Mutex::new(BTreeMap::new());
+
+fn between(head: &str, theirs: &str) -> String {
+    format!("{head}..{theirs}")
+}
+
+/// What waits for somebody to choose before `theirs` can come in. An older git can't say without
+/// touching the vault: it is asked when changes are brought in.
+pub fn waiting(root: &Path, theirs: &str) -> Option<Clashing> {
+    let (head, theirs) = both(root, theirs).ok()?;
+    let known = KNOWN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(root)
+        .cloned();
+    match known.filter(|(of, _)| *of == between(&head, &theirs)) {
+        Some((_, found)) => found,
+        None => beside(root, &head, &theirs).ok()??.clashing(),
+    }
 }
 
 /// Merge `theirs` into what is committed here, without touching the vault.
 pub fn meet(root: &Path, theirs: &str) -> Result<Met, String> {
-    match beside(root, theirs)? {
+    let (head, theirs) = both(root, theirs)?;
+    match beside(root, &head, &theirs)? {
         Some(met) => Ok(met),
-        None => in_place(root, theirs),
+        None => in_place(root, head, theirs),
     }
 }
 
 /// [`meet`] by git 2.38 or newer, which needs no files for it. None from an older one.
-pub fn beside(root: &Path, theirs: &str) -> Result<Option<Met>, String> {
-    let (head, theirs) = (commit(root, "HEAD")?, commit(root, theirs)?);
+fn beside(root: &Path, head: &str, theirs: &str) -> Result<Option<Met>, String> {
     let out = git(root)
-        .args([
-            "merge-tree",
-            "--write-tree",
-            "--no-messages",
-            "-z",
-            &head,
-            &theirs,
-        ])
+        .args(["merge-tree", "--write-tree", "--no-messages", "-z", head, theirs])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("git: {e}"))?;
@@ -116,8 +138,8 @@ pub fn beside(root: &Path, theirs: &str) -> Result<Option<Met>, String> {
     let said = String::from_utf8_lossy(&out.stdout);
     let (tree, unmerged) = said.split_once('\0').unwrap_or((&said, ""));
     let mut met = Met {
-        head,
-        theirs,
+        head: head.into(),
+        theirs: theirs.into(),
         index: None,
         files: Vec::new(),
     };
@@ -126,14 +148,13 @@ pub fn beside(root: &Path, theirs: &str) -> Result<Option<Met>, String> {
         let index = new_index(root)?;
         met.index = Some(index.clone());
         with_index(root, &index, &["read-tree", tree.trim()], None)?;
-        met.look_at(root, unmerged)?;
     }
+    met.look_at(root, unmerged)?;
     Ok(Some(met))
 }
 
 /// [`meet`] by an older git, which merges in the vault itself: that is taken back at once.
-fn in_place(root: &Path, theirs: &str) -> Result<Met, String> {
-    let (head, theirs) = (commit(root, "HEAD")?, commit(root, theirs)?);
+fn in_place(root: &Path, head: String, theirs: String) -> Result<Met, String> {
     if merging(root) {
         return Err("A merge is half done in git.".into());
     }
@@ -223,8 +244,8 @@ impl Three {
     }
 
     /// What there is to choose between, without who and when.
-    fn clash(&self, root: &Path, prefix: &str) -> Result<Clash, String> {
-        let read = |b: &Option<Blob>| b.as_ref().map_or(Ok(None), |b| text(root, b));
+    fn clash(&self, texts: &Texts, prefix: &str) -> Result<Clash, String> {
+        let read = |b: &Option<Blob>| b.as_ref().map_or(Ok(None), |b| texts.of(b));
         let (base, mine, theirs) = (read(&self.base)?, read(&self.mine)?, read(&self.theirs)?);
         let side = |b: &Option<Blob>, text: &Option<String>| Side {
             change: match (&self.base, b) {
@@ -271,33 +292,58 @@ fn pieces(base: &str, mine: &str, theirs: &str) -> Vec<merge::Piece> {
     out
 }
 
-/// A file's text; None when it isn't text.
-fn text(root: &Path, blob: &Blob) -> Result<Option<String>, String> {
-    if !FILES.contains(&blob.mode.as_str()) {
-        return Ok(None);
+/// The versions of some files as git keeps them, read in one go: starting git is slow on Windows.
+struct Texts(BTreeMap<String, Vec<u8>>);
+
+impl Texts {
+    fn read(root: &Path, of: &[Three]) -> Result<Texts, String> {
+        let blobs = of.iter().flat_map(|t| [&t.base, &t.mine, &t.theirs]).flatten();
+        let ids: BTreeSet<&str> = (blobs.filter(|b| b.is_file())).map(|b| b.oid.as_str()).collect();
+        let mut texts = BTreeMap::new();
+        if ids.is_empty() {
+            return Ok(Texts(texts));
+        }
+        let ask: String = ids.iter().map(|id| format!("{id}\n")).collect();
+        let out = answer(git(root), &["cat-file", "--batch"], ask.into_bytes())?;
+        // `<id> blob <size>`, then that many bytes and a line end; `<id> missing` where there is none.
+        let mut rest = &out[..];
+        while let Some(end) = rest.iter().position(|b| *b == b'\n') {
+            let head = String::from_utf8_lossy(&rest[..end]).into_owned();
+            rest = &rest[end + 1..];
+            let mut words = head.split(' ');
+            let (id, size) = (words.next(), words.nth(1).and_then(|n| n.parse::<usize>().ok()));
+            if let (Some(id), Some(size)) = (id, size) {
+                let text = rest.get(..size).ok_or("git stopped halfway through a file")?;
+                texts.insert(id.to_string(), text.to_vec());
+                rest = rest.get(size + 1..).unwrap_or_default();
+            }
+        }
+        Ok(Texts(texts))
     }
-    let out = git(root)
-        .args(["cat-file", "blob", &blob.oid])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("git: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("git can't read {}", blob.oid));
+
+    /// A file's text; None when it isn't text.
+    fn of(&self, blob: &Blob) -> Result<Option<String>, String> {
+        if !blob.is_file() {
+            return Ok(None);
+        }
+        let text = self.0.get(&blob.oid);
+        let text = text.ok_or_else(|| format!("git can't read {}", blob.oid))?;
+        Ok(String::from_utf8(text.clone()).ok().filter(|t| !t.contains('\0')))
     }
-    Ok(String::from_utf8(out.stdout).ok().filter(|t| !t.contains('\0')))
 }
 
 impl Met {
     /// Sort out what can be without asking anybody.
     fn look_at(&mut self, root: &Path, unmerged: Vec<Three>) -> Result<(), String> {
-        let prefix = run(root, &["rev-parse", "--show-prefix"])?.trim().to_string();
+        let prefix = prefix(root)?;
+        let texts = Texts::read(root, &unmerged)?;
         for three in unmerged {
             let (clash, put) = match (&three.mine, &three.theirs) {
                 (None, None) => (None, Put::Gone),
                 // The same file moved to two places: it is in both then.
                 (Some(b), None) | (None, Some(b)) if three.base.is_none() => (None, Put::Blob(b.clone())),
                 _ => {
-                    let clash = three.clash(root, &prefix)?;
+                    let clash = three.clash(&texts, &prefix)?;
                     match merge::compose(&clash.pieces, &[]).filter(|_| !clash.pieces.is_empty()) {
                         Some(text) => (None, Put::Text(three.mode(), text)),
                         None => (Some(clash), Put::Gone),
@@ -306,6 +352,11 @@ impl Met {
             };
             self.files.push(Unmerged { three, clash, put });
         }
+        let known = (between(&self.head, &self.theirs), self.clashing());
+        KNOWN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(root.to_path_buf(), known);
         Ok(())
     }
 
@@ -323,38 +374,22 @@ impl Met {
         let files: Vec<String> = self.open().map(|c| c.file.clone()).collect();
         (!files.is_empty()).then(|| Clashing {
             files,
-            between: format!("{}..{}", self.head, self.theirs),
+            between: between(&self.head, &self.theirs),
         })
     }
 
     /// Everything somebody has to choose, with who changed it last on each side.
     pub fn clashes(&self, root: &Path) -> Vec<Clash> {
-        let by = |side: &mut Side, tip: &str, other: &str, path: &str| {
-            let range = format!("{other}..{tip}");
-            let path = format!(":(top,literal){path}");
-            let ask = |args: &[&str]| {
-                let mut all = vec![
-                    "log",
-                    "-1",
-                    "--format=%an\u{1f}%ad",
-                    "--date=format:%Y-%m-%d %H:%M",
-                ];
-                all.extend(args);
-                run(root, &all).ok().filter(|said| !said.trim().is_empty())
-            };
-            // A file that was moved has another name on one side.
-            let said = ask(&[&range, "--", &path]).or_else(|| ask(&[tip]));
-            if let Some((who, when)) = said.as_deref().and_then(|s| s.trim().split_once('\u{1f}')) {
-                (side.who, side.when) = (who.into(), when.into());
-            }
-        };
+        let mine = Lately::read(root, &self.theirs, &self.head);
+        let theirs = Lately::read(root, &self.head, &self.theirs);
         let open = self
             .files
             .iter()
             .filter_map(|f| Some((&f.three, f.clash.clone()?)));
         open.map(|(three, mut c)| {
-            by(&mut c.mine, &self.head, &self.theirs, &three.path);
-            by(&mut c.theirs, &self.theirs, &self.head, &three.path);
+            for (side, lately) in [(&mut c.mine, &mine), (&mut c.theirs, &theirs)] {
+                (side.who, side.when) = lately.changed(&three.path);
+            }
             c
         })
         .collect()
@@ -438,6 +473,42 @@ impl Met {
     }
 }
 
+/// Who changed what on one side since the two parted, newest first.
+struct Lately(Vec<((String, String), Vec<String>)>);
+
+impl Lately {
+    fn read(root: &Path, other: &str, tip: &str) -> Lately {
+        let args = [
+            "log",
+            // Of a merge, only what it changed itself.
+            "-c",
+            "--name-only",
+            "--format=%x1e%an%x1f%ad",
+            "--date=format:%Y-%m-%d %H:%M",
+            &between(other, tip),
+        ];
+        let said = run(root, &args).unwrap_or_default();
+        let one = |c: &str| {
+            let (by, files) = c.split_once('\n').unwrap_or((c, ""));
+            let (who, when) = by.split_once('\u{1f}')?;
+            Some((
+                (who.into(), when.into()),
+                files.lines().map(String::from).collect(),
+            ))
+        };
+        Lately(said.split('\u{1e}').filter_map(one).collect())
+    }
+
+    /// Who changed this file last, and when. One that was moved has another name on one side: then it
+    /// is the newest change of all.
+    fn changed(&self, path: &str) -> (String, String) {
+        let by = self.0.iter().find(|(_, files)| files.iter().any(|f| f == path));
+        by.or(self.0.first())
+            .map(|(by, _)| by.clone())
+            .unwrap_or_default()
+    }
+}
+
 impl Three {
     fn mode(&self) -> String {
         let of = self.mine.as_ref().or(self.theirs.as_ref());
@@ -465,6 +536,9 @@ pub fn said(met: &Met) -> Option<String> {
 
 /// Files with changes here that aren't committed, and that changed elsewhere too.
 pub fn unpublished(root: &Path, s: &Status, theirs: &str) -> Vec<String> {
+    if s.changes.is_empty() {
+        return Vec::new();
+    }
     let range = format!("HEAD...{theirs}");
     let there = run(root, &["diff", "--name-only", "--relative", "-z", &range]).unwrap_or_default();
     let there: Vec<&str> = there.split('\0').collect();
@@ -514,17 +588,19 @@ fn remember(root: &Path, mut new: Vec<Record>) {
 
 /// The clashes settled here lately, newest first.
 pub fn settled(root: &Path) -> Vec<Settled> {
-    let Ok(prefix) = run(root, &["rev-parse", "--show-prefix"]) else {
+    let records = records(root);
+    let threes: Vec<Three> = records.iter().map(|r| r.three.clone()).collect();
+    let (Ok(prefix), Ok(texts)) = (prefix(root), Texts::read(root, &threes)) else {
         return Vec::new();
     };
     let one = |r: Record| {
         Some(Settled {
-            clash: r.three.clash(root, prefix.trim()).ok()?,
+            clash: r.three.clash(&texts, &prefix).ok()?,
             picks: r.picks,
             when: r.when,
         })
     };
-    records(root).into_iter().filter_map(one).collect()
+    records.into_iter().filter_map(one).collect()
 }
 
 #[cfg(test)]
@@ -684,9 +760,10 @@ mod tests {
         let at = sh(&two.here, &["rev-parse", "HEAD"]);
         // Something not committed, in a file that isn't part of it.
         put(&two.here, "New.md", b"Mine.\n");
+        let (head, theirs) = both(&two.here, "origin/main").unwrap();
         let ways = [
-            beside(&two.here, "origin/main").unwrap().unwrap(),
-            in_place(&two.here, "origin/main").unwrap(),
+            beside(&two.here, &head, &theirs).unwrap().unwrap(),
+            in_place(&two.here, head, theirs).unwrap(),
         ];
         std::fs::remove_file(two.here.join("New.md")).unwrap();
         two.untouched(&at);

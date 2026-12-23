@@ -54,11 +54,11 @@ pub fn all() -> Vec<Command> {
             )).effect(Effect::Git),
         Command::new("settle", "[<file>=<picks>...] [--mine | --theirs]: resolve files that changed both here and on the remote", &run_settle).help(concat!(
                 "Arguments:\n",
-                "  <file>=<picks>     a note's name or a file's path, and `mine`, `theirs` or `both` for each spot in order, with commas between; one pick is for every spot\n",
+                "  <file>=<picks>     a note's name or a file's path, and `mine`, `theirs` or `both` for each spot in order, with commas between; one pick is for every spot. A field that holds one value can't be `both`\n",
                 "Options:\n",
                 "  --mine             keep this side's version of everything not named\n",
                 "  --theirs           take the other side's version of everything not named\n",
-                "Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history. Exits 1 if it couldn't be pushed.\n",
+                "Without arguments, asks the remote what is new and lists the conflicts, with both versions of each spot. List them first: picks are for the conflicts as last listed or synced. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history. Exits 1 if it couldn't be pushed.\n",
                 "Examples:\n",
                 "  lorewright settle\n",
                 "  lorewright settle Millford=mine,both \"Lark's Rest=theirs\"\n",
@@ -451,9 +451,16 @@ fn run_sync(cx: &CommandCx, args: &[String]) -> Result<String, String> {
 
 fn run_settle(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     let w = words(args, &["--mine", "--theirs"])?;
-    let open = ask(cx, &api::CLASHES, All {})?.files;
+    let look = || ask(cx, &api::LOOK, Look { fetch: true });
     if args.is_empty() {
-        return list_clashes(cx, &open);
+        look()?;
+        return list_clashes(cx, &ask(cx, &api::CLASHES, All {})?.files);
+    }
+    // Picks are for what was listed. So the remote is only asked again when nothing was there to list.
+    let mut open = ask(cx, &api::CLASHES, All {})?.files;
+    if open.is_empty() {
+        look()?;
+        open = ask(cx, &api::CLASHES, All {})?.files;
     }
     if open.is_empty() {
         return Err("no conflicts (`lorewright sync` pulls changes)".into());
@@ -483,11 +490,7 @@ fn run_settle(cx: &CommandCx, args: &[String]) -> Result<String, String> {
             picks = vec![one; c.choices()];
         }
         if !c.takes(&picks) {
-            return Err(format!(
-                "{} has {} spot(s), and can't take {arg}",
-                c.file,
-                c.choices()
-            ));
+            return Err(why_not(c, name, &picks));
         }
         named.push((&c.file, picks));
     }
@@ -510,6 +513,42 @@ fn run_settle(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         return serde_json::to_string(&rep).map_err(|e| e.to_string());
     }
     Ok(said(&rep))
+}
+
+/// Why a conflict can't take these picks, and what it could.
+fn why_not(c: &Clash, name: &str, picks: &[Pick]) -> String {
+    let n = c.choices();
+    if picks.len() != n {
+        return format!(
+            "{} has {n} spot(s) and got {} picks: give one for each, in order, or one for them all",
+            c.file,
+            picks.len()
+        );
+    }
+    if c.pieces.is_empty() {
+        return format!("{} can only be mine or theirs: it is kept whole", c.file);
+    }
+    let spots: Vec<&api::Spot> = spots(&c.pieces).collect();
+    let single = |(s, p): &(&&api::Spot, &Pick)| **p == Pick::Both && s.both.is_none();
+    let stuck: Vec<String> = (spots.iter().zip(picks))
+        .enumerate()
+        .filter(|(_, at)| single(at))
+        .map(|(i, (s, _))| match s.field {
+            true => format!("spot {} (field {}) holds one value", i + 1, s.place),
+            false => format!("spot {} was taken out on one side", i + 1),
+        })
+        .collect();
+    let fits = |at: (&&api::Spot, &Pick)| match single(&at) {
+        true => "mine",
+        false => settle::word(*at.1),
+    };
+    let could: Vec<&str> = spots.iter().zip(picks).map(fits).collect();
+    format!(
+        "{} can't take both everywhere: {}, so that is mine or theirs. For example \"{name}={}\"",
+        c.file,
+        stuck.join(", "),
+        could.join(",")
+    )
 }
 
 fn stem(path: &str) -> &str {
