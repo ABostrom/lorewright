@@ -5,7 +5,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use lorewright_core::note::{Note, code_pieces, links, wikilinks_whole};
+use lorewright_core::note::{Note, code_pieces, headings, links, wikilinks_whole};
 use lorewright_core::vault::{Target, Vault};
 use regex::Regex;
 
@@ -188,11 +188,16 @@ impl<'a> World<'a> {
                 prose.push_str(piece);
             }
         }
-        for text in prose.split('\n') {
+        let mut heads = headings(&prose).into_iter().peekable();
+        let mut below = 0;
+        for (k, text) in prose.split('\n').enumerate() {
             let at = line;
             line += 1;
-            if text.starts_with('#') && text.trim_start_matches('#').starts_with(' ') {
-                section = Some(text.trim_start_matches('#').trim().to_string());
+            if let Some(h) = heads.next_if(|h| h.line <= k) {
+                section = Some(h.title());
+                below = h.line + h.lines;
+            }
+            if k < below {
                 continue;
             }
             let mut own = Vec::new();

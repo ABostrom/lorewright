@@ -477,6 +477,7 @@ pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usiz
         let plain = without_fences(&n.body);
         let plain = links.replace_all(&plain, |c: &regex::Captures| GONE.repeat(c[0].len()));
         let plain = blank(longer.as_ref(), &plain);
+        let heads = crate::note::headings(&n.body);
         let mut from = 0;
         let mut last = usize::MAX;
         let mut lines = n.body.split('\n').enumerate().peekable();
@@ -493,7 +494,8 @@ pub fn unlinked_mentions_in(vault: &Vault, all: &AllNames, i: usize, limit: usiz
             // A blank line, or a heading, ends what a name can run on over.
             let said = &n.body[m.start()..m.end()];
             let broken = said.split('\n').skip(1).any(|l| l.trim().is_empty());
-            if k != last && !line.trim_start().starts_with('#') && !broken {
+            let heading = line.trim_start().starts_with('#') || heads.iter().any(|h| h.has(k));
+            if k != last && !heading && !broken {
                 last = k;
                 out.push(Mention {
                     hit: Hit {

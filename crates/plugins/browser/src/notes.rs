@@ -34,7 +34,8 @@ pub fn monogram(stem: &str) -> String {
 pub fn opening(body: &str) -> String {
     let mut out = Vec::new();
     let mut in_block = false;
-    for line in body.lines() {
+    let heads = lorewright_core::note::headings(body);
+    for (k, line) in body.lines().enumerate() {
         let t = line.trim();
         if t.starts_with("%%") {
             in_block = !(t.len() > 2 && t.ends_with("%%") && t != "%%") && !in_block;
@@ -54,6 +55,7 @@ pub fn opening(body: &str) -> String {
             || t.starts_with("![[")
             || t.starts_with('|')
             || t.starts_with("---")
+            || heads.iter().any(|h| h.has(k))
         {
             if !out.is_empty() {
                 break;

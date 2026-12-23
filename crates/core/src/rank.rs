@@ -125,8 +125,11 @@ impl Index {
                     length += ix.add(i, key, 1.0) + ix.add(i, value, 1.0);
                 }
             }
-            for line in n.body.lines() {
-                let by = if line.starts_with('#') { IN_HEADING } else { 1.0 };
+            let mut heads = crate::note::headings(&n.body).into_iter().peekable();
+            for (k, line) in n.body.lines().enumerate() {
+                while heads.next_if(|h| h.line + h.lines <= k).is_some() {}
+                let heading = line.starts_with('#') || heads.peek().is_some_and(|h| h.has(k));
+                let by = if heading { IN_HEADING } else { 1.0 };
                 length += ix.add(i, line, by);
             }
             ix.lengths.push(length);
