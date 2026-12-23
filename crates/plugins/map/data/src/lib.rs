@@ -7,7 +7,7 @@
 //!
 //! ```toml
 //! [map]
-//! data = "maps/renascita.json"          # found automatically if left out
+//! data = "maps/world.json"          # found automatically if left out
 //! pages = "images/maps/places"
 //! world_note = "World Map.md"
 //! ```

@@ -295,7 +295,7 @@ mod tests {
     fn breaks_and_signature() {
         assert_eq!(hard_breaks("a\nb\n\nc"), "a  \nb\n\nc");
         assert_eq!(hard_breaks("```\nx\ny\n```"), "```\nx\ny\n```");
-        let h = mark_signature("<p>Text</p>\n<p><em>Razan</em><br />\n<em>Khadi</em></p>\n");
+        let h = mark_signature("<p>Text</p>\n<p><em>Rowan</em><br />\n<em>Kelda</em></p>\n");
         assert!(h.contains("<p class=\"sign\">"), "{h}");
         assert!(!mark_signature("<p>Plain <em>end</em></p>").contains("sign"));
     }

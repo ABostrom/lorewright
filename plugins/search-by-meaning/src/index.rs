@@ -317,8 +317,8 @@ mod tests {
     #[test]
     fn markdown_reads_as_it_shows() {
         assert_eq!(
-            plain("- **[[Races/Orc|orcs]]** of [[Ashgatar]]"),
-            "orcs of Ashgatar"
+            plain("- **[[Races/Orc|orcs]]** of [[Ashwater]]"),
+            "orcs of Ashwater"
         );
         assert_eq!(plain("> ![[map.png]] by `hand`"), "by hand");
         assert_eq!(plain("|---|---|"), "");
