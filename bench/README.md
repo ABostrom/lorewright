@@ -19,7 +19,7 @@ profile.
 
 ## The Linked Notes Archive
 
-The datasets are fixed and named, like the UCR/UEA time series archives, so any method can be
+The datasets are fixed and named, so any method can be
 compared on the same problems: 5 profiles x 3 sizes (200, 1,000 and 5,000 notes) = 15 datasets
 (`FantasyWiki200` ... `ProductSupport5000`), each with 3 resamples, 41 questions per resample.
 `python3 -m lwbench archive --out <dir>` builds them byte for byte; [archive/MANIFEST.tsv](archive/MANIFEST.tsv)

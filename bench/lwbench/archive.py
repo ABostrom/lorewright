@@ -1,6 +1,6 @@
 """The dataset archive: named, fixed datasets of linked-note vaults with questions and exact answers,
 for comparing ways of finding things in a knowledge base (text search, graph tools, embeddings,
-LLM agents) the way the UCR/UEA archives are used to compare time series classifiers.
+LLM agents) on the same problems.
 
 It has three parts:
   the standard set  one kind of knowledge base at one size (FantasyWiki1000, CodeDocs5000, ...),
