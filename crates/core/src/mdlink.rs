@@ -2,7 +2,9 @@
 //! that began as a folder of docs on GitHub are full of them.
 //!
 //! Like `[[Beta]]`, one names its note by file name: the folders in its path are for whoever reads
-//! the files elsewhere. Links to anything but a relative `.md` path are not between notes.
+//! the files elsewhere, but they must be right: see [`crate::Vault::led_to`]. The `.md` may be left out,
+//! as Obsidian allows (`[laws](Three%20laws)`). Links to web addresses and other files aren't between
+//! notes.
 
 use std::ops::Range;
 
@@ -69,7 +71,15 @@ fn scan(text: &str, base: usize, files: bool) -> Vec<MdLink> {
         let path = decode(path);
         let name = match note_name(&path) {
             Some(name) if !files => name,
-            None if files && !path.is_empty() && !path.contains(':') && !path.starts_with('/') => "",
+            // One without an extension may be a file as well as a note: `[terms](LICENSE)`.
+            _ if files
+                && !path.is_empty()
+                && !has_md(&path)
+                && !path.contains(':')
+                && !path.starts_with('/') =>
+            {
+                ""
+            }
             _ => continue,
         };
         let start = open - usize::from(text[..open].ends_with('!'));
@@ -142,12 +152,41 @@ fn destination(text: &str, at: usize) -> Option<(Range<usize>, usize)> {
 
 /// The name of the note a path leads to, if it is a path to one: not a web address.
 fn note_name(path: &str) -> Option<&str> {
-    let stem = path.len().checked_sub(3).filter(|&i| path.is_char_boundary(i))?;
-    if !path[stem..].eq_ignore_ascii_case(".md") || path.contains(':') || path.starts_with("//") {
+    if path.contains(':') || path.starts_with("//") {
         return None;
     }
-    let name = path[..stem].rsplit(['/', '\\']).next()?.trim();
-    (!name.is_empty()).then_some(name)
+    let name = without_md(path).rsplit(['/', '\\']).next()?.trim();
+    // Without its `.md` it may be a page of a site (`/about`), a folder or another kind of file.
+    let is_note = has_md(path)
+        || !path.starts_with(['/', '\\'])
+            && !path.to_ascii_lowercase().starts_with("www.")
+            && !matches!(name, "." | "..")
+            && !is_file_name(name)
+            && crate::vault::name_problem(name).is_none();
+    (is_note && !name.is_empty()).then_some(name)
+}
+
+/// Whether a path ends in `.md`, in any case.
+fn has_md(path: &str) -> bool {
+    without_md(path).len() < path.len()
+}
+
+/// A path without the `.md` it may end in.
+pub(crate) fn without_md(path: &str) -> &str {
+    let stem = path.len().checked_sub(3).filter(|&i| path.is_char_boundary(i));
+    match stem {
+        Some(i) if path[i..].eq_ignore_ascii_case(".md") => &path[..i],
+        _ => path,
+    }
+}
+
+/// Whether a name ends as a file's does: `map.png`, and not `Dr. Vel` or `v1.2`.
+fn is_file_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| {
+        (1..=8).contains(&ext.len())
+            && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+            && ext.bytes().any(|b| b.is_ascii_alphabetic())
+    })
 }
 
 fn decode(s: &str) -> String {
@@ -218,7 +257,10 @@ pub(crate) fn relinked(text: &str, new: &str, ours: impl Fn(&MdLink) -> bool) ->
         let angled = text[..l.dest.start].ends_with('<');
         out.push_str(&text[at..l.dest.start + folder]);
         out.push_str(&if angled { new.to_string() } else { encode(new) });
-        at = l.dest.end - 3; // its own `.md`
+        at = l.dest.start + without_md(dest).len(); // its own `.md` stays
+        if at == l.dest.end && note_name(new).is_none_or(|n| n != new) {
+            out.push_str(".md"); // `[x](notes.txt)` would be a link to a file
+        }
     }
     (at > 0).then(|| out + &text[at..])
 }
@@ -351,6 +393,16 @@ mod tests {
             [""; 0]
         );
         assert_eq!(
+            names("[a](AWS) [b](<Big One>) [c](../x/Three%20laws#top \"T\") [d](Dr.%20Vel) [e](v1.2)"),
+            ["AWS", "Big One", "Three laws", "Dr. Vel", "v1.2"]
+        );
+        assert_eq!(
+            names(
+                "[a](https://x.org/B) [b](mailto:B) [c](www.x.org/B) [d](/about) [e](x/) [f](..) [g](a.tar.gz) [h](p?q=1) [i](//x/B) [j]()"
+            ),
+            [""; 0]
+        );
+        assert_eq!(
             names("`[a](B.md)`\n```\n[a](B.md)\n```\n[a](C.md) \\[a](D.md)"),
             ["C"]
         );
@@ -367,6 +419,11 @@ mod tests {
             "[a](../x/New%20%281%29.md#p) `[a](Beta.md)` [b](<New (1).md> \"t\") [c](Other.md)"
         );
         assert_eq!(renamed("[c](Other.md)", "Beta", "B"), None);
+        assert_eq!(
+            renamed("[a](x/Beta#p) [b](<Beta>)", "Beta", "New one").unwrap(),
+            "[a](x/New%20one#p) [b](<New one>)"
+        );
+        assert_eq!(renamed("[a](Beta)", "Beta", "a.txt").unwrap(), "[a](a.txt.md)");
     }
 
     #[test]

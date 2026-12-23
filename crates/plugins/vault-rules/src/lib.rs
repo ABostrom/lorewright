@@ -200,7 +200,18 @@ impl Rule for BrokenBody {
     fn check(&self, cx: &Cx, out: &mut Vec<Finding>) {
         for n in &cx.vault.notes {
             for t in cx.vault.unwritten(n) {
-                out.push(Finding::new(&n.rel, format!("[[{t}]]")));
+                // A path that is wrong, though there is a note of that name.
+                let elsewhere = match t.rsplit_once('/') {
+                    Some((_, name)) => cx.vault.resolve(name),
+                    None => None,
+                };
+                let message = match elsewhere {
+                    Some(Target::Note(j)) => {
+                        format!("{t}: no note there (is it {}?)", cx.vault.notes[j].rel)
+                    }
+                    _ => format!("[[{t}]]"),
+                };
+                out.push(Finding::new(&n.rel, message));
             }
         }
     }
@@ -230,13 +241,14 @@ impl Rule for BrokenHeading {
                     .then(|| (name.trim().to_string(), heading.to_string()))
             });
             let md = md_links(&n.body).into_iter();
-            for (name, heading) in wiki.chain(md.filter_map(|l| Some((l.name, l.anchor?)))) {
-                let to = match vault.resolve(&name) {
-                    _ if name.is_empty() => i,
-                    Some(Target::Note(j)) => j,
-                    // An attachment, or a note not written: another rule's to tell.
-                    _ => continue,
-                };
+            // An attachment, or a note not written, is another rule's to tell.
+            let wiki = wiki.filter_map(|(name, heading)| match vault.resolve(&name) {
+                _ if name.is_empty() => Some((i, name, heading)),
+                Some(Target::Note(j)) => Some((j, name, heading)),
+                _ => None,
+            });
+            let md = md.filter_map(|l| Some((vault.led_to(i, &l)?, l.name, l.anchor?)));
+            for (to, name, heading) in wiki.chain(md) {
                 if !seen.insert((to, heading.to_lowercase())) {
                     continue;
                 }
