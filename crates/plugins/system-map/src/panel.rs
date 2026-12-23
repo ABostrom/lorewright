@@ -365,7 +365,7 @@ impl MapPanel {
             .and_then(|fields| {
                 cx.change("change", &format!("{} is done", stem(note)), |ops| {
                     for (field, value) in &fields.set {
-                        ops.set(note, field, &[value.clone()])?;
+                        ops.set(note, field, std::slice::from_ref(value))?;
                     }
                     for field in &fields.clear {
                         if ops.note(note)?.value(field).is_some() {

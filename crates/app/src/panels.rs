@@ -328,6 +328,7 @@ mod tests {
                 "Show in browser",
                 "Show in graph",
                 "Show on map",
+                "Show on the system map",
                 "Show on the task board"
             ]
         );
