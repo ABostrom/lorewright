@@ -76,17 +76,22 @@ fn stamp() -> u64 {
         .unwrap_or(0)
 }
 
-/// A safety ref name no earlier round has used: the time, plus a count when rounds share a second.
-pub(crate) fn fresh_safety_ref(root: &Path) -> String {
+/// Leave a safety ref where the branch is now, by the time, plus a count when rounds share a second.
+/// It never overwrites an earlier round's. None when git can't write one.
+pub(crate) fn leave_safety_ref(root: &Path) -> Option<String> {
     let base = format!("refs/lorewright/before-sync/{}", stamp());
     let taken = |n: &str| run(root, &["rev-parse", "--verify", "--quiet", n]).is_ok();
-    if !taken(&base) {
-        return base;
+    let names = std::iter::once(base.clone()).chain((1..).map(|i| format!("{base}-{i}")));
+    for name in names {
+        // The empty last word: only where there is no such ref.
+        if run(root, &["update-ref", &name, "HEAD", ""]).is_ok() {
+            return Some(name);
+        }
+        if !taken(&name) {
+            return None;
+        }
     }
-    (1..)
-        .map(|i| format!("{base}-{i}"))
-        .find(|n| !taken(n))
-        .expect("some name is free")
+    None
 }
 
 /// Safety refs left before changes came in, newest first.
@@ -148,7 +153,7 @@ pub fn sync_once(root: &Path, round: &Round, errors: &dyn Fn(&Path) -> usize) ->
         unlocked: move_stale_locks(root),
         ..Default::default()
     };
-    let s = git::status(root)?;
+    let mut s = git::status(root)?;
     let (remote, _) = s.remote.clone().ok_or("This vault has no remote to sync with.")?;
     if s.branch == "HEAD" {
         return Err("Not on a branch (a detached HEAD): sync waits until one is checked out.".into());
@@ -156,43 +161,46 @@ pub fn sync_once(root: &Path, round: &Round, errors: &dyn Fn(&Path) -> usize) ->
 
     // 1. Bring in what changed elsewhere. If git won't, because the app's own unsaved-to-git
     //    edits touch the same files, commit those first and try once more (a merge, then).
-    let fetched = git::fetch(root).is_ok();
+    let fetched = git::fetch(root, &mut s).is_ok();
     rep.offline = !fetched;
-    let mut s = git::status(root)?;
     let mut committed_first = false;
     if fetched && s.behind > 0 {
-        let name = fresh_safety_ref(root);
-        // Create only: a round in the same second must never overwrite (and then delete) an
-        // earlier round's ref.
-        let marked = run(root, &["update-ref", &name, "HEAD", ""]).is_ok();
+        let safety = leave_safety_ref(root);
         let behind = s.behind;
-        let mut pulled = git::pull(root);
+        let mut pulled = git::bring_in(root, &s);
         if pulled.is_err() {
             commit_saved(root, round, &s, &mut rep);
             committed_first = true;
-            pulled = git::pull(root);
+            // The same again would only end the same.
+            if rep.committed > 0 {
+                pulled = git::bring_in(root, &s);
+            }
         }
         match pulled {
             Ok(_) => {
                 rep.pulled = behind;
-                rep.safety_ref = marked.then_some(name);
+                rep.safety_ref = safety;
             }
             Err(e) => {
                 // Nothing came in, so there is nothing to go back to: don't pile up refs while
                 // a conflict waits.
-                if marked {
+                if let Some(name) = safety {
                     let _ = run(root, &["update-ref", "-d", &name]);
                 }
                 rep.waiting.push(format!("couldn't bring changes in: {e}"));
             }
         }
-        s = git::status(root)?;
+        if rep.pulled > 0 || rep.committed > 0 {
+            s = git::status(root)?;
+        }
     }
 
     // 2. Commit what the app wrote, and only that.
     if !committed_first {
         commit_saved(root, round, &s, &mut rep);
-        s = git::status(root)?;
+        if rep.committed > 0 {
+            s = git::status(root)?;
+        }
     }
 
     // 3. Publish: never with checker errors, never when behind (that would need a force), never
@@ -205,17 +213,16 @@ pub fn sync_once(root: &Path, round: &Round, errors: &dyn Fn(&Path) -> usize) ->
         } else if s.behind > 0 {
             rep.waiting
                 .push("not published: changes elsewhere need bringing in first".into());
-        } else if let Err(e) = git::before_push(root, &outgoing(root, &remote, &s.branch)) {
-            rep.waiting.push(e);
         } else {
             let sent = outgoing(root, &remote, &s.branch);
-            let ahead = s.ahead;
-            match run(root, &["push", &remote, &format!("HEAD:refs/heads/{}", s.branch)]) {
-                Ok(_) => {
-                    rep.pushed = ahead;
+            let push = || run(root, &["push", &remote, &format!("HEAD:refs/heads/{}", s.branch)]);
+            match git::before_push(root, &sent).map(|()| push()) {
+                Ok(Ok(_)) => {
+                    rep.pushed = s.ahead;
                     git::after_push(root, &sent);
                 }
-                Err(e) => rep.waiting.push(format!("not published: {e}")),
+                Ok(Err(e)) => rep.waiting.push(format!("not published: {e}")),
+                Err(refused) => rep.waiting.push(refused),
             }
         }
     }
@@ -432,9 +439,8 @@ mod tests {
             sh(&tmp, &["config", k, v]);
         }
         sh(&tmp, &["commit", "-q", "--allow-empty", "-m", "start"]);
-        let first = fresh_safety_ref(&tmp);
-        sh(&tmp, &["update-ref", &first, "HEAD"]);
-        let second = fresh_safety_ref(&tmp);
+        let first = leave_safety_ref(&tmp).unwrap();
+        let second = leave_safety_ref(&tmp).unwrap();
         assert_ne!(first, second);
         assert!(second.starts_with(&first) || stamp_of(&second) > stamp_of(&first));
         let _ = std::fs::remove_dir_all(&tmp);
