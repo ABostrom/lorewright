@@ -264,8 +264,12 @@ pub struct Plan {
 
 /// Whether every part of a path is an ordinary name, and none is the git repository.
 fn plain_path(rel: &str) -> bool {
+    // On Windows a colon names a drive or a hidden stream; elsewhere notes have it in their names.
+    let drive = rel.as_bytes().get(1) == Some(&b':') && rel.as_bytes()[0].is_ascii_alphabetic();
     !rel.is_empty()
-        && !rel.contains(['\\', ':', '\0'])
+        && !drive
+        && !(cfg!(windows) && rel.contains(':'))
+        && !rel.contains(['\\', '\0'])
         && rel.split('/').all(|p| {
             // Windows drops dots and spaces at the end, and knows `.git` as `git~1` too.
             let name = p.trim_end_matches(['.', ' ']).to_ascii_lowercase();
@@ -1219,6 +1223,13 @@ mod tests {
             "GIT~1/config",
         ] {
             assert!(!plain_path(bad), "{bad}");
+        }
+        for colon in [
+            "Mill: a history.md",
+            "Places/Mill: a history.md",
+            "Mill.md:hidden",
+        ] {
+            assert_eq!(plain_path(colon), !cfg!(windows), "{colon}");
         }
     }
 
