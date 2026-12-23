@@ -600,37 +600,23 @@ enum Place {
     Heading(String),
 }
 
-fn place(text: &str, line: usize) -> Place {
-    let mut in_fm = lorewright_core::note::split_frontmatter(text).0.is_some();
-    let mut field = String::new();
-    let mut heading = String::new();
-    let mut fence = false;
-    for (k, l) in text.lines().enumerate().take(line) {
-        if in_fm {
-            if k > 0 && l.trim() == "---" {
-                in_fm = false;
-            } else if !l.starts_with([' ', '-', '\t'])
-                && let Some((f, _)) = l.split_once(':')
-            {
-                field = f.trim().to_string();
-            }
-            if k + 1 == line {
-                return Place::Field(field);
-            }
-            continue;
-        }
-        let t = l.trim();
-        if t.starts_with("```") {
-            fence = !fence;
-            continue;
-        }
-        if !fence && let Some(h) = t.strip_prefix('#').filter(|h| h.starts_with(['#', ' '])) {
-            heading = lorewright_core::note::plain_links(h.trim_start_matches('#').trim())
-                .replace("**", "")
-                .replace("__", "");
-        }
+/// Where a line is, and whether it is a heading itself.
+fn place(text: &str, line: usize) -> (Place, bool) {
+    let (fm, body) = lorewright_core::note::split_frontmatter(text);
+    // The body starts at the end of the `---` line.
+    let above = text[..text.len() - body.len()].matches('\n').count();
+    if fm.is_some() && line <= above + 1 {
+        let fields = text.lines().take(line).skip(1);
+        let field = fields
+            .filter(|l| !l.starts_with([' ', '-', '\t']))
+            .filter_map(|l| Some(l.split_once(':')?.0.trim()));
+        return (Place::Field(field.last().unwrap_or_default().to_string()), false);
     }
-    Place::Heading(heading)
+    let at = line - 1 - above;
+    let heads = lorewright_core::note::headings(body);
+    let own = heads.iter().take_while(|h| h.line <= at).last();
+    let name = own.map(walk::title).unwrap_or_default();
+    (Place::Heading(name), own.is_some_and(|h| h.has(at)))
 }
 
 /// How many near notes `find` offers when no line holds all the words.
@@ -694,14 +680,14 @@ fn run_find(cx: &CommandCx, args: &[String]) -> Res {
     for h in found.lines {
         let text =
             (texts.entry(h.note)).or_insert_with(|| v.read_file(&v.notes[h.note].rel).unwrap_or_default());
-        let at = place(text, h.line);
+        let (at, title) = place(text, h.line);
         if body_only && matches!(at, Place::Field(_)) {
             continue;
         }
         let raw = text.lines().nth(h.line - 1).unwrap_or("");
         let words = match at {
             Place::Field(_) => h.text.clone(),
-            Place::Heading(_) if raw.trim_start().starts_with('#') => "(the heading itself)".to_string(),
+            Place::Heading(_) if title => "(the heading itself)".to_string(),
             Place::Heading(_) => {
                 // The sentence round the first word asked for, when it can be found as written;
                 // else the search's own cut of the line.
@@ -727,12 +713,12 @@ fn run_find(cx: &CommandCx, args: &[String]) -> Res {
     if hits.is_empty() {
         for h in found.close {
             let text = v.read_file(&v.notes[h.note].rel).unwrap_or_default();
-            let heading = text.lines().nth(h.line - 1).is_some_and(|l| l.starts_with('#'));
-            let words = match heading {
+            let (at, title) = place(&text, h.line);
+            let words = match title {
                 true => "(the heading itself)".to_string(),
                 false => lorewright_core::search::readable(&h.text),
             };
-            close.push((h.note, h.line, place(&text, h.line), words));
+            close.push((h.note, h.line, at, words));
         }
     }
     if cx.json {
@@ -800,10 +786,15 @@ mod tests {
     #[test]
     fn place_names_the_field_or_heading() {
         let text = "---\nprovince: \"[[Vale]]\"\ntags:\n  - salt\n---\nIntro line.\n## The **Road**\nSalt carts pass.\n";
-        assert!(matches!(place(text, 2), Place::Field(f) if f == "province"));
-        assert!(matches!(place(text, 4), Place::Field(f) if f == "tags"));
-        assert!(matches!(place(text, 6), Place::Heading(h) if h.is_empty()));
-        assert!(matches!(place(text, 8), Place::Heading(h) if h == "The Road"));
+        assert!(matches!(place(text, 2).0, Place::Field(f) if f == "province"));
+        assert!(matches!(place(text, 4).0, Place::Field(f) if f == "tags"));
+        assert!(matches!(place(text, 6).0, Place::Heading(h) if h.is_empty()));
+        let under = "---\na: 1\n---\nThe Road\n---\nInn.\n";
+        for (line, title) in [(4, true), (5, true), (6, false)] {
+            let (at, own) = place(under, line);
+            assert!(matches!(at, Place::Heading(h) if h == "The Road") && own == title);
+        }
+        assert!(matches!(place(text, 8).0, Place::Heading(h) if h == "The Road"));
     }
 
     #[test]

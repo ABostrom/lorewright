@@ -242,7 +242,7 @@ impl Rule for BrokenHeading {
                 }
                 let there = known
                     .entry(to)
-                    .or_insert_with(|| headings_of(&vault.notes[to].body));
+                    .or_insert_with(|| headings(&vault.notes[to].body).into_iter().map(|h| h.1).collect());
                 if there.iter().any(|h| is_heading(&heading, h))
                     || has_anchor(&vault.notes[to].body, &heading)
                 {
@@ -259,20 +259,6 @@ impl Rule for BrokenHeading {
             }
         }
     }
-}
-
-/// A body's headings: `## Trade`, and a line of text underlined with `===` or `---`.
-fn headings_of(body: &str) -> Vec<String> {
-    let mut out: Vec<String> = headings(body).into_iter().map(|h| h.1).collect();
-    let lines: Vec<&str> = body.lines().map(str::trim).collect();
-    for pair in lines.windows(2) {
-        let (text, under) = (pair[0], pair[1]);
-        let line = under.len() > 1 && (under.bytes().all(|b| b == b'=') || under.bytes().all(|b| b == b'-'));
-        if line && !text.is_empty() {
-            out.push(text.to_string());
-        }
-    }
-    out
 }
 
 /// Whether the text marks a place of this name in HTML: `<a id="part">`, `<a name="part">`.

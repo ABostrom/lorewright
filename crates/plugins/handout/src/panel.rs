@@ -400,7 +400,14 @@ fn sheet(h: &Handout, style: &str, titled: bool) -> Node {
                 let t = l.trim();
                 t.len() > 2 && t.starts_with('*') && t.ends_with('*')
             });
-        let lines = para.lines().filter_map(|l| sketched(l.trim(), sign));
+        let heads = lorewright_core::note::headings(para);
+        let lines = para.lines().enumerate().filter_map(|(k, l)| {
+            match heads.iter().find(|h| h.lines > 1 && h.has(k)) {
+                Some(h) if h.line == k => Some(text(plain(&h.title())).style("heading3")),
+                Some(_) => None,
+                None => sketched(l.trim(), sign),
+            }
+        });
         out.push(column(lines).gap(0.).align(if sign { "end" } else { align }));
     }
     card(out)

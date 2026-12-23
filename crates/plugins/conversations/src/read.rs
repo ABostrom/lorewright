@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 
-use lorewright_core::note::{plain_links, prose_lines, wikilinks_whole};
+use lorewright_core::note::{headings, plain_links, prose_lines, wikilinks_whole};
 
 /// What the part before the first heading is called.
 const START: &str = "Start";
@@ -106,8 +106,17 @@ pub fn read(stem: &str, body: &str, talks: impl Fn(&str) -> bool) -> Script {
     let mut comment = false;
     // The last line said, while nothing but its own words and what it tells has followed.
     let mut open = false;
+    // Headings underlined with `===` or `---`. Dashes under what somebody says are only a line.
+    let underlined: Vec<_> = headings(body)
+        .into_iter()
+        .filter(|h| h.lines == 2 && speech(h.text).is_none() && field(h.text).is_none())
+        .collect();
     for l in prose_lines(body) {
         let text = l.text.trim();
+        let under = underlined.iter().find(|h| h.has(l.number - 1));
+        if under.is_some_and(|h| h.line + 1 == l.number - 1) {
+            continue;
+        }
         let marks = text.matches("%%").count();
         if comment || text.starts_with("%%") {
             comment ^= marks % 2 == 1;
@@ -118,7 +127,7 @@ pub fn read(stem: &str, body: &str, talks: impl Fn(&str) -> bool) -> Script {
             open = false;
             continue;
         }
-        if let Some((level, heading)) = heading(text) {
+        if let Some((level, heading)) = under.map(|h| (h.level, h.text)).or_else(|| heading(text)) {
             open = false;
             // The first `# Heading` is the note's title.
             if level > 1 || parts.len() > 1 {
@@ -402,6 +411,15 @@ mod tests {
         ] {
             assert!(speech(not).is_none(), "{not}");
         }
+    }
+
+    #[test]
+    fn an_underlined_heading_is_a_part() {
+        let body = "**Wren:** Hello.\n---\n\nThe cellar\n---\n**Hob:** Quiet.\n";
+        let script = read("Talk", body, |_| false);
+        let parts: Vec<_> = (script.parts.iter()).map(|p| (p.name.as_str(), p.line)).collect();
+        assert_eq!(parts, [(START, 0), ("The cellar", 4)]);
+        assert!(matches!(&script.parts[1].steps[..], [Step::Say(_)]));
     }
 
     #[test]

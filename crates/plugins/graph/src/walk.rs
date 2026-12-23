@@ -124,12 +124,20 @@ impl Hop {
     }
 }
 
+/// A heading's words, without links and marks.
+pub fn title(h: &lorewright_core::note::Heading) -> String {
+    plain_links(&h.title()).replace("**", "").replace("__", "")
+}
+
 /// The sentence in `from`'s text that links to `to`, with the heading it sits under:
 /// `History: …fled into the Aurora Forest…`.
 pub fn quote(v: &Vault, from: usize, to: usize) -> Option<String> {
     let mut heading = String::new();
     let mut fence = false;
-    for line in v.notes[from].body.lines() {
+    let body = &v.notes[from].body;
+    let mut heads = lorewright_core::note::headings(body).into_iter().peekable();
+    let mut below = 0;
+    for (k, line) in body.lines().enumerate() {
         let t = line.trim();
         if t.starts_with("```") {
             fence = !fence;
@@ -138,13 +146,14 @@ pub fn quote(v: &Vault, from: usize, to: usize) -> Option<String> {
         if fence || t.starts_with("%%") {
             continue;
         }
-        if let Some(h) = t.strip_prefix('#').filter(|h| h.starts_with(['#', ' '])) {
-            heading = plain_links(h.trim_start_matches('#').trim())
-                .replace("**", "")
-                .replace("__", "");
-            if !hits(v, t, to).is_empty() {
+        if let Some(h) = heads.next_if(|h| h.line <= k) {
+            below = h.line + h.lines;
+            heading = title(&h);
+            if h.text.lines().any(|t| !hits(v, t, to).is_empty()) {
                 return Some(format!("heading: {heading}"));
             }
+        }
+        if k < below {
             continue;
         }
         if let Some(&at) = hits(v, line, to).first() {

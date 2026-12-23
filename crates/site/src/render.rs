@@ -131,21 +131,11 @@ fn markdown(md: &str) -> String {
 /// The body without its `# Title` line when that is the note's own name and the first heading:
 /// the page already shows the name above the text.
 pub fn without_title(md: &str, name: &str) -> String {
-    let mut fenced = false;
-    let mut at = 0;
-    for line in md.split_inclusive('\n') {
-        let t = line.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fenced = !fenced;
-        } else if !fenced && t.starts_with('#') {
-            if let Some(title) = t.strip_prefix("# ")
-                && title.trim().eq_ignore_ascii_case(name.trim())
-            {
-                return format!("{}{}", &md[..at], &md[at + line.len()..]);
-            }
-            break;
-        }
-        at += line.len();
+    let first = lorewright_core::note::headings(md).into_iter().next();
+    if let Some(h) = first.filter(|h| h.level == 1 && h.title().eq_ignore_ascii_case(name.trim())) {
+        let own = |(k, _): &(usize, &str)| !h.has(*k);
+        let lines = md.split_inclusive('\n').enumerate().filter(own);
+        return lines.map(|(_, l)| l).collect();
     }
     md.to_string()
 }
@@ -353,6 +343,7 @@ mod tests {
             without_title("%% map %%\n# Greyvale\nText\n# Greyvale\n", "Greyvale"),
             "%% map %%\nText\n# Greyvale\n"
         );
+        assert_eq!(without_title("Greyvale\n===\nText\n", "Greyvale"), "Text\n");
         assert_eq!(
             without_title("## Other\n# Greyvale\n", "Greyvale"),
             "## Other\n# Greyvale\n"

@@ -1347,27 +1347,15 @@ pub enum Write {
 
 /// A body's headings: (level, text, first line, line count of the section).
 pub fn headings(body: &str) -> Vec<(usize, String, usize, usize)> {
-    let lines: Vec<&str> = body.lines().collect();
-    let mut out: Vec<(usize, String, usize, usize)> = Vec::new();
-    let mut fence = false;
-    for (i, l) in lines.iter().enumerate() {
-        if l.trim_start().starts_with("```") {
-            fence = !fence;
-        }
-        if fence {
-            continue;
-        }
-        let level = l.chars().take_while(|&c| c == '#').count();
-        if (1..=6).contains(&level) && l[level..].starts_with(' ') {
-            out.push((level, l[level..].trim().to_string(), i, 0));
-        }
-    }
+    let all = crate::note::headings(body).into_iter();
+    let mut out: Vec<_> = all.map(|h| (h.level, h.title(), h.line, 0)).collect();
+    let lines = body.lines().count();
     for k in 0..out.len() {
         let end = out[k + 1..]
             .iter()
             .find(|h| h.0 <= out[k].0)
             .map(|h| h.2)
-            .unwrap_or(lines.len());
+            .unwrap_or(lines);
         out[k].3 = end - out[k].2;
     }
     out
@@ -1395,21 +1383,24 @@ pub fn section_edit(body: &str, heading: Option<&str>, text: &str, mode: Write) 
         let sep = if trimmed.is_empty() { "" } else { "\n\n" };
         return format!("{trimmed}{sep}{} {want}\n{text}\n", "#".repeat(level));
     };
+    // Its text starts below the heading, and below the line under that when it is underlined.
+    let own = crate::note::headings(body).into_iter().find(|h| h.line == at);
+    let text_at = at + own.map_or(1, |h| h.lines);
     // The section's own lines, without the blank lines that close it.
     let mut end = at + len;
-    while end > at + 1 && lines[end - 1].trim().is_empty() {
+    while end > text_at && lines[end - 1].trim().is_empty() {
         end -= 1;
     }
-    let mut out: Vec<String> = lines[..=at].iter().map(|l| l.to_string()).collect();
+    let mut out: Vec<String> = lines[..text_at].iter().map(|l| l.to_string()).collect();
     if mode == Write::Append {
-        out.extend(lines[at + 1..end].iter().map(|l| l.to_string()));
+        out.extend(lines[text_at..end].iter().map(|l| l.to_string()));
         // A new paragraph after a paragraph; a list item straight after the list.
         let item = |l: &str| {
             ["- ", "* ", "+ ", "| "]
                 .iter()
                 .any(|p| l.trim_start().starts_with(p))
         };
-        if end > at + 1 && !(item(lines[end - 1]) && item(text)) {
+        if end > text_at && !(item(lines[end - 1]) && item(text)) {
             out.push(String::new());
         }
     }
@@ -1534,6 +1525,16 @@ mod tests {
             "## Allies\nx\n"
         );
         assert_eq!(section_edit(body, None, "All new.", Write::Replace), "All new.\n");
+        // An underlined heading keeps its line.
+        let u = "Trade\n-----\nWool.\n\nLand\n----\nHills.\n";
+        assert_eq!(
+            section_edit(u, Some("trade"), "Salt.", Write::Replace),
+            "Trade\n-----\nSalt.\n\nLand\n----\nHills.\n"
+        );
+        assert!(
+            section_edit(u, Some("Trade"), "Salt.", Write::Append)
+                .starts_with("Trade\n-----\nWool.\n\nSalt.\n\nLand")
+        );
         // A heading inside a code fence is not a section.
         let f = "## A\n```\n## B\n```\n";
         assert!(section_edit(f, Some("B"), "x", Write::Replace).ends_with("```\n\n## B\nx\n"));

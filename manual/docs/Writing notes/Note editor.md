@@ -48,8 +48,9 @@ The open note, in one of four modes (**Ctrl E** cycles them):
   ([[Spelling]]).
 - **Edits from elsewhere**: when the file changes on disk (Obsidian, git, the command line), the
   editor shows the new text and your cursor keeps its place.
-- **Edits from elsewhere while you type**: your typing stays, and a bar over the note asks which text
-  to keep. **Keep mine** saves yours over the file's (**Ctrl Alt Z** brings the file's back); **Take
+- **Edits from elsewhere while you type**: changes in different places are put together, and a note
+  that a command renames is followed. When both changed the same words, your typing stays, and a bar
+  over the note asks which text to keep. **Keep mine** saves yours over the file's (**Ctrl Alt Z** brings the file's back); **Take
   the file's** drops yours. Nothing is saved to that note until you choose, and the bottom bar says
   so if you go elsewhere. The choice is still there after a restart.
 - **Slow plugins** never hold up your typing. One that wants a say in a save gets a second; after

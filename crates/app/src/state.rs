@@ -13,7 +13,7 @@ pub mod drafts;
 mod saves;
 
 pub use changes::{Change, Made, Stopped};
-pub use saves::{find_again, name_of};
+pub use saves::name_of;
 
 pub enum LoreEvent {
     /// A vault was opened (or reopened): everything should rebuild.
@@ -84,6 +84,8 @@ pub struct Lore {
     drafts: drafts::Drafts,
     /// Some of it couldn't be written and is kept beside the journal.
     drafts_kept: bool,
+    /// The files changed again while the vault was being read, so it has to be read once more.
+    behind: bool,
     /// How many saves were started, to tell them apart.
     saves: u64,
     /// Told when no save is under way any more.
@@ -132,6 +134,7 @@ impl Lore {
             journal: None,
             drafts: Default::default(),
             drafts_kept: false,
+            behind: false,
             saves: 0,
             waiting: Vec::new(),
             running: Default::default(),
@@ -499,7 +502,7 @@ impl Lore {
         if let Some(what) = lorewright_core::tx::take_back_unfinished(&root) {
             self.say(what, cx);
         }
-        match Vault::open(&root) {
+        match self.read_vault(&root, keep.as_ref()) {
             Ok(v) => {
                 // Back and forward survive the reload: carry the history over by path, dropping
                 // notes that are gone. Indexes shift when notes come and go, so never reuse one.
@@ -512,7 +515,7 @@ impl Lore {
                 let mut history = Vec::new();
                 let mut pos = 0;
                 for (k, &i) in self.history.iter().enumerate() {
-                    if let Some(j) = rel_of(i).and_then(|r| v.index_of(&r))
+                    if let Some(j) = rel_of(i).and_then(|r| self.where_now(&v, &r))
                         && history.last() != Some(&j)
                     {
                         history.push(j);
@@ -522,11 +525,12 @@ impl Lore {
                     }
                 }
                 // Deleted under someone's typing: stay there, on no note, until that is settled.
-                let gone = keep
-                    .as_ref()
-                    .is_some_and(|rel| self.drafts.contains_key(rel) && find_again(&v, rel).is_none());
+                let gone = keep.as_ref().is_some_and(|rel| {
+                    let settled = !self.drafts.contains_key(rel) && !self.on_its_way(rel);
+                    !settled && self.where_now(&v, rel).is_none()
+                });
                 let here = keep
-                    .and_then(|rel| find_again(&v, &rel))
+                    .and_then(|rel| self.where_now(&v, &rel))
                     .or_else(|| pos.checked_sub(1).and_then(|p| history.get(p).copied()))
                     .or_else(|| {
                         v.notes
@@ -568,17 +572,26 @@ impl Lore {
         self.watcher = crate::watch::Watch::start(&self.root().unwrap());
     }
 
+    /// A note was not where the vault as it was read has it: read it again soon.
+    pub fn read_again(&mut self) {
+        self.behind = true;
+    }
+
     /// Called on a timer: reload if another program changed the vault. A file that says what we
     /// last wrote to it is our own doing, however recent.
     pub fn poll_outside_changes(&mut self, cx: &mut Context<Self>) {
         let (Some(w), Some(root)) = (&self.watcher, self.root()) else {
             return;
         };
+        // Read half way through a rename, a note would seem to be gone. Its news is still there next time.
+        if self.journal.as_ref().is_some_and(Journal::being_written) {
+            return;
+        }
         let ours = |f: &String| {
             let print = self.ours.get(f);
             print.is_some() && print == print_of(&root.join(f)).ok().as_ref()
         };
-        if !w.take().iter().all(ours) {
+        if !w.take().iter().all(ours) || self.behind {
             self.reload_here(cx);
         }
     }
