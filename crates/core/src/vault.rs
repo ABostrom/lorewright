@@ -811,6 +811,7 @@ impl<'a> Names<'a> {
             return Vec::new();
         }
         let (m, allowed) = (marks(&w), (w.len() / 4).clamp(1, 3));
+        let want = Pattern::new(&w);
         let mut near: Vec<(usize, usize)> = Vec::new();
         for (i, k) in self.0.iter().enumerate() {
             if k.letters.len().abs_diff(w.len()) > allowed
@@ -818,13 +819,79 @@ impl<'a> Names<'a> {
             {
                 continue;
             }
-            let d = edit_distance(&k.letters, &w);
-            if d <= allowed {
+            if let Some(d) = want.within(&k.letters, allowed) {
                 near.push((d, i));
             }
         }
         near.sort_unstable();
         near.into_iter().take(most).map(|(_, i)| i).collect()
+    }
+}
+
+/// A name to compare with many others. Its letters are the bits of a number, so that a whole column of the
+/// table [`edit_distance`] fills in is worked out at once (Hyyrö's bit-parallel method, 2003).
+struct Pattern<'a> {
+    letters: &'a [char],
+    /// Where each letter stands in the name, a bit for each place.
+    ascii: [u64; 128],
+    others: Vec<(char, u64)>,
+}
+
+impl<'a> Pattern<'a> {
+    fn new(letters: &'a [char]) -> Self {
+        let (mut ascii, mut others) = ([0; 128], Vec::<(char, u64)>::new());
+        for (i, &c) in letters.iter().enumerate().take(64) {
+            let bit = 1 << i;
+            if c.is_ascii() {
+                ascii[c as usize] |= bit;
+            } else if let Some((_, places)) = others.iter_mut().find(|(o, _)| *o == c) {
+                *places |= bit;
+            } else {
+                others.push((c, bit));
+            }
+        }
+        Pattern {
+            letters,
+            ascii,
+            others,
+        }
+    }
+
+    fn places(&self, c: char) -> u64 {
+        match self.ascii.get(c as usize) {
+            Some(places) => *places,
+            None => self.others.iter().find(|(o, _)| *o == c).map_or(0, |(_, p)| *p),
+        }
+    }
+
+    /// The [`edit_distance`] to `other`, where it is `most` or less.
+    fn within(&self, other: &[char], most: usize) -> Option<usize> {
+        let len = self.letters.len();
+        if len == 0 || len > 64 {
+            return Some(edit_distance(other, self.letters)).filter(|d| *d <= most);
+        }
+        let last = 1u64 << (len - 1);
+        // Where the column goes up or down by one from one row to the next.
+        let (mut up, mut down) = (!0u64, 0u64);
+        let (mut same, mut before) = (0u64, 0u64);
+        let mut d = len;
+        for (i, &c) in other.iter().enumerate() {
+            let here = self.places(c);
+            let swapped = ((!same & here) << 1) & before;
+            same = ((here & up).wrapping_add(up) ^ up) | here | down | swapped;
+            let (right_up, right_down) = (down | !(same | up), same & up);
+            d += usize::from(right_up & last != 0);
+            d -= usize::from(right_down & last != 0);
+            // Each letter left can bring it down by one at most.
+            if d > most + (other.len() - i - 1) {
+                return None;
+            }
+            let right_up = (right_up << 1) | 1;
+            up = (right_down << 1) | !(same | right_up);
+            down = right_up & same;
+            before = here;
+        }
+        (d <= most).then_some(d)
     }
 }
 
@@ -866,7 +933,45 @@ impl Vault {
 
 #[cfg(test)]
 mod closest_tests {
-    use super::closest;
+    use super::{Pattern, closest, edit_distance};
+
+    #[test]
+    fn the_quick_distance_is_the_plain_one() {
+        // Every pair of words of up to five letters out of three, one of them not ASCII.
+        let mut words: Vec<Vec<char>> = vec![Vec::new()];
+        let mut from = 0;
+        for _ in 0..5 {
+            let to = words.len();
+            for i in from..to {
+                for c in ['a', 'b', 'é'] {
+                    words.push(words[i].iter().copied().chain([c]).collect());
+                }
+            }
+            from = to;
+        }
+        // And at the most letters a number has bits for, and past it.
+        let slips = |len: usize| {
+            let long: Vec<char> = ('a'..='z').cycle().take(len).collect();
+            let (mut swapped, mut short, mut wrong) = (long.clone(), long.clone(), long.clone());
+            swapped.swap(len - 2, len - 1);
+            short.remove(0);
+            wrong[len - 1] = 'é';
+            [long, swapped, short, wrong]
+        };
+        let long: Vec<Vec<char>> = [63, 64, 65].into_iter().flat_map(slips).collect();
+        for set in [&words, &long] {
+            for a in set {
+                let pattern = Pattern::new(a);
+                for b in set {
+                    let plain = edit_distance(b, a);
+                    for most in 0..4 {
+                        let want = (plain <= most).then_some(plain);
+                        assert_eq!(pattern.within(b, most), want, "{a:?} {b:?}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn did_you_mean() {
