@@ -50,6 +50,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
+/// A file's text, whichever line ends this machine's git gives it.
+fn read(file: &Path) -> String {
+    std::fs::read_to_string(file).unwrap().replace("\r\n", "\n")
+}
+
 /// A vault with one note, its remote, somebody else's clone, and the packaged panel open on it.
 struct Desk {
     tmp: tempfile::TempDir,
@@ -172,7 +177,7 @@ fn a_conflict_waits_and_loses_nothing() {
     assert_eq!(desk.commits(), ["Edit Kell", "Start"]);
     assert_eq!(desk.published(), "2", "only theirs");
     let kell = desk.root.join("docs/Kell.md");
-    assert_eq!(std::fs::read_to_string(&kell).unwrap(), "A brook.\n");
+    assert_eq!(read(&kell), "A brook.\n");
     assert!(desk.is_tidy());
 
     // What is written while it waits is kept too.
@@ -226,13 +231,13 @@ fn a_clash_is_settled_and_chosen_again() {
     let done = desk.run("settle", &serde_json::to_string(&ask).unwrap()).unwrap();
     assert!(done.line.contains("settled 1"), "{}", done.line);
     let kell = desk.root.join("docs/Kell.md");
-    assert_eq!(std::fs::read_to_string(&kell).unwrap(), "A brook.\n\nA lake.\n");
+    assert_eq!(read(&kell), "A brook.\n\nA lake.\n");
     assert!(desk.is_tidy() && live::state(&desk.root).clashing.is_none());
     assert_eq!(desk.published(), "4");
 
     let again = serde_json::to_string(&choice(Pick::Theirs)).unwrap();
     desk.run("again", &again).unwrap();
-    assert_eq!(std::fs::read_to_string(&kell).unwrap(), "A lake.\n");
+    assert_eq!(read(&kell), "A lake.\n");
     let found = desk.clashes();
     assert!(found.files.is_empty());
     assert_eq!(found.settled[0].picks, [Pick::Theirs]);

@@ -44,5 +44,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p lorewright-core -p lorewright --no-fail-fast
+      - run: cargo test -p lorewright-core -p lorewright-sync -p lorewright-publish -p lorewright --no-fail-fast
+      # Sync as the app has it, through its plugins.
+      - run: cargo test -p lorewright-sync-plugin --lib --test packaged_panel

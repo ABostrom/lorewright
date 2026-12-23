@@ -31,7 +31,7 @@ Global flags: `--json` (machine-readable), `--dry-run` (print the diff, write no
 
 The skill lists the commands this vault's plugins add, so run `agents --write` again
 after switching or installing plugins. With `--json`, a failed command prints
-`{"error": "..."}` on stderr. Exit codes: `0` done, `1` a change refused or `check` found anything (warnings too),
+`{"error": "..."}` on stderr. Exit codes: `0` done, `1` a change refused, `check` found anything (warnings too), or `sync` couldn't pull or push,
 `2` the command failed.
 
 A plugin command's `--help` comes from its `Command::help` (`about` is `"<args>: what it does"`).

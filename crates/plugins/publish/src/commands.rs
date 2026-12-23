@@ -46,7 +46,7 @@ pub fn all() -> Vec<Command> {
                 "  -m, --message m    the commit message (default: one naming the files)\n",
                 "  --no-push          only bring changes in; don't push\n",
                 "  --refs             list the safety refs left before changes came in, instead of syncing\n",
-                "Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref under refs/lorewright/before-sync/), commits the files named, and pushes if the checker finds no errors. Never forces.\n",
+                "Moves stale git locks aside, fetches, pulls if behind (leaving a safety ref under refs/lorewright/before-sync/), commits the files named, and pushes if the checker finds no errors. Never forces. Exits 1 if something couldn't be pulled, committed or pushed; being offline isn't that.\n",
                 "Examples:\n",
                 "  lorewright sync -m \"Notes from session 4\" docs/Places/Millford.md\n",
                 "  lorewright sync --no-push\n",
@@ -58,7 +58,7 @@ pub fn all() -> Vec<Command> {
                 "Options:\n",
                 "  --mine             keep this side's version of everything not named\n",
                 "  --theirs           take the other side's version of everything not named\n",
-                "Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history.\n",
+                "Without arguments, lists the conflicts, with both versions of each spot. Nothing changes until every spot has a pick; then all is merged in one commit and pushed. Other changes are merged either way. A safety ref is left first, and both versions stay in git's history. Exits 1 if it couldn't be pushed.\n",
                 "Examples:\n",
                 "  lorewright settle\n",
                 "  lorewright settle Millford=mine,both \"Lark's Rest=theirs\"\n",
@@ -431,6 +431,7 @@ fn run_sync(cx: &CommandCx, args: &[String]) -> Result<String, String> {
         push: !w.flags.iter().any(|f| f == "--no-push"),
     };
     let rep = ask(cx, &api::ROUND, round)?;
+    tell_scripts(cx, &rep);
     if cx.json {
         return serde_json::to_string(&rep).map_err(|e| e.to_string());
     }
@@ -493,6 +494,7 @@ fn run_settle(cx: &CommandCx, args: &[String]) -> Result<String, String> {
     };
     let choices = open.iter().map(choice).collect::<Result<_, String>>()?;
     let rep = ask(cx, &api::SETTLE, Settle { choices })?;
+    tell_scripts(cx, &rep);
     if cx.json {
         return serde_json::to_string(&rep).map_err(|e| e.to_string());
     }
@@ -542,6 +544,13 @@ fn list_clashes(cx: &CommandCx, open: &[Clash]) -> Result<String, String> {
 }
 
 /// A round in a line, and where to go back to.
+/// A script reads the exit code: 1 when something couldn't come in or go out.
+fn tell_scripts(cx: &CommandCx, rep: &Report) {
+    if !rep.waiting.is_empty() {
+        cx.exit.set(1);
+    }
+}
+
 fn said(rep: &Report) -> String {
     let mut out = rep.line();
     if let Some(r) = &rep.safety_ref {
