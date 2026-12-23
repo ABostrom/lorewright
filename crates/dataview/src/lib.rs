@@ -189,10 +189,7 @@ fn draw_at(md: &str, world: &World, live: &[LiveBlock], reader: Trust) -> String
                 let shown = match live.iter().find(|b| b.lang.eq_ignore_ascii_case(&lang)) {
                     Some(b) => crash::catch(|| (b.draw)(world.vault, reader, world.this, &code))
                         .unwrap_or_else(|_| Err("the plugin that draws it crashed".into()))
-                        .map(|md| match md.trim().is_empty() {
-                            true => run::NOTHING.to_string(),
-                            false => without_kept(&md, world),
-                        })
+                        .map(|md| without_kept(&md, world))
                         .unwrap_or_else(|why| trouble(&format!("This {lang}"), &why, whole, before)),
                     None => match lang.as_str() {
                         "dataviewjs" => Err(

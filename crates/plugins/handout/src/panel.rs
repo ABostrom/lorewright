@@ -388,7 +388,8 @@ fn sheet(h: &Handout, style: &str, titled: bool) -> Node {
         let title = text(h.name.as_str()).style("heading1");
         out.push(column([title]).align("center"));
     }
-    let paras: Vec<&str> = (h.text.split("\n\n").map(str::trim))
+    let text_of_it = lorewright_drawing::in_words(&h.text);
+    let paras: Vec<&str> = (text_of_it.split("\n\n").map(str::trim))
         .filter(|p| !p.is_empty())
         .collect();
     let last = paras.len().saturating_sub(1);

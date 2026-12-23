@@ -203,6 +203,8 @@ pub fn handle(at: Point) -> Shape {
 /// A canvas showing `from..to` of its own units to start with: all of it, in proportion, and again
 /// whenever the panel changes size until the user pans or zooms. `max-scale`: that first view
 /// shows no unit larger than this many pixels, so a few cards aren't blown up to fill the panel.
+/// `fit`: as tall as `from..to` comes out at the width there is, rather than all the height it can get, for a
+/// picture in a note; where that would make it too small to read, it scrolls sideways.
 /// Another `from..to` in a later tree moves nothing; ask with [`crate::Cx::show`].
 ///
 /// Its props: `zoom` says which axes the wheel zooms (`both`, `x`, `y`, `none`); with one, the other

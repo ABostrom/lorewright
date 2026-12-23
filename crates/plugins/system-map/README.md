@@ -45,6 +45,20 @@ before anything is done for it, and the two link fields can be used on a page of
 A page that is `part_of` a system but isn't one itself is listed as one of its pages, and the system is
 marked when that page falls behind.
 
+## In a note
+
+A `system-map` block shows the map in a note, live in the app and as a picture on the website. In the note of a
+system, `near: 1` is what it uses and what uses it. For that in every system's note, put this in
+`.types/system.toml`:
+
+```toml
+name = "system"
+
+[[views]]
+title = "What it touches"
+system-map = "near: 1"
+```
+
 ## In the app
 
 **System map** draws it all. Point at a system to light up what it uses and what uses it. Click one to

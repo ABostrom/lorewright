@@ -18,7 +18,7 @@ traits:
 summary: Branching conversations as notes, with who hears each line and what they learn from it
 covers:
   - crates/plugins/conversations/**
-verified_at: ba1b71023786a0a86e655228585dec8081bf27e9
+verified_at: 3ef7d224de47fbeadfb12c9c45dd79045c748d98
 ---
 # Conversations
 
@@ -97,6 +97,8 @@ or something false and green for the truth. **Script** shows the same from top t
 - Somebody new who speaks is added to `present`. For people who come and go, write `enters::`, `leaves::` and `listens::` lines in the note.
 
 It changes only the lines you change, and Ctrl Z takes each change back.
+
+Another note, such as the place it happens in, can show the board as well ([[Conversation blocks]]).
 
 ## On the command line
 

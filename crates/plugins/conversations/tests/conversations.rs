@@ -6,8 +6,10 @@ use std::path::Path;
 use lorewright_conversations::CONVERSATIONS;
 use lorewright_core::visibility::{Trust, cut};
 use lorewright_core::{Schema, Vault, check};
+use lorewright_dataview::Reader;
+use lorewright_drawing::Drawing;
 use lorewright_knowledge::KNOWLEDGE;
-use lorewright_panel::{Driver, Request};
+use lorewright_panel::{Click, Driver, Event, Props, Request, Saved};
 use lorewright_plugin::{CommandCx, Plugin, Plugins, Settings};
 use serde_json::Value as Json;
 
@@ -621,5 +623,170 @@ fn with_none_open_it_lists_them_and_starts_one() {
             schema(),
         );
         assert!(again.shows("Salt Talk") && again.shows("1 part · 0 lines · 1 ending"));
+    });
+}
+
+/// The panel in a note, as a block that says this.
+fn block(w: &World, note: &str, says: &str) -> Driver {
+    let spec = CONVERSATIONS.panels().remove(0);
+    let schema = Schema::load(&w.root().join(".types")).unwrap();
+    let shared = Props::new()
+        .with("block", says)
+        .with("note", format!("{note}.md"));
+    let vault = Vault::open(w.root()).unwrap();
+    Driver::reopen(spec.make, Saved::default().with(shared), vault, Some(schema))
+}
+
+#[test]
+fn a_block_shows_a_conversation_in_a_note() {
+    let w = supper();
+    w.on(vec![&KNOWLEDGE, &CONVERSATIONS], |_, _| {
+        let mut d = block(&w, "Carrow Top", "note: \"[[The Memorial Supper]]\"");
+        assert!(
+            d.shows("The Memorial Supper") && d.shows("4 parts · 8 lines · 1 ending"),
+            "{:?}",
+            d.words()
+        );
+        // Another note opened, it still shows its own.
+        d.open_note("Wren Marrin");
+        let line = key(&d, "My grandfather's");
+        assert!(d.find("tab").is_some() && !d.shows("Hear it as"));
+        // What is known of a line is under it, and it is edited there.
+        d.click_shape("board", &line);
+        assert!(d.shows("Edit"), "{:?}", d.words());
+        d.send(Event::Clicked(Click::on("board").shape(&line).count(2)));
+        d.typing("form:words", "The oak was sound, by his own books.");
+        d.send(Event::dismissed("form"));
+        assert!(d.find("form:words").is_some(), "what was typed is kept");
+        d.click("cancel");
+        assert!(d.find("form:words").is_none());
+        d.asked();
+        d.click("tab");
+        assert!(matches!(&d.asked()[..], [Request::Hand { to, query }]
+                if to == "conversations.board" && query == "path == \"The Memorial Supper.md\""));
+        let mut whole = board(&w);
+        whole.open_note("Carrow Top");
+        whole.send(Event::Query("path == \"The Memorial Supper.md\"".into()));
+        assert!(whole.shows("The Memorial Supper"));
+
+        // In the conversation's own note it needn't be named.
+        let d = block(&w, "The Memorial Supper", "as: Wren\nshow: script");
+        assert!(
+            d.shows("Can't be heard") && !d.shows("Have those books"),
+            "{:?}",
+            d.words()
+        );
+        for (says, why) in [
+            ("", "say which conversation"),
+            ("note: Nothing", "no conversation called"),
+            ("note: Wren Marrin", "isn't a conversation"),
+            ("note: The Memorial Supper\nas: Nobody", "is nobody in"),
+            ("where: x == y", "no key “where”"),
+        ] {
+            let d = block(&w, "Carrow Top", says);
+            assert!(
+                d.words().iter().any(|t| t.contains(why)),
+                "{says}: {:?}",
+                d.words()
+            );
+        }
+    });
+}
+
+/// All that readers trusted this far get for a block in the note on Carrow Top.
+fn printed(v: &Vault, reader: Trust, says: &str) -> String {
+    let at = v.index_of("Carrow Top.md");
+    let md = Reader::new(v, reader).draw(&format!("```conversation\n{says}\n```\n"), at);
+    let code = md.lines().find(|l| l.starts_with("{\"w\""));
+    match code.and_then(Drawing::read) {
+        Some(d) => {
+            let words = d.shapes.iter().flat_map(|s| [s.text.as_str(), s.key.as_str()]);
+            let words: Vec<&str> = words
+                .chain([d.about.as_str()])
+                .filter(|t| !t.is_empty())
+                .collect();
+            words.join("\n")
+        }
+        None => md,
+    }
+}
+
+#[test]
+fn a_page_tells_no_more_of_a_conversation_than_its_own_does() {
+    const BLOCK: &str = "note: The Memorial Supper";
+    let hidden = supper();
+    hidden.on(vec![&KNOWLEDGE, &CONVERSATIONS], |v, _| {
+        let all = printed(v, Trust::Full, BLOCK);
+        for shown in [
+            "The travellers, hidden",
+            "The gate was rotten · lie",
+            "note:The Memorial Supper",
+        ] {
+            assert!(all.contains(shown), "{shown}: {all}");
+        }
+        // One that isn't published isn't there for anybody else, and nothing says that there is one.
+        for reader in [Trust::Public, Trust::Shared] {
+            for says in [BLOCK, "note: The Memorial Supper\nas: Wren", "note: Carrow Top"] {
+                let seen = printed(v, reader, says);
+                assert!(
+                    !seen.contains("Supper") && !seen.contains("conversation"),
+                    "{seen}"
+                );
+            }
+        }
+    });
+
+    let text = SUPPER
+        .replace("publish: false\n", "")
+        .replace(
+            "  - \"[[Wren Marrin]]\"\n",
+            "  - \"[[Wren Marrin]]\"\n  - \"[[The Spy]]\"\n",
+        )
+        .replace(
+            "leaves:: Tobias\n",
+            "leaves:: Tobias\n\nleaves:: The travellers\n",
+        )
+        + "\n- [[Her confession]]\n";
+    let confession =
+        "---\ncomponents: [conversation]\npublish: false\n---\n## Alone\n\n**Linnet:** It was me.\n";
+    let spy = "---\ncomponents: [person]\npublish: false\n---\n";
+    let open = World::with(&[
+        ("The Memorial Supper", &text),
+        ("The Spy", spy),
+        ("Her confession", confession),
+    ]);
+    open.on(vec![&KNOWLEDGE, &CONVERSATIONS], |v, _| {
+        let secrets = [
+            "travellers",
+            "record room",
+            "rotten ",
+            "lie",
+            "Spy",
+            "confession",
+            "paid",
+            "oak was sound\n",
+        ];
+        let all = printed(v, Trust::Full, BLOCK);
+        for s in ["travellers", "record", "lie", "Spy", "confession"] {
+            assert!(all.contains(s), "{s}: {all}");
+        }
+        for says in [
+            BLOCK.to_string(),
+            format!("{BLOCK}\nshow: script"),
+            format!("{BLOCK}\nas: Linnet"),
+        ] {
+            for reader in [Trust::Public, Trust::Shared] {
+                let seen = printed(v, reader, &says);
+                assert!(seen.contains("Then we drink to him as well."), "{seen}");
+                assert!(seen.contains("Tobias"), "{seen}");
+                let told: Vec<&str> = (secrets.into_iter())
+                    .filter(|s| seen.replace("To those the rotten oak", "").contains(s))
+                    .collect();
+                assert!(told.is_empty(), "{told:?} in {seen}");
+            }
+        }
+        // Nor is it given away by asking as somebody who isn't said to be there.
+        let seen = printed(v, Trust::Public, &format!("{BLOCK}\nas: The travellers"));
+        assert!(!seen.contains("travellers"), "{seen}");
     });
 }

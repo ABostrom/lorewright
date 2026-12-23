@@ -735,7 +735,9 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-drawing",
+ "lorewright-fields",
  "lorewright-knowledge-api",
+ "lorewright-note-block",
  "lorewright-panel",
  "lorewright-parts",
  "lorewright-plugin",
@@ -867,6 +869,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-dataview",
+ "lorewright-drawing",
  "lorewright-handout-api",
  "lorewright-map-api",
  "lorewright-panel",
@@ -1173,6 +1176,7 @@ dependencies = [
  "lorewright-core",
  "lorewright-drawing",
  "lorewright-fields",
+ "lorewright-note-block",
  "lorewright-panel",
  "lorewright-parts",
  "lorewright-plugin",
