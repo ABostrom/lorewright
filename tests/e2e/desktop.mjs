@@ -188,7 +188,7 @@ await test("checks in the background when files change outside the app", async (
   await waitFor("No problems");
   // As another program would: a link to a note that isn't there, then mended again.
   writeFileSync(file, `${text}\nSee [[Nowhere at all]].\n`);
-  await waitFor("1 problems", 10000);
+  await waitFor("1 problem", 10000);
   writeFileSync(file, text);
   await waitFor("No problems", 10000);
 });

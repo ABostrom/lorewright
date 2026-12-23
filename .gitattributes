@@ -1,3 +1,4 @@
+# The same everywhere, also where Git would give files Windows line endings: what is built into the
+# program (the example world, the starting traits) comes out alike, and tests read files letter for letter.
+* text=auto eol=lf
 *.wasm binary
-# The tests read these letter for letter, also where Git would give them Windows line endings.
-tests-fixture/** text eol=lf

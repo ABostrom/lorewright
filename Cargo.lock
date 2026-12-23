@@ -4640,6 +4640,7 @@ dependencies = [
  "lorewright-sync-api",
  "lsp-types",
  "notify",
+ "raw-window-handle",
  "regex",
  "serde",
  "serde_json",

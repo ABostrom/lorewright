@@ -139,6 +139,22 @@ fn clean(name: &str) -> String {
     }
 }
 
+/// What a picture nobody has named is called, before its ending.
+fn unnamed(note: &str) -> String {
+    format!("{} picture", clean(note))
+}
+
+/// Whether a file is named by nobody: Windows' Snipping Tool puts a screenshot on the clipboard as
+/// a file called `{B310D3D9-39FE-4FF3-AA09-A1480E14B97A}.png`.
+fn is_guid(stem: &str) -> bool {
+    stem.strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+        .is_some_and(|s| {
+            s.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+                && s.chars().all(|c| c == '-' || c.is_ascii_hexdigit())
+        })
+}
+
 /// Bring a picture into the vault for the note called `note`. The same picture under the same name
 /// is used again rather than kept twice; another one of that name gets a number, since links find
 /// pictures by name alone. Slow for a large picture: not for the window's thread.
@@ -150,7 +166,7 @@ pub fn keep(vault: &Vault, note: &str, picture: &Picture) -> Result<Kept, String
             } else {
                 bytes.clone()
             };
-            (bytes, format!("{} picture", clean(note)), end.to_string())
+            (bytes, unnamed(note), end.to_string())
         }
         Picture::File(path) => {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -165,7 +181,12 @@ pub fn keep(vault: &Vault, note: &str, picture: &Picture) -> Result<Kept, String
                 });
             }
             let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let stem = clean(&path.file_stem().unwrap_or_default().to_string_lossy());
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+            let stem = if is_guid(&stem) {
+                unnamed(note)
+            } else {
+                clean(&stem)
+            };
             match ending(path) {
                 e if TURNED.contains(&e.as_str()) => (as_png(&bytes)?, stem, "png".into()),
                 e => (bytes, stem, e),
@@ -273,6 +294,12 @@ mod tests {
         std::fs::write(from.join("Map [old] #2.PNG"), png(3)).unwrap();
         let file = keep(&v, "Ford", &Picture::File(from.join("Map [old] #2.PNG"))).unwrap();
         assert_eq!(file.embed(), "![[Map old 2.png]]");
+        // A screenshot as Windows' Snipping Tool hands it over is named as any other.
+        let snip = from.join("{B310D3D9-39FE-4FF3-AA09-A1480E14B97A}.png");
+        std::fs::write(&snip, png(6)).unwrap();
+        let snip = keep(&v, "Ford", &Picture::File(snip)).unwrap();
+        assert_eq!(snip.embed(), "![[Ford picture 3.png]]");
+        assert!(!is_guid("{Old bridge}") && !is_guid("Old-bridge"));
         let own = keep(&v, "Ford", &Picture::File(first.path.clone())).unwrap();
         assert_eq!(
             own,

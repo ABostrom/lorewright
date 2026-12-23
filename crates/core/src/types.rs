@@ -136,6 +136,12 @@ pub fn world_pack() -> bool {
     crate::snapshot::current().world_pack
 }
 
+/// A `.types` file, whose line ends may be Windows' own: a view in one goes among a note's text, which
+/// has them as `\n`, and is looked for there.
+fn read<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, toml::de::Error> {
+    toml::from_str(&text.replace("\r\n", "\n"))
+}
+
 /// Add the plugins' traits the vault doesn't define itself.
 /// A plugin text named `_common` brings fields every note may have (as a vault's `_common.toml`
 /// does); the vault's own win.
@@ -144,7 +150,7 @@ fn add_bundled(
     common: &mut BTreeMap<String, Field>,
 ) -> Result<(), String> {
     for text in &crate::snapshot::current().types {
-        let t: Trait = toml::from_str(text).map_err(|e| format!("a plugin's trait: {e}"))?;
+        let t: Trait = read(text).map_err(|e| format!("a plugin's trait: {e}"))?;
         if t.name == COMMON {
             for (k, f) in t.fields {
                 common.entry(k).or_insert(f);
@@ -217,12 +223,12 @@ impl Schema {
         entries.sort();
         for path in entries {
             let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let t: Trait = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            let t: Trait = read(&text).map_err(|e| format!("{}: {e}", path.display()))?;
             traits.insert(t.name.clone(), t);
         }
         let mut common = std::fs::read_to_string(dir.join("_common.toml"))
             .ok()
-            .and_then(|t| toml::from_str::<Common>(&t).ok())
+            .and_then(|t| read::<Common>(&t).ok())
             .map(|c| c.fields)
             .unwrap_or_default();
         add_bundled(&mut traits, &mut common)?;
@@ -234,7 +240,7 @@ impl Schema {
     pub fn from_texts<'a>(texts: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
         let mut traits = BTreeMap::new();
         for text in texts {
-            let t: Trait = toml::from_str(text).map_err(|e| e.to_string())?;
+            let t: Trait = read(text).map_err(|e| e.to_string())?;
             traits.insert(t.name.clone(), t);
         }
         Ok(Schema {
@@ -394,6 +400,13 @@ mod tests {
             })
         );
         assert_eq!(s.traits["c"].colour, None);
+    }
+
+    #[test]
+    fn a_view_is_the_same_whatever_line_ends_its_file_has() {
+        let text = "name = \"town\"\n[[views]]\ntitle = \"Who\"\ntable = \"\"\"\nfrom: character\nvia: home\n\"\"\"\n";
+        let shown = |text: &str| Schema::from_texts([text]).unwrap().traits["town"].views[0].markdown();
+        assert_eq!(shown(&text.replace('\n', "\r\n")), shown(text));
     }
 
     #[test]

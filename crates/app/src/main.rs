@@ -35,6 +35,7 @@ mod tasks_bar;
 mod typing_tests;
 mod update;
 mod watch;
+mod windows;
 mod workspaces;
 
 use lorewright_panel_view::wikilinks;
@@ -314,6 +315,12 @@ impl Workspace {
         .detach();
         // Tasks starting and ending redraw the bottom bar.
         subs.push(cx.observe_global::<lorewright_plugin_ui::tasks::Tasks>(|_, cx| cx.notify()));
+        windows::look_after(window, cx.theme().is_dark());
+        subs.push(
+            cx.observe_global_in::<gpui_kit::component::Theme>(window, |_, window, cx| {
+                windows::title_bar(window, cx.theme().is_dark());
+            }),
+        );
         // Step aside while another program (a game) has the focus.
         subs.push(
             cx.observe_window_activation(window, |this: &mut Workspace, window, cx| {
@@ -1245,11 +1252,16 @@ impl Render for Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_top_bar(cx))),
                 )
             })
-            .left(div().text_xs().child(format!("{notes} notes")))
+            .left(div().text_xs().child(match notes {
+                1 => "1 note".into(),
+                n => format!("{n} notes"),
+            }))
             .left(div().text_xs().child(if problems == 0 && checking {
                 "Checking...".to_string()
             } else if problems == 0 {
                 "No problems".to_string()
+            } else if problems == 1 {
+                "1 problem".to_string()
             } else {
                 format!("{problems} problems")
             }))
