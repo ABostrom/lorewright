@@ -5,8 +5,11 @@ use std::path::Path;
 
 use lorewright_core::ops::Ops;
 use lorewright_core::tx::Gate;
+use lorewright_core::visibility::Trust;
 use lorewright_core::{Schema, Vault, check};
-use lorewright_panel::{Camera, Click, Drag, Driver, Event, Mods, Point, Request, Shape, at};
+use lorewright_dataview::Reader;
+use lorewright_drawing::Drawing;
+use lorewright_panel::{Camera, Click, Drag, Driver, Event, Mods, Point, Props, Request, Saved, Shape, at};
 use lorewright_plugin::{CommandCx, Plugin, Plugins, Settings};
 use lorewright_whiteboard::WHITEBOARD;
 use serde_json::Value as Json;
@@ -605,4 +608,118 @@ Arrows
     );
     let wrong = w.try_run(&["whiteboard", "read", "Nxt"], false).unwrap_err();
     assert_eq!(wrong, "no board called 'Nxt': did you mean Next?");
+}
+
+/// The panel in a note, as a block that says this.
+fn block(w: &World, says: &str) -> Driver {
+    let shared = Props::new().with("block", says).with("note", "Index.md");
+    let make = WHITEBOARD.panels().remove(0).make;
+    Driver::reopen(make, Saved::default().with(shared), w.vault(), Some(w.schema()))
+}
+
+#[test]
+fn a_block_shows_the_board_in_a_note_and_changes_it() {
+    let w = World::new();
+    w.on(|| {
+        let mut d = block(&w, "board: [[The gate]]\ntitle: What we know");
+        assert!(d.shows("What we know") && d.shows("3 cards"), "{:?}", d.words());
+        assert!(!d.shows("New board"));
+        with_words(&d, "Master of the Mill");
+        // The picture stays as it is under a card that is dragged past its edge, and then has room for it.
+        let corners = |d: &Driver| {
+            let c = d.find(CANVAS).unwrap();
+            ["x0", "y0", "x1", "y1"].map(|p| c.props.number(p).unwrap())
+        };
+        let before = corners(&d);
+        let from = d.shape(CANVAS, "card:mill").points[0];
+        let to = |ended| Drag::new(CANVAS, "card:mill", from, at(from.x + 500., from.y)).ended(ended);
+        d.send(Event::Dragged(to(false)));
+        assert_eq!(corners(&d), before);
+        d.send(Event::Dragged(to(true)));
+        assert_eq!(save(&w, &mut d), 1);
+        assert_eq!(corners(&d), [before[0], before[1], before[2] + 500., before[3]]);
+        assert!(changed(&w)[0].contains("\"x\":1300"));
+        // What is chosen is told of under it, and a new card is put below the rest.
+        d.click_shape(CANVAS, "card:tobias");
+        assert!(d.shows("person · People"));
+        d.click("card");
+        save(&w, &mut d);
+        assert!(
+            w.read(BOARD).contains("\"text\":\"\",\"x\":-20,\"y\":200"),
+            "{}",
+            w.read(BOARD)
+        );
+
+        d.asked();
+        d.click("tab");
+        let asked = d.asked();
+        let [Request::Hand { to, query }] = &asked[..] else {
+            panic!("{asked:?}")
+        };
+        assert_eq!(to, "whiteboard.board");
+        w.write("docs/A board.canvas", "{}");
+        let mut whole = w.board();
+        assert!(whole.find(CANVAS).is_none(), "the first one is on show");
+        whole.send(Event::Query(query.clone()));
+        assert!(whole.find(CANVAS).is_some());
+
+        for (says, why) in [
+            ("", "say which board"),
+            ("board: The gaet", "did you mean The gate?"),
+            ("sort: name", "no key “sort”"),
+        ] {
+            let d = block(&w, says);
+            assert!(
+                d.words().iter().any(|t| t.contains(why)),
+                "{says}: {:?}",
+                d.words()
+            );
+        }
+    });
+}
+
+#[test]
+fn a_page_for_its_keeper_has_the_board_as_a_picture_and_one_for_others_nothing() {
+    let w = World::new();
+    w.write("docs/map.png", "");
+    w.write(
+        "docs/Sea.canvas",
+        r#"{"nodes":[{"id":"a","type":"file","file":"docs/map.png","x":0,"y":0,"width":200,"height":100}],"edges":[]}"#,
+    );
+    w.on(|| {
+        let vault = w.vault();
+        let draw = |reader, board: &str| {
+            let md = format!("Before\n\n```whiteboard\nboard: {board}\n```\n\nAfter\n");
+            Reader::new(&vault, reader).draw(&md, vault.index_of("Index.md"))
+        };
+        let read = |md: String| {
+            let line = md.lines().find(|l| l.starts_with("{\"w\"")).map(str::to_string);
+            line.and_then(|l| Drawing::read(&l))
+                .unwrap_or_else(|| panic!("{md}"))
+        };
+        let d = read(draw(Trust::Full, "The gate"));
+        assert!(
+            d.shapes
+                .iter()
+                .any(|s| s.key == "note:Tobias" && s.text == "Tobias")
+        );
+        assert!(
+            d.about.contains("Tobias leads to The oak was rotten (says)."),
+            "{}",
+            d.about
+        );
+        let d = read(draw(Trust::Full, "Sea"));
+        assert!(d.shapes.iter().any(|s| s.text == "map.png"), "{:?}", d.shapes);
+        for reader in [Trust::Public, Trust::Shared] {
+            // Nor is it told that there is one, or that there isn't.
+            for board in ["The gate", "Nothing like it"] {
+                let md = draw(reader, board);
+                assert_eq!(
+                    md.split_whitespace().collect::<Vec<_>>(),
+                    ["Before", "After"],
+                    "{md}"
+                );
+            }
+        }
+    });
 }
