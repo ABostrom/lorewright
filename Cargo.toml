@@ -24,6 +24,7 @@ members = [
     "crates/plugin-wire",
     "crates/plugins/browser",
     "crates/plugins/calendar",
+    "crates/plugins/continuity",
     "crates/plugins/conversations",
     "crates/plugins/whiteboard",
     "crates/plugins/details",

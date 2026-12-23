@@ -1,0 +1,17 @@
+[package]
+name = "lorewright-continuity"
+description = "Lorewright plugin: checker rules for dates and links that contradict each other"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+lorewright-calendar-model = { path = "../../calendar-model" }
+lorewright-core = { path = "../../core" }
+lorewright-plugin = { path = "../../plugin" }
+lorewright-ties-graph = { path = "../ties/graph" }
+serde.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
