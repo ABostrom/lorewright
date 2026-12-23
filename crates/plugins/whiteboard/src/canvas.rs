@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+use lorewright_panel::{Point, at};
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use serde_json::Value;
@@ -93,6 +94,11 @@ impl Rect {
 
     pub fn right(&self) -> f64 {
         self.x + self.w
+    }
+
+    /// As a canvas takes them.
+    pub fn corners(&self) -> [Point; 2] {
+        [at(self.x, self.y), at(self.right(), self.bottom())]
     }
 
     pub fn bottom(&self) -> f64 {

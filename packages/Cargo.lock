@@ -1281,6 +1281,7 @@ version = "0.1.0"
 dependencies = [
  "lorewright-core",
  "lorewright-drawing",
+ "lorewright-note-block",
  "lorewright-panel",
  "lorewright-parts",
  "lorewright-plugin",

@@ -54,6 +54,8 @@ Ctrl+Z takes back each change. Delete takes a card off the board, and never dele
 When a note is renamed or moved, its cards follow. If its file is gone, the card says so, and
 [[The checker]] lists it.
 
+A note can have a board in it too, live ([[Whiteboard blocks]]).
+
 ## On the command line
 
 [[lorewright whiteboards]] lists the boards, or with `--with <note>` those a note is on.
@@ -73,4 +75,5 @@ lorewright whiteboard add "The next chapter" --text "Who opened the gate?" --col
 Switched off again, the boards are still there as files. Cards then no longer follow a note you rename.
 
 New boards go where most of your boards are, or in `Boards`. The setting **Folder for new boards** names
-another folder. A board is never put on a website, even when a published note links to it.
+another folder. A board is never put on a website, even when a published note links to it or has it in a
+block.
