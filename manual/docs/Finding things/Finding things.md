@@ -16,6 +16,7 @@ pages:
   - "[[Board blocks]]"
   - "[[Conversation blocks]]"
   - "[[System map blocks]]"
+  - "[[Whiteboard blocks]]"
   - "[[Tables panel]]"
   - "[[Trace how two notes are linked]]"
   - "[[Browse settings]]"

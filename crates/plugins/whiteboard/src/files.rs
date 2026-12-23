@@ -64,6 +64,27 @@ pub fn name(path: &str) -> &str {
     file.rfind('.').map_or(file, |dot| &file[..dot])
 }
 
+/// The path of the board somebody means: by its name, or by its path where two have one name.
+pub fn called(vault: &Vault, said: &str) -> Result<String, String> {
+    let all = boards(vault);
+    let bare = said.trim().trim_end_matches(EXTENSION);
+    let mut named = all.iter().filter(|p| {
+        let path = p.trim_end_matches(EXTENSION);
+        path.eq_ignore_ascii_case(bare) || name(p).eq_ignore_ascii_case(bare)
+    });
+    match (named.next(), named.next()) {
+        (Some(path), None) => Ok(path.clone()),
+        (Some(a), Some(b)) => Err(format!("two boards are called '{bare}': say {a} or {b}")),
+        _ => {
+            let near = lorewright_core::vault::closest(bare, all.iter().map(|p| name(p)));
+            Err(match near {
+                Some(n) => format!("no board called '{bare}': did you mean {n}?"),
+                None => format!("no board called '{bare}'"),
+            })
+        }
+    }
+}
+
 pub fn read(vault: &Vault, path: &str) -> Result<(String, Board), String> {
     let text = (vault.read_file(path)).ok_or_else(|| format!("{path} can't be read"))?;
     let board = Board::read(&text).map_err(|why| format!("{path} isn't a board: {why}"))?;
