@@ -27,7 +27,7 @@ pages:
 
 Tools for running a world as well as writing it down:
 
-- **Who believes what**: [[Claims and truth]], the [[Claims panel]], and [[Who knows what]] for the whole
+- **Who believes what**: [[Claims and truth]], the [[Claims panel]], and [[Beliefs]] for the whole
   vault at once (experimental).
 - **Families and sides**: [[Kin]], the [[Family panel]], [[Ties]].
 - **How people are addressed**: [[Roles and titles]].

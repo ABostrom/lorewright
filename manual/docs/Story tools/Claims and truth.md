@@ -6,7 +6,7 @@ area: "[[Story tools]]"
 see_also:
   - "[[Claims panel]]"
   - "[[Keep secrets with claims]]"
-  - "[[Who knows what]]"
+  - "[[Beliefs]]"
 covers:
   - crates/plugins/knowledge/**
 verified_at: 41063f88b6a3cfb474625111c105da96c676bedf

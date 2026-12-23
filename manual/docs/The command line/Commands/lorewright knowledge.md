@@ -1,9 +1,9 @@
 ---
 components: [command]
 status: done
-summary: "Every claim, and who holds what of it"
+summary: "Claims, and each person's and group's stance on them"
 area: "[[The command line]]"
-plugin: "[[Who knows what]]"
+plugin: "[[Beliefs]]"
 usage: "lorewright knowledge [--about <note>] [--kind <kind>] [--members]"
 group: knowledge
 writes: "no"
@@ -20,8 +20,8 @@ Every claim, and who holds what of it.
 | Argument | What |
 |---|---|
 | `--about <note>` | Only claims written in this note |
-| `--kind <kind>` | Only claims of this kind: `false` has somebody wrongly believing it, `unheard` has nobody holding it |
-| `--members` | Also people who only hold what their faction, race or culture teaches |
+| `--kind <kind>` | Only claims of this kind: `false` is false claims that are believed, `unheard` is claims nobody holds |
+| `--members` | Include people whose beliefs all come from their faction, race or culture |
 %% help: end %%
 
 ## Examples
@@ -34,4 +34,4 @@ lorewright knowledge --about "The Drowning" --members
 
 ## Notes
 
-Part of the [[Who knows what]] plugin, which is off until a vault switches it on. Global flags: [[Command line basics]].
+Part of the [[Beliefs]] plugin, which is off until a vault switches it on. Global flags: [[Command line basics]].

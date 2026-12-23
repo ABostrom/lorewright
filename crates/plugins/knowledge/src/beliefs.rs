@@ -1,4 +1,4 @@
-//! Who knows what: the grid of claims against people, the world as one of them knows it, and the commands
+//! Beliefs: the grid of claims against people, the world as one of them knows it, and the commands
 //! that do the same. Experimental, and off until a vault switches it on.
 
 use lorewright_plugin::clap::{self, CommandFactory, Parser};
@@ -18,16 +18,16 @@ type Res = Result<String, String>;
 const GROUP: &str = "Knowledge";
 
 const RECIPES: &str = "\
-lorewright knows \"Wren Marrin\"                  # what one person is wrong about, knows and hasn't heard
-lorewright knowledge --about \"The Drowning\"     # who holds what of a note's claims
-lorewright stance \"Wren Marrin\" \"The Drowning#^gate-rotten\" doubts   # write what one of them holds";
+lorewright knows \"Wren Marrin\"                  # one person's beliefs, true and false
+lorewright knowledge --about \"The Drowning\"     # every stance on a note's claims
+lorewright stance \"Wren Marrin\" \"The Drowning#^gate-rotten\" doubts   # set a stance";
 
 impl Plugin for Beliefs {
     fn info(&self) -> Info {
         Info::new(
             "beliefs",
-            "Who knows what",
-            "Every claim against everybody who believes, doubts or lies about it, and the world as one of them knows it",
+            "Beliefs",
+            "A grid of each person's and group's beliefs, doubts and lies, and the vault as one of them knows it",
             Sort::View,
         )
         .experimental()
@@ -39,13 +39,13 @@ impl Plugin for Beliefs {
 
     fn commands(&self) -> Vec<Command> {
         vec![
-            Command::new("knowledge", "[--about note] [--kind lies|false|...] [--members]: every claim, and who holds what of it", &run_knowledge)
+            Command::new("knowledge", "[--about note] [--kind lies|false|...] [--members]: claims and each person's stance on them", &run_knowledge)
                 .group(GROUP)
                 .args(Args::new(&KnowledgeArgs::command)),
-            Command::new("knows", "<who>: the world as one person knows it: what they are wrong about, know, doubt and haven't heard", &run_knows)
+            Command::new("knows", "<who>: one person's false beliefs, lies, knowledge and doubts, and the claims they are unaware of", &run_knows)
                 .group(GROUP)
                 .args(Args::new(&KnowsArgs::command)),
-            Command::new("stance", "<who> <Note#^id> <believes|tells|lies|...>: write what somebody holds of a claim", &run_stance)
+            Command::new("stance", "<who> <Note#^id> <believes|tells|lies|...>: set a person's or group's stance on a claim", &run_stance)
                 .effect(Effect::Writes)
                 .group(GROUP)
                 .args(Args::new(&StanceArgs::command)),
@@ -57,7 +57,7 @@ impl Plugin for Beliefs {
     }
 }
 
-/// Every claim, and who holds what of it.
+/// Claims, and each person's and group's stance on them.
 #[derive(Parser)]
 #[command(
     name = "knowledge",
@@ -67,16 +67,16 @@ struct KnowledgeArgs {
     /// Only claims written in this note.
     #[arg(long, value_name = "note")]
     about: Option<String>,
-    /// Only claims of this kind: `false` has somebody wrongly believing it, `unheard` has nobody holding it.
+    /// Only claims of this kind: `false` is false claims that are believed, `unheard` is claims nobody holds.
     #[arg(long, value_name = "kind", value_parser = ["all", "lies", "false", "doubted", "secret", "open", "unheard"])]
     kind: Option<String>,
-    /// Also people who only hold what their faction, race or culture teaches.
+    /// Include people whose beliefs all come from their faction, race or culture.
     #[arg(long)]
     members: bool,
 }
 
-/// The world as one person knows it: what they are wrong about, tell to mislead, know, doubt and haven't
-/// heard. What isn't a claim is taken as known.
+/// One person's or group's beliefs: false beliefs, lies, knowledge, doubts, and claims they are unaware of.
+/// Text outside claims is treated as known.
 #[derive(Parser)]
 #[command(
     name = "knows",
@@ -87,8 +87,8 @@ struct KnowsArgs {
     who: String,
 }
 
-/// Write what somebody holds of a claim. It goes where it is written already, on the claim or on their own
-/// note, and a new one goes on the claim.
+/// Set a person's or group's stance on a claim. An existing stance is changed where it is written, on the claim or on
+/// their own note. A new one is written on the claim.
 #[derive(Parser)]
 #[command(
     name = "stance",
@@ -100,8 +100,8 @@ struct StanceArgs {
     /// The claim, by its note and block id, or a claim note's name.
     #[arg(value_name = "Note#^id")]
     claim: String,
-    /// What they hold. `misleads` is telling something true to mislead, `unaware` has never heard it whatever
-    /// their group teaches, and `nothing` takes out what is written, so their group's belief is theirs again.
+    /// The stance. `misleads` tells something true to deceive, `unaware` overrides what their group teaches,
+    /// and `nothing` removes the stance.
     #[arg(value_parser = Hold::words())]
     stance: String,
 }
@@ -212,7 +212,7 @@ fn run_knows(cx: &CommandCx, args: &[String]) -> Res {
         }
     }
     if out.is_empty() {
-        return Ok("There are no claims in this vault: everybody knows it as it is written.".into());
+        return Ok("No claims in this vault.".into());
     }
     Ok(out.join("\n"))
 }

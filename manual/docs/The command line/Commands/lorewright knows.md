@@ -1,9 +1,9 @@
 ---
 components: [command]
 status: done
-summary: "The world as one person knows it: what they are wrong about, tell to mislead, know, doubt and haven't heard"
+summary: "One person's or group's beliefs: false beliefs, lies, knowledge, doubts, and claims they are unaware of"
 area: "[[The command line]]"
-plugin: "[[Who knows what]]"
+plugin: "[[Beliefs]]"
 usage: "lorewright knows <who>"
 group: knowledge
 writes: "no"
@@ -21,7 +21,7 @@ The world as one person knows it: what they are wrong about, tell to mislead, kn
 |---|---|
 | `<who>` | A person or a group |
 
-What isn't a claim is taken as known
+Text outside claims is treated as known
 %% help: end %%
 
 ## Examples
@@ -34,4 +34,4 @@ lorewright knows "Salt Company" --json
 
 ## Notes
 
-Part of the [[Who knows what]] plugin, which is off until a vault switches it on. Global flags: [[Command line basics]].
+Part of the [[Beliefs]] plugin, which is off until a vault switches it on. Global flags: [[Command line basics]].
